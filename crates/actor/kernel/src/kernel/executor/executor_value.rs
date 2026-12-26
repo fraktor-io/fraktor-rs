@@ -2256,8 +2256,27 @@ impl SharedTables {
   /// callbacks or completing `when_terminated` (design §4.11).
   pub(crate) fn force_release(&self) {
     let _teardown = self.enter_teardown_context();
-    let dropped_callbacks = self.inner.with(|s| s.system_termination_callbacks.close_and_take());
-    drop(dropped_callbacks);
+    let callbacks = self.inner.with(|s| s.system_termination_callbacks.close_and_take()).unwrap_or_default();
+    execution_host::settle_unwind(
+      || Self::discard_termination_callbacks(callbacks),
+      || execution_host::ignore_unwind(|| self.close_forcibly()),
+    );
+    self.close_forcibly();
+  }
+
+  /// Drops `callbacks` without running them. When the capture of one unwinds,
+  /// the others are dropped before the panic goes on.
+  fn discard_termination_callbacks(callbacks: Vec<SystemTerminationCallback>) {
+    let mut callbacks = callbacks.into_iter();
+    while let Some(callback) = callbacks.next() {
+      execution_host::settle_unwind(
+        || drop(callback),
+        || callbacks.by_ref().for_each(|rest| execution_host::ignore_unwind(|| drop(rest))),
+      );
+    }
+  }
+
+  fn close_forcibly(&self) {
     // A forced close ends `/` too. After an ordinary end, or a failure of `/`,
     // the bubble walker has decided already and keeps its state.
     self.bubble_walker.mark_forced_close();
@@ -3958,19 +3977,6 @@ impl SharedTables {
     drop(notices);
   }
 
-  /// Sends one `Unwatch` to each target that either watch API holds for a watcher,
-  /// as a `FunctionRef` that stops does (`ActorRef.scala:899-922`).
-  pub(super) fn release_non_cell_watches(&self, ordinary: Vec<NonCellWatch>, functions: Vec<(ActorRef, ActorRef)>) {
-    let mut released = BTreeSet::new();
-    let ordinary = ordinary.into_iter().map(|watch| (watch.watcher, watch.watchee));
-    for (watcher, watchee) in ordinary.chain(functions) {
-      if released.insert((watcher.watch_key(), watchee.watch_key())) {
-        let target = watchee.clone();
-        self.send_system_message(&target, SystemMessage::Unwatch { watchee, watcher });
-      }
-    }
-  }
-
   /// Sends one `Unwatch` to each target watched by `watcher` through either
   /// `ActorSystem::watch` or `FunctionRef::watch`.
   pub(super) fn release_function_ref_watches(&self, watcher: &ActorRef, outside: Vec<ActorRef>, own: Vec<ActorRef>) {
@@ -4897,15 +4903,18 @@ impl SharedTables {
     });
     let (actors, fn_refs, deferred) = self.drain_tree_for_stop_all(orphaned);
     let mut open_teams = RestOnUnwind::new(&teams, |(team, ..)| drop(team.end()));
+    let mut watches = WatchesOnUnwind::new(self, nc_watching, &fn_refs);
     let open_mailboxes = RestOnUnwind::mailboxes(&actors);
-    let (fn_watching, dropped_watchers) = self.close_function_refs_for_stop_all(&fn_refs);
+    Self::close_function_refs_for_stop_all(&fn_refs);
+    let dropped_watchers = watches.take_from_functions();
     let held = Self::close_actor_mailboxes_for_stop_all(open_mailboxes);
     let shared: Vec<_> = open_teams.rest.by_ref().map(|(team, ..)| team.end()).collect();
     drop(open_teams);
     let (undelivered, tasks) = self.close_queued_tasks();
-    drop(fn_refs);
     drop(dropped_watchers);
-    self.release_non_cell_watches(nc_watching, fn_watching);
+    watches.release_non_cell_watches();
+    drop(watches);
+    drop(fn_refs);
     drop(held);
     drop(shared);
     drop(teams);
@@ -4955,22 +4964,9 @@ impl SharedTables {
     (actors, fn_refs, deferred)
   }
 
-  fn close_function_refs_for_stop_all(&self, fn_refs: &[ActorRef]) -> ClosedFunctionWatches {
-    let mut fn_watching = Vec::new();
-    let mut dropped_watchers = Vec::new();
+  fn close_function_refs_for_stop_all(fn_refs: &[ActorRef]) {
     let mut open = RestOnUnwind::new(fn_refs, Self::close_function_ref_for_stop_all);
-    for reference in open.rest.by_ref() {
-      Self::close_function_ref_for_stop_all(reference);
-      if let Some(fn_state) = reference.function_ref_state() {
-        if let Some((watching, outside_watching, watched_by)) = fn_state.take_on_stop() {
-          for watchee in outside_watching.into_iter().chain(watching) {
-            fn_watching.push((reference.clone(), watchee));
-          }
-          dropped_watchers.extend(watched_by);
-        }
-      }
-    }
-    (fn_watching, dropped_watchers)
+    open.rest.by_ref().for_each(Self::close_function_ref_for_stop_all);
   }
 
   fn close_function_ref_for_stop_all(reference: &ActorRef) {
@@ -6734,8 +6730,60 @@ impl<T> Drop for RestOnUnwind<'_, T> {
   }
 }
 
-/// Function-reference watch pairs and dropped watchers gathered during cleanup.
-type ClosedFunctionWatches = (Vec<(ActorRef, ActorRef)>, Vec<(ActorRef, ActorRef)>);
+/// Releases the watches of the watchers without a cell when the system ends,
+/// also when a step before the release unwinds: a target of another system
+/// lists its watcher until it gets the `Unwatch`.
+struct WatchesOnUnwind<'a> {
+  shared: &'a SharedTables,
+  functions: slice::Iter<'a, ActorRef>,
+  /// The watchers and their targets.
+  taken: VecDeque<(ActorRef, ActorRef)>,
+  released: BTreeSet<(WatchKey, WatchKey)>,
+}
+
+impl<'a> WatchesOnUnwind<'a> {
+  fn new(shared: &'a SharedTables, ordinary: Vec<NonCellWatch>, functions: &'a [ActorRef]) -> Self {
+    let taken = ordinary.into_iter().map(|watch| (watch.watcher, watch.watchee)).collect();
+    Self { shared, functions: functions.iter(), taken, released: BTreeSet::new() }
+  }
+
+  /// Takes the watches of the function references, which are closed, and
+  /// returns who watched them.
+  fn take_from_functions(&mut self) -> Vec<(ActorRef, ActorRef)> {
+    let mut watchers = Vec::new();
+    for reference in self.functions.by_ref() {
+      let Some((watching, outside_watching, watched_by)) =
+        reference.function_ref_state().and_then(|state| state.take_on_stop())
+      else {
+        continue;
+      };
+      let watchees = outside_watching.into_iter().chain(watching);
+      self.taken.extend(watchees.map(|watchee| (reference.clone(), watchee)));
+      watchers.extend(watched_by);
+    }
+    watchers
+  }
+
+  /// Sends one `Unwatch` to each target that either watch API holds for a watcher,
+  /// as a `FunctionRef` that stops does (`ActorRef.scala:899-922`).
+  fn release_non_cell_watches(&mut self) {
+    while let Some((watcher, watchee)) = self.taken.pop_front() {
+      if self.released.insert((watcher.watch_key(), watchee.watch_key())) {
+        let target = watchee.clone();
+        self.shared.send_system_message(&target, SystemMessage::Unwatch { watchee, watcher });
+      }
+    }
+  }
+}
+
+impl Drop for WatchesOnUnwind<'_> {
+  fn drop(&mut self) {
+    execution_host::ignore_unwind(|| drop(self.take_from_functions()));
+    while !self.taken.is_empty() {
+      execution_host::ignore_unwind(|| self.release_non_cell_watches());
+    }
+  }
+}
 
 /// Releases one [`ReservationTracker`] slot when dropped.
 struct ReservationGuard(Arc<ReservationTracker>);
