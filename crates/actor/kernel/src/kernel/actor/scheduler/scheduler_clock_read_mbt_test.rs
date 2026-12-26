@@ -44,8 +44,8 @@ use std::io;
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
-  runner::{run_test, Config as TestConfig, RunConfig},
-  Config, Driver, Result, State, Step,
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
 };
 use serde::{Deserialize, Deserializer};
 use spin::Mutex;
@@ -204,7 +204,7 @@ impl ReplayDriver for ClockReadDriver {
   type State = ClockReadState;
 
   fn config() -> ReplayConfig {
-    ReplayConfig::from(Config { state: &["state"], ..Config::default() })
+    ReplayConfig::from(DriverConfig { state: &["state"], ..DriverConfig::default() })
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -258,7 +258,7 @@ impl ReplayDriver for ClockReadDriver {
 impl Driver for ClockReadDriver {
   type State = ClockReadState;
 
-  fn config() -> Config {
+  fn config() -> DriverConfig {
     <Self as ReplayDriver>::config().into()
   }
 
@@ -271,9 +271,12 @@ fn starts_a_trace(step: &dyn StepView) -> bool {
   step.action_taken() == "start"
 }
 
-/// The walks of `step` from the first state of a replay.
-fn walks(step: &str) -> TestConfig<RunConfig> {
-  TestConfig {
+/// Replays the walks of `step` from the first state of a replay.
+fn replay<D>(step: &str, driver: D) -> Result
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  let config = Config {
     test_name: format!("scheduler_clock_read_{step}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
@@ -284,13 +287,7 @@ fn walks(step: &str) -> TestConfig<RunConfig> {
       max_steps: Some(STEPS),
       seed: String::from(SEED),
     },
-  }
-}
-
-fn replay<D>(config: TestConfig<RunConfig>, driver: D) -> Result
-where
-  D: Driver + ReplayDriver<State = <D as Driver>::State>,
-{
+  };
   if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
     ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
   } else {
@@ -301,7 +298,7 @@ where
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn scheduler_clock_read_matches_quint_spec() {
-  replay(walks("step"), ClockReadDriver::default()).unwrap_or_else(|error| panic!("{error:#}"));
+  replay("step", ClockReadDriver::default()).unwrap_or_else(|error| panic!("{error:#}"));
 }
 
 fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -> bool) {
@@ -313,14 +310,14 @@ fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -
     differs,
     starts_a_trace,
     None,
-    |observed| replay(walks(step), observed),
+    |observed| replay(step, observed),
   )]);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_step_a_wheel_beside_its_thread() {
-  rejects("stepBugStepsBeside", "bugStepsBeside", |model, rust| {
+  rejects("mutantStepStepsBeside", "bugStepsBeside", |model, rust| {
     model.queued < rust.queued || model.fired.len() > rust.fired.len()
   });
 }
@@ -328,14 +325,14 @@ fn rust_rejects_traces_that_step_a_wheel_beside_its_thread() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_leave_a_task_scheduled_after_the_read() {
-  rejects("stepBugLeavesUnseen", "bugLeavesUnseen", |model, rust| model.queued > rust.queued);
+  rejects("mutantStepLeavesUnseen", "bugLeavesUnseen", |model, rust| model.queued > rust.queued);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_file_a_task_behind_the_wheel() {
   // The slot of a task is not seen. The next step runs it.
-  rejects("stepBugFilesBehind", "lockStep", |model, rust| model.fired.len() < rust.fired.len());
+  rejects("mutantStepFilesBehind", "lockStep", |model, rust| model.fired.len() < rust.fired.len());
 }
 
 #[test]
@@ -343,23 +340,23 @@ fn rust_rejects_traces_that_file_a_task_behind_the_wheel() {
 fn rust_rejects_traces_that_move_an_overdue_task_to_the_next_tick() {
   // The model sleeps where the wheel still has a step to do. That step runs the overdue task, or moves over the
   // tick that the model has used up for the task.
-  rejects("stepBugFilesNextTick", "lockStep", |model, rust| model.slept == 1 && rust.slept == 0);
+  rejects("mutantStepFilesNextTick", "lockStep", |model, rust| model.slept == 1 && rust.slept == 0);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_sleep_from_a_stale_time() {
-  rejects("stepBugSleepsLong", "bugSleepsLong", |model, rust| model.slept > rust.slept);
+  rejects("mutantStepSleepsLong", "bugSleepsLong", |model, rust| model.slept > rust.slept);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_leave_the_task_of_a_call_to_the_next_drive() {
-  rejects("stepBugCallOnlyQueues", "bugCallOnlyQueues", |model, rust| model.queued > rust.queued);
+  rejects("mutantStepCallOnlyQueues", "bugCallOnlyQueues", |model, rust| model.queued > rust.queued);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_in_which_a_call_files_a_task_scheduled_after_its_read() {
-  rejects("stepBugCallFilesUnseen", "bugCallFilesUnseen", |model, rust| model.queued < rust.queued);
+  rejects("mutantStepCallFilesUnseen", "bugCallFilesUnseen", |model, rust| model.queued < rust.queued);
 }

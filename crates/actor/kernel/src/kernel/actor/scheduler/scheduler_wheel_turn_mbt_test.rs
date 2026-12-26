@@ -40,8 +40,8 @@ use std::thread::{self, JoinHandle};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
-  runner::{run_test, Config as TestConfig, RunConfig},
-  Config, Driver, Result, State, Step,
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
 };
 use serde::{Deserialize, Deserializer};
 
@@ -254,7 +254,7 @@ impl ReplayDriver for TurnDriver {
   type State = TurnState;
 
   fn config() -> ReplayConfig {
-    ReplayConfig::from(Config { state: &["state"], ..Config::default() })
+    ReplayConfig::from(DriverConfig { state: &["state"], ..DriverConfig::default() })
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -285,7 +285,7 @@ impl ReplayDriver for TurnDriver {
 impl Driver for TurnDriver {
   type State = TurnState;
 
-  fn config() -> Config {
+  fn config() -> DriverConfig {
     <Self as ReplayDriver>::config().into()
   }
 
@@ -302,7 +302,7 @@ fn replay<D>(step: &str, driver: D) -> Result
 where
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
-  let config = TestConfig {
+  let config = Config {
     test_name: format!("scheduler_wheel_turn_{step}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
@@ -343,7 +343,7 @@ fn rejects(step: &str, at: &str, differs: fn(&TurnState, &TurnState) -> bool) {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_step_the_wheel_beside_a_task_that_runs() {
-  rejects("stepBugStepsBeside", "bugStepsBeside", |model, rust| {
+  rejects("mutantStepStepsBeside", "bugStepsBeside", |model, rust| {
     model.ran.len() > rust.ran.len() && model.runs == rust.runs
   });
 }
@@ -351,7 +351,7 @@ fn rust_rejects_traces_that_step_the_wheel_beside_a_task_that_runs() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_sleep_although_a_drive_was_turned_away() {
-  rejects("stepBugForgets", "bugForgets", |model, rust| {
+  rejects("mutantStepForgets", "bugForgets", |model, rust| {
     model.ran == rust.ran
       && model.answers.iter().any(|(t, &answer)| answer == Answer::Sleeps && rust.answers[t] == Answer::Advanced)
   });
@@ -360,7 +360,7 @@ fn rust_rejects_traces_that_sleep_although_a_drive_was_turned_away() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_run_overdue_tasks_in_the_order_of_their_calls() {
-  rejects("stepBugRunsInFilingOrder", "bugRunsInFilingOrder", |model, rust| {
+  rejects("mutantStepRunsInFilingOrder", "bugRunsInFilingOrder", |model, rust| {
     model.ran == rust.ran && model.runs.is_some() && rust.runs.is_some() && model.runs != rust.runs
   });
 }

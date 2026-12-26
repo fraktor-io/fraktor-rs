@@ -312,7 +312,7 @@ module scheduler_wheel_turn_impl {
   }
 
   // fraktor-added: the walks of `bugStepsBeside`.
-  action stepBugStepsBeside: bool = {
+  action mutantStepStepsBeside: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet id = 1.to(MAX_TASKS).oneOf()
@@ -320,7 +320,7 @@ module scheduler_wheel_turn_impl {
   }
 
   // fraktor-added: the walks of `bugForgets`.
-  action stepBugForgets: bool = {
+  action mutantStepForgets: bool = {
     nondet t = THREADS.oneOf()
     any { elapse, book, take(t), bugForgets }
   }
@@ -328,7 +328,7 @@ module scheduler_wheel_turn_impl {
   // fraktor-added: the walks of `bugRunsInFilingOrder`. All calls read the clock at the start, and they file once the
   // wheel has passed every task. Until then only ticks that are due are stepped, so that no step takes a
   // task out of the queue.
-  action stepBugRunsInFilingOrder: bool = {
+  action mutantStepRunsInFilingOrder: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet id = 1.to(MAX_TASKS).oneOf()
@@ -362,7 +362,7 @@ module scheduler_wheel_turn_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:333-338
   val wheelFollowsClock: bool = state.wheel <= state.now + 1
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:83-90
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-91
   val anOverdueTaskHasComeDue: bool =
     waiting(state).forall(id => dueOf(state, id) < state.wheel implies dueOf(state, id) <= state.now)
 
@@ -397,7 +397,7 @@ module scheduler_wheel_turn_impl {
   run aStepAloneSleepsTest = init
     .then(book).then(take(1)).then(finish).expect(state.answers.get(1) == Sleeps and state.ran == [1] and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:83-108
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-108
   run overdueTasksRunInTheOrderOfTheirTicksTest = init
     .then(call(2)).then(call(1)).then(elapse).then(take(2)).then(elapse).then(take(2))
     .then(fileCall(1)).then(fileCall(2)).expect(state.wheel == 3 and waiting(state) == Set(1, 2) and invariant)

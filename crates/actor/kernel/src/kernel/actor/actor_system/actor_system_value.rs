@@ -580,8 +580,9 @@ impl ActorSystem {
   }
 
   pub(super) fn next_async_wait(&self) -> Option<Duration> {
-    // Only read timer state here. Lending the executor can also drive a
-    // reserved termination and run its callbacks.
+    // Runs nothing: lending the executor can also drive a reserved termination
+    // and run its callbacks. The scheduler may note that it turned this context
+    // away, so that the one that steps the wheel goes on (#3067).
     let timer = self.executor.time_until_next_timer();
     timer.into_iter().chain(self.scheduler.time_until_next_tick()).min()
   }

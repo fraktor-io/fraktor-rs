@@ -511,7 +511,7 @@ module scheduler_clock_read_impl {
     }
 
   // fraktor-added: the walks of `bugStepsBeside`.
-  action stepBugStepsBeside: bool = {
+  action mutantStepStepsBeside: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -519,7 +519,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugLeavesUnseen`.
-  action stepBugLeavesUnseen: bool = {
+  action mutantStepLeavesUnseen: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -527,7 +527,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugSleepsLong`.
-  action stepBugSleepsLong: bool = {
+  action mutantStepSleepsLong: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -535,7 +535,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugCallOnlyQueues`.
-  action stepBugCallOnlyQueues: bool = {
+  action mutantStepCallOnlyQueues: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -543,7 +543,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugCallFilesUnseen`.
-  action stepBugCallFilesUnseen: bool = {
+  action mutantStepCallFilesUnseen: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -561,7 +561,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugFilesBehind`.
-  action stepBugFilesBehind: bool = {
+  action mutantStepFilesBehind: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -569,7 +569,7 @@ module scheduler_clock_read_impl {
   }
 
   // fraktor-added: the walks of `bugFilesNextTick`, once the wheel has caught up with the clock.
-  action stepBugFilesNextTick: bool = {
+  action mutantStepFilesNextTick: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet ticks = ADVANCES.oneOf()
@@ -626,7 +626,7 @@ module scheduler_clock_read_impl {
     .then(readClock(1)).then(elapse(2)).then(call(2, 1)).then(fileCall(2)).expect(state.wheel == 3 and invariant)
     .then(lockStep(1)).expect(state.slept == 1 and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:83-90
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-91
   run anOverdueTaskRunsInTheNextStepTest = startWith(true)
     .then(call(1, 1)).then(elapse(1)).then(readClock(2)).then(lockStep(2))
     .expect(state.wheel == 2 and state.queued.size() == 1 and invariant)
