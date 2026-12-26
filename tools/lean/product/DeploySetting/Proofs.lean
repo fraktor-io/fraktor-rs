@@ -66,8 +66,9 @@ theorem with_fallback_assoc {α : Type} (a b c : Setting α) :
 theorem given_key_wins {α : Type} (deployed prior layered : Setting α)
     (h : actor.deploy_setting.DeploySetting.with_fallback deployed prior = ok layered) :
     givenKeyWins (toOption deployed) (toOption prior) (toOption layered) := by
-  cases deployed <;> simp_all [actor.deploy_setting.DeploySetting.with_fallback, givenKeyWins, toOption] <;>
-    subst_vars <;> simp [toOption]
+  cases deployed <;> simp_all [actor.deploy_setting.DeploySetting.with_fallback, givenKeyWins, toOption]
+  subst_vars
+  simp
 
 theorem given_or_reads_the_fallback {α : Type} (setting : Setting α) (default : α) :
     actor.deploy_setting.DeploySetting.given_or setting default =
