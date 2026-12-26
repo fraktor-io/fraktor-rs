@@ -16,14 +16,18 @@
 
 //! Unit tests for the fallback of [`Dispatchers`](super::Dispatchers) to the dispatchers of a module.
 
-use alloc::{string::ToString, vec, vec::Vec};
+use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
 use core::time::Duration;
 
-use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  DispatcherExecutor, DispatcherExecutorFactory,
+};
 
 use super::{Dispatchers, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::actor::setup::{ActorSystemSetup, Setup};
-use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind};
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput};
+use crate::kernel::sync::Arc;
 
 const PINNED: &str = "module.pinned";
 const POOL: &str = "module.pool";
@@ -46,6 +50,30 @@ impl Setup for Module {
 struct Plain;
 
 impl Setup for Plain {}
+
+struct UnusedFactory;
+
+impl DispatcherExecutorFactory for UnusedFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    panic!("[{name}]: a merge of tables makes no executor")
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+struct Unheard;
+
+impl MessageDispatcherInterceptor for Unheard {}
+
+fn factory() -> Arc<dyn DispatcherExecutorFactory> {
+  Arc::from(Box::new(UnusedFactory) as Box<dyn DispatcherExecutorFactory>)
+}
+
+fn interceptor() -> Arc<dyn MessageDispatcherInterceptor> {
+  Arc::from(Box::new(Unheard) as Box<dyn MessageDispatcherInterceptor>)
+}
 
 /// The settings that one table gives the dispatcher [`POOL`].
 #[derive(Debug, PartialEq)]
@@ -131,8 +159,8 @@ fn the_shutdown_timeout_of_the_application_goes_ahead() {
   assert_eq!(started.kind_of(POOL), Some(DispatcherKind::ForkJoin));
 }
 
-/// Every pair of a definition of the application and one of the module: each setting comes from the first of the
-/// two that gives it, as `Config.withFallback` has it.
+/// Every pair of a definition of the application and one of the module: each setting comes from the
+/// first of the two that gives it, as `Config.withFallback` has it.
 #[test]
 fn each_setting_comes_from_the_first_table_that_gives_it() {
   let kinds = [None, Some(DispatcherKind::Pinned), Some(DispatcherKind::ForkJoin), Some(DispatcherKind::CallingThread)];
@@ -159,4 +187,79 @@ fn each_setting_comes_from_the_first_table_that_gives_it() {
       assert_eq!(merged.kind_of(POOL), expected.table().kind_of(POOL), "{own:?} over {module:?}");
     }
   }
+}
+
+/// Pekko looks a registered configurator up before it reads the configuration
+/// (`Dispatchers.scala:159-196`), so what the application only configures leaves the executor of
+/// the module in place.
+#[test]
+fn an_executor_of_the_module_stays_when_the_application_only_configures_the_dispatcher() {
+  let made_by_module = factory();
+  let module = Dispatchers::with_defaults()
+    .with_executor(POOL, Arc::clone(&made_by_module), Throughput::new(9))
+    .with_interceptor(POOL, interceptor());
+  let settings = ExecutorSettings::empty().with_parallelism_max(4);
+  for own in [
+    Dispatchers::with_defaults(),
+    Dispatchers::new(vec![config(POOL, DispatcherKind::ForkJoin)]),
+    Dispatchers::new(vec![config(POOL, DispatcherKind::Pinned)]),
+    Dispatchers::with_defaults().with_executor_settings(POOL, settings),
+    Dispatchers::with_defaults().with_shutdown_timeout(POOL, Duration::from_secs(3)),
+  ] {
+    let merged = own.clone().with_fallback(&module);
+    let [registration] = merged.executor_registrations() else { panic!("{own:?} loses the executor of the module") };
+    assert!(Arc::ptr_eq(&registration.factory, &made_by_module), "{own:?}");
+    assert!(registration.interceptor.is_some(), "{own:?} loses the interceptor of the module");
+    assert_eq!(registration.throughput, Throughput::new(9), "{own:?}");
+    assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::ForkJoin), "{own:?}: the registration gives the kind");
+  }
+}
+
+#[test]
+fn a_pinned_executor_of_the_module_gives_the_dispatcher_its_kind() {
+  let module = Dispatchers::with_defaults().with_pinned(POOL, factory());
+  let own = Dispatchers::new(vec![config(POOL, DispatcherKind::ForkJoin)]);
+  let merged = own.with_fallback(&module);
+  assert!(matches!(merged.executor_registrations(), [registration] if registration.pinned));
+  assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::Pinned));
+}
+
+#[test]
+fn an_executor_of_the_application_replaces_the_one_of_the_module() {
+  let made_by_application = factory();
+  let module = Dispatchers::with_defaults()
+    .with_executor_settings(POOL, ExecutorSettings::empty().with_parallelism_max(8))
+    .with_pinned(POOL, factory());
+  let own = Dispatchers::with_defaults().with_executor(POOL, Arc::clone(&made_by_application), Throughput::new(3));
+  let merged = own.with_fallback(&module);
+  let [registration] = merged.executor_registrations() else { panic!("one executor for one dispatcher") };
+  assert!(Arc::ptr_eq(&registration.factory, &made_by_application));
+  assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::ForkJoin));
+  assert_eq!(merged.executor_settings_of(POOL), None);
+}
+
+/// The definition of the module goes, and its interceptor without an executor goes with it.
+#[test]
+fn an_executor_of_the_application_lifts_the_refusal_of_an_interceptor_of_the_module() {
+  let module = Dispatchers::with_defaults().with_interceptor(POOL, interceptor());
+  assert!(Dispatchers::with_defaults().with_fallback(&module).validate_interceptors().is_err());
+  let shared = Dispatchers::with_defaults().with_executor(POOL, factory(), Throughput::new(3));
+  assert_eq!(shared.with_fallback(&module).validate_interceptors(), Ok(()));
+  let pinned = Dispatchers::with_defaults().with_pinned(POOL, factory());
+  assert_eq!(pinned.with_fallback(&module).validate_interceptors(), Ok(()));
+}
+
+/// The interceptor of the application was never attached, so an executor of the module cannot make
+/// up for it.
+#[test]
+fn an_executor_of_the_module_does_not_lift_the_refusal_of_an_interceptor() {
+  let module = Dispatchers::with_defaults().with_executor(POOL, factory(), Throughput::new(3));
+  let own = Dispatchers::with_defaults().with_interceptor(POOL, interceptor());
+  assert!(own.with_fallback(&module).validate_interceptors().is_err());
+  let early = Dispatchers::with_defaults().with_interceptor(POOL, interceptor()).with_executor(
+    POOL,
+    factory(),
+    Throughput::new(3),
+  );
+  assert!(Dispatchers::with_defaults().with_fallback(&early).validate_interceptors().is_err());
 }
