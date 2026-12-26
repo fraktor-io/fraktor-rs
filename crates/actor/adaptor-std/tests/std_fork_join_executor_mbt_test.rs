@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 `quint-connect` model-based tests that replay
-//! `specs/impl/std_fork_join_executor_impl.qnt` against a real two-thread
+//! `specs/impl/std_fork_join_executor_impl.qnt` against two workers of a real
 //! `ForkJoinExecutor`, with negative controls that name the first divergence
 //! of every walk of each broken model (#118). `quint-connect` 0.1.2 reads the
 //! walks in the order of the file system, so the walk that comes first differs
@@ -24,6 +24,13 @@
 //! Every callback the pool runs is held until the replay tells it to submit a
 //! task, return, or panic. After each input the replay waits until no task
 //! waits or both workers are held, which is where the model's `settle` stops.
+//!
+//! A callback reports its return before its worker looks for the next task, and
+//! a task submitted in between rightly starts another thread. The replay
+//! therefore waits until such a worker sleeps. No public answer of a two-thread
+//! pool tells that while the other worker has no thread, so the pool has one
+//! more thread of parallelism and two threads of a [`Gauge`], which leave
+//! exactly two workers for the walks.
 //!
 //! - Observed after every step: the task each worker runs, whether its thread
 //!   replaced a panicked one, the tasks that wait, the refused submissions,
@@ -54,7 +61,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_adaptor_std::thread_pool::{ForkJoinConfig, ForkJoinExecutor};
+use fraktor_actor_adaptor_std::thread_pool::{blocking, ForkJoinConfig, ForkJoinExecutor};
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -72,6 +79,8 @@ const SEED: &str = "0x118";
 const SAMPLES: usize = 200;
 const STEPS: usize = 14;
 const WORKERS: usize = 2;
+/// The first threads of the pool, which belong to the [`Gauge`].
+const GAUGE_THREADS: usize = 2;
 /// How long the real pool gets to reach the state the model settles in.
 const SETTLE_LIMIT: Duration = Duration::from_secs(5);
 /// Keep-alive time for expiring replay walks.
@@ -205,14 +214,79 @@ fn pick_opt<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Option<T> {
   step.nondet_pick(name).and_then(|picked| T::deserialize(picked.clone()).ok())
 }
 
+/// Two threads of the pool that run no task of the model.
+///
+/// The parallelism is `WORKERS + 1`. One thread always runs, and the other
+/// stays in a [`blocking`] section, for which the pool allows one more thread.
+/// So `WORKERS` threads are left for the walks, and the pool is full exactly
+/// while all of those are active.
+///
+/// Out of its section, the second thread takes the place of the worker that has
+/// no thread: the pool is then full exactly while the other worker is active.
+struct Gauge {
+  /// Each request carries the end of the time out of the blocking section.
+  requests: Sender<Receiver<()>>,
+  /// Notes that the second thread has left or entered its section.
+  moved: Receiver<()>,
+  /// Its drop ends the thread that always runs.
+  _running: Sender<()>,
+}
+
+impl Gauge {
+  fn start(pool: &dyn DispatcherExecutor) -> Self {
+    let (requests, received) = channel::<Receiver<()>>();
+    let (moves, moved) = channel();
+    let enter = moves.clone();
+    let blocked = Runnable::new(move || {
+      let next_request = || {
+        blocking(|| {
+          enter.send(()).unwrap_or(());
+          received.recv()
+        })
+      };
+      while let Ok(end) = next_request() {
+        moves.send(()).unwrap_or(());
+        end.recv().unwrap_or(());
+      }
+    });
+    assert!(pool.execute(blocked).is_ok(), "the pool takes the blocked task of the gauge");
+    moved.recv_timeout(dilated(SETTLE_LIMIT)).expect("the gauge enters its blocking section");
+
+    let (running, end) = channel::<()>();
+    let (starts, started) = channel();
+    let runs = Runnable::new(move || {
+      starts.send(()).unwrap_or(());
+      end.recv().unwrap_or(());
+    });
+    assert!(pool.execute(runs).is_ok(), "the pool takes the running task of the gauge");
+    started.recv_timeout(dilated(SETTLE_LIMIT)).expect("the running task of the gauge starts");
+    Self { requests, moved, _running: running }
+  }
+
+  /// Runs `check` while the second thread is out of its blocking section.
+  fn unblocked(&self, check: impl FnOnce()) {
+    let (end, ended) = channel();
+    self.requests.send(ended).expect("the gauge takes requests");
+    self.moved.recv_timeout(dilated(SETTLE_LIMIT)).expect("the gauge leaves its blocking section");
+    check();
+    drop(end);
+    self.moved.recv_timeout(dilated(SETTLE_LIMIT)).expect("the gauge enters its blocking section again");
+  }
+}
+
 struct Replay {
   default_lifo: bool,
   expires: bool,
   pool: Option<Arc<dyn DispatcherExecutor>>,
+  gauge: Gauge,
+  /// Whether both workers have run at once, so that each has a thread.
+  both_started: bool,
   events: Receiver<Event>,
   sender: Sender<Event>,
   held: BTreeMap<i64, HeldTask>,
-  threads: BTreeSet<String>,
+  /// Each thread that has run a task, with its number in the model. The number
+  /// stays as it was at the first task, though `thread_number_offset` may grow.
+  threads: BTreeMap<String, Option<usize>>,
   next_thread_number: usize,
   max_ran_thread: usize,
   renewed_threads: BTreeSet<usize>,
@@ -237,17 +311,24 @@ impl Replay {
     let (sender, events) = channel();
     let mode = if lifo { TaskPeekingMode::Lifo } else { TaskPeekingMode::Fifo };
     let keep_alive = if expires { SHORT } else { LONG };
-    let config = ForkJoinConfig::new(NonZeroUsize::new(WORKERS).expect("two workers"))
+    let parallelism = WORKERS + 1;
+    let config = ForkJoinConfig::new(NonZeroUsize::new(parallelism).expect("three threads"))
+      .with_max_pool_size(NonZeroUsize::new(WORKERS + GAUGE_THREADS).expect("four threads"))
+      .with_minimum_runnable(parallelism)
       .with_task_peeking_mode(mode)
       .with_keep_alive_time(keep_alive);
+    let pool = ForkJoinExecutor::with_config("mbt-fork-join", config);
+    let gauge = Gauge::start(&pool);
     Self {
       default_lifo: lifo,
       expires,
-      pool: Some(Arc::new(ForkJoinExecutor::with_config("mbt-fork-join", config))),
+      pool: Some(Arc::new(pool)),
+      gauge,
+      both_started: false,
       events,
       sender,
       held: BTreeMap::new(),
-      threads: BTreeSet::new(),
+      threads: BTreeMap::new(),
       next_thread_number: 1,
       max_ran_thread: 0,
       renewed_threads: BTreeSet::new(),
@@ -256,7 +337,7 @@ impl Replay {
       returns: 0,
       returned: 0,
       wait_replacement_expire: None,
-      thread_number_offset: 0,
+      thread_number_offset: GAUGE_THREADS,
       next: 1,
       started: 0,
       rejected: 0,
@@ -336,15 +417,16 @@ impl Replay {
     tasks.sort_by_key(|held| held.task);
     for held in tasks {
       self.started += 1;
-      if let Some(number) = thread_number(&held.thread) {
-        let adjusted = number.saturating_sub(self.thread_number_offset);
-        self.next_thread_number = self.next_thread_number.max(adjusted + 1);
-        self.max_ran_thread = self.max_ran_thread.max(adjusted);
+      let offset = self.thread_number_offset;
+      let first_seen = || thread_number(&held.thread).map(|number| number.saturating_sub(offset));
+      if let Some(number) = *self.threads.entry(held.thread.clone()).or_insert_with(first_seen) {
+        self.next_thread_number = self.next_thread_number.max(number + 1);
+        self.max_ran_thread = self.max_ran_thread.max(number);
       }
-      self.threads.insert(held.thread.clone());
       let free = (1..).find(|worker| !self.held.contains_key(worker)).expect("a free worker number");
       self.held.insert(free, held);
     }
+    self.both_started |= self.held.len() == WORKERS;
   }
 
   /// Waits until the pool is as busy as its tasks allow, until idle threads
@@ -357,10 +439,11 @@ impl Replay {
     loop {
       let running = self.held.len() + started.len();
       let waiting = usize::try_from(self.waiting()).unwrap_or(0).saturating_sub(started.len());
-      let new_threads = started.iter().filter(|held| !self.threads.contains(&held.thread)).count();
+      let new_threads = started.iter().filter(|held| !self.threads.contains_key(&held.thread)).count();
       let live_ran = (self.threads.len() + new_threads).saturating_sub(self.ended_threads);
-      let ending =
-        self.ended_threads < self.panics || ((self.closed || self.expires) && waiting == 0 && live_ran > running);
+      // Threads that expired count as ended too, so `panics` alone does not tell
+      // that a panicked thread of an expiring pool has ended.
+      let ending = self.ended_threads < self.panics || ((self.closed || self.expires) && live_ran > running);
       let returning = self.returned < self.returns;
       if !ending && !returning && (waiting == 0 || running >= WORKERS) {
         break;
@@ -382,11 +465,22 @@ impl Replay {
     }
     self.bind(started);
     if (saw_return || saw_ended) && !self.closed && !self.expires && self.waiting() == 0 && self.held.len() < WORKERS {
-      // Observe the returning or replacement worker entering `fall_asleep`.
-      self.wait_until_not_full();
+      self.wait_until_asleep();
     }
     if let Some(expected_replacement) = self.wait_replacement_expire.take() {
       self.observe_replacement_expiry(expected_replacement);
+    }
+  }
+
+  /// Waits until the worker whose task has returned sleeps, so that the next
+  /// task wakes it instead of starting another thread. A worker that replaces a
+  /// panicked one needs no wait: it takes its place and claims or sleeps in one
+  /// step, and until then the pool counts it as starting.
+  fn wait_until_asleep(&self) {
+    if self.both_started {
+      self.wait_until_not_full();
+    } else {
+      self.gauge.unblocked(|| self.wait_until_not_full());
     }
   }
 
@@ -500,9 +594,8 @@ impl Replay {
       running: self.held.iter().map(|(worker, held)| (*worker, held.task)).collect(),
       renewed: (self.held.iter())
         .filter(|(_, held)| {
-          thread_number(&held.thread)
-            .map(|number| number.saturating_sub(self.thread_number_offset))
-            .is_some_and(|number| self.renewed_threads.contains(&number))
+          let number = self.threads.get(&held.thread).copied().flatten();
+          number.is_some_and(|number| self.renewed_threads.contains(&number))
         })
         .map(|(worker, _)| *worker)
         .collect(),
@@ -1056,4 +1149,64 @@ fn lazy_spawn_after_early_panic_tracks_renewed_slot_accurately() {
   replay.release(2, Command::Return).unwrap();
   replay.close().unwrap();
   replay.settle();
+}
+
+/// Without the wait for the returned worker to sleep, some of these tasks start
+/// a second thread (#3028).
+#[test]
+fn a_task_after_a_return_wakes_the_only_thread() {
+  let mut replay = Replay::new();
+  for _ in 0..500 {
+    replay.submit_outside().unwrap();
+    replay.settle();
+    replay.release(1, Command::Return).unwrap();
+    replay.settle();
+  }
+  let observed = replay.observe();
+  assert_eq!((observed.live, observed.max_thread), (1, 1));
+}
+
+#[test]
+fn a_thread_keeps_its_number_when_a_later_probe_moves_the_offset() {
+  let mut replay = Replay::new();
+  replay.start(1, false).unwrap();
+  replay.release(1, Command::Panic).unwrap();
+  replay.settle();
+  replay.submit_outside().unwrap();
+  replay.settle();
+  let renewed = BTreeSet::from([1]);
+  assert_eq!(replay.observe().renewed, renewed);
+
+  replay.thread_number_offset += 1;
+  assert_eq!(replay.observe().renewed, renewed, "while its task runs");
+
+  replay.release(1, Command::Return).unwrap();
+  replay.settle();
+  replay.submit_outside().unwrap();
+  replay.settle();
+  assert_eq!(replay.observe().renewed, renewed, "after it has claimed another task");
+}
+
+/// An expired thread must not stand for the panicked one, whose end may come
+/// after the start of its replacement while another task still waits.
+#[test]
+fn a_panicked_thread_is_awaited_though_another_expired_before() {
+  let mut replay = Replay::with_options(false, true);
+  let task = |task, thread: &str| HeldTask { task, thread: thread.to_owned(), commands: channel().0 };
+  replay.bind(vec![task(1, "expired-3")]);
+  replay.held.clear();
+  replay.ended_threads = 1;
+  replay.bind(vec![task(2, "panicked-4"), task(3, "running-5")]);
+  replay.held.remove(&1);
+  replay.panics = 1;
+  replay.next = 6;
+
+  let HeldTask { task, thread, commands } = task(4, "replacement-6");
+  replay.sender.send(Event::Started { task, thread, commands }).unwrap();
+  replay.sender.send(Event::Ended).unwrap();
+  replay.settle();
+
+  let observed = replay.observe();
+  assert_eq!(observed.running, BTreeMap::from([(1, 4), (2, 3)]));
+  assert_eq!((observed.waiting, observed.live), (1, 2));
 }
