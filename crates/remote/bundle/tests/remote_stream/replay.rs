@@ -255,6 +255,10 @@ impl Replayed for Harness {
         current.peer().finish();
         current.peer_ended = true;
       }),
+      | "peerCloseNotify" | "mutantIgnoreCloseNotify" => self.on_current(|current| {
+        current.peer().close_notify();
+        current.peer_ended = true;
+      }),
       | "peerReset" | "mutantResetAsEnd" => self.on_current(|current| {
         let peer = current.peer.take().expect("a peer");
         current.received_before_reset = peer.len() - current.greeting;
@@ -313,6 +317,7 @@ fn remote_stream_connection_matches_quint_spec() {
     "failInput",
     "finish",
     "init",
+    "peerCloseNotify",
     "peerFinish",
     "peerReset",
     "receive",
@@ -339,7 +344,7 @@ fn remote_stream_connection_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_stream_connection_rejects_each_mutant() {
   let ends: &[&str] = &["state.input", "state.output", "state.peer"];
-  let rows: [(&str, &str, &[&str]); 10] = [
+  let rows: [(&str, &str, &[&str]); 11] = [
     ("mutantStepCloseOnFinish", "mutantCloseOnFinish", &["state.output"]),
     ("mutantStepHalfCloseInbound", "mutantHalfCloseInbound", &["state.output"]),
     ("mutantStepShowTlsFinish", "mutantShowTlsFinish", &["state.peer"]),
@@ -349,6 +354,7 @@ fn remote_stream_connection_rejects_each_mutant() {
     ("mutantStepResetAsEnd", "mutantResetAsEnd", &["state.output"]),
     ("mutantStepCloseOnPeerEnd", "mutantCloseOnPeerEnd", &["state.input"]),
     ("mutantStepCloseOnCancel", "mutantCloseOnCancel", &["state.input", "state.peer"]),
+    ("mutantStepIgnoreCloseNotify", "mutantIgnoreCloseNotify", ends),
     ("mutantStepLoseMessage", "mutantLoseMessage", &["state.received"]),
   ];
   for (step, action, governed) in rows {

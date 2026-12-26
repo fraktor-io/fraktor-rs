@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 use core::mem;
 
+use fraktor_remote_kernel_domain::framing::TlsRecordPart;
 use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor};
 use fraktor_stream_port::{
   tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession},
@@ -29,23 +30,23 @@ use fraktor_stream_port::{
 #[path = "tls_record_feeder_test.rs"]
 mod tests;
 
-/// The header of a record: its type, a version, and the length of the rest (RFC 8446, section 5.1).
-const RECORD_HEADER: usize = 5;
 /// The most plaintext in one record (RFC 8446, section 5.1).
 const MAX_PLAINTEXT: usize = 1 << 14;
 
 /// Takes one record at a time, as an `SSLEngine` does, so that the end of the handshake never comes together
 /// with plaintext that no verifier has allowed.
 ///
-/// An end that the peer announces with `close_notify` counts when the transport ends, which a peer does right
-/// after it. [`TlsStage`](fraktor_stream_kernel::kernel::io::tls::TlsStage) would keep the connection open
-/// for an engine that is done before that.
+/// The `close_notify` of the peer is [`TlsEngineStatus::Closed`] and asks for an answer with
+/// [`TlsHandshakeStatus::NeedWrap`], also while the transport stays open. The answer follows `close_outbound`, so
+/// that plaintext that was accepted before can still go first.
 pub(super) struct TlsRecordFeeder {
   processor: Box<dyn TlsRecordProcessor>,
   /// Records that the processor wants to send on its own: the handshake, an alert, or a session ticket.
   pending: Vec<u8>,
   /// How much of the current record is still to come.
   record_left: usize,
+  /// Plaintext from before there is a session, such as early data.
+  early: Vec<u8>,
   has_reported_session: bool,
   has_failed: bool,
   is_outbound_closed: bool,
@@ -61,6 +62,7 @@ impl TlsRecordFeeder {
       processor,
       pending: Vec::new(),
       record_left: 0,
+      early: Vec::new(),
       has_reported_session: false,
       has_failed: false,
       is_outbound_closed: false,
@@ -88,13 +90,32 @@ impl TlsRecordFeeder {
 
   /// How much of `source` belongs to the current record, or `None` when its header is not complete.
   fn next_part(&mut self, source: &[u8]) -> Option<usize> {
-    if self.record_left == 0 {
-      let header = source.first_chunk::<RECORD_HEADER>()?;
-      self.record_left = RECORD_HEADER + usize::from(u16::from_be_bytes([header[3], header[4]]));
+    let length = source.first_chunk::<{ TlsRecordPart::HEADER }>().map(|header| [header[3], header[4]]);
+    let part = TlsRecordPart::next(self.record_left, length, source.len())?;
+    self.record_left = part.left();
+    Some(part.taken())
+  }
+
+  /// Decrypts `ciphertext`. Plaintext leaves only once the session is there, for the verifier to judge.
+  fn receive(&mut self, ciphertext: &[u8], destination: &mut Vec<u8>) -> Result<(), TlsError> {
+    if self.has_reported_session {
+      destination.append(&mut self.early);
+      return self.processor.receive(ciphertext, destination);
     }
-    let taken = self.record_left.min(source.len());
-    self.record_left -= taken;
-    Some(taken)
+    self.processor.receive(ciphertext, &mut self.early)?;
+    if self.processor.session().is_some() && !self.processor.is_inbound_done() {
+      destination.append(&mut self.early);
+    }
+    Ok(())
+  }
+
+  /// What the record that has just been read means for the stage (`TlsGraphStage.scala:341-347`, `511-544`).
+  fn status_after_record(&mut self) -> (TlsEngineStatus, TlsHandshakeStatus) {
+    match (self.processor.is_inbound_done(), self.is_outbound_closed) {
+      | (false, _) => (TlsEngineStatus::Ok, self.status_after_call()),
+      | (true, false) => (TlsEngineStatus::Closed, TlsHandshakeStatus::NeedWrap),
+      | (true, true) => (TlsEngineStatus::Closed, self.handshake_status()),
+    }
   }
 }
 
@@ -126,7 +147,7 @@ impl TlsEnginePort for TlsRecordFeeder {
       });
     };
     let before = destination.len();
-    let received = self.processor.receive(&source[..consumed], destination);
+    let received = self.receive(&source[..consumed], destination);
     // The alert for a record that was refused, too.
     let collected = self.collect_pending();
     if let Err(error) = received {
@@ -134,9 +155,10 @@ impl TlsEnginePort for TlsRecordFeeder {
       return Err(engine_error(&error));
     }
     collected?;
+    let (status, handshake_status) = self.status_after_record();
     Ok(TlsEngineResult {
-      status: TlsEngineStatus::Ok,
-      handshake_status: self.status_after_call(),
+      status,
+      handshake_status,
       bytes_consumed: consumed,
       bytes_produced: destination.len() - before,
     })
@@ -172,11 +194,13 @@ impl TlsEnginePort for TlsRecordFeeder {
     // The alert is the last word of an engine that has failed.
     if !self.has_failed && !mem::replace(&mut self.is_outbound_closed, true) {
       self.processor.close_outbound();
+      // `close_notify` waits to be sent now. An engine that cannot make it has nothing more to say.
+      self.has_failed = self.collect_pending().is_err();
     }
   }
 
   fn is_inbound_done(&self) -> bool {
-    false
+    self.processor.is_inbound_done()
   }
 
   fn is_outbound_done(&self) -> bool {

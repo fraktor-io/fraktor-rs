@@ -39,6 +39,8 @@ struct View {
   tls: Option<Connection>,
   bytes: Vec<u8>,
   seen: Seen,
+  /// Whether `close_notify` has come from this side.
+  is_answered: bool,
   /// Why the peer refuses the connection.
   refusal: Option<rustls::Error>,
 }
@@ -66,6 +68,7 @@ impl View {
           let mut plaintext = vec![0; state.plaintext_bytes_to_read()];
           tls.reader().read_exact(&mut plaintext).expect("the decrypted bytes");
           self.bytes.extend(plaintext);
+          self.is_answered |= state.peer_has_closed();
           if state.peer_has_closed() && self.seen == Seen::Nothing {
             self.seen = Seen::End;
           }
@@ -100,7 +103,8 @@ fn read_all(view: &Mutex<View>, mut stream: TcpStream) {
 
 impl Peer {
   pub(crate) fn new(stream: TcpStream, tls: Option<Connection>) -> Self {
-    let view = Arc::new(Mutex::new(View { tls, bytes: Vec::new(), seen: Seen::Nothing, refusal: None }));
+    let view =
+      Arc::new(Mutex::new(View { tls, bytes: Vec::new(), seen: Seen::Nothing, is_answered: false, refusal: None }));
     // A client speaks first.
     if let Some(tls) = &mut lock(&view).tls {
       flush(tls, &mut &stream);
@@ -130,12 +134,17 @@ impl Peer {
     self.send_in_pieces(bytes, usize::MAX);
   }
 
-  /// Ends the output, with `close_notify` when there is TLS.
-  pub(crate) fn finish(&self) {
+  /// Sends `close_notify` when there is TLS, and leaves the transport open.
+  pub(crate) fn close_notify(&self) {
     if let Some(tls) = &mut lock(&self.view).tls {
       tls.send_close_notify();
       flush(tls, &mut &self.stream);
     }
+  }
+
+  /// Ends the output, with `close_notify` when there is TLS.
+  pub(crate) fn finish(&self) {
+    self.close_notify();
     self.stream.shutdown(Shutdown::Write).expect("shutdown");
   }
 
@@ -164,6 +173,10 @@ impl Peer {
 
   pub(crate) fn seen(&self) -> Seen {
     lock(&self.view).seen
+  }
+
+  pub(crate) fn is_answered(&self) -> bool {
+    lock(&self.view).is_answered
   }
 
   pub(crate) fn refusal(&self) -> Option<rustls::Error> {
