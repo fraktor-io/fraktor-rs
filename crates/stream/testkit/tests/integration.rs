@@ -86,6 +86,8 @@ mod merge_hub_spec;
 mod partition_hub_release_spec;
 mod partition_hub_spec;
 mod resizable_multi_reader_ring_buffer_spec;
+mod restart_spec;
+mod restart_streams;
 mod retry_flow_spec;
 mod reverse_arrow_spec;
 mod runnable_graph_spec;

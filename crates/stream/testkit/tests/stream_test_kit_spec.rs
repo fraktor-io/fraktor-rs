@@ -356,7 +356,7 @@ fn expect_next_n_given_specific_elements_for_java_list() {
     .expect_complete();
 }
 
-fn dilated(duration: Duration) -> Duration {
+pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()
     .and_then(|value| value.trim().parse::<f64>().ok())

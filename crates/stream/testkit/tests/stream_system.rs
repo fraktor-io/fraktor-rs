@@ -33,7 +33,7 @@ use fraktor_stream_kernel::kernel::{
 /// A materializer together with the actor system that hosts its islands.
 pub(crate) struct StreamSystem {
   materializer: StreamMaterializer,
-  _system: ActorSystem,
+  system: ActorSystem,
 }
 
 impl StreamSystem {
@@ -54,6 +54,10 @@ impl StreamSystem {
     Self::with_materializer(StreamMaterializer::from_attributes(attributes), ids)
   }
 
+  pub(crate) const fn actors(&mut self) -> &mut ActorSystem {
+    &mut self.system
+  }
+
   fn with_materializer(materializer: StreamMaterializer, ids: &[&str]) -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let default = boundary.default_dispatcher_executor_factory().expect("default executor");
@@ -65,7 +69,7 @@ impl StreamSystem {
     let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
     let system = ActorSystem::with_setup("StreamSpec", boundary, setup);
     let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
-    Self { materializer: materializer.with_supervisor(&supervisor), _system: system }
+    Self { materializer: materializer.with_supervisor(&supervisor), system }
   }
 }
 
