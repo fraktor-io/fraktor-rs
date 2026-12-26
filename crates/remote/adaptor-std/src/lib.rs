@@ -22,6 +22,7 @@
 mod recording_flight_recorder;
 mod std_remote_clock;
 pub mod tcp;
+pub mod tls;
 mod tracing_flight_recorder;
 mod transport_kind;
 

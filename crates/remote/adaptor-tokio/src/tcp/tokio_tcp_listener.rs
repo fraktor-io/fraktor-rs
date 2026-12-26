@@ -18,11 +18,14 @@
 
 use std::io::Error as IoError;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
+use fraktor_remote_port::tls::RemoteTlsEnginePort;
 use fraktor_remote_port::RemoteFlightRecorderPort;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
-use crate::{tcp::TokioTcpConnection, TokioBindConfig, TokioTransportError};
+use super::{TokioTcpConnection, TokioTlsHandshake};
+use crate::{TokioBindConfig, TokioTransportError};
 
 /// Bound Tokio asynchronous TCP listener for Artery connections.
 #[derive(Debug)]
@@ -68,10 +71,32 @@ impl TokioTcpListener {
   /// Accepts one inbound TCP connection.
   ///
   /// # Errors
-  /// Returns [`TokioTransportError::Io`] if accepting or configuring the socket fails.
+  /// Returns [`TokioTransportError::Io`] if accepting or configuring the socket fails, and
+  /// [`TokioTransportError::PlaintextRefused`] when the configured transport encrypts.
   pub async fn accept(&self) -> Result<TokioTcpConnection, TokioTransportError> {
+    if self.config.transport.is_tls() {
+      return Err(TokioTransportError::PlaintextRefused);
+    }
+    TokioTcpConnection::from_stream(self.accept_stream().await?, &self.config)
+  }
+
+  /// Accepts one inbound TCP connection and leaves its TLS handshake to the caller
+  /// (`ArteryTcpTransport.scala:253-263`).
+  ///
+  /// # Errors
+  /// Returns [`TokioTransportError::Io`] if accepting the socket fails, and
+  /// [`TokioTransportError::Tls`] when `engines` creates no engine.
+  pub async fn accept_tls(
+    &self,
+    engines: &Arc<dyn RemoteTlsEnginePort>,
+  ) -> Result<TokioTlsHandshake, TokioTransportError> {
+    let stream = self.accept_stream().await?;
+    TokioTlsHandshake::server(stream, &self.bind_host, self.bind_port, &self.config, engines)
+  }
+
+  async fn accept_stream(&self) -> Result<TcpStream, TokioTransportError> {
     let (stream, _) = self.listener.accept().await.map_err(|err| TokioTransportError::Io(err.to_string()))?;
-    TokioTcpConnection::from_stream(stream, &self.config)
+    Ok(stream)
   }
 
   /// Stops the listener and records the shutdown event.

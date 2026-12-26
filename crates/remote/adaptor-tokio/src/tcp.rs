@@ -18,6 +18,8 @@
 
 mod tokio_tcp_connection;
 mod tokio_tcp_listener;
+mod tokio_tls_handshake;
 
 pub use tokio_tcp_connection::TokioTcpConnection;
 pub use tokio_tcp_listener::TokioTcpListener;
+pub use tokio_tls_handshake::TokioTlsHandshake;
