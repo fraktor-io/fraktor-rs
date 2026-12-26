@@ -39,6 +39,35 @@ inductive base.Base where
 | NewSpec : base.Base
 | Known : row.Row → base.Base
 
+/-- [spec_kind_domain::caution::citation_verdict::CitationVerdict]
+    Source: 'spec-kind-domain/src/caution/citation_verdict.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive caution.citation_verdict.CitationVerdict where
+| Recorded : caution.citation_verdict.CitationVerdict
+| DayNotRecorded : caution.citation_verdict.CitationVerdict
+| NotLasting : caution.citation_verdict.CitationVerdict
+| Orphan : caution.citation_verdict.CitationVerdict
+
+/-- [spec_kind_domain::caution::link_verdict::LinkVerdict]
+    Source: 'spec-kind-domain/src/caution/link_verdict.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive caution.link_verdict.LinkVerdict where
+| Noted : caution.link_verdict.LinkVerdict
+| Legacy : caution.link_verdict.LinkVerdict
+| Missing : caution.link_verdict.LinkVerdict
+| StaleRow : caution.link_verdict.LinkVerdict
+
+/-- [spec_kind_domain::caution::standing::Standing]
+    Source: 'spec-kind-domain/src/caution/standing.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive caution.standing.Standing where
+| Absent : caution.standing.Standing
+| Temporary : caution.standing.Standing
+| Lasting : caution.standing.Standing
+
 /-- [spec_kind_domain::kind::Kind]
     Source: 'spec-kind-domain/src/kind.rs', lines 4:0-11:1
     Visibility: public -/

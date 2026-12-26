@@ -713,4 +713,4 @@ module task_slot_impl {
 
 `docs/verification/spec-caution.lock` は、この規則より前からある対の一覧で、1 行に `<項目> <仕様のファイル名>` と書く。行の数は増えない。base にない行（`ratchet-growth`）、順に並んでいない行と重複した行（`ratchet-row`）、base にあるファイルがなくなること（`ratchet-gone`）は、どれもエラーになる。実行のたびに、行ごとに `warning[qnt-spec-lint/caution-link]` を出し、GitHub Actions では `::warning` の注釈も出す。行がなくなると、ファイルを消すように求める。
 
-どちらからも相手を挙げていない違いは、コマンドには見えない。項目にある日付が承認の日かどうかも分からない。この 2 つはレビューで確かめる。判定は `spec-kind-domain::caution` の `judge_citation` と `judge_link` にあり、すべての入力について試験する。`tools/xtask/tests/qnt_spec_lint.rs` は、それぞれの場合についてコマンドを実行する。
+どちらからも相手を挙げていない違いは、コマンドには見えない。項目にある日付が承認の日かどうかも分からない。この 2 つはレビューで確かめる。判定は `spec-kind-domain::caution` の `judge_citation` と `judge_link` にあり、すべての入力について `tools/lean/tooling/SpecKind/Caution.lean` で証明する。`tools/xtask/tests/qnt_spec_lint.rs` は、それぞれの場合についてコマンドを実行する。

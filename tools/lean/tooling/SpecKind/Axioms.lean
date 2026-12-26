@@ -63,3 +63,7 @@ import SpecKind
 #print axioms spec_kind_domain.no_row_excuses
 #print axioms spec_kind_domain.broken_header_fails
 #print axioms spec_kind_domain.legacy_row_iff
+#print axioms spec_kind_domain.caution_citation_iff
+#print axioms spec_kind_domain.caution_orphan_iff
+#print axioms spec_kind_domain.caution_link_iff
+#print axioms spec_kind_domain.caution_link_stands_iff
