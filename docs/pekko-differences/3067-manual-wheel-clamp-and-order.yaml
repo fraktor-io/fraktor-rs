@@ -1,0 +1,28 @@
+category: Temporary
+topic: On a wheel moved by hand, an overdue task moves to the next tick, and two driving threads have no fixed order
+pekko_source: >-
+  Pekko v2.0.0 `testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:68-134`
+  (a scheduler driven by hand has no wheel: a task keeps its time, `currentTime + initialDelay` (114),
+  a delay of zero or less runs in the scheduling call (118-119), and a drive runs the tasks that are
+  due in the order of their times (83-90, 93-108));
+  `actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267` (one
+  `timerThread` steps the wheel) and 291-302 (`offset = futureTick - tick`, without a lower limit)
+current_behavior: >-
+  Both cases occur only on a wheel that has no thread of its own.
+  (a) A scheduling call files its task into the wheel itself (`SchedulerInner::file_queue`,
+  `WheelState::file`). Its delay counts from the call, so it does not read the clock again when another
+  thread moves the wheel in between. A task whose tick the wheel has passed by then goes to the next
+  tick (`WheelSlot::for_task`, `crates/actor/kernel-domain/src/actor/wheel_slot.rs:59-61`).
+  (b) `WeakActorSystem::run_until_idle` and `run_one`, and the tick drivers of the adaptors, which step
+  as `TickDriver::Manual` (`crates/actor/adaptor-std/src/revolver_scheduler_driver.rs:107`,
+  `crates/actor/adaptor-tokio/src/tokio_tick_driver.rs:117`), can step one wheel from two threads. A step
+  reads the clock again when the wheel moved after its read, so no step uses an old time. But each thread
+  runs the tasks of its tick outside the lock of the wheel, so tasks of successive ticks can run in
+  either order.
+  No permanent exception has been approved.
+issue: '#3067'
+resolution_plan: >-
+  File an overdue task as `ExplicitlyTriggeredScheduler` does and remove the lower limit in
+  `WheelSlot::for_task` with its model and proofs, serialize the steps of a wheel moved by hand, and
+  delete this entry.
+status: open
