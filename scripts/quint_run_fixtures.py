@@ -90,12 +90,7 @@ _RELATIVE_IMPORT_RE = re.compile(r'(\b(?:import|export)\b[^\n]*\bfrom\s+")(\.\.?
 
 
 def _materialize_external_imports(
-    source: str,
-    source_dir: Path,
-    target_dir: Path,
-    *,
-    specs_root: Path | None,
-    copied: dict[Path, Path],
+    source: str, source_dir: Path, target_dir: Path, *, specs_root: Path | None, copied: dict[Path, Path]
 ) -> str:
     """Copy relative imports that escape `specs_root` into `target_dir` and rewrite their `from` paths."""
 
@@ -112,11 +107,7 @@ def _materialize_external_imports(
             dest = target_dir / dest_name
             copied[resolved] = dest
             nested = _materialize_external_imports(
-                resolved.read_text(),
-                resolved.parent,
-                target_dir,
-                specs_root=None,
-                copied=copied,
+                resolved.read_text(), resolved.parent, target_dir, specs_root=None, copied=copied
             )
             dest.write_text(nested)
         rel_dest = os.path.relpath(copied[resolved], target_dir).replace("\\", "/")
