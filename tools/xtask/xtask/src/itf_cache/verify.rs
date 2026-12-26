@@ -13,8 +13,9 @@ use serde_json::Value;
 
 use super::{
   domain::{
-    check_mutant_baseline_divergence, compute_sha256_hex, compute_trace_states_fingerprint, is_mutant_entry_id,
-    is_safe_rel_path, validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue,
+    check_mutant_baseline_divergence, compute_baseline_states_fingerprint, compute_sha256_hex,
+    compute_trace_states_fingerprint, is_mutant_entry_id, is_safe_rel_path, validate_entry_schema, verify_coverage,
+    verify_entry, Manifest, ManifestEntry, ObservedEntry, VerificationIssue,
   },
   qnt_closure::collect_qnt_closure,
 };
@@ -39,25 +40,34 @@ pub(crate) fn load_manifest(manifest_path: &Path) -> Result<Manifest, String> {
   Ok(manifest)
 }
 
-/// Fingerprint the states of the cached trace at `trace`, or return `None` when no such file
-/// exists.
+/// Read the cached trace at `trace`, or return `None` when no such file exists.
 ///
 /// Entries that a run did not select are not schema-checked, so the path is checked here before the
 /// file is opened.
-pub(crate) fn load_trace_fingerprint(root: &Path, trace: &str) -> Result<Option<String>, String> {
+fn read_trace(root: &Path, trace: &str) -> Result<Option<Vec<u8>>, String> {
   if !is_safe_rel_path(trace) || !trace.ends_with(".json") {
     return Err(format!("`trace` must be a safe repo-relative `.json` path, got `{trace}`"));
   }
   match fs::read(root.join(trace)) {
-    | Ok(bytes) => compute_trace_states_fingerprint(&bytes).map(Some).map_err(|err| format!("`{trace}`: {err}")),
+    | Ok(bytes) => Ok(Some(bytes)),
     | Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
     | Err(err) => Err(format!("read `{trace}`: {err}")),
   }
 }
 
-/// Fingerprint a sibling baseline trace, which must exist for the divergence guard to hold.
-pub(crate) fn load_baseline_fingerprint(root: &Path, trace: &str) -> Result<String, String> {
-  load_trace_fingerprint(root, trace)?.ok_or_else(|| format!("`{trace}` does not exist"))
+/// Fingerprint the states of the cached trace at `trace`, or return `None` when no such file
+/// exists.
+pub(crate) fn load_trace_fingerprint(root: &Path, trace: &str) -> Result<Option<String>, String> {
+  let bytes = read_trace(root, trace)?;
+  bytes.map(|bytes| compute_trace_states_fingerprint(&bytes)).transpose().map_err(|err| format!("`{trace}`: {err}"))
+}
+
+/// Fingerprint the trace of a sibling baseline entry. For the divergence guard to hold, the file
+/// must exist and match the `itf_json_hash` of the entry.
+pub(crate) fn load_baseline_fingerprint(root: &Path, baseline: &ManifestEntry) -> Result<String, String> {
+  let trace = &baseline.trace;
+  let bytes = read_trace(root, trace)?.ok_or_else(|| format!("`{trace}` does not exist"))?;
+  compute_baseline_states_fingerprint(&bytes, &baseline.itf_json_hash).map_err(|err| format!("`{trace}`: {err}"))
 }
 
 /// Collect distinct `.qnt` spec paths registered under `mbt-replays/*.json` with `job == "quint"`.
@@ -148,7 +158,7 @@ pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
           if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, &manifest, |sib_id, sib| {
             baseline_states_cache
               .entry(sib_id.to_owned())
-              .or_insert_with(|| load_baseline_fingerprint(&options.root, &sib.trace))
+              .or_insert_with(|| load_baseline_fingerprint(&options.root, sib))
               .clone()
           }) {
             entry_issues.push(issue);

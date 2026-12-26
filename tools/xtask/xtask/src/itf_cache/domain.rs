@@ -330,6 +330,19 @@ pub(crate) fn compute_trace_states_fingerprint(bytes: &[u8]) -> Result<String, S
   Ok(encode_lower_hex(&hasher.finalize()))
 }
 
+/// Fingerprint the states of a baseline trace after checking its bytes against the `itf_json_hash`
+/// that the manifest records for it (#2957).
+///
+/// An edited or stale file no longer shows the states of the baseline, so a mutant that differs from
+/// it proves nothing.
+pub(crate) fn compute_baseline_states_fingerprint(bytes: &[u8], itf_json_hash: &str) -> Result<String, String> {
+  let actual = compute_sha256_hex(bytes);
+  if actual != itf_json_hash {
+    return Err(format!("itf_json_hash mismatch (manifest={itf_json_hash}, actual={actual})"));
+  }
+  compute_trace_states_fingerprint(bytes)
+}
+
 /// Guard a mutant negative-control entry against matching any sibling non-mutant baseline entry for
 /// the same `spec`, either by raw `itf_json_hash` or by canonical semantic `states` payload
 /// (#2957).
@@ -1025,12 +1038,12 @@ pub(crate) fn verify_manifest(
         if is_mutant_entry_id(entry_id) {
           if let Some(bytes) = &observed.trace_bytes {
             if compute_sha256_hex(bytes) == entry.itf_json_hash {
-              if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, manifest, |sib_id, _| {
+              if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, manifest, |sib_id, sib| {
                 observations
                   .get(sib_id)
                   .and_then(|obs| obs.trace_bytes.as_deref())
                   .ok_or_else(|| "trace does not exist".to_owned())
-                  .and_then(compute_trace_states_fingerprint)
+                  .and_then(|trace| compute_baseline_states_fingerprint(trace, &sib.itf_json_hash))
               }) {
                 issues.push(issue);
               }

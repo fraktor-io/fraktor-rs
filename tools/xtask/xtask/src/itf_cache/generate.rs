@@ -233,7 +233,7 @@ fn stage_trace(
 
   if job.staged_closure.is_some() {
     let issue = check_mutant_baseline_divergence(&job.entry_id, &entry, &trace_bytes, manifest, |_, sibling| {
-      load_baseline_fingerprint(&options.root, &sibling.trace)
+      load_baseline_fingerprint(&options.root, sibling)
     });
     if let Some(issue) = issue {
       return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
