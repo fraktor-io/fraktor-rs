@@ -60,7 +60,7 @@ pub(super) struct Asked {
 /// What reached the producer controller since it was last taken.
 #[derive(Default)]
 pub(super) struct Record {
-  pub(super) requests: Vec<Asked>,
+  requests: Vec<Asked>,
   /// `support_resend` of every request.
   supports: Vec<bool>,
   pub(super) acks: Vec<u64>,
@@ -70,6 +70,19 @@ pub(super) struct Record {
 
 /// An actor that keeps its messages. Once the actors are at rest, an empty inbox means that
 /// nothing was sent, without waiting.
+impl Record {
+  pub(super) fn is_quiet(&self) -> bool {
+    self.requests.is_empty() && self.resends.is_empty()
+  }
+
+  /// The requests since the last call, whose `support_resend` follows from `settings`.
+  pub(super) fn take_requests(&mut self, settings: &ConsumerControllerSettings) -> Vec<Asked> {
+    let expected = !settings.only_flow_control;
+    assert!(self.supports.drain(..).all(|support| support == expected), "support_resend must be {expected}");
+    take(&mut self.requests)
+  }
+}
+
 pub(super) struct Inbox<M: Send + 'static> {
   pub(super) actor_ref: ActorRef<M>,
   messages: Arc<Mutex<VecDeque<M>>>,
@@ -190,7 +203,6 @@ pub(super) fn watch<T: Clone + Send + Sync + 'static>(
       Behaviors::same()
     })
   }));
-  settle(kit);
   stopped
 }
 
@@ -321,10 +333,7 @@ impl DeliveryPath {
   }
 
   pub(super) fn take_requests(&self) -> Vec<Asked> {
-    let mut record = self.record.lock().expect("record");
-    let expected = !self.settings.only_flow_control;
-    assert!(record.supports.drain(..).all(|support| support == expected), "support_resend must be {expected}");
-    take(&mut record.requests)
+    self.record.lock().expect("record").take_requests(&self.settings)
   }
 
   pub(super) fn take_acks(&self) -> Vec<u64> {

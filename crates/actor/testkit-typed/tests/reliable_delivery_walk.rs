@@ -20,7 +20,7 @@
 use std::{
   cell::RefCell,
   fmt::Debug,
-  fs, io,
+  fs, io, mem,
   path::{Path, PathBuf},
   rc::Rc,
 };
@@ -53,13 +53,22 @@ pub(super) struct Divergence<O> {
   pub(super) actual: O,
 }
 
-pub(super) type Mismatch<O> = Rc<RefCell<Option<Divergence<O>>>>;
+/// The first divergence of every trace.
+#[derive(Debug)]
+pub(super) struct Verdicts<O> {
+  divergences: Vec<Divergence<O>>,
+  /// Whether the trace that runs has diverged. The rest of it is skipped.
+  diverged: bool,
+}
+
+pub(super) type Judge<O> = Rc<RefCell<Verdicts<O>>>;
 
 #[derive(Debug, Deserialize)]
 #[serde(from = "O", bound = "O: DeserializeOwned")]
 pub(super) struct Snapshot<O> {
   state: O,
-  runtime: Option<(String, Mismatch<O>)>,
+  /// The action and the judge of a mutant, on the side of the controllers.
+  runtime: Option<(String, Option<Judge<O>>)>,
 }
 
 impl<O> From<O> for Snapshot<O> {
@@ -69,26 +78,32 @@ impl<O> From<O> for Snapshot<O> {
 }
 
 impl<O: Clone + PartialEq> PartialEq for Snapshot<O> {
+  /// A judge records a difference and reports agreement, so that the next trace is judged too.
   fn eq(&self, other: &Self) -> bool {
     if self.state == other.state {
       return true;
     }
     let (model, actual) = if self.runtime.is_some() { (other, self) } else { (self, other) };
-    if let Some((action, mismatch)) = &actual.runtime {
-      mismatch.borrow_mut().get_or_insert_with(|| Divergence {
+    let Some((action, Some(judge))) = &actual.runtime else {
+      return false;
+    };
+    let mut verdicts = judge.borrow_mut();
+    if !verdicts.diverged {
+      verdicts.diverged = true;
+      verdicts.divergences.push(Divergence {
         action: action.clone(),
         model: model.state.clone(),
         actual: actual.state.clone(),
       });
     }
-    false
+    true
   }
 }
 
 impl<W: Walk> State<WalkDriver<W>> for Snapshot<W::Observation> {
   fn from_driver(driver: &WalkDriver<W>) -> Result<Self> {
     let walk = driver.walk.as_ref().expect("init before state");
-    Ok(Self { state: walk.observe(), runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))) })
+    Ok(Self { state: walk.observe(), runtime: Some((driver.action.clone(), driver.judge.clone())) })
   }
 }
 
@@ -96,12 +111,25 @@ impl<W: Walk> State<WalkDriver<W>> for Snapshot<W::Observation> {
 pub(super) struct WalkDriver<W: Walk> {
   walk: Option<W>,
   action: String,
-  pub(super) mismatch: Mismatch<W::Observation>,
+  /// Only for a mutant.
+  judge: Option<Judge<W::Observation>>,
 }
 
 impl<W: Walk> Default for WalkDriver<W> {
   fn default() -> Self {
-    Self { walk: None, action: String::new(), mismatch: Mismatch::default() }
+    Self { walk: None, action: String::new(), judge: None }
+  }
+}
+
+impl<W: Walk> WalkDriver<W> {
+  /// A driver for a mutant, which records the first divergence of every trace.
+  pub(super) fn judging() -> (Self, Judge<W::Observation>) {
+    let judge = Rc::new(RefCell::new(Verdicts { divergences: Vec::new(), diverged: false }));
+    (Self { judge: Some(Rc::clone(&judge)), ..Self::default() }, judge)
+  }
+
+  fn has_diverged(&self) -> bool {
+    self.judge.as_ref().is_some_and(|judge| judge.borrow().diverged)
   }
 }
 
@@ -112,6 +140,11 @@ impl<W: Walk> ReplayDriver for WalkDriver<W> {
     step.action_taken().clone_into(&mut self.action);
     if self.action == "init" {
       self.walk = Some(W::begin());
+      if let Some(judge) = &self.judge {
+        judge.borrow_mut().diverged = false;
+      }
+    } else if self.has_diverged() {
+      return Ok(());
     } else if !self.walk.as_mut().expect("init before a step").perform(&self.action) {
       return Err(io::Error::other(format!("unexpected action {}", self.action)).into());
     }
@@ -168,11 +201,12 @@ pub(super) fn mutant_copy(spec: &str, from: &str, to: &str) -> MutantCopy {
   MutantCopy::write(spec, &source.replace(from, to))
 }
 
-/// The state that made the replay of a broken version fail.
-pub(super) fn divergence<O: Debug>(replayed: Result, mismatch: &Mismatch<O>) -> Divergence<O> {
-  let error = replayed.expect_err("the mutant must diverge from the controllers");
-  let recorded = mismatch.borrow_mut().take();
-  recorded.unwrap_or_else(|| panic!("the mutant must record a state divergence: {error:#}"))
+/// The first divergence of every trace of a mutant that has one.
+pub(super) fn divergences<O>(replayed: Result, judge: &Judge<O>) -> Vec<Divergence<O>> {
+  replayed.expect("the replay reaches the end of every trace");
+  let divergences = mem::take(&mut judge.borrow_mut().divergences);
+  assert!(!divergences.is_empty(), "the mutant must diverge from the controllers");
+  divergences
 }
 
 #[test]

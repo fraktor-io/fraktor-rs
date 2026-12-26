@@ -16,12 +16,9 @@
 
 //! Consumer controllers that use flow control and do not ask for lost messages again (#433).
 
-use std::{
-  rc::Rc,
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-  },
+use std::sync::{
+  atomic::{AtomicBool, Ordering},
+  Arc,
 };
 
 use fraktor_actor_typed::{
@@ -39,7 +36,7 @@ use super::{
   reliable_delivery_path::{asked, flow_control_path, settings, Asked, DeliveryPath, Inbox},
   reliable_delivery_retry_test::{settle, DebugFilter, ManualClock},
   reliable_delivery_walk::{
-    cached, divergence, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
+    cached, divergences, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
   },
 };
 
@@ -259,11 +256,10 @@ fn assert_rejects_mutants(spec: &str, name: &str, from: &str, to: &str, driver: 
   run_mbt(copy.path().to_str().expect("a UTF-8 path"), driver)
 }
 
-fn mutant(name: &str, from: &str, to: &str) -> Divergence<Observation> {
-  let driver = WalkDriver::default();
-  let mismatch = Rc::clone(&driver.mismatch);
+fn mutant(name: &str, from: &str, to: &str) -> Vec<Divergence<Observation>> {
+  let (driver, judge) = WalkDriver::judging();
   let replayed = assert_rejects_mutants(SPEC, name, from, to, driver);
-  divergence(replayed, &mismatch)
+  divergences(replayed, &judge)
 }
 
 #[test]
@@ -275,49 +271,53 @@ fn only_flow_control_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_window_that_is_not_expanded() {
-  let divergence = mutant(
+  for divergence in mutant(
     "window_not_expanded",
     "if (asked.through <= following) following + (asked.through - asked.confirmed) else asked.through",
     "asked.through",
-  );
-  // The window that is too small shows with the retry, or when a later message uses it up.
-  let expected = Observation { demand: Demand { open: true, ..divergence.model.demand }, ..divergence.model.clone() };
-  assert!(!divergence.model.demand.open, "the mutant asks for no message: {divergence:?}");
-  assert_eq!(divergence.actual, expected, "only the demand differs");
+  ) {
+    // The window that is too small shows with the retry, or when a later message uses it up.
+    let expected = Observation { demand: Demand { open: true, ..divergence.model.demand }, ..divergence.model.clone() };
+    assert!(!divergence.model.demand.open, "the mutant asks for no message: {divergence:?}");
+    assert_eq!(divergence.actual, expected, "only the demand differs");
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_retry_that_keeps_the_window() {
-  let divergence = mutant(
+  for divergence in mutant(
     "retry_keeps_the_window",
     "val requested = if (received > 0) received + WINDOW / 2 else window",
     "val requested = window",
-  );
-  assert_eq!(divergence.action, "retry");
-  assert_ne!(divergence.model.asked[0].through, divergence.actual.asked[0].through);
+  ) {
+    assert_eq!(divergence.action, "retry");
+    assert_ne!(divergence.model.asked[0].through, divergence.actual.asked[0].through);
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_first_mark_on_every_connecting_message() {
-  let divergence = mutant(
+  for divergence in mutant(
     "every_connecting_message_is_first",
     "marked' = if (waits) marked else seq == first,",
     "marked' = if (waits) marked else (connects or seq == first),",
-  );
-  assert_eq!(divergence.action, "confirm");
-  assert_eq!((divergence.model.asked.len(), divergence.actual.asked.len()), (1, 0));
+  ) {
+    assert_eq!(divergence.action, "confirm");
+    assert_eq!((divergence.model.asked.len(), divergence.actual.asked.len()), (1, 0));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_gap_that_is_not_delivered() {
-  let divergence = mutant(
+  for divergence in mutant(
     "gap_not_delivered",
     "delivered' = if (waits) delivered else seq,",
     "delivered' = if (waits) delivered else if (connects or seq == received + 1) seq else 0,",
-  );
-  assert_eq!(divergence.action, "send");
-  assert_eq!((divergence.model.delivered, divergence.actual.delivered), (0, divergence.actual.demand.sent));
+  ) {
+    assert_eq!(divergence.action, "send");
+    assert_eq!((divergence.model.delivered, divergence.actual.delivered), (0, divergence.actual.demand.sent));
+  }
 }

@@ -41,7 +41,10 @@ use super::{
     field, number, recorded_producer, settings, watch, Asked, Inbox, Record, NEVER, RETRY, TICK,
   },
   reliable_delivery_retry_test::{settle, ManualClock},
+  reliable_delivery_threads::Threads,
 };
+
+const PATIENCE: Duration = Duration::from_secs(10);
 
 /// A chunk on its way to the consumer controller.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -72,6 +75,8 @@ fn read(message: &ConsumerController<String>) -> Sent {
 pub(super) struct ChunkedPath {
   pub(super) kit: ActorTestKit,
   clock: Arc<ManualClock>,
+  /// The worker threads that run the actors, or none when the test thread runs them.
+  threads: Option<Threads>,
   chunk_size: u32,
   settings: ConsumerControllerSettings,
   producer: ActorRef<ProducerController<String>>,
@@ -101,23 +106,57 @@ impl ChunkedPath {
   /// Connects a producer controller that sends chunks of `chunk_size` bytes to a started consumer
   /// controller.
   pub(super) fn new(name: &str, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
-    let (kit, clock) = ManualClock::kit(name);
+    Self::start(ManualClock::kit(name), None, chunk_size, settings)
+  }
+
+  /// The same path, whose actors run on worker threads. The test only waits for them.
+  pub(super) fn on_threads(name: &str, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
+    let threads = Threads::new();
+    Self::start(ManualClock::kit_with_setup(name, threads.setup()), Some(threads), chunk_size, settings)
+  }
+
+  fn start(
+    (kit, clock): (ActorTestKit, Arc<ManualClock>),
+    threads: Option<Threads>,
+    chunk_size: u32,
+    settings: ConsumerControllerSettings,
+  ) -> Self {
     let record = Arc::default();
     let (producer, requests) = spawn_producer(&kit, &record, chunk_size);
     let consumer = kit.spawn(ConsumerController::with_settings(settings));
     let stopped = watch(&kit, &consumer);
     let deliveries = Inbox::new(&kit);
     let wire = Inbox::new(&kit);
-    let path =
-      Self { kit, clock, chunk_size, settings, producer, consumer, requests, deliveries, wire, stopped, record };
+    let path = Self {
+      kit,
+      clock,
+      threads,
+      chunk_size,
+      settings,
+      producer,
+      consumer,
+      requests,
+      deliveries,
+      wire,
+      stopped,
+      record,
+    };
     path.connect();
     path
+  }
+
+  /// Waits until the actors have nothing left to do.
+  fn settle(&self) {
+    match &self.threads {
+      | Some(threads) => threads.wait_for_rest(self.kit.test_kit_settings().dilated(PATIENCE)),
+      | None => settle(&self.kit),
+    }
   }
 
   fn connect(&self) {
     self.consumer.tell(ConsumerController::start(self.deliveries.actor_ref.clone()));
     self.producer.tell(ProducerController::register_consumer(self.wire.actor_ref.clone()));
-    settle(&self.kit);
+    self.settle();
   }
 
   /// Stops the producer controller, and connects a new one. What is on its way is lost.
@@ -140,11 +179,11 @@ impl ChunkedPath {
 
   pub(super) fn command(&self, command: ConsumerController<String>) {
     self.consumer.tell(command);
-    settle(&self.kit);
+    self.settle();
   }
 
   pub(super) fn has_stopped(&self) -> bool {
-    settle(&self.kit);
+    self.settle();
     self.stopped.load(Ordering::SeqCst)
   }
 
@@ -160,13 +199,13 @@ impl ChunkedPath {
 
   pub(super) fn send(&self, message: &str) {
     self.demand().expect("the producer was asked for a message").send_next_to.tell(message.to_owned());
-    settle(&self.kit);
+    self.settle();
   }
 
   pub(super) fn ask(&self, message: &str, reply_to: ActorRef<u64>) {
     let request = self.demand().expect("the producer was asked for a message");
     request.ask_next_to.tell(MessageWithConfirmation { message: message.to_owned(), reply_to });
-    settle(&self.kit);
+    self.settle();
   }
 
   pub(super) fn wire(&self) -> Vec<Sent> {
@@ -197,20 +236,17 @@ impl ChunkedPath {
 
   pub(super) fn confirm(&self, delivery: &Delivery<String>) {
     delivery.confirm_to.tell(Confirmed);
-    settle(&self.kit);
+    self.settle();
   }
 
   /// Lets the `Retry` timer fire once.
   pub(super) fn retry(&self) {
     let mut passed = Duration::ZERO;
-    let quiet = || {
-      let record = self.record.lock().expect("record");
-      record.requests.is_empty() && record.resends.is_empty()
-    };
+    let quiet = || self.record.lock().expect("record").is_quiet();
     assert!(quiet(), "take the requests before the retry");
     while passed < RETRY + TICK && quiet() {
       self.clock.elapse(&self.kit, TICK);
-      settle(&self.kit);
+      self.settle();
       passed += TICK;
     }
   }
@@ -219,7 +255,7 @@ impl ChunkedPath {
   pub(super) fn take_requests(&self) -> Vec<Asked> {
     let mut record = self.record.lock().expect("record");
     record.resends.clear();
-    take(&mut record.requests)
+    record.take_requests(&self.settings)
   }
 
   pub(super) fn take_acks(&self) -> Vec<u64> {
