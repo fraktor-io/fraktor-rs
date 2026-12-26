@@ -3443,7 +3443,9 @@
     "lean": [
       "tools/lean/product/WheelFiling/Proofs.lean#a_free_turn_admits_everybody",
       "tools/lean/product/WheelFiling/Proofs.lean#a_taken_turn_admits_its_holder_alone",
-      "tools/lean/product/WheelFiling/Proofs.lean#turning_away_lasts_until_the_turn_ends"
+      "tools/lean/product/WheelFiling/Proofs.lean#turning_away_lasts_until_the_turn_ends",
+      "tools/lean/product/WheelFiling/Proofs.lean#turning_away_is_noted_exactly_on_a_held_turn",
+      "tools/lean/product/WheelFiling/Proofs.lean#nobody_waits_for_a_free_turn"
     ],
     "scope": "The turn of a wheel that no thread moves (#3067): the step that takes tasks out holds the turn until they have run. A step on another thread is turned away and never blocks, and the holder then goes on for it, so the tasks run one after another in the order of their times, also overdue ones. Replayed on a real LightArrayRevolverScheduler with two threads that step it, with negative controls for a step that runs a task beside another step, a step that forgets a drive it turned away and a step that runs overdue tasks in the order of their calls."
   },
