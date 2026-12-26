@@ -1,0 +1,28 @@
+{
+  "spec": "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_mutant_guard_boundary.qnt",
+  "source": "tools/xtask/tests/itf_cache_mutant_guard_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/lib.rs",
+    "tools/xtask/xtask/src/itf_cache/domain.rs",
+    "tools/xtask/xtask/src/itf_cache/generate.rs",
+    "tools/xtask/xtask/src/itf_cache/verify.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "itf-cache-mutant-guard-overwrite-unmarked-mutant-negative",
+    "itf-cache-mutant-guard-drop-skip-mutants-negative",
+    "itf-cache-mutant-guard-accept-unchanged-source-negative",
+    "itf-cache-mutant-guard-write-before-all-checks-negative",
+    "itf-cache-mutant-guard-ignore-preserved-mutant-negative",
+    "itf-cache-mutant-guard-write-mutant-like-baseline-negative",
+    "itf-cache-mutant-guard-verify-mutant-like-baseline-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_mutant_guard_mbt",
+  "test": "replays_every_run_and_random_walks",
+  "job": "quint",
+  "step": "ITF cache mutant guard MBT"
+}

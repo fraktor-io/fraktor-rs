@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_mutant_guard_boundary.qnt",
+  "source": "tools/xtask/tests/itf_cache_mutant_guard_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/lib.rs",
+    "tools/xtask/xtask/src/itf_cache/domain.rs",
+    "tools/xtask/xtask/src/itf_cache/generate.rs",
+    "tools/xtask/xtask/src/itf_cache/verify.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_mutant_guard_mbt",
+  "test": "verify_mutant_like_baseline_diverges",
+  "job": "quint",
+  "step": "ITF cache mutant guard MBT"
+}

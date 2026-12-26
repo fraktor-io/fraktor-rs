@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/itf-cache-domain/src/*",
     "tools/xtask/xtask/src/itf_cache/*",
+    "tools/xtask/itf-cache-domain/specs/boundary/itf_cache_mutant_guard_boundary.qnt",
     "tools/xtask/itf-cache-domain/specs/interface/itf_cache_contract.qnt",
     "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt"
   ],
