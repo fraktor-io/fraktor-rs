@@ -2,7 +2,7 @@
   "issue": 2455,
   "behavior": "アクターが終わったかを尋ねると、そのアクターがいま何をしていても、メールボックスが閉じるまでは「生きている」と答え、パスでの検索でも見つかる。メッセージとメッセージの間や postStop の後も同じ。メールボックスが閉じると終わったと答え、後で取り消さない（Pekko の Dispatch.isTerminated と同じ）。強制終了でメールボックスが閉じても、実行中の receive や postStop が戻るまでは「生きている」と答える",
   "spec": "crates/actor/kernel/specs/impl/actor_liveness_impl.qnt",
-  "module": "actor_liveness",
+  "module": "actor_liveness_impl",
   "run": "anActorLivesBetweenTwoMessagesTest",
   "replay": "actor-liveness"
 }
