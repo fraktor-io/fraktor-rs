@@ -28,6 +28,7 @@ mod message_serializer;
 mod misc_message_serializer;
 mod payload_support;
 pub mod protobuf;
+pub mod remote_deployment;
 mod router_format;
 mod serialized_message;
 mod system_message_serializer;
