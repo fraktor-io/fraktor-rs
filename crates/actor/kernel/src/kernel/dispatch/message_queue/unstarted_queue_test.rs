@@ -72,6 +72,9 @@ fn assert_nothing_kept(queue: &UnstartedQueue, when: &str) {
   assert!(queue.late.with(|late| late.is_empty()), "{when}: `late` keeps a message");
 }
 
+/// The name of a case and how it makes its queue with the given locks.
+type NamedQueue = (&'static str, fn(&SectionLocks) -> UnstartedQueue);
+
 struct BlockingReal {
   inner: UnboundedQueue,
   entered: Mutex<Option<mpsc::Sender<()>>>,
@@ -710,7 +713,7 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
   fn real() -> Arc<dyn MessageQueue> {
     Arc::new(UnboundedQueue::new(&SpinLockFactory))
   }
-  let queues: [(&str, fn(&SectionLocks) -> UnstartedQueue); 4] = [
+  let queues: [NamedQueue; 4] = [
     ("a host that can block", |locks| UnstartedQueue::new(Box::new(real), locks)),
     ("a host that cannot block", |locks| UnstartedQueue::new(Box::new(real), locks).without_blocking_host()),
     ("a balancing team", |locks| UnstartedQueue::shared(real(), locks)),
