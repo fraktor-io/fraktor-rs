@@ -128,8 +128,6 @@ use crate::kernel::actor::timer::{TimerInterceptOutcome, TimerSchedulerImpl};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::ActorIdentity;
 use crate::kernel::actor::Identify;
-use crate::kernel::actor::Kill;
-use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::SharedTrampoline;
 use crate::kernel::actor::Terminated;
@@ -171,6 +169,7 @@ use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
+use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::message::MessageKind;
@@ -4599,17 +4598,17 @@ impl SharedTables {
           return None;
         },
       };
-      if opened.is_auto_received() {
-        return self.auto_receive_message(cell, mailbox, opened, Some(message), sender);
+      if let MessageKind::AutoReceived(kind) = MessageKind::of(&opened) {
+        return self.auto_receive_message(cell, mailbox, (opened, kind), Some(message), sender);
       }
       message = opened;
-    } else if kind == MessageKind::AutoReceived {
-      return self.auto_receive_message(cell, mailbox, message, None, sender);
+    } else if let MessageKind::AutoReceived(kind) = kind {
+      return self.auto_receive_message(cell, mailbox, (message, kind), None, sender);
     }
     cell.receive(self, message, None, sender, self.failure_catcher())
   }
 
-  /// Handles a message that the cell receives itself (Pekko's
+  /// Handles a message that the cell receives itself, with its kind (Pekko's
   /// `ActorCell.autoReceiveMessage`), and returns what
   /// [`receive_message`](Self::receive_message) does.
   ///
@@ -4622,37 +4621,44 @@ impl SharedTables {
     &self,
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
-    message: Message,
+    (message, kind): (Message, AutoReceivedKind),
     timer_msg: Option<Message>,
     sender: ActorRef,
   ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
     let sender = sender.or_dead_letters(|| self.dead_letters());
     let from_itself = timer_msg.is_some().then(|| cell.self_ref());
     self.publish_auto_receive(cell, &message, from_itself.as_ref().unwrap_or(&sender));
-    if message.is::<Terminated>() {
-      let (message, current) = self.prepare_terminated_message(cell, message, timer_msg)?;
-      return cell.receive(self, message, current, sender, self.failure_catcher());
+    let outcome = match kind {
+      | AutoReceivedKind::Terminated => {
+        let (message, current) = self.prepare_terminated_message(cell, message, timer_msg)?;
+        return cell.receive(self, message, current, sender, self.failure_catcher());
+      },
+      | AutoReceivedKind::Kill => {
+        let delivery = cell.next_delivery();
+        self.invoke_kill(cell, mailbox, FailedMessage::new(sender, timer_msg.unwrap_or(message), delivery));
+        return None;
+      },
+      | AutoReceivedKind::PoisonPill => {
+        mailbox.system_enqueue(SystemMessage::Terminate).ok();
+        return None;
+      },
+      | AutoReceivedKind::Selection => {
+        let selection = message.downcast_ref::<ActorSelectionMessage>()?;
+        if selection.elements().is_empty() {
+          let selected = selection.message().clone();
+          let kind = MessageKind::of(&selected);
+          return self.receive_message(cell, mailbox, selected, kind, sender);
+        }
+        self.invoke_selection(cell, selection, &sender)
+      },
+      | AutoReceivedKind::Identify => {
+        Self::invoke_identify(cell, message.downcast_ref::<Identify>()?, &sender, self.failure_catcher())
+      },
+    };
+    if matches!(outcome, HookOutcome::Completed) {
+      return None;
     }
-    if let Some(identify) = message.downcast_ref::<Identify>() {
-      let outcome = Self::invoke_identify(cell, identify, &sender, self.failure_catcher());
-      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery())));
-    }
-    if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
-      if selection.elements().is_empty() {
-        let selected = selection.message().clone();
-        let kind = MessageKind::of(&selected);
-        return self.receive_message(cell, mailbox, selected, kind, sender);
-      }
-      let outcome = self.invoke_selection(cell, selection, &sender);
-      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery())));
-    }
-    if message.is::<PoisonPill>() {
-      mailbox.system_enqueue(SystemMessage::Terminate).ok();
-    } else if message.is::<Kill>() {
-      let delivery = cell.next_delivery();
-      self.invoke_kill(cell, mailbox, FailedMessage::new(sender, timer_msg.unwrap_or(message), delivery));
-    }
-    None
+    Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery())))
   }
 
   /// Takes the snapshot `cell`'s instance publishes for a test's read,
