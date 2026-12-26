@@ -431,3 +431,121 @@ fn the_templates_pass_both_commands() {
   let run = spec_kind();
   assert!(run.stderr.contains("[NO_CONTRACT_FORM]") && !run.stderr.contains("[SPEC_LAYOUT"), "{}", run.stderr);
 }
+
+const CAUTION_LOCK: &str = "docs/verification/spec-caution.lock";
+const NOTED: &str = "crates/actor/kernel/specs/noted.qnt";
+const LASTING: &str = "docs/pekko-differences/7-lasting.yaml";
+
+fn entry(issue: &str, status: &str, more: &str) -> String {
+  format!("category: Environment (approved by the owner on 2026-12-24)\nissue: '{issue}'\nstatus: {status}\n{more}")
+}
+
+/// The base has a lasting difference, #7 of 2026-12-24, and an older `interface` spec with this
+/// comment.
+fn with_note(comment: &str) -> Repository {
+  let tree = Repository::new();
+  tree.write(LASTING, &entry("#7", "—", ""));
+  tree.write(LOCK, &format!("{NOTED}\n{OLD}\n{OLDER}\n"));
+  tree.write(NOTED, &format!("// spec-kind: interface\n{comment}\nmodule noted {{}}\n"));
+  tree.git(&["add", "-A"]);
+  tree.git(&["commit", "-q", "-m", "noted"]);
+  tree
+}
+
+#[test]
+fn a_note_and_its_lasting_difference_stand_together() {
+  for comment in [
+    "// CAUTION (2026-12-24, #7): it differs.",
+    "// CAUTION (2026-12-24,\n// #7): it differs, see docs/pekko-differences/7-lasting.yaml.",
+    "// CAUTION (2026-12-24, #7): it differs.\n//\n// Recorded in docs/pekko-differences/7-lasting.yaml.",
+    "// Nothing differs.",
+  ] {
+    let run = with_note(comment).lint();
+    run.passes();
+    assert_eq!(run.starting("warning[qnt-spec-lint/caution-link]"), 0, "{comment}");
+  }
+}
+
+#[test]
+fn a_note_without_a_lasting_difference_is_an_orphan() {
+  let tree = with_note("// CAUTION (2026-12-24, #8): it differs.");
+  let orphan = format!("{NOTED}:2: error[qnt-spec-lint/caution-orphan");
+  let run = tree.lint();
+  run.fails_with(&[&orphan]);
+  assert!(run.stderr.contains("no entry of docs/pekko-differences/ has #8\n"), "{}", run.stderr);
+  // A temporary difference is not approved to stay, and one spec alone is checked in the same way.
+  tree.write("docs/pekko-differences/8.yaml", &entry("#8", "open", ""));
+  for args in [&["qnt-spec-lint"][..], &["qnt-spec-lint", "--path", NOTED][..]] {
+    let run = tree.run(args, false);
+    run.fails_with(&[&orphan]);
+    assert!(run.stderr.contains("has #8 as temporary only\n"), "{}", run.stderr);
+  }
+}
+
+#[test]
+fn a_linked_difference_needs_its_own_note() {
+  let missing = format!("{NOTED}:1: error[qnt-spec-lint/caution-link");
+  let named = "// Differs, see docs/pekko-differences/7-lasting.yaml.";
+  let run = with_note(named).lint();
+  run.fails_with(&[&missing]);
+  assert!(
+    run.stderr.contains("cites an approval that docs/pekko-differences/7-lasting.yaml records"),
+    "{}",
+    run.stderr
+  );
+
+  // The link may also stand in the entry, unless nobody can see the difference.
+  let tree = with_note("// Nothing is said.");
+  tree.write(LASTING, &entry("#7", "—", "topic: the model is noted.qnt\n"));
+  tree.lint().fails_with(&[&missing]);
+  tree.write(LASTING, &entry("#7", "—", "topic: the model is noted.qnt\napi_visible: false\n"));
+  tree.lint().passes();
+  tree.write(LASTING, &entry("#7", "—", "topic: the model is un-noted.qnt\n"));
+  tree.lint().passes();
+
+  // A day that the entry does not have is no approval, and a note counts for the entry that it
+  // names.
+  let at_the_note = format!("{NOTED}:2: error[qnt-spec-lint/caution-link");
+  with_note("// CAUTION (2026-12-23, #7): it differs.").lint().fails_with(&[&at_the_note]);
+  let tree = with_note(&format!("// CAUTION (2026-12-24, #7): see 7-other.yaml.\n//\n{named}"));
+  tree.write("docs/pekko-differences/7-other.yaml", &entry("#7", "—", ""));
+  tree.lint().fails_with(&[&at_the_note]);
+}
+
+#[test]
+fn the_list_of_missing_notes_only_shrinks() {
+  let row = "7-lasting.yaml noted.qnt";
+  let tree = with_note("// Differs, see docs/pekko-differences/7-lasting.yaml.");
+  // The change that brings the list may fill it, and every row warns on every run.
+  tree.write(CAUTION_LOCK, &format!("# A comment.\n{row}\n"));
+  let run = tree.run(&["qnt-spec-lint"], true);
+  run.passes();
+  assert_eq!(run.starting(&format!("warning[qnt-spec-lint/caution-link]: {NOTED}: no `CAUTION` cites")), 1);
+  assert_eq!(run.starting(&format!("::warning file={NOTED},line=1,title=qnt-spec-lint/caution-link::{NOTED}: ")), 1);
+
+  // Once the base has the list, no row comes in.
+  tree.write(CAUTION_LOCK, "# No row.\n");
+  tree.git(&["add", "-A"]);
+  tree.git(&["commit", "-q", "-m", "list"]);
+  tree.write(CAUTION_LOCK, &format!("{row}\n"));
+  tree.lint().fails_with(&[&format!("{CAUTION_LOCK}:1: error[qnt-spec-lint/ratchet-growth")]);
+
+  // A row goes with its pair, with the note, and never twice.
+  tree.git(&["add", "-A"]);
+  tree.git(&["commit", "-q", "-m", "row"]);
+  tree.lint().passes();
+  tree.write(CAUTION_LOCK, &format!("{row}\n{row}\n8.yaml noted.qnt\n"));
+  let at = |line: usize, rule: &str| format!("{CAUTION_LOCK}:{line}: error[qnt-spec-lint/{rule}");
+  tree.lint().fails_with(&[&at(2, "ratchet-row"), &at(3, "caution-row")]);
+  tree.write(CAUTION_LOCK, &format!("{row}\n"));
+  tree.write(NOTED, "// spec-kind: interface\n// CAUTION (2026-12-24, #7): it differs, see 7-lasting.yaml.\n");
+  tree.lint().fails_with(&[&format!("{NOTED}:2: error[qnt-spec-lint/caution-row")]);
+
+  // An empty list asks to be deleted, and may not just go.
+  tree.write(CAUTION_LOCK, "# No row.\n");
+  let run = tree.lint();
+  run.passes();
+  assert_eq!(run.starting(&format!("warning[qnt-spec-lint/empty-ratchet]: {CAUTION_LOCK}: ")), 1);
+  tree.remove(CAUTION_LOCK);
+  tree.lint().fails_with(&[&at(1, "ratchet-gone")]);
+}

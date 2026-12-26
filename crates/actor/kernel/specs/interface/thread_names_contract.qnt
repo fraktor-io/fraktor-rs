@@ -81,6 +81,16 @@
 //   actor/LightArrayRevolverScheduler.scala:307-329;
 // - virtual threads: dispatch/AbstractDispatcher.scala:456-466.
 //
+// CAUTION (2026-12-12, #1397): a fatal failure of a task, such as a stack overflow, is a `Throwable` that a
+// JVM thread can still log (actor/ActorSystem.scala:881-899). In Rust a stack overflow, and every panic under
+// `panic = "abort"`, ends the process at once, so its thread writes no line. `oneLinePerFailure` speaks of
+// panics that unwind. Recorded in docs/pekko-differences/1397-fatal-error.yaml.
+//
+// CAUTION (2026-12-24, #2399): the threads of a Pekko system are not daemon threads (`pekko.daemonic = off`,
+// reference.conf:85-86), so they keep the JVM alive after `main` has returned. A Rust process ends when `main`
+// returns, whatever these threads do. A program waits for `ActorSystem::when_terminated` to live as long as
+// its system. Recorded in docs/pekko-differences/2399-process-ends-with-main.yaml.
+//
 // The replay is crates/actor/bundle/tests/thread_names_mbt_test.rs. It runs the walks on real systems
 // whose platform starts, refuses and holds back each thread as the walk says. It leaves out `poolAsks`,
 // because each pool of fraktor still counts its own threads:

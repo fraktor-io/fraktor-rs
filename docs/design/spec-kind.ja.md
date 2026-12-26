@@ -72,7 +72,7 @@ module scheduler_catch_up { ... }
 | `interface` | Pekko の公開の契約に忠実に合わせる。違いには 1 つずつ、オーナーの承認、`CAUTION` の注記、[`docs/pekko-differences/`](../pekko-differences/README.ja.md) の記録が要る。 |
 | `boundary`、`impl` | 細部は違ってよいが、Pekko の意味論から離れない。違うところは、コメントに理由を書く。利用者が観測できる違いと、[`docs/pekko-differences/` の管理](../guides/porting-and-design.ja.md)の一覧にある違いには、`interface` と同じ記録が要る。 |
 
-`interface` の仕様の注記は、`CAUTION` という語と何が違うかを英語で書き、同じ段落で承認を `(YYYY-MM-DD, #<issue>)` の形で示す。内部の項目番号や追跡番号は使わない。コマンドが調べるのは、この形だけである。
+`interface` の仕様の注記は、`CAUTION` という語と何が違うかを英語で書き、同じ段落で承認を `(YYYY-MM-DD, #<issue>)` の形で示す。内部の項目番号や追跡番号は使わない。`xtask spec-kind` はこの形を調べ、`xtask qnt-spec-lint` は記録と突き合わせる（9.6 節）。
 
 ツールの仕様と、Pekko にないモジュールの仕様は、対応するものがないことだけを書く。`crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt` がその例である。
 
@@ -698,3 +698,19 @@ module task_slot_impl {
 | `accept_edited_move_diverges` | 移すときに変更した仕様の行 |
 
 9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がそれらについてコマンドを動かす。
+
+### 9.6 `CAUTION` の注記と記録した違い（#3014）
+
+実行のたびに、版によらずすべての `interface` の仕様を、`docs/pekko-differences/` と両方向に突き合わせる。残す違いとは、`status` が `open` でない項目のことである。
+
+| 規則 | 求めること |
+|---|---|
+| `caution-orphan` | `CAUTION` が示す issue は、残す違いの `issue` である。ラチェットの行があっても見逃さない。 |
+| `caution-link` | 対になる残す違いと `interface` の仕様には、承認を示す `CAUTION` がある。承認とは、項目の `issue` と、項目の本文にある日付である。 |
+| `caution-row` | ラチェットの行は、注記がまだない対を指す。 |
+
+項目と仕様が対になるのは、仕様が項目のファイル名を挙げているか、項目が仕様のファイル名を挙げているときである。仕様の `CAUTION` が、項目の issue を項目にない日付で示しているときも対になる。`api_visible: false` の項目に注記は要らない。項目のファイル名を挙げた注記は、その項目だけの注記とみなす。挙げていない注記は、承認が一致するすべての項目の注記とみなす。
+
+`docs/verification/spec-caution.lock` は、この規則より前からある対の一覧で、1 行に `<項目> <仕様のファイル名>` と書く。行の数は増えない。base にない行（`ratchet-growth`）、順に並んでいない行と重複した行（`ratchet-row`）、base にあるファイルがなくなること（`ratchet-gone`）は、どれもエラーになる。実行のたびに、行ごとに `warning[qnt-spec-lint/caution-link]` を出し、GitHub Actions では `::warning` の注釈も出す。行がなくなると、ファイルを消すように求める。
+
+どちらからも相手を挙げていない違いは、コマンドには見えない。項目にある日付が承認の日かどうかも分からない。この 2 つはレビューで確かめる。判定は `spec-kind-domain::caution` の `judge_citation` と `judge_link` にあり、すべての入力について試験する。`tools/xtask/tests/qnt_spec_lint.rs` は、それぞれの場合についてコマンドを実行する。

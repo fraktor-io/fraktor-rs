@@ -133,7 +133,7 @@ For an API spec (`interface`):
 1. Do the Pekko lines in its header, its `*Spec` tests first, support each promise?
 2. Does the change weaken or remove a promise? Which Pekko line shows that the old one was wrong?
 3. What does the replay leave out, and why? "fraktor differs" is no reason.
-4. Did the owner give the approval that a `CAUTION` cites, for this difference? `xtask spec-kind` checks only the form `(YYYY-MM-DD, #<issue>)`.
+4. Did the owner give the approval that a `CAUTION` cites, for this difference? `xtask qnt-spec-lint` checks only that the entry in `docs/pekko-differences/` has the issue and the day.
 
 For an internal spec (`boundary`, `impl`):
 

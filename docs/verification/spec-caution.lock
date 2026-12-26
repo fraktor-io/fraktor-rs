@@ -1,0 +1,13 @@
+# Strictly non-increasing ratchet of the lasting Pekko differences that an `interface` spec does not
+# mark with an approved `CAUTION` yet (#3014, docs/design/spec-kind.md section 9.6). A row is
+# `<entry in docs/pekko-differences/> <file name of the spec>`.
+# `xtask qnt-spec-lint` prints one warning for each row on every run.
+# Do not add rows. When the entry records the day on which the owner approved the difference, add the
+# `CAUTION` to the spec and delete the row. Delete this file at 0.
+1312.yaml stash_buffer_lending_contract.qnt
+1759-async-serializer-no-blocking-wait.yaml async_serializer_sync_call_contract.qnt
+1953.yaml bounded_blocking_queue_iterator_contract.qnt
+2394-typed-delivery-late-confirmation.yaml typed_delivery_retry_contract.qnt
+2480-runnable-one-run.yaml runnable_contract.qnt
+2535-extension-creation-reentry.yaml adapter_creation_contract.qnt
+2535-typed-conversion-no-wait-host.yaml adapter_creation_contract.qnt
