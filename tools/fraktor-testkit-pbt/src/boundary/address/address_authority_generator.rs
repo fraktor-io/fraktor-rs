@@ -73,6 +73,10 @@ impl AddressAuthorityGenerator {
   }
 
   /// Generates one boundary-biased `AddressAuthorityInput` from `rng`.
+  ///
+  /// # Panics
+  ///
+  /// Never in practice: the lists it chooses from are constants with at least one entry.
   #[must_use]
   pub fn generate(rng: &mut SplitMix64) -> AddressAuthorityInput {
     let protocol = (*rng.choose(&PROTOCOLS).expect("non-empty protocols")).to_owned();

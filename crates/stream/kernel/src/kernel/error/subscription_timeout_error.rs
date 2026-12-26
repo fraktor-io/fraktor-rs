@@ -18,10 +18,10 @@
 //! (`StreamSubscriptionTimeout.scala`).
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// Signals that a publisher did not receive a subscriber before its subscription timeout expired.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubscriptionTimeoutError {
   message: String,

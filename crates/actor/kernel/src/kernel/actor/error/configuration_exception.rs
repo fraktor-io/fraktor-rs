@@ -21,6 +21,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::actor::supervision::{CauseReadBusy, ErrorCause};
+use core::error;
 
 /// The error for a configuration that fails verification when an actor
 /// is created.
@@ -33,7 +34,6 @@ use crate::kernel::actor::supervision::{CauseReadBusy, ErrorCause};
 /// When creating an actor's queue fails, the value the queue factory threw is
 /// kept as the cause, as Pekko's `ConfigurationException(message, e)` keeps
 /// it (`ActorRefProvider.scala:720-725`).
-use core::error;
 #[derive(Clone)]
 pub struct ConfigurationException {
   cause: String,

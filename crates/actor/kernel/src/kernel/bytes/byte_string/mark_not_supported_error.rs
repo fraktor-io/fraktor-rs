@@ -16,6 +16,7 @@
 
 //! The error a stream that does not support marks reports on reset.
 
+use core::error;
 use core::fmt;
 
 /// [`ByteStringInputStream::reset`](super::ByteStringInputStream::reset) was
@@ -24,7 +25,6 @@ use core::fmt;
 /// Mirrors the `IOException("mark/reset not supported")` that Java's
 /// `InputStream.reset()` throws, as the `java.io.SequenceInputStream` of
 /// Pekko's concatenated `ByteStrings` does.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MarkNotSupportedError;
 

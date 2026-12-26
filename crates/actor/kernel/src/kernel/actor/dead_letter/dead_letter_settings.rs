@@ -20,6 +20,7 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 
 use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
+use crate::kernel::actor::setup::Setup;
 
 /// The values the dead letter listener runs with.
 ///
@@ -43,7 +44,6 @@ use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 /// boundary that chooses to have no clock; on such a boundary, install
 /// the clock first and then replace the listener with
 /// `start_dead_letter_listener` so the new listener captures it.
-use crate::kernel::actor::setup::Setup;
 #[derive(Clone, Copy, Debug)]
 pub struct DeadLetterSettings {
   limit: DeadLetterLogLimit,

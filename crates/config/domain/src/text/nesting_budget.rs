@@ -56,6 +56,10 @@ impl NestingBudget {
   }
 
   /// Enters one nesting level, returning `Err(BudgetError::DepthExceeded)` at or above `max_depth`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BudgetError::DepthExceeded`] when the depth is already at its bound.
   pub fn enter(self) -> Result<Self, BudgetError> {
     if self.depth >= self.max_depth {
       return Err(BudgetError::DepthExceeded);
@@ -71,6 +75,10 @@ impl NestingBudget {
   }
 
   /// Leaves one nesting level, returning `Err(BudgetError::DepthUnderflow)` when depth is zero.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BudgetError::DepthUnderflow`] when no level has been entered.
   pub fn leave(self) -> Result<Self, BudgetError> {
     if self.depth == 0 {
       return Err(BudgetError::DepthUnderflow);
@@ -87,6 +95,11 @@ impl NestingBudget {
 
   /// Accounts for `added_bytes` and `added_tokens`, returning `Err` if either would exceed its
   /// bound.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BudgetError::BytesExceeded`] or [`BudgetError::TokensExceeded`] for the bound that
+  /// would be exceeded; bytes are checked first.
   pub fn consume(self, added_bytes: u64, added_tokens: u64) -> Result<Self, BudgetError> {
     if self.bytes > self.max_bytes || added_bytes > self.max_bytes - self.bytes {
       return Err(BudgetError::BytesExceeded);

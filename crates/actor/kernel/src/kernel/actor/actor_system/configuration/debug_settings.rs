@@ -16,6 +16,8 @@
 
 //! The actor debug settings of an actor system.
 
+use crate::kernel::actor::setup::Setup;
+
 /// The values under `pekko.actor.debug` that an actor system reads.
 ///
 /// Mirrors the actor debug flags of Pekko's `ActorSystem.Settings`
@@ -25,7 +27,6 @@
 /// setup value and placed in the system's setup, where
 /// [`ActorSystem::with_setup`](crate::kernel::actor::actor_system::ActorSystem::with_setup)
 /// reads them before any actor starts.
-use crate::kernel::actor::setup::Setup;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DebugSettings {
   receive: bool,

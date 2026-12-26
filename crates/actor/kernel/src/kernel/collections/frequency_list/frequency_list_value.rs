@@ -27,6 +27,8 @@ use core::time::Duration;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::Clock;
 
+use core::iter;
+
 #[cfg(test)]
 #[path = "frequency_list_value_test.rs"]
 mod tests;
@@ -68,7 +70,6 @@ mod tests;
 /// values takes `O(k log n)` instead of Pekko's `O(k)`. Under dynamic aging,
 /// finding the target bucket walks the buckets forward in constant time per
 /// step, as Pekko does.
-use core::iter;
 pub struct FrequencyList<A> {
   buckets: FrequencyBuckets<A>,
   nodes: BTreeMap<A, Node>,

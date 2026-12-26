@@ -63,6 +63,10 @@ impl VisitStack {
   ///
   /// Returns `Err(VisitError::Cycle)` iff `node` is already active on the stack, and
   /// `Err(VisitError::DepthExceeded)` when the stack is already at its configured capacity.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`VisitError::Cycle`] or [`VisitError::DepthExceeded`] as described above.
   pub fn push(&mut self, node: u32) -> Result<(), VisitError> {
     if self.contains(node) {
       return Err(VisitError::Cycle);

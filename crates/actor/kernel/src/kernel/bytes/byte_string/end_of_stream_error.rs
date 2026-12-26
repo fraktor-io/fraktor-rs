@@ -16,6 +16,7 @@
 
 //! The error a stream reports when it ends before the bytes it must skip.
 
+use core::error;
 use core::fmt;
 
 /// [`ByteStringInputStream::skip_n_bytes`](super::ByteStringInputStream::skip_n_bytes)
@@ -23,7 +24,6 @@ use core::fmt;
 /// to.
 ///
 /// Mirrors the `java.io.EOFException` that `InputStream.skipNBytes` throws.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EndOfStreamError;
 

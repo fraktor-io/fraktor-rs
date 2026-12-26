@@ -17,10 +17,10 @@
 //! String-message error wrapper for `StreamError`.
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// A simple message-backed stream error.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageStreamError {
   message: String,

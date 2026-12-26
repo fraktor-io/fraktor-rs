@@ -23,6 +23,8 @@ use core::{cmp::Ordering, fmt, hash::Hash};
 
 use super::version_parse_error::VersionParseError;
 
+use core::hash::Hasher;
+
 #[cfg(test)]
 #[path = "version_value_test.rs"]
 mod tests;
@@ -40,7 +42,6 @@ mod tests;
 /// numbers compares inconsistently depending on the direction. This port keeps
 /// ordering antisymmetric, so an unqualified release sorts above the qualified
 /// version of the same numbers in both directions.
-use core::hash::Hasher;
 #[derive(Debug, Clone)]
 pub struct Version {
   text: String,

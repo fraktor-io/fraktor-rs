@@ -23,6 +23,10 @@ pub struct ConfigPath {
 
 impl ConfigPath {
   /// Parses a dot-separated path expression using [`PathExpr::scan`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `text` is not a valid path expression.
   pub fn parse(text: &str) -> Result<Self, ConfigError> {
     let mut spans = [SegmentSpan::new(0, 0); PathExpr::MAX_DEPTH];
     let count = PathExpr::scan(text.as_bytes(), &mut spans).map_err(|err| path_error(text, err))?;
@@ -34,6 +38,10 @@ impl ConfigPath {
   }
 
   /// Builds a path from an explicit segment list, rejecting empty or over-deep lists.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `segments` is empty or longer than [`PathExpr::MAX_DEPTH`].
   pub fn from_segments(segments: Vec<String>) -> Result<Self, ConfigError> {
     if segments.is_empty() {
       return Err(bad_path("", "path must contain at least one segment"));
@@ -70,6 +78,10 @@ impl ConfigPath {
   }
 
   /// Returns a new path with `prefix` placed ahead of `self`, rejecting depths above [`PathExpr::MAX_DEPTH`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when the joined path is longer than [`PathExpr::MAX_DEPTH`].
   pub fn prepend(&self, prefix: &Self) -> Result<Self, ConfigError> {
     let mut segments = Vec::with_capacity(prefix.segments.len().saturating_add(self.segments.len()));
     segments.extend(prefix.segments.iter().cloned());

@@ -28,12 +28,12 @@ use fraktor_stream_kernel_domain::port::PortProtocolError;
 
 use super::MessageStreamError;
 use crate::kernel::sync::Arc;
+use core::error;
 
 /// Cloneable, island-crossing stream failure wrapping `core::error::Error + Send + Sync + 'static`.
 ///
 /// Mirrors Pekko's shared `Throwable` failure channel: clones share identity
 /// ([`same_instance`](Self::same_instance)) across fan-out branches and island boundaries.
-use core::error;
 #[derive(Clone)]
 pub struct StreamError {
   inner: Arc<dyn error::Error + Send + Sync + 'static>,

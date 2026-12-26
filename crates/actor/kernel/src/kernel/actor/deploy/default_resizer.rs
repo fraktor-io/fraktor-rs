@@ -25,6 +25,8 @@ use crate::kernel::{
   routing::{Resizer, Routee},
 };
 
+use alloc::format;
+
 #[cfg(test)]
 #[path = "default_resizer_test.rs"]
 mod tests;
@@ -37,7 +39,6 @@ mod tests;
 /// `backoff_threshold` of them are, and keeps it between the bounds. The
 /// fields are not public, so a value of this type has always passed the
 /// constructor's validation; unverified input stays in `ResizerSection`.
-use alloc::format;
 #[derive(Clone, PartialEq, Debug)]
 pub struct DefaultResizer {
   lower_bound: u32,

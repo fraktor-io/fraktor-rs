@@ -47,11 +47,21 @@ pub enum ConfigValue {
 
 impl ConfigValue {
   /// Parses a HOCON or JSON root value (`{...}`, `[...]`, or omitted-braces object).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] when `input` is malformed or exceeds the default budget, and
+  /// [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str(input: &str) -> Result<Self, ConfigError> {
     Self::parse_str_with_budget(input, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000))
   }
 
   /// Parses a HOCON or JSON root value under an explicit [`NestingBudget`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] when `input` is malformed or exceeds the budget, and
+  /// [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
     parse_hocon_value(input, "string", budget)
   }

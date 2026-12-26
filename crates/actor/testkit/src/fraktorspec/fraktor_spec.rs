@@ -42,6 +42,10 @@ use crate::test_kit::TestKit;
 use crate::test_kit_extension::TestKitSettings;
 use crate::test_kit_extension::TestTimeFactor;
 
+use core::any::Any;
+use core::fmt;
+use fraktor_actor::adaptor;
+
 #[cfg(test)]
 #[path = "fraktor_spec_test.rs"]
 mod tests;
@@ -61,9 +65,6 @@ mod tests;
 /// The system is created with a panic catcher, so a failing actor of the test
 /// becomes a supervisor decision instead of unwinding through the test. Pekko
 /// gets the same behaviour from its dispatcher.
-use core::any::Any;
-use core::fmt;
-use fraktor_actor::adaptor;
 pub struct FraktorSpec {
   test_kit: TestKit,
   hooks: Box<dyn FraktorSpecHooks>,

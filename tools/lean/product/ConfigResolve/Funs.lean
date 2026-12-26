@@ -33,7 +33,7 @@ def resolve.expansion_budget.ExpansionBudget.new
     }
 
 /-- [fraktor_config_domain::resolve::expansion_budget::{fraktor_config_domain::resolve::expansion_budget::ExpansionBudget}::consume]:
-    Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 53:2-68:3
+    Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 58:2-73:3
     Visibility: public -/
 def resolve.expansion_budget.ExpansionBudget.consume
   (self : resolve.expansion_budget.ExpansionBudget) (added_bytes : Std.U64)
@@ -173,7 +173,7 @@ def resolve.visit_stack.VisitStack.contains
   resolve.visit_stack.VisitStack.contains_loop self.entries node limit 0#usize
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::push]:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 66:2-76:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 70:2-80:3
     Visibility: public -/
 def resolve.visit_stack.VisitStack.push
   (self : resolve.visit_stack.VisitStack) (node : Std.U32) :
@@ -199,7 +199,7 @@ def resolve.visit_stack.VisitStack.push
         ok (core.result.Result.Ok (), { self with entries := a, len := i })
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::pop]:
-    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 79:2-88:3
+    Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 83:2-92:3
     Visibility: public -/
 def resolve.visit_stack.VisitStack.pop
   (self : resolve.visit_stack.VisitStack) :

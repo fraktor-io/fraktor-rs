@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::units::decimal_quantity::{fraktor_config_domain::units::decimal_quantity::DecimalQuantity}::to_scaled_u128]: loop 0:
-    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 46:4-55:5
+    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 50:4-59:5
     Visibility: public -/
 @[rust_loop]
 def units.decimal_quantity.DecimalQuantity.to_scaled_u128_loop
@@ -48,7 +48,7 @@ def units.decimal_quantity.DecimalQuantity.to_scaled_u128_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::units::decimal_quantity::{fraktor_config_domain::units::decimal_quantity::DecimalQuantity}::to_scaled_u128]:
-    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 29:2-61:3
+    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 33:2-65:3
     Visibility: public -/
 def units.decimal_quantity.DecimalQuantity.to_scaled_u128
   (self : units.decimal_quantity.DecimalQuantity) (multiplier : Std.U128) :
@@ -105,7 +105,7 @@ def units.duration_unit.DurationUnit.nanos_per_unit
   | units.duration_unit.DurationUnit.Days => ok 86400000000000#u128
 
 /-- [fraktor_config_domain::units::decimal_quantity::{fraktor_config_domain::units::decimal_quantity::DecimalQuantity}::to_unsigned_duration_nanos]:
-    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 66:2-71:3
+    Source: 'crates/config/domain/src/units/decimal_quantity.rs', lines 75:2-80:3
     Visibility: public -/
 def units.decimal_quantity.DecimalQuantity.to_unsigned_duration_nanos
   (self : units.decimal_quantity.DecimalQuantity)
@@ -119,7 +119,7 @@ def units.decimal_quantity.DecimalQuantity.to_unsigned_duration_nanos
     units.decimal_quantity.DecimalQuantity.to_scaled_u128 self i
 
 /-- [fraktor_config_domain::units::memory_size::{fraktor_config_domain::units::memory_size::MemorySize}::to_bytes_u64]:
-    Source: 'crates/config/domain/src/units/memory_size.rs', lines 25:2-31:3
+    Source: 'crates/config/domain/src/units/memory_size.rs', lines 29:2-35:3
     Visibility: public -/
 def units.memory_size.MemorySize.to_bytes_u64
   (self : units.memory_size.MemorySize) :
@@ -133,7 +133,7 @@ def units.memory_size.MemorySize.to_bytes_u64
   else ok (core.result.Result.Err units.unit_error.UnitError.Overflow)
 
 /-- [fraktor_config_domain::units::memory_unit::{fraktor_config_domain::units::memory_unit::MemoryUnit}::new]:
-    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 16:2-22:3
+    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 20:2-26:3
     Visibility: public -/
 def units.memory_unit.MemoryUnit.new
   (binary : Bool) (exponent : Std.U8) :
@@ -145,7 +145,7 @@ def units.memory_unit.MemoryUnit.new
   else ok (core.result.Result.Err units.unit_error.UnitError.UnknownUnit)
 
 /-- [fraktor_config_domain::units::memory_unit::{fraktor_config_domain::units::memory_unit::MemoryUnit}::bytes_per_unit]: loop 0:
-    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 39:4-42:5
+    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 43:4-46:5
     Visibility: public -/
 @[rust_loop]
 def units.memory_unit.MemoryUnit.bytes_per_unit_loop
@@ -164,7 +164,7 @@ def units.memory_unit.MemoryUnit.bytes_per_unit_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::units::memory_unit::{fraktor_config_domain::units::memory_unit::MemoryUnit}::bytes_per_unit]:
-    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 35:2-44:3
+    Source: 'crates/config/domain/src/units/memory_unit.rs', lines 39:2-48:3
     Visibility: public -/
 def units.memory_unit.MemoryUnit.bytes_per_unit
   (self : units.memory_unit.MemoryUnit) : Result Std.U128 := do

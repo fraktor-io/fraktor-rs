@@ -25,13 +25,30 @@ pub fn require(input: Option<u8>) -> u8 { input.expect(\"value\") }
 /// Reads an unchecked value.
 pub unsafe fn read_unchecked() -> u8 { 1 }
 ";
+// The public documentation lints of the workspace's `[workspace.lints]`.
+const WORKSPACE_LINTS: &str = "
+[lints.rust]
+missing_docs = \"warn\"
+[lints.clippy]
+missing_errors_doc = \"warn\"
+missing_panics_doc = \"warn\"
+missing_safety_doc = \"warn\"
+";
+// A test crate has no public documentation, so only its missing Safety section is reported.
+const INTEGRATION_TEST: &str = "
+pub unsafe fn unchecked() {}
+pub fn parse(input: &str) -> Result<u8, std::num::ParseIntError> { input.parse() }
+";
 const DOCUMENTED_SAFETY: &str =
   "///\n/// # Safety\n/// The caller must have permission to read the value.\npub unsafe fn read_unchecked";
 
 fn write_library(root: &Path, name: &str, source: &str) {
   fs::create_dir_all(root.join("src")).unwrap();
-  fs::write(root.join("Cargo.toml"), format!("[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2021\"\n"))
-    .unwrap();
+  fs::write(
+    root.join("Cargo.toml"),
+    format!("[package]\nname = {name:?}\nversion = \"0.0.0\"\nedition = \"2021\"\n{WORKSPACE_LINTS}"),
+  )
+  .unwrap();
   fs::write(root.join("src/lib.rs"), format!("//! Public documentation controls.\n{source}")).unwrap();
 }
 
@@ -120,7 +137,7 @@ fn public_library_warnings_repeat_and_disappear_when_documented() {
   assert!(diagnostics(&cleaned).is_empty(), "{cleaned:?}");
 
   fs::create_dir(root.path().join("tests")).unwrap();
-  fs::write(root.path().join("tests/integration.rs"), "pub unsafe fn unchecked() {}\n").unwrap();
+  fs::write(root.path().join("tests/integration.rs"), INTEGRATION_TEST).unwrap();
   let failing = clippy(root.path(), &[]);
   assert_eq!(failing.status.code(), Some(101), "{failing:?}");
   assert!(diagnostics(&failing).iter().any(|(code, level, file, _)| {
@@ -144,6 +161,19 @@ fn a_library_that_denies_missing_sections_still_errors() {
 }
 
 #[test]
+fn a_strict_library_without_a_deny_attribute_errors_on_the_workspace_lints() {
+  let root = tempfile::tempdir().unwrap();
+  write_library(root.path(), "fraktor-stream-port", PUBLIC_FUNCTIONS);
+  let result = clippy(root.path(), &[]);
+  assert_eq!(result.status.code(), Some(101), "{result:?}");
+  assert_eq!(
+    diagnostics(&result).into_iter().map(|(code, level, _, _)| (code, level)).collect::<BTreeSet<_>>(),
+    ["missing_docs", ERRORS, PANICS, SAFETY].map(|code| (code.to_string(), "error".to_string())).into(),
+    "{result:?}"
+  );
+}
+
+#[test]
 fn a_scoped_check_does_not_replay_warnings_for_workspace_dependencies() {
   let root = tempfile::tempdir().unwrap();
   let library = root.path().join("library");
@@ -153,7 +183,11 @@ fn a_scoped_check_does_not_replay_warnings_for_workspace_dependencies() {
     &PUBLIC_FUNCTIONS.replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY),
   );
   let consumer = root.path().join("consumer");
-  write_library(&consumer, "fraktor-stream-port", "pub fn read() -> u8 { fraktor_actor::value() }");
+  write_library(
+    &consumer,
+    "fraktor-stream-port",
+    "/// Reads the value.\npub fn read() -> u8 { fraktor_actor::value() }",
+  );
   let manifest = consumer.join("Cargo.toml");
   let manifest_text = fs::read_to_string(&manifest).unwrap();
   fs::write(&manifest, format!("{manifest_text}\n[dependencies]\nfraktor-actor = {{ path = \"../library\" }}\n"))
@@ -207,7 +241,7 @@ fn observe(case: &str) -> Output {
       let source = documented_panics().replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY);
       write_library(path, "fraktor-actor", &source);
       fs::create_dir(path.join("tests")).unwrap();
-      fs::write(path.join("tests/integration.rs"), "pub unsafe fn unchecked() {}\n").unwrap();
+      fs::write(path.join("tests/integration.rs"), INTEGRATION_TEST).unwrap();
       run_clippy(path, &["--test", "integration"])
     },
     | "dependency-library" => {
@@ -218,7 +252,11 @@ fn observe(case: &str) -> Output {
         "fraktor-actor",
         &PUBLIC_FUNCTIONS.replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY),
       );
-      write_library(&consumer, "fraktor-stream-port", "pub fn read() -> u8 { fraktor_actor::value() }");
+      write_library(
+        &consumer,
+        "fraktor-stream-port",
+        "/// Reads the value.\npub fn read() -> u8 { fraktor_actor::value() }",
+      );
       let manifest = consumer.join("Cargo.toml");
       let text = fs::read_to_string(&manifest).unwrap();
       fs::write(&manifest, format!("{text}\n[dependencies]\nfraktor-actor = {{ path = \"../library\" }}\n")).unwrap();

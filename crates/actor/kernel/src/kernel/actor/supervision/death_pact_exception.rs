@@ -21,6 +21,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use core::error;
 
 /// The failure of an actor that received [`Terminated`](crate::kernel::actor::Terminated) and
 /// left it unhandled.
@@ -28,7 +29,6 @@ use crate::kernel::actor::actor_ref::ActorRef;
 /// Mirrors `org.apache.pekko.actor.DeathPactException`, which `Actor.unhandled`
 /// throws for a `Terminated(dead)` message with the text
 /// `"Monitored actor [<dead>] terminated"`.
-use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct DeathPactException {
   dead: ActorRef,

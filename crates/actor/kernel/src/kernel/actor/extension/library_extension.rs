@@ -360,6 +360,7 @@ macro_rules! library_extension {
   ($vis:vis $name:ident => $id:expr $(,)?) => {
     $crate::kernel::actor::extension::LIBRARY_EXTENSIONS! {
       #![linkme_macro = $crate::kernel::actor::extension::LIBRARY_EXTENSIONS]
+      /// Registers an extension when this crate is linked into the binary.
       $vis static $name: $crate::kernel::actor::extension::LibraryExtension =
         $crate::kernel::actor::extension::LibraryExtension::registered_by_library(|system| {
           system.register_extension(&$id).map(|_| ())

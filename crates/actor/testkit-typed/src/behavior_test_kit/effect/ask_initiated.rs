@@ -36,12 +36,12 @@ use fraktor_actor_typed::{
 };
 
 use crate::behavior_test_kit::BehaviorTestKit;
+use std::any;
 
 /// An ask initiated by a behavior through `ActorContext::ask`.
 ///
 /// Mirrors `Effect.AskInitiated`. Equality compares `(target, response_timeout,
 /// response_type)` only, matching Pekko's first parameter list.
-use std::any;
 pub struct AskInitiated<T: 'static> {
   target: ActorRef<Infallible>,
   response_timeout: Duration,

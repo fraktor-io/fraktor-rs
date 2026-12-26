@@ -51,9 +51,9 @@ use crate::{
   props::Props,
   timer::TimerScheduler,
 };
+use core::any;
 
 /// Erased message adapter function (`U -> T`).
-use core::any;
 pub type ErasedMessageAdapter<T> = Arc<dyn Fn(Box<dyn Any + Send>) -> T + Send + Sync>;
 
 /// What a behavior can ask of the actor that runs it.

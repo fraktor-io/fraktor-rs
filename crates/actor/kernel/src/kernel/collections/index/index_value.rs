@@ -22,6 +22,8 @@ use core::cmp::Ordering;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 
+use core::mem;
+
 #[cfg(test)]
 #[path = "index_value_test.rs"]
 mod tests;
@@ -55,7 +57,6 @@ mod tests;
 /// `Index` is not `Clone`: share one instance between threads through an
 /// `Arc`. The `map_size` given to [`new`](Self::new) is only a capacity hint,
 /// as in the original; it is not observable.
-use core::mem;
 pub struct Index<K, V> {
   table: LockCell<Arc<Table<K, V>>>,
   comparator: Box<Comparator<V>>,

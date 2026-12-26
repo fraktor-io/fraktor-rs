@@ -21,6 +21,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::{actor::actor_ref::ActorRef, pattern::AskMessagePart};
+use core::error;
 
 /// The failure of an ask with a zero timeout, which is not sent.
 ///
@@ -29,7 +30,6 @@ use crate::kernel::{actor::actor_ref::ActorRef, pattern::AskMessagePart};
 /// which `AskableActorRef` and `AskableActorSelection` fail with instead of
 /// sending the question. The message names the sender of an ask that was
 /// made from one.
-use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct NonPositiveAskTimeoutError {
   message: String,

@@ -44,6 +44,7 @@ mod sync_processing_limit_attribute;
 #[path = "attributes_test.rs"]
 mod tests;
 
+use alloc::format;
 pub use async_boundary_attribute::AsyncBoundaryAttribute;
 pub use attribute::Attribute;
 pub use cancellation_strategy_attribute::CancellationStrategyAttribute;
@@ -59,7 +60,6 @@ pub use supervision_strategy_attribute::SupervisionStrategyAttribute;
 pub use sync_processing_limit_attribute::SyncProcessingLimitAttribute;
 
 /// Ordered collection of stream attributes, most-specific first (`Attributes.scala:54-383`).
-use alloc::format;
 #[derive(Debug, Clone)]
 pub struct Attributes {
   attribute_list: Vec<Arc<dyn Attribute>>,

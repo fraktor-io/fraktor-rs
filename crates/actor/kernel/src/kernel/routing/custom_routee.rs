@@ -20,6 +20,7 @@ use core::fmt;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
+use core::ptr;
 
 /// A destination a user's routing logic selects, beyond the built-in
 /// kinds of [`Routee`](crate::kernel::routing::Routee).
@@ -29,7 +30,6 @@ use crate::kernel::message::Message;
 /// carries a user destination in
 /// [`Routee::Custom`](crate::kernel::routing::Routee::Custom). Two user
 /// destinations are equal when they are the same object.
-use core::ptr;
 pub trait CustomRoutee: Send + Sync {
   /// Delivers `message` from `sender`.
   ///

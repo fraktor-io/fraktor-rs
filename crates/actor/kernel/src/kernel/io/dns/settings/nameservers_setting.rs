@@ -35,12 +35,12 @@ use alloc::vec::Vec;
 use core::net::SocketAddr;
 
 use super::{DnsSettings, DnsSettingsError};
+use alloc::vec;
 
 /// The raw `nameservers` setting before it is resolved.
 ///
 /// Mirrors the original's `nameservers` key, which is either the string
 /// `"default"`, a single address, or a list of addresses.
-use alloc::vec;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NameserversSetting {
   /// Use the host's name servers.

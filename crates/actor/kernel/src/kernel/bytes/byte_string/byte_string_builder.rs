@@ -22,6 +22,8 @@ use super::{ByteChunk, ByteString, ByteStringBuilderOutputStream};
 use crate::kernel::bytes::byte_iterator::ByteOrder;
 use crate::kernel::sync::Arc;
 
+use core::mem;
+
 #[cfg(test)]
 #[path = "byte_string_builder_test.rs"]
 mod tests;
@@ -33,7 +35,6 @@ mod tests;
 /// bytes added with [`add_all`](Self::add_all) as one pending block, so
 /// [`append`](Self::append) shares the arrays of a byte string instead of
 /// copying them, as Pekko's does.
-use core::mem;
 #[derive(Debug, Default)]
 pub struct ByteStringBuilder {
   // Never holds an empty chunk.

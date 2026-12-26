@@ -18,6 +18,8 @@
 
 use core::fmt;
 
+use core::error;
+
 #[cfg(test)]
 #[path = "version_parse_error_test.rs"]
 mod tests;
@@ -28,7 +30,6 @@ mod tests;
 /// parses at construction: `IllegalArgumentException` for an empty or
 /// unsupported segment count and `NumberFormatException` for a segment whose
 /// number does not read.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VersionParseError {
   /// The text had no segments, as in an empty string.

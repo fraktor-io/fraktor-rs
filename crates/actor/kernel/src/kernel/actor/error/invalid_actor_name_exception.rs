@@ -19,6 +19,8 @@
 use alloc::format;
 use alloc::string::String;
 use core::any::Any;
+use core::any::TypeId;
+use core::error;
 use core::fmt;
 
 /// The error a parent raises when it is asked for a child whose name a live
@@ -28,8 +30,6 @@ use core::fmt;
 /// from `Children.attachChild` when a name is taken; the port returns it from
 /// `ActorContext::actor_of` so a caller can react to it without unwinding. The
 /// name may be reused once the child that held it has stopped.
-use core::any::TypeId;
-use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub struct InvalidActorNameException {
   cause: String,

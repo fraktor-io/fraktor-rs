@@ -17,13 +17,13 @@
 //! The message that asks an actor to identify itself.
 
 use crate::kernel::message::Message;
+use core::any::Any;
 
 /// The message that asks an actor for its identity.
 ///
 /// Mirrors `org.apache.pekko.actor.Identify(messageId)`. It does not
 /// influence the receive timeout. `Identify(None)` in the original is
 /// written `Identify::new(Option::<()>::None)`.
-use core::any::Any;
 #[derive(Clone, Debug)]
 pub struct Identify {
   message_id: Message,

@@ -70,6 +70,11 @@ impl PathExpr {
   }
 
   /// Scans a single path segment starting at `start` up to the next unquoted `.` or end-of-input.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PathError::EmptySegment`] when no byte of a segment stands at `start`, and
+  /// [`PathError::UnclosedQuote`] when a quote is still open at the end of `input`.
   pub fn next_segment(input: &[u8], start: usize) -> Result<SegmentSpan, PathError> {
     if start >= input.len() {
       return Err(PathError::EmptySegment);
@@ -102,6 +107,12 @@ impl PathExpr {
   /// - `1 <= n <= Self::MAX_DEPTH` and `n <= out.len()`.
   /// - Every written span satisfies `start < end <= input.len()`.
   /// - Consecutive spans are strictly ordered and disjoint (`out[k].end() < out[k + 1].start()`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PathError::EmptySegment`] for an empty `input` or segment,
+  /// [`PathError::UnclosedQuote`] for an open quote, and [`PathError::DepthExceeded`] when the path has
+  /// more than [`Self::MAX_DEPTH`] segments or more than `out` can hold.
   #[expect(clippy::len_zero, reason = "Aeneas extracts len() == 0 without core::slice::Slice::is_empty")]
   pub fn scan(input: &[u8], out: &mut [SegmentSpan]) -> Result<usize, PathError> {
     if input.len() == 0 {

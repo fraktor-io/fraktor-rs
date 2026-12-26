@@ -18,6 +18,8 @@
 
 use alloc::string::String;
 use core::any::Any;
+use core::any::TypeId;
+use core::error;
 use core::fmt;
 
 /// The error for an operation that cannot run in the actor's state.
@@ -30,8 +32,6 @@ use core::fmt;
 /// ([`InvalidActorNameException`](super::InvalidActorNameException)) and the
 /// configuration checks
 /// ([`ConfigurationException`](super::ConfigurationException)), as in Pekko.
-use core::any::TypeId;
-use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub struct IllegalStateException {
   cause: String,

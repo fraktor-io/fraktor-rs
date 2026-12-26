@@ -39,9 +39,9 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage_actor::{StageActor, StageActorInput, StageActorReceive, StreamSupervisor},
 };
+use core::iter;
 
 /// Context lent to [`InHandler`](super::InHandler) and [`OutHandler`](super::OutHandler) calls.
-use core::iter;
 pub struct StageContext<'a> {
   connections: &'a mut [Connection],
   event_queue: &'a mut VecDeque<usize>,

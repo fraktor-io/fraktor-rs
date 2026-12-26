@@ -90,21 +90,11 @@ pub(crate) use watch_notice::WatchNotice;
 use crate::kernel::actor::dispatch_settings::MailboxRequirement;
 use crate::kernel::actor::supervision::{ActorError, FailureCause, SupervisorStrategy};
 use crate::kernel::message::Message;
+#[cfg(feature = "test-support")]
+use alloc::boxed::Box;
+#[cfg(feature = "test-support")]
+use core::any::Any;
 
-/// The behaviour that an actor shows when a message reaches it.
-///
-/// Mirrors `org.apache.pekko.actor.Actor.receive`, which Pekko invokes through
-/// a partial function. The port makes it a method so that the executor can call
-/// it with the actor's context lent out for the duration of the call.
-///
-/// An actor must be `Send`: which thread runs it is the dispatcher's
-/// choice, not the actor's (stage 1 of #234).
-///
-/// The lifecycle hooks mirror `Actor.preStart`, `Actor.postStop`,
-/// `Actor.preRestart`, and `Actor.postRestart`. Pekko's defaults are kept:
-/// `pre_restart` unwatches every child and then stops it, runs `post_stop`, unless
-/// an actor overrides it, and `post_restart` runs `pre_start` unless an actor
-/// overrides it.
 /// The token that keeps [`Actor::initialize_before_install`] an
 /// internal entry of the kernel.
 ///
@@ -113,10 +103,6 @@ use crate::kernel::message::Message;
 /// cannot override the hook either, as writing the method's signature
 /// needs the token's type. The cell that restarts an actor is the only
 /// caller, and it hands a token to the candidate it has just built.
-#[cfg(feature = "test-support")]
-use alloc::boxed::Box;
-#[cfg(feature = "test-support")]
-use core::any::Any;
 pub(crate) struct BeforeInstallToken {
   _private: (),
 }
@@ -146,6 +132,20 @@ impl DeliveryToken {
   }
 }
 
+/// The behaviour that an actor shows when a message reaches it.
+///
+/// Mirrors `org.apache.pekko.actor.Actor.receive`, which Pekko invokes through
+/// a partial function. The port makes it a method so that the executor can call
+/// it with the actor's context lent out for the duration of the call.
+///
+/// An actor must be `Send`: which thread runs it is the dispatcher's
+/// choice, not the actor's (stage 1 of #234).
+///
+/// The lifecycle hooks mirror `Actor.preStart`, `Actor.postStop`,
+/// `Actor.preRestart`, and `Actor.postRestart`. Pekko's defaults are kept:
+/// `pre_restart` unwatches every child and then stops it, runs `post_stop`, unless
+/// an actor overrides it, and `post_restart` runs `pre_start` unless an actor
+/// overrides it.
 pub trait Actor: Send {
   /// Declares which queue capability this actor type needs.
   ///

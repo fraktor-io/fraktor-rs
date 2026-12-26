@@ -22,6 +22,7 @@ use core::{num::NonZeroUsize, time::Duration};
 use alloc::string::String;
 
 use super::pretty_duration_format::format_g;
+use alloc::format;
 
 /// A duration to format, mirroring the Scala `Duration` the original
 /// `PrettyDuration` works on: a finite value, positive or negative
@@ -30,7 +31,6 @@ use super::pretty_duration_format::format_g;
 /// The finite value is a `core::time::Duration`, which cannot be negative,
 /// so negative finite durations of the original are outside this type (the
 /// original prints those in nanoseconds only).
-use alloc::format;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PrettyDurationInput {
   /// A finite, non-negative duration.

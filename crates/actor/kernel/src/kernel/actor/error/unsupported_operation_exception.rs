@@ -20,6 +20,8 @@
 use alloc::format;
 use alloc::string::String;
 use core::any::Any;
+use core::any::TypeId;
+use core::error;
 use core::fmt;
 
 /// The error for an operation the receiver does not support.
@@ -29,8 +31,6 @@ use core::fmt;
 /// guardian of its own (`ActorSystem.scala:944-967`): such a system's
 /// top-level actors are the children its guardian creates, so creating one
 /// from outside is refused.
-use core::any::TypeId;
-use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub struct UnsupportedOperationException {
   cause: String,

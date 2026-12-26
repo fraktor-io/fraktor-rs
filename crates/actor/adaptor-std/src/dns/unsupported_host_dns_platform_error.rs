@@ -17,6 +17,7 @@
 //! The error for a platform whose host DNS configuration cannot be read.
 
 use core::fmt;
+use std::error;
 
 /// The reason [`SystemHostDnsConfiguration::new`](super::SystemHostDnsConfiguration::new)
 /// would reject the host it runs on.
@@ -29,7 +30,6 @@ use core::fmt;
 /// or pass its own
 /// [`HostDnsConfiguration`](fraktor_actor_port::dns::HostDnsConfiguration) to the
 /// kernel's `DnsSettingsValues::new`.
-use std::error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UnsupportedHostDnsPlatformError(());
 

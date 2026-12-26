@@ -32,6 +32,7 @@
 
 use core::fmt;
 
+use core::error;
 use fraktor_actor_port::dns::NameserverAddressError;
 
 /// The reason [`DnsSettingsValues::new`](super::DnsSettingsValues::new)
@@ -39,7 +40,6 @@ use fraktor_actor_port::dns::NameserverAddressError;
 ///
 /// Mirrors the failures the original `class DnsSettings` raises while resolving
 /// its fields, keeping the evaluation order so the first failure wins.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DnsSettingsError {
   /// A single name server address did not parse.

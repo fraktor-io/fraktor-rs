@@ -27,6 +27,8 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{ErrorMessage, StatusReplyAck};
 use crate::kernel::sync::Arc;
 
+use core::any;
+
 #[cfg(test)]
 #[path = "status_reply_test.rs"]
 mod tests;
@@ -44,7 +46,6 @@ mod tests;
 /// error given to [`error`](Self::error), and renders the error only through
 /// its own `Debug`, so an error that hides its value from `Debug` stays hidden.
 /// The type name is the compiler's rendering and is not a stable string.
-use core::any;
 pub struct StatusReply {
   result: Result<Message, Arc<dyn Error + Send + Sync>>,
   // The type name of the error, recorded where its concrete type is known.

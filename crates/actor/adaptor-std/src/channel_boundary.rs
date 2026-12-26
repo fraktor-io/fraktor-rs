@@ -29,6 +29,9 @@ use fraktor_actor_port::{Clock, Transport, WakeSignal};
 
 use crate::{condvar::CondvarSignal, SystemClock};
 
+use std::process;
+use std::sync::MutexGuard;
+
 #[cfg(test)]
 #[path = "channel_boundary_test.rs"]
 mod tests;
@@ -55,8 +58,6 @@ mod tests;
 /// The value type stays generic, so this crate knows nothing of the kernel's
 /// envelopes; the crate that assembles the actor system carries them through it
 /// (#946, design §2.5).
-use std::process;
-use std::sync::MutexGuard;
 pub struct ChannelBoundary<E> {
   queue: Mutex<VecDeque<E>>,
   arrived: Condvar,

@@ -20,13 +20,13 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::actor::error::ConfigurationException;
+use core::error;
 
 /// The reason a [`CoordinatedShutdownConfig`](super::CoordinatedShutdownConfig)
 /// was rejected.
 ///
 /// The original rejects the two cases with two exceptions, and so does the
 /// port.
-use core::error;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoordinatedShutdownSettingsError {
   /// The combination of values is not supported.

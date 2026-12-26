@@ -17,6 +17,8 @@
 //! Why a finite state machine stopped.
 
 use crate::kernel::message::Message;
+use core::any::Any;
+use core::fmt;
 
 /// Why an [`Fsm`](crate::kernel::actor::fsm::Fsm) stopped.
 ///
@@ -25,8 +27,6 @@ use crate::kernel::message::Message;
 /// failure's cause as a [`Message`], the same container it uses for the
 /// replies and timer messages a machine holds, so any `Any + Send + Sync`
 /// cause can be kept without naming a concrete error type.
-use core::any::Any;
-use core::fmt;
 #[derive(Clone, Debug)]
 pub enum FsmStopReason {
   /// The state function asked the machine to stop.

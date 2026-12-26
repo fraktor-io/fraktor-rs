@@ -25,6 +25,8 @@ use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::pattern::{ErrorMessage, StatusReplyAck};
 
+use core::any;
+
 #[cfg(test)]
 #[path = "status_reply_test.rs"]
 mod tests;
@@ -34,7 +36,6 @@ mod tests;
 /// Mirrors `org.apache.pekko.pattern.StatusReply[T]` for typed actors. Textual
 /// errors are wrapped in [`ErrorMessage`]; custom errors keep their concrete
 /// type so recipients can downcast them.
-use core::any;
 pub struct StatusReply<T> {
   result: Result<T, Arc<dyn Error + Send + Sync>>,
   error_type: Option<&'static str>,

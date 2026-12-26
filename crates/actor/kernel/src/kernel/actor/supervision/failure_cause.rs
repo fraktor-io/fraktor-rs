@@ -26,6 +26,8 @@ use crate::kernel::{
   sync::Arc,
 };
 
+use alloc::vec;
+
 #[cfg(test)]
 #[path = "failure_cause_test.rs"]
 mod tests;
@@ -55,7 +57,6 @@ mod tests;
 /// The causes a chain of failed restarts wraps are kept side by side, one
 /// link each, so a chain of any length is built and dropped without
 /// recursion.
-use alloc::vec;
 #[derive(Clone)]
 pub struct FailureCause {
   chain: Arc<Vec<CauseLink>>,
