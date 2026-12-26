@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/auto_receive_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/auto_receive_contract.qnt",
   "source": "crates/actor/bundle/tests/auto_receive/auto_receive_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

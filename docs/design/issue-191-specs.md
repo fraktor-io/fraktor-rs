@@ -338,7 +338,7 @@ Suspension is a time-dependent state transition whose failure modes only appear 
 
 File placement follows design review M6 and Discussion Point 7: the main spec lives where CI checks it on every run, and negative controls live under `docs/design/specs/`:
 
-- Main spec: `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt`. Single module defining `invariant` as the conjunction of invariants, with runs named `*Test` (CI rejects files with no runs via `defines no run`). CI runs `scripts/quint-check-specs.sh`, which excludes `docs/design/specs/`.
+- Main spec: `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt`. Single module defining `invariant` as the conjunction of invariants, with runs named `*Test` (CI rejects files with no runs via `defines no run`). CI runs `scripts/quint-check-specs.sh`, which excludes `docs/design/specs/`.
 - Negative controls: `docs/design/specs/dead_letter_listener_test.qnt`. One buggy module per fault with a run using `.expect(not(<invariant>))`, executed via `quint test --main=<bug_module> --match=<run_name> docs/design/specs/dead_letter_listener_test.qnt`. `quint verify` requires Apalache and is not used in CI (`docs/design/quint-in-ci.md`). Seeds cannot be pinned inside a run definition, so pass `--seed` on the CLI when needed and record it in the results (re-review Low 5). Phase 2 reports will include the run output.
 
 Main spec contents:
@@ -399,7 +399,7 @@ The initial 8 discussion points received recommendations in PR #230 independent 
 4. **Logged type name (§2.3).** `i32` is acceptable. Build expectations with `core::any::type_name::<i32>()` and extract names via private `Payload` trait inside `Message` (review Discussion Point 4).
 5. **`ConsistencySpec` (§1).** Removed from this issue by owner decision (2026-11-26) and moved to [#235](https://github.com/fraktor-io/fraktor-rs/issues/235). Remains unported, not excluded.
 6. **`ActorSelection` (§2.5).** Included in this issue. `tell` posts a selection envelope resolved during delivery across both cells and function refs (review Discussion Point 6).
-7. **Quint (§5).** Scoped to listener suspension. Main spec in single module `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt`; negative controls in `docs/design/specs/` (review Discussion Point 7).
+7. **Quint (§5).** Scoped to listener suspension. Main spec in single module `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt`; negative controls in `docs/design/specs/` (review Discussion Point 7).
 8. **Omissions (§2.3, §2.5).** Skip `ActorSelection` wildcards and `Identify`. Leave shutdown suppression unported while keeping the setting field (review Discussion Point 8).
 
 ## 9. Responses to design review (PR #230, HEAD c5a102e)
@@ -416,7 +416,7 @@ Verdict was "changes requested" (3 High, 8 Medium, 8 Low). All findings were ado
 | M3 (Recipient of drained stash and queue) | Fixed. Wrapped forwarded messages in `DeadLetter` and updated path 2 to preserve recipient on publish. |
 | M4 (Same-named `AllDeadLetters` trait) | Fixed. Removed trait and used marker struct plus `AnyDeadLetter` enum (Discussion Point 1). |
 | M5 (`EventFilter` lacks Info and prefix match) | Fixed. Added testkit extensions and event-sink publication for Info in §2.3 and §7. |
-| M6 (Quint placement) | Fixed. Put main spec in single module `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` with `invariant` and `*Test` runs, and documented negative controls and command in §5. |
+| M6 (Quint placement) | Fixed. Put main spec in single module `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` with `invariant` and `*Test` runs, and documented negative controls and command in §5. |
 | M7 (Duration 0 row contradicted L5) | Fixed. Updated §6 so resumption happens on the first message after advancing at least 1 tick, and aligned the Quint run. |
 | M8 (`ConsistencySpec` shape change) | Moved to #235 by owner decision (2026-11-26; §1). |
 | L1 (Duration formatting) | Fixed. Specified `[2.000 s]` and `%.4g`-style formatting in §2.3. |

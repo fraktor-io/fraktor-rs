@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/bundle/specs/interface/actor_protocol_override_contract.qnt` (#2109)
+//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/actor_protocol_override_contract.qnt` (#2109)
 //! against `ActorSystem` (`BootstrapSetup::with_protocol`) and `ArterySettings`
 //! (`with_protocol`, `with_accept_protocol_names`, `accepts_protocol`).
 

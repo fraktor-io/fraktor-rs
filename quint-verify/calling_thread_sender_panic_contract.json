@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/calling_thread_sender_panic_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
   "main": "calling_thread_sender_panic",
   "invariant": "invariant",
   "max_steps": 5,

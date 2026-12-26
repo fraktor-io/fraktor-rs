@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/ask_timeout_diagnostic_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_timeout_diagnostic_contract.qnt",
   "source": "crates/actor/bundle/tests/ask_timeout_diagnostic_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

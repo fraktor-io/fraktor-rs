@@ -369,7 +369,7 @@ source_cases:
     case: be able to create named children in its constructor
     other_domain:
       domain: constructor_children
-      spec: crates/actor/bundle/specs/interface/constructor_children_contract.qnt
+      spec: crates/actor/kernel/specs/interface/constructor_children_contract.qnt
       reason: コンストラクタ内での名前付き子アクター作成と再起動時のクリーンアップは constructor_children.qnt が持つ
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
     case: be able to recreate child when old child is Terminated
@@ -381,7 +381,7 @@ source_cases:
     case: not be able to recreate child when old child is alive
     other_domain:
       domain: constructor_children
-      spec: crates/actor/bundle/specs/interface/constructor_children_contract.qnt
+      spec: crates/actor/kernel/specs/interface/constructor_children_contract.qnt
       reason: 生存中の同名子の重複作成拒否（InvalidActorNameException）は constructor_children.qnt が持つ
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
     case: be able to create a similar kid in the fault handling strategy

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/bounded_stash_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
   "main": "bounded_stash",
   "invariant": "invariant",
   "max_steps": 5,

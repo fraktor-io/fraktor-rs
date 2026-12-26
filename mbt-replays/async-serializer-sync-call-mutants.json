@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/async_serializer_sync_call_contract.qnt",
   "source": "tools/no-std-reentry-verify/tests/async_serializer_sync_call_mbt.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

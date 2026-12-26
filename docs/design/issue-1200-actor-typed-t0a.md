@@ -157,7 +157,7 @@ Verified results (`quint` 0.32.0, 5000 samples each, up to 10 steps):
 
 The Rust replay (`crates/actor/testkit-typed/tests/stash_buffer_mbt_test.rs`) replays 6 runs against the real `StashBuffer` and stub context, checking buffer contents, delivery order, and overflow count at every step. As negative controls, it replays traces from both broken models and verifies they diverge at the call step: the first model delivers the newly stashed 3 while the implementation stops at `[1, 2]` and leaves 3 buffered; the second model delivers a cleared message while the implementation does not.
 
-This mechanism differs from classic `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt`. Classic `unstashAll` prepends the stash back onto the mailbox and drops the oldest items to dead letters on overflow. Both share FIFO and capacity invariants, whereas typed interprets synchronously within the call, caps the count at the size on entry, and rejects messages that do not fit.
+This mechanism differs from classic `crates/actor/kernel/specs/interface/bounded_stash_contract.qnt`. Classic `unstashAll` prepends the stash back onto the mailbox and drops the oldest items to dead letters on overflow. Both share FIFO and capacity invariants, whereas typed interprets synchronously within the call, caps the count at the size on entry, and rejects messages that do not fit.
 
 ## Verification
 

@@ -1,7 +1,7 @@
 {
   "issue": 1641,
   "behavior": "ActorEventBus の unsubscribe は、Pekko の実装と同じく、組を消すたびに購読者の watch を外して unregistered watch を出す。部分の解除の後に止まった購読者は dissociate されず、残りの組は残って publish は止まった購読者に dead letter として届く",
-  "spec": "crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/actor_event_bus_order_contract.qnt",
   "module": "actor_event_bus_order",
   "run": "partialUnsubscribeUnwatchesTest",
   "replay": "actor-event-bus-order",

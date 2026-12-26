@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/coordinated_shutdown_system_contract.qnt` on an
+//! Replays the named runs of `../kernel/specs/interface/coordinated_shutdown_system_contract.qnt` on an
 //! actor system (#1261, #47, #144, #390), comparing every field of the spec's
 //! `system` record after every step. The negative controls replay the
 //! `unwired` mutant's runs and the spec's broken transitions; each is rejected

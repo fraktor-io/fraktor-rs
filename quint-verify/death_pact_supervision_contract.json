@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt",
   "main": "death_pact_supervision",
   "invariant": "invariant",
   "max_steps": 5,

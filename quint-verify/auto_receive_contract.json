@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/auto_receive_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/auto_receive_contract.qnt",
   "main": "auto_receive",
   "invariant": "invariant",
   "max_steps": 5,

@@ -2,7 +2,7 @@
   "issue": 1953,
   "tracking_issue": 1953,
   "behavior": "BoundedBlockingQueue に比べ方（with_identity、Arc なら Arc::ptr_eq）を渡すと、反復子の remove は原典の eq と同じく、next が返したのと同じオブジェクトの最初の要素を消す。snapshot のあとに同じオブジェクトを取り出して入れ直しても消し、同じ値の別のオブジェクトは消さない",
-  "spec": "crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_iterator_contract.qnt",
   "module": "bounded_blocking_queue_iterator",
   "run": "reinsertedSameObjectIsRemovedTest",
   "replay": "bounded-blocking-queue-iterator",

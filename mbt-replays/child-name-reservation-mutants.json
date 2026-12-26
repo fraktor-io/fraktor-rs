@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/child_name_reservation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/child_name_reservation_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/child_name_reservation_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

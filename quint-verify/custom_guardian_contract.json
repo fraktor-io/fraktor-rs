@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/custom_guardian_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/custom_guardian_contract.qnt",
   "main": "custom_guardian",
   "invariant": "invariant",
   "max_steps": 5,

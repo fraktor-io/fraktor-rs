@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/adapter_creation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/adapter_creation_contract.qnt",
   "main": "adapter_creation",
   "invariant": "invariant",
   "max_steps": 6,

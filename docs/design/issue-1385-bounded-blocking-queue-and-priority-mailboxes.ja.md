@@ -106,7 +106,7 @@ Java の `await` は、ロックを離すことと待ち始めることを 1 手
 
 ### 5.2 Quint と MBT
 
-`crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt` は、待ち手と 2 つの condition の状態を写す。状態は「どの呼び手も、戻ったか condition で待っている」所で取り、通知で起きた呼び手が確かめ直す手を `wakePutter`・`wakeTaker` として分けた。
+`crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt` は、待ち手と 2 つの condition の状態を写す。状態は「どの呼び手も、戻ったか condition で待っている」所で取り、通知で起きた呼び手が確かめ直す手を `wakePutter`・`wakeTaker` として分けた。
 
 - invariant：`bounded`（容量を超えない）、`noLostWakeup`（落ち着いた所で、待っている putter は満杯を、taker は空を見ている）、`oneWokenAtATime`。
 - 負の対照：`bugSignalDroppedTest`（`take` が notFull を通知しない）、`bugPollNoSignalTest`、`bugPutNoSignalTest`、`bugNoRecheckTest`（起きた putter が大きさを確かめ直さない）。
@@ -169,4 +169,4 @@ Java の `await` は、ロックを離すことと待ち始めることを 1 手
 - 要素の型への条件は増えない。口を使わない利用者から見て何も変わらない。
 - メールボックスの要素（`PrioritizedEnvelope`）は `Clone` を持たない封筒を値で持ち、反復子も作れないので、メールボックスからはこの差は起こせない（#1953 のコメントに file:line つきで書いた）。
 
-試験：`bounded_blocking_queue_reentry_test.rs` の 3 件（渡したときは入れ直した同じ `Arc` を消す、渡したときも同じ値の別の `Arc` は消さない、渡さないときは入れ直した同じ `Arc` を残す）。Quint は `crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt` で、要素を（値・オブジェクト・挿入）で表し、`remove` が同じオブジェクトの最初の要素だけを消すことを不変条件 `removeTakesTheSameObject` にした。負の対照は、挿入だけで探す `by_insert_only`（直す前の振る舞い）と、値で探す `by_value`。`bounded_blocking_queue_iterator_mbt_test.rs` が、`with_identity(Arc::ptr_eq)` を渡した本物のキューで正の run を再生し、二つの変異を `remove` の手の食い違いとして退ける。
+試験：`bounded_blocking_queue_reentry_test.rs` の 3 件（渡したときは入れ直した同じ `Arc` を消す、渡したときも同じ値の別の `Arc` は消さない、渡さないときは入れ直した同じ `Arc` を残す）。Quint は `crates/actor/kernel/specs/interface/bounded_blocking_queue_iterator_contract.qnt` で、要素を（値・オブジェクト・挿入）で表し、`remove` が同じオブジェクトの最初の要素だけを消すことを不変条件 `removeTakesTheSameObject` にした。負の対照は、挿入だけで探す `by_insert_only`（直す前の振る舞い）と、値で探す `by_value`。`bounded_blocking_queue_iterator_mbt_test.rs` が、`with_identity(Arc::ptr_eq)` を渡した本物のキューで正の run を再生し、二つの変異を `remove` の手の食い違いとして退ける。

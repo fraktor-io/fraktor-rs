@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/calling_thread_sender_panic_contract.qnt` against a
+//! Replays `../kernel/specs/interface/calling_thread_sender_panic_contract.qnt` against a
 //! real `ActorSystem` that catches no panic (#2658).
 //!
 //! Every compared value but the sender is read from the system. After each step
@@ -54,7 +54,7 @@ use serde::Deserialize;
 use support::{differences_after, walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
 const MODEL: (&str, &str, &str) =
-  ("specs/interface/calling_thread_sender_panic_contract.qnt", "calling_thread_sender_panic", "0x2658");
+  ("../kernel/specs/interface/calling_thread_sender_panic_contract.qnt", "calling_thread_sender_panic", "0x2658");
 /// The random walks of a replay, and the steps of each.
 const WALKS: (usize, usize) = (30, 8);
 const CALLING_THREAD: &str = "calling-thread-mbt";

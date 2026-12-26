@@ -11,7 +11,7 @@ Pinned upstream reference: Pekko v2.0.0 (`9fbd2283b1cf701c90a1223bf621942c191db6
 
 Following `#1547`, the design splits the work into two new `.qnt` specs to keep each state space small and simplify 1:1 MBT wiring:
 
-1. **`crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt`** (`quint-verify/control_aware_mailbox_contract.json`)
+1. **`crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt`** (`quint-verify/control_aware_mailbox_contract.json`)
    - Holds two queues, `controlQueue` and `normalQueue`. In bounded mode (`CAP = 3`), capacity is enforced across the combined size of both queues, matching Pekko `BoundedControlAwareMailbox.MessageQueue` (L973-1040), and overflow messages go to `deadLetters`.
    - `dequeue` always removes the head of `controlQueue` when non-empty, and removes the head of `normalQueue` only when `controlQueue` is empty.
    - Invariants: `sizeWithinCapacity`, `controlPriorityRespected`, `controlFifoPreserved`, `normalFifoPreserved`, `noMessageLostOrDuplicated`.

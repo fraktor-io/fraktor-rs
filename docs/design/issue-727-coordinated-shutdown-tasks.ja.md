@@ -126,7 +126,7 @@ kernel に汎用の Promise は足さない。タスクは `core::future::Future
 
 ## Quint と Rust の照合
 
-[`coordinated_shutdown_tasks.qnt`](../../crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt) は原典の `register`、`cancel`、`run` だけから書いた。3 つの phase（b の `enabled` と `recover` を初期で選ぶ）、6 つの登録、期限 2 tick を持つ。action は `register`、`cancel`、`start`、`complete`、`tick` で、名前付きの 10 本の run がすべての action を通る。時刻は 6 で止めるが、開いている phase は期限まで進められる。不変条件は、理由が変わらない、結果が変わらない、タスクは自分の phase が開くときにだけ走り始める、取消と実行は戻らない、phase は順に開く、phase は全タスクの終了か期限か回復しない失敗でだけ終わる、の 6 つである。最後のものは、回復しない phase が不成功で終わったら、失敗なら `TaskFailed`、期限なら `TimedOut` で run を終え、後の phase を開かないことも求める。
+[`coordinated_shutdown_tasks.qnt`](../../crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt) は原典の `register`、`cancel`、`run` だけから書いた。3 つの phase（b の `enabled` と `recover` を初期で選ぶ）、6 つの登録、期限 2 tick を持つ。action は `register`、`cancel`、`start`、`complete`、`tick` で、名前付きの 10 本の run がすべての action を通る。時刻は 6 で止めるが、開いている phase は期限まで進められる。不変条件は、理由が変わらない、結果が変わらない、タスクは自分の phase が開くときにだけ走り始める、取消と実行は戻らない、phase は順に開く、phase は全タスクの終了か期限か回復しない失敗でだけ終わる、の 6 つである。最後のものは、回復しない phase が不成功で終わったら、失敗なら `TaskFailed`、期限なら `TimedOut` で run を終え、後の phase を開かないことも求める。
 
 壊した版を 5 つ作り、どれも不変条件の違反になることを `quint run` で確かめた。取り消したタスクも走る、走っている phase へ足したタスクが加わる、回復しない phase が期限で先へ進む、最初のタスクの終了で次の phase が開く、2 回目の run が始め直す、の 5 つである。
 

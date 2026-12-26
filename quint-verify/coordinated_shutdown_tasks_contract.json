@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt",
   "main": "coordinated_shutdown_tasks",
   "invariant": "invariant",
   "max_steps": 3,

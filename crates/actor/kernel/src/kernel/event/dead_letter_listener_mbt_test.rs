@@ -59,7 +59,7 @@ use crate::kernel::{
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt";
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]

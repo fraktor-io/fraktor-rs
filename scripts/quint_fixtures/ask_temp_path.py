@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The fixture of crates/actor/bundle/specs/interface/ask_temp_path_contract.qnt (#126).
+"""The fixture of crates/actor/kernel/specs/interface/ask_temp_path_contract.qnt (#126).
 
 Positive runs exercise temporary reply-to actor naming for ActorRef vs
 ActorSelection asks (GAP-ASK-005) and post-completion path preservation

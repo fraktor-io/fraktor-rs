@@ -14,7 +14,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt",
   "test": "bounded_blocking_queue_replays_the_runs",
   "fixture": "crates/actor/bundle/tests/bounded_blocking_queue_traces.json",
   "excluded_runs": {

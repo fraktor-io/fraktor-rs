@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `crates/actor/bundle/specs/interface/ask_temp_path_contract.qnt`
+//! Replays the named runs of `crates/actor/kernel/specs/interface/ask_temp_path_contract.qnt`
 //! (#126) against a real `ActorSystem` (`ActorRef::ask_with_timeout`,
 //! `ActorSelection::ask_with_timeout`, and `PromiseActorRef` completion).
 //!

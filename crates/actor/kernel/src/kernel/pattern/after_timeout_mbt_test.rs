@@ -46,7 +46,7 @@ use crate::kernel::pattern::{after, timeout};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, RunMutant};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/after_timeout_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/after_timeout_contract.qnt";
 const SEED: &str = "0x1649";
 const RUNS: [&str; 11] = [
   "afterSucceedsTest",

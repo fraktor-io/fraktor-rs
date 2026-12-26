@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt`
+// Replays the runs of `crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt`
 // (#1547) from the fixture `crates/actor/bundle/tests/control_aware_mailbox_traces.json`
 // (written by scripts/quint_run_fixtures.py) on the kernel's control-aware message
 // queues: `BoundedControlAwareQueue` with the spec's capacity for `init`, and

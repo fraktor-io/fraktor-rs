@@ -3,8 +3,8 @@ domain: circuit_breaker
 domain_code: CBR
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt
-  - spec: crates/actor/bundle/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/circuit_breaker_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/circuit_breaker_drop_reentrancy_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:

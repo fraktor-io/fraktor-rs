@@ -44,13 +44,13 @@ ConsistencySpec は、このゴールには含めていない。fraktor の `Act
 
 | 仕様 | モデルにしたもの | 不変条件 |
 |:---|:---|:---|
-| `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` | モード（Logging／Suspended）、数、時刻、期限、上限と止める期間（状態変数として `initWith` で入れる。`const` にすると CI が QNT500 で落ちる） | `countIsUnsuppressedSeen`（L1）、`noLogWhileSuspended`（L2）、`suspendAtLimit`（L3）、`resumeResetsCount`（L4）、`deadlineIsStrict`（L5） |
+| `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` | モード（Logging／Suspended）、数、時刻、期限、上限と止める期間（状態変数として `initWith` で入れる。`const` にすると CI が QNT500 で落ちる） | `countIsUnsuppressedSeen`（L1）、`noLogWhileSuspended`（L2）、`suspendAtLimit`（L3）、`resumeResetsCount`（L4）、`deadlineIsStrict`（L5） |
 
 検査の結果（quint 0.32.0、CI の `scripts/quint-check-specs.sh` 経由）：
 
 | コマンド | 結果 |
 |:---|:---|
-| `quint typecheck crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` | 成功 |
+| `quint typecheck crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` | 成功 |
 | `quint test`（`limit4Test`、`limit1Test`、`limit2shortTest`、`unlimitedTest`） | 4 件 pass |
 | `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | 違反なし |
 

@@ -12,7 +12,7 @@ current_behavior: >-
   `ActorSystem::cached_adapter` and `ActorSystem::register_extension` (`ExtensionCaller` in
   `fraktor-actor-kernel-domain`). When neither the host nor the boundary names the context, the call to
   `cached_adapter` waits for `creation-timeout`, as in Pekko, or gets the in-progress error at once if the
-  host cannot wait either. `askAgain` in `crates/actor/bundle/specs/interface/adapter_creation_contract.qnt` models the call, and
+  host cannot wait either. `askAgain` in `crates/actor/kernel/specs/interface/adapter_creation_contract.qnt` models the call, and
   `a_call_from_inside_returns_where_the_host_neither_names_nor_blocks` in
   `crates/actor/kernel/tests/adapter_creation_mbt_test.rs` tests a host that does neither.
   `2598-typed-extension-reentry.yaml` records the same for the typed registration, whose wait has no deadline.

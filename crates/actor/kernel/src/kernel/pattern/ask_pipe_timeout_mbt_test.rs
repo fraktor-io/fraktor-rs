@@ -64,7 +64,7 @@ use crate::kernel::timing::timeout::Timeout;
 
 use super::super::AskFuture;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt";
 const SEED: &str = "0x1455";
 const RUNS: [&str; 11] = [
   "pipeThenExpireTest",

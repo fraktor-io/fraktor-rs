@@ -157,7 +157,7 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 
 Rust の再生（`crates/actor/testkit-typed/tests/stash_buffer_mbt_test.rs`）は、6つの run を本物の `StashBuffer` と stub の context で再生し、各段の buffer の中身、取り出した順、溢れの数を照合する。負の対照として、壊した版のモデルから作った軌跡を再生し、呼び出しの段で分かれることを確かめる。前者は、モデルが stash した 3 を取り出すのに対し、実装は `[1, 2]` で止めて 3 を残す。後者は、モデルが clear で消えたメッセージを取り出すのに対し、実装は取り出さない。
 
-classic の `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt` とは仕組みが違う。classic の `unstashAll` は stash を mailbox の先頭に戻し、溢れは古いものから dead letters へ落とす。共通の不変条件は FIFO と容量の上限で、typed は呼び出しの中で同期に解釈し、件数を呼んだ時点の大きさで抑え、入らないメッセージを拒む。
+classic の `crates/actor/kernel/specs/interface/bounded_stash_contract.qnt` とは仕組みが違う。classic の `unstashAll` は stash を mailbox の先頭に戻し、溢れは古いものから dead letters へ落とす。共通の不変条件は FIFO と容量の上限で、typed は呼び出しの中で同期に解釈し、件数を呼んだ時点の大きさで抑え、入らないメッセージを拒む。
 
 ## 確かめ方
 

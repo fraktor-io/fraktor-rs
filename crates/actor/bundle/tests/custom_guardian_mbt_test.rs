@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the walks of `specs/interface/custom_guardian_contract.qnt` on systems created with
+//! Replays the walks of `../kernel/specs/interface/custom_guardian_contract.qnt` on systems created with
 //! `ActorSystem::with_guardian` (#734, #2686).
 //!
 //! One host is driven by hand. Nothing else happens there while a message is
@@ -67,7 +67,7 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/custom_guardian_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/custom_guardian_contract.qnt";
 const SEED: &str = "0x734";
 
 const USER_WAYS: [&str; 4] = ["stopGuardian", "poisonGuardian", "failGuardian", "terminate"];

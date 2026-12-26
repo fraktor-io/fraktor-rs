@@ -1,7 +1,7 @@
 {
   "issue": 2686,
   "behavior": "A system ends after /system or / has stopped or failed, also when /user is a guardian of the user: / asks that guardian to stop, and the guardian stops its children and then itself. A busy guardian does so once it returns from its message, and gets every child that it asks for until then",
-  "spec": "crates/actor/bundle/specs/interface/custom_guardian_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/custom_guardian_contract.qnt",
   "module": "custom_guardian",
   "run": "endOfSystemReachesTheGuardianTest",
   "replay": "custom-guardian"

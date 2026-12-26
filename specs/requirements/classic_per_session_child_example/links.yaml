@@ -3,7 +3,7 @@ domain: classic_per_session_child_example
 domain_code: CPS
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/boundary/classic_per_session_child_example_boundary.qnt
+  - spec: crates/actor/kernel/specs/boundary/classic_per_session_child_example_boundary.qnt
     model_internal:
     - step
 pekko:

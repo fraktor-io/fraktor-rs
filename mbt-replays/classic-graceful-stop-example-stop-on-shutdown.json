@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/boundary/classic_graceful_stop_example_boundary.qnt",
+  "spec": "crates/actor/kernel/specs/boundary/classic_graceful_stop_example_boundary.qnt",
   "source": "examples/tests/classic_graceful_stop_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",

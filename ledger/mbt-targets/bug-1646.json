@@ -1,7 +1,7 @@
 {
   "issue": 1646,
   "behavior": "終了した系の actor への ActorSelection の期限つき ask は、問いを送らず、ScheduleError::SchedulerShutDown（原典の停止した scheduler の IllegalStateException）を原因に持つ失敗で即座に終わる。期限がゼロなら、系の終了の前後を問わず NonPositiveAskTimeoutError で送らずに失敗する",
-  "spec": "crates/actor/bundle/specs/interface/ask_start_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_start_contract.qnt",
   "module": "ask_start",
   "run": "selectionAfterTerminationIsRefusedTest",
   "replay": "ask-start",

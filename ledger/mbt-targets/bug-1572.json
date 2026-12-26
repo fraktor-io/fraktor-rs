@@ -1,7 +1,7 @@
 {
   "issue": 1572,
   "behavior": "別スレッドの取消と phase のタスク起動は、先に Pending から遷移した方が勝つ",
-  "spec": "crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt",
   "module": "coordinated_shutdown_tasks",
   "run": "cancelAcrossThreadsAfterPhaseOpensTest",
   "replay": "coordinated-shutdown-tasks-runs",

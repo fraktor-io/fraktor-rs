@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt",
   "main": "bounded_blocking_queue",
   "invariant": "invariant",
   "max_steps": 8,

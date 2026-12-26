@@ -5,11 +5,11 @@ domain: ask
 domain_code: ASK
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/interface/ask_start_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/ask_start_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/interface/actor_selection_ask_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/actor_selection_ask_contract.qnt
       model_internal: [init, step, idle]
     - spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
       model_internal: [init, step, idle]
@@ -17,9 +17,9 @@ quint:
       model_internal: [init, step, idle]
     - spec: crates/actor/bundle/specs/interface/temp_container_contract.qnt
       model_internal: [init, step, idle, bugFinish]
-    - spec: crates/actor/bundle/specs/interface/ask_timeout_diagnostic_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/ask_timeout_diagnostic_contract.qnt
       model_internal: [init, step, reset]
-    - spec: crates/actor/bundle/specs/interface/ask_temp_path_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/ask_temp_path_contract.qnt
       model_internal: [init, step, startAsk, bugAskActorRefWithSelectionPrefix, bugAskActorSelectionWithRefPrefix, bugCompleteDropsPath]
 pekko:
   ref: v2.0.0

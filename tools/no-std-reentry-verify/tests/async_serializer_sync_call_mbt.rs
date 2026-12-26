@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! #1759 W6: replays the runs of `crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt`
+//! #1759 W6: replays the runs of `crates/actor/kernel/specs/interface/async_serializer_sync_call_contract.qnt`
 //! through `SerializationExtension` on a system whose serializer is an
 //! `AsyncDelegatingSerializer`. The default run builds the kernel without its
 //! blocking waits and replays the runs that start with `initWith(false)`;

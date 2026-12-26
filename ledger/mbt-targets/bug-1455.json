@@ -1,7 +1,7 @@
 {
   "issue": 1455,
   "behavior": "期限つきの ask の結果を pipe_to した宛先は、期限が切れると Status::failure（原因は AskTimeoutException）を1回受け取る。期限の前に pipe した宛先には、誰も ask を待っていなくても期限のタイマが送り、期限の後に pipe した宛先にはその場で送る。返事と期限切れのどちらが先でも、送るのは先に決まった方の1回だけ",
-  "spec": "crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt",
   "module": "ask_pipe_timeout",
   "run": "pipeThenExpireTest",
   "replay": "ask-pipe-timeout",
