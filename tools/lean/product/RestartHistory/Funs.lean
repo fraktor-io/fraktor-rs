@@ -2891,14 +2891,14 @@ def actor.tasks_to_file.tasks_to_file
        waiting - i1
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::clone]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:9-29:14
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:9-30:14
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.Insts.CoreCloneClone.clone
   (self : actor.wheel_slot.WheelSlot) : Result actor.wheel_slot.WheelSlot := do
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:9-29:14 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:9-30:14 -/
 @[reducible]
 def actor.wheel_slot.WheelSlot.Insts.CoreCloneClone : core.clone.Clone
   actor.wheel_slot.WheelSlot := {
@@ -2906,7 +2906,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreCloneClone : core.clone.Clone
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:16-29:20 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:16-30:20 -/
 @[reducible]
 def actor.wheel_slot.WheelSlot.Insts.CoreMarkerCopy : core.marker.Copy
   actor.wheel_slot.WheelSlot := {
@@ -2914,7 +2914,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreMarkerCopy : core.marker.Copy
 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::fmt]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:22-29:27
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:22-30:27
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug.fmt
   (self : actor.wheel_slot.WheelSlot) (f : core.fmt.Formatter) :
@@ -2926,7 +2926,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug.fmt
     "WheelSlot offset bucket") dyn dyn1
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:22-29:27 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:22-30:27 -/
 @[reducible]
 def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug : core.fmt.Debug
   actor.wheel_slot.WheelSlot := {
@@ -2934,7 +2934,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreFmtDebug : core.fmt.Debug
 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot> for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::eq]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:29-30:38
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot.eq
   (self : actor.wheel_slot.WheelSlot) (other : actor.wheel_slot.WheelSlot) :
@@ -2945,7 +2945,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot.eq
   else ok false
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot> for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:29-30:38 -/
 @[reducible]
 impl_def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot :
   core.cmp.PartialEq actor.wheel_slot.WheelSlot actor.wheel_slot.WheelSlot := {
@@ -2955,21 +2955,21 @@ impl_def actor.wheel_slot.WheelSlot.Insts.CoreCmpPartialEqWheelSlot :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:29-29:38 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:29-30:38 -/
 @[reducible]
 def actor.wheel_slot.WheelSlot.Insts.CoreMarkerStructuralPartialEq :
   core.marker.StructuralPartialEq actor.wheel_slot.WheelSlot := {
 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::assert_fields_are_eq]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:40-29:42
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:40-30:42
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.Insts.CoreCmpEq.assert_fields_are_eq
   (self : actor.wheel_slot.WheelSlot) : Result Unit := do
   ok ()
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_slot::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 29:40-29:42 -/
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:40-30:42 -/
 @[reducible]
 def actor.wheel_slot.WheelSlot.Insts.CoreCmpEq : core.cmp.Eq
   actor.wheel_slot.WheelSlot := {
@@ -2979,7 +2979,7 @@ def actor.wheel_slot.WheelSlot.Insts.CoreCmpEq : core.cmp.Eq
 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket_of]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 66:2-68:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 65:2-67:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.bucket_of
   (tick : Std.I32) (wheel_mask : Std.Usize) : Result Std.Usize := do
@@ -2987,7 +2987,7 @@ def actor.wheel_slot.WheelSlot.bucket_of
   ok (i &&& wheel_mask)
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::for_task]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 49:2-62:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 50:2-61:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.for_task
   (elapsed_nanos : Std.I64) (tick_nanos : Std.I64) (delay_ticks : Std.I32)
@@ -3003,16 +3003,12 @@ def actor.wheel_slot.WheelSlot.for_task
   let i4 ← i3 - 1#i128
   let i5 ← i4 / tick
   let due_tick ← lift (IScalar.cast .I32 i5)
-  let ahead ← lift (core.num.I32.wrapping_sub due_tick wheel_tick)
-  let offset ← if ahead < 0#i32
-                 then ok 0#i32
-                 else ok ahead
-  let i6 ← lift (core.num.I32.wrapping_add wheel_tick offset)
-  let i7 ← actor.wheel_slot.WheelSlot.bucket_of i6 wheel_mask
-  ok { offset, bucket := i7 }
+  let i6 ← lift (core.num.I32.wrapping_sub due_tick wheel_tick)
+  let i7 ← actor.wheel_slot.WheelSlot.bucket_of due_tick wheel_mask
+  ok { offset := i6, bucket := i7 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::reaches]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 77:2-79:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 76:2-78:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.reaches
   (behind : Std.U64) (delay_ticks : Std.I32) : Result Bool := do
@@ -3022,19 +3018,165 @@ def actor.wheel_slot.WheelSlot.reaches
   let i3 ← lift (IScalar.hcast .U64 i2)
   ok (behind <= i3)
 
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::is_passed]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 82:2-84:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.is_passed
+  (self : actor.wheel_slot.WheelSlot) : Result Bool := do
+  ok (self.offset < 0#i32)
+
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::offset]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 84:2-86:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 89:2-91:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.offset
   (self : actor.wheel_slot.WheelSlot) : Result Std.I32 := do
   ok self.offset
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 90:2-92:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 95:2-97:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.impl.bucket
   (self : actor.wheel_slot.WheelSlot) : Result Std.Usize := do
   ok self.bucket
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:9-31:14
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.Insts.CoreCloneClone.clone
+  (self : actor.wheel_turn.WheelTurn) : Result actor.wheel_turn.WheelTurn := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:9-31:14 -/
+@[reducible]
+def actor.wheel_turn.WheelTurn.Insts.CoreCloneClone : core.clone.Clone
+  actor.wheel_turn.WheelTurn := {
+  clone := actor.wheel_turn.WheelTurn.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:16-31:20 -/
+@[reducible]
+def actor.wheel_turn.WheelTurn.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.wheel_turn.WheelTurn := {
+  cloneInst := actor.wheel_turn.WheelTurn.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:22-31:27
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.Insts.CoreFmtDebug.fmt
+  (self : actor.wheel_turn.WheelTurn) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _ (core.option.Option.Insts.CoreFmtDebug core.fmt.DebugUsize)
+      self.holder
+  let dyn1 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.turned_away
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "WheelTurn holder turned_away") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:22-31:27 -/
+@[reducible]
+def actor.wheel_turn.WheelTurn.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.wheel_turn.WheelTurn := {
+  fmt := actor.wheel_turn.WheelTurn.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn> for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:29-31:38
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.Insts.CoreCmpPartialEqWheelTurn.eq
+  (self : actor.wheel_turn.WheelTurn) (other : actor.wheel_turn.WheelTurn) :
+  Result Bool
+  := do
+  if self.turned_away = other.turned_away
+  then
+    core.option.Option.Insts.CoreCmpPartialEqOption.eq core.cmp.PartialEqUsize
+      self.holder other.holder
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn> for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:29-31:38 -/
+@[reducible]
+impl_def actor.wheel_turn.WheelTurn.Insts.CoreCmpPartialEqWheelTurn :
+  core.cmp.PartialEq actor.wheel_turn.WheelTurn actor.wheel_turn.WheelTurn := {
+  eq := actor.wheel_turn.WheelTurn.Insts.CoreCmpPartialEqWheelTurn.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.wheel_turn.WheelTurn.Insts.CoreCmpPartialEqWheelTurn
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:29-31:38 -/
+@[reducible]
+def actor.wheel_turn.WheelTurn.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq actor.wheel_turn.WheelTurn := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:40-31:42
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.wheel_turn.WheelTurn) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::wheel_turn::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 31:40-31:42 -/
+@[reducible]
+def actor.wheel_turn.WheelTurn.Insts.CoreCmpEq : core.cmp.Eq
+  actor.wheel_turn.WheelTurn := {
+  partialEqInst := actor.wheel_turn.WheelTurn.Insts.CoreCmpPartialEqWheelTurn
+  assert_fields_are_eq :=
+    actor.wheel_turn.WheelTurn.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::free]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 40:2-42:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.free : Result actor.wheel_turn.WheelTurn := do
+  ok { holder := none, turned_away := false }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::is_free]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 46:2-48:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.is_free
+  (self : actor.wheel_turn.WheelTurn) : Result Bool := do
+  ok (core.option.Option.is_none self.holder)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::admits]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 52:2-57:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.admits
+  (self : actor.wheel_turn.WheelTurn) (context : Std.Usize) : Result Bool := do
+  match self.holder with
+  | none => ok true
+  | some holder => ok (holder = context)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::taken_by]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 61:2-63:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.taken_by
+  (self : actor.wheel_turn.WheelTurn) (context : Std.Usize) :
+  Result actor.wheel_turn.WheelTurn
+  := do
+  ok { self with holder := (some context) }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::after_turning_away]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 67:2-69:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.after_turning_away
+  (self : actor.wheel_turn.WheelTurn) : Result actor.wheel_turn.WheelTurn := do
+  let b := core.option.Option.is_some self.holder
+  ok { self with turned_away := b }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::goes_on]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 74:2-76:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.goes_on
+  (self : actor.wheel_turn.WheelTurn) : Result Bool := do
+  ok self.turned_away
 
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
@@ -3113,6 +3255,130 @@ impl_def
     dispatch.actor_executor_placement.ActorExecutorPlacement.Insts.CoreCmpPartialEqActorExecutorPlacement
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     dispatch.actor_executor_placement.ActorExecutorPlacement.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:9-22:14
+    Visibility: public -/
+def dispatch.application_claim.ApplicationClaim.Insts.CoreCloneClone.clone
+  (self : dispatch.application_claim.ApplicationClaim) :
+  Result dispatch.application_claim.ApplicationClaim
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:9-22:14 -/
+@[reducible]
+def dispatch.application_claim.ApplicationClaim.Insts.CoreCloneClone :
+  core.clone.Clone dispatch.application_claim.ApplicationClaim := {
+  clone :=
+    dispatch.application_claim.ApplicationClaim.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:16-22:20 -/
+@[reducible]
+def dispatch.application_claim.ApplicationClaim.Insts.CoreMarkerCopy :
+  core.marker.Copy dispatch.application_claim.ApplicationClaim := {
+  cloneInst := dispatch.application_claim.ApplicationClaim.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag> for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
+  (self : dispatch.dispatcher_kind_tag.DispatcherKindTag)
+  (other : dispatch.dispatcher_kind_tag.DispatcherKindTag) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag> for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag
+  : core.cmp.PartialEq dispatch.dispatcher_kind_tag.DispatcherKindTag
+  dispatch.dispatcher_kind_tag.DispatcherKindTag := {
+  eq :=
+    dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim> for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  dispatch.application_claim.ApplicationClaim.Insts.CoreCmpPartialEqApplicationClaim.eq
+  (self : dispatch.application_claim.ApplicationClaim)
+  (other : dispatch.application_claim.ApplicationClaim) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | dispatch.application_claim.ApplicationClaim.Unnamed => ok true
+    | dispatch.application_claim.ApplicationClaim.Named __self_0 =>
+      match other with
+      | dispatch.application_claim.ApplicationClaim.Unnamed => ok true
+      | dispatch.application_claim.ApplicationClaim.Named __arg1_0 =>
+        dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
+          __self_0 __arg1_0
+      | dispatch.application_claim.ApplicationClaim.Registered _ => ok true
+    | dispatch.application_claim.ApplicationClaim.Registered __self_0 =>
+      match other with
+      | dispatch.application_claim.ApplicationClaim.Unnamed => ok true
+      | dispatch.application_claim.ApplicationClaim.Named _ => ok true
+      | dispatch.application_claim.ApplicationClaim.Registered __arg1_0 =>
+        dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
+          __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim> for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  dispatch.application_claim.ApplicationClaim.Insts.CoreCmpPartialEqApplicationClaim
+  : core.cmp.PartialEq dispatch.application_claim.ApplicationClaim
+  dispatch.application_claim.ApplicationClaim := {
+  eq :=
+    dispatch.application_claim.ApplicationClaim.Insts.CoreCmpPartialEqApplicationClaim.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.application_claim.ApplicationClaim.Insts.CoreCmpPartialEqApplicationClaim
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  dispatch.application_claim.ApplicationClaim.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq dispatch.application_claim.ApplicationClaim
+  := {
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:33-22:35
+    Visibility: public -/
+def
+  dispatch.application_claim.ApplicationClaim.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dispatch.application_claim.ApplicationClaim) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::application_claim::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 22:33-22:35 -/
+@[reducible]
+def dispatch.application_claim.ApplicationClaim.Insts.CoreCmpEq : core.cmp.Eq
+  dispatch.application_claim.ApplicationClaim := {
+  partialEqInst :=
+    dispatch.application_claim.ApplicationClaim.Insts.CoreCmpPartialEqApplicationClaim
+  assert_fields_are_eq :=
+    dispatch.application_claim.ApplicationClaim.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::creation_join::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::creation_join::CreationJoin}::clone]:
@@ -3520,32 +3786,6 @@ def dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreMarkerCopy :
   core.marker.Copy dispatch.dispatcher_kind_tag.DispatcherKindTag := {
   cloneInst :=
     dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCloneClone
-}
-
-/-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag> for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:22-22:31
-    Visibility: public -/
-def
-  dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
-  (self : dispatch.dispatcher_kind_tag.DispatcherKindTag)
-  (other : dispatch.dispatcher_kind_tag.DispatcherKindTag) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag> for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:22-22:31 -/
-@[reducible]
-impl_def
-  dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag
-  : core.cmp.PartialEq dispatch.dispatcher_kind_tag.DispatcherKindTag
-  dispatch.dispatcher_kind_tag.DispatcherKindTag := {
-  eq :=
-    dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    dispatch.dispatcher_kind_tag.DispatcherKindTag.Insts.CoreCmpPartialEqDispatcherKindTag
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}]
@@ -5796,6 +6036,143 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreDefaultDefault :
   default :=
     dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreDefaultDefault.default
 }
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:9-32:14
+    Visibility: public -/
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCloneClone.clone
+  (self : dispatch.module_dispatcher_policy.ModuleDispatcherPolicy) :
+  Result dispatch.module_dispatcher_policy.ModuleDispatcherPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:9-32:14 -/
+@[reducible]
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.module_dispatcher_policy.ModuleDispatcherPolicy
+  := {
+  clone :=
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:16-32:20 -/
+@[reducible]
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.module_dispatcher_policy.ModuleDispatcherPolicy
+  := {
+  cloneInst :=
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy> for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:22-32:31
+    Visibility: public -/
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpPartialEqModuleDispatcherPolicy.eq
+  (self : dispatch.module_dispatcher_policy.ModuleDispatcherPolicy)
+  (other : dispatch.module_dispatcher_policy.ModuleDispatcherPolicy) :
+  Result Bool
+  := do
+  ok true
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy> for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:22-32:31 -/
+@[reducible]
+impl_def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpPartialEqModuleDispatcherPolicy
+  : core.cmp.PartialEq dispatch.module_dispatcher_policy.ModuleDispatcherPolicy
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy := {
+  eq :=
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpPartialEqModuleDispatcherPolicy.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpPartialEqModuleDispatcherPolicy
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:22-32:31 -/
+@[reducible]
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 32:33-32:35 -/
+@[reducible]
+impl_def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.module_dispatcher_policy.ModuleDispatcherPolicy := {
+  partialEqInst :=
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpPartialEqModuleDispatcherPolicy
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::keeps_module_executor]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 42:2-44:3
+    Visibility: public -/
+def
+  dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor
+  (own : dispatch.application_claim.ApplicationClaim) : Result Bool := do
+  let b ←
+    match own with
+    | dispatch.application_claim.ApplicationClaim.Unnamed => ok false
+    | dispatch.application_claim.ApplicationClaim.Named _ => ok false
+    | dispatch.application_claim.ApplicationClaim.Registered _ => ok true
+  ok (¬ b)
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::merged_kind]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 53:2-67:3
+    Visibility: public -/
+def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind
+  (is_default_id : Bool) (own : dispatch.application_claim.ApplicationClaim)
+  (module : dispatch.dispatcher_kind_tag.DispatcherKindTag)
+  (module_pinned : Option Bool) :
+  Result dispatch.dispatcher_kind_tag.DispatcherKindTag
+  := do
+  match own with
+  | dispatch.application_claim.ApplicationClaim.Unnamed => ok module
+  | dispatch.application_claim.ApplicationClaim.Named kind =>
+    match module_pinned with
+    | none => ok kind
+    | some pinned =>
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.kind_after_registration
+        is_default_id (some kind) pinned
+  | dispatch.application_claim.ApplicationClaim.Registered kind => ok kind
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::is_kind_open]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 72:2-74:3
+    Visibility: public -/
+def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.is_kind_open
+  (own : dispatch.application_claim.ApplicationClaim) (is_module_open : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match own with
+    | dispatch.application_claim.ApplicationClaim.Unnamed => ok true
+    | dispatch.application_claim.ApplicationClaim.Named _ => ok false
+    | dispatch.application_claim.ApplicationClaim.Registered _ => ok false
+  if b
+  then ok is_module_open
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy}::first_given]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 79:2-84:3
+    Visibility: public -/
+def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.first_given
+  {T : Type _} (coremarkerCopyInst : core.marker.Copy T) (own : Option T)
+  (module : Option T) :
+  Result (Option T)
+  := do
+  match own with
+  | none => ok module
+  | some _ => ok own
 
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs', lines 29:9-29:14

@@ -213,6 +213,60 @@ registered under the id. -/
 def mutantIgnoresRegistration (isStreamBlockingIo hasUserAlias _isRegistered targetKnown : Bool) : LookupSource :=
   lookupSource isStreamBlockingIo hasUserAlias false targetKnown
 
+/-- What the application says about a dispatcher: nothing about its kind, a kind,
+or an executor whose registration gave it this kind. -/
+inductive Claim | unnamed | named (kind : KindTag) | registered (kind : KindTag)
+  deriving DecidableEq, Repr
+
+/-- One of the two sides that may define a dispatcher. -/
+inductive Side | application | fromModule
+  deriving DecidableEq, Repr
+
+/-- `Dispatchers.registerConfigurator` (`Dispatchers.scala:212-213`): `putIfAbsent`
+keeps the first registration. The application registers before a module does. -/
+def putIfAbsent (registrations : List Side) (side : Side) : List Side :=
+  if registrations = [] then [side] else registrations
+
+/-- The registration that `Dispatchers.lookupConfigurator` finds
+(`Dispatchers.scala:159-160, 196`), translated from
+`module_dispatchers_contract.qnt::started`. -/
+def registeredBy (byApplication byModule : Bool) : Option Side :=
+  let first := if byApplication then putIfAbsent [] .application else []
+  (if byModule then putIfAbsent first .fromModule else first).head?
+
+/-- Whether the claim comes with an executor of the application. -/
+def Claim.registers : Claim → Bool
+  | .registered _ => true
+  | _ => false
+
+/-- The kind that the claim names. -/
+def Claim.kind : Claim → Option KindTag
+  | .unnamed => none
+  | .named kind | .registered kind => some kind
+
+/-- `Config.withFallback` for one setting (`ActorSystem.scala:855-860`), translated
+from `module_dispatchers_contract.qnt::firstSize`: the first of the two sections
+that has a value gives it. -/
+def withFallback {α : Type _} (own reference : Option α) : Option α :=
+  [own, reference].findSome? id
+
+/-- The kind of the dispatcher when both sides are merged
+(`Dispatchers.scala:159-196, 268-271`): the kind of the configuration, over which a
+registration of the module goes when it is the one that is looked up. -/
+def mergedKind (isDefaultId : Bool) (own : Claim) (reference : KindTag) (modulePinned : Option Bool) : KindTag :=
+  let configured := (withFallback own.kind (some reference)).getD reference
+  match registeredBy own.registers modulePinned.isSome, own.kind, modulePinned with
+  | some .fromModule, some _, some pinned => kindAfterRegistration isDefaultId (some configured) pinned
+  | _, _, _ => configured
+
+/-- Negative-control mutant 10 (`mutantDropsModuleExecutor` of
+`crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt`): any kind that
+the application names drops the executor of the module. -/
+def mutantKeepsModuleExecutor (own : Claim) : Bool := own.kind.isNone
+
+/-- Negative-control mutant 11 (`mutantPrefersModule`): the module goes ahead. -/
+def mutantPrefersModule {α : Type _} (own reference : Option α) : Option α := withFallback reference own
+
 /-- Capacity and queue requirements after `selectKind(limit)` in
 `crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt`. -/
 structure FifoMarkers where

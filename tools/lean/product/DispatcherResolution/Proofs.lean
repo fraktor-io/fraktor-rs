@@ -53,6 +53,14 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | stream `reference.conf:35`           | `other_ids_never_follow_reference_alias`       |
 | `mutantIgnoresAlias` (#2790)         | `refutes_mutant_ignores_user_alias`            |
 | `Dispatchers.scala:164, 196`         | `refutes_mutant_ignores_registration`          |
+| `module_dispatchers_contract.qnt` (#3059) |                                           |
+| `firstRegistrationWins`              | `keeps_module_executor_refines`                |
+| `refusesLostInterceptors`            | `only_an_application_executor_replaces_the_module` |
+| `eachSettingHasItsSource`            | `first_given_refines`                          |
+| `applicationNamesTheType`            | `named_kind_precedes_module_configuration`     |
+| `started`                            | `merged_kind_refines`, `kept_module_executor_decides_pinning` |
+| `mutantDropsModuleExecutor`          | `refutes_mutant_drops_module_executor`         |
+| `mutantPrefersModule`                | `refutes_mutant_prefers_module`                |
 -/
 
 namespace DispatcherResolution.Proofs
@@ -540,6 +548,87 @@ theorem refutes_mutant_ignores_user_alias :
 
 theorem refutes_mutant_ignores_registration :
     lookupSource true false true true ≠ mutantIgnoresRegistration true false true true := by
+  decide
+
+abbrev RustClaim := dispatch.application_claim.ApplicationClaim
+
+/-- Abstraction from Rust `ApplicationClaim` to `Spec.Claim`. -/
+def absClaim : RustClaim → Claim
+  | .Unnamed => .unnamed
+  | .Named kind => .named (absKindTag kind)
+  | .Registered kind => .registered (absKindTag kind)
+
+/- Informal: the executor of the module counts exactly when its registration is the
+one that `putIfAbsent` leaves for the lookup (`Dispatchers.scala:159-160, 212-213`). -/
+theorem keeps_module_executor_refines (own : RustClaim) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor own =
+      ok (registeredBy (absClaim own).registers true == some .fromModule) := by
+  cases own <;>
+    simp [dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor, absClaim, Claim.registers, registeredBy,
+      putIfAbsent]
+
+/- Informal: what the application merely configures never replaces what the module
+registers, for every claim. -/
+theorem only_an_application_executor_replaces_the_module (own : RustClaim) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor own = ok false ↔
+      ∃ kind, own = .Registered kind := by
+  cases own <;>
+    simp [dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor]
+
+/- Informal: exhaustive case split shows `ModuleDispatcherPolicy::merged_kind`
+matches `Spec.mergedKind`. -/
+theorem merged_kind_refines (isDefault : Bool) (own : RustClaim) (reference : RustKindTag)
+    (modulePinned : Option Bool) :
+    ∃ out,
+      dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind isDefault own reference modulePinned = ok out ∧
+      absKindTag out = mergedKind isDefault (absClaim own) (absKindTag reference) modulePinned := by
+  cases own with
+  | Unnamed => cases modulePinned <;> exact ⟨_, rfl, rfl⟩
+  | Registered kind => cases modulePinned <;> exact ⟨_, rfl, rfl⟩
+  | Named kind =>
+    cases modulePinned with
+    | none => exact ⟨_, rfl, rfl⟩
+    | some pinned => exact kind_after_registration_refines isDefault (some kind) pinned
+
+/- Informal: a kind that the application names, with an executor or without one, goes
+ahead of the configuration of the module (`ActorSystem.scala:855-860`). -/
+theorem named_kind_precedes_module_configuration (isDefault : Bool) (kind reference : RustKindTag)
+    (modulePinned : Option Bool) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind isDefault (.Named kind) reference none = ok kind ∧
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind isDefault (.Registered kind) reference modulePinned = ok kind :=
+  ⟨rfl, rfl⟩
+
+/- Informal: an executor of the module that stays makes the dispatcher pinned exactly
+when it is a pinned one, whatever kind the application names, so that the kind and the
+executor agree. -/
+theorem kept_module_executor_decides_pinning (isDefault pinned : Bool) (kind reference : RustKindTag) :
+    ∃ out,
+      dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.merged_kind isDefault (.Named kind) reference (some pinned) = ok out ∧
+      (out = .Pinned ↔ pinned = true) := by
+  cases isDefault <;> cases pinned <;> cases kind <;> exact ⟨_, rfl, by simp⟩
+
+/- Informal: a later module may name the kind exactly when neither side has named one. -/
+theorem kind_open_iff_nobody_named_it (own : RustClaim) (isModuleOpen : Bool) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.is_kind_open own isModuleOpen =
+      ok ((absClaim own).kind.isNone && isModuleOpen) := by
+  cases own <;> cases isModuleOpen <;>
+    simp [dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.is_kind_open, absClaim, Claim.kind]
+
+/- Informal: one setting of any type comes from the first section that gives it. -/
+theorem first_given_refines {T : Type} (copy : core.marker.Copy T) (own reference : Option T) :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.first_given copy own reference =
+      ok (withFallback own reference) := by
+  cases own <;> cases reference <;> rfl
+
+/- Informal: negative-control witnesses refute the two broken precedences. -/
+theorem refutes_mutant_drops_module_executor :
+    dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor (.Named .ForkJoin) ≠
+      ok (mutantKeepsModuleExecutor (absClaim (.Named .ForkJoin))) := by
+  simp [dispatch.module_dispatcher_policy.ModuleDispatcherPolicy.keeps_module_executor, mutantKeepsModuleExecutor,
+    absClaim, Claim.kind]
+
+theorem refutes_mutant_prefers_module :
+    withFallback (some 3) (some 5) ≠ mutantPrefersModule (some 3) (some 5) := by
   decide
 
 end DispatcherResolution.Proofs

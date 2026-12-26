@@ -312,6 +312,9 @@ pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherSelection::resolve
 pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::accepts_unbounded(self) -> bool	single-consumer-mailbox
 pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::is_bounded(self) -> bool	single-consumer-mailbox
 pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::supports_multiple_consumers(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::is_kind_open(own: ApplicationClaim, is_module_open: bool) -> bool	setup-default-dispatchers
+pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::keeps_module_executor(own: ApplicationClaim) -> bool	setup-default-dispatchers
+pub const fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::merged_kind(is_default_id: bool, own: ApplicationClaim, module: DispatcherKindTag, module_pinned: Option<bool>) -> DispatcherKindTag	setup-default-dispatchers
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::begin_register(self) -> Option<Self>	dispatcher-interceptor
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::finish_register(self) -> (Self, bool)	dispatcher-interceptor
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::from_u8(raw: u8) -> Self	dispatcher-interceptor
@@ -2300,6 +2303,7 @@ pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianA
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
+pub enum fraktor_actor_kernel_domain::dispatch::ApplicationClaim	setup-default-dispatchers
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict	gap-actor-domain
@@ -4337,6 +4341,7 @@ pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::ensure_execut
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule_refused(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
+pub fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order
@@ -8314,6 +8319,9 @@ pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase:
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
+pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Named(DispatcherKindTag)	setup-default-dispatchers
+pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Registered(DispatcherKindTag)	setup-default-dispatchers
+pub fraktor_actor_kernel_domain::dispatch::ApplicationClaim::Unnamed	setup-default-dispatchers
 pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Race	dispatcher-creation-join
 pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Refuse	dispatcher-creation-join
 pub fraktor_actor_kernel_domain::dispatch::CreationJoin::Wait	dispatcher-creation-join
@@ -10956,6 +10964,7 @@ pub struct fraktor_actor_kernel_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_kernel_domain::actor::WheelTurn	scheduler-wheel-turn
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
+pub struct fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy	setup-default-dispatchers
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription

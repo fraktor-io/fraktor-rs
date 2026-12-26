@@ -48,6 +48,15 @@ import DispatcherResolution.Proofs
 #print axioms DispatcherResolution.Proofs.other_ids_never_follow_reference_alias
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_user_alias
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_registration
+#print axioms DispatcherResolution.Proofs.keeps_module_executor_refines
+#print axioms DispatcherResolution.Proofs.only_an_application_executor_replaces_the_module
+#print axioms DispatcherResolution.Proofs.merged_kind_refines
+#print axioms DispatcherResolution.Proofs.named_kind_precedes_module_configuration
+#print axioms DispatcherResolution.Proofs.kept_module_executor_decides_pinning
+#print axioms DispatcherResolution.Proofs.kind_open_iff_nobody_named_it
+#print axioms DispatcherResolution.Proofs.first_given_refines
+#print axioms DispatcherResolution.Proofs.refutes_mutant_drops_module_executor
+#print axioms DispatcherResolution.Proofs.refutes_mutant_prefers_module
 #print axioms DispatcherResolution.Spec.selectKind
 #print axioms DispatcherResolution.Proofs.selectedFifo
 #print axioms fraktor_actor_kernel_domain.dispatch.fifo_policy.FifoPolicy.is_bounded
