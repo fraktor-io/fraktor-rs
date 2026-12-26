@@ -195,7 +195,7 @@ impl DaemonMsgCreateSerializer {
   }
 
   fn check_class(&self, class_name: &str) -> Result<(), RemoteDeploymentError> {
-    match self.allow_list.admission(self.factories.is_registered(class_name), class_name) {
+    match self.allow_list.admission(self.factories.canonical_name(class_name)) {
       | DeploymentAdmission::Admitted => Ok(()),
       | DeploymentAdmission::NotRegistered => {
         Err(RemoteDeploymentError::NotRegistered { class_name: String::from(class_name) })

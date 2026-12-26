@@ -24,6 +24,12 @@ use super::{RemoteDeploymentError, RemoteProps};
 
 type Factory = dyn Fn(&[Message]) -> Option<Props> + Send + Sync;
 
+#[derive(Clone)]
+struct Registration {
+  canonical_name: String,
+  factory: Arc<Factory>,
+}
+
 /// Finds the recipe of an actor by the name of its class.
 ///
 /// Pekko loads the class that a peer names and looks for a constructor by reflection
@@ -57,7 +63,7 @@ type Factory = dyn Fn(&[Message]) -> Option<Props> + Send + Sync;
 /// ```
 #[derive(Clone, Default)]
 pub struct ActorFactoryRegistry {
-  factories: BTreeMap<String, Arc<Factory>>,
+  factories: BTreeMap<String, Registration>,
 }
 
 impl ActorFactoryRegistry {
@@ -70,6 +76,9 @@ impl ActorFactoryRegistry {
   /// Registers how to create the class `class_name` from its constructor arguments. The factory gives
   /// nothing for arguments that it does not take.
   ///
+  /// The allow list knows the class by the same name. A class that is nested in another one has two names;
+  /// see [`register_nested`](Self::register_nested).
+  ///
   /// # Errors
   ///
   /// [`RemoteDeploymentError::AlreadyRegistered`] when the name is taken; the first factory stays.
@@ -79,11 +88,34 @@ impl ActorFactoryRegistry {
     factory: impl Fn(&[Message]) -> Option<Props> + Send + Sync + 'static,
   ) -> Result<(), RemoteDeploymentError> {
     let class_name = class_name.into();
+    self.register_nested(class_name.clone(), class_name, factory)
+  }
+
+  /// Registers a class whose canonical name differs from the binary name `class_name`, as
+  /// [`register`](Self::register) does.
+  ///
+  /// The JVM calls a class `Inner` in `sample.Outer` `sample.Outer$Inner`, and its canonical name is
+  /// `sample.Outer.Inner`. The binary name crosses the wire (`DaemonMsgCreateSerializer.scala:93`), and a
+  /// [`RemoteDeploymentAllowList`](super::RemoteDeploymentAllowList) has the canonical one
+  /// (`RemoteDaemon.scala:313-314`). The one does not follow from the other, as a name may hold a `$` of its
+  /// own, so both are given.
+  ///
+  /// # Errors
+  ///
+  /// [`RemoteDeploymentError::AlreadyRegistered`] when the binary name is taken; the first factory stays.
+  pub fn register_nested(
+    &mut self,
+    class_name: impl Into<String>,
+    canonical_name: impl Into<String>,
+    factory: impl Fn(&[Message]) -> Option<Props> + Send + Sync + 'static,
+  ) -> Result<(), RemoteDeploymentError> {
+    let class_name = class_name.into();
     if self.is_registered(&class_name) {
       return Err(RemoteDeploymentError::AlreadyRegistered { class_name });
     }
     let factory: Box<Factory> = Box::new(factory);
-    self.factories.insert(class_name, Arc::from(factory));
+    let registration = Registration { canonical_name: canonical_name.into(), factory: Arc::from(factory) };
+    self.factories.insert(class_name, registration);
     Ok(())
   }
 
@@ -93,6 +125,11 @@ impl ActorFactoryRegistry {
     self.factories.contains_key(class_name)
   }
 
+  /// The name under which the allow list knows the class, when it is registered.
+  pub(super) fn canonical_name(&self, class_name: &str) -> Option<&str> {
+    self.factories.get(class_name).map(|registration| registration.canonical_name.as_str())
+  }
+
   /// Creates the recipe of `class_name` for `args`, as `Props(actorClass, args)` does.
   ///
   /// # Errors
@@ -100,10 +137,10 @@ impl ActorFactoryRegistry {
   /// [`RemoteDeploymentError::NotRegistered`] without a factory of this name, and
   /// [`RemoteDeploymentError::UnsuitableArguments`] when the factory does not take `args`.
   pub fn props(&self, class_name: &str, args: Vec<Message>) -> Result<RemoteProps, RemoteDeploymentError> {
-    let Some(factory) = self.factories.get(class_name) else {
+    let Some(registration) = self.factories.get(class_name) else {
       return Err(RemoteDeploymentError::NotRegistered { class_name: String::from(class_name) });
     };
-    match factory(&args) {
+    match (registration.factory)(&args) {
       | Some(props) => Ok(RemoteProps::new(String::from(class_name), args, props)),
       | None => {
         Err(RemoteDeploymentError::UnsuitableArguments { class_name: String::from(class_name), count: args.len() })

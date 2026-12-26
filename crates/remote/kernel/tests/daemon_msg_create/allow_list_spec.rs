@@ -34,8 +34,8 @@ use fraktor_remote_kernel::kernel::serialization::remote_deployment::{
 };
 
 use crate::{
-  factories, markers, start_system, tampered, MarkerArg, Node, WireProps, ALLOWED_ACTOR, LISTED_MISSING_ACTOR,
-  NOT_ALLOWED_ACTOR,
+  factories, markers, start_system, tampered, MarkerArg, Node, WireProps, ALLOWED_ACTOR, ALLOWED_CANONICAL,
+  LISTED_MISSING_ACTOR, NOT_ALLOWED_ACTOR,
 };
 
 fn node(allow_list: RemoteDeploymentAllowList) -> Node {
@@ -43,7 +43,7 @@ fn node(allow_list: RemoteDeploymentAllowList) -> Node {
 }
 
 fn enabled() -> Node {
-  node(RemoteDeploymentAllowList::enabled([ALLOWED_ACTOR]))
+  node(RemoteDeploymentAllowList::enabled([ALLOWED_CANONICAL]))
 }
 
 fn create(node: &mut Node, class_name: &str) -> DaemonMsgCreate {
@@ -91,6 +91,17 @@ fn daemon_msg_create_of_an_old_node_with_different_lengths_is_refused() {
 #[test]
 fn daemon_msg_create_for_a_listed_class_is_read() {
   assert_created(&mut enabled(), ALLOWED_ACTOR);
+}
+
+/// `RemoteDaemon.scala:313-314` compares the canonical name, while the binary name is on the wire
+/// (`DaemonMsgCreateSerializer.scala:93`).
+#[test]
+fn daemon_msg_create_for_a_class_listed_by_its_binary_name_is_refused() {
+  let mut node = node(RemoteDeploymentAllowList::enabled([ALLOWED_ACTOR]));
+  let sent = create(&mut node, ALLOWED_ACTOR);
+  let error = node.read(&node.write(&sent)).err().expect("the canonical name is not listed");
+  assert!(error.to_string().contains("which is not allowed"), "{error}");
+  assert_eq!(node.reads(), 0);
 }
 
 /// Lines 139-145.
@@ -182,6 +193,7 @@ fn daemon_msg_create_of_a_refused_class_is_reported_under_the_security_marker() 
 fn an_actor_factory_is_registered_once() {
   let mut factories = factories(&[ALLOWED_ACTOR]);
   let again = factories.register(ALLOWED_ACTOR, |_| None);
+  assert_eq!(factories.register_nested(ALLOWED_ACTOR, "sample.Other", |_| None), again);
   assert_eq!(again, Err(RemoteDeploymentError::AlreadyRegistered { class_name: ALLOWED_ACTOR.to_owned() }));
   factories.props(ALLOWED_ACTOR, markers(1)).map(drop).expect("the first factory stays");
   let unsuitable = factories.props(ALLOWED_ACTOR, vec![Message::new(1_i32)]).map(drop);
