@@ -15,6 +15,7 @@ use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort, EdgeLinkError, EdgeLinkPort,
 };
+use futures_util::{SinkExt, StreamExt};
 use rcgen::generate_simple_self_signed;
 use rustls::{
   crypto::ring,
@@ -22,16 +23,18 @@ use rustls::{
   ClientConfig, RootCertStore, ServerConfig,
 };
 use tokio::{
-  io::{AsyncReadExt, AsyncWriteExt},
+  io::{AsyncReadExt, AsyncWriteExt, BufWriter},
   net::{TcpListener, TcpSocket, TcpStream},
+  select,
   sync::Semaphore,
   task::{yield_now, JoinHandle},
   time::{advance, pause, resume, timeout, Instant},
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector};
+use tokio_tungstenite::{client_async, tungstenite::Message};
 
 use super::{
-  super::probe_test::Probe, connect_timeout, greet_with_tls, send, Greeted, LinkEvent, LinkServer, OutboundQueue,
+  super::probe_test::Probe, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer, OutboundQueue,
   TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
 };
 
@@ -77,13 +80,13 @@ async fn connected() -> (TcpStream, TcpStream) {
   (device, gateway)
 }
 
-async fn greet(stream: TcpStream, profile: EdgeProfile, offer: Arc<Semaphore>) -> io::Result<Greeted> {
-  greet_with_tls(stream, None, profile, offer, None).await
+async fn greet_raw(stream: TcpStream, profile: EdgeProfile, offer: Arc<Semaphore>) -> io::Result<Greeted> {
+  greet(stream, AcceptMode::default(), profile, offer, None).await
 }
 
 /// Serves `gateway` once it has greeted, and returns the task and the offered link.
 async fn served(gateway: TcpStream, profile: EdgeProfile, probe: &mut Probe) -> (JoinHandle<()>, TokioEdgeLink) {
-  let greeted = greet(gateway, profile, Arc::new(Semaphore::new(1))).await.expect("a greeting");
+  let greeted = greet_raw(gateway, profile, Arc::new(Semaphore::new(1))).await.expect("a greeting");
   let connection = tokio::spawn(greeted.serve(profile, Arc::new(probe.waker()), probe.system_end()));
   (connection, opened(probe).await)
 }
@@ -119,6 +122,22 @@ async fn the_actor_is_woken_once_the_send_queue_has_been_written() {
   let mut bytes = Vec::new();
   device.read_to_end(&mut bytes).await.expect("read");
   assert_eq!(bytes, encoded(&message).repeat(PROFILE.initial_credits().into()));
+  probe.stop().await;
+}
+
+/// TLS and WebSocket may keep bytes back like this writer, and no later frame has to push them out.
+#[tokio::test]
+async fn no_layer_keeps_a_frame_back_once_the_actor_is_woken() {
+  let mut probe = Probe::start("flushed-frame");
+  let mut write = BufWriter::new(Vec::new());
+  let (queue, queued) = OutboundQueue::new(PROFILE);
+  assert_eq!(queue.push(handshake()), Ok(()));
+  let waker = probe.waker();
+  select! {
+    ended = send(queued, &mut write, EdgeWireCodec::new(PROFILE), &waker) => panic!("the queue is open: {ended:?}"),
+    event = probe.next() => assert!(matches!(event, Some(LinkEvent::Ready))),
+  }
+  assert_eq!(*write.get_ref(), encoded(&handshake()));
   probe.stop().await;
 }
 
@@ -244,7 +263,7 @@ async fn a_tls_connection_that_cannot_say_goodbye_is_reset_after_the_connect_tim
     device
   };
   let acceptor = TlsAcceptor::from(Arc::new(gateway_config));
-  let greeted = greet_with_tls(gateway, Some(acceptor), LARGE, Arc::new(Semaphore::new(1)), None);
+  let greeted = greet(gateway, AcceptMode::default().with_tls(acceptor), LARGE, Arc::new(Semaphore::new(1)), None);
   let (_device, greeted) = tokio::join!(device, greeted);
   let serving = greeted.expect("a greeting").serve(LARGE, Arc::new(probe.waker()), probe.system_end());
   let connection = tokio::spawn(serving);
@@ -263,13 +282,45 @@ async fn a_tls_connection_that_cannot_say_goodbye_is_reset_after_the_connect_tim
   probe.stop().await;
 }
 
+#[tokio::test]
+async fn a_websocket_device_that_reads_late_gets_the_whole_queue_in_order() {
+  let mut probe = Probe::start("late-websocket-reader");
+  let (device, gateway) = connected().await;
+  let device = async {
+    let (mut device, _response) = client_async("ws://localhost/", device).await.expect("upgrade");
+    device.send(Message::binary(encoded(&handshake()))).await.expect("send");
+    device
+  };
+  let mode = AcceptMode::default().with_websocket();
+  let greeted = greet(gateway, mode, LARGE, Arc::new(Semaphore::new(1)), None);
+  let (mut device, greeted) = tokio::join!(device, greeted);
+  let serving = greeted.expect("a greeting").serve(LARGE, Arc::new(probe.waker()), probe.system_end());
+  let connection = tokio::spawn(serving);
+  let mut link = opened(&mut probe).await;
+  let queued = fill(&mut link);
+  // The task runs only while this one waits. It writes until the buffers of the sockets are full.
+  for _ in 0..1000 {
+    yield_now().await;
+  }
+  assert_eq!(probe.events_so_far().await.len(), 0, "the queue has not been written");
+
+  let mut arrived = Vec::new();
+  while arrived.len() < queued.len() {
+    arrived.extend(device.next().await.expect("the connection goes on").expect("a message").into_data());
+  }
+  assert!(arrived == queued, "the frames arrive in order");
+  link.close();
+  connection.await.expect("the connection ends");
+  probe.stop().await;
+}
+
 /// The gateway stops while the device has yet to read. Its task is aborted, and it drops the link.
 #[tokio::test]
 async fn a_gateway_that_stops_still_lets_a_half_closed_connection_write_its_queue() {
   let mut probe = Probe::start("stopped-gateway");
   let listener = Arc::new(listen());
   let mut device = connect(&listener).await;
-  let server = LinkServer::new(listener, LARGE, probe.actor().downgrade(), probe.system_end());
+  let server = LinkServer::new(listener, AcceptMode::default(), LARGE, probe.actor().downgrade(), probe.system_end());
   let server = tokio::spawn(server.run());
   device.write_all(&encoded(&handshake())).await.expect("write");
   let mut link = opened(&mut probe).await;
@@ -454,7 +505,7 @@ async fn a_device_that_has_already_left_is_still_heard() {
   device.write_all(&encoded(&handshake())).await.expect("write");
   device.set_zero_linger().expect("linger");
   drop(device);
-  let greeted = greet(gateway, PROFILE, Arc::new(Semaphore::new(1))).await.expect("a greeting");
+  let greeted = greet_raw(gateway, PROFILE, Arc::new(Semaphore::new(1))).await.expect("a greeting");
   assert_eq!(greeted.first, handshake());
 }
 
@@ -464,7 +515,9 @@ async fn a_connection_that_never_greets_is_closed_after_the_connect_timeout() {
   let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await.expect("bind"));
   let address = listener.local_addr().expect("address");
   let probe = Probe::start("silent-connection");
-  tokio::spawn(LinkServer::new(listener, PROFILE, ActorRef::ignore().downgrade(), probe.system_end()).run());
+  tokio::spawn(
+    LinkServer::new(listener, AcceptMode::default(), PROFILE, ActorRef::ignore().downgrade(), probe.system_end()).run(),
+  );
 
   let start = Instant::now();
   let mut silent = TcpStream::connect(address).await.expect("connect");

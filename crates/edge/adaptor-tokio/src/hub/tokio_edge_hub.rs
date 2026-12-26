@@ -11,19 +11,20 @@ use tokio::{net::TcpListener, runtime::Handle};
 use tokio_rustls::TlsAcceptor;
 
 use super::{hub_actor::HubActor, EdgeDeviceId, EdgeDisconnectPolicy, EdgePeerInfo};
+use crate::link::AcceptMode;
 
 /// Function that authenticates an accepted peer and maps it to an [`EdgeDeviceId`].
 pub(crate) type EdgeAuthenticator = Arc<dyn Fn(&EdgePeerInfo) -> Option<EdgeDeviceId> + Send + Sync>;
 
-/// One bound listener owned by a [`TokioEdgeHub`], with optional TLS termination.
+/// One bound listener owned by a [`TokioEdgeHub`], with the layers it negotiates.
 #[derive(Clone)]
 pub(crate) struct HubListener {
   pub(crate) listener: Arc<TcpListener>,
-  pub(crate) tls: Option<TlsAcceptor>,
+  pub(crate) mode: AcceptMode,
 }
 
-/// Everything the hub actor needs to accept multiple concurrent edge devices across raw TCP and
-/// TLS-terminated listeners and host one standard [`ActorRef`] proxy actor per device.
+/// Everything the hub actor needs to accept multiple concurrent edge devices across raw TCP, TLS,
+/// and WebSocket listeners and host one standard [`ActorRef`] proxy actor per device.
 ///
 /// Each authenticated device is assigned a child proxy actor inside the host actor system. Inbound
 /// `EdgeMessage` frames from a device are forwarded to `receiver` with the device's proxy
@@ -48,8 +49,8 @@ pub struct TokioEdgeHub {
 
 impl TokioEdgeHub {
   /// Creates a hub description with no listeners yet. Attach one or more listeners with
-  /// [`Self::with_tcp_listener`] and/or [`Self::with_tls_listener`] before calling
-  /// [`Self::into_props`].
+  /// [`Self::with_tcp_listener`], [`Self::with_tls_listener`], [`Self::with_websocket_listener`],
+  /// and [`Self::with_secure_websocket_listener`] before calling [`Self::into_props`].
   ///
   /// By default, the hub uses [`EdgeDisconnectPolicy::KeepProxy`] and identifies each accepted
   /// connection by its remote socket address.
@@ -71,15 +72,30 @@ impl TokioEdgeHub {
   /// Adds a raw TCP listener (for example, for closed-LAN embedded nodes).
   #[must_use]
   pub fn with_tcp_listener(self, listener: TcpListener) -> Self {
-    self.push_listener(HubListener { listener: Arc::new(listener), tls: None });
-    self
+    self.with_listener(listener, AcceptMode::default())
   }
 
   /// Adds a TLS-terminated TCP listener configured with `rustls` [`ServerConfig`].
   #[must_use]
   pub fn with_tls_listener(self, listener: TcpListener, server_config: Arc<ServerConfig>) -> Self {
-    self.push_listener(HubListener { listener: Arc::new(listener), tls: Some(TlsAcceptor::from(server_config)) });
-    self
+    self.with_listener(listener, AcceptMode::default().with_tls(TlsAcceptor::from(server_config)))
+  }
+
+  /// Adds a `ws://` listener. Use it only on a closed network, because nothing is encrypted.
+  ///
+  /// Frames travel as [`crate::TokioEdgeGateway::with_websocket`] describes.
+  #[must_use]
+  pub fn with_websocket_listener(self, listener: TcpListener) -> Self {
+    self.with_listener(listener, AcceptMode::default().with_websocket())
+  }
+
+  /// Adds a `wss://` listener, which carries WebSocket over TLS configured with `rustls`
+  /// [`ServerConfig`] (for example, for browser and edge-worker nodes).
+  ///
+  /// Frames travel as [`crate::TokioEdgeGateway::with_websocket`] describes.
+  #[must_use]
+  pub fn with_secure_websocket_listener(self, listener: TcpListener, server_config: Arc<ServerConfig>) -> Self {
+    self.with_listener(listener, AcceptMode::default().with_tls(TlsAcceptor::from(server_config)).with_websocket())
   }
 
   /// Replaces the peer authenticator that validates connections and extracts [`EdgeDeviceId`].
@@ -116,10 +132,11 @@ impl TokioEdgeHub {
     Props::new(move || HubActor::new(self.clone()))
   }
 
-  fn push_listener(&self, entry: HubListener) {
+  fn with_listener(self, listener: TcpListener, mode: AcceptMode) -> Self {
     if let Some(list) = self.listeners.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-      list.push(entry);
+      list.push(HubListener { listener: Arc::new(listener), mode });
     }
+    self
   }
 
   pub(crate) fn listeners(&self) -> Option<Vec<HubListener>> {

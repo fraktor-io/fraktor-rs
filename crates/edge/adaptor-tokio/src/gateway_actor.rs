@@ -118,7 +118,7 @@ impl Actor for GatewayActor {
     let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
     let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
     let server =
-      LinkServer::new(listener, gateway.profile, context.self_ref().downgrade(), system).with_tls(gateway.tls.clone());
+      LinkServer::new(listener, gateway.mode.clone(), gateway.profile, context.self_ref().downgrade(), system);
     self.server.spawn_on(server.run(), &gateway.executor);
     Ok(())
   }

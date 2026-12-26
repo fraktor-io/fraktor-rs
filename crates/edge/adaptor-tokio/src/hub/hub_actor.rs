@@ -175,7 +175,7 @@ impl Actor for HubActor {
     for entry in listeners {
       let server = LinkServer::for_hub(
         entry.listener,
-        entry.tls,
+        entry.mode,
         self.hub.profile,
         context.self_ref().downgrade(),
         self.hub.authenticator.clone(),

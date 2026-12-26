@@ -5035,6 +5035,7 @@ pub fn fraktor_edge::EdgeConfig::tokio_gateway_hub(&self, executor: Handle, rece
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::new(listener: TcpListener, executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-gateway
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::with_tls(mut self, server_config: Arc<ServerConfig>) -> Self	edge-tokio-gateway
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::with_websocket(mut self) -> Self	edge-tokio-gateway
 pub fn fraktor_edge_adaptor_tokio::hub::EdgeDeviceId::as_str(&self) -> &str	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::EdgeDeviceId::new(value: impl Into<String>) -> Option<Self>	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::peer_certificates(&self) -> &[Vec<u8>]	edge-tokio-hub
@@ -5043,8 +5044,10 @@ pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::into_props(self) -> Props	
 pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::new(executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_authenticator<F>(mut self, authenticator: F) -> Self where F: Fn(&EdgePeerInfo) -> Option<EdgeDeviceId> + Send + Sync + 'static	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_event_listener(mut self, listener: ActorRef) -> Self	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_secure_websocket_listener(self, listener: TcpListener, server_config: Arc<ServerConfig>) -> Self	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_tcp_listener(self, listener: TcpListener) -> Self	edge-tokio-hub
 pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_tls_listener(self, listener: TcpListener, server_config: Arc<ServerConfig>) -> Self	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_websocket_listener(self, listener: TcpListener) -> Self	edge-tokio-hub
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self, clock: &dyn EdgeClockPort, timer: &mut dyn EdgeTimerPort) -> Result<(), EdgeSessionError>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_queued(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<EdgeMessage>	edge-client-bridge

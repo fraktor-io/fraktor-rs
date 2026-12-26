@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Raw TCP or TLS-terminated transport stream of an accepted edge connection.
+//! Raw TCP, TLS-terminated, or WebSocket transport stream of an accepted edge connection.
 
 use std::{
   io,
@@ -14,12 +14,14 @@ use tokio::{
 };
 use tokio_rustls::server::TlsStream;
 
+use super::websocket_bytes::WebSocketBytes;
 use crate::hub::EdgePeerInfo;
 
-/// Transport stream behind an accepted connection: plain TCP or `rustls` TLS.
+/// Transport stream behind an accepted connection: plain TCP, `rustls` TLS, or WebSocket over either.
 pub(crate) enum TransportStream {
   Plain(TcpStream),
   Tls(Box<TlsStream<TcpStream>>),
+  WebSocket(Box<WebSocketBytes>),
 }
 
 impl TransportStream {
@@ -28,6 +30,7 @@ impl TransportStream {
     match self {
       | Self::Plain(tcp) => tcp.set_zero_linger().unwrap_or_default(),
       | Self::Tls(tls) => tls.get_ref().0.set_zero_linger().unwrap_or_default(),
+      | Self::WebSocket(websocket) => websocket.transport().set_zero_linger(),
     }
   }
 
@@ -44,6 +47,7 @@ impl TransportStream {
           .unwrap_or_default();
         Ok(EdgePeerInfo::new(tcp.peer_addr()?, tcp.local_addr()?, true, server_name, certs))
       },
+      | Self::WebSocket(websocket) => websocket.transport().peer_info(),
     }
   }
 }
@@ -53,6 +57,7 @@ impl AsyncRead for TransportStream {
     match self.get_mut() {
       | Self::Plain(tcp) => Pin::new(tcp).poll_read(cx, buf),
       | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_read(cx, buf),
+      | Self::WebSocket(websocket) => Pin::new(websocket.as_mut()).poll_read(cx, buf),
     }
   }
 }
@@ -62,6 +67,7 @@ impl AsyncWrite for TransportStream {
     match self.get_mut() {
       | Self::Plain(tcp) => Pin::new(tcp).poll_write(cx, buf),
       | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_write(cx, buf),
+      | Self::WebSocket(websocket) => Pin::new(websocket.as_mut()).poll_write(cx, buf),
     }
   }
 
@@ -69,6 +75,7 @@ impl AsyncWrite for TransportStream {
     match self.get_mut() {
       | Self::Plain(tcp) => Pin::new(tcp).poll_flush(cx),
       | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_flush(cx),
+      | Self::WebSocket(websocket) => Pin::new(websocket.as_mut()).poll_flush(cx),
     }
   }
 
@@ -76,6 +83,7 @@ impl AsyncWrite for TransportStream {
     match self.get_mut() {
       | Self::Plain(tcp) => Pin::new(tcp).poll_shutdown(cx),
       | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_shutdown(cx),
+      | Self::WebSocket(websocket) => Pin::new(websocket.as_mut()).poll_shutdown(cx),
     }
   }
 }
