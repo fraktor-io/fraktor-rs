@@ -392,43 +392,50 @@ module scheduler_wheel_turn_impl {
   }
 
   // fraktor-added: any state that keeps the invariant, reachable or not. The numbers are chosen without a bound, since
-  // `inRange` bounds each one that the state holds.
+  // `inRange` bounds each one that the state holds. The clock must be in range before the other choices: the simulator
+  // tries every value of a finite set until the rest holds, but an integer once. So a simulation gives this up at once
+  // and walks from `start`.
   action anywhere: bool = {
     val ids = 1.to(MAX_TASKS)
     nondet clock = Int.oneOf()
-    nondet position = Int.oneOf()
-    nondet count = Int.oneOf()
-    nondet filings = Int.oneOf()
-    nondet stage = ids.setOfMaps(0.to(4)).oneOf()
-    nondet delay = ids.setOfMaps(DELAYS).oneOf()
-    nondet due = ids.setOfMaps(Int).oneOf()
-    nondet place = ids.setOfMaps(Int).oneOf()
-    nondet holds = ids.powerset().oneOf()
-    nondet readAt = ids.setOfMaps(Int).oneOf()
-    nondet batchDue = Int.oneOf()
-    nondet thread = THREADS.oneOf()
-    nondet runs = ids.oneOf()
-    nondet sleeps = Set(false, true).oneOf()
-    nondet away = Set(false, true).oneOf()
-    val s = composed({
-      clock: clock,
-      position: position,
-      count: count,
-      filings: filings,
-      stage: stage,
-      delay: delay,
-      due: due,
-      place: place,
-      holds: holds,
-      readAt: readAt,
-      batchDue: batchDue,
-      holder: { thread: thread, runs: runs, sleeps: sleeps, turnedAway: away },
-    })
-    all { inductive(s), state' = s }
+    all {
+      clock.in(0.to(MAX_NOW)),
+      {
+        nondet position = Int.oneOf()
+        nondet count = Int.oneOf()
+        nondet filings = Int.oneOf()
+        nondet stage = ids.setOfMaps(0.to(4)).oneOf()
+        nondet delay = ids.setOfMaps(DELAYS).oneOf()
+        nondet due = ids.setOfMaps(Int).oneOf()
+        nondet place = ids.setOfMaps(Int).oneOf()
+        nondet holds = ids.powerset().oneOf()
+        nondet readAt = ids.setOfMaps(Int).oneOf()
+        nondet batchDue = Int.oneOf()
+        nondet thread = THREADS.oneOf()
+        nondet runs = ids.oneOf()
+        nondet sleeps = Set(false, true).oneOf()
+        nondet away = Set(false, true).oneOf()
+        val s = composed({
+          clock: clock,
+          position: position,
+          count: count,
+          filings: filings,
+          stage: stage,
+          delay: delay,
+          due: due,
+          place: place,
+          holds: holds,
+          readAt: readAt,
+          batchDue: batchDue,
+          holder: { thread: thread, runs: runs, sleeps: sleeps, turnedAway: away },
+        })
+        all { inductive(s), state' = s }
+      },
+    }
   }
 
-  // fraktor-added: the states that the induction starts from. `initial` is one of them (`theStartIsAChoiceTest`).
-  action init: bool = anywhere
+  // fraktor-added: the states that the induction starts from. A simulation walks from `start`.
+  action init: bool = any { start, anywhere }
 
   // fraktor-added: the clock moves on.
   action elapse: bool = all { state.now < MAX_NOW, state' = { ...state, now: state.now + 1 } }
