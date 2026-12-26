@@ -82,7 +82,7 @@ fn verify(node: &mut Node, props: RemoteProps, deploy: Deploy) -> DaemonMsgCreat
 
 fn section(a: &str) -> DeploymentSection {
   let mut section = DeploymentSection::empty();
-  section.settings.insert(String::from("a"), String::from(a));
+  section.settings.insert(String::from("a"), a.into());
   section
 }
 

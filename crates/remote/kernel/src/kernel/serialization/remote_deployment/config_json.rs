@@ -19,6 +19,8 @@
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue;
+
 /// One value of a configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum ConfigJson {
@@ -52,6 +54,45 @@ impl ConfigJson {
     let mut reader = Reader { rest: text };
     reader.expect('"')?;
     Ok((reader.text()?, reader.rest))
+  }
+
+  /// Whether `text` stands for a number without quotes, which no name of `f64` such as `-inf` does.
+  fn is_number(text: &str) -> bool {
+    text.starts_with(|first: char| first == '-' || first.is_ascii_digit())
+      && text.chars().all(|character| character.is_ascii_digit() || matches!(character, '.' | 'e' | 'E' | '+' | '-'))
+      && text.parse::<f64>().is_ok()
+  }
+
+  /// The value of a setting with its type, or why it has no JSON.
+  pub(super) fn from_value(value: &DeploymentValue) -> Result<Self, String> {
+    Ok(match value {
+      | DeploymentValue::Null => Self::Null,
+      | DeploymentValue::Boolean(flag) => Self::Literal(format!("{flag}")),
+      | DeploymentValue::Number(number) if Self::is_number(number) => Self::Literal(number.clone()),
+      | DeploymentValue::Number(other) => return Err(format!("[{other}] is no number")),
+      | DeploymentValue::Text(text) => Self::Text(text.clone()),
+      | DeploymentValue::List(items) => Self::List(items.iter().map(Self::from_value).collect::<Result<_, _>>()?),
+      | DeploymentValue::Object(fields) => {
+        let fields = fields.iter().map(|(key, value)| Ok((key.clone(), Self::from_value(value)?)));
+        Self::Object(fields.collect::<Result<_, String>>()?)
+      },
+    })
+  }
+
+  pub(super) fn into_value(self) -> DeploymentValue {
+    match self {
+      | Self::Null => DeploymentValue::Null,
+      | Self::Literal(word) => match word.as_str() {
+        | "true" => DeploymentValue::Boolean(true),
+        | "false" => DeploymentValue::Boolean(false),
+        | _ => DeploymentValue::Number(word),
+      },
+      | Self::Text(text) => DeploymentValue::Text(text),
+      | Self::List(items) => DeploymentValue::List(items.into_iter().map(Self::into_value).collect()),
+      | Self::Object(fields) => {
+        DeploymentValue::Object(fields.into_iter().map(|(key, value)| (key, value.into_value())).collect())
+      },
+    }
   }
 
   /// The text of a leaf that is no list.
@@ -201,12 +242,10 @@ impl Reader<'_> {
   fn literal(&mut self) -> Result<ConfigJson, String> {
     let end = self.rest.find([',', '}', ']', ' ', '\t', '\r', '\n']).unwrap_or(self.rest.len());
     let (word, rest) = self.rest.split_at(end);
-    let is_number =
-      word.starts_with(|first: char| first == '-' || first.is_ascii_digit()) && word.parse::<f64>().is_ok();
     let value = match word {
       | "null" => ConfigJson::Null,
       | "true" | "false" => ConfigJson::Literal(String::from(word)),
-      | _ if is_number => ConfigJson::Literal(String::from(word)),
+      | _ if ConfigJson::is_number(word) => ConfigJson::Literal(String::from(word)),
       | _ => return Err(self.unexpected()),
     };
     self.rest = rest;

@@ -27,7 +27,8 @@ use core::{str::FromStr, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
-    DeploymentSection, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection, RouterSelection,
+    DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
+    RouterSelection,
   },
   serialization::{SerializationError, SerializationErrorKind},
 };
@@ -62,7 +63,8 @@ impl SectionFormat {
     }
     let mut fields = Fields::new();
     for (path, value) in &section.settings {
-      Self::put(&mut fields, path, ConfigJson::Text(value.clone()))?;
+      let value = ConfigJson::from_value(value).map_err(|reason| Self::invalid(path, &reason))?;
+      Self::put(&mut fields, path, value)?;
     }
     let mut give =
       |path: &str, value: Option<ConfigJson>| value.map_or(Ok(()), |value| Self::put(&mut fields, path, value));
@@ -217,7 +219,8 @@ impl SectionFormat {
     }
   }
 
-  /// Reads a section. The keys it has no field for go to its `settings` by their paths, a list as its JSON.
+  /// Reads a section. The keys it has no field for go to its `settings` by their paths and with
+  /// their types.
   pub(in crate::kernel::serialization) fn decode(bytes: &[u8]) -> Result<DeploymentSection, SerializationError> {
     if bytes.is_empty() {
       return Ok(DeploymentSection::empty());
@@ -239,11 +242,11 @@ impl SectionFormat {
     };
     if let Some(mut nested) = Self::take_object(root, Self::RESIZER)? {
       section.resizer = Self::resizer(&mut nested)?.into();
-      root.insert(String::from(Self::RESIZER), ConfigJson::Object(nested));
+      Self::put_back(root, Self::RESIZER, nested, false);
     }
     if let Some(mut nested) = Self::take_object(root, Self::EXPLORING_RESIZER)? {
       section.optimal_size_exploring_resizer = Self::exploring_resizer(&mut nested)?.into();
-      root.insert(String::from(Self::EXPLORING_RESIZER), ConfigJson::Object(nested));
+      Self::put_back(root, Self::EXPLORING_RESIZER, nested, false);
     }
     if let Some(nested) = Self::take_object(root, Self::POOL_DISPATCHER)? {
       if !nested.is_empty() {
@@ -251,13 +254,16 @@ impl SectionFormat {
       }
       section.pool_dispatcher_given = true;
     }
+    // An object without keys stays a setting here: no field of the section says that it was there.
     if let Some(mut nested) = Self::take_object(root, "routees")? {
+      let is_bare = nested.is_empty();
       section.routees_paths = Self::paths(&mut nested)?;
-      root.insert(String::from("routees"), ConfigJson::Object(nested));
+      Self::put_back(root, "routees", nested, is_bare);
     }
     if let Some(mut nested) = Self::take_object(root, "tail-chopping-router")? {
+      let is_bare = nested.is_empty();
       section.tail_chopping_interval = Self::read(&mut nested, "interval", Self::parse_duration)?;
-      root.insert(String::from("tail-chopping-router"), ConfigJson::Object(nested));
+      Self::put_back(root, "tail-chopping-router", nested, is_bare);
     }
     Self::collect_settings("", fields, &mut section.settings);
     Ok(section)
@@ -319,6 +325,13 @@ impl SectionFormat {
     }
   }
 
+  /// Puts back what is left of an object after its known keys are taken.
+  fn put_back(fields: &mut Fields, key: &str, rest: Fields, keeps_empty: bool) {
+    if keeps_empty || !rest.is_empty() {
+      fields.insert(String::from(key), ConfigJson::Object(rest));
+    }
+  }
+
   fn text(fields: &mut Fields, key: &str) -> Result<Option<String>, SerializationError> {
     match fields.remove(key) {
       | None | Some(ConfigJson::Null) => Ok(None),
@@ -368,18 +381,14 @@ impl SectionFormat {
     Some(Duration::new(seconds, (total % 1_000_000_000) as u32))
   }
 
-  fn collect_settings(prefix: &str, fields: Fields, settings: &mut BTreeMap<String, String>) {
+  fn collect_settings(prefix: &str, fields: Fields, settings: &mut BTreeMap<String, DeploymentValue>) {
     for (key, value) in fields {
       let part = Self::part(key);
       let path = if prefix.is_empty() { part } else { format!("{prefix}.{part}") };
       match value {
-        | ConfigJson::Null => {},
-        | ConfigJson::Object(nested) => Self::collect_settings(&path, nested, settings),
-        | ConfigJson::Literal(text) | ConfigJson::Text(text) => {
-          settings.insert(path, text);
-        },
-        | list @ ConfigJson::List(_) => {
-          settings.insert(path, list.render());
+        | ConfigJson::Object(nested) if !nested.is_empty() => Self::collect_settings(&path, nested, settings),
+        | leaf => {
+          settings.insert(path, leaf.into_value());
         },
       }
     }

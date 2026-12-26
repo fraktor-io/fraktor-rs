@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
-    DeploymentSection, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection, RouterSelection,
+    DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
+    RouterSelection,
   },
   message::Message,
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
@@ -67,7 +68,7 @@ fn daemon_msg_create_config_has_every_key() {
     tail_chopping_interval: Given(Duration::from_millis(10)),
     ..DeploymentSection::empty()
   };
-  section.settings.insert(String::from("custom.key"), String::from("value"));
+  section.settings.insert(String::from("custom.key"), "value".into());
   let written = write(&node, &section).expect("a section");
   assert_eq!(read(&node, &written).expect("the same section"), section);
 }
@@ -90,8 +91,37 @@ fn daemon_msg_create_config_of_a_pekko_node() {
   assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(5)));
   assert_eq!(section.within, Given(Duration::from_secs(5)));
   assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(true)));
-  let settings = [("a", "1"), ("b.c", "[true,null]")].map(|(key, value)| (key.to_owned(), value.to_owned()));
-  assert_eq!(section.settings, settings.into());
+  let list = DeploymentValue::List(vec![DeploymentValue::Boolean(true), DeploymentValue::Null]);
+  let settings = [("a", DeploymentValue::Number(String::from("1"))), ("b.c", list)];
+  assert_eq!(section.settings, settings.map(|(key, value)| (key.to_owned(), value)).into());
+}
+
+/// Pekko renders the root of the `Config` as it is (`MiscMessageSerializer.scala:177-179`), so a value that
+/// this node does not know leaves it with the type it came with.
+#[test]
+fn daemon_msg_create_config_keeps_the_types_of_unknown_values() {
+  let node = node();
+  for json in [
+    r#"{"custom":[true,null]}"#,
+    r#"{"custom":"[true,null]"}"#,
+    r#"{"custom":null}"#,
+    r#"{"custom":"null"}"#,
+    r#"{"custom":true,"other":"true"}"#,
+    r#"{"custom":1,"other":"1"}"#,
+    r#"{"custom":1.50,"other":-2e3}"#,
+    r#"{"custom":{}}"#,
+    r#"{"custom":{"a":null,"b":{"c":[]}}}"#,
+    r#"{"custom":[{"a.b":[1,"1",{}]},[]]}"#,
+    r#"{"resizer":{"custom":[1],"enabled":true}}"#,
+    r#"{"resizer":{}}"#,
+    r#"{"routees":{}}"#,
+    r#"{"routees":{"custom":null,"paths":["/user/a"]}}"#,
+    r#"{"routees":{"paths":["/user/a"]}}"#,
+    r#"{"tail-chopping-router":{}}"#,
+  ] {
+    let section = read(&node, json).expect("a section");
+    assert_eq!(write(&node, &section).expect("the same Config"), json);
+  }
 }
 
 /// `Config.getBoolean` takes its names in lower case only: config 1.4.9 answers `OFF` with a `WrongType`.
@@ -124,7 +154,7 @@ fn daemon_msg_create_config_keeps_a_key_that_holds_a_dot() {
     (r#""resizer.enabled""#, "6"),
     ("sp ace", "7"),
   ];
-  assert_eq!(section.settings, settings.map(|(key, value)| (key.to_owned(), value.to_owned())).into());
+  assert_eq!(section.settings, settings.map(|(key, value)| (key.to_owned(), value.into())).into());
   assert_eq!(section.resizer.given(), None);
   assert_eq!(write(&node, &section).expect("the same Config"), json);
 }
@@ -134,9 +164,21 @@ fn daemon_msg_create_config_with_a_malformed_path_is_refused() {
   let node = node();
   for path in ["", ".a", "a.", "a..b", "\"a", "\"a\"b", "\"a\".", "\"\\x\""] {
     let mut section = DeploymentSection::empty();
-    section.settings.insert(String::from(path), String::from("1"));
+    section.settings.insert(String::from(path), "1".into());
     let error = write(&node, &section).expect_err("a malformed path");
     assert!(error.to_string().contains(&format!("key [{path}]")), "{error}");
+  }
+}
+
+#[test]
+fn daemon_msg_create_config_with_a_number_that_is_none_is_refused() {
+  let node = node();
+  for number in ["", "-inf", "NaN", "1,\"b\":2", "true", "0x1"] {
+    let mut section = DeploymentSection::empty();
+    let value = DeploymentValue::List(vec![DeploymentValue::Number(String::from(number))]);
+    section.settings.insert(String::from("a"), value);
+    let error = write(&node, &section).expect_err("no number");
+    assert!(error.to_string().contains(&format!("key [a]: [{number}] is no number")), "{error}");
   }
 }
 
@@ -158,8 +200,8 @@ fn daemon_msg_create_config_with_a_pool_dispatcher_is_refused() {
   let error = read(&node, r#"{"pool-dispatcher":{"type":"Dispatcher"}}"#).expect_err("settings of a dispatcher");
   assert!(error.to_string().contains("pool-dispatcher"), "{error}");
   let mut section = DeploymentSection::empty();
-  section.settings.insert(String::from("a"), String::from("1"));
-  section.settings.insert(String::from("a.b"), String::from("2"));
+  section.settings.insert(String::from("a"), "1".into());
+  section.settings.insert(String::from("a.b"), "2".into());
   let error = write(&node, &section).expect_err("a value and an object under one key");
   assert!(error.to_string().contains("key [a]"), "{error}");
 }

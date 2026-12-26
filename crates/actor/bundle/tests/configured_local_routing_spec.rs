@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
 use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
 use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
+use fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue;
 use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
 use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
@@ -75,7 +76,7 @@ impl Actor for CountingRoutee {
   }
 }
 
-struct MyRouter(BTreeMap<String, String>);
+struct MyRouter(BTreeMap<String, DeploymentValue>);
 
 impl CustomRouterConfig for MyRouter {
   fn create_router(&self) -> Result<Router, ActorError> {
@@ -83,12 +84,12 @@ impl CustomRouterConfig for MyRouter {
   }
 }
 
-struct MyRoutingLogic(BTreeMap<String, String>);
+struct MyRoutingLogic(BTreeMap<String, DeploymentValue>);
 
 impl RoutingLogic for MyRoutingLogic {
   fn select(&self, message: &Message, _routees: &[Routee]) -> Routee {
     let key = message.downcast_ref::<&'static str>().expect("the case sends a key");
-    Routee::Custom(Arc::new(MyRoutee(self.0[*key].clone())))
+    Routee::Custom(Arc::new(MyRoutee(self.0[*key].as_text().expect("a text").to_string())))
   }
 }
 
@@ -118,7 +119,7 @@ fn system() -> ActorSystem {
   config_section.pool_dispatcher_given = true;
   let my_router = DeploymentSection {
     router: RouterSelection::from_setting(MY_ROUTER).into(),
-    settings: BTreeMap::from([("foo".to_string(), "bar".to_string())]),
+    settings: BTreeMap::from([("foo".to_string(), "bar".into())]),
     ..DeploymentSection::empty()
   };
   let paths = DeploymentSection {
