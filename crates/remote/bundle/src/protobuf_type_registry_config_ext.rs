@@ -28,6 +28,7 @@ use fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry
 /// sees a [`Config`].
 ///
 /// ```
+/// # use fraktor_actor as _;
 /// use fraktor_config_kernel::{Config, ConfigError};
 /// use fraktor_remote::ProtobufTypeRegistryConfigExt;
 /// use fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry;

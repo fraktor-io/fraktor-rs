@@ -27,6 +27,8 @@ extern crate alloc;
 mod protobuf_type_registry_config_ext;
 #[cfg(feature = "std")]
 mod std_remote_bundle;
+#[cfg(test)]
+mod tests;
 #[cfg(feature = "tokio")]
 mod tokio_remote_bundle;
 
