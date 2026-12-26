@@ -28,7 +28,7 @@ use serde_json::{json, Value};
 
 use super::{
   certificates::Certificates,
-  quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed},
+  quint_replay::{drive, drive_broken, is_cache_mode, replay_cached, Picks, Replayed},
   session::{frame, tls_settings, Abandoned, Attempt, Connector, Engines, PendingHandshake, Refusal, Session, Stack},
 };
 
@@ -190,7 +190,9 @@ impl Replayed for Harness {
       | "accept" => self.accept(),
       | "interrupt" => self.abandon(PendingHandshake::interrupt),
       | "cancel" | "mutantLeakHandshake" => self.abandon(PendingHandshake::cancel),
-      | "reconnect" | "mutantBlockListener" => self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts"),
+      | "reconnect" | "mutantBlockListener" | "mutantSkipVerification" => {
+        self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts")
+      },
       | "deliver" => self.deliver(),
       | "end" | "mutantLoseFrames" => {
         // The frames that the receiver got, counted when it saw the end.
@@ -202,7 +204,8 @@ impl Replayed for Harness {
       | "mutantTrustAnyServer"
       | "mutantTakeAnonymousClient"
       | "mutantIgnoreVerdict"
-      | "mutantAskTooEarly" => {
+      | "mutantAskTooEarly"
+      | "mutantDeliverRefused" => {
         let pick = |name| Variant::pick(picks, name);
         self.connect(&pick("server"), &pick("client"), &pick("clientVerdict"), &pick("serverVerdict"));
       },
@@ -223,6 +226,9 @@ impl Replayed for Harness {
   }
 }
 
+/// The walks of one replay.
+const WALKS: usize = 60;
+
 fn config(step: &str) -> Config<RunConfig> {
   Config {
     test_name: format!("remote_tls_session {step}"),
@@ -231,7 +237,7 @@ fn config(step: &str) -> Config<RunConfig> {
       main: None,
       init: Some("init".to_owned()),
       step: Some(step.to_owned()),
-      max_samples: Some(60),
+      max_samples: Some(WALKS),
       max_steps: Some(12),
       seed: "0x2802".to_owned(),
     },
@@ -255,8 +261,8 @@ fn remote_tls_session_matches_quint_spec() {
   }
 }
 
-/// Every walk below breaks one rule. The replay must stop at the action that breaks it, and only on
-/// what the rule governs.
+/// Each row breaks one rule. Every walk of it that parts from the code must do so at the action that breaks the
+/// rule, and only on what the rule governs. A walk whose handshakes the rule does not concern does not part.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_tls_session_rejects_each_mutant() {
@@ -266,6 +272,8 @@ fn remote_tls_session_rejects_each_mutant() {
     ("mutantStepTakeAnonymousClient", "mutantTakeAnonymousClient", &["state.outcome", "state.serverAsked"]),
     ("mutantStepIgnoreVerdict", "mutantIgnoreVerdict", &["state.outcome", "state.serverAsked"]),
     ("mutantStepAskTooEarly", "mutantAskTooEarly", &["state.clientAsked", "state.serverAsked"]),
+    ("mutantStepDeliverRefused", "mutantDeliverRefused", &["state.delivered"]),
+    ("mutantStepSkipVerification", "mutantSkipVerification", &["state.clientAsked", "state.serverAsked"]),
     ("mutantStepLoseFrames", "mutantLoseFrames", &["state.delivered"]),
     (
       "mutantStepBlockListener",
@@ -275,10 +283,10 @@ fn remote_tls_session_rejects_each_mutant() {
     ("mutantStepLeakHandshake", "mutantLeakHandshake", &["state.pending"]),
   ] {
     for stack in stacks() {
-      let (driver, log) = drive(step, Harness::new(stack));
+      let (driver, log) = drive_broken(step, Harness::new(stack));
       let entry_id = format!("remote_tls_session_contract/{step}");
       let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
-      log.assert_rejected(outcome, &[action], governed);
+      log.assert_rejected(outcome, WALKS, &[action], governed);
     }
   }
 }
