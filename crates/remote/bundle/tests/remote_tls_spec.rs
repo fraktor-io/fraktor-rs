@@ -18,11 +18,14 @@
 //! adaptors, with the refusals of `ConfigSSLEngineProvider.scala:139-181` beside them.
 
 mod remote_tls {
-  pub(super) mod certificates;
-  #[path = "../../../kernel/tests/support/quint_replay.rs"]
+  mod certificates;
   mod quint_replay;
-  pub(super) mod replay;
-  pub(super) mod session;
+  mod replay;
+  mod session;
+
+  pub(super) use certificates::{Certificates, Identity};
+  pub(super) use replay::stacks;
+  pub(super) use session::{frame, patience, tls_settings, Attempt, Connector, Engines, Refusal};
 }
 
 use std::{
@@ -40,11 +43,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_adaptor_tokio::{TokioTransportError, TokioTransportKind};
 use fraktor_remote_port::tls::{TlsError, TlsSession};
-use remote_tls::{
-  certificates::{Certificates, Identity},
-  replay::stacks,
-  session::{frame, patience, tls_settings, Attempt, Connector, Engines, Refusal},
-};
+use remote_tls::{frame, patience, stacks, tls_settings, Attempt, Certificates, Connector, Engines, Identity, Refusal};
 use rustls::{
   version::{TLS12, TLS13},
   SupportedProtocolVersion,
@@ -65,8 +64,8 @@ fn trusted(version: Version) -> Engines {
   provider(&certificates, &certificates.server, Some(&certificates.client), version)
 }
 
-fn is_engine_failure(side: &Result<(), Refusal>, text: &str) -> bool {
-  matches!(side, Err(Refusal::Tls(TlsError::Engine(reason))) if reason.contains(text))
+fn is_tls_failure(side: &Result<(), Refusal>, text: &str) -> bool {
+  matches!(side, Err(Refusal::Tls(TlsError::Failed(reason))) if reason.contains(text))
 }
 
 /// `TlsTcpSpec.scala:139-148`, with the frame limits of the ordinary and the large stream.
@@ -94,8 +93,8 @@ fn fail_when_the_name_in_the_server_certificate_does_not_match() {
   let engines = provider(&certificates, &certificates.other_name, Some(&certificates.client), &TLS13);
   for stack in stacks() {
     let Attempt { client, server, .. } = Connector::new(stack.clone()).connect(Arc::clone(&engines), &engines);
-    assert!(is_engine_failure(&client, "not valid for name"), "{stack:?}: {client:?}");
-    assert!(is_engine_failure(&server, "alert"), "{stack:?}: {server:?}");
+    assert!(is_tls_failure(&client, "not valid for name"), "{stack:?}: {client:?}");
+    assert!(is_tls_failure(&server, "alert"), "{stack:?}: {server:?}");
   }
 }
 
@@ -106,8 +105,8 @@ fn refuse_an_untrusted_and_an_expired_server() {
     for (server, reason) in [(&certificates.stranger, "UnknownIssuer"), (&certificates.expired, "expired")] {
       let engines = provider(&certificates, server, Some(&certificates.client), &TLS13);
       let Attempt { client, server, .. } = Connector::new(stack.clone()).connect(Arc::clone(&engines), &engines);
-      assert!(is_engine_failure(&client, reason), "{stack:?}: {client:?}");
-      assert!(is_engine_failure(&server, "alert"), "{stack:?}: {server:?}");
+      assert!(is_tls_failure(&client, reason), "{stack:?}: {client:?}");
+      assert!(is_tls_failure(&server, "alert"), "{stack:?}: {server:?}");
     }
   }
 }
@@ -120,7 +119,7 @@ fn refuse_a_client_without_a_trusted_certificate() {
     for (client, reason) in [(Some(&certificates.stranger), "UnknownIssuer"), (None, "no certificates")] {
       let engines = provider(&certificates, &certificates.server, client, &TLS13);
       let attempt = Connector::new(stack.clone()).connect(Arc::clone(&engines), &engines);
-      assert!(is_engine_failure(&attempt.server, reason), "{stack:?}: {:?}", attempt.server);
+      assert!(is_tls_failure(&attempt.server, reason), "{stack:?}: {:?}", attempt.server);
       assert!(attempt.session.is_none(), "{stack:?}");
     }
   }
@@ -185,7 +184,7 @@ fn refuse_a_peer_that_does_not_speak_tls_or_leaves() {
   };
   let mut plain = TcpStream::connect(address).expect("connect");
   plain.write_all(b"PEKK\x02").expect("write");
-  assert!(matches!(complete(), Err(TcpTransportError::Tls(TlsError::Engine(_)))));
+  assert!(matches!(complete(), Err(TcpTransportError::Tls(TlsError::Failed(_)))));
 
   let leaving = TcpStream::connect(address).expect("connect");
   leaving.shutdown(Shutdown::Write).expect("shutdown");
@@ -194,8 +193,8 @@ fn refuse_a_peer_that_does_not_speak_tls_or_leaves() {
 
 #[test]
 fn refuse_a_hostname_that_is_no_name() {
-  let refused = trusted(&TLS13).create_client_engine("not a name", 17_355).err();
-  assert!(matches!(&refused, Some(TlsError::Engine(reason)) if reason.contains("[not a name]")), "{refused:?}");
+  let refused = trusted(&TLS13).create_client_processor("not a name", 17_355).err();
+  assert!(matches!(&refused, Some(TlsError::Failed(reason)) if reason.contains("[not a name]")), "{refused:?}");
 }
 
 /// The transport of the settings decides, and `tls-tcp` never falls back to plaintext.

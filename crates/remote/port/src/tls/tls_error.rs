@@ -22,8 +22,8 @@ use core::{error::Error, fmt};
 /// Why a connection has no TLS session, or has lost it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TlsError {
-  /// The engine failed or could not be created. During a handshake, one side refused the other.
-  Engine(String),
+  /// The record processor failed or could not be created. During a handshake, one side refused the other.
+  Failed(String),
   /// The engine provider refused the session after the handshake.
   SessionRefused(String),
   /// The connection ended during the handshake.
@@ -33,7 +33,7 @@ pub enum TlsError {
 impl fmt::Display for TlsError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::Engine(reason) => write!(formatter, "TLS failed: {reason}"),
+      | Self::Failed(reason) => write!(formatter, "TLS failed: {reason}"),
       | Self::SessionRefused(reason) => write!(formatter, "TLS session refused: {reason}"),
       | Self::HandshakeInterrupted => formatter.write_str("the connection ended during the TLS handshake"),
     }

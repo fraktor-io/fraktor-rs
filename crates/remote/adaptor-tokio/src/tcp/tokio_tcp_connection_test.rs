@@ -14,24 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use std::env;
 use std::io::{ErrorKind, Read};
 use std::net::{TcpListener, TcpStream as StdTcpStream};
 use std::time::Duration;
 
-use fraktor_remote_port::tls::{TlsEngine, TlsError, TlsSession};
+use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
 use fraktor_remote_port::RemoteTransportPort;
 use tokio::net::TcpStream;
 
 use super::TokioTcpConnection;
 use crate::TokioBindConfig;
 
-/// An engine whose `close_notify` record is `record`, so that a test decides whether it fits the socket.
-struct ClosingEngine {
+/// A record processor whose `close_notify` record is `record`, so that a test decides whether it fits the socket.
+struct ClosingProcessor {
   record: Vec<u8>,
   closed: bool,
 }
 
-impl TlsEngine for ClosingEngine {
+impl TlsRecordProcessor for ClosingProcessor {
   fn receive(&mut self, _ciphertext: &[u8], _plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
     Ok(())
   }
@@ -62,7 +63,7 @@ impl TlsEngine for ClosingEngine {
 
 /// `duration` times `FRAKTOR_TEST_TIME_FACTOR`, so that a slow host gets more time.
 fn dilated(duration: Duration) -> Duration {
-  let factor = std::env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|value| value.parse::<f64>().ok());
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|value| value.parse::<f64>().ok());
   duration.mul_f64(factor.filter(|factor| factor.is_finite() && *factor > 0.0).unwrap_or(1.0))
 }
 
@@ -72,8 +73,8 @@ async fn connection_closing_with(record: Vec<u8>) -> (TokioTcpConnection, StdTcp
   let stream = TcpStream::connect(listener.local_addr().expect("address")).await.expect("connect");
   let (peer, _) = listener.accept().expect("accept");
   peer.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
-  let engine = Box::new(ClosingEngine { record, closed: false });
-  let connection = TokioTcpConnection::from_tls(stream, &TokioBindConfig::new("127.0.0.1", 0), engine, Vec::new())
+  let processor = Box::new(ClosingProcessor { record, closed: false });
+  let connection = TokioTcpConnection::from_tls(stream, &TokioBindConfig::new("127.0.0.1", 0), processor, Vec::new())
     .expect("connection");
   (connection, peer)
 }

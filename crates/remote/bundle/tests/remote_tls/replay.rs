@@ -127,9 +127,9 @@ impl Harness {
     let Attempt { client, server, session } = self.connector.connect(Arc::clone(&engines), &engines);
     self.outcome = match (&client, &server) {
       | (Ok(()), Ok(())) => "Open",
-      | (Err(Refusal::Tls(TlsError::Engine(_))), Err(_)) => "ClientRefusedCertificate",
+      | (Err(Refusal::Tls(TlsError::Failed(_))), Err(_)) => "ClientRefusedCertificate",
       | (Err(Refusal::Tls(TlsError::SessionRefused(_))), Err(_)) => "ClientRefusedSession",
-      | (Ok(()), Err(Refusal::Tls(TlsError::Engine(_)))) => "ServerRefusedCertificate",
+      | (Ok(()), Err(Refusal::Tls(TlsError::Failed(_)))) => "ServerRefusedCertificate",
       | (Ok(()), Err(Refusal::Tls(TlsError::SessionRefused(_)))) => "ServerRefusedSession",
       | other => panic!("no outcome of the spec: {other:?}"),
     };

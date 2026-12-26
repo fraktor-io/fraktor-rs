@@ -85,7 +85,7 @@ impl TokioTcpListener {
   ///
   /// # Errors
   /// Returns [`TokioTransportError::Io`] if accepting the socket fails, and
-  /// [`TokioTransportError::Tls`] when `engines` creates no engine.
+  /// [`TokioTransportError::Tls`] when `engines` creates no record processor.
   pub async fn accept_tls(
     &self,
     engines: &Arc<dyn RemoteTlsEnginePort>,

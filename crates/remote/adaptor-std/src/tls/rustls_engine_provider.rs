@@ -18,10 +18,10 @@
 
 use std::{fmt, sync::Arc};
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine, TlsError, TlsSession};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor, TlsSession};
 use rustls::{pki_types::ServerName, ClientConfig, ClientConnection, Connection, ServerConfig, ServerConnection};
 
-use super::rustls_engine::RustlsEngine;
+use super::rustls_record_processor::RustlsRecordProcessor;
 
 type Verifier = dyn Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync;
 
@@ -71,14 +71,14 @@ impl RustlsEngineProvider {
 }
 
 impl RemoteTlsEnginePort for RustlsEngineProvider {
-  fn create_server_engine(&self, _hostname: &str, _port: u16) -> Result<Box<dyn TlsEngine>, TlsError> {
-    engine(ServerConnection::new(Arc::clone(&self.server)))
+  fn create_server_processor(&self, _hostname: &str, _port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError> {
+    processor(ServerConnection::new(Arc::clone(&self.server)))
   }
 
-  fn create_client_engine(&self, hostname: &str, _port: u16) -> Result<Box<dyn TlsEngine>, TlsError> {
+  fn create_client_processor(&self, hostname: &str, _port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError> {
     let name = ServerName::try_from(hostname.to_owned())
-      .map_err(|error| TlsError::Engine(format!("hostname [{hostname}]: {error}")))?;
-    engine(ClientConnection::new(Arc::clone(&self.client), name))
+      .map_err(|error| TlsError::Failed(format!("hostname [{hostname}]: {error}")))?;
+    processor(ClientConnection::new(Arc::clone(&self.client), name))
   }
 
   fn verify_client_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError> {
@@ -90,9 +90,11 @@ impl RemoteTlsEnginePort for RustlsEngineProvider {
   }
 }
 
-fn engine(connection: Result<impl Into<Connection>, rustls::Error>) -> Result<Box<dyn TlsEngine>, TlsError> {
-  let connection = connection.map_err(|error| TlsError::Engine(error.to_string()))?;
-  Ok(Box::new(RustlsEngine::new(connection.into())))
+fn processor(
+  connection: Result<impl Into<Connection>, rustls::Error>,
+) -> Result<Box<dyn TlsRecordProcessor>, TlsError> {
+  let connection = connection.map_err(|error| TlsError::Failed(error.to_string()))?;
+  Ok(Box::new(RustlsRecordProcessor::new(connection.into())))
 }
 
 impl fmt::Debug for RustlsEngineProvider {

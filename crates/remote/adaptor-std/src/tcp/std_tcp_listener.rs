@@ -84,7 +84,7 @@ impl StdTcpListener {
   /// # Errors
   ///
   /// Returns [`TcpTransportError::Io`] if accepting the socket fails, and [`TcpTransportError::Tls`]
-  /// when `engines` creates no engine.
+  /// when `engines` creates no record processor.
   pub fn accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<StdTlsHandshake, TcpTransportError> {
     StdTlsHandshake::server(self.accept_stream()?, &self.bind_host, self.bind_port, &self.config, engines)
   }

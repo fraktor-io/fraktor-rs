@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The TLS engine of one connection (`javax.net.ssl.SSLEngine`, as `TLSActor.scala` drives it).
+//! The TLS record processor of one connection (`javax.net.ssl.SSLEngine`, as `TLSActor.scala` drives it).
 
 use alloc::vec::Vec;
 
@@ -25,7 +25,7 @@ use super::{TlsError, TlsSession};
 /// The transport hands over what it reads, and writes what [`take_ciphertext`](Self::take_ciphertext)
 /// returns. It does so until [`session`](Self::session) shows that the handshake is over, and after
 /// every other call from then on.
-pub trait TlsEngine: Send {
+pub trait TlsRecordProcessor: Send {
   /// Decrypts `ciphertext` from the peer and appends the plaintext to `plaintext` (`unwrap`).
   ///
   /// # Errors

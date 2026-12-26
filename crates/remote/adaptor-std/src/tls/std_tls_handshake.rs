@@ -24,19 +24,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine, TlsError};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor};
 
 use crate::tcp::{StdTcpConnection, TcpBindConfig, TcpTransportError};
 
 /// A connection whose handshake has not succeeded. It becomes a [`StdTcpConnection`] only when both the
-/// engine and the engine provider accept the peer, so no byte of a refused peer is ever read as a frame.
+/// record processor and the engine provider accept the peer, so no byte of a refused peer is ever read as a frame.
 ///
 /// A listener hands it out before the handshake, so that a slow peer does not hold up the next one.
 #[must_use = "the connection is not usable before `complete`"]
 pub struct StdTlsHandshake {
   stream: TcpStream,
   config: TcpBindConfig,
-  engine: Box<dyn TlsEngine>,
+  processor: Box<dyn TlsRecordProcessor>,
   engines: Arc<dyn RemoteTlsEnginePort>,
   hostname: String,
   is_client: bool,
@@ -50,8 +50,8 @@ impl StdTlsHandshake {
     config: &TcpBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
   ) -> Result<Self, TcpTransportError> {
-    let engine = engines.create_client_engine(hostname, port).map_err(TcpTransportError::Tls)?;
-    Ok(Self::with_engine(stream, hostname, config, engines, engine, true))
+    let processor = engines.create_client_processor(hostname, port).map_err(TcpTransportError::Tls)?;
+    Ok(Self::with_processor(stream, hostname, config, engines, processor, true))
   }
 
   pub(crate) fn server(
@@ -61,20 +61,20 @@ impl StdTlsHandshake {
     config: &TcpBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
   ) -> Result<Self, TcpTransportError> {
-    let engine = engines.create_server_engine(hostname, port).map_err(TcpTransportError::Tls)?;
-    Ok(Self::with_engine(stream, hostname, config, engines, engine, false))
+    let processor = engines.create_server_processor(hostname, port).map_err(TcpTransportError::Tls)?;
+    Ok(Self::with_processor(stream, hostname, config, engines, processor, false))
   }
 
-  fn with_engine(
+  fn with_processor(
     stream: TcpStream,
     hostname: &str,
     config: &TcpBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
-    engine: Box<dyn TlsEngine>,
+    processor: Box<dyn TlsRecordProcessor>,
     is_client: bool,
   ) -> Self {
     let (config, hostname) = (config.clone(), hostname.to_owned());
-    Self { stream, config, engine, engines: Arc::clone(engines), hostname, is_client }
+    Self { stream, config, processor, engines: Arc::clone(engines), hostname, is_client }
   }
 
   /// Sets how long one read of the handshake may wait. The connection keeps the timeout.
@@ -96,7 +96,7 @@ impl StdTlsHandshake {
   /// when the socket fails.
   pub fn complete(mut self) -> Result<StdTcpConnection, TcpTransportError> {
     match self.run() {
-      | Ok(early) => StdTcpConnection::from_tls(self.stream, &self.config, self.engine, early),
+      | Ok(early) => StdTcpConnection::from_tls(self.stream, &self.config, self.processor, early),
       | Err(error) => {
         // The peer may have closed the socket already.
         drop(self.stream.shutdown(Shutdown::Both));
@@ -109,7 +109,7 @@ impl StdTlsHandshake {
   fn run(&mut self) -> Result<Vec<u8>, TcpTransportError> {
     let (mut early, mut buffer) = (Vec::new(), [0_u8; 4096]);
     loop {
-      if let Some(session) = self.engine.session() {
+      if let Some(session) = self.processor.session() {
         // The provider answers before the last flight goes out, so a client that refuses the session
         // never completes the handshake of the server.
         let verdict = if self.is_client {
@@ -126,7 +126,7 @@ impl StdTlsHandshake {
       if count == 0 {
         return Err(TcpTransportError::Tls(TlsError::HandshakeInterrupted));
       }
-      if let Err(error) = self.engine.receive(&buffer[..count], &mut early) {
+      if let Err(error) = self.processor.receive(&buffer[..count], &mut early) {
         // The alert tells the peer why. The refusal counts, whether or not the alert arrives.
         drop(self.flush());
         return Err(TcpTransportError::Tls(error));
@@ -136,7 +136,7 @@ impl StdTlsHandshake {
 
   fn flush(&mut self) -> Result<(), TcpTransportError> {
     let mut ciphertext = Vec::new();
-    self.engine.take_ciphertext(&mut ciphertext).map_err(TcpTransportError::Tls)?;
+    self.processor.take_ciphertext(&mut ciphertext).map_err(TcpTransportError::Tls)?;
     self.stream.write_all(&ciphertext).map_err(|error| TcpTransportError::Io(error.to_string()))
   }
 }
