@@ -19,6 +19,7 @@
 
 mod command_decision;
 mod effector_event;
+mod effector_lifecycle;
 mod effector_phase;
 mod eventsourced_mode;
 mod stash_overflow_strategy;
@@ -29,6 +30,7 @@ mod tests;
 
 pub use command_decision::CommandDecision;
 pub use effector_event::EffectorEvent;
+pub use effector_lifecycle::EffectorLifecycle;
 pub use effector_phase::EffectorPhase;
 pub use eventsourced_mode::EventsourcedMode;
 pub use stash_overflow_strategy::StashOverflowStrategy;

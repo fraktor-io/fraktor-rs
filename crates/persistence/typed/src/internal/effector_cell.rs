@@ -147,15 +147,15 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   pub(crate) fn is_recovering(&self) -> bool {
-    self.meta.lock().phase.is_recovering()
+    self.meta.lock().phase.lifecycle().is_recovering()
   }
 
   pub(crate) fn is_running(&self) -> bool {
-    self.meta.lock().phase.is_running()
+    self.meta.lock().phase.lifecycle().is_running()
   }
 
-  pub(crate) fn has_reached_running(&self) -> bool {
-    self.meta.lock().phase.has_reached_running()
+  pub(crate) fn catches_teardown_failure(&self) -> bool {
+    self.meta.lock().phase.lifecycle().catches_teardown_failure()
   }
 
   pub(crate) fn is_replaying_events(&self) -> bool {
@@ -167,7 +167,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   pub(crate) fn has_failed(&self) -> bool {
-    matches!(self.meta.lock().phase, EffectorPhaseState::Stopped { .. })
+    matches!(self.meta.lock().phase, EffectorPhaseState::Stopped(_))
   }
 
   pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
@@ -415,7 +415,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
         | Some(current) => AdmitOutcome::Handle(input, current),
         | None => AdmitOutcome::Discard(input),
       },
-      | phase if phase.is_busy() => {
+      | phase if phase.lifecycle().is_busy() => {
         let refuses = meta.received_poison_pill || self.stash.awaits_stop();
         drop(meta);
         if refuses && input.is_command() {
@@ -426,7 +426,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
           | Err(overflowed) => AdmitOutcome::Overflow(overflowed),
         }
       },
-      | EffectorPhaseState::Stopped { .. } => AdmitOutcome::Discard(input),
+      | EffectorPhaseState::Stopped(_) => AdmitOutcome::Discard(input),
       | _ => AdmitOutcome::Discard(input),
     }
   }
@@ -482,7 +482,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   pub(crate) fn has_unfinished(&self) -> bool {
     let (is_busy, unstashes) = {
       let meta = self.meta.lock();
-      (meta.phase.is_busy(), meta.unstashes.clone())
+      (meta.phase.lifecycle().is_busy(), meta.unstashes.clone())
     };
     is_busy || self.stash.has_commands() || unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
   }
@@ -504,8 +504,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.cancel_recovery_timer();
     let previous_phase = {
       let mut meta = self.meta.lock();
-      let reached_running = meta.phase.has_reached_running();
-      mem::replace(&mut meta.phase, EffectorPhaseState::Stopped { reached_running })
+      let ended = meta.phase.ended();
+      mem::replace(&mut meta.phase, ended)
     };
     drop(previous_phase);
     drop(self.take_unstashes());

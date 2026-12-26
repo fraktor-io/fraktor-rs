@@ -677,6 +677,12 @@ pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolic
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::catches_teardown_failure(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::ended(self) -> Self	persistence-effector-lifecycle
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::has_reached_running(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_busy(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_recovering(self) -> bool	persistence-effector-lifecycle
+pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::is_running(self) -> bool	persistence-effector-lifecycle
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-stash-capacity
@@ -2353,6 +2359,7 @@ pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-c
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
+pub enum fraktor_persistence_domain::effector::EffectorLifecycle	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
 pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
@@ -8698,6 +8705,13 @@ pub fraktor_persistence_domain::effector::EffectorEvent::PersistStarted	data-val
 pub fraktor_persistence_domain::effector::EffectorEvent::RecoveryCompleted	data-value
 pub fraktor_persistence_domain::effector::EffectorEvent::StopRequested	data-value
 pub fraktor_persistence_domain::effector::EffectorEvent::Terminated	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::HandlingCommands	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::PersistingEvents	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::ReplayingEvents	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::ReplayingSnapshot	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::RequestingRecoveryPermit	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::Stopped { reached_running: bool }	data-value
+pub fraktor_persistence_domain::effector::EffectorLifecycle::StoringSnapshot	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Persisting { stop_requested: bool }	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
