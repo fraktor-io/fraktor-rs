@@ -30,12 +30,16 @@ use fraktor_actor_kernel::kernel::{
   dispatch::SystemMessage,
   message::Message,
   pattern::StatusReply,
-  routing::router_config::{FromConfig, RouterConfig},
+  routing::{
+    router_config::{FromConfig, RouterConfig},
+    TimeoutException,
+  },
   serialization::{
     setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
     SerializableType, Serializer,
   },
   sync::Arc,
+  Done,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -51,6 +55,7 @@ use super::{
   remote_deployment::{
     ActorFactoryRegistry, Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList,
   },
+  throwable::ThrowableTypeRegistry,
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableException,
 };
@@ -61,7 +66,7 @@ use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
 /// of the actor module, and Protobuf messages.
 ///
 /// The types of the Protobuf messages come from the [`ProtobufTypeRegistry`] in the setup of the actor
-/// system.
+/// system, and those of the failures from its [`ThrowableTypeRegistry`].
 ///
 /// Only [`with_remote_deployment`](Self::with_remote_deployment) lets peers deploy actors. The other
 /// setups know no actor factory, so a deployment that arrives is refused.
@@ -130,6 +135,8 @@ impl ArterySerializationSetup {
       let mut protobuf_types = registry.register_in(cx.types());
       // A setting for the same class replaces the binding of `reference.conf:37-46`.
       protobuf_types.retain(|class| cx.binding_from_config(class.name()).is_none());
+      let throwables = cx.system().setup().get::<ThrowableTypeRegistry>().cloned().unwrap_or_default();
+      throwables.register_in(cx.types());
       let caches = cx
         .system()
         .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))
@@ -205,9 +212,11 @@ impl ArterySerializationSetup {
       types.register::<ActorRef>("org.apache.pekko.actor.ActorRef"),
       types.register::<PoisonPill>("org.apache.pekko.actor.PoisonPill$"),
       types.register::<Kill>("org.apache.pekko.actor.Kill$"),
+      types.register::<Done>("org.apache.pekko.Done"),
       types.register::<Address>("org.apache.pekko.actor.Address"),
       types.register::<UniqueAddress>("org.apache.pekko.remote.UniqueAddress"),
       types.register::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException"),
+      types.register::<TimeoutException>("java.util.concurrent.TimeoutException"),
       types.register::<ThrowableNotSerializableException>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),

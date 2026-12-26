@@ -32,9 +32,15 @@ use fraktor_remote_kernel::kernel::serialization::{SerializedMessage, ThrowableN
 use support::{start_system, start_system_with};
 
 mod support {
+  mod bound_error;
+  mod failure_setup;
   mod serializing_system;
+  mod unbound_error;
 
+  pub(super) use bound_error::BoundError;
+  pub(super) use failure_setup::failure_setup;
   pub(super) use serializing_system::{start_system, start_system_with};
+  pub(super) use unbound_error::UnboundError;
 }
 
 mod message_serializer {
@@ -44,6 +50,7 @@ mod message_serializer {
   mod nested_payload_depth_spec;
   mod protobuf_serializer_spec;
   mod system_message_serialization_spec;
+  mod throwable_support_spec;
 }
 
 mod resolve_cache {

@@ -16,7 +16,7 @@
 
 //! Reads the fields of the remote serializers' Protobuf messages.
 
-use alloc::{format, string::String};
+use alloc::{format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::serialization::{SerializationError, SerializationErrorKind};
 use fraktor_remote_kernel_domain::envelope_header::WireType;
@@ -49,6 +49,18 @@ impl<'p, 'a> WireFields<'p, 'a> {
 
   pub(super) fn optional_bytes(&self, number: u32) -> Result<Option<&'a [u8]>, SerializationError> {
     self.payload.bytes(number).map_err(|error| self.malformed(error))
+  }
+
+  /// Reads every occurrence of a field, in wire order.
+  pub(super) fn repeated_bytes(&self, number: u32) -> Result<Vec<&'a [u8]>, SerializationError> {
+    let mut found = Vec::new();
+    let visit = self.payload.for_each_field(|field, message| {
+      if field.key.field() == number && field.key.wire_type() == WireType::LengthDelimited {
+        found.push(&message[field.value_start..field.value_end]);
+      }
+    });
+    visit.map_err(|error| self.malformed(error))?;
+    Ok(found)
   }
 
   pub(super) fn bytes(&self, number: u32, name: &str) -> Result<&'a [u8], SerializationError> {

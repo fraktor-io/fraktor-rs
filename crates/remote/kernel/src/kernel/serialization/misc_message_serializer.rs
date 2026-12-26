@@ -22,7 +22,6 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -30,7 +29,6 @@ use fraktor_actor_kernel::kernel::{
     actor_system::WeakActorSystem,
     deploy::{DefaultResizer, Scope},
     error::ActorInitializationError,
-    supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
   message::Message,
@@ -41,12 +39,14 @@ use fraktor_actor_kernel::kernel::{
     SerializerId, SerializerWithStringManifest,
   },
   sync::Arc,
+  Done,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
-  remote_deployment::Config, router_format::RouterFormat, wire_fields::WireFields, ThrowableNotSerializableException,
+  remote_deployment::Config, router_format::RouterFormat, throwable::ThrowableSupport, wire_fields::WireFields,
+  ThrowableNotSerializableException,
 };
 use crate::kernel::control::{ControlPayload, ProtoWriter, UniqueAddress};
 
@@ -73,6 +73,7 @@ impl MiscMessageSerializer {
   const DEFAULT_RESIZER: &'static str = "DR";
   /// Default Pekko wire identifier (`16`).
   pub const DEFAULT_ID: SerializerId = SerializerId::new(16);
+  const DONE: &'static str = "DONE";
   const FROM_CONFIG: &'static str = "FC";
   const IDENTIFY: &'static str = "A";
   const KILL: &'static str = "K";
@@ -91,6 +92,7 @@ impl MiscMessageSerializer {
   const STATUS_REPLY_SUCCESS: &'static str = "S";
   const STATUS_SUCCESS: &'static str = "D";
   const TAIL_CHOPPING_POOL: &'static str = "ROTCP";
+  const THROWABLE: &'static str = "F";
   const THROWABLE_NOT_SERIALIZABLE_EXCEPTION: &'static str = "TNSEX";
   const UNIQUE_ADDRESS: &'static str = "UD";
 
@@ -115,11 +117,15 @@ impl MiscMessageSerializer {
     PayloadSupport::new(&self.system)
   }
 
+  fn throwables(&self) -> ThrowableSupport<'_> {
+    ThrowableSupport::new(&self.system)
+  }
+
   const fn routers(&self) -> RouterFormat<'_> {
     RouterFormat::new(&self.system)
   }
 
-  fn manifest_of(message: &Message) -> Option<&'static str> {
+  fn manifest_of(&self, message: &Message) -> Option<&'static str> {
     if message.is::<Identify>() {
       return Some(Self::IDENTIFY);
     }
@@ -144,7 +150,9 @@ impl MiscMessageSerializer {
     if message.is::<ThrowableNotSerializableException>() {
       return Some(Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION);
     }
-    Self::value_manifest(message)
+    // Pekko asks for a `Throwable` before it asks for the values. No value is one, and the failures are
+    // the only types that have to be looked up.
+    Self::value_manifest(message).or_else(|| self.throwables().is_throwable(message).then_some(Self::THROWABLE))
   }
 
   fn value_manifest(message: &Message) -> Option<&'static str> {
@@ -153,6 +161,9 @@ impl MiscMessageSerializer {
     }
     if message.is::<Kill>() {
       return Some(Self::KILL);
+    }
+    if message.is::<Done>() {
+      return Some(Self::DONE);
     }
     if message.is::<Address>() {
       return Some(Self::ADDRESS);
@@ -226,11 +237,11 @@ impl MiscMessageSerializer {
     if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
       return Some(Ok(Self::encode_not_serializable(exception)));
     }
-    self.encode_value(message)
+    self.encode_value(message).or_else(|| self.throwables().encode(message))
   }
 
   fn encode_value(&self, message: &Message) -> Option<Result<Vec<u8>, SerializationError>> {
-    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Scope>() {
+    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Done>() || message.is::<Scope>() {
       return Some(Ok(Vec::new()));
     }
     if let Some(address) = message.downcast_ref::<Address>() {
@@ -271,7 +282,7 @@ impl MiscMessageSerializer {
   fn encode_status(&self, status: &Status) -> Result<Vec<u8>, SerializationError> {
     match (status.value(), status.cause()) {
       | (Some(value), _) => self.payloads().encode(value),
-      | (None, Some(cause)) => self.encode_cause(cause, status.cause_type()),
+      | (None, Some(cause)) => self.throwables().enclose(cause, status.cause_type()),
       | (None, None) => self.payloads().encode(&NullSerializer::null_message()),
     }
   }
@@ -282,17 +293,9 @@ impl MiscMessageSerializer {
       | Ok(value) => self.payloads().encode(value),
       | Err(error) => match error.downcast_ref::<ErrorMessage>() {
         | Some(text) => Ok(Self::enclose(text.message().as_bytes())),
-        | None => self.encode_cause(error, reply.error_type()),
+        | None => self.throwables().enclose(error, reply.error_type()),
       },
     }
-  }
-
-  fn encode_cause(
-    &self,
-    cause: &(dyn Error + 'static),
-    class_name: Option<&str>,
-  ) -> Result<Vec<u8>, SerializationError> {
-    self.payloads().encode_error(cause, class_name.unwrap_or("java.lang.Throwable"))
   }
 
   /// Writes the message alone: the exception of this workspace names neither the actor nor a cause.
@@ -347,7 +350,7 @@ impl MiscMessageSerializer {
       | Self::STATUS_SUCCESS => {
         PayloadSupport::decode(&payload, cx).map(|value| Message::new(Status::success_message(value)))
       },
-      | Self::STATUS_FAILURE => Self::decode_failure(&payload, cx, Status::failure, Status::failure),
+      | Self::STATUS_FAILURE => self.throwables().decode_status(&payload, cx).map(Message::new),
       | Self::STATUS_REPLY_ACK => Ok(Message::new(StatusReply::ack())),
       | Self::STATUS_REPLY_SUCCESS => {
         PayloadSupport::decode(&payload, cx).map(|value| Message::new(StatusReply::success_message(value)))
@@ -356,9 +359,8 @@ impl MiscMessageSerializer {
         let text = WireFields::new("StatusReplyErrorMessage", &payload).text(1, "errorMessage")?;
         Ok(Message::new(StatusReply::error_message(text)))
       },
-      | Self::STATUS_REPLY_ERROR_EXCEPTION => {
-        Self::decode_failure(&payload, cx, StatusReply::error, StatusReply::error)
-      },
+      | Self::STATUS_REPLY_ERROR_EXCEPTION => self.throwables().decode_status_reply(&payload, cx).map(Message::new),
+      | Self::THROWABLE => self.throwables().decode(bytes, cx),
       | Self::ACTOR_INITIALIZATION_EXCEPTION => self.decode_initialization_exception(&payload),
       | Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION => {
         let fields = WireFields::new("ThrowableNotSerializable", &payload);
@@ -377,6 +379,7 @@ impl MiscMessageSerializer {
     match manifest {
       | Self::POISON_PILL => Ok(Message::new(PoisonPill)),
       | Self::KILL => Ok(Message::new(Kill)),
+      | Self::DONE => Ok(Message::new(Done)),
       | Self::LOCAL_SCOPE => Ok(Message::new(Scope::Local)),
       | Self::ADDRESS => Self::decode_address(bytes),
       | Self::UNIQUE_ADDRESS => UniqueAddress::decode(bytes).map(Message::new).map_err(|error| {
@@ -417,23 +420,6 @@ impl MiscMessageSerializer {
       | None => NullSerializer::null_message(),
     };
     Ok(Message::new(Some(value)))
-  }
-
-  /// Reads an enclosed failure and gives it, with its own type, to the constructor for that type.
-  fn decode_failure<T: Send + Sync + 'static>(
-    payload: &ControlPayload<'_>,
-    cx: &mut DeserializeContext<'_>,
-    replaced: impl FnOnce(ThrowableNotSerializableException) -> T,
-    initialization: impl FnOnce(ActorInitializationError) -> T,
-  ) -> Result<Message, SerializationError> {
-    let error: ActorError = PayloadSupport::decode_error(payload, cx)?;
-    if let Some(exception) = error.downcast_ref::<ThrowableNotSerializableException>() {
-      return Ok(Message::new(replaced(exception.clone())));
-    }
-    match error.downcast_ref::<ActorInitializationError>() {
-      | Some(exception) => Ok(Message::new(initialization(exception.clone()))),
-      | None => Err(WireFields::new("Payload", payload).invalid("the enclosed failure has an unknown type")),
-    }
   }
 
   /// Reads the message without the path of the actor that Pekko puts in front of it
@@ -507,7 +493,7 @@ impl SerializerWithStringManifest for MiscMessageSerializer {
   }
 
   fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
-    Self::manifest_of(message).map(String::from).ok_or_else(|| Self::unsupported(message))
+    self.manifest_of(message).map(String::from).ok_or_else(|| Self::unsupported(message))
   }
 
   fn deserialize_binary_with_manifest(
