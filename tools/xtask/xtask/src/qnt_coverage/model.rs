@@ -3,13 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use check_domain::qnt_coverage::names_mutant;
 use serde_json::Value;
 
 use super::{
+  actions::{ActionId, Offers},
   scope::{ModuleId, Scopes},
   shape::{Expansion, Shape, Sighting, TypeId, Variant},
-  source::{Alternative, SpecSource},
+  source::SpecSource,
   Sources,
 };
 
@@ -23,8 +23,9 @@ pub(super) type VarId<'a> = (ModuleId, &'a str);
 pub(super) struct Model<'a> {
   scopes:                  Scopes<'a>,
   vars:                    BTreeMap<VarId<'a>, Shape>,
+  offers:                  Offers<'a>,
   /// Actions that `any { .. }` offers, for models without a variable that names the last action.
-  pub(super) step_actions: BTreeSet<String>,
+  pub(super) step_actions: BTreeSet<ActionId<'a>>,
 }
 
 impl<'a> Model<'a> {
@@ -38,8 +39,9 @@ impl<'a> Model<'a> {
         vars.insert((id, name.as_str()), Expansion::of(&scopes, id, ty));
       }
     }
-    let step_actions = step_actions(&scopes);
-    Ok(Self { scopes, vars, step_actions })
+    let offers = Offers::new(&scopes);
+    let step_actions = offers.of_spec(scopes.own);
+    Ok(Self { scopes, vars, offers, step_actions })
   }
 
   /// The variables that a trace of the module `main` calls `name`.
@@ -48,6 +50,11 @@ impl<'a> Model<'a> {
     let var = name.rsplit("::").next().unwrap_or(name);
     let declared = |id| self.scopes.module(id).vars.get_key_value(var).map(|(var, _)| (id, var.as_str()));
     modules.into_iter().filter_map(declared).collect()
+  }
+
+  /// The offered actions that a trace of the module `main` calls `name`.
+  pub(super) fn actions_named(&self, main: Option<&str>, name: &str) -> BTreeSet<ActionId<'a>> {
+    self.offers.named(&self.scopes, main, name)
   }
 
   /// The state variables of this spec. An imported one counts only when a trace shows it, because
@@ -96,6 +103,15 @@ impl<'a> Model<'a> {
       variant.name.clone()
     }
   }
+
+  /// The bare name of a step action, or `module::name` when another module offers that name too.
+  pub(super) fn step_action_label(&self, (name, module): &ActionId<'a>) -> String {
+    if self.step_actions.iter().any(|(other, id)| other == name && id != module) {
+      format!("{}::{name}", self.scopes.module(*module).name)
+    } else {
+      (*name).to_owned()
+    }
+  }
 }
 
 /// The sum types of the variables, or else the record fields, that name the last action. The spec
@@ -133,31 +149,4 @@ fn collect_closure<'a>(
   let source = sources.get(path).ok_or_else(|| format!("missing `{path}`"))?.as_ref().map_err(Clone::clone)?;
   closure.push((path, source));
   source.imports.iter().try_for_each(|import| collect_closure(import, sources, visited, closure))
-}
-
-/// The first action named by each alternative of each `any { .. }`. The blocks of an import count
-/// only when the spec has none, because a spec with its own step does not run the imported one.
-///
-/// An action that itself chooses between named actions is left out: Quint records the chosen one.
-fn step_actions(scopes: &Scopes<'_>) -> BTreeSet<String> {
-  let head = |id: ModuleId, alternative: &'_ Alternative| {
-    alternative.names.iter().find_map(|path| Some((scopes.action_named(id, path)?, path.last()?.clone())))
-  };
-  let mut groups = BTreeSet::new();
-  for id in scopes.ids() {
-    let choosing = scopes.module(id).alternatives.iter().filter(|alternative| head(id, alternative).is_some());
-    groups.extend(choosing.map(|alternative| (id, alternative.owner.clone())));
-  }
-  let offered = |id: ModuleId| -> Vec<String> {
-    let alternatives = scopes.module(id).alternatives.iter();
-    let correct = alternatives.filter(|alternative| !names_mutant(alternative.owner.as_bytes()));
-    let heads = correct.filter_map(|alternative| head(id, alternative)).filter(|action| !groups.contains(action));
-    heads.map(|(_, name)| name).filter(|name| !names_mutant(name.as_bytes())).collect()
-  };
-  let own: BTreeSet<String> = (0..scopes.own).flat_map(offered).collect();
-  if own.is_empty() {
-    (scopes.own..scopes.ids().end).flat_map(offered).collect()
-  } else {
-    own
-  }
 }

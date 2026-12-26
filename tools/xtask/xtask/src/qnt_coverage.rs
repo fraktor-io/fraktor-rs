@@ -5,6 +5,7 @@
 //! A measurement, not a gate: a finished scan succeeds whatever the numbers are, and neither
 //! `quint` nor Apalache runs. An unreadable cache is an error.
 
+mod actions;
 mod measure;
 mod model;
 mod report;
