@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   executor::ShardBoundary,
   message::Envelope,
+  serialization::setup::SerializationSetup,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
@@ -113,7 +114,15 @@ pub(crate) fn start_system() -> ActorSystem {
 
 /// As [`start_system`], with the serializers and types of `setup` as well.
 pub(crate) fn start_system_with(setup: ActorSystemSetup) -> ActorSystem {
+  start_system_from(setup, ArterySerializationSetup::with_default_address)
+}
+
+/// As [`start_system_with`], with the serializers that `remoting` returns for the address of the system.
+pub(crate) fn start_system_from(
+  setup: ActorSystemSetup,
+  remoting: impl FnOnce(Address) -> SerializationSetup,
+) -> ActorSystem {
   let address = Address::with_host_port("pekko", "serializers", "127.0.0.1", 25520);
-  let setup = ArterySerializationSetup::with_default_address(address).prepend_to(setup);
+  let setup = remoting(address).prepend_to(setup);
   ActorSystem::with_setup("serializers", Arc::new(TestBoundary::default()), setup)
 }

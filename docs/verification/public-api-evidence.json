@@ -6299,6 +6299,33 @@
     ],
     "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
   },
+  "remote-daemon-msg-create": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_admitted_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_registered_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_serializer_ids_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_class_names_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_uneven_iff"
+    ],
+    "mbt": [
+      "remote-daemon-msg-create"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_for_a_class_without_a_factory_is_refused",
+      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_with_repeated_fields_of_different_lengths_is_refused",
+      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_deploy_and_router",
+      "crates/remote/kernel/tests/daemon_msg_create/wire_format_spec.rs#daemon_msg_create_without_a_required_field_is_refused"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#refusedReadsNothing",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsWithEveryArgument",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#disabledRefusesNoClass",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#classIsJudgedBeforeTheLengths"
+    ],
+    "scope": "Remote deployments reach a node as bytes, through the DaemonMsgCreateSerializer of a real actor system: which classes the actor factory registry and the allow list admit, which lengths of the argument fields are refused, and how many arguments are read, with negative controls naming the action and the fields that differ."
+  },
   "remote-envelope-buffer-pool": {
     "mbt": [
       "remote-envelope-buffer-pool"

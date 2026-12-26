@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt",
+  "source": "crates/remote/kernel/tests/daemon_msg_create_serializer_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-daemon-msg-create-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "daemon_msg_create_serializer_spec",
+  "test": "daemon_msg_create_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}
