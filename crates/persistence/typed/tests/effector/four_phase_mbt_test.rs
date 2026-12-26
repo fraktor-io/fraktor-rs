@@ -43,6 +43,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
+  pattern::circuit_breaker::CircuitBreakerSettings,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -79,6 +80,9 @@ const SNAPSHOT_ID: &str = "mbt.snapshot";
 const PIDS: [&str; 2] = ["entity-0", "entity-1"];
 const BACKOFF_DELAY: Duration = Duration::from_secs(1);
 const RECOVERY_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longer than any replay holds a plugin call. The model has no circuit breaker, and a rejected replay
+/// on a real clock waits long enough for the default breaker to fail the call.
+const NO_CALL_TIMEOUT: Duration = Duration::from_secs(3600);
 
 #[derive(Clone, Copy, Debug)]
 enum Reply {
@@ -491,16 +495,21 @@ impl FourPhaseWorld {
     self.delete_events = delete_events;
     let j = self.journal.clone();
     let s = self.snaps.clone();
+    let breaker = CircuitBreakerSettings::new(10, NO_CALL_TIMEOUT, NO_CALL_TIMEOUT);
     let journal_plugin = PluginSettings::new(move |_, _| {
       let j = j.clone();
       Ok(AsyncWriteJournal::props(move || j.clone()))
     })
-    .with_journal(JournalSettings::new().with_recovery_event_timeout(self.recovery_timeout));
+    .with_journal(
+      JournalSettings::new().with_recovery_event_timeout(self.recovery_timeout).with_circuit_breaker(breaker),
+    );
     let snapshot_plugin = PluginSettings::new(move |_, _| {
       let s = s.clone();
       Ok(SnapshotStore::props(move || s.clone()))
     })
-    .with_snapshot_store(SnapshotStoreSettings::new().with_snapshot_is_optional(optional_snap));
+    .with_snapshot_store(
+      SnapshotStoreSettings::new().with_snapshot_is_optional(optional_snap).with_circuit_breaker(breaker),
+    );
     let persistence = PersistenceSetup::new()
       .with_plugin(JOURNAL_ID, journal_plugin)
       .with_default_journal(JOURNAL_ID)
