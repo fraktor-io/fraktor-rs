@@ -1948,7 +1948,7 @@
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
       "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the persistence dispatchers that run the file work and end with the system."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_contract.qnt covers a FileJournal whose dispatchers refuse its work."
   },
   "persistence-bundle": {
     "pbt": [

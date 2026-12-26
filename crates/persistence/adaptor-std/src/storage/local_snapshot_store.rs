@@ -149,9 +149,18 @@ impl LocalSnapshotStore {
   /// the system must define both, for example through [`PersistenceDispatchers::define_in`].
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
+    Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)
+  }
+
+  /// Builds the settings that [`plugin_settings`](Self::plugin_settings) does, with the file work on the
+  /// dispatcher called `stream_dispatcher`, as the `stream-dispatcher` of a plugin's configuration names it
+  /// (`LocalSnapshotStore.scala:47`).
+  #[must_use]
+  pub fn plugin_settings_with(root: impl Into<PathBuf>, stream_dispatcher: &str) -> PluginSettings {
     let root = root.into();
+    let stream_dispatcher = stream_dispatcher.to_owned();
     PluginSettings::new_with_system(move |system, _, _| {
-      let stream_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)?;
+      let stream_dispatcher = dispatcher_of(system, &stream_dispatcher)?;
       let store =
         Self::open(&root, stream_dispatcher).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(SnapshotStore::props(move || store.share()))

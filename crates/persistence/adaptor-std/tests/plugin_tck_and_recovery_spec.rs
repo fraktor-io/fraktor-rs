@@ -387,6 +387,56 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
   assert_eq!(sorted(&log.ended), sorted(&log.made), "every executor ends with the system");
 }
 
+/// A plugin reads the names of its dispatchers from its configuration (`LocalSnapshotStore.scala:47`,
+/// `LeveldbRecovery.scala:33-34`, `Persistence.scala:409`), so the default ones need not exist.
+#[test]
+fn file_plugins_run_on_the_dispatchers_that_their_settings_name() {
+  let root = TempDir::new("named-dispatchers");
+  let log = Arc::new(ExecutorLog::default());
+  let threads = ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads"));
+  let factory = Arc::new(LoggedFactory { threads, log: Arc::clone(&log) });
+  let dispatchers = ["app.blocking", "app.replay", "app.stream"].into_iter().fold(
+    Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::clone(&factory) as _, Throughput::new(5)),
+    |defined, id| defined.with_executor(id, Arc::clone(&factory) as _, Throughput::new(1)),
+  );
+  let journal = FileJournal::plugin_settings_with(root.path().join("journal"), "app.replay");
+  let snapshots = LocalSnapshotStore::plugin_settings_with(root.path().join("snapshots"), "app.stream");
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("app.journal", journal.with_dispatcher("app.blocking"))
+    .with_plugin("app.snapshots", snapshots.with_dispatcher("app.blocking"));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(persistence_setup);
+  let mut system = ActorSystem::with_setup("NamedFileIo", Arc::new(ChannelBoundary::new()), setup);
+  let made = |id: &str| {
+    let name = format!("NamedFileIo-{id}");
+    log.made.lock().expect("made").iter().any(|made| made.starts_with(&name))
+  };
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal = persistence.journal_for("app.journal").expect("journal actor");
+  let snapshots = persistence.snapshot_store_for("app.snapshots").expect("snapshot store actor");
+  let mut probe = TestProbe::new(&mut system);
+
+  assert!(!made("app.replay"), "no replay yet");
+  let read = ReplayMessages {
+    from_sequence_nr: 1,
+    to_sequence_nr: u64::MAX,
+    max: u64::MAX,
+    persistence_id: "p1".into(),
+    persistent_actor: probe.ref_handle(),
+  };
+  journal.tell(read, probe.ref_handle());
+  assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::RecoverySuccess { .. }));
+  assert!(made("app.replay") && made("app.blocking"));
+
+  assert!(!made("app.stream"), "no file work of the snapshot store yet");
+  let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: 1, timestamp_millis: 100 };
+  snapshots.tell(SaveSnapshot { metadata, snapshot: Message::new("state".to_owned()) }, probe.ref_handle());
+  assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, 1);
+  assert!(made("app.stream"));
+}
+
 #[test]
 fn a_store_does_its_file_work_on_the_threads_of_its_dispatcher() {
   let dir = TempDir::new("thread-names");
