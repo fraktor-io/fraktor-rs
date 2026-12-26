@@ -25920,7 +25920,7 @@
       "test": "verdictsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "0994ec8cb9f1867a5b4a1d0700ab507fab425d2390eca0e660b870b4bcae9ccf",
+      "qnt_closure_hash": "bfdc104481558d5d3155a22a3251ff2ef6bd9754d91a2e61359b312da4db5bb5",
       "itf_json_hash": "be50fdaeb469fa9c0eac849aa88ebcf776ddd42edabae17d9d628ed5e8f2daf4"
     },
     "selection_anchor_contract/init": {
