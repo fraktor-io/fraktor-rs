@@ -7,7 +7,7 @@
 // - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-137
 // - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529,752-762
 // - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544,730-733
-// - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:294-299,312-319
+// - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-299,311-325
 // - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130
 //
 // An executor fails the start of an actor in two ways. It refuses the first run
@@ -113,7 +113,7 @@ module rejected_actor_start_contract {
   }
 
   // Fixed pool router with accepting head dispatcher and rejecting routee
-  // dispatcher rolls back, returns ConfigurationException, and frees the name
+  // dispatcher starts no routee, returns ConfigurationException, and frees the name
   // (1 routee attach rejection; the refused routee gets nothing more).
   action spawnFixedPoolRouteeRejected = all {
     systemAlive,
@@ -306,6 +306,55 @@ module rejected_actor_start_contract {
     refusedChildReleased' = refusedChildReleased,
   }
 
+  // A pool fails partway through its start, after its first routee has started. Pekko
+  // wraps the failure (ActorRefProvider.scala:756-761) and stops nothing, so that
+  // routee goes on and takes messages (RoutedActorCell.scala:114-130, #3031). The
+  // executor refuses the second of two routees.
+  action spawnFixedPoolLaterRouteeRejected = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "fixed_pool_later_routee_rejected_config_err",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = true,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The executor refuses a routee that the resizer adds to the first one
+  // (Resizer.scala:295-299, 316-318).
+  action spawnResizablePoolLaterRouteeRejected = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "resizable_pool_later_routee_rejected_config_err",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = true,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The resizer itself fails (Resizer.scala:295-299, 311-315).
+  action spawnPoolResizerFails = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "pool_resizer_failed_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = true,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   // system.actor_of returns the reference. The guardian fails as it starts the actor,
   // which ends the system (ActorCell.scala:730-733, ActorRefProvider.scala:525-529).
   action systemActorOfUnmakeable = all {
@@ -354,6 +403,9 @@ module rejected_actor_start_contract {
     spawnFixedPoolRouteeUnmakeable,
     spawnResizablePoolRouteeUnmakeable,
     systemActorOfUnmakeable,
+    spawnFixedPoolLaterRouteeRejected,
+    spawnResizablePoolLaterRouteeRejected,
+    spawnPoolResizerFails,
     stayTerminated,
   }
 
@@ -520,6 +572,21 @@ module rejected_actor_start_contract {
     refusedChildReleased' = refusedChildReleased,
   }
 
+  // Negative control for #3031: the refused pool stops the routee it has started.
+  action mutantPartlyStartedPoolStopsRoutees = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "pool_resizer_failed_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = false,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -529,6 +596,18 @@ module rejected_actor_start_contract {
     "group_head_unmakeable_config_err",
     "fixed_pool_routee_unmakeable_config_err",
     "resizable_pool_routee_unmakeable_config_err",
+    "fixed_pool_later_routee_rejected_config_err",
+    "resizable_pool_later_routee_rejected_config_err",
+    "pool_resizer_failed_config_err",
+  )
+
+  // The routers that had started a routee when their start failed.
+  pure val partlyStartedOutcomes = Set(
+    "pool_head_rejected_config_err",
+    "pool_head_unmakeable_config_err",
+    "fixed_pool_later_routee_rejected_config_err",
+    "resizable_pool_later_routee_rejected_config_err",
+    "pool_resizer_failed_config_err",
   )
 
   val inv_plain_keeps_child =
@@ -550,7 +629,7 @@ module rejected_actor_start_contract {
     (lastOutcome == "attached_pool_head_rejected_no_routee_delivery") implies (attachedRouteeDelivered == 0)
 
   val inv_refused_pool_keeps_routees_and_reports_unregistered =
-    Set("pool_head_rejected_config_err", "pool_head_unmakeable_config_err").contains(lastOutcome) implies
+    partlyStartedOutcomes.contains(lastOutcome) implies
       (refusedPoolRouteesAlive and unregisteredSuperviseError)
 
   // `initialize` sends `Supervise` before `point` throws, whichever part of the
@@ -606,6 +685,17 @@ module rejected_actor_start_contract {
       .then(spawnFixedPoolRouteeUnmakeable).expect(invariant)
       .then(spawnResizablePoolRouteeUnmakeable).expect(invariant)
       .then(systemActorOfUnmakeable).expect(invariant)
+
+  run partlyStartedPoolKeepsRouteesTest =
+    init
+      .then(spawnFixedPoolLaterRouteeRejected).expect(invariant and refusedPoolRouteesAlive)
+      .then(spawnResizablePoolLaterRouteeRejected).expect(invariant and refusedPoolRouteesAlive)
+      .then(spawnPoolResizerFails).expect(invariant and refusedPoolRouteesAlive)
+
+  run mutantPartlyStartedPoolStopsRouteesBreaksInvariantTest =
+    init
+      .then(mutantPartlyStartedPoolStopsRoutees)
+      .expect(not(inv_refused_pool_keeps_routees_and_reports_unregistered))
 
   run mutantUnmakeableEndsSystemBreaksInvariantTest =
     init.then(mutantUnmakeableEndsSystem).expect(not(inv_unmakeable_fails_the_parent_only))

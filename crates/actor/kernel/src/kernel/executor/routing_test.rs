@@ -185,18 +185,21 @@ fn run_pinned_pool_early_rejection(nr_of_instances: usize, reject_from_index: us
     );
   }
 
-  // Drain any earlier routees that started before rejection so their PoisonPill
-  // cleanup also shuts down their pinned executors.
+  // The routees that started before the rejection go on, each on its own executor
+  // (`RoutedActorCell.scala:114-130`, #3031), until the system ends.
   pinned_factory.drain_all();
   system.run_until_idle();
+  for index in 0..reject_from_index {
+    assert_eq!(pinned_factory.shutdown_count(index), 0, "started routee {index} must keep its pinned executor");
+  }
+  system.executor_for_test().force_release();
   for index in 0..reject_from_index {
     assert_eq!(
       pinned_factory.shutdown_count(index),
       1,
-      "earlier started routee {index} must have its pinned executor shut down after abandonment"
+      "the end of the system must shut down the pinned executor of started routee {index} once"
     );
   }
-  system.executor_for_test().force_release();
 }
 
 #[test]

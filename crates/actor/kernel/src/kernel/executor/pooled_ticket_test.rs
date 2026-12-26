@@ -35,8 +35,9 @@ use fraktor_actor_port::{
 
 type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 
-/// What a [`HeldPool`] does with a ticket it does not keep.
+/// What a [`HeldPool`] does with its next ticket.
 pub(super) enum Handling {
+  Keep,
   Refuse,
   /// Drops the ticket and calls the test back.
   Call(Box<dyn FnOnce() + Send>),
@@ -72,7 +73,7 @@ impl DispatcherExecutor for HeldPool {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let handling = self.next.lock().unwrap().pop_front();
     match handling {
-      | None => self.tasks.lock().unwrap().push_back(task),
+      | None | Some(Handling::Keep) => self.tasks.lock().unwrap().push_back(task),
       | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
       | Some(Handling::Call(call)) => call(),
     }
