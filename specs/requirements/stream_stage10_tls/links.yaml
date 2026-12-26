@@ -31,6 +31,7 @@ scenarios:
     - cancelAfterClosedOutboundWaitsTest
     - cancelWaitsForThePeerTest
     - cancelCompletesOnThePeerCloseTest
+    - cancelNeedsTwoWrapsTest
     - cancelCompletesOnTheTransportEndTest
     - cancelCompletesOnTheTransportCancelTest
     - cancelCompletesOnABrokenEngineTest
@@ -43,6 +44,7 @@ scenarios:
     - cancelClosesTheOutboundSide
     - waitsBehindItsOwnClose
     - cancelWaitsForThePeer
+    - closeRecordsFlushedBeforeCompletion
     - buffersReleasedOnce
     quint_actions:
     - selectIgnoreCancel
@@ -61,6 +63,7 @@ scenarios:
     - userOutCancel
     - wrapAccepted
     - drainFinished
+    - flushNeedsWrap
     - flushCloseNotify
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
@@ -75,6 +78,8 @@ scenarios:
     - ignoreCancelThenUserFinishClosesOutboundTest
     - peerCloseCompletesTheStageTest
     - peerCloseNeedsWrapFlushesFirstTest
+    - peerCloseNeedsTwoWrapsTest
+    - flushStuckTest
     - peerCloseWithAcceptedPlaintextTest
     - peerCloseEndsAnIgnoredCancelTest
     - ignoreCompletePeerCloseAfterUserFinishTest
@@ -82,6 +87,7 @@ scenarios:
     quint_invariants:
     - ignoreCompleteKeepsOutboundOpen
     - peerCloseEndsTheSession
+    - closeRecordsFlushedBeforeCompletion
     - acceptedPlaintextDrainedBeforeClose
     quint_actions:
     - selectIgnoreComplete
@@ -94,6 +100,8 @@ scenarios:
     - closeOutboundOnUserFinish
     - peerCloseNotify
     - peerCloseNeedsWrap
+    - flushNeedsWrap
+    - flushStuck
     - flushCloseNotify
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
@@ -183,6 +191,12 @@ negative_control_runs:
     - EARS-STL-002
     breaks:
     - peerCloseEndsTheSession
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantCompleteBetweenWrapsTest:
+    ears_ids:
+    - EARS-STL-002
+    breaks:
+    - closeRecordsFlushedBeforeCompletion
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   mutantCancelAfterCompleteIgnoredTest:
     ears_ids:
