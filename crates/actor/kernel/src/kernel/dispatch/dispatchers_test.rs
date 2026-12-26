@@ -24,7 +24,7 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory,
 };
 
-use super::{Dispatchers, DEFAULT_SHUTDOWN_TIMEOUT};
+use super::{Dispatchers, DEFAULT_DISPATCHER_ID, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::actor::setup::{ActorSystemSetup, Setup};
 use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput};
 use crate::kernel::sync::Arc;
@@ -101,7 +101,7 @@ impl Section {
 
   /// Reads what `table` holds, with the kind of `self` when `table` has it only by implication.
   fn read_from(&self, table: &Dispatchers) -> Self {
-    let settings = table.executor_settings_of(POOL).unwrap_or(ExecutorSettings::empty());
+    let settings = pool_settings(table, None).unwrap_or(ExecutorSettings::empty());
     let has_timeout = self.timeout.is_some() || table.shutdown_timeout_of(POOL) != DEFAULT_SHUTDOWN_TIMEOUT;
     Self {
       kind: self.kind.and_then(|_| table.kind_of(POOL)),
@@ -116,6 +116,11 @@ fn config(id: &str, kind: DispatcherKind) -> DispatcherConfig {
   DispatcherConfig { id: id.to_string(), kind }
 }
 
+/// The settings that `table` resolves for [`POOL`], where `DispatchSettings` gives it `configured`.
+fn pool_settings(table: &Dispatchers, configured: Option<ExecutorSettings>) -> Option<ExecutorSettings> {
+  table.own_and_default_settings(POOL, DEFAULT_DISPATCHER_ID, |id| configured.filter(|_| id == POOL)).0
+}
+
 fn started_with(setup: ActorSystemSetup) -> Dispatchers {
   setup.with_module_dispatchers().get::<Dispatchers>().cloned().expect("the dispatchers of the system")
 }
@@ -123,7 +128,12 @@ fn started_with(setup: ActorSystemSetup) -> Dispatchers {
 #[test]
 fn a_system_without_dispatchers_of_its_own_takes_those_of_its_modules() {
   let started = started_with(ActorSystemSetup::empty().and(Module));
-  assert_eq!(started, Module.default_dispatchers().expect("the module has dispatchers"));
+  let module = Module.default_dispatchers().expect("the module has dispatchers");
+  for id in [PINNED, POOL] {
+    assert_eq!(started.kind_of(id), module.kind_of(id));
+    assert_eq!(started.shutdown_timeout_of(id), module.shutdown_timeout_of(id));
+  }
+  assert_eq!(pool_settings(&started, None), pool_settings(&module, None));
 }
 
 #[test]
@@ -147,8 +157,28 @@ fn settings_of_the_application_go_ahead_one_by_one() {
   let started = started_with(ActorSystemSetup::empty().and(own).and(Module));
   assert_eq!(started.kind_of(PINNED), Some(DispatcherKind::Pinned), "the application names no kind");
   let pool = ExecutorSettings::empty().with_parallelism_min(2).with_parallelism_max(4);
-  assert_eq!(started.executor_settings_of(POOL), Some(pool));
+  assert_eq!(pool_settings(&started, None), Some(pool));
   assert_eq!(started.shutdown_timeout_of(POOL), Duration::from_secs(7));
+}
+
+/// An application has two places for the settings of a dispatcher. Both go ahead of every module, and
+/// its own table goes ahead of its `DispatchSettings`.
+#[test]
+fn dispatch_settings_of_the_application_go_ahead_of_every_module() {
+  let empty = ExecutorSettings::empty();
+  let first = Dispatchers::with_defaults().with_executor_settings(POOL, empty.with_parallelism_max(8));
+  let second = Dispatchers::with_defaults()
+    .with_executor_settings(POOL, empty.with_parallelism_min(2).with_parallelism_max(9).with_throughput(7));
+  let modules = first.with_fallback(&second);
+  let configured = Some(empty.with_parallelism_max(3));
+
+  let started = Dispatchers::with_defaults().with_fallback(&modules);
+  let merged = empty.with_parallelism_min(2).with_throughput(7);
+  assert_eq!(pool_settings(&started, configured), Some(merged.with_parallelism_max(3)));
+  assert_eq!(pool_settings(&started, None), Some(merged.with_parallelism_max(8)));
+
+  let own = Dispatchers::with_defaults().with_executor_settings(POOL, empty.with_parallelism_max(4));
+  assert_eq!(pool_settings(&own.with_fallback(&modules), configured), Some(merged.with_parallelism_max(4)));
 }
 
 #[test]
@@ -235,7 +265,7 @@ fn an_executor_of_the_application_replaces_the_one_of_the_module() {
   let [registration] = merged.executor_registrations() else { panic!("one executor for one dispatcher") };
   assert!(Arc::ptr_eq(&registration.factory, &made_by_application));
   assert_eq!(merged.kind_of(POOL), Some(DispatcherKind::ForkJoin));
-  assert_eq!(merged.executor_settings_of(POOL), None);
+  assert_eq!(pool_settings(&merged, None), None);
 }
 
 /// The definition of the module goes, and its interceptor without an executor goes with it.

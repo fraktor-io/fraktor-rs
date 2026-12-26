@@ -79,7 +79,8 @@ pub const DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str = "pekko.actor.default-blockin
 /// way; its kind reads as not balancing, as only this table records kinds.
 ///
 /// The table that a system is created with takes in the dispatchers of its other setups
-/// ([`Setup::default_dispatchers`]), and what it defines itself goes ahead of them.
+/// ([`Setup::default_dispatchers`]). What it defines itself goes ahead of them, and so do the
+/// executor settings in the application's `DispatchSettings`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Dispatchers {
   configs: Vec<DispatcherConfig>,
@@ -88,6 +89,9 @@ pub struct Dispatchers {
   implied_kinds: Vec<String>,
   executors: Vec<DispatcherExecutorRegistration>,
   executor_settings: Vec<(String, ExecutorSettings)>,
+  /// The executor settings that modules bring along. They stay apart from those of this table, as
+  /// the application's `DispatchSettings` and deployment go ahead of them too.
+  module_executor_settings: Vec<(String, ExecutorSettings)>,
   shutdown_timeouts: Vec<(String, Duration)>,
   /// The ids given an interceptor without a thread pool executor to attach it
   /// to, which the system refuses at startup.
@@ -103,6 +107,7 @@ impl Dispatchers {
       implied_kinds: Vec::new(),
       executors: Vec::new(),
       executor_settings: Vec::new(),
+      module_executor_settings: Vec::new(),
       shutdown_timeouts: Vec::new(),
       unintercepted: Vec::new(),
     }
@@ -235,9 +240,9 @@ impl Dispatchers {
     self
   }
 
-  /// Returns the [`ExecutorSettings`] configured on `id`, when present.
-  pub(crate) fn executor_settings_of(&self, id: &str) -> Option<ExecutorSettings> {
-    self.executor_settings.iter().find(|(existing, _)| existing == id).map(|(_, settings)| *settings)
+  /// Returns the [`ExecutorSettings`] that `table` gives `id`, when present.
+  fn settings_in(table: &[(String, ExecutorSettings)], id: &str) -> Option<ExecutorSettings> {
+    table.iter().find(|(existing, _)| existing == id).map(|(_, settings)| *settings)
   }
 
   /// Returns built-in `reference.conf:641-676` executor defaults for
@@ -261,6 +266,10 @@ impl Dispatchers {
 
   /// Returns the settings given to `terminal` and those given to the default
   /// dispatcher, which `terminal` falls back to (`Dispatchers.scala:218-232`).
+  ///
+  /// `extra` returns what the application gives a dispatcher outside this table. Like the
+  /// settings of this table, it goes ahead of the `reference.conf` of a module
+  /// (`ActorSystem.scala:855-860`).
   fn own_and_default_settings(
     &self,
     terminal: &str,
@@ -268,7 +277,10 @@ impl Dispatchers {
     extra: impl Fn(&str) -> Option<ExecutorSettings>,
   ) -> (Option<ExecutorSettings>, Option<ExecutorSettings>) {
     let own_of = |id: &str| {
-      [self.executor_settings_of(id), extra(id)].into_iter().flatten().reduce(ExecutorSettings::with_fallback)
+      [Self::settings_in(&self.executor_settings, id), extra(id), Self::settings_in(&self.module_executor_settings, id)]
+        .into_iter()
+        .flatten()
+        .reduce(ExecutorSettings::with_fallback)
     };
     let own = own_of(terminal);
     let cfg_def = self.default_id.as_str();
@@ -460,16 +472,16 @@ impl Dispatchers {
     }
   }
 
-  /// Takes each executor setting of `defaults` that this table does not give,
-  /// except for dispatchers with an executor registered here.
+  /// Takes the executor settings of `defaults` as those of a module, behind the modules that this
+  /// table already has, except for dispatchers with an executor registered here.
   fn fall_back_to_executor_settings(&mut self, defaults: &Self) {
-    for (id, settings) in &defaults.executor_settings {
+    for (id, settings) in defaults.executor_settings.iter().chain(&defaults.module_executor_settings) {
       if !self.keeps_module_executor(id) {
         continue;
       }
-      match self.executor_settings.iter_mut().find(|(own, _)| own == id) {
-        | Some((_, own)) => *own = own.with_fallback(*settings),
-        | None => self.executor_settings.push((id.clone(), *settings)),
+      match self.module_executor_settings.iter_mut().find(|(first, _)| first == id) {
+        | Some((_, first)) => *first = first.with_fallback(*settings),
+        | None => self.module_executor_settings.push((id.clone(), *settings)),
       }
     }
   }

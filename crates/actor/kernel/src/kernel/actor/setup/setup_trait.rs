@@ -50,8 +50,9 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
   /// They stand for the dispatcher sections of the module's `reference.conf`,
   /// which Pekko merges into the configuration before it builds its `Dispatchers`
   /// (`ActorSystem.scala:857`). A system adds them to its own [`Dispatchers`] when
-  /// it starts, and whatever the application defines there goes ahead, setting by
-  /// setting. Two modules should not define the same dispatcher: which of them
+  /// it starts, and whatever the application defines there or in its
+  /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings)
+  /// goes ahead, setting by setting. Two modules should not define the same dispatcher: which of them
   /// goes ahead is not specified.
   fn default_dispatchers(&self) -> Option<Dispatchers> {
     None
