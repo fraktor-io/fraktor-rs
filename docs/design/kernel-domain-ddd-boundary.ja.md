@@ -516,7 +516,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/logging/log_marker.rs:50` | `LogMarker` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/logging/marker/adapter.rs:38` | `LogMarkerAdapter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`default_logging_filter`、`error`、`event_stream`、`info`ほか |
 | `crates/actor/kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/logging/logger_initialization_exception.rs:31` | `LoggerInitializationException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
+| `crates/actor/kernel/src/kernel/actor/logging/logger_initialization_error.rs:31` | `LoggerInitializationError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/actor/kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor`、`default_logger`、`props` |
 | `crates/actor/kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup_trait` |

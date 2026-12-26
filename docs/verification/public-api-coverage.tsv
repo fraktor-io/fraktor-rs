@@ -183,10 +183,10 @@ pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_t
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_failed(&self) -> Option<&E>	data-value
-pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenException>	data-value
+pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenError>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_panicked(&self) -> Option<&ActorError>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::is_timeout(&self) -> bool	data-value
-pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::remaining_duration(&self) -> Duration	data-value
+pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::remaining_duration(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::call_timeout(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::exponential_backoff_factor(&self) -> f64	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::max_failures(&self) -> u32	data-value
@@ -1929,8 +1929,8 @@ pub const fraktor_actor_kernel::kernel::io::dns::RecordType::SRV: Self	gap-host-
 pub const fraktor_actor_kernel::kernel::io::dns::RecordType::TXT: Self	gap-host-sync
 pub const fraktor_actor_kernel::kernel::io::dns::RecordType::WILDCARD: Self	gap-host-sync
 pub const fraktor_actor_kernel::kernel::io::dns::RecordType::WKS: Self	gap-host-sync
-pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerException::TIMEOUT_CLASS: &'static str	circuit-breaker-registry-allowlist
-pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::DEFAULT_MESSAGE: &'static str	data-value
+pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError::TIMEOUT_CLASS: &'static str	circuit-breaker-registry-allowlist
+pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::DEFAULT_MESSAGE: &'static str	data-value
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::DEFAULT_MAX_RESET_TIMEOUT: Duration	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializationSettings::DEFAULT_MAX_NESTING_DEPTH: u32	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::BYTES: Self	data-value
@@ -3187,8 +3187,8 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::D
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
-pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::message(&self) -> &str	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException::new(message: String) -> Self	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::message(&self) -> &str	data-value
+pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::for_actor<A: Actor>(props: Props) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::name(&self) -> &str	gap-actor-event
@@ -3921,11 +3921,11 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::s
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::succeed(&self)	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_exponential_backoff(&self, max_reset_timeout: Duration) -> Self	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_random_factor(&self, random_factor: f64) -> Self	circuit-breaker
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerException::completion(cause: Option<Self>) -> Self	circuit-breaker-registry-allowlist
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerException::new<E: Error + Send + Sync + 'static>(error: E) -> Self	circuit-breaker-registry-allowlist
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::message(&self) -> &str	data-value
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::new(remaining_duration: Duration) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::with_message(remaining_duration: Duration, message: impl Into<String>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError::completion(cause: Option<Self>) -> Self	circuit-breaker-registry-allowlist
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError::new<E: Error + Send + Sync + 'static>(error: E) -> Self	circuit-breaker-registry-allowlist
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::message(&self) -> &str	data-value
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::new(remaining_duration: Duration) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::with_message(remaining_duration: Duration, message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::backoff_candidate(&self, current: Duration, draw: f64) -> Option<Duration>	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff_factor(mut self, factor: f64) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Self	data-value
@@ -7848,7 +7848,7 @@ pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig::random_factor: Option<f64>	circuit-breaker-registry-configuration
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig::reset_timeout: Option<Duration>	circuit-breaker-registry-configuration
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Failed(E)	data-value
-pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Open(CircuitBreakerOpenException)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Open(CircuitBreakerOpenError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Panicked(ActorError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Timeout(TimeoutException)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Unscheduled(ScheduleError)	data-value
@@ -10191,7 +10191,7 @@ pub struct fraktor_actor_kernel::kernel::actor::logging::InitializeLogger	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::logging::LogClass	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::LogMarker	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::LogPublisher	gap-actor-event
-pub struct fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationException	gap-actor-event
+pub struct fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::logging::LoggerInitialized	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::LoggerSpec	gap-actor-event
 pub struct fraktor_actor_kernel::kernel::actor::logging::LoggersSetup	gap-actor-event
@@ -10325,8 +10325,8 @@ pub struct fraktor_actor_kernel::kernel::pattern::backoff::RestartCount	backoff-
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerCall<T, E>	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig	circuit-breaker-registry-configuration
-pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerException	circuit-breaker-registry-allowlist
-pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException	data-value
+pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError	circuit-breaker-registry-allowlist
+pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError	data-value
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings	data-value
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersConfig	circuit-breaker-registry-configuration
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistry	circuit-breaker-registry

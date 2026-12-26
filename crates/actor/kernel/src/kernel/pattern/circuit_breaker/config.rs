@@ -41,7 +41,7 @@ pub struct CircuitBreakerConfig {
   pub random_factor: Option<f64>,
   /// The full concrete names of errors that the breaker treats as successes
   /// (`exception-allowlist`). Use `core::any::type_name::<E>()` for a Rust
-  /// error type or [`CircuitBreakerException::TIMEOUT_CLASS`](super::CircuitBreakerException::TIMEOUT_CLASS)
+  /// error type or [`CircuitBreakerFailureError::TIMEOUT_CLASS`](super::CircuitBreakerFailureError::TIMEOUT_CLASS)
   /// for the breaker's own timer. An empty set replaces any inherited allowlist.
   pub exception_allowlist: Option<BTreeSet<String>>,
 }

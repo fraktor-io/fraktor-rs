@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::{CircuitBreakerOpenException, CircuitBreakerSettings},
+  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
@@ -318,7 +318,7 @@ fn an_open_breaker_fails_writes_without_a_call_and_a_bypass_goes_past_it() {
   let WriteResponse::WriteMessagesFailed { cause, .. } = spec.spec.expect_msg_type() else {
     panic!("the breaker is open");
   };
-  assert!(cause.is::<CircuitBreakerOpenException>(), "{cause}");
+  assert!(cause.is::<CircuitBreakerOpenError>(), "{cause}");
   spec.response();
   assert_eq!(spec.store.take_written().len(), 0);
 

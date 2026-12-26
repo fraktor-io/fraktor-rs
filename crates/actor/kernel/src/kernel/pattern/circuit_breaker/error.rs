@@ -19,7 +19,7 @@
 use core::error::Error;
 use core::fmt;
 
-use super::CircuitBreakerOpenException;
+use super::CircuitBreakerOpenError;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::routing::TimeoutException;
@@ -34,7 +34,7 @@ use crate::kernel::routing::TimeoutException;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum CircuitBreakerError<E> {
   /// The breaker refused the call.
-  Open(CircuitBreakerOpenException),
+  Open(CircuitBreakerOpenError),
   /// The call did not complete within the call timeout.
   Timeout(TimeoutException),
   /// The body failed.
@@ -49,7 +49,7 @@ pub enum CircuitBreakerError<E> {
 impl<E> CircuitBreakerError<E> {
   /// Returns the refusal, if the breaker refused the call.
   #[must_use]
-  pub const fn as_open(&self) -> Option<&CircuitBreakerOpenException> {
+  pub const fn as_open(&self) -> Option<&CircuitBreakerOpenError> {
     match self {
       | Self::Open(open) => Some(open),
       | _ => None,

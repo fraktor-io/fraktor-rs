@@ -27,12 +27,12 @@ use core::time::Duration;
 /// Mirrors `org.apache.pekko.pattern.CircuitBreakerOpenException`
 /// (`CircuitBreaker.scala:1084-1088`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CircuitBreakerOpenException {
+pub struct CircuitBreakerOpenError {
   remaining_duration: Duration,
   message: String,
 }
 
-impl CircuitBreakerOpenException {
+impl CircuitBreakerOpenError {
   /// The message Pekko gives the exception by default.
   pub const DEFAULT_MESSAGE: &'static str = "Circuit Breaker is open; calls are failing fast";
 
@@ -69,10 +69,10 @@ impl CircuitBreakerOpenException {
   }
 }
 
-impl fmt::Display for CircuitBreakerOpenException {
+impl fmt::Display for CircuitBreakerOpenError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl Error for CircuitBreakerOpenException {}
+impl Error for CircuitBreakerOpenError {}

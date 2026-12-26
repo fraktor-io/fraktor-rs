@@ -50,7 +50,7 @@ use crate::kernel::{
     actor_ref::ActorRef,
     error::{ActorCreationError, ConfigurationException},
     logging::{
-      std_out::StandardOutLogger, Debug, InitializeLogger, LogLevel, LoggerInitializationException, LoggerInitialized,
+      std_out::StandardOutLogger, Debug, InitializeLogger, LogLevel, LoggerInitializationError, LoggerInitialized,
       LoggerSpec, LoggersSetup, Warning,
     },
     supervision::ErrorCause,
@@ -96,7 +96,7 @@ impl EventStream {
   ///
   /// Returns the [`ConfigurationException`] Pekko's `startDefaultLoggers`
   /// throws (`event/Logging.scala:179-184`), with the
-  /// [`LoggerInitializationException`] as its cause, when a logger does not
+  /// [`LoggerInitializationError`] as its cause, when a logger does not
   /// answer `LoggerInitialized`. The loggers started before it stay
   /// subscribed, and the saved loggers, the level and the standard out
   /// logger are left as they were.
@@ -590,13 +590,13 @@ fn finite_duration(duration: Duration) -> String {
 }
 
 /// Builds the stderr detail line and `ConfigurationException` wrapping a
-/// `LoggerInitializationException` when `name` did not answer
+/// `LoggerInitializationError` when `name` did not answer
 /// `LoggerInitialized` (`event/Logging.scala:183-185, 236-238`).
 fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationException) {
-  let failure = LoggerInitializationException::new(format!(
+  let failure = LoggerInitializationError::new(format!(
     "Logger {name} did not respond with LoggerInitialized, sent instead {sent}"
   ));
-  let detail = format!("{}: {failure}", LoggerInitializationException::PEKKO_CLASS_NAME);
+  let detail = format!("{}: {failure}", LoggerInitializationError::PEKKO_CLASS_NAME);
   let message = format!("Could not start logger due to [{detail}]");
   (detail, ConfigurationException::with_thrown(message, shared_cause(failure)))
 }

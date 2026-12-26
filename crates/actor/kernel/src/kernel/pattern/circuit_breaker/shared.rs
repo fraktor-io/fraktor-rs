@@ -31,7 +31,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{Clock, PanicPayload};
 
 use super::{
-  CallListener, CircuitBreakerError, CircuitBreakerException, CircuitBreakerListeners, CircuitBreakerOpenException,
+  CallListener, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerListeners, CircuitBreakerOpenError,
   CircuitBreakerSettings, TransitionListener,
 };
 use crate::kernel::actor::scheduler::{
@@ -133,10 +133,12 @@ impl CircuitBreakerShared {
     }
     let class = match error {
       | CircuitBreakerError::Failed(error) => (error as &dyn Any)
-        .downcast_ref::<CircuitBreakerException>()
-        .map_or(CircuitBreakerFailureClass::Direct(any::type_name::<E>()), CircuitBreakerException::class),
+        .downcast_ref::<CircuitBreakerFailureError>()
+        .map_or(CircuitBreakerFailureClass::Direct(any::type_name::<E>()), CircuitBreakerFailureError::class),
       | CircuitBreakerError::Panicked(error) => CircuitBreakerFailureClass::Direct(error.cause_type()),
-      | CircuitBreakerError::Timeout(_) => CircuitBreakerFailureClass::Direct(CircuitBreakerException::TIMEOUT_CLASS),
+      | CircuitBreakerError::Timeout(_) => {
+        CircuitBreakerFailureClass::Direct(CircuitBreakerFailureError::TIMEOUT_CLASS)
+      },
       | CircuitBreakerError::Open(_) | CircuitBreakerError::Unscheduled(_) => return false,
     };
     class.allowlist_class().is_some_and(|name| self.exception_allowlist.contains(name))
@@ -172,7 +174,7 @@ impl CircuitBreakerShared {
   /// half-open one zero (`CircuitBreaker.scala:966-974`, `:1015-1018`). The
   /// time left is read after the breaker-open listeners are notified, as
   /// Pekko's `Open.invoke` does.
-  pub(crate) fn admit(&self) -> Result<CircuitBreakerPhase, CircuitBreakerOpenException> {
+  pub(crate) fn admit(&self) -> Result<CircuitBreakerPhase, CircuitBreakerOpenError> {
     let admission = self.state.with(|state| {
       let origin = state.machine.phase();
       if state.machine.admit() {
@@ -184,7 +186,7 @@ impl CircuitBreakerShared {
     admission.map_err(|origin| {
       self.notify_breaker_open();
       let remaining = if origin == CircuitBreakerPhase::Open { self.remaining_open() } else { Duration::ZERO };
-      CircuitBreakerOpenException::new(remaining)
+      CircuitBreakerOpenError::new(remaining)
     })
   }
 

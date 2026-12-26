@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
   },
   executor::ShardBoundary,
   message::{Envelope, Message},
-  pattern::circuit_breaker::{CircuitBreakerOpenException, CircuitBreakerSettings},
+  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
 };
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
@@ -224,7 +224,7 @@ impl SnapshotWorld {
         "load-ok"
       }
     } else if let Some(failed) = reply.downcast_ref::<LoadSnapshotFailed>() {
-      if failed.cause.downcast_ref::<CircuitBreakerOpenException>().is_some() {
+      if failed.cause.downcast_ref::<CircuitBreakerOpenError>().is_some() {
         "load-open"
       } else {
         "load-err"
@@ -250,7 +250,7 @@ impl SnapshotWorld {
     let tag = if reply.is::<SaveSnapshotSuccess>() {
       "save-ok"
     } else if let Some(failed) = reply.downcast_ref::<SaveSnapshotFailure>() {
-      if failed.cause.downcast_ref::<CircuitBreakerOpenException>().is_some() {
+      if failed.cause.downcast_ref::<CircuitBreakerOpenError>().is_some() {
         "save-open"
       } else {
         "save-err"
@@ -270,7 +270,7 @@ impl SnapshotWorld {
     let tag = if reply.is::<DeleteSnapshotSuccess>() {
       "delete-ok"
     } else if let Some(failed) = reply.downcast_ref::<DeleteSnapshotFailure>() {
-      if failed.cause.downcast_ref::<CircuitBreakerOpenException>().is_some() {
+      if failed.cause.downcast_ref::<CircuitBreakerOpenError>().is_some() {
         "delete-open"
       } else {
         "delete-err"

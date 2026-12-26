@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionId;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerException, CircuitBreakersConfig,
+  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakersConfig,
   CircuitBreakersRegistryId, WeakCircuitBreaker,
 };
 
@@ -113,9 +113,9 @@ fn explicit_empty_allowlist_and_builder_copies_use_effective_settings() {
 
 #[test]
 fn completion_exposes_its_concrete_cause() {
-  let completion = CircuitBreakerException::completion(Some(CircuitBreakerException::new(Allowed)));
+  let completion = CircuitBreakerFailureError::completion(Some(CircuitBreakerFailureError::new(Allowed)));
   assert!(completion.source().unwrap().is::<Allowed>());
-  let nested = CircuitBreakerException::completion(Some(completion));
-  assert!(nested.source().unwrap().is::<CircuitBreakerException>());
-  assert!(CircuitBreakerException::completion(None).source().is_none());
+  let nested = CircuitBreakerFailureError::completion(Some(completion));
+  assert!(nested.source().unwrap().is::<CircuitBreakerFailureError>());
+  assert!(CircuitBreakerFailureError::completion(None).source().is_none());
 }

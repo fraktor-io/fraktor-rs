@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerCall, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerException,
+  CircuitBreaker, CircuitBreakerCall, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError,
   CircuitBreakerSettings, CircuitBreakersConfig,
 };
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
@@ -122,7 +122,7 @@ struct Row {
   registry: Snapshot,
 }
 
-type Call = CircuitBreakerCall<(), CircuitBreakerException>;
+type Call = CircuitBreakerCall<(), CircuitBreakerFailureError>;
 
 struct Replay {
   systems: [System; 2],
@@ -142,7 +142,7 @@ impl Replay {
       max_reset_timeout: Some(Duration::from_millis(500)),
       exponential_backoff: Some(2.0),
       random_factor: Some(0.2),
-      exception_allowlist: Some([CircuitBreakerException::TIMEOUT_CLASS.into()].into()),
+      exception_allowlist: Some([CircuitBreakerFailureError::TIMEOUT_CLASS.into()].into()),
     };
     let identified = CircuitBreakerConfig {
       max_failures: Some(1),
@@ -300,16 +300,16 @@ impl Replay {
   }
 }
 
-fn body_result(kind: &str) -> Result<(), CircuitBreakerException> {
+fn body_result(kind: &str) -> Result<(), CircuitBreakerFailureError> {
   Err(match kind {
     | "ok" => return Ok(()),
-    | "allowed" => CircuitBreakerException::new(Allowed),
-    | "other" => CircuitBreakerException::new(Other),
-    | "body-timeout" => CircuitBreakerException::new(TimeoutException::new("body deadline")),
-    | "completion" => CircuitBreakerException::completion(Some(CircuitBreakerException::new(Allowed))),
-    | "no-cause" => CircuitBreakerException::completion(None),
-    | "nested" => CircuitBreakerException::completion(Some(CircuitBreakerException::completion(Some(
-      CircuitBreakerException::new(Allowed),
+    | "allowed" => CircuitBreakerFailureError::new(Allowed),
+    | "other" => CircuitBreakerFailureError::new(Other),
+    | "body-timeout" => CircuitBreakerFailureError::new(TimeoutException::new("body deadline")),
+    | "completion" => CircuitBreakerFailureError::completion(Some(CircuitBreakerFailureError::new(Allowed))),
+    | "no-cause" => CircuitBreakerFailureError::completion(None),
+    | "nested" => CircuitBreakerFailureError::completion(Some(CircuitBreakerFailureError::completion(Some(
+      CircuitBreakerFailureError::new(Allowed),
     )))),
     | _ => panic!("unrecognised Quint call result {kind}"),
   })
@@ -322,7 +322,7 @@ fn ready_result<T>(future: impl Future<Output = T>) -> T {
   }
 }
 
-fn returned(result: Result<(), CircuitBreakerError<CircuitBreakerException>>) -> &'static str {
+fn returned(result: Result<(), CircuitBreakerError<CircuitBreakerFailureError>>) -> &'static str {
   match result {
     | Ok(()) => "ok",
     | Err(CircuitBreakerError::Failed(_)) => "failed",

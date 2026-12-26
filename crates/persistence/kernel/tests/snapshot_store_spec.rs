@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   event::EventClass,
   message::Message,
-  pattern::circuit_breaker::{CircuitBreakerOpenException, CircuitBreakerSettings},
+  pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
 };
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
@@ -274,7 +274,7 @@ fn snapshot_store_handles_operations_cleanup_and_circuit_breaker() {
   );
   let open_err = probe.expect_msg_type::<LoadSnapshotFailed>();
   assert!(
-    open_err.cause.downcast_ref::<CircuitBreakerOpenException>().is_some(),
+    open_err.cause.downcast_ref::<CircuitBreakerOpenError>().is_some(),
     "expected open breaker: {:?}",
     open_err.cause
   );
