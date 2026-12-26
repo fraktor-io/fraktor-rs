@@ -6,8 +6,8 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
@@ -75,6 +75,11 @@ impl ShardBoundary for QueueBoundary {
 
   fn close(&self) {
     self.closed.store(true, Ordering::SeqCst);
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

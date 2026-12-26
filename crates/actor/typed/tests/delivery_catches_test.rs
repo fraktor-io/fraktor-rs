@@ -12,8 +12,8 @@ use std::{
   cell::Cell,
   collections::VecDeque,
   panic::{self, AssertUnwindSafe},
-  sync::{mpsc, Arc, Mutex},
-  time::Duration,
+  sync::{mpsc, Arc, LazyLock, Mutex},
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -90,6 +90,11 @@ impl ShardBoundary for Boundary {
 
   fn is_closed(&self) -> bool {
     self.queue.lock().unwrap().0
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

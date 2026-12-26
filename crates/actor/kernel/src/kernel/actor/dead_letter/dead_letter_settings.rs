@@ -35,15 +35,14 @@ use crate::kernel::actor::setup::Setup;
 /// 5 minutes; the default here states it.
 ///
 /// The listener captures the clock at the moment it starts. A finite
-/// suspend duration is measured on the shard boundary's monotonic time,
-/// or on the clock installed with `ActorSystem::set_clock`. On a custom
-/// boundary that returns no time, with no clock installed, a suspension
-/// never lifts: the listener keeps counting and never logs again, and
-/// because it does not stop either, no `Terminated` reaches its
-/// watchers. The default boundary returns a time, so this only bites a
-/// boundary that chooses to have no clock; on such a boundary, install
-/// the clock first and then replace the listener with
-/// `start_dead_letter_listener` so the new listener captures it.
+/// suspend duration is measured on the clock of the system: the one of a
+/// [`ClockSetup`](crate::kernel::actor::setup::ClockSetup), or the shard
+/// boundary's monotonic time. A system that starts with only a
+/// [`SchedulerSetup`](crate::kernel::actor::setup::SchedulerSetup), whose
+/// scheduler keeps its clock to itself, has no clock to read here, and a
+/// suspension never lifts: the listener keeps counting and never logs
+/// again, and because it does not stop either, no `Terminated` reaches its
+/// watchers. Give such a system a `ClockSetup` as well.
 #[derive(Clone, Copy, Debug)]
 pub struct DeadLetterSettings {
   limit: DeadLetterLogLimit,

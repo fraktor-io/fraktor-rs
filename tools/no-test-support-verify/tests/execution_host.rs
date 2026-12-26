@@ -29,8 +29,8 @@ use std::collections::VecDeque;
 use std::panic::catch_unwind;
 #[cfg(feature = "std")]
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(feature = "std")]
@@ -66,6 +66,11 @@ impl ShardBoundary for QueueBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
+  }
 }
 
 #[cfg(feature = "std")]

@@ -17,7 +17,6 @@
 //! The way from a machine's timers to the scheduler of its system.
 
 use alloc::string::String;
-use core::fmt;
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -26,26 +25,6 @@ use crate::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
-
-/// Why a timer of a machine did not start.
-#[derive(Debug)]
-pub(crate) enum TimerRefusal {
-  /// The system has no monotonic clock to go by.
-  NoClock,
-  /// The scheduler refused the timer.
-  Scheduler(ScheduleError),
-}
-
-impl fmt::Display for TimerRefusal {
-  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match self {
-      | Self::NoClock => {
-        formatter.write_str("FSM timer: a finite FSM timer needs a monotonic clock, but this system has none")
-      },
-      | Self::Scheduler(error) => error.fmt(formatter),
-    }
-  }
-}
 
 /// The actor of a machine and the system it runs in.
 ///
@@ -68,12 +47,10 @@ impl TimerPort {
     message: Message,
     delay: Duration,
     mode: FsmTimerMode,
-  ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     match self.shared.upgrade() {
       | Some(shared) => shared.schedule_fsm_message(&self.machine, message, shared.dead_letters(), delay, mode),
-      | None => Err(TimerRefusal::Scheduler(ScheduleError::SchedulerShutDown(String::from(
-        "cannot enqueue after timer shutdown",
-      )))),
+      | None => Err(ScheduleError::SchedulerShutDown(String::from("cannot enqueue after timer shutdown"))),
     }
   }
 

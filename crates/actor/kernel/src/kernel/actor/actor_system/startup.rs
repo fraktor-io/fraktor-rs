@@ -24,7 +24,8 @@
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
+use fraktor_actor_kernel_domain::actor::ClockVerdict;
 use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
@@ -56,6 +57,7 @@ use crate::kernel::actor::setup::ActorProtocol;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
 use crate::kernel::actor::setup::ClockSetup;
+use crate::kernel::actor::setup::SchedulerSetup;
 use crate::kernel::actor::supervision::DescribingCatcher;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureDescriptions;
@@ -112,8 +114,9 @@ impl ActorSystem {
   /// instead.
   ///
   /// Panics when the platform refuses the thread of the scheduler, as
-  /// `ActorSystem(name)` throws (`ActorSystem.scala:996`). No system is created
-  /// then. [`try_with_setup`](Self::try_with_setup) returns that failure instead.
+  /// `ActorSystem(name)` throws (`ActorSystem.scala:996`), and when `boundary`
+  /// has no monotonic clock. No system is created then.
+  /// [`try_with_setup`](Self::try_with_setup) returns that failure instead.
   pub fn new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self {
     Self::with_setup(name, boundary, ActorSystemSetup::empty())
   }
@@ -129,6 +132,11 @@ impl ActorSystem {
   ///
   /// Returns [`InvalidActorSystemNameError`] when `name` is not made of
   /// word characters. No system is created then.
+  ///
+  /// # Panics
+  ///
+  /// The error stands for the name only. This panics in every other case in
+  /// which [`new`](Self::new) does.
   pub fn try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameError> {
     InvalidActorSystemNameError::check(name)?;
     Ok(Self::new(name, boundary))
@@ -147,8 +155,9 @@ impl ActorSystem {
   ///
   /// Panics when `name` is not made of word characters, as
   /// [`new`](Self::new) does, before anything of the system is created.
-  /// Panics in the same way on an invalid dispatcher shutdown timeout, and when
-  /// the platform refuses the thread of the scheduler (`ActorSystem.scala:996`).
+  /// Panics in the same way on an invalid dispatcher shutdown timeout, when the
+  /// platform refuses the thread of the scheduler (`ActorSystem.scala:996`), and
+  /// when neither `boundary` nor `setup` supplies a monotonic clock.
   /// Panics, after terminating the half-started system, when a configured
   /// logger fails to start (`ActorSystem.scala:1106-1110`) or when a library
   /// extension fails.
@@ -170,6 +179,11 @@ impl ActorSystem {
   /// Returns [`ConfigurationError`] when any configured logger fails to
   /// start within `pekko.logger-startup-timeout` or a dispatcher shutdown
   /// timeout exceeds the scheduler's range.
+  ///
+  /// Returns it as well when the system would have no monotonic clock:
+  /// `boundary` reports no [`monotonic_time`](ShardBoundary::monotonic_time), and
+  /// `setup` has neither a [`ClockSetup`] nor a [`SchedulerSetup`]. Such a system
+  /// could not schedule anything, and no system of Pekko is without a clock.
   ///
   /// Returns it as well when the platform refuses the thread of the scheduler,
   /// which leaves no system to terminate (`ActorSystem.scala:996`). The
@@ -195,8 +209,8 @@ impl ActorSystem {
   /// # Panics
   ///
   /// Panics when `name` is not made of word characters, before anything of
-  /// the system is created, or when a configured logger or the thread of the
-  /// scheduler fails to start.
+  /// the system is created, when the system has no clock, or when a configured
+  /// logger or the thread of the scheduler fails to start.
   pub(super) fn start(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
@@ -208,9 +222,10 @@ impl ActorSystem {
   }
 
   /// Starts the system without creating any extension, returning a
-  /// [`ConfigurationError`] if the thread of the scheduler fails to start,
-  /// or, after terminating the system, if a configured logger does. The system
-  /// keeps `failure_catcher`, or none, for as long as it lives.
+  /// [`ConfigurationError`] if the system has no clock or the thread of the
+  /// scheduler fails to start, or, after terminating the system, if a configured
+  /// logger does. The system keeps `failure_catcher`, or none, for as long as it
+  /// lives.
   pub(super) fn try_start(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
@@ -235,6 +250,7 @@ impl ActorSystem {
       dispatchers.validate_interceptors()?;
     }
     Self::validate_startup_dispatchers(&setup)?;
+    Self::require_clock(&parts.platform, &setup)?;
     // Pekko makes the scheduler, and so starts its thread, before the
     // provider, dispatchers, guardians, loggers, and extensions
     // (ActorSystem.scala:996-1017, LightArrayRevolverScheduler.scala:267, 373).
@@ -325,7 +341,7 @@ impl ActorSystem {
     // Pekko ActorSystemImpl._start (ActorSystem.scala:1093-1110) calls
     // provider.init(this), which invokes eventStream.startDefaultLoggers(this)
     // (ActorRefProvider.scala:626). On failure, _start terminates the system
-    // and rethrows the ConfigurationException.
+    // and rethrows the ConfigurationError.
     let loggers_setup = system.setup.get::<LoggersSetup>().cloned().unwrap_or_default();
     let logging = system.setup.get::<LoggingSettings>().copied().unwrap_or_else(LoggingSettings::defaults);
     if let Err(error) = system.event_stream.start_configured_loggers(&loggers_setup, logging.log_level()) {
@@ -372,6 +388,24 @@ impl ActorSystem {
       }
     }
     Ok(())
+  }
+
+  /// Refuses a system without a clock.
+  ///
+  /// No system of Pekko is without one. Its scheduler reads `System.nanoTime` or
+  /// the override of a subclass (`LightArrayRevolverScheduler.scala:103, 218`), so
+  /// every open scheduler takes a delayed task. A scheduler from a
+  /// [`SchedulerSetup`] goes by its own clock.
+  fn require_clock(platform: &SystemPlatform, setup: &ActorSystemSetup) -> Result<(), ConfigurationError> {
+    let has_clock_setup = setup.get::<ClockSetup>().is_some();
+    let has_scheduler_setup = setup.get::<SchedulerSetup>().is_some();
+    match ClockVerdict::decide(platform.has_clock(), has_clock_setup, has_scheduler_setup) {
+      | ClockVerdict::Accept => Ok(()),
+      | ClockVerdict::Refuse => Err(ConfigurationError::new(String::from(
+        "unable to create the actor system: it has no monotonic clock; supply one with \
+         ShardBoundary::monotonic_time, ClockSetup or SchedulerSetup",
+      ))),
+    }
   }
 
   /// Starts the thread of the default scheduler, if the platform has threads and

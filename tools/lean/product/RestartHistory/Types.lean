@@ -151,6 +151,14 @@ structure actor.catch_up_turn.CatchUpTurn where
   ticks : Std.U64
   more_remains : Bool
 
+/-- [fraktor_actor_kernel_domain::actor::clock_verdict::ClockVerdict]
+    Source: 'crates/actor/kernel-domain/src/actor/clock_verdict.rs', lines 30:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.clock_verdict.ClockVerdict where
+| Accept : actor.clock_verdict.ClockVerdict
+| Refuse : actor.clock_verdict.ClockVerdict
+
 /-- [fraktor_actor_kernel_domain::actor::deploy_setting::DeploySetting]
     Source: 'crates/actor/kernel-domain/src/actor/deploy_setting.rs', lines 33:0-38:1
     Visibility: public -/

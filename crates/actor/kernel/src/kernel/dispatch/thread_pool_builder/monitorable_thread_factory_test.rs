@@ -42,7 +42,7 @@ use crate::kernel::event::{EventClass, EventStream};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::{ChannelBoundary, UnwindCatcher};
+use crate::kernel::tests::{ChannelBoundary, RunningClock, UnwindCatcher};
 
 /// Records the name of each thread that it is asked for, refuses the names in
 /// `refused`, and runs the tasks of the others on the caller.
@@ -193,7 +193,8 @@ fn uncaught_failure_with_default_filter_logs_after_system_and_stream_drop() {
   });
   let threads = Arc::new(Threads::default());
   let boundary = Arc::new(OutliveBoundary { channel: ChannelBoundary::new(), threads: Arc::clone(&threads) });
-  let target = ActorSystem::with_failure_catcher("OutliveSys", boundary, Arc::new(UnwindCatcher));
+  let target =
+    ActorSystem::with_setup_and_failure_catcher("OutliveSys", boundary, RunningClock::setup(), Arc::new(UnwindCatcher));
   assert!(target.event_stream().subscribe(Some(listener), EventClass::of::<LogError>()));
   let factory = target.downgrade().thread_factory();
   let pending = factory.new_thread(Box::new(|| panic!("late boom")));
@@ -390,11 +391,11 @@ fn managed_scheduler_thread_logs_before_release_and_releases_stream_and_filter_o
   let filter_dropped = Arc::new(AtomicBool::new(false));
   let subscriber_dropped = Arc::new(AtomicBool::new(false));
   let flag = Arc::clone(&filter_dropped);
-  let setup = ActorSystemSetup::empty()
-    .with_setup(DispatcherPrerequisites::new(Arc::new(NoopSignalFactory)))
-    .with_setup(LoggingFilterSetup::new(move |stream| {
+  let setup = RunningClock::setup().with_setup(DispatcherPrerequisites::new(Arc::new(NoopSignalFactory))).with_setup(
+    LoggingFilterSetup::new(move |stream| {
       Arc::new(StreamHoldingFilter { stream: stream.clone(), dropped: Arc::clone(&flag) }) as Arc<dyn LoggingFilter>
-    }));
+    }),
+  );
   let boundary = Arc::new(HeldSchedulerBoundary { channel: ChannelBoundary::new(), threads: Arc::clone(&held) });
   let mut system = ActorSystem::with_setup("HeldSchedulerDrop", boundary, setup);
   let mark = DropMark(Arc::clone(&subscriber_dropped));

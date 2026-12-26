@@ -25,6 +25,7 @@ use core::sync::atomic::Ordering;
 use core::time::Duration;
 
 use std::sync::Mutex;
+use std::time::Instant;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::logging::LogEvent;
@@ -110,11 +111,12 @@ mod logger_start_tests;
 
 struct QueueBoundary {
   queue: Mutex<VecDeque<Envelope>>,
+  started: Instant,
 }
 
 impl QueueBoundary {
   fn new() -> Self {
-    Self { queue: Mutex::new(VecDeque::new()) }
+    Self { queue: Mutex::new(VecDeque::new()), started: Instant::now() }
   }
 }
 
@@ -136,6 +138,10 @@ impl ShardBoundary for QueueBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(self.started.elapsed())
+  }
 }
 
 fn system(name: &str) -> ActorSystem {
@@ -204,11 +210,12 @@ struct EndlessBoundary {
   sink: Arc<Mutex<Vec<&'static str>>>,
   cap: usize,
   target: Mutex<Option<ActorRef>>,
+  started: Instant,
 }
 
 impl EndlessBoundary {
   fn new(sink: Arc<Mutex<Vec<&'static str>>>, cap: usize) -> Self {
-    Self { polls: AtomicUsize::new(0), sink, cap, target: Mutex::new(None) }
+    Self { polls: AtomicUsize::new(0), sink, cap, target: Mutex::new(None), started: Instant::now() }
   }
 }
 
@@ -237,6 +244,10 @@ impl ShardBoundary for EndlessBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(self.started.elapsed())
+  }
 }
 
 struct Recorder {

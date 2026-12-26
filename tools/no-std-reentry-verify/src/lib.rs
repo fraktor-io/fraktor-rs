@@ -45,8 +45,8 @@ use fraktor_actor_kernel::kernel::{
   message::{Envelope, Message},
 };
 
-/// A boundary with no other shard, no clock and no failure catcher, as a
-/// single-shard system on a board has. A panic in an actor unwinds to the
+/// A boundary with no other shard, a clock that stands still and no failure
+/// catcher, as a single-shard system on a board has. A panic in an actor unwinds to the
 /// caller that drives the system. It does not name the caller's execution
 /// context, so a call back from `receive` is refused without `std`.
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -68,6 +68,10 @@ impl ShardBoundary for LocalBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
 }
 
 /// Creates a system on a [`LocalBoundary`].
@@ -75,7 +79,8 @@ pub fn system(name: &str) -> ActorSystem {
   ActorSystem::new(name, Arc::new(LocalBoundary))
 }
 
-/// A single-shard boundary without a clock or a failure catcher that names
+/// A single-shard boundary without a failure catcher, with a clock that stands
+/// still, that names
 /// the caller's execution context with `probe`, as a board's adaptor does.
 /// It keeps the envelopes posted to it until the system polls them, and
 /// runs `on_poll`, when given, whenever the system polls it, which the
@@ -128,6 +133,10 @@ impl ShardBoundary for DeclaringBoundary {
 
   fn reentry_context_id(&self) -> Option<usize> {
     Some((self.probe)())
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
   }
 }
 

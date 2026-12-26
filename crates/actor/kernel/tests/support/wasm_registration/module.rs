@@ -115,6 +115,10 @@ impl ShardBoundary for Boundary {
   fn is_closed(&self) -> bool {
     self.queue.lock().expect("boundary queue").0
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
 }
 
 #[cfg(manual)]

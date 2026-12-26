@@ -19,6 +19,7 @@
 mod support {
   mod circuit_breaker_identified_cases;
   mod held_dispatcher;
+  mod idle_scheduler;
   mod joined_threads_factory;
   mod signal;
   mod split_mix64;
@@ -27,6 +28,7 @@ mod support {
 
   pub(super) use circuit_breaker_identified_cases::identified_cases;
   pub(super) use held_dispatcher::HeldDispatcher;
+  pub(super) use idle_scheduler::IdleScheduler;
   pub(super) use joined_threads_factory::{JoinedThreadsFactory, THREADS};
   pub(super) use signal::Signal;
   pub(super) use split_mix64::SplitMix64;

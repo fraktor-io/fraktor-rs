@@ -39,8 +39,12 @@ use fraktor_actor_port::{DispatcherExecutorFactory, ProcessExit, WakeSignal};
 pub trait ShardBoundary: Send + Sync {
   /// Reports elapsed monotonic time when the boundary supplies platform time.
   ///
-  /// A system using a custom boundary without a clock can install one before
-  /// starting actors whose supervisor counts restarts in a finite window.
+  /// No system starts without a clock. A system on a boundary that returns
+  /// `None` when the system is created needs a
+  /// [`ClockSetup`](crate::kernel::actor::setup::ClockSetup) or a
+  /// [`SchedulerSetup`](crate::kernel::actor::setup::SchedulerSetup). A boundary
+  /// that has returned `Some` must keep returning `Some` for as long as a system
+  /// uses it.
   ///
   /// When this returns `Some`, the value is a platform monotonic clock: it
   /// increases monotonically and advances with real time, never going back

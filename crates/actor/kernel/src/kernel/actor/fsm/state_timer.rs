@@ -23,8 +23,8 @@
 
 use core::time::Duration;
 
-use crate::kernel::actor::fsm::{Fsm, FsmTimeout, FsmTimerMark, TimerRefusal};
-use crate::kernel::actor::scheduler::Cancellable;
+use crate::kernel::actor::fsm::{Fsm, FsmTimeout, FsmTimerMark};
+use crate::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -48,7 +48,7 @@ impl StateTimer {
   /// it, as `makeTransition` assigns `timeoutFuture` (`FSM.scala:901-911`). Two
   /// timeouts of one generation then arrive, which `TestFSMRef.setState` can
   /// bring about.
-  fn arm(&mut self, context: &ActorContext<'_>, delay: Duration) -> Result<(), TimerRefusal> {
+  fn arm(&mut self, context: &ActorContext<'_>, delay: Duration) -> Result<(), ScheduleError> {
     let marker = Message::new(FsmTimerMark::StateTimeout { generation: self.generation });
     self.reservation = Some(context.schedule_state_timeout(marker, delay)?);
     Ok(())
@@ -85,7 +85,7 @@ where
 {
   /// Arms the state timer for `timeout`, or returns why the scheduler refuses
   /// it.
-  pub(super) fn arm_state_timer(&mut self, context: &ActorContext<'_>, timeout: Duration) -> Result<(), TimerRefusal> {
+  pub(super) fn arm_state_timer(&mut self, context: &ActorContext<'_>, timeout: Duration) -> Result<(), ScheduleError> {
     self.state_timer.arm(context, timeout)?;
     #[cfg(feature = "test-support")]
     self.note_state_timer();
