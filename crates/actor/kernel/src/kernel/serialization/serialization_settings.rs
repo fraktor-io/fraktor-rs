@@ -113,6 +113,10 @@ impl SerializationSettings {
     self.identifiers.iter().find(|(name, _)| name == key).map(|(_, id)| *id)
   }
 
+  pub(super) fn binding(&self, type_name: &str) -> Option<&str> {
+    self.bindings.iter().find(|(name, _)| name == type_name).map(|(_, alias)| alias.as_str())
+  }
+
   fn entries(rows: &[(&str, &str)]) -> Vec<(String, String)> {
     rows.iter().map(|(key, value)| (String::from(*key), String::from(*value))).collect()
   }

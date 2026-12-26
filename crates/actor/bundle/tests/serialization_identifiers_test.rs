@@ -98,3 +98,24 @@ fn factories_read_identifiers_from_the_configuration() {
     assert_eq!(found.identifier(), configured);
   }
 }
+
+/// `serialization-bindings` (`Serialization.scala:462-466`): a setting replaces a default, also with `none`.
+#[test]
+fn factories_read_bindings_from_the_configuration() {
+  let setup = SerializationSetup::new(|cx| {
+    for (class, alias) in [
+      ("example.Bound", Some("bytes")),
+      ("java.lang.String", Some("none")),
+      ("java.lang.Long", Some("primitive-long")),
+      ("example.Missing", None),
+    ] {
+      assert_eq!(cx.binding_from_config(class), alias, "{class}");
+    }
+    cx.types().register_abstract("example.Bound");
+    Vec::new()
+  });
+  let settings =
+    SerializationSettings::default().with_binding("example.Bound", "bytes").with_binding("java.lang.String", "none");
+  let system = start("FactoryBindings", ActorSystemSetup::empty().with_setup(settings).with_setup(setup));
+  assert!(extension(&system).find_serializer_for(&Message::new(String::new())).is_err());
+}
