@@ -164,8 +164,9 @@ impl ActorNode {
     !self.active.swap(true, Ordering::AcqRel)
   }
 
-  /// Detaches a running routee from its refused router head so it continues
-  /// running without a registered parent (`RoutedActorCell.scala:114-130`, #2651).
+  /// Detaches a running routee from its refused router head, or a running router head
+  /// from its creator, so it continues running without a registered parent
+  /// (`RoutedActorCell.scala:114-130`, #2651, `RepointableActorRef.scala:224-250`, #3056).
   pub(in super::super) fn mark_detached_unparented(&self) {
     self.in_parent.store(false, Ordering::Release);
     self.unparented.store(true, Ordering::Release);

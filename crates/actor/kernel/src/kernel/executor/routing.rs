@@ -652,16 +652,15 @@ impl SharedTables {
       // (`RepointableActorRef.scala:129-131, 224-250`, #2652).
       if let Err(payload) = ActorError::catch(|| endpoint.started()) {
         endpoint.abandon_holding();
-        self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
-        self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
+        self.leave_started_router_head(&head_ref, parent_for_cleanup.as_ref());
         return Err(Self::refuse_queue(Self::router_queue_problem(&head_ref.path(), &props), payload).into());
       }
     }
     Ok(head_ref)
   }
 
-  /// Frees the name of a synchronously started router whose initial routees or
-  /// held-message resize failed, before returning the `ConfigurationException`
+  /// Frees the name of a synchronously started router whose initial routees or head
+  /// failed to start, before returning the `ConfigurationException`
   /// to the caller (`Children.scala:335-337`, `ActorRefProvider.scala:745-762`).
   fn free_failed_router_name(&self, parent: Option<&ActorRef>, head: &ActorRef) {
     let parent = parent.unwrap_or_else(|| self.user_guardian());

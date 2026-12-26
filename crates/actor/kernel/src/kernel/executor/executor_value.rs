@@ -2783,14 +2783,7 @@ impl SharedTables {
       .or_else(|| parent.cloned())
       .unwrap_or_else(|| self.user_guardian().clone());
     self.child_ended_under(&parent, head);
-    // `RepointableActorRef.initialize` sends `Supervise` to the parent before
-    // `point` (`RepointableActorRef.scala:100-101`). When `queue_create`
-    // elided that message for an open parent without debug-lifecycle, deliver
-    // it now that the child has been unregistered so the parent publishes
-    // `received Supervise from unregistered child ...` (`ActorCell.scala:712-727`, #2651).
-    if parent.mailbox_endpoint().is_some() && !self.is_debug_lifecycle() && !parent.mailbox_is_closed() {
-      self.send_system(&parent, SystemMessage::Supervise { child: head.clone(), is_async: true });
-    }
+    self.supervise_unregistered_child(&parent, head);
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
       #[cfg(feature = "test-support")]
@@ -2808,6 +2801,39 @@ impl SharedTables {
     self.run_termination_callbacks(head);
     drop(active_guard);
     drop(deferred);
+  }
+
+  /// Lets a router head that has started go on without a registered parent, and frees
+  /// its name for `parent`.
+  ///
+  /// `replaceWith` swaps the started cell in although a message it hands over throws
+  /// (`RepointableActorRef.scala:129-131, 224-250`). `context.actorOf` only wraps the
+  /// failure and frees the name (`ActorRefProvider.scala:752-762`,
+  /// `dungeon/Children.scala:330-338`), so nobody stops the head (#3056). `stop_all` still
+  /// closes it on shutdown.
+  pub(super) fn leave_started_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
+    let parent = parent.unwrap_or_else(|| self.user_guardian());
+    // The head runs, so it may end at any moment: whoever comes last prunes the record.
+    self.inner.with(|s| self.record_orphaned_stopping_in(s, head));
+    self.child_ended_under(parent, head);
+    Self::leave_running_without_parent(head);
+    if !self.has_entry(head) {
+      self.prune_orphaned_stopping(head.key());
+    }
+    self.supervise_unregistered_child(parent, head);
+  }
+
+  /// Gives `parent` the `Supervise` of `child`, which it no longer holds, so that it
+  /// publishes `received Supervise from unregistered child ...` (`ActorCell.scala:712-727`,
+  /// #2651).
+  ///
+  /// `RepointableActorRef.initialize` sends `Supervise` before `point`
+  /// (`RepointableActorRef.scala:100-101`). `queue_create` leaves that message out for an
+  /// open parent without debug-lifecycle.
+  fn supervise_unregistered_child(&self, parent: &ActorRef, child: &ActorRef) {
+    if parent.mailbox_endpoint().is_some() && !self.is_debug_lifecycle() && !parent.mailbox_is_closed() {
+      self.send_system(parent, SystemMessage::Supervise { child: child.clone(), is_async: true });
+    }
   }
 
   /// Releases a child that never starts: its parent has stopped, or its start
@@ -2892,9 +2918,8 @@ impl SharedTables {
     if !started.is_empty() || !unstarted.is_empty() {
       self.inner.with(|s| {
         for child in started.iter().chain(unstarted.iter()) {
-          s.orphaned_stopping.insert(child.key(), child.downgrade());
+          self.record_orphaned_stopping_in(s, child);
         }
-        self.has_orphaned_stopping.store(true, Ordering::Release);
       });
     }
     for reference in fn_refs {
@@ -2917,7 +2942,8 @@ impl SharedTables {
   /// Takes `actor` out of its parent, which waits for it no more.
   ///
   /// A routee that a refused head leaves behind goes on
-  /// (`RoutedActorCell.scala:114-130`). A child whose start was refused stays
+  /// (`RoutedActorCell.scala:114-130`), and so does a head that had started before its
+  /// creation was refused (`RepointableActorRef.scala:224-250`). A child whose start was refused stays
   /// unstarted and keeps what is sent to it: its watchers are not told, nothing
   /// goes to dead letters, and the routees of a refused pool go on
   /// (`RepointableActorRef.scala:129-131`, `dungeon/Children.scala:132-146`,
@@ -2931,7 +2957,6 @@ impl SharedTables {
   /// Records `actor` in `orphaned_stopping` while `SharedTables::inner` is
   /// already held, so `gather_runs` and `stop_all` still discover it and its
   /// descendants even when no parent `ChildrenHub` holds it.
-  #[cfg(feature = "test-support")]
   pub(super) fn record_orphaned_stopping_in(&self, state: &mut ExecutorState, actor: &ActorRef) {
     state.orphaned_stopping.insert(actor.key(), actor.downgrade());
     self.has_orphaned_stopping.store(true, Ordering::Release);
