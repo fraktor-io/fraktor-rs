@@ -4820,8 +4820,8 @@
       "max_samples": 1,
       "max_steps": 200,
       "mbt": true,
-      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
-      "itf_json_hash": "a4b5a8672d110789b4a6b98f3b8887dc29d53ee1b9e275ab2d0d7ec02ccfeb5e"
+      "qnt_closure_hash": "07c26958b92ee1e5558cadc6793e65d4537992094ac2006cb38625cf9ea5adbe",
+      "itf_json_hash": "241be5929fd1740d8d059985c250e6dabe6287e2dc3436d26adc80b1220866c3"
     },
     "config_self_reference_boundary/initGlobalCommit": {
       "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
@@ -4833,8 +4833,8 @@
       "max_samples": 1,
       "max_steps": 200,
       "mbt": true,
-      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
-      "itf_json_hash": "c7a8c64aaf7843829e98aa86eef998238249cc5a371a9a97f0c2b50e0d6e3c66"
+      "qnt_closure_hash": "07c26958b92ee1e5558cadc6793e65d4537992094ac2006cb38625cf9ea5adbe",
+      "itf_json_hash": "2e6ad68e876cf7533be5f4eeeca24ba0c86e348f891fe82d495e58c98675c9ee"
     },
     "config_self_reference_boundary/initOptionalCycleFails": {
       "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
@@ -4846,8 +4846,8 @@
       "max_samples": 1,
       "max_steps": 200,
       "mbt": true,
-      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
-      "itf_json_hash": "79ccc93082bd3d27dfbd1e4eef5dc77a005718e15b7dfa3186b06160b5ce82cd"
+      "qnt_closure_hash": "07c26958b92ee1e5558cadc6793e65d4537992094ac2006cb38625cf9ea5adbe",
+      "itf_json_hash": "30d33d70ea8e33f25aadf5dfa6c4d418412062d22f37fe46a4af0f9b0886d0ca"
     },
     "config_self_reference_boundary/initSeesItself": {
       "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
@@ -4859,8 +4859,8 @@
       "max_samples": 1,
       "max_steps": 200,
       "mbt": true,
-      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
-      "itf_json_hash": "1c15ba845e90a89ad23ab17b50b38ed240c7687171076613259d66fffe67aec3"
+      "qnt_closure_hash": "07c26958b92ee1e5558cadc6793e65d4537992094ac2006cb38625cf9ea5adbe",
+      "itf_json_hash": "0d77548264ff941539d4afa15d397f145dc4aa90c5e3433a2dba6fffd0542081"
     },
     "constructor_children_contract/constructor_children_reject-first-child": {
       "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",

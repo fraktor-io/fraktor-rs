@@ -18,6 +18,8 @@
 // - `${b.x}` evaluates the whole field `b`. The resolver evaluates only the layers with that key.
 // - An evaluation is a merge stack in a scope. The resolver also tracks the definitions in the stack.
 // - A completed field gives its value to the direct targets of its substitutions only.
+// - A field inside an object has no final value of its own, because `${b.x}` evaluates the whole `b`.
+//   `config_self_ref_test.rs` tests that a restricted copy of the object shows such a final value.
 module config_self_reference_rules {
   type Contract = { restrictedInDocument: bool, unfinishedRetained: bool, readsOwnOrLater: bool }
 
@@ -109,6 +111,8 @@ module config_self_reference {
     "hiddenCycle" -> document3([constant("one"), reference("a")], [reference("a")], [])
   )
 
+  pure def values(a: int, b: int, c: int): str -> int = Map("a" -> a, "b" -> b, "c" -> c, "m" -> 0)
+
   // "scoped" is the contract. Every other rule breaks one decision, for a negative control.
   var rule: str
   var phase: str
@@ -129,8 +133,6 @@ module config_self_reference {
 
   pure val NO_REPLY: Reply = { kind: "none", value: 0, cycleAt: NO_CYCLE }
   pure def valueReply(v: int, cycleAt: int): Reply = { kind: "value", value: v, cycleAt: cycleAt }
-  pure def least(a: int, b: int): int = if (a < b) a else b
-
   pure def isPlainReference(layer: Layer): bool = layer.body == "ref" and not(layer.child)
 
   // A definition that is a substitution sees only the definitions of its field below itself.
@@ -157,18 +159,26 @@ module config_self_reference {
     }),
   }
 
+  pure def least(a: int, b: int): int = if (a < b) a else b
+
+  // The results inside an unfinished evaluation wait for the same evaluation as it does. Its own index
+  // is free after its end, and the next evaluation takes it.
+  pure def handOver(entries: List[Retained], mark: int, cycleAt: int): List[Retained] =
+    entries.indices().fold(entries, (acc, i) =>
+      if (i >= mark) acc.replaceAt(i, { ...entries[i], cycleAt: least(entries[i].cycleAt, cycleAt) }) else acc)
+
   // The values that the completed field `path` gives to the targets of its substitutions.
   pure def withTargets(
-    table: str -> int, results: Set[Retained], doc: str -> List[Layer], path: str, evaluated: int
+    table: str -> int, results: Set[Retained], doc: str -> List[Layer], path: str, evaluated: int, r: str
   ): str -> int =
     // No field of the catalogue has more than three definitions.
-    [0, 1, 2].select(i => i < evaluated).foldl(table, (acc, i) => {
+    [0, 1, 2].select(i => i < evaluated or (r == "givesPartialAlias" and i < doc.get(path).length())).foldl(table, (acc, i) => {
       val layer = doc.get(path)[i]
       val scope = scopeOf(doc.get(path), path, i, DOCUMENT, "scoped")
-      val given = results.filter(r => r.path == layer.target and r.scope == scope and r.value != 0)
+      val given = results.filter(x => x.path == layer.target and x.scope == scope and x.value != 0)
       if (isPlainReference(layer) and not(layer.inner) and layer.target != path and isRestricted(scope)
-        and acc.get(layer.target) == UNKNOWN and not(leadsBack(doc, layer.target, scope)) and given != Set())
-        acc.set(layer.target, given.fold(0, (_, r) => r.value))
+        and acc.get(layer.target) == UNKNOWN and (r == "givesPartialAlias" or not(leadsBack(doc, layer.target, scope))) and given != Set())
+        acc.set(layer.target, given.fold(0, (_, x) => x.value))
       else acc
     })
 
@@ -413,11 +423,11 @@ module config_self_reference {
         else "Document",
       waiting' =
         if (not(waits)) waiting.slice(0, top.mark)
-        else if (top.acc != 0) waiting.append(result)
-        else waiting,
+        else if (top.acc != 0) handOver(waiting, top.mark, top.cycleAt).append(result)
+        else handOver(waiting, top.mark, top.cycleAt),
       scoped' = local,
       known' =
-        if (own == 0 and stack.length() > 1) withTargets(table, local, layers, top.path, top.layer) else table,
+        if (own == 0 and stack.length() > 1) withTargets(table, local, layers, top.path, top.layer, rule) else table,
       seen' = settled.foldl(seen, (acc, r) =>
         retain(acc, global.indices().exists(i => global[i] == r), isRestricted(r.scope), waits)),
     }
@@ -471,10 +481,22 @@ module config_self_reference {
       known.get(f) == known.get(defs[0].target)
   })
 
+  // Whether `from` leads to `target` by required substitutions only. A path has at most three links.
+  def requires(from: str, target: str): bool = layers.get(from).indices().exists(i =>
+    not(layers.get(from)[i].optional) and layers.get(from)[i].target == target)
+  def isRequiredCycle(f: str): bool = or {
+    requires(f, f),
+    FIELDS.exists(g => requires(f, g) and requires(g, f)),
+    FIELDS.exists(g => FIELDS.exists(h => requires(f, g) and requires(g, h) and requires(h, f))),
+  }
+
+  // An optional link of a cycle counts as missing, so only a cycle of required links is an error.
+  val optionalCycleOmits: bool = outcome == "cycle" implies FIELDS.exists(f => isRequiredCycle(f))
+
   val contractKept = contractHolds(seen)
 
   val invariant = and {
-    contractKept, selfRefReadsBelow, noRepeatedEvaluation, scopesNarrow, aliasesAgree,
+    contractKept, selfRefReadsBelow, noRepeatedEvaluation, scopesNarrow, aliasesAgree, optionalCycleOmits,
   }
 
   action resolveStep: bool = any {
@@ -482,11 +504,216 @@ module config_self_reference {
     all { phase == "choose", outcome != "", stay },
   }
 
-  pure def values(a: int, b: int, c: int): str -> int = Map("a" -> a, "b" -> b, "c" -> c, "m" -> 0)
-
   action checkedStep: bool = all { invariant, resolveStep }
   def ended(end: str, table: str -> int): bool =
     invariant and outcome == end and (end == "resolved" implies known == table)
+
+  // States of the walks through the documents, just before a result is retained, a cycle ends, or a
+  // document is complete. `quint verify` begins there, because the first retained result of a cycle is
+  // more steps away from `init` than a bounded check reaches.
+  type Checkpoint = {
+    document: str, todo: List[str], frames: List[Frame], reply: Reply, known: str -> int,
+    scoped: Set[Retained], waiting: List[Retained],
+  }
+
+  pure val CHECKPOINTS: str -> Checkpoint = Map(
+    "restrictedResult" -> {
+      document: "nestedMerge",
+      todo: ["b", "c", "a", "b", "c"],
+      frames: [
+        { path: "b", scope: values(0, 0, 0), layer: 0, acc: 0, cycleAt: NO_CYCLE, mark: 0 },
+        { path: "a", scope: values(0, 1, 0), layer: 0, acc: 0, cycleAt: NO_CYCLE, mark: 0 },
+        { path: "b", scope: values(0, 1, 0), layer: 3, acc: 8, cycleAt: 2, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, UNKNOWN),
+      scoped: Set(),
+      waiting: [
+        { path: "c", scope: values(0, 1, 0), value: 2, cycleAt: 2 },
+      ],
+    },
+    "unfinishedResult" -> {
+      document: "nestedMerge",
+      todo: ["b", "c", "a", "b", "c"],
+      frames: [
+        { path: "b", scope: values(0, 0, 0), layer: 1, acc: 8, cycleAt: NO_CYCLE, mark: 0 },
+        { path: "c", scope: values(0, 0, 0), layer: 2, acc: 2, cycleAt: 0, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, UNKNOWN),
+      scoped: Set(
+        { path: "b", scope: values(0, 1, 0), value: 8, cycleAt: 2 },
+        { path: "c", scope: values(0, 1, 0), value: 2, cycleAt: 2 },
+        { path: "a", scope: values(0, 1, 0), value: 8, cycleAt: NO_CYCLE },
+      ),
+      waiting: [],
+    },
+    "documentResult" -> {
+      document: "nestedMerge",
+      todo: ["b", "c", "a", "b", "c"],
+      frames: [
+        { path: "b", scope: values(0, 0, 0), layer: 3, acc: 8, cycleAt: 0, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, UNKNOWN),
+      scoped: Set(
+        { path: "b", scope: values(0, 1, 0), value: 8, cycleAt: 2 },
+        { path: "c", scope: values(0, 1, 0), value: 2, cycleAt: 2 },
+        { path: "a", scope: values(0, 1, 0), value: 8, cycleAt: NO_CYCLE },
+      ),
+      waiting: [
+        { path: "c", scope: values(0, 0, 0), value: 2, cycleAt: 0 },
+      ],
+    },
+    "nestedMergeEnd" -> {
+      document: "nestedMerge",
+      todo: [],
+      frames: [],
+      reply: NO_REPLY,
+      known: values(8, 8, 2),
+      scoped: Set(
+        { path: "b", scope: values(0, 1, 0), value: 8, cycleAt: 2 },
+        { path: "c", scope: values(0, 1, 0), value: 2, cycleAt: 2 },
+        { path: "a", scope: values(0, 1, 0), value: 8, cycleAt: NO_CYCLE },
+      ),
+      waiting: [],
+    },
+    "targetsOfList" -> {
+      document: "listCycle",
+      todo: ["b", "a", "b", "c"],
+      frames: [
+        { path: "b", scope: values(0, 0, 0), layer: 1, acc: 7, cycleAt: NO_CYCLE, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, UNKNOWN),
+      scoped: Set(
+        { path: "a", scope: values(0, 2, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "b", scope: values(0, 1, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "b", scope: values(0, 2, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "c", scope: values(0, 1, 0), value: 7, cycleAt: NO_CYCLE },
+      ),
+      waiting: [],
+    },
+    "listCycleEnd" -> {
+      document: "listCycle",
+      todo: [],
+      frames: [],
+      reply: NO_REPLY,
+      known: values(7, 7, 7),
+      scoped: Set(
+        { path: "a", scope: values(0, 2, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "b", scope: values(0, 1, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "b", scope: values(0, 2, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "c", scope: values(0, 1, 0), value: 7, cycleAt: NO_CYCLE },
+      ),
+      waiting: [],
+    },
+    "targetsOfExchange" -> {
+      document: "exchange",
+      todo: ["a", "b", "a", "b", "c"],
+      frames: [
+        { path: "a", scope: values(0, 0, 0), layer: 1, acc: 1, cycleAt: NO_CYCLE, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, 0),
+      scoped: Set(
+        { path: "a", scope: values(1, 1, 0), value: 1, cycleAt: NO_CYCLE },
+        { path: "b", scope: values(1, 0, 0), value: 1, cycleAt: NO_CYCLE },
+      ),
+      waiting: [],
+    },
+    "optionalLink" -> {
+      document: "optionalSelf",
+      todo: ["a", "b", "c"],
+      frames: [
+        { path: "a", scope: values(0, 0, 0), layer: 0, acc: 0, cycleAt: NO_CYCLE, mark: 0 },
+      ],
+      reply: { kind: "cycle", value: 0, cycleAt: 0 },
+      known: values(UNKNOWN, UNKNOWN, 0),
+      scoped: Set(),
+      waiting: [],
+    },
+    "discardedResult" -> {
+      document: "optionalPair",
+      todo: ["a", "b", "c"],
+      frames: [
+        { path: "a", scope: values(0, 0, 0), layer: 0, acc: 0, cycleAt: NO_CYCLE, mark: 0 },
+        { path: "b", scope: values(0, 0, 0), layer: 1, acc: 0, cycleAt: 0, mark: 0 },
+      ],
+      reply: NO_REPLY,
+      known: values(UNKNOWN, UNKNOWN, 0),
+      scoped: Set(),
+      waiting: [],
+    },
+    "requiredLink" -> {
+      document: "requiredSelf",
+      todo: ["a", "b", "c"],
+      frames: [
+        { path: "a", scope: values(0, 0, 0), layer: 0, acc: 0, cycleAt: NO_CYCLE, mark: 0 },
+      ],
+      reply: { kind: "cycle", value: 0, cycleAt: 0 },
+      known: values(UNKNOWN, 0, 0),
+      scoped: Set(),
+      waiting: [],
+    },
+  )
+
+  action startAt(r: str, name: str): bool = {
+    val point = CHECKPOINTS.get(name)
+    all {
+      rule' = r, phase' = "run", remaining' = Set(), chosen' = point.document,
+      layers' = CATALOG.get(point.document), todo' = point.todo, frames' = point.frames,
+      reply' = point.reply, known' = point.known, scoped' = point.scoped, waiting' = point.waiting,
+      outcome' = "", decided' = "", seen' = unbroken,
+    }
+  }
+  action startAnywhere: bool = {
+    nondet name = oneOf(CHECKPOINTS.keys())
+    startAt("scoped", name)
+  }
+  def isAt(name: str): bool = {
+    val point = CHECKPOINTS.get(name)
+    and {
+      phase == "run", chosen == point.document, layers == CATALOG.get(point.document), todo == point.todo,
+      frames == point.frames, reply == point.reply, known == point.known, scoped == point.scoped,
+      waiting == point.waiting, outcome == "", seen == unbroken,
+    }
+  }
+
+  // Every checkpoint is a state of the walk from `init`.
+  run restrictedResultIsReachedTest =
+    init.then(choose("nestedMerge")).then(11.reps(_ => checkedStep)).expect(isAt("restrictedResult"))
+  run unfinishedResultIsReachedTest =
+    init.then(choose("nestedMerge")).then(19.reps(_ => checkedStep)).expect(isAt("unfinishedResult"))
+  run documentResultIsReachedTest =
+    init.then(choose("nestedMerge")).then(23.reps(_ => checkedStep)).expect(isAt("documentResult"))
+  run nestedMergeEndIsReachedTest =
+    init.then(choose("nestedMerge")).then(33.reps(_ => checkedStep)).expect(isAt("nestedMergeEnd"))
+  run targetsOfListIsReachedTest =
+    init.then(choose("listCycle")).then(14.reps(_ => checkedStep)).expect(isAt("targetsOfList"))
+  run listCycleEndIsReachedTest =
+    init.then(choose("listCycle")).then(23.reps(_ => checkedStep)).expect(isAt("listCycleEnd"))
+  run targetsOfExchangeIsReachedTest =
+    init.then(choose("exchange")).then(8.reps(_ => checkedStep)).expect(isAt("targetsOfExchange"))
+  run optionalLinkIsReachedTest =
+    init.then(choose("optionalSelf")).then(2.reps(_ => checkedStep)).expect(isAt("optionalLink"))
+  run discardedResultIsReachedTest =
+    init.then(choose("optionalPair")).then(4.reps(_ => checkedStep)).expect(isAt("discardedResult"))
+  run requiredLinkIsReachedTest =
+    init.then(choose("requiredSelf")).then(2.reps(_ => checkedStep)).expect(isAt("requiredLink"))
+
+  // One step from a checkpoint is enough to break an invariant.
+  run globalCommitBreaksCheckpointTest =
+    startAt("globalCommit", "restrictedResult").then(resolveStep).expect(not(contractKept))
+  run optionalCycleFailsBreaksCheckpointTest =
+    startAt("optionalCycleFails", "optionalLink").then(resolveStep).expect(not(optionalCycleOmits))
+  run resolvedCheckpointTest =
+    startAt("scoped", "nestedMergeEnd").then(resolveStep).expect(outcome == "resolved" and invariant)
+  // On counterexample 1, `a = ${b}` ends with 1 and `b` with `[1]`, when `b` gives `a` the value that `a`
+  // has inside a hidden definition of `b`.
+  run givesPartialAliasBreaksAliasTest =
+    initWith("givesPartialAlias").then(choose("listCycle")).then(40.reps(_ => resolveStep))
+      .expect(outcome == "resolved" and not(aliasesAgree))
 
   // Counterexample 1: all three fields are `[1]`.
   run listCycleTest =
@@ -523,6 +750,20 @@ module config_self_reference {
   run globalCommitChangesListCycleTest =
     initGlobalCommit.then(choose("listCycle")).then(40.reps(_ => resolveStep))
       .expect(outcome == "resolved" and known == values(1, 1, 7))
+  // An optional cycle that fails breaks `optionalCycleOmits`, and no other invariant.
+  run optionalCycleFailsBreaksOptionalSelfTest =
+    initOptionalCycleFails.then(choose("optionalSelf")).then(40.reps(_ => resolveStep))
+      .expect(outcome == "cycle" and not(optionalCycleOmits) and contractKept and aliasesAgree)
   run seesItselfFailsExchangeTest =
     initSeesItself.then(choose("exchange")).then(40.reps(_ => resolveStep)).expect(outcome == "cycle")
+}
+
+// One step from every checkpoint, for `quint verify`. The tests above show that each one is reachable.
+module config_self_reference_checkpoints {
+  import config_self_reference_rules.*
+  import config_self_reference as model
+
+  action init: bool = model::startAnywhere
+  action step: bool = model::resolveStep
+  val kept = and { contractHolds(model::seen), model::invariant }
 }

@@ -1,9 +1,9 @@
 {
   "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
-  "main": "config_self_reference",
-  "invariant": "invariant",
-  "max_steps": 3,
+  "main": "config_self_reference_checkpoints",
+  "invariant": "kept",
+  "max_steps": 1,
   "timeout_sec": 120,
-  "full_max_steps": 4,
+  "full_max_steps": 2,
   "full_timeout_sec": 480
 }
