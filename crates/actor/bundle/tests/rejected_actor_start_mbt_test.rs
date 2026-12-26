@@ -36,9 +36,8 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionError, WeakActorSystem},
+    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionError},
     dead_letter::DeadLetter,
     deploy::{DefaultResizer, GroupKind},
     error::ActorCreationError,
@@ -264,9 +263,10 @@ impl Resizer for FirstTimeFailing {
 }
 
 /// Sends its pool a message in the initial resize, and fails when the pool routes it.
+/// Nobody finds the pool by its path then (`dungeon/Children.scala:321, 348`), so the first
+/// routee tells who its parent is.
 struct FailsOnHeldMessage {
-  system: WeakActorSystem,
-  path: ActorPath,
+  parent_of_routee: Arc<Mutex<Option<ActorRef>>>,
   head: Arc<Mutex<Option<ActorRef>>>,
 }
 
@@ -280,7 +280,8 @@ impl Resizer for FailsOnHeldMessage {
   }
 
   fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
-    let head = self.system.resolve_actor_ref(&self.path);
+    assert!(wait_until(|| self.parent_of_routee.lock().unwrap().is_some()), "the first routee starts");
+    let head = self.parent_of_routee.lock().unwrap().clone().expect("the parent of the first routee");
     head.tell("held", head.no_sender());
     *self.head.lock().unwrap() = Some(head);
     Ok(0)
@@ -584,11 +585,12 @@ impl Harness {
   ) {
     type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>;
     type FirstStarted = Arc<Mutex<Option<ActorRef>>>;
-    /// Notes the first routee that starts, and sets the flag it is sent.
-    struct PoolRouteeProbe(FirstStarted);
+    /// Notes the first routee that starts and its parent, and sets the flag it is sent.
+    struct PoolRouteeProbe(FirstStarted, Arc<Mutex<Option<ActorRef>>>);
     impl Actor for PoolRouteeProbe {
       fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
         self.0.lock().unwrap().get_or_insert_with(|| context.self_ref());
+        self.1.lock().unwrap().get_or_insert_with(|| context.parent());
         Ok(())
       }
       fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -618,7 +620,11 @@ impl Harness {
           return Ok(());
         }
         let first_started = Arc::clone(&self.first_started);
-        let probe = Props::new(move || PoolRouteeProbe(Arc::clone(&first_started)));
+        let parent_of_routee = Arc::new(Mutex::new(None));
+        let probe = Props::new({
+          let parent = Arc::clone(&parent_of_routee);
+          move || PoolRouteeProbe(Arc::clone(&first_started), Arc::clone(&parent))
+        });
         let router_props = match self.kind {
           | "pool_head" => probe
             .with_dispatcher(DEFAULT_DISPATCHER_ID)
@@ -634,13 +640,10 @@ impl Harness {
           | "failing_resizer" => {
             probe.with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(InitialResizer(None)))
           },
-          | "failing_on_held" => {
-            probe.with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(FailsOnHeldMessage {
-              system: context.system(),
-              path: context.self_ref().path().with_child("router"),
-              head: Arc::clone(&self.started_head),
-            }))
-          },
+          | "failing_on_held" => probe.with_router(
+            RouterConfig::new(PoolKind::RoundRobin, 1)
+              .with_resizer(FailsOnHeldMessage { parent_of_routee, head: Arc::clone(&self.started_head) }),
+          ),
           | "group_head" => Props::empty().with_group_router(
             GroupRouterConfig::new(GroupKind::RoundRobin, vec![String::from("/user/target")])
               .with_router_dispatcher(REJECTING_DISPATCHER),
