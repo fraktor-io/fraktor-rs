@@ -14,9 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Tests for the link name of the execution host.
+//! Tests for the link name of the execution host, and for the context a binary
+//! links with `define_execution_host!(Host)`.
 
 use alloc::format;
+use core::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPayload};
+
 #[test]
 fn the_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
@@ -36,13 +41,13 @@ fn the_context_id_link_name_carries_the_crate_version() {
 /// A host that only implements what every host must.
 struct BareHost;
 
-impl super::ExecutionHost for BareHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), super::PanicPayload> {
+impl ExecutionHost for BareHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
     body();
     Ok(())
   }
 
-  fn resume(&self, _payload: super::PanicPayload) -> ! {
+  fn resume(&self, _payload: PanicPayload) -> ! {
     panic!("a bare host raises a panic of its own")
   }
 
@@ -57,14 +62,48 @@ impl super::ExecutionHost for BareHost {
 
 #[test]
 fn a_host_without_a_clock_or_a_signal_answers_none_for_both() {
-  use super::ExecutionHost;
-
   assert_eq!(BareHost.wait_time(), None);
   assert!(BareHost.new_wait_signal().is_none());
 }
 
+/// The contexts the test host names, one for each call, `None` after the last.
+const CONTEXTS: [Option<usize>; 5] = [Some(0), Some(7), None, Some(usize::MAX), Some(usize::MAX - 1)];
+
+/// How many times the test host named a context.
+static NAMED: AtomicUsize = AtomicUsize::new(0);
+
+/// The host this test binary links.
+struct TestHost;
+
+impl ExecutionHost for TestHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    body();
+    Ok(())
+  }
+
+  fn resume(&self, _payload: PanicPayload) -> ! {
+    panic!("the test host raises a panic of its own")
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    CONTEXTS.get(NAMED.fetch_add(1, Ordering::SeqCst)).copied().flatten()
+  }
+
+  fn random_u64(&self) -> u64 {
+    0x5eed
+  }
+}
+
+// Gated here as well: the check of the host's definers reads this file on
+// its own, and only a test may define a host in this crate (#999).
+#[cfg(test)]
+define_execution_host!(TestHost);
+
+// The linked question answers with one number (#2379): every context the host
+// names comes through, and `usize::MAX` names none, as the port says.
 #[test]
-fn bare_host_has_no_deadline_timer() {
-  let host: &dyn super::ExecutionHost = &BareHost;
-  assert!(host.deadline_timer().is_none());
+fn the_linked_context_is_the_hosts_and_usize_max_names_none() {
+  let linked = CONTEXTS.map(|_| execution_context_id());
+
+  assert_eq!(linked, [Some(0), Some(7), None, None, Some(usize::MAX - 1)]);
 }

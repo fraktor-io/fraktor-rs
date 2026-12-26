@@ -27,7 +27,7 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 
-use crate::{CompletionSignal, DeadlineTimer, WakeSignal};
+use crate::{CompletionSignal, WakeSignal};
 
 #[cfg(test)]
 #[path = "execution_host_test.rs"]
@@ -59,12 +59,6 @@ pub trait ExecutionHost: Send + Sync {
   /// hold a permit, and `usize::MAX` names no context. `None` when the host
   /// cannot tell contexts apart.
   fn context_id(&self) -> Option<usize>;
-
-  /// Returns the host's real-time timer when available. Unlike the required
-  /// [linked timer](crate::deadline_timer), this also works on hosts without a timer.
-  fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
-    None
-  }
 
   /// Reads a clock that runs in real time, never stops, and never goes back.
   /// The kernel measures a blocking wait's limit with it, and nothing else:
@@ -142,7 +136,7 @@ extern "Rust" {
   // The name carries the version of this crate, so that a binary that mixes
   // two versions of the port fails to link instead of calling a host of the
   // other version. `the_link_name_carries_the_crate_version` keeps the two in
-  // step. The value pairs the host with the marker of the invocation of
+  // step. The value pairs the host with a marker of the invocation of
   // `define_execution_host!` that defined it (#931 S10, A2, option a): the
   // signature changed with 0.1.0, and so did the name, so a host defined
   // before it never resolves this declaration.
@@ -185,59 +179,28 @@ pub fn execution_context_id() -> Option<usize> {
   (context != usize::MAX).then_some(context)
 }
 
-/// Returns the marker of the invocation of `define_execution_host!` that
-/// defined the host the binary links.
-#[inline]
-pub(crate) fn execution_host_provider() -> &'static u8 {
-  // SAFETY: the symbol is defined only by `define_execution_host!`, which
-  // gives it this signature under the same name.
-  unsafe { linked_execution_host() }.0
-}
-
-/// Defines the execution host, and with it the deadline timer, that the final
-/// binary links.
+/// Defines the execution host that the final binary links.
 ///
-/// The kernel does not take these from a value it is given: it reaches them
-/// through [`execution_host`] and [`deadline_timer`](crate::deadline_timer),
-/// which read symbols this macro defines. Exactly one host is linked per
-/// binary, so exactly one crate of the binary invokes the macro, once. With
-/// none, a binary that uses the kernel does not link. With two, the binary
-/// either fails to link on the duplicate symbol or links one of them, and
-/// [`deadline_timer`](crate::deadline_timer) panics when the host and the
-/// timer come from different invocations.
-///
-/// It has two forms:
-///
-/// - `define_execution_host!(Host)` defines the host alone. It is for builds
-///   in which the kernel (`fraktor-actor-kernel`) does not have its
-///   `blocking-api` feature.
-/// - `define_execution_host!(Host, deadlines)` also defines the deadline
-///   timer from the same value, which must implement both [`ExecutionHost`]
-///   and [`DeadlineTimer`](crate::DeadlineTimer). It is required whenever the
-///   binary uses an `ActorSystem` with `blocking-api`, even if it never calls
-///   `ask`: every system's start reads the deadline timer, so with the first
-///   form the binary fails to link, naming the symbol
-///   `__fraktor_actor_port_deadline_timer_v0_2_0`.
+/// The kernel does not take the host from a value it is given: it reaches it
+/// through [`execution_host`], which reads a symbol this macro defines. Exactly
+/// one host is linked per binary, so exactly one crate of the binary invokes
+/// the macro, once. With none, a binary that uses the kernel does not link.
+/// With two, the binary either fails to link on the duplicate symbol or links
+/// one of them.
 ///
 /// `Host` is an expression whose reference lives for `'static`, such as the
 /// value of a unit struct or a `static` item.
 ///
 /// The bundle `fraktor-actor` already invokes the macro: with its `std`
-/// feature for `StdExecutionHost` of `fraktor-actor-adaptor-std`, with the
-/// deadline timer, and without `std` for a host of its own. A binary that
-/// depends on the bundle does not invoke it again; one that assembles the
-/// kernel without the bundle invokes it once, in the crate that chooses the
-/// host.
+/// feature for `StdExecutionHost` of `fraktor-actor-adaptor-std`, and without
+/// `std` for a host of its own. A binary that depends on the bundle does not
+/// invoke it again; one that assembles the kernel without the bundle invokes
+/// it once, in the crate that chooses the host.
 ///
 /// The names of the symbols carry the version of this crate, so a host
 /// defined against another version of the port does not link with this one.
 ///
 /// # Examples
-///
-/// Each doctest is a binary of its own, so each of the two examples below
-/// defines the one host of its binary; one binary never holds both.
-///
-/// A host for a build without `blocking-api`:
 ///
 /// ```
 /// use std::any::Any;
@@ -272,79 +235,17 @@ pub(crate) fn execution_host_provider() -> &'static u8 {
 /// }
 /// ```
 ///
-/// A host for a build with `blocking-api`, which is also the deadline timer.
-/// The timer runs each decision on a thread of its own, and a stop that takes
-/// the decision first keeps it from running:
-///
-/// ```
-/// # use std::any::Any;
-/// use std::sync::{mpsc, Arc, Mutex};
-/// use std::time::Duration;
-///
-/// use fraktor_actor_port::{
-///   deadline_timer, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost,
-/// };
-///
-/// struct Host;
-///
-/// # impl ExecutionHost for Host {
-/// #   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), Box<dyn Any + Send>> {
-/// #     std::panic::catch_unwind(std::panic::AssertUnwindSafe(body))
-/// #   }
-/// #
-/// #   fn resume(&self, payload: Box<dyn Any + Send>) -> ! {
-/// #     std::panic::resume_unwind(payload)
-/// #   }
-/// #
-/// #   fn context_id(&self) -> Option<usize> {
-/// #     None
-/// #   }
-/// #
-/// #   fn random_u64(&self) -> u64 {
-/// #     0x5eed
-/// #   }
-/// # }
-/// #
-/// impl DeadlineTimer for Host {
-///   fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-///     let pending = Arc::new(Mutex::new(Some(decide)));
-///     let due = Arc::clone(&pending);
-///     std::thread::spawn(move || {
-///       std::thread::sleep(delay);
-///       let decide = due.lock().expect("the decision lock").take();
-///       if let Some(delivery) = decide.and_then(|decide| decide()) {
-///         std::thread::spawn(delivery);
-///       }
-///     });
-///     Box::new(move || {
-///       pending.lock().expect("the decision lock").take();
-///     })
-///   }
-/// }
-///
-/// fraktor_actor_port::define_execution_host!(Host, deadlines);
-///
-/// fn main() {
-///   let (sender, receiver) = mpsc::channel();
-///   let _stop = deadline_timer().schedule_after(
-///     Duration::from_millis(1),
-///     Box::new(move || Some(Box::new(move || sender.send(()).expect("the receiver")))),
-///   );
-///   receiver.recv_timeout(Duration::from_secs(10)).expect("the deadline");
-/// }
-/// ```
-///
 /// # Implementation
 ///
-/// Each invocation defines one marker, a static of its own, and both forms
-/// pair it with every value they define, so `deadline_timer` can tell when
-/// the binary linked the host of one invocation and the timer of another.
-/// Both forms also define the host's `context_id` as a symbol of its own,
-/// which [`execution_context_id`] calls on the host's type, so the kernel's
-/// locks name their holder without a call through `dyn ExecutionHost`.
+/// The host's symbol returns a marker of the invocation next to the host. No
+/// caller reads the marker; it stays because the symbol's name of this version
+/// stands for that signature. The macro also defines the host's `context_id`
+/// as a symbol of its own, which [`execution_context_id`] calls on the host's
+/// type, so the kernel's locks name their holder without a call through
+/// `dyn ExecutionHost`.
 #[macro_export]
 macro_rules! define_execution_host {
-  (@provider $host:expr, { $($deadline:item)* }) => {
+  ($host:expr) => {
     const _: () = {
       static PROVIDER: u8 = 0;
 
@@ -357,19 +258,6 @@ macro_rules! define_execution_host {
       fn linked_context_id() -> usize {
         $crate::ExecutionHost::context_id(&$host).unwrap_or(usize::MAX)
       }
-
-      $($deadline)*
     };
-  };
-  ($host:expr, deadlines) => {
-    $crate::define_execution_host!(@provider $host, {
-      #[export_name = "__fraktor_actor_port_deadline_timer_v0_2_0"]
-      fn linked_deadline_timer() -> (&'static u8, &'static dyn $crate::DeadlineTimer) {
-        (&PROVIDER, &$host)
-      }
-    });
-  };
-  ($host:expr) => {
-    $crate::define_execution_host!(@provider $host, {});
   };
 }

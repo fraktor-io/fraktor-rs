@@ -178,7 +178,7 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 ### Migrating to the split actor kernel
 
 - If you match type names in logs or `Message::payload_type_name()`, update the prefix for kernel and ask types to `fraktor_actor_kernel::kernel::`. Import kernel types from `fraktor_actor_kernel`, for example `use fraktor_actor_kernel::kernel::pattern::AskFuture;`.
-- The `fraktor-actor` bundle registers the execution host for you. If you [provide your own host](website/docs/common/architecture.md) and enable `fraktor-actor-kernel/blocking-api`, implement `DeadlineTimer` and register the host once with `define_execution_host!(Host, deadlines)`. Without that feature, `define_execution_host!(Host)` still works.
+- The `fraktor-actor` bundle registers the execution host for you. If you [provide your own host](website/docs/common/architecture.md), register it once with `define_execution_host!(Host)`.
 
 ## Verification and CI
 

@@ -7,11 +7,12 @@
 // an ask timeout completes the `Promise` on the scheduler and delivers
 // `Status.Failure` / `Terminated` into actor mailboxes, so a slow or blocked
 // user callback never starves another ask's deadline notification.
-// In fraktor, `function_ref` runs synchronously on the deadline delivery
-// thread (`crates/actor/adaptor-std/src/deadline.rs`). When more
-// handlers block than the core pool size (`minWorkers = 2`), the delivery pool
-// must spawn workers on demand so other asks' deadline notifications still
-// progress, while reusing idle workers and retiring excess idle workers.
+// In fraktor, `function_ref` runs synchronously on a worker of its system's
+// execution context (`crates/actor/kernel/src/kernel/pattern/ask_protocol.rs`).
+// When more handlers block than the core pool size (`minWorkers = 2`), the
+// delivery pool must spawn workers on demand so other asks' deadline
+// notifications still progress, while reusing idle workers and retiring excess
+// idle workers.
 module ask_deadline_delivery {
   pure val minWorkers: int = 2
 
