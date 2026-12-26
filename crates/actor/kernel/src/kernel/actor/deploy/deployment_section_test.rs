@@ -115,3 +115,15 @@ fn with_fallback_hides_a_setting_behind_a_field_at_its_path() {
   let layered = preferred.clone().with_fallback(section(&[("resizer", DeploymentValue::Null)]));
   assert_eq!(layered, preferred);
 }
+
+/// A value as written goes with the field that was read from it.
+#[test]
+fn with_fallback_takes_a_field_and_its_value_as_written_from_one_section() {
+  let number = |value| Given(NumberOfInstances::Value(value));
+  let written = settings(&[("nr-of-instances", DeploymentValue::Number("1.5".to_string()))]);
+  let fraction = DeploymentSection { nr_of_instances: number(1), settings: written, ..DeploymentSection::empty() };
+  let plain = DeploymentSection { nr_of_instances: number(3), ..DeploymentSection::empty() };
+  assert_eq!(plain.clone().with_fallback(fraction.clone()), plain);
+  assert_eq!(fraction.clone().with_fallback(plain), fraction);
+  assert_eq!(DeploymentSection::empty().with_fallback(fraction.clone()), fraction);
+}

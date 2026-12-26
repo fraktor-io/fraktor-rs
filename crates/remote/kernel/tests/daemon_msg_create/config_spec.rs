@@ -125,7 +125,12 @@ fn daemon_msg_create_config_of_a_pekko_node() {
   assert_eq!(section.within, Given(Duration::from_secs(5)));
   assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(true)));
   let list = DeploymentValue::List(vec![DeploymentValue::Boolean(true), DeploymentValue::Null]);
-  let settings = [("a", DeploymentValue::Number(String::from("1"))), ("b.c", list)];
+  let settings = [
+    ("a", DeploymentValue::Number(String::from("1"))),
+    ("b.c", list),
+    ("resizer.enabled", "on".into()),
+    ("within", "5 seconds".into()),
+  ];
   assert_eq!(section.settings, settings.map(|(key, value)| (key.to_owned(), value)).into());
 }
 
@@ -154,6 +159,70 @@ fn daemon_msg_create_config_keeps_the_types_of_unknown_values() {
   ] {
     let section = read(&node, json).expect("a section");
     assert_eq!(write(&node, &section).expect("the same Config"), json);
+  }
+}
+
+/// `Deploy` keeps the `Config` that was read (`DaemonMsgCreateSerializer.scala:122-136, 176`), and that one is
+/// written again (`:62-67`): what a field reads from a value changes nothing about the value.
+#[test]
+fn daemon_msg_create_config_keeps_known_values_as_written() {
+  let node = node();
+  for json in [
+    r#"{"nr-of-instances":1.5}"#,
+    r#"{"nr-of-instances":"5"}"#,
+    r#"{"nr-of-instances":2e1,"virtual-nodes-factor":"10"}"#,
+    r#"{"nr-of-instances":2147483648}"#,
+    r#"{"nr-of-instances":true}"#,
+    r#"{"tail-chopping-router":{"interval":10},"within":"5 seconds"}"#,
+    r#"{"tail-chopping-router":{"interval":"1.5s"},"within":1000}"#,
+    r#"{"dispatcher":7,"mailbox":false,"router":"round-robin-pool"}"#,
+    r#"{"router":"org.apache.pekko.routing.RoundRobinPool"}"#,
+    r#"{"routees":{"custom":1,"paths":["/user/a",1.50]}}"#,
+    r#"{"resizer":{"backoff-rate":0.10,"enabled":"on","lower-bound":1.5,"messages-per-resize":"10"}}"#,
+    r#"{"resizer":{"backoff-threshold":"0.3","pressure-threshold":1e0,"rampup-rate":"nan","upper-bound":9.9}}"#,
+    r#"{"optimal-size-exploring-resizer":{"action-interval":"5s","chance-of-exploration":0.40,"enabled":"off"}}"#,
+    r#"{"optimal-size-exploring-resizer":{"downsize-after-underutilized-for":"72h","optimization-range":16.0}}"#,
+  ] {
+    let section = read(&node, json).expect("a section");
+    assert_eq!(write(&node, &section).expect("the same Config"), json);
+    let layered = DeploymentSection::empty().with_fallback(section);
+    assert_eq!(write(&node, &layered).expect("the same Config"), json, "over a fallback");
+  }
+}
+
+/// The fields hold what the getters of `Config` answer, next to the values as written.
+#[test]
+fn daemon_msg_create_config_reads_fields_from_the_values_as_written() {
+  let node = node();
+  let json = r#"{"nr-of-instances":1.5,"resizer":{"enabled":"on","lower-bound":2},"within":"5 seconds"}"#;
+  let mut section = read(&node, json).expect("a section");
+  assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(1)));
+  assert_eq!(section.within, Given(Duration::from_secs(5)));
+  let resizer = ResizerSection { enabled: Given(true), lower_bound: Given(2), ..ResizerSection::empty() };
+  assert_eq!(section.resizer, Given(resizer));
+  let written = [
+    ("nr-of-instances", DeploymentValue::Number(String::from("1.5"))),
+    ("resizer.enabled", "on".into()),
+    ("within", "5 seconds".into()),
+  ];
+  assert_eq!(section.settings, written.map(|(key, value)| (key.to_owned(), value)).into());
+
+  section.nr_of_instances = Given(NumberOfInstances::Value(3));
+  let changed = r#"{"nr-of-instances":3,"resizer":{"enabled":"on","lower-bound":2},"within":"5 seconds"}"#;
+  assert_eq!(write(&node, &section).expect("the changed Config"), changed);
+}
+
+/// `Config.withFallback` takes the preferred value with its spelling, never the spelling of the other one.
+#[test]
+fn daemon_msg_create_config_of_the_preferred_section_keeps_its_spelling() {
+  let node = node();
+  let fraction = read(&node, r#"{"nr-of-instances":1.5}"#).expect("a section");
+  for other in [r#"{"nr-of-instances":1}"#, r#"{"nr-of-instances":3}"#, r#"{"nr-of-instances":"boom"}"#] {
+    let section = read(&node, other).expect("a section");
+    let merged = section.clone().with_fallback(fraction.clone());
+    assert_eq!(write(&node, &merged).expect("the preferred value"), other);
+    let merged = fraction.clone().with_fallback(section);
+    assert_eq!(write(&node, &merged).expect("the preferred value"), r#"{"nr-of-instances":1.5}"#);
   }
 }
 

@@ -99,9 +99,11 @@ pub struct DeploymentSection {
   /// is ten milliseconds.
   pub tail_chopping_interval: DeploySetting<Duration>,
   /// The keys of the section that the fields above do not hold, with
-  /// their values and types as written; empty by default. A known key is here,
-  /// and its field is unset, when a peer sent `null` or a value that the field
-  /// cannot hold. A router named by
+  /// their values and types as written; empty by default. A known key is here
+  /// too when a peer sent a value that its field does not write back as it
+  /// came: the field is unset for `null` or a value that it cannot hold, and
+  /// holds what the key reads as otherwise, such as `1` for `1.5`. The field
+  /// counts when it is set to something else afterwards. A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
   pub settings: BTreeMap<String, DeploymentValue>,
