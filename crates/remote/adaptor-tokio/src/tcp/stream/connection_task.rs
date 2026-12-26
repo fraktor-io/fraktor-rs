@@ -194,9 +194,11 @@ impl ConnectionTask {
 }
 
 impl Drop for ConnectionTask {
-  /// The runtime drops a task that it stops, and the stream must not wait for it.
+  /// The runtime drops a task that it stops. The peer must not take that for an ordinary end
+  /// (`TcpConnection.scala:404-418`), and the stream must not wait for the task.
   fn drop(&mut self) {
     if !self.ended {
+      self.reset();
       self.report(ConnectionEvent::ErrorClosed("the Tokio runtime has stopped".to_owned()));
     }
   }
