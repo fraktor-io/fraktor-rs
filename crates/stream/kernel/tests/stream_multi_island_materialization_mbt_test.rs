@@ -19,13 +19,6 @@
 
 extern crate fraktor_actor;
 
-mod quint_replays {
-  mod drive;
-  mod started_supervisor;
-
-  pub(super) use started_supervisor::await_supervisor;
-}
-
 mod support {
   mod stream_mbt;
   mod test_time;
@@ -61,7 +54,6 @@ use fraktor_stream_kernel::{
     stage_actor::StreamSupervisor,
   },
 };
-use quint_replays::await_supervisor;
 use serde::Deserialize;
 use support::{load, mismatch, Mismatch, Row, TestTime};
 
@@ -881,9 +873,11 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
   const PAUSED_DISP: &str = "island-paused-disp";
   let boundary = Arc::new(ChannelBoundary::new());
   let paused = PausedExecutor::default();
+  // `/system` starts the supervisor, and the supervisor starts the islands, each in a run of its own
+  // (`ActorCell.scala:712-733`). With no pool below them, every such run is on this thread.
   let dispatchers = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(CountingExecutor::default()), Throughput::new(5))
-    .with_executor(INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(DISP_A, Arc::new(CountingExecutor::default()), Throughput::new(5))
     .with_executor(PAUSED_DISP, Arc::new(paused.clone()), Throughput::new(5));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
@@ -891,7 +885,6 @@ fn failed_island_timers_are_cleared_synchronously_when_hosting_fails_after_actor
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
   let mat = Arc::new(StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(clock)));
-  await_supervisor(&mut sys, &mat);
 
   let reg_0 = Arc::new(Mutex::new(None));
   let reg_1 = Arc::new(Mutex::new(None));
