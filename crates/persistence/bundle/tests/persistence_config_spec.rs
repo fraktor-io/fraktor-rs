@@ -175,34 +175,28 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
 
 #[test]
 fn runtime_hocon_config_overrides_system_plugin_section() {
-  let system_hocon = Config::parse_str(
-    r#"
-    rt.journal {
-      replay-batch-size = 500
-      recovery-event-timeout = 20s
-    }
-    "#,
-  )
-  .expect("parse system");
-  let runtime_hocon = Config::parse_str(
-    r#"
-    rt.journal {
-      recovery-event-timeout = 3s
-    }
-    "#,
-  )
-  .expect("parse runtime");
+  // The runtime section wins over the system section, and that over journal-plugin-fallback.
+  for (in_system, in_runtime, expected) in [
+    ("", "", 30),
+    ("recovery-event-timeout = 20s", "", 20),
+    ("", "recovery-event-timeout = 3s", 3),
+    ("recovery-event-timeout = 20s", "recovery-event-timeout = 3s", 3),
+  ] {
+    let system_hocon =
+      Config::parse_str(&format!("rt.journal {{\n replay-batch-size = 500\n {in_system}\n}}")).expect("parse system");
+    let runtime_hocon = Config::parse_str(&format!("rt.journal {{\n {in_runtime}\n}}")).expect("parse runtime");
+    let runtime_settings =
+      PluginConfigResolver::journal_plugin_settings(&system_hocon, "rt.journal", Some(&runtime_hocon), |_, _| {
+        Ok(AsyncWriteJournal::props(InMemoryJournal::new))
+      })
+      .expect("runtime journal settings");
 
-  let runtime_settings =
-    PluginConfigResolver::journal_plugin_settings(&system_hocon, "rt.journal", Some(&runtime_hocon), |_, _| {
-      Ok(AsyncWriteJournal::props(InMemoryJournal::new))
-    })
-    .expect("runtime journal settings");
-
-  let system = system_with_persistence("RuntimeHocon", PersistenceSetup::new());
-  let persistence = Persistence::get(&system.downgrade()).expect("persistence");
-  let resolved = persistence.journal_settings_for_with_config("rt.journal", Some(&runtime_settings)).expect("resolved");
-  assert_eq!(resolved.replay_batch_size(), 500);
-  assert_eq!(resolved.recovery_event_timeout(), Duration::from_secs(3));
-  system.terminate();
+    let system = system_with_persistence("RuntimeHocon", PersistenceSetup::new());
+    let persistence = Persistence::get(&system.downgrade()).expect("persistence");
+    let resolved =
+      persistence.journal_settings_for_with_config("rt.journal", Some(&runtime_settings)).expect("resolved");
+    assert_eq!(resolved.replay_batch_size(), 500);
+    assert_eq!(resolved.recovery_event_timeout(), Duration::from_secs(expected));
+    system.terminate();
+  }
 }

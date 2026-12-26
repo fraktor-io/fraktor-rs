@@ -179,54 +179,46 @@ fn runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides() {
   let mut spec =
     FraktorSpec::with_setup("RuntimePluginConfig", ActorSystemSetup::empty().with_setup(PersistenceSetup::new()));
   let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence");
+  let settings = |tag: &'static str, seconds| {
+    PluginSettings::new(move |_, _| Ok(Props::new(move || TagActor(tag))))
+      .with_journal(JournalSettings::new().with_recovery_event_timeout(Duration::from_secs(seconds)))
+  };
 
-  let first = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("first"))))
-    .with_journal(JournalSettings::new().with_recovery_event_timeout(Duration::from_secs(7)));
-  let second = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("second"))))
-    .with_journal(JournalSettings::new().with_recovery_event_timeout(Duration::from_secs(99)));
+  // The first lookup decides, whichever of the two configurations it brings.
+  for (path, first, second) in
+    [("runtime.journal-a", ("short", 7), ("long", 99)), ("runtime.journal-b", ("long", 99), ("short", 7))]
+  {
+    let (first_settings, second_settings) = (settings(first.0, first.1), settings(second.0, second.1));
 
-  // Without runtime config or system config, lookup fails.
-  let missing = persistence.journal_for_with_config("runtime.journal", None);
-  assert!(missing.is_err());
+    // Without runtime config or system config, lookup fails.
+    assert!(persistence.journal_for_with_config(path, None).is_err());
 
-  // First lookup with runtime config creates the holder with `first`.
-  let journal = persistence.journal_for_with_config("runtime.journal", Some(&first)).expect("first lookup");
-  journal.tell("tag", spec.test_actor());
-  assert_eq!(spec.expect_msg_type::<&'static str>(), "first");
-  assert_eq!(
-    persistence
-      .journal_settings_for_with_config("runtime.journal", Some(&first))
-      .expect("settings")
-      .recovery_event_timeout(),
-    Duration::from_secs(7)
-  );
-
-  // Subsequent lookup with a different runtime config reuses the first holder (Pekko
-  // firstLookupDecides).
-  let again = persistence.journal_for_with_config("runtime.journal", Some(&second)).expect("second lookup");
-  assert_eq!(journal, again);
-  again.tell("tag", spec.test_actor());
-  assert_eq!(spec.expect_msg_type::<&'static str>(), "first");
-  assert_eq!(
-    persistence
-      .journal_settings_for_with_config("runtime.journal", Some(&second))
-      .expect("settings")
-      .recovery_event_timeout(),
-    Duration::from_secs(7)
-  );
+    // Later lookups reuse the holder of the first one (Pekko firstLookupDecides).
+    let journal = persistence.journal_for_with_config(path, Some(&first_settings)).expect("first lookup");
+    for later in [&first_settings, &second_settings] {
+      let again = persistence.journal_for_with_config(path, Some(later)).expect("later lookup");
+      assert_eq!(journal, again);
+      again.tell("tag", spec.test_actor());
+      assert_eq!(spec.expect_msg_type::<&'static str>(), first.0);
+      let resolved = persistence.journal_settings_for_with_config(path, Some(later)).expect("settings");
+      assert_eq!(resolved.recovery_event_timeout(), Duration::from_secs(first.1));
+    }
+  }
 }
 
 #[test]
 fn runtime_plugin_config_cannot_supply_missing_default_journal_path() {
-  let setup = PersistenceSetup::new().with_default_journal("missing.default");
-  let spec = FraktorSpec::with_setup("RuntimeDefaultRefused", ActorSystemSetup::empty().with_setup(setup));
-  let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence");
-  let runtime = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("runtime"))));
   // Pekko Persistence.scala:232-235: default journal must exist in system config, not only runtime
   // config.
-  let err =
-    persistence.journal_for_with_config("", Some(&runtime)).expect_err("default path missing from system config");
-  assert!(err.message().contains("missing.default"), "unexpected error: {}", err.message());
+  for missing in ["missing", "missing.default", "missing.default.journal"] {
+    let setup = PersistenceSetup::new().with_default_journal(missing);
+    let spec = FraktorSpec::with_setup("RuntimeDefaultRefused", ActorSystemSetup::empty().with_setup(setup));
+    let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence");
+    let runtime = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("runtime"))));
+    let err =
+      persistence.journal_for_with_config("", Some(&runtime)).expect_err("default path missing from system config");
+    assert!(err.message().contains(&format!("[{missing}]")), "unexpected error: {}", err.message());
+  }
 }
 
 struct RuntimeConfiguredActor {
@@ -311,25 +303,28 @@ fn persistent_actor_uses_runtime_plugin_config_end_to_end() {
 
   let mut probe = TestProbe::new(spec.system_mut());
   let probe_ref = probe.ref_handle();
-  let cfg_clone = runtime_config.clone();
-  let actor = spec.system_mut().actor_of(EventsourcedActor::props(move || RuntimeConfiguredActor {
-    pid: "rt-entity-1".into(),
-    runtime_config: cfg_clone.clone(),
-    probe: probe_ref.clone(),
-    recovered: Vec::new(),
-  }));
+  for written in 0..=3 {
+    let pid = format!("rt-entity-{written}");
+    let events: Vec<String> = (1..=written).map(|n| format!("event-{n}")).collect();
+    let mut start = || {
+      let (pid, runtime_config, probe) = (pid.clone(), runtime_config.clone(), probe_ref.clone());
+      spec.system_mut().actor_of(EventsourcedActor::props(move || RuntimeConfiguredActor {
+        pid: pid.clone(),
+        runtime_config: runtime_config.clone(),
+        probe: probe.clone(),
+        recovered: Vec::new(),
+      }))
+    };
 
-  assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
-  actor.tell("hello".to_string(), spec.test_actor());
-  assert_eq!(probe.expect_msg_type::<String>(), "persisted:hello");
+    let actor = start();
+    assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
+    for event in &events {
+      actor.tell(event.clone(), actor.no_sender());
+      assert_eq!(probe.expect_msg_type::<String>(), format!("persisted:{event}"));
+    }
 
-  // Second actor recovers the persisted event from the same runtime-configured journal.
-  let probe_ref2 = probe.ref_handle();
-  let _actor2 = spec.system_mut().actor_of(EventsourcedActor::props(move || RuntimeConfiguredActor {
-    pid: "rt-entity-1".into(),
-    runtime_config: runtime_config.clone(),
-    probe: probe_ref2.clone(),
-    recovered: Vec::new(),
-  }));
-  assert_eq!(probe.expect_msg_type::<String>(), "recovered:hello");
+    // A second actor recovers the persisted events from the same runtime-configured journal.
+    start();
+    assert_eq!(probe.expect_msg_type::<String>(), format!("recovered:{}", events.join(",")));
+  }
 }

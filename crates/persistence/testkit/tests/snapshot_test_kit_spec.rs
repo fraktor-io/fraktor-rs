@@ -112,46 +112,52 @@ fn spawn_actor(spec: &mut FraktorSpec, pid: &str, reply_to: Option<ActorRef>) ->
 #[test]
 fn snapshot_expect_next_type_and_nothing_persisted() {
   let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotExpectNext");
-  let pid = "snap-pid-1";
-  let actor = spawn_actor(&mut spec, pid, None);
+  for saved in 0..=3 {
+    let pid = format!("snap-pid-{saved}");
+    let actor = spawn_actor(&mut spec, &pid, None);
+    kit.expect_nothing_persisted_with_timeout(&pid, Duration::from_millis(80));
 
-  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
-  actor.tell(SaveSnap("s1".into()), spec.test_actor());
-  assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
-
-  // Wrong expectation fails without advancing cursor.
-  actor.tell(SaveSnap("s2".into()), spec.test_actor());
-  assert!(catch_unwind(AssertUnwindSafe(|| {
-    kit.expect_next_persisted_with_timeout(pid, "wrong".to_string(), Duration::from_millis(80));
-  }))
-  .is_err());
-  assert_eq!(kit.expect_next_persisted_type::<String>(pid), "s2");
-  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+    for n in 0..saved {
+      let snapshot = format!("s{n}");
+      actor.tell(SaveSnap(snapshot.clone()), spec.test_actor());
+      // Wrong expectation fails without advancing cursor.
+      assert!(catch_unwind(AssertUnwindSafe(|| {
+        kit.expect_next_persisted_with_timeout(&pid, "wrong".to_string(), Duration::from_millis(80));
+      }))
+      .is_err());
+      if n == 0 {
+        assert_eq!(kit.expect_next_persisted(&pid, snapshot.clone()), snapshot);
+      } else {
+        assert_eq!(kit.expect_next_persisted_type::<String>(&pid), snapshot);
+      }
+    }
+    kit.expect_nothing_persisted_with_timeout(&pid, Duration::from_millis(80));
+  }
 }
 
 #[test]
 fn snapshot_fail_next_persisted_stacks_and_notifies_actor() {
   let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotFailPersisted");
-  let pid = "snap-fail-1";
   let mut probe = TestProbe::new(spec.system_mut());
+  for failures in 0..=3 {
+    let pid = format!("snap-fail-{failures}");
+    for n in 0..failures {
+      kit.fail_next_persisted_with(TestKitError::custom(format!("snap-err-{n}")));
+    }
 
-  kit.fail_next_persisted_with(TestKitError::custom("snap-err-1"));
-  kit.fail_next_persisted_with(TestKitError::custom("snap-err-2"));
+    let actor = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
 
-  let actor = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
+    // The failure that was added last comes first.
+    for n in (0..failures).rev() {
+      actor.tell(SaveSnap("refused".into()), spec.test_actor());
+      assert!(probe.expect_msg_type::<SaveSnapshotFailure>().cause.to_string().contains(&format!("snap-err-{n}")));
+    }
 
-  actor.tell(SaveSnap("s1".into()), spec.test_actor());
-  let f1 = probe.expect_msg_type::<SaveSnapshotFailure>();
-  assert!(f1.cause.to_string().contains("snap-err-2"));
-
-  actor.tell(SaveSnap("s2".into()), spec.test_actor());
-  let f2 = probe.expect_msg_type::<SaveSnapshotFailure>();
-  assert!(f2.cause.to_string().contains("snap-err-1"));
-
-  actor.tell(SaveSnap("s3".into()), spec.test_actor());
-  let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
-  assert_eq!(kit.expect_next_persisted(pid, "s3".to_string()), "s3");
+    actor.tell(SaveSnap("saved".into()), spec.test_actor());
+    let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
+    assert_eq!(kit.expect_next_persisted(&pid, "saved".to_string()), "saved");
+  }
 }
 
 #[test]
@@ -173,33 +179,38 @@ fn snapshot_persist_for_recovery_fail_read_and_custom_policy() {
   }
 
   let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotRecoveryPolicy");
-  let pid = "snap-rec-1";
-  kit.persist_for_recovery(pid, vec![(SnapshotMeta::new(5, 1000), Message::new("preloaded".to_string()))]);
-  assert_eq!(kit.persisted_in_storage(pid).len(), 1);
-
   let mut probe = TestProbe::new(spec.system_mut());
-  let _recovered = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  assert_eq!(probe.expect_msg_type::<String>(), "recovered:preloaded");
+  for preloaded in 1..=3_u64 {
+    let pid = format!("snap-rec-{preloaded}");
+    let snapshots =
+      (1..=preloaded).map(|n| (SnapshotMeta::new(n, n * 1000), Message::new(format!("preloaded-{n}")))).collect();
+    kit.persist_for_recovery(&pid, snapshots);
+    assert_eq!(kit.persisted_in_storage(&pid).len() as u64, preloaded);
 
-  // Failing next read terminates recovering actor.
-  kit.fail_next_read_for(pid);
-  let failing = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  probe.watch(&failing);
-  assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+    let _recovered = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    assert_eq!(probe.expect_msg_type::<String>(), format!("recovered:preloaded-{preloaded}"));
+
+    // Failing next read terminates recovering actor.
+    kit.fail_next_read_for(&pid);
+    let failing = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    probe.watch(&failing);
+    assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+  }
 
   // Custom policy rejects non-"777" and accepts "777".
   kit.with_policy(Arc::new(AllowOnly777));
   let pol_pid = "snap-pol-1";
   let actor = spawn_actor(&mut spec, pol_pid, Some(probe.ref_handle()));
   assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
-
-  actor.tell(SaveSnap("nope".into()), spec.test_actor());
-  let fail = probe.expect_msg_type::<SaveSnapshotFailure>();
-  assert!(fail.cause.to_string().contains("ONLY_777"));
-
-  actor.tell(SaveSnap("777".into()), spec.test_actor());
-  let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
-  assert_eq!(kit.expect_next_persisted(pol_pid, "777".to_string()), "777");
+  for (snapshot, allowed) in [("nope", false), ("777", true), ("7777", false)] {
+    actor.tell(SaveSnap(snapshot.into()), spec.test_actor());
+    if allowed {
+      let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
+      assert_eq!(kit.expect_next_persisted(pol_pid, snapshot.to_string()), snapshot);
+    } else {
+      assert!(probe.expect_msg_type::<SaveSnapshotFailure>().cause.to_string().contains("ONLY_777"));
+    }
+  }
   kit.reset_policy();
   kit.clear_by_persistence_id(pol_pid);
   assert!(kit.persisted_in_storage(pol_pid).is_empty());

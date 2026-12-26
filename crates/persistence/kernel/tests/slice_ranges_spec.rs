@@ -40,12 +40,10 @@ fn persistence_slices_have_fixed_number_of_slices() {
 fn persistence_slices_are_deterministic_from_persistence_id() {
   let spec = persistence_spec();
   let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
-  assert_eq!(persistence.slice_for_persistence_id("pid-1"), 111);
-  assert_eq!(persistence.slice_for_persistence_id("pid-2"), 112);
-  assert_eq!(persistence.slice_for_persistence_id("pid-6712"), 92);
-  assert_eq!(Persistence::slice_for_id("pid-1"), 111);
-  assert_eq!(Persistence::slice_for_id("pid-2"), 112);
-  assert_eq!(Persistence::slice_for_id("pid-6712"), 92);
+  for (pid, slice) in [("pid-1", 111), ("pid-2", 112), ("pid-6712", 92)] {
+    assert_eq!(persistence.slice_for_persistence_id(pid), slice, "pid={pid}");
+    assert_eq!(Persistence::slice_for_id(pid), slice, "pid={pid}");
+  }
 }
 
 // Persistence slices must: be within the numberOfSlices
@@ -73,10 +71,15 @@ fn persistence_slices_create_ranges() {
   let spec = persistence_spec();
   let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence extension");
   assert_eq!(persistence.slice_ranges(4).expect("4 ranges"), vec![0..=255, 256..=511, 512..=767, 768..=1023]);
-  assert_eq!(persistence.slice_ranges(1).expect("1 range"), vec![0..=1023]);
-  assert_eq!(persistence.slice_ranges(1024).expect("1024 ranges").len(), 1024);
-  assert_eq!(persistence.slice_ranges(1024).expect("1024 ranges")[0], 0..=0);
-  assert_eq!(persistence.slice_ranges(1024).expect("1024 ranges")[1023], 1023..=1023);
+  // Every accepted number of ranges covers all slices once, in order, with ranges of the same size.
+  for number_of_ranges in [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024] {
+    let ranges = persistence.slice_ranges(number_of_ranges).expect("valid number of ranges");
+    assert_eq!(ranges.len(), number_of_ranges);
+    let size = persistence.number_of_slices() / number_of_ranges;
+    assert!(ranges.iter().all(|range| range.clone().count() == size), "{number_of_ranges} ranges");
+    let slices: Vec<usize> = ranges.into_iter().flatten().collect();
+    assert_eq!(slices, (0..persistence.number_of_slices()).collect::<Vec<_>>(), "{number_of_ranges} ranges");
+  }
 }
 
 #[test]
