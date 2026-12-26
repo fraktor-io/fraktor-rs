@@ -15,10 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of `specs/interface/system_materializer_guardian_contract.qnt`
-//! against both manually driven and multi-threaded pooled `ActorSystem`s (#2787, #3022).
+//! against manually driven and multi-threaded pooled `ActorSystem`s and against the Tokio
+//! `spawn_system` (#2787, #3022, #3032).
 //!
-//! The spec starts either system. Each creation on the pooled one runs while its internal
-//! dispatcher holds every run back, which shows whether the caller waits for the guardian.
+//! The spec starts a system that is driven by hand or by itself. Each creation on the latter runs
+//! while its internal dispatcher holds every run back, which shows whether the caller waits for the
+//! guardian.
 
 use std::{
   env,
@@ -30,9 +32,14 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor::adaptor::{spawn_system, ChannelBoundary, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::{termination::TerminationFuture, ActorSystem, WeakActorSystem},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
@@ -46,6 +53,7 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
+use tokio::runtime::{Builder, Runtime};
 
 use crate::gated_executor::GatedExecutor;
 use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
@@ -237,11 +245,77 @@ fn waits_for_guardian<T: Send>(internal: &GatedExecutor, create: impl FnOnce() -
   })
 }
 
+/// Who owns the system and runs its actors.
+enum Host {
+  ByHand(ActorSystem),
+  Threads { _system: ActorSystem, internal: GatedExecutor },
+  Tokio { _system: SpawnedActorSystem, _runtime: Runtime, internal: GatedExecutor },
+}
+
+/// What a replay needs of a system before its host takes it over.
+struct Started {
+  system: WeakActorSystem,
+  terminated: TerminationFuture,
+  sys_mat: Arc<SystemMaterializer>,
+  eager_loaded: bool,
+  parent: ActorRef,
+  context_slot: Arc<Mutex<Option<StreamMaterializer>>>,
+}
+
+impl Started {
+  fn prepare(system: &mut ActorSystem) -> Self {
+    let eager_loaded = system.has_extension(&SystemMaterializerId);
+    let sys_mat = SystemMaterializer::get(system);
+    let context_slot: Arc<Mutex<Option<StreamMaterializer>>> = Arc::default();
+    let slot_for_parent = context_slot.clone();
+    let parent = system.actor_of(Props::new(move || ParentActor { slot: slot_for_parent.clone() }));
+    let (weak, terminated) = (system.downgrade(), system.when_terminated());
+    Self { system: weak, terminated, sys_mat, eager_loaded, parent, context_slot }
+  }
+}
+
+impl Host {
+  /// Starts a system by itself, and returns whether the caller waited for the guardian.
+  fn start_threads() -> (Self, Started, bool) {
+    let internal = GatedExecutor::new();
+    let (mut system, awaited) = waits_for_guardian(&internal, || internal.start_system("SystemMaterializerMbtPooled"));
+    let started = Started::prepare(&mut system);
+    (Self::Threads { _system: system, internal }, started, awaited)
+  }
+
+  // Were the start to wait for the guardian here, it would never end.
+  fn start_by_hand() -> (Self, Started, bool) {
+    let mut system = ActorSystem::new("SystemMaterializerMbtManual", Arc::new(ChannelBoundary::new()));
+    let started = Started::prepare(&mut system);
+    system.run_until_idle();
+    (Self::ByHand(system), started, false)
+  }
+
+  /// Starts a Tokio system whose setup holds no `DispatcherPrerequisites` (#3032).
+  fn start_tokio() -> (Self, Started, bool) {
+    let runtime = Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("Tokio runtime");
+    let internal = GatedExecutor::new();
+    let setup = internal.setup_without_prerequisites();
+    let ((system, started), awaited) = waits_for_guardian(&internal, || {
+      spawn_system(runtime.handle(), "SystemMaterializerMbtTokio", setup, Started::prepare)
+    });
+    (Self::Tokio { _system: system, _runtime: runtime, internal }, started, awaited)
+  }
+
+  /// The internal dispatcher of a system that runs by itself.
+  fn internal(&self) -> Option<&GatedExecutor> {
+    match self {
+      | Self::ByHand(_) => None,
+      | Self::Threads { internal, .. } | Self::Tokio { internal, .. } => Some(internal),
+    }
+  }
+}
+
 struct GuardianHarness {
-  /// The internal dispatcher of a pooled system, and none for a system driven by hand.
-  internal: Option<GatedExecutor>,
+  host: Host,
   awaited: bool,
-  system: ActorSystem,
+  system: WeakActorSystem,
+  terminated: TerminationFuture,
   sys_mat: Arc<SystemMaterializer>,
   eager_loaded: bool,
   additional: Vec<StreamMaterializer>,
@@ -252,25 +326,13 @@ struct GuardianHarness {
 }
 
 impl GuardianHarness {
-  fn new(pooled: bool) -> Self {
-    let internal = pooled.then(GatedExecutor::new);
-    let (mut system, awaited) = match &internal {
-      | Some(internal) => waits_for_guardian(internal, || internal.start_system("SystemMaterializerMbtPooled")),
-      // Were the start to wait for the guardian here, it would never end.
-      | None => (ActorSystem::new("SystemMaterializerMbtManual", Arc::new(ChannelBoundary::new())), false),
-    };
-    let eager_loaded = system.has_extension(&SystemMaterializerId);
-    let sys_mat = SystemMaterializer::get(&system);
-    let context_slot: Arc<Mutex<Option<StreamMaterializer>>> = Arc::new(Mutex::new(None));
-    let slot_for_parent = context_slot.clone();
-    let parent = system.actor_of(Props::new(move || ParentActor { slot: slot_for_parent.clone() }));
-    if !pooled {
-      system.run_until_idle();
-    }
+  fn new((host, started, awaited): (Host, Started, bool)) -> Self {
+    let Started { system, terminated, sys_mat, eager_loaded, parent, context_slot } = started;
     Self {
-      internal,
+      host,
       awaited,
       system,
+      terminated,
       sys_mat,
       eager_loaded,
       additional: Vec::new(),
@@ -282,7 +344,7 @@ impl GuardianHarness {
   }
 
   fn settle(&mut self, cond: impl Fn() -> bool, msg: &str) {
-    if self.internal.is_some() {
+    if self.host.internal().is_some() {
       wait_until(cond, msg);
     } else {
       self.system.run_until_idle();
@@ -292,7 +354,7 @@ impl GuardianHarness {
 
   fn create_additional(&mut self) {
     let sys_mat = &self.sys_mat;
-    let (created, awaited) = match &self.internal {
+    let (created, awaited) = match self.host.internal() {
       | Some(internal) => waits_for_guardian(internal, || sys_mat.create_additional_system_materializer()),
       | None => (sys_mat.create_additional_system_materializer(), false),
     };
@@ -304,7 +366,7 @@ impl GuardianHarness {
       "additional supervisor must live under /system/Materializers, got {sup_path}"
     );
     self.additional.push(mat);
-    if self.internal.is_none() {
+    if self.host.internal().is_none() {
       self.system.run_until_idle();
     }
   }
@@ -361,21 +423,21 @@ impl GuardianHarness {
   }
 
   fn terminate_system(&mut self) {
-    if self.internal.is_some() {
-      self.system.terminate();
-      wait_until(
-        || {
-          self.system.is_terminated()
-            && self.sys_mat.materializer().is_shutdown()
-            && self.additional.iter().all(StreamMaterializer::is_shutdown)
-            && self.parent.is_terminated()
-            && self.context_slot.lock().expect("slot").as_ref().is_none_or(StreamMaterializer::is_shutdown)
-        },
-        "pooled system and all materializers terminated",
-      );
-    } else {
-      drop(self.system.terminate_and_run());
+    if let Host::ByHand(system) = &mut self.host {
+      drop(system.terminate_and_run());
+      return;
     }
+    self.system.terminate();
+    wait_until(
+      || {
+        self.terminated.is_completed()
+          && self.sys_mat.materializer().is_shutdown()
+          && self.additional.iter().all(StreamMaterializer::is_shutdown)
+          && self.parent.is_terminated()
+          && self.context_slot.lock().expect("slot").as_ref().is_none_or(StreamMaterializer::is_shutdown)
+      },
+      "system and all materializers terminated",
+    );
   }
 
   fn materialize_after_terminate(&mut self) {
@@ -388,9 +450,9 @@ impl GuardianHarness {
     let additional_alive = self.additional.iter().filter(|m| !m.is_shutdown()).count() as i64;
     let context_mat_alive = self.context_slot.lock().expect("slot").as_ref().is_some_and(|m| !m.is_shutdown());
     GuardianState {
-      auto_driven: self.internal.is_some(),
+      auto_driven: self.host.internal().is_some(),
       awaited: self.awaited,
-      system_alive: !self.system.is_terminated(),
+      system_alive: !self.terminated.is_completed(),
       eager_extension_loaded: self.eager_loaded,
       default_alive: !self.sys_mat.materializer().is_shutdown(),
       additional_alive,
@@ -402,9 +464,20 @@ impl GuardianHarness {
   }
 }
 
-#[derive(Default)]
 struct GuardianDriver {
+  /// Starts the system of a run that the caller does not drive by hand.
+  start_auto: fn() -> (Host, Started, bool),
   harness: Option<GuardianHarness>,
+}
+
+impl GuardianDriver {
+  fn on_threads() -> Self {
+    Self { start_auto: Host::start_threads, harness: None }
+  }
+
+  fn on_tokio() -> Self {
+    Self { start_auto: Host::start_tokio, harness: None }
+  }
 }
 
 impl ReplayDriver for GuardianDriver {
@@ -416,8 +489,8 @@ impl ReplayDriver for GuardianDriver {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Init" => self.harness = Some(GuardianHarness::new(true)),
-      | "InitManual" => self.harness = Some(GuardianHarness::new(false)),
+      | "Init" => self.harness = Some(GuardianHarness::new((self.start_auto)())),
+      | "InitManual" => self.harness = Some(GuardianHarness::new(Host::start_by_hand())),
       | "CreateAdditional" => self.harness.as_mut().expect("initialized").create_additional(),
       | "CreateContextMat" => self.harness.as_mut().expect("initialized").create_context_mat(),
       | "MaterializeOnDefault" => self.harness.as_mut().expect("initialized").materialize_on_default(),
@@ -458,11 +531,29 @@ impl Driver for GuardianDriver {
 #[test]
 #[ignore = "MBT replay: requires quint CLI"]
 fn system_materializer_guardian_replays_all_runs() {
-  replay_mbt(SPEC, RUNS, GuardianDriver::default);
+  replay_mbt(SPEC, RUNS, GuardianDriver::on_threads);
 }
 
 #[test]
 #[ignore = "MBT negative control: requires quint CLI"]
 fn system_materializer_guardian_rejects_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, GuardianDriver::default);
+  assert_rejects_mutants(SPEC, MUTANTS, GuardianDriver::on_threads);
+}
+
+/// The runs of the spec that start a system which runs by itself.
+const TOKIO_RUNS: &[(&str, usize)] = &[RUNS[0], RUNS[2], RUNS[3], RUNS[4], RUNS[5], RUNS[6]];
+
+/// The mutants that change who starts the supervisor, and whether the caller waits for it.
+const TOKIO_MUTANTS: &[Mutant<'_>] = MUTANTS.split_at(2).0;
+
+#[test]
+#[ignore = "MBT replay: requires quint CLI"]
+fn tokio_system_materializer_guardian_replays_auto_driven_runs() {
+  replay_mbt(SPEC, TOKIO_RUNS, GuardianDriver::on_tokio);
+}
+
+#[test]
+#[ignore = "MBT negative control: requires quint CLI"]
+fn tokio_system_materializer_guardian_rejects_mutants() {
+  assert_rejects_mutants(SPEC, TOKIO_MUTANTS, GuardianDriver::on_tokio);
 }

@@ -22,10 +22,12 @@ use fraktor_actor_adaptor_tokio::{TokioClock, TokioSignal, TokioSpawner};
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, DriveControl};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
 use fraktor_actor_port::TaskSpawner;
 use tokio::runtime::Handle;
 use tokio::task::{JoinError, JoinHandle};
 
+use super::std_dispatcher_prerequisites::std_dispatcher_prerequisites;
 use super::tokio_boundary::TokioBoundary;
 
 type SystemTaskResult = Result<Terminated, JoinError>;
@@ -68,6 +70,13 @@ impl Drop for SpawnedActorSystem {
 /// its driver on `handle`. Initialization can return actor references for
 /// use after the driver takes ownership. `handle` must have a timer enabled.
 ///
+/// Threads of the system, and none of `handle`, run the internal dispatcher
+/// from the start, also when `setup` holds no [`DispatcherPrerequisites`]. So
+/// the library extensions may block for a system actor while they are created,
+/// as `SystemMaterializer` does (`SystemMaterializer.scala:106-113`), even when
+/// the caller occupies the only worker of the runtime. Actors on a dispatcher
+/// without an executor of its own wait for the driver.
+///
 /// # Panics
 ///
 /// Propagates the startup errors of [`ActorSystem::with_setup`] as panics.
@@ -81,6 +90,11 @@ pub fn spawn_system<T>(
   let control = Arc::new(DriveControl::new(boundary.signal()));
   let setup = if setup.get::<ClockSetup>().is_none() {
     setup.with_setup(ClockSetup::new(Arc::new(TokioClock::new(handle))))
+  } else {
+    setup
+  };
+  let setup = if setup.get::<DispatcherPrerequisites>().is_none() {
+    setup.with_setup(std_dispatcher_prerequisites())
   } else {
     setup
   };

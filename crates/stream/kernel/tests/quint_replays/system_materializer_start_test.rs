@@ -27,17 +27,18 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::{spawn_system, ChannelBoundary};
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup,
+use fraktor_actor::adaptor::{spawn_system, ChannelBoundary, SpawnedActorSystem};
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup},
+  dispatch::INTERNAL_DISPATCHER_ID,
 };
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   materializer::{MaterializerSettings, StreamMaterializer, SystemMaterializer},
 };
 use tokio::{
-  runtime::{Builder, Runtime},
-  time::timeout,
+  runtime::{Builder, Handle, Runtime},
+  time::{sleep, timeout},
 };
 
 use crate::gated_executor::GatedExecutor;
@@ -106,45 +107,120 @@ fn tokio_runtime() -> Runtime {
   Builder::new_multi_thread().worker_threads(2).enable_time().build().expect("Tokio runtime")
 }
 
-#[test]
-fn tokio_system_on_threads_awaits_the_supervisor_that_the_guardian_starts() {
+fn assert_tokio_system_awaits_its_guardian(internal: &GatedExecutor, name: &'static str, setup: ActorSystemSetup) {
   let runtime = tokio_runtime();
   let handle = runtime.handle().clone();
-  let internal = GatedExecutor::new();
-  let setup = internal.setup();
-  let (spawned, sys_mat) = returns_only_after_the_guardian_ran(&internal, move || {
-    spawn_system(&handle, "TokioGuardianStarts", setup, |system| SystemMaterializer::get(system))
+  let (spawned, sys_mat) = returns_only_after_the_guardian_ran(internal, move || {
+    spawn_system(&handle, name, setup, |system| SystemMaterializer::get(system))
   });
 
   let asked = Arc::clone(&sys_mat);
-  let additional =
-    returns_only_after_the_guardian_ran(&internal, move || asked.create_additional_system_materializer())
-      .expect("additional materializer");
+  let additional = returns_only_after_the_guardian_ran(internal, move || asked.create_additional_system_materializer())
+    .expect("additional materializer");
+  let asked = Arc::clone(&sys_mat);
+  returns_only_after_the_guardian_ran(internal, move || {
+    asked.create_additional_system_materializer_with_attributes(Attributes::name("named"))
+  })
+  .expect("additional materializer with attributes");
   let (graph, started) = build_keep_going_graph();
   additional.materialize_graph(&graph).expect("the additional materializer runs a graph");
   wait_until(|| started.load(Ordering::Acquire), "graph started");
 
-  let ended = runtime.block_on(async { timeout(dilated(Duration::from_secs(5)), spawned.shutdown()).await });
+  runtime.block_on(assert_ends(spawned));
+}
+
+async fn assert_ends(spawned: SpawnedActorSystem) {
+  let ended = timeout(dilated(Duration::from_secs(5)), spawned.shutdown()).await;
   assert!(matches!(ended, Ok(Ok(_))), "the Tokio system ends");
 }
 
-// Without `DispatcherPrerequisites` no executor runs the actors, and the Tokio task that drives them
-// starts only after the system has been created.
 #[test]
-fn tokio_system_without_threads_starts_without_waiting_for_its_driver() {
-  let runtime = tokio_runtime();
-  let (spawned, sys_mat) =
-    spawn_system(runtime.handle(), "TokioDrivenByOneTask", ActorSystemSetup::empty(), |system| {
-      let sys_mat = SystemMaterializer::get(system);
-      sys_mat.create_additional_system_materializer().expect("additional materializer");
-      sys_mat
-    });
-  let (graph, started) = build_keep_going_graph();
-  sys_mat.materializer().materialize_graph(&graph).expect("the default materializer runs a graph");
-  wait_until(|| started.load(Ordering::Acquire), "graph started");
+fn tokio_system_awaits_the_supervisor_that_the_guardian_starts() {
+  let internal = GatedExecutor::new();
+  assert_tokio_system_awaits_its_guardian(&internal, "TokioGuardianStarts", internal.setup());
+}
 
-  let ended = runtime.block_on(async { timeout(dilated(Duration::from_secs(5)), spawned.shutdown()).await });
-  assert!(matches!(ended, Ok(Ok(_))), "the Tokio system ends");
+// #3032
+#[test]
+fn tokio_system_without_prerequisites_awaits_the_supervisor_that_the_guardian_starts() {
+  let internal = GatedExecutor::new();
+  let setup = internal.setup_without_prerequisites();
+  assert_tokio_system_awaits_its_guardian(&internal, "TokioGuardianStartsByDefault", setup);
+}
+
+/// Starts a system from an empty setup on `handle`, and creates materializers during its
+/// initialization and after its driver has taken over.
+fn start_from_an_empty_setup(handle: &Handle) -> (SpawnedActorSystem, [StreamMaterializer; 3]) {
+  let (spawned, sys_mat) = spawn_system(handle, "TokioEmptySetup", ActorSystemSetup::empty(), |system| {
+    assert!(
+      system.downgrade().dispatcher_has_executor(INTERNAL_DISPATCHER_ID),
+      "threads run /system/Materializers, so that the caller can wait for it"
+    );
+    let sys_mat = SystemMaterializer::get(system);
+    sys_mat.create_additional_system_materializer().expect("additional materializer during initialization");
+    sys_mat
+  });
+  let additional = sys_mat.create_additional_system_materializer().expect("additional materializer");
+  let named = sys_mat
+    .create_additional_system_materializer_with_attributes(Attributes::name("named"))
+    .expect("additional materializer with attributes");
+  (spawned, [sys_mat.materializer().clone(), additional, named])
+}
+
+/// The Tokio driver runs the actors of the default dispatcher, and so the graphs. The wait for them
+/// must leave the runtime its worker.
+async fn assert_runs_graphs_and_ends((spawned, materializers): (SpawnedActorSystem, [StreamMaterializer; 3])) {
+  for materializer in materializers {
+    let (graph, started) = build_keep_going_graph();
+    materializer.materialize_graph(&graph).expect("the materializer runs a graph");
+    let running = async {
+      while !started.load(Ordering::Acquire) {
+        sleep(dilated(Duration::from_millis(2))).await;
+      }
+    };
+    timeout(dilated(Duration::from_secs(3)), running).await.expect("graph started");
+  }
+  assert_ends(spawned).await;
+}
+
+/// Runs `scenario` on its own thread, because no Tokio timeout ends a runtime worker that is blocked.
+fn ends_without_a_deadlock(scenario: impl FnOnce() + Send + 'static) {
+  let (ended, end) = mpsc::channel();
+  let running = thread::spawn(move || {
+    scenario();
+    ended.send(()).expect("the test waits for the scenario");
+  });
+  let end = end.recv_timeout(dilated(Duration::from_secs(15)));
+  assert!(!matches!(end, Err(RecvTimeoutError::Timeout)), "the start blocked the thread that it waits for");
+  running.join().expect("the scenario passes");
+}
+
+fn current_thread_runtime() -> Runtime {
+  Builder::new_current_thread().enable_time().build().expect("Tokio runtime")
+}
+
+#[test]
+fn tokio_system_from_an_empty_setup_starts_outside_its_runtime() {
+  for runtime in [tokio_runtime, current_thread_runtime] {
+    ends_without_a_deadlock(move || {
+      let runtime = runtime();
+      let started = start_from_an_empty_setup(runtime.handle());
+      runtime.block_on(assert_runs_graphs_and_ends(started));
+    });
+  }
+}
+
+// The caller blocks the only worker of a current-thread runtime while it waits for the guardian.
+#[test]
+fn tokio_system_from_an_empty_setup_starts_on_a_worker_of_its_runtime() {
+  for runtime in [tokio_runtime, current_thread_runtime] {
+    ends_without_a_deadlock(move || {
+      runtime().block_on(async {
+        let started = tokio::spawn(async { start_from_an_empty_setup(&Handle::current()) });
+        assert_runs_graphs_and_ends(started.await.expect("the start does not panic")).await;
+      });
+    });
+  }
 }
 
 #[test]
