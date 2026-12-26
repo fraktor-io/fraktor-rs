@@ -90,9 +90,4 @@ impl PermitPool {
       waker.wake();
     }
   }
-
-  #[cfg(test)]
-  pub(super) fn available(&self) -> usize {
-    self.state.with(|state| state.available)
-  }
 }
