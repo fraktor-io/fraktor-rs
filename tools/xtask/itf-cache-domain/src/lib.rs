@@ -9,7 +9,8 @@
 //! - Fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) targets and
 //!   `itf-cache/manifest.json` (`coverage_verdict`, `manifest_gate_verdict`),
 //! - Mutant negative-control regeneration and divergence guards (`mutant_generate_verdict`,
-//!   `mutant_divergence_verdict`, `is_mutant_entry_id`, #2957).
+//!   `mutant_divergence_verdict`, `is_mutant_entry_id`, `mutant_edit_verdict`,
+//!   `mutant_edit_list_verdict`, #2957).
 #![no_std]
 
 /// Supported schema version of `itf-cache/manifest.json`.
@@ -289,6 +290,55 @@ pub enum MutantDivergenceVerdict {
   Ok,
   /// Mutant entry trace matches a sibling baseline trace (baseline overwrite or no-op mutant).
   MatchesBaseline,
+}
+
+/// Pure facts about one find/replace edit of `--mutant-edits` (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutantEditFacts {
+  /// The text to find is empty.
+  pub find_is_empty:       bool,
+  /// The replacement equals the text to find.
+  pub replace_equals_find: bool,
+  /// The target is a safe repository-relative `.qnt` path.
+  pub target_path_valid:   bool,
+  /// The target belongs to the `.qnt` closure of the spec.
+  pub target_in_closure:   bool,
+  /// The target file is valid UTF-8.
+  pub target_is_utf8:      bool,
+  /// How often the text to find occurs in the target file.
+  pub match_count:         u32,
+}
+
+/// Verdict for one find/replace edit of `--mutant-edits` (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantEditVerdict {
+  /// The edit replaces its only match.
+  Apply,
+  /// The text to find is empty.
+  EmptyFind,
+  /// The replacement equals the text to find.
+  NoOpReplacement,
+  /// The target is an unsafe path or no `.qnt` file.
+  InvalidTargetPath,
+  /// The target is not in the `.qnt` closure of the spec.
+  TargetOutsideClosure,
+  /// The target file is not valid UTF-8.
+  TargetNotUtf8,
+  /// The text to find does not occur in the target file.
+  NoMatch,
+  /// The text to find occurs more than once in the target file.
+  AmbiguousMatch,
+}
+
+/// Verdict for a whole `--mutant-edits` list whose edits were all applied (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantEditListVerdict {
+  /// The edited closure is a mutant.
+  Accept,
+  /// The list holds no edit.
+  NoEdits,
+  /// The edits cancel each other out.
+  ClosureUnchanged,
 }
 
 /// Returns `true` iff `found` equals [`SCHEMA_VERSION`].
@@ -572,9 +622,86 @@ pub fn mutant_divergence_verdict(facts: MutantDivergenceFacts) -> MutantDivergen
   }
 }
 
+/// Evaluates whether one edit of `--mutant-edits` may be applied. The first objection wins, so the
+/// facts about the target file count only for a target that can be read (#2957).
+pub fn mutant_edit_verdict(facts: MutantEditFacts) -> MutantEditVerdict {
+  if facts.find_is_empty {
+    return MutantEditVerdict::EmptyFind;
+  }
+  if facts.replace_equals_find {
+    return MutantEditVerdict::NoOpReplacement;
+  }
+  if !facts.target_path_valid {
+    return MutantEditVerdict::InvalidTargetPath;
+  }
+  if !facts.target_in_closure {
+    return MutantEditVerdict::TargetOutsideClosure;
+  }
+  if !facts.target_is_utf8 {
+    return MutantEditVerdict::TargetNotUtf8;
+  }
+  if facts.match_count == 0 {
+    return MutantEditVerdict::NoMatch;
+  }
+  if facts.match_count > 1 {
+    return MutantEditVerdict::AmbiguousMatch;
+  }
+  MutantEditVerdict::Apply
+}
+
+/// Evaluates whether a list of applied edits made a mutant of the `.qnt` closure (#2957).
+pub fn mutant_edit_list_verdict(has_edits: bool, closure_changed: bool) -> MutantEditListVerdict {
+  if !has_edits {
+    return MutantEditListVerdict::NoEdits;
+  }
+  if !closure_changed {
+    return MutantEditListVerdict::ClosureUnchanged;
+  }
+  MutantEditListVerdict::Accept
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  const APPLICABLE_EDIT: MutantEditFacts = MutantEditFacts {
+    find_is_empty:       false,
+    replace_equals_find: false,
+    target_path_valid:   true,
+    target_in_closure:   true,
+    target_is_utf8:      true,
+    match_count:         1,
+  };
+
+  #[test]
+  fn mutant_edit_verdict_reports_the_first_objection() {
+    assert_eq!(mutant_edit_verdict(APPLICABLE_EDIT), MutantEditVerdict::Apply);
+    // From the last objection to the first: each new one hides those before it.
+    let mut facts = MutantEditFacts { match_count: 2, ..APPLICABLE_EDIT };
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::AmbiguousMatch);
+    facts.match_count = u32::MAX;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::AmbiguousMatch);
+    facts.match_count = 0;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::NoMatch);
+    facts.target_is_utf8 = false;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::TargetNotUtf8);
+    facts.target_in_closure = false;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::TargetOutsideClosure);
+    facts.target_path_valid = false;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::InvalidTargetPath);
+    facts.replace_equals_find = true;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::NoOpReplacement);
+    facts.find_is_empty = true;
+    assert_eq!(mutant_edit_verdict(facts), MutantEditVerdict::EmptyFind);
+  }
+
+  #[test]
+  fn mutant_edit_list_verdict_needs_an_edit_and_a_change() {
+    assert_eq!(mutant_edit_list_verdict(true, true), MutantEditListVerdict::Accept);
+    assert_eq!(mutant_edit_list_verdict(true, false), MutantEditListVerdict::ClosureUnchanged);
+    assert_eq!(mutant_edit_list_verdict(false, false), MutantEditListVerdict::NoEdits);
+    assert_eq!(mutant_edit_list_verdict(false, true), MutantEditListVerdict::NoEdits);
+  }
 
   const VALID_RUN_SCHEMA: SchemaFacts = SchemaFacts {
     entry_id_valid:          true,

@@ -14,7 +14,7 @@
   "axioms_file": "tooling/ItfCache/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/itf-cache-domain",
-    "start_from": "crate::validate_schema_version,crate::schema_verdict,crate::closure_verdict,crate::trace_structure_verdict,crate::entry_verdict,crate::coverage_verdict,crate::manifest_gate_verdict,crate::mutant_generate_verdict,crate::mutant_divergence_verdict,crate::is_mutant_entry_bytes",
+    "start_from": "crate::validate_schema_version,crate::schema_verdict,crate::closure_verdict,crate::trace_structure_verdict,crate::entry_verdict,crate::coverage_verdict,crate::manifest_gate_verdict,crate::mutant_generate_verdict,crate::mutant_divergence_verdict,crate::mutant_edit_verdict,crate::mutant_edit_list_verdict,crate::is_mutant_entry_bytes",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ItfCache.llbc",

@@ -22,6 +22,10 @@ import ItfCache
 #print axioms itf_cache_domain.mutant_generate_skip_iff
 #print axioms itf_cache_domain.mutant_generate_baseline_iff
 #print axioms itf_cache_domain.mutant_divergence_matches_baseline_iff
+#print axioms itf_cache_domain.MutantEdit.mutant_edit_verdict_iff
+#print axioms itf_cache_domain.MutantEdit.mutant_edit_apply_iff
+#print axioms itf_cache_domain.MutantEdit.mutant_edit_list_verdict_iff
+#print axioms itf_cache_domain.MutantEdit.mutant_edit_list_accept_iff
 #print axioms itf_cache_domain.MutantEntry.is_mutant_entry_bytes_iff
 #print axioms itf_cache_domain.MutantEntry.documented_mutants
 #print axioms itf_cache_domain.MutantEntry.documented_others
