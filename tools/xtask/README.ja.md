@@ -110,6 +110,12 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask public-api-coverage [--root DIR] [--inventory]`: `tools/syn-check` の `pub_api_list` から得た Rust 公開 API 一覧と `docs/verification/public-api-coverage.tsv`・`docs/verification/public-api-evidence.json` を照合し、`.qnt`・`.rs`・`.lean`・再生定義の読み込みをパスごとにメモ化したうえで、重複を除いたすべての MBT 登録を 1 回のインプロセス `trace-read` バッチで検証し、プロファイルごとの失敗帰属をそのまま報告します（#1909, #1741）。`scripts/check_fast_gates.sh` の `public-api` ゲートで実行されます。
 - `public-api-coverage-domain`: 除外・プロファイル形状検証、一覧と台帳の判定分類、MBT バッチ重複排除計画、バッチ対個別参照の判定集約、ベースラインスナップショット検証、全体ゲート判定を持つ外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/tooling/PublicApiCoverage.lean` が Aeneas 抽出結果の上で不変条件を証明し、`xtask/tests/public_api_coverage.rs` が CLI の互換試験を行い、`xtask/tests/public_api_coverage_mbt.rs` が `specs/public_api_coverage.qnt`（および負の対照ミュータント）を CLI 経由で再生します。
+## Quint モデルのカバレッジ
+
+- `xtask qnt-coverage [--json] [--path <spec-or-dir>] [root]`: `.qnt` 仕様が宣言する状態の変種とアクションのうち、`itf-cache/` のキャッシュ済みトレースに一度も現れないものを、仕様・クレート・ワークスペースごとに報告します（#3006）。`quint` も Apalache も実行しません。ゲートではないため、数値にかかわらず 0 で終わり、キャッシュを読めないときだけ 1 で終わります。
+- 状態の変種は、状態変数が保持しうる直和型の変種です。アクションは `lastAction`（または `action`・`lastEvent`・`event`）の型の変種です。そのような変数がない仕様では、`any { .. }` が並べるアクションを `mbt::actionTaken` と比べます（JSON の `action_source`）。トレースのない仕様には割合を出さず、合計にも含めません。
+- ミュータントのトレースは除きます。マニフェストに区別の欄がないため、ID・`main`・`init`・`step`・`test` のいずれかに `bug`・`mutant`・`broken` が 1 語として含まれるものをミュータントとみなします。別の名前のミュータントは正しいトレースとして数えます。ミュータントでしか到達しない変種は、自身の名前にこれらの語がない限り未到達として表示されます。
+
 ## 高速ゲート並列ランナー
 
 - `xtask light-check [--plan] --skipped FILE [--root DIR]`: `scripts/check_pr.sh` の既定の実行です（#2363）。変更したパスを読み、変更したパッケージごとの整形・clippy・選んだ試験を、軽いゲートと構造検査に並べて流します。省いた検査は、それを流す CI のジョブを付けて 1 行ずつ FILE に書き足します。`--plan` はコマンドを出すだけで流しません。検査が落ちると 1、変更を読めないと 2 で終わります。判定は `xtask-domain::light_check` にあり、`tests/light_check_mbt.rs` が `specs/light_check.qnt` の全ての場合を再生します。
