@@ -109,6 +109,37 @@ fn daemon_msg_create_config_takes_flags_in_lower_case_only() {
   }
 }
 
+/// `Config.entrySet` names a key by its path, in which a part that holds a dot stands in quotes.
+#[test]
+fn daemon_msg_create_config_keeps_a_key_that_holds_a_dot() {
+  let node = node();
+  let json = r#"{"":"5","a":{"b":"2","c.d":"3","q\"\\.x":"4"},"a.b":"1","resizer.enabled":"6","sp ace":"7"}"#;
+  let section = read(&node, json).expect("a section");
+  let settings = [
+    (r#""""#, "5"),
+    ("a.b", "2"),
+    (r#"a."c.d""#, "3"),
+    (r#"a."q\"\\.x""#, "4"),
+    (r#""a.b""#, "1"),
+    (r#""resizer.enabled""#, "6"),
+    ("sp ace", "7"),
+  ];
+  assert_eq!(section.settings, settings.map(|(key, value)| (key.to_owned(), value.to_owned())).into());
+  assert_eq!(section.resizer.given(), None);
+  assert_eq!(write(&node, &section).expect("the same Config"), json);
+}
+
+#[test]
+fn daemon_msg_create_config_with_a_malformed_path_is_refused() {
+  let node = node();
+  for path in ["", ".a", "a.", "a..b", "\"a", "\"a\"b", "\"a\".", "\"\\x\""] {
+    let mut section = DeploymentSection::empty();
+    section.settings.insert(String::from(path), String::from("1"));
+    let error = write(&node, &section).expect_err("a malformed path");
+    assert!(error.to_string().contains(&format!("key [{path}]")), "{error}");
+  }
+}
+
 #[test]
 fn daemon_msg_create_config_that_is_malformed_is_refused() {
   let node = node();
