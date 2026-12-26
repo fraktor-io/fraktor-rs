@@ -16,7 +16,16 @@
 
 //! Messages that a producer controller splits and a consumer controller puts together again (#433).
 
-use fraktor_actor_kernel::kernel::{actor::error::IllegalStateException, serialization::SerializationError};
+use std::sync::Arc;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{error::IllegalStateException, setup::ActorSystemSetup},
+  message::Message,
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
+  },
+};
 use fraktor_actor_typed::delivery::{
   Confirmed, ConsumerController, Delivery, ProducerController, ProducerControllerSettings, RequestNext,
 };
@@ -72,6 +81,65 @@ fn a_message_that_cannot_be_serialized_fails_the_producer_controller() {
       request.send_next_to.tell(1);
       requests.expect_terminated(&producer);
     });
+  kit.shutdown_test_kit();
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Order(Vec<u8>);
+
+/// Reads an [`Order`] only when the type hint names it.
+struct OrderSerializer;
+
+impl Serializer for OrderSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(433)
+  }
+
+  fn class_name(&self) -> &str {
+    "example.OrderSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(message.downcast_ref::<Order>().expect("an order").0.clone())
+  }
+
+  fn deserialize_binary(
+    &self,
+    bytes: &[u8],
+    manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    match manifest.map(SerializableType::name) {
+      | Some("example.Order") => Ok(Message::new(Order(bytes.to_vec()))),
+      | hint => Err(SerializationError::new(SerializationErrorKind::NotSerializable, format!("type hint {hint:?}"))),
+    }
+  }
+}
+
+// ConsumerControllerImpl.scala:535-549, Serialization.scala:213-235: the serializer gets the type that
+// the manifest of the last chunk names.
+#[test]
+fn a_serializer_with_a_class_manifest_reads_the_chunks() {
+  let setup = SerializationSetup::new(|cx| {
+    let order = cx.types().register::<Order>("example.Order");
+    vec![SerializerDetails::new("order", Arc::new(OrderSerializer), vec![order])]
+  });
+  let mut kit = ActorTestKit::with_setup("ReliableDeliveryManifest", ActorSystemSetup::empty().with_setup(setup));
+  let requests = kit.create_test_probe::<RequestNext<Order>>();
+  let deliveries = kit.create_test_probe::<Delivery<Order>>();
+  let settings = ProducerControllerSettings { chunk_large_messages_bytes: 1, ..Default::default() };
+  let producer = kit.spawn(ProducerController::with_settings("p", settings));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  let consumer = kit.spawn(ConsumerController::create());
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer));
+  requests.receive_message().send_next_to.tell(Order(vec![1, 2, 3]));
+  let delivery = deliveries.receive_message();
+  assert_eq!((delivery.seq_nr, delivery.message), (3, Order(vec![1, 2, 3])));
   kit.shutdown_test_kit();
 }
 

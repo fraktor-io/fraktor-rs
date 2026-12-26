@@ -129,6 +129,59 @@ fn assert_received(decoded: &Message, manifest: &str, value: u8) {
   assert_eq!(*received_value, value);
 }
 
+/// Returns the name of its type hint.
+struct HintSerializer;
+
+impl Serializer for HintSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(2101)
+  }
+
+  fn class_name(&self) -> &str {
+    "example.HintSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(Vec::new())
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(Message::new(manifest.map(|ty| ty.name().to_owned())))
+  }
+}
+
+// Serialization.scala:213-235
+#[test]
+fn a_class_manifest_reaches_the_serializer_as_its_registered_type() {
+  let setup = SerializationSetup::new(|cx| {
+    let ty = cx.types().register::<u8>(PRIMARY);
+    cx.types().register::<u8>("example.Alias");
+    vec![SerializerDetails::new("hint", Arc::new(HintSerializer), vec![ty])]
+  });
+  let system = new_system("ClassManifest", ActorSystemSetup::empty().with_setup(setup));
+  let serialization = system.extension(&SerializationExtension).unwrap();
+  let id = HintSerializer.identifier();
+  for (manifest, hint) in [(PRIMARY, Some(PRIMARY)), ("example.Alias", Some("example.Alias")), ("", None)] {
+    let expected = Some(hint.map(str::to_owned));
+    let decoded = serialization.deserialize(&[], id, manifest).unwrap();
+    assert_eq!(decoded.downcast_ref::<Option<String>>(), expected.as_ref());
+    let decoded = serialization.deserialize_buffer(&mut ByteBuffer::allocate(0), id, manifest).unwrap();
+    assert_eq!(decoded.downcast_ref::<Option<String>>(), expected.as_ref());
+  }
+  let unknown = serialization.deserialize(&[], id, "example.Unknown").unwrap_err();
+  assert_eq!(unknown.kind(), SerializationErrorKind::NotSerializable);
+  assert_eq!(unknown.message(), "Cannot find manifest class [example.Unknown] for serializer with id [2101].");
+}
+
 #[test]
 fn absent_and_incompatible_serializers_report_the_exact_failure() {
   let settings = SerializationSettings::default().with_binding("[B", "none");

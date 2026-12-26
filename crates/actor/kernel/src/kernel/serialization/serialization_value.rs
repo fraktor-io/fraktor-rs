@@ -93,8 +93,14 @@ impl Serialization {
 
   /// Reads bytes with the serializer identified by `id`.
   ///
-  /// String-manifest serializers receive `manifest` unchanged. Other serializers
-  /// receive `None` as the type hint. Class-name resolution is tracked by #1759 W4.
+  /// String-manifest serializers receive `manifest` unchanged. Other serializers receive the
+  /// registered type that `manifest` names, or `None` when they do not ask for a manifest or it is
+  /// empty.
+  ///
+  /// # Errors
+  ///
+  /// The error of the serializer, or `NotSerializable` when no serializer has `id` or no registered
+  /// type has the name that the serializer asks for (`Serialization.scala:213-235`).
   pub fn deserialize(&self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError> {
     self.deserialize_at(0, bytes, id, manifest)
   }
@@ -162,7 +168,19 @@ impl Serialization {
   ) -> Result<Message, SerializationError> {
     match serializer.as_string_manifest() {
       | Some(serializer) => serializer.deserialize_binary_with_manifest(bytes, manifest, cx),
-      | None => serializer.deserialize_binary(bytes, None, cx),
+      | None if manifest.is_empty() || !serializer.include_manifest() => serializer.deserialize_binary(bytes, None, cx),
+      | None => {
+        let ty = cx.serialization.types.by_name(manifest).ok_or_else(|| {
+          SerializationError::new(
+            SerializationErrorKind::NotSerializable,
+            format!(
+              "Cannot find manifest class [{manifest}] for serializer with id [{}].",
+              serializer.identifier().value()
+            ),
+          )
+        })?;
+        serializer.deserialize_binary(bytes, Some(ty), cx)
+      },
     }
   }
 
