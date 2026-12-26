@@ -16,13 +16,13 @@
 
 //! The serializers available by wire identifier after startup.
 
-use alloc::{boxed::Box, collections::BTreeMap, format};
+use alloc::{boxed::Box, collections::BTreeMap, string::String};
 
 use fraktor_actor_kernel_domain::serialization::SerializerIdVerdict;
 
-use crate::kernel::{actor::extension::ExtensionError, sync::Arc};
+use crate::kernel::sync::Arc;
 
-use super::{NullSerializer, Serializer, SerializerId};
+use super::{setup::SerializationSetupError, NullSerializer, Serializer, SerializerId};
 
 pub(super) struct SerializerRegistry {
   by_id: BTreeMap<SerializerId, Arc<dyn Serializer>>,
@@ -38,7 +38,7 @@ impl SerializerRegistry {
     self.by_id.get(&id)
   }
 
-  pub(super) fn register(&mut self, serializer: Arc<dyn Serializer>) -> Result<(), ExtensionError> {
+  pub(super) fn register(&mut self, serializer: Arc<dyn Serializer>) -> Result<(), SerializationSetupError> {
     let id = serializer.identifier();
     let existing = self.by_id.get(&id);
     match SerializerIdVerdict::decide(existing.map(|current| Arc::ptr_eq(current, &serializer))) {
@@ -49,15 +49,11 @@ impl SerializerRegistry {
       | SerializerIdVerdict::AlreadySame => Ok(()),
       | SerializerIdVerdict::Conflict => {
         let current = existing.expect("a conflict has an existing owner");
-        Err(ExtensionError::new(
-          "IllegalArgumentException",
-          format!(
-            "Serializer identifier [{}] of [{}] is not unique. It is also used by [{}].",
-            id.value(),
-            serializer.class_name(),
-            current.class_name(),
-          ),
-        ))
+        Err(SerializationSetupError::DuplicateIdentifier {
+          id,
+          refused: String::from(serializer.class_name()),
+          owner: String::from(current.class_name()),
+        })
       },
     }
   }

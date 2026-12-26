@@ -21,9 +21,11 @@
 //! `org.apache.pekko.serialization.SerializerDetails`.
 
 mod serialization_setup;
+mod serialization_setup_error;
 mod serializer_details;
 mod serializer_factory_context;
 
 pub use serialization_setup::SerializationSetup;
+pub(crate) use serialization_setup_error::SerializationSetupError;
 pub use serializer_details::SerializerDetails;
 pub use serializer_factory_context::SerializerFactoryContext;

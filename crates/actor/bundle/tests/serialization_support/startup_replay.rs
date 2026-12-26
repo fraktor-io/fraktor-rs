@@ -157,7 +157,7 @@ impl StartupReplay {
     let first = system.extension(&SerializationExtension).err();
     let second = system.register_extension(&SerializationExtension).err();
     let same_failure = first
-      .filter(|error| error.cause_name() == "IllegalStateException")
+      .filter(|error| error.cause_name() == "SerializationSetupError")
       .is_some_and(|error| second.as_ref() == Some(&error));
     probe.lock().unwrap().retained_reentry = same_failure;
   }
@@ -165,7 +165,7 @@ impl StartupReplay {
   fn decode_failure(text: &str) -> Failure {
     if text.contains("Serializer identifier [12]") && text.contains("is not unique") {
       Failure::DuplicateId
-    } else if text.contains("IllegalStateException") && text.contains("SerializationExtension from its constructor") {
+    } else if text.contains("SerializationSetupError") && text.contains("SerializationExtension from its constructor") {
       Failure::Reentry
     } else if text.contains("ClassNotFoundException") && text.contains("unregistered.factory") {
       Failure::FactoryMissing

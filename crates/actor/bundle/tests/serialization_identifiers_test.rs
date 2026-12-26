@@ -74,7 +74,7 @@ fn a_configured_identifier_that_collides_fails_startup() {
       let settings = SerializationSettings::default().with_identifier(key, taken);
       start("CollidingIdentifiers", ActorSystemSetup::empty().with_setup(settings))
     });
-    assert!(text.contains("IllegalArgumentException"), "{key}");
+    assert!(text.contains("SerializationSetupError"), "{key}");
     assert!(text.contains(&format!("Serializer identifier [{}]", taken.value())), "{key}");
     assert!(text.contains("is not unique"), "{key}");
   }

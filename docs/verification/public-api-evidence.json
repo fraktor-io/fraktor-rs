@@ -246,6 +246,12 @@
     ],
     "scope": "BlockingBoundedQueue constructed with new or with_push_timeout enforces capacity bounds, waits outside the mailbox gate for room up to push_time_out, and wakes waiting senders on dequeue or mailbox close."
   },
+  "bounded-blocking-queue-iterator": {
+    "mbt": [
+      "bounded-blocking-queue-iterator"
+    ],
+    "scope": "The replay removes, through the iterator of the real queue, the element that next returned: while the queue holds it, after the same object was put in again, and with an equal other object in its place."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"

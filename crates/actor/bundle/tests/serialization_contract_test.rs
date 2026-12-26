@@ -317,9 +317,20 @@ fn a_direct_binding_requires_its_name_and_type_in_the_system_registry() {
       });
       new_system("InvalidDirectBinding", ActorSystemSetup::empty().with_setup(setup))
     });
-    assert!(failure.contains("IllegalArgumentException"));
+    assert!(failure.contains("SerializationSetupError"));
     assert!(failure.contains(PRIMARY));
   }
+}
+
+// `serializers(alias)` fails for an alias that is not configured
+// (`Serialization.scala:466`).
+#[test]
+fn a_configured_binding_requires_a_configured_alias() {
+  let failure = startup_failure(|| {
+    let settings = SerializationSettings::default().with_binding("[B", "missing");
+    new_system("UnknownSerializerAlias", ActorSystemSetup::empty().with_setup(settings))
+  });
+  assert!(failure.contains("SerializationSetupError: No serializer with alias [missing]"), "{failure}");
 }
 
 #[test]

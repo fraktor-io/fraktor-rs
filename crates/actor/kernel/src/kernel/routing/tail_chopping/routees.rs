@@ -23,15 +23,18 @@ use fraktor_actor_kernel_domain::routing::{TailChoppingSchedule, TailChoppingSte
 
 use super::{TailChoppingReply, TailChoppingRequest};
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::draw_count::{draw, DrawCount};
 use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
-use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee};
+use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee, RouterDeliveryError};
 use crate::kernel::sync::{Arc, Weak};
+
+#[cfg(test)]
+#[path = "routees_test.rs"]
+mod tests;
 
 const INITIAL_SHUFFLE_SEED: u64 = 0x517C_C1B7_2722_0A95;
 
@@ -102,8 +105,7 @@ impl TailChoppingRoutees {
       return;
     }
     let Some(system) = system else {
-      let cause = IllegalStateException::new(String::from("Tail-chopping requires the actor system's dead letters"));
-      sender.tell(Status::failure(cause), dead_letters.clone());
+      sender.tell(Status::failure(RouterDeliveryError::NoActorSystem), dead_letters.clone());
       return;
     };
     let shuffled = Arc::new(self.shuffled_routees());
@@ -131,9 +133,8 @@ impl TailChoppingRoutees {
     let within_key = match system.arm_router_deadline(self.within, Some(&context), expire) {
       | Ok(key) => key,
       | Err(error) => {
-        let message = error
-          .map_or_else(|| String::from("Tail-chopping requires a running system with a clock"), |err| format!("{err}"));
-        request.complete(Message::new(Status::failure(IllegalStateException::new(message))));
+        let failure = error.map_or_else(|| Status::failure(RouterDeliveryError::SystemNotRunning), Status::failure);
+        request.complete(Message::new(failure));
         return;
       },
     };

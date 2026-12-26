@@ -27,7 +27,7 @@ use crate::kernel::{
 use super::{
   primitive_serializers::{BooleanSerializer, ByteStringSerializer, IntSerializer, LongSerializer, StringSerializer},
   serializer_registry::SerializerRegistry,
-  setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
+  setup::{SerializationSetup, SerializationSetupError, SerializerDetails, SerializerFactoryContext},
   ByteArraySerializer, SerializableType, SerializableTypes, Serialization, SerializationExtension,
   SerializationSettings, Serializer, SerializerId,
 };
@@ -156,19 +156,14 @@ impl SerializationBuilder {
       let ty = types
         .by_name(name)
         .ok_or_else(|| ExtensionError::new("ClassNotFoundException", format!("No serializable type named [{name}]")))?;
-      let serializer = serializers.get(alias).ok_or_else(|| {
-        ExtensionError::new("IllegalArgumentException", format!("No serializer with alias [{alias}]"))
-      })?;
+      let serializer = serializers.get(alias).ok_or_else(|| SerializationSetupError::UnknownAlias(alias.clone()))?;
       bindings.push((ty.clone(), Arc::clone(serializer)));
     }
     for detail in details {
       for ty in detail.use_for {
         let name = ty.name();
         if types.by_name(name) != Some(&ty) {
-          return Err(ExtensionError::new(
-            "IllegalArgumentException",
-            format!("No matching registered type for direct binding [{name}]. Register it in SerializerFactoryContext::types."),
-          ));
+          return Err(SerializationSetupError::UnregisteredType(String::from(name)).into());
         }
         bindings.push((ty, Arc::clone(&detail.serializer)));
       }

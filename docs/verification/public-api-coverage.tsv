@@ -2267,6 +2267,7 @@ pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
 pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buffer
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
+pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	wildcard-index
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
 pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
@@ -2283,6 +2284,7 @@ pub enum fraktor_actor_kernel::kernel::pattern::StatusAskError	gap-actor-time
 pub enum fraktor_actor_kernel::kernel::pattern::backoff::BackoffOptions	backoff-supervisor
 pub enum fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError<E>	data-value
 pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
+pub enum fraktor_actor_kernel::kernel::routing::RouterDeliveryError	data-value
 pub enum fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey	data-value
 pub enum fraktor_actor_kernel::kernel::routing::router_config::PoolKind	data-value
 pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	serialization-errors-and-null
@@ -3728,7 +3730,7 @@ pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Bounde
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::with_conditions(max_capacity: usize, backing: Option<B>, locks: &dyn LockFactory, not_empty: Box<dyn QueueCondition>, not_full: Box<dyn QueueCondition>) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::with_identity(mut self, same_reference: fn (&E, &E) -> bool) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator::has_next(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator::remove(&mut self)	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator::remove(&mut self) -> Result<(), QueueIteratorError>	bounded-blocking-queue-iterator
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget::add(&mut self, element: E)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget::storage_address(&self) -> * const ()	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::into_element(self) -> E	gap-collections
@@ -4047,6 +4049,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_error(&self) -> bo
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::is_success(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::match_reply(reply: Option<&Self>) -> Option<Result<&Message, &(dyn Error + Send + Sync + 'static)>>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::success(value: impl Any + Send + Sync) -> Self	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError::recipient(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_auto_reset(mut self, reset_backoff: Duration) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_handler_while_stopped(mut self, handler: ActorRef) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions::with_manual_reset(mut self) -> Self	backoff-supervisor
@@ -8155,6 +8158,7 @@ pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Overflow	serialization
 pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Underflow	serialization-buffer
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::BigEndian	gap-collections
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::LittleEndian	gap-collections
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError::NothingToRemove	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::reset_multiplier: f64	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::width_multiplier: i32	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::counter_bits: i32	gap-collections
@@ -8236,6 +8240,8 @@ pub fraktor_actor_kernel::kernel::routing::Routee::ActorSelection(ActorSelection
 pub fraktor_actor_kernel::kernel::routing::Routee::Custom(Arc<dyn CustomRoutee>)	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::NoRoutee	gap-actor-routing
 pub fraktor_actor_kernel::kernel::routing::Routee::Several(Vec<Routee>)	gap-actor-routing
+pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::NoActorSystem	data-value
+pub fraktor_actor_kernel::kernel::routing::RouterDeliveryError::SystemNotRunning	data-value
 pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::Bytes(Vec<u8>)	data-value
 pub fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey::String(String)	data-value
 pub fraktor_actor_kernel::kernel::routing::router_config::FromConfig::router_dispatcher: Option<String>	data-value
@@ -10867,6 +10873,7 @@ pub struct fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError	gap
 pub struct fraktor_actor_kernel::kernel::pattern::StatusAskFuture	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReply	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReplyAck	gap-actor-time
+pub struct fraktor_actor_kernel::kernel::pattern::UnsupportedRecipientError	data-value
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptions	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts	backoff-supervisor

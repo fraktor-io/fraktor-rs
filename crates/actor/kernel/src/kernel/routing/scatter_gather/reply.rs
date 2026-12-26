@@ -22,7 +22,6 @@ use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, ShardBoundary, SharedTables};
@@ -31,7 +30,7 @@ use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
   temporary_reply::TemporaryReply,
 };
-use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutException};
+use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutException, RouterDeliveryError};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -115,11 +114,8 @@ impl ScatterGatherReply {
     let timeout_key = match system.arm_scatter_gather_timeout(within, expire) {
       | Ok(key) => key,
       | Err(error) => {
-        let message = error.map_or_else(
-          || String::from("Scatter-gather requires a running system with a clock"),
-          |err| format!("{err}"),
-        );
-        request.complete(Message::new(Status::failure(IllegalStateException::new(message))));
+        let failure = error.map_or_else(|| Status::failure(RouterDeliveryError::SystemNotRunning), Status::failure);
+        request.complete(Message::new(failure));
         return None;
       },
     };
