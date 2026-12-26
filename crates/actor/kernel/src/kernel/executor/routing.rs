@@ -937,8 +937,13 @@ impl SharedTables {
   }
 
   /// Queues the `Watch` or `Unwatch` of a routee at `head` without asking for a
-  /// run. None is needed: `head` has not started, or this is its own run, or its
-  /// start is being refused and the close of its mailbox takes the message out.
+  /// run. None is needed, also when `head` is idle until then:
+  ///
+  /// - before the start of `head`, its first run takes the message;
+  /// - a retried start (`start_planned_pool`) is a part of the run of `head`, which
+  ///   takes system messages until none is left, and looks again before it goes idle;
+  /// - when the start of `head` is being refused, the close of its mailbox takes the
+  ///   message out.
   ///
   /// `RoutedActorCell.start` watches its routees itself, before `super.start()`
   /// uses the dispatcher of the head for the first time

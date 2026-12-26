@@ -2790,7 +2790,7 @@ impl SharedTables {
     }
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     if stop_started_children {
-      self.teardown_leftover_children(children, leftover_fn_refs);
+      self.teardown_children_of_refused_head(children, leftover_fn_refs);
     } else {
       self.detach_leftover_children_without_stopping(children, leftover_fn_refs);
     }
@@ -2875,8 +2875,9 @@ impl SharedTables {
     // closes here. Handle both started and unstarted children before any user
     // callbacks run so an unwind cannot leave open `Mailbox <-> ActorCell`
     // cycles.
+    // Only a pool head has started children before its own start: its routees.
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
-    self.teardown_leftover_children(children, leftover_fn_refs);
+    self.teardown_children_of_refused_head(children, leftover_fn_refs);
     if !parent_leftovers.is_empty() {
       self.teardown_leftover_children(parent_leftovers, Vec::new());
     }
@@ -2930,14 +2931,21 @@ impl SharedTables {
       }
     }
     for child in &started {
-      // `RoutedActorCell.start` leaves the routee that did not start as it is
-      // (`RoutedActorCell.scala:114-130`).
-      if Self::is_start_refused(child) {
-        Self::leave_running_without_parent(child);
-      } else {
-        self.stop(child);
-      }
+      self.stop(child);
     }
+  }
+
+  /// Tears down what a router head leaves whose own start was refused.
+  ///
+  /// `RoutedActorCell.start` leaves the routee that did not start as it is
+  /// (`RoutedActorCell.scala:114-130`). Every other parent stops such a child
+  /// with the rest (`dungeon/FaultHandling.scala:188`,
+  /// `dungeon/Children.scala:132-146`).
+  fn teardown_children_of_refused_head(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
+    let (refused, others): (Vec<_>, Vec<_>) =
+      children.into_iter().partition(|child| Self::has_started(child) && Self::is_start_refused(child));
+    self.detach_leftover_children_without_stopping(refused, Vec::new());
+    self.teardown_leftover_children(others, fn_refs);
   }
 
   fn is_start_refused(child: &ActorRef) -> bool {
