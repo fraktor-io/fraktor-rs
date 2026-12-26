@@ -22,7 +22,7 @@ tokio = { version = "1", default-features = false, features = ["io-util", "net",
 
 [dev-dependencies]
 serde_json = "1.0"
-tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "time"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 
 [[test]]
 name = "tokio_remote_tcp_mbt_test"
