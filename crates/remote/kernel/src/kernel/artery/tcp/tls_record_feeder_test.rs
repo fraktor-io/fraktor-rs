@@ -176,9 +176,10 @@ fn reports_the_close_notify_of_the_peer() {
   // Accepted plaintext goes out before the answer.
   let mut sent = Vec::new();
   feeder.wrap(b"rest", &mut sent).expect("plaintext");
-  feeder.close_outbound();
+  assert_eq!(feeder.handshake_status(), TlsHandshakeStatus::NeedWrap, "the answer is still owed");
   let result = feeder.wrap(&[], &mut sent).expect("the answer");
   assert_eq!((result.status, sent), (TlsEngineStatus::Closed, b"restclose".to_vec()));
+  assert!(feeder.is_outbound_done());
   let result = feeder.unwrap(&closed, &mut Vec::new()).expect("nothing more");
   assert_eq!((result.status, result.handshake_status), (TlsEngineStatus::Closed, TlsHandshakeStatus::NotHandshaking));
 }
