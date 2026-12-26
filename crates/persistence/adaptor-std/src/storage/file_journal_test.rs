@@ -50,6 +50,8 @@ use crate::storage::{
   FileDurableStateStore, LocalSnapshotStore,
 };
 
+mod file_journal_log_turn_mbt_test;
+
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
 struct TempDir(PathBuf);
