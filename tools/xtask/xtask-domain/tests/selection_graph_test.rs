@@ -2,10 +2,11 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
 use xtask_domain::{
+  audit::{audit, Capture, Job, Step},
   derive::{self, Edges, Kind},
-  evidence::{bound, RunBinding},
+  evidence::{bound, RunBinding, VerifyError},
   graph::{combined, Inventory, Node},
-  selection::{select, Change},
+  selection::{select, Change, Plan},
 };
 
 fn added(path: &str) -> Change<'_> {
@@ -273,7 +274,7 @@ fn evidence_run_binding_and_stage_filtering() {
   assert!(!bound(binding, RunBinding { stage: "group", ..binding }));
 
   let mut plan = select(&[added("tools/xtask/xtask-domain/src/release.rs")]).unwrap();
-  plan.apply_stage("draft", 1, false, false, false);
+  plan.apply_stage("draft", 1, false, false, false, false);
   assert!(plan.required.contains(&"fast-gates"));
   assert!(!plan.required.contains(&"tools-locked"));
 }
@@ -304,7 +305,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Draft PR attempt 1 with Markdown changes omits docs-ci/hygiene (skipped by docs-ci.yml).
   let mut draft_a1_plan = select(&[added("docs/guide.md")]).unwrap();
-  draft_a1_plan.apply_stage("draft", 1, false, false, false);
+  draft_a1_plan.apply_stage("draft", 1, false, false, false, false);
   assert!(!draft_a1_plan.independent.contains(&"docs-ci/hygiene"));
   let draft_a1_capture = Capture {
     binding: binding("draft", 1),
@@ -321,12 +322,12 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Mixed product + Markdown draft PR attempt 1 also omits docs-ci/hygiene.
   let mut mixed_a1_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs"), added("README.md")]).unwrap();
-  mixed_a1_plan.apply_stage("draft", 1, false, false, true);
+  mixed_a1_plan.apply_stage("draft", 1, false, false, true, false);
   assert!(!mixed_a1_plan.independent.contains(&"docs-ci/hygiene"));
 
   // Draft PR attempt 2 retains docs-ci/hygiene and rejects skipped check.
   let mut draft_a2_plan = select(&[added("docs/guide.md")]).unwrap();
-  draft_a2_plan.apply_stage("draft", 2, false, false, false);
+  draft_a2_plan.apply_stage("draft", 2, false, false, false, false);
   assert!(draft_a2_plan.independent.contains(&"docs-ci/hygiene"));
   let draft_a2_skipped = Capture {
     binding: binding("draft", 2),
@@ -344,7 +345,7 @@ fn draft_attempt_one_excludes_docs_hygiene_while_retry_and_ready_require_it() {
 
   // Ready PR attempt 1 retains docs-ci/hygiene and rejects skipped check.
   let mut ready_a1_plan = select(&[added("docs/guide.md")]).unwrap();
-  ready_a1_plan.apply_stage("ready", 1, false, false, false);
+  ready_a1_plan.apply_stage("ready", 1, false, false, false, false);
   assert!(ready_a1_plan.independent.contains(&"docs-ci/hygiene"));
   let ready_a1_skipped = Capture {
     binding: binding("ready", 1),
@@ -432,6 +433,8 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
         Step { name: "Count the clones per message with coverage", conclusion: "success" },
       ]),
       job("Run CI / execution-host-link-check", vec![]),
+      job("Run CI / itf-mbt", vec![]),
+      job("Run CI / quint-pr-checks", vec![]),
       job("Run CI / quint (mbt 1/2)", vec![]),
       job("Run CI / quint (mbt 2/2)", vec![]),
       job("Run CI / quint (mutants)", vec![]),
@@ -514,7 +517,7 @@ fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
 
   // Independent Docs CI check with mismatched head fails.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("ready", 1, false, false, false);
+  docs_plan.apply_stage("ready", 1, false, false, false, false);
   let bad_docs = Capture {
     binding,
     jobs: vec![
@@ -563,14 +566,14 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
     base,
     head,
     source: Some(source),
-    parts: 2,
-    shards: 3,
+    parts: 0,
+    shards: 0,
     run: 99,
     attempt: 1,
     stage: "draft",
   };
   let mut draft_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  draft_plan.apply_stage("draft", 1, false, false, false);
+  draft_plan.apply_stage("draft", 1, false, false, false, false);
   let draft_capture = Capture {
     binding: draft_binding,
     jobs:    vec![
@@ -603,7 +606,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   // passes.
   let ready_binding = RunBinding { stage: "ready", ..draft_binding };
   let mut config_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
-  config_plan.apply_stage("ready", 1, false, false, false);
+  config_plan.apply_stage("ready", 1, false, false, false, false);
   assert!(!config_plan.required.contains(&"quint-shards"));
   let config_capture = Capture {
     binding: ready_binding,
@@ -619,9 +622,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
       mk_job("Run CI / no-std-reentry", "skipped", vec![]),
       mk_job("Run CI / kernel-no-std", "skipped", vec![]),
       mk_job("Run CI / execution-host-link-check", "skipped", vec![]),
-      mk_job("Run CI / quint (mbt 1/2)", "success", vec![]),
-      mk_job("Run CI / quint (mbt 2/2)", "success", vec![]),
-      mk_job("Run CI / quint (mutants)", "success", vec![]),
+      mk_job("Run CI / itf-mbt", "success", vec![]),
     ],
     checks:  vec![],
   };
@@ -631,7 +632,7 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   // quint-shards.
   let mut config_with_tools_plan =
     select(&[added("crates/fraktor-config/src/lib.rs"), added("crates/fraktor-config/build.rs")]).unwrap();
-  config_with_tools_plan.apply_stage("ready", 1, false, false, true);
+  config_with_tools_plan.apply_stage("ready", 1, false, false, true, false);
   assert!(config_with_tools_plan.required.contains(&"quint-shards"));
   assert_eq!(
     audit(&config_with_tools_plan, &config_capture),
@@ -688,7 +689,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   };
 
   let mut product_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
-  product_plan.apply_stage("group", 1, false, false, false);
+  product_plan.apply_stage("group", 1, false, false, false, false);
   assert_eq!(product_plan.required, vec![
     "trusted-base",
     "candidate",
@@ -699,7 +700,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
   ]);
 
   let mut both_plan = select(&[added("tools/xtask/xtask-domain/src/selection.rs")]).unwrap();
-  both_plan.apply_stage("group", 1, false, false, true);
+  both_plan.apply_stage("group", 1, false, false, true, false);
   assert!(both_plan.required.contains(&"tools-locked"));
   assert!(both_plan.required.contains(&"merge-group-preflight"));
   assert!(both_plan.required.contains(&"merge-group-tests"));
@@ -792,7 +793,7 @@ fn audit_enforces_merge_group_pipeline_obligations() {
 
   // Docs-only merge_group requires docs-check and omits merge-group pipeline jobs.
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("group", 1, false, false, false);
+  docs_plan.apply_stage("group", 1, false, false, false, false);
   assert_eq!(docs_plan.required, vec!["trusted-base", "candidate", "docs-check"]);
   let docs_capture = Capture {
     binding: group_binding,
@@ -831,7 +832,7 @@ fn normalize_preserves_check_provenance_and_blocks_forged_primary_obligations() 
     stage: "ready",
   };
   let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
-  docs_plan.apply_stage("ready", 2, false, false, false);
+  docs_plan.apply_stage("ready", 2, false, false, false, false);
 
   // Head-only checks (missing run/attempt) must not satisfy run-scoped primary obligations.
   let unverified_primary = Capture {
@@ -919,4 +920,159 @@ fn normalize_preserves_check_provenance_and_blocks_forged_primary_obligations() 
     ],
   };
   assert!(audit(&docs_plan, &verified_provenance).is_ok());
+}
+
+const HEAD: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+fn cached_mbt_binding(event: &'static str, stage: &'static str) -> RunBinding<'static> {
+  RunBinding {
+    event,
+    base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    head: HEAD,
+    source: (event == "pull_request").then_some("cccccccccccccccccccccccccccccccccccccccc"),
+    parts: 0,
+    shards: 0,
+    run: 3018,
+    attempt: 1,
+    stage,
+  }
+}
+
+fn job_of(name: &'static str, conclusion: &'static str) -> Job<'static> {
+  Job { name, conclusion, head: HEAD, run: 3018, attempt: 1, steps: vec![] }
+}
+
+/// A Ready product pull request as `ci.yml` runs it since #2925: `itf-mbt` runs and every live
+/// Quint job is skipped.
+fn ready_product_capture() -> Capture<'static> {
+  let mut lints = job_of("Run CI / check-lints", "success");
+  lints.steps.push(Step { name: "syn checker", conclusion: "success" });
+  Capture {
+    binding: cached_mbt_binding("pull_request", "ready"),
+    jobs:    vec![
+      job_of("Run CI / trusted-base", "success"),
+      job_of("Run CI / candidate", "success"),
+      job_of("Run CI / fast-gates", "success"),
+      job_of("Run CI / check", "success"),
+      lints,
+      job_of("Run CI / check-tools", "skipped"),
+      job_of("Run CI / windows", "success"),
+      job_of("Run CI / id-allocator", "success"),
+      job_of("Run CI / itf-mbt", "success"),
+      job_of("Run CI / quint-pr-checks", "skipped"),
+      job_of("Run CI / quint-parts", "skipped"),
+      job_of("Run CI / quint", "skipped"),
+    ],
+    checks:  vec![],
+  }
+}
+
+fn ready_product_plan(quint_pr_checks: bool) -> Plan {
+  let mut plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  plan.apply_stage("ready", 1, false, false, false, quint_pr_checks);
+  plan
+}
+
+fn conclude(capture: &mut Capture<'static>, name: &str, conclusion: &'static str) {
+  capture.jobs.iter_mut().find(|job| job.name == name).unwrap().conclusion = conclusion;
+}
+
+#[test]
+fn ready_product_pr_accepts_cached_itf_mbt_and_rejects_it_missing_skipped_or_failed() {
+  let plan = ready_product_plan(false);
+  assert!(plan.required.contains(&"itf-mbt"));
+  assert!(!plan.required.contains(&"quint-end"));
+  let accepted = ready_product_capture();
+  let rows = audit(&plan, &accepted).unwrap();
+  assert_eq!(rows.iter().filter(|row| row.obligation == "itf-mbt" && row.passed).count(), 1);
+
+  let missing = Err(VerifyError::MissingObligation("itf-mbt".into()));
+  let mut absent = accepted.clone();
+  absent.jobs.retain(|job| job.name != "Run CI / itf-mbt");
+  assert_eq!(audit(&plan, &absent), missing);
+
+  let mut skipped = accepted.clone();
+  conclude(&mut skipped, "Run CI / itf-mbt", "skipped");
+  assert_eq!(audit(&plan, &skipped), missing);
+
+  for conclusion in ["failure", "cancelled", "timed_out"] {
+    let mut failed = accepted.clone();
+    conclude(&mut failed, "Run CI / itf-mbt", conclusion);
+    assert_eq!(audit(&plan, &failed), Err(VerifyError::FailedObligation("itf-mbt".into())), "{conclusion}");
+  }
+
+  // The live matrix is no substitute for the cached replay.
+  let mut live_only = absent;
+  live_only.binding.parts = 1;
+  live_only.binding.shards = 1;
+  live_only.jobs.push(job_of("Run CI / quint (mbt)", "success"));
+  assert_eq!(audit(&plan, &live_only), missing);
+}
+
+#[test]
+fn ready_product_pr_requires_quint_pr_checks_only_when_the_change_selects_it() {
+  let plan = ready_product_plan(true);
+  let mut capture = ready_product_capture();
+  assert_eq!(audit(&plan, &capture), Err(VerifyError::MissingObligation("quint-pr-checks".into())));
+  conclude(&mut capture, "Run CI / quint-pr-checks", "success");
+  assert!(audit(&plan, &capture).is_ok());
+  conclude(&mut capture, "Run CI / quint-pr-checks", "failure");
+  let failed = Err(VerifyError::FailedObligation("quint-pr-checks".into()));
+  assert_eq!(audit(&plan, &capture), failed);
+  assert_eq!(audit(&ready_product_plan(false), &capture), failed);
+
+  for stage in ["draft", "group"] {
+    let mut plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+    plan.apply_stage(stage, 1, false, false, true, true);
+    assert!(!plan.required.contains(&"itf-mbt") && !plan.required.contains(&"quint-pr-checks"), "{stage}");
+  }
+}
+
+#[test]
+fn live_quint_matrix_is_verified_wherever_it_is_declared_or_ran() {
+  let plan = ready_product_plan(false);
+  let mut ready = ready_product_capture();
+  ready.binding.parts = 2;
+  ready.binding.shards = 3;
+  assert_eq!(audit(&plan, &ready), Err(VerifyError::InvalidMatrixParts { expected: 2, actual: 0 }));
+
+  let mut group_plan = select(&[added("crates/fraktor-config/src/lib.rs")]).unwrap();
+  group_plan.apply_stage("group", 1, false, false, false, false);
+  let mut preflight = job_of("Run CI / merge-group-preflight", "success");
+  preflight.steps.push(Step { name: "syn checker", conclusion: "success" });
+  let mut binding = cached_mbt_binding("merge_group", "group");
+  binding.parts = 2;
+  binding.shards = 3;
+  let group = Capture {
+    binding,
+    jobs: vec![
+      job_of("Run CI / trusted-base", "success"),
+      job_of("Run CI / candidate", "success"),
+      job_of("Run CI / fast-gates", "success"),
+      preflight,
+      job_of("Run CI / merge-group-tests (1)", "success"),
+      job_of("Run CI / merge-group-tests (2)", "success"),
+    ],
+    checks: vec![],
+  };
+  for (plan, mut capture) in [(&plan, ready), (&group_plan, group)] {
+    capture.jobs.extend([
+      job_of("Run CI / quint (mbt 1/2)", "success"),
+      job_of("Run CI / quint (mbt 2/2)", "success"),
+      job_of("Run CI / quint (mutants)", "success"),
+    ]);
+    assert!(audit(plan, &capture).is_ok());
+
+    let mut undeclared = capture.clone();
+    undeclared.binding.parts = 0;
+    undeclared.binding.shards = 0;
+    assert_eq!(audit(plan, &undeclared), Err(VerifyError::InvalidMatrixParts { expected: 0, actual: 2 }));
+
+    let mut missing = capture.clone();
+    missing.jobs.retain(|job| job.name != "Run CI / quint (mbt 2/2)");
+    assert_eq!(audit(plan, &missing), Err(VerifyError::InvalidShardCount { expected: 3, actual: 2 }));
+
+    conclude(&mut capture, "Run CI / quint (mbt 2/2)", "failure");
+    assert_eq!(audit(plan, &capture), Err(VerifyError::FailedObligation("quint-shard:mbt:2/2".into())));
+  }
 }

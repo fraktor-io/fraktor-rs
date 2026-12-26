@@ -39,6 +39,7 @@ const SPEC: &str = "specs/selection.qnt";
 const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
 const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
 const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";
+const PRODUCT_SPEC: &str = "crates/fraktor-actor-kernel/specs/boundary/fixture_boundary.qnt";
 const PRODUCT_BUILD_SCRIPT: &str = "crates/fraktor-actor-kernel/build.rs";
 const DOCS_FILE: &str = "docs/guide.md";
 
@@ -119,6 +120,9 @@ enum Mutant {
   DropSynChecker,
   DropQuintShardsStep,
   DropMacOsPlatform,
+  DropItfMbt,
+  FailItfMbt,
+  DropQuintPrChecks,
   DropQuintShard,
   DropMergeGroupPreflight,
   DropMergeGroupTestsShard,
@@ -147,6 +151,10 @@ struct CaseInput {
   quint_shards_step_ok:     bool,
   exec_host_linux_ok:       bool,
   exec_host_mac_ok:         bool,
+  itf_mbt:                  String,
+  quint_pr_checks_required: bool,
+  quint_pr_checks:          String,
+  live_quint:               String,
   parts_ok:                 bool,
   shards_ok:                bool,
   merge_group_preflight_ok: bool,
@@ -195,12 +203,24 @@ fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u3
     "Run CI / no-std-reentry",
     "Run CI / kernel-no-std",
     "Run CI / execution-host-link-check",
+    "Run CI / itf-mbt",
+    "Run CI / quint-pr-checks",
     "Run CI / quint-parts",
-    "Run CI / quint (mbt 1/2)",
-    "Run CI / quint (mbt 2/2)",
   ] {
     jobs.push(job(name, head, run, attempt, "skipped", json!([])));
   }
+}
+
+/// The live Quint matrix: `mbt` in two shards and `mutants` in one.
+fn push_live_quint_jobs(jobs: &mut Vec<Value>, case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) {
+  if case.live_quint != "ran" {
+    return;
+  }
+  jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "success", json!([])));
+  if case.shards_ok && mutant != Mutant::DropQuintShard {
+    jobs.push(job("Run CI / quint (mbt 2/2)", head, run, attempt, "success", json!([])));
+  }
+  jobs.push(job("Run CI / quint (mutants)", head, run, attempt, "success", json!([])));
 }
 
 fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) -> Vec<Value> {
@@ -240,6 +260,7 @@ fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant
     jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "skipped", json!([])));
   }
   push_skipped_pr_jobs(&mut jobs, head, run, attempt);
+  push_live_quint_jobs(&mut jobs, case, head, run, attempt, mutant);
   jobs
 }
 
@@ -270,7 +291,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     jobs.push(job(CHECK_TOOLS_JOB_NAME, head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
     jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "skipped", json!([])));
-    jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / itf-mbt", head, run, attempt, &case.itf_mbt, json!([])));
     return jobs;
   }
 
@@ -320,11 +341,15 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     if case.exec_host_mac_ok && mutant != Mutant::DropMacOsPlatform {
       jobs.push(job("Run CI / execution-host-link-check", head, run, attempt, "success", json!([])));
     }
-    jobs.push(job("Run CI / quint (mbt 1/2)", head, run, attempt, "success", json!([])));
-    if case.shards_ok && mutant != Mutant::DropQuintShard {
-      jobs.push(job("Run CI / quint (mbt 2/2)", head, run, attempt, "success", json!([])));
-    }
-    jobs.push(job("Run CI / quint (mutants)", head, run, attempt, "success", json!([])));
+    let itf_mbt = match mutant {
+      | Mutant::DropItfMbt => "skipped",
+      | Mutant::FailItfMbt => "failure",
+      | _ => &case.itf_mbt,
+    };
+    jobs.push(job("Run CI / itf-mbt", head, run, attempt, itf_mbt, json!([])));
+    let quint_pr_checks = if mutant == Mutant::DropQuintPrChecks { "skipped" } else { &case.quint_pr_checks };
+    jobs.push(job("Run CI / quint-pr-checks", head, run, attempt, quint_pr_checks, json!([])));
+    push_live_quint_jobs(&mut jobs, case, head, run, attempt, mutant);
   }
 
   jobs
@@ -344,6 +369,10 @@ fn map_cli_outcome(output: &Output) -> String {
     "missing-merge-group-tests".to_owned()
   } else if line == "missing-obligation: syn_checker" {
     "missing-syn-checker".to_owned()
+  } else if line == "missing-obligation: itf-mbt" {
+    "missing-itf-mbt".to_owned()
+  } else if line == "missing-obligation: quint-pr-checks" {
+    "missing-quint-pr-checks".to_owned()
   } else if line == "missing-obligation: quint-shards" {
     "missing-quint-shards-step".to_owned()
   } else if line == "missing-obligation: docs-ci/hygiene" {
@@ -373,7 +402,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   git(dir, &["init", "--template=", "-q"]);
 
   let base = commit_files(dir, &["README.md", "Cargo.toml", PRODUCT_MANIFEST], &[]);
-  let changed_files: Vec<&str> = match case.route.as_str() {
+  let mut changed_files: Vec<&str> = match case.route.as_str() {
     | "product" if case.check_tools_required => vec![PRODUCT_FILE, PRODUCT_BUILD_SCRIPT],
     | "product" => vec![PRODUCT_FILE],
     | "tools" => vec![TOOL_FILE],
@@ -381,6 +410,9 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     | "both" => vec![TOOL_FILE, PRODUCT_FILE],
     | other => panic!("unexpected route {other}"),
   };
+  if case.quint_pr_checks_required {
+    changed_files.push(PRODUCT_SPEC);
+  }
   let event = if case.stage == "group" { "merge_group" } else { "pull_request" };
   let (head, source) = if event == "pull_request" {
     let tip = commit_files(dir, &changed_files, &[&base]);
@@ -400,7 +432,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     (group, None)
   };
 
-  let (parts, shards) = if case.stage == "group" { (0, 0) } else { (if case.parts_ok { 2 } else { 3 }, 3) };
+  let (parts, shards) = if case.live_quint == "none" { (0, 0) } else { (if case.parts_ok { 2 } else { 3 }, 3) };
   let run_id = if case.binding_ok { 17 } else { 0 };
   let domain_binding = RunBinding {
     event,
@@ -591,7 +623,7 @@ fn divergence(mutant: Mutant) -> Divergence {
 fn replays_selection_trace() {
   let (result, log) = replay(Mutant::None);
   result.expect("every verdict of the spec must be the verdict of the CLI");
-  assert_eq!(log.len(), 21);
+  assert_eq!(log.len(), 31);
 }
 
 #[test]
@@ -629,9 +661,42 @@ fn missing_macos_platform_diverges() {
 
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn missing_itf_mbt_diverges() {
+  assert_eq!(divergence(Mutant::DropItfMbt), Divergence {
+    step:     0,
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-itf-mbt".to_owned(),
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn failed_itf_mbt_diverges() {
+  assert_eq!(divergence(Mutant::FailItfMbt), Divergence {
+    step:     0,
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "failed-obligation".to_owned(),
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn missing_quint_pr_checks_diverges() {
+  assert_eq!(divergence(Mutant::DropQuintPrChecks), Divergence {
+    step:     24,
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-quint-pr-checks".to_owned(),
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_quint_shard_diverges() {
   assert_eq!(divergence(Mutant::DropQuintShard), Divergence {
-    step:     0,
+    step:     27,
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "invalid-shard-count".to_owned(),

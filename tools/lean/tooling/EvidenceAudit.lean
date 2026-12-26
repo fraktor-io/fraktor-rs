@@ -164,6 +164,17 @@ theorem part_shards_complete_iff (declared_total unique_count : Std.U8) (all_in_
     · simp [evidence_policy.part_shards_complete, hd, hu]
     · simp [evidence_policy.part_shards_complete, hd, hu]
 
+/-- The live Quint matrix is left unverified iff the run declares neither parts nor shards and shows no
+live Quint job (`current.liveQuint == "none"` in `tools/xtask/specs/selection.qnt`). -/
+theorem verifies_live_quint_iff (declared_parts declared_shards : Std.U8) (ran : Bool) :
+    evidence_policy.verifies_live_quint declared_parts declared_shards ran = ok true ↔
+      declared_parts ≠ 0#u8 ∨ declared_shards ≠ 0#u8 ∨ ran = true := by
+  by_cases hp : declared_parts = 0#u8
+  · by_cases hs : declared_shards = 0#u8
+    · simp [evidence_policy.verifies_live_quint, hp, hs]
+    · simp [evidence_policy.verifies_live_quint, hp, hs]
+  · simp [evidence_policy.verifies_live_quint, hp]
+
 /-- `check_quint_shards` succeeds iff both expected counts are non-zero, actual part and shard
 counts match expected, and every part has a complete `1..=n` shard set. -/
 theorem check_quint_shards_ok_iff
@@ -183,6 +194,19 @@ theorem check_quint_shards_ok_iff
         · cases all_parts_complete <;> simp [evidence_policy.check_quint_shards, hep, hap, hes, has]
         · simp [evidence_policy.check_quint_shards, hep, hap, hes, has]
     · simp [evidence_policy.check_quint_shards, hep, hap]
+
+/-- A live matrix that ran without being declared, or was declared without running, never passes. -/
+theorem undeclared_or_absent_live_quint_rejected
+    (declared_parts actual_parts declared_shards actual_shards : Std.U8) (complete : Bool)
+    (h : (declared_parts = 0#u8 ∨ declared_shards = 0#u8) ∨
+      (actual_parts = 0#u8 ∨ actual_shards = 0#u8)) :
+    evidence_policy.check_quint_shards declared_parts actual_parts declared_shards actual_shards complete ≠
+      ok .Ok := by
+  intro hok
+  obtain ⟨hp, hap, hs, has, _⟩ := (check_quint_shards_ok_iff _ _ _ _ _).mp hok
+  subst hap
+  subst has
+  rcases h with (h | h) | (h | h) <;> contradiction
 
 /-- Zero expected matrix parts is always rejected as `InvalidMatrixParts`. -/
 theorem check_quint_shards_zero_parts_rejected
@@ -234,19 +258,19 @@ theorem retain_independent_website_and_semantic
   ⟨rfl, rfl, rfl⟩
 
 /-- Draft PRs retain only `BaseIdentity`, `DocsCheck`, and `FastGates` from required obligations
-(never `QuintShardsStep`, `ToolsGate`, or `ProductOnly`). -/
+(never `QuintShardsStep`, `QuintPrChecks`, `ToolsGate`, or `ProductOnly`). -/
 theorem retain_required_draft_iff (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
-    (check_tools : Bool) :
-    evidence_policy.retain_required kind route .Draft check_tools = ok true ↔
+    (check_tools quint_pr_checks : Bool) :
+    evidence_policy.retain_required kind route .Draft check_tools quint_pr_checks = ok true ↔
       kind = .BaseIdentity ∨ kind = .DocsCheck ∨ kind = .FastGates := by
   cases kind <;> simp [evidence_policy.retain_required]
 
-/-- Non-docs `merge_group` runs drop PR-only and `QuintShardsStep` obligations, keeping only
+/-- Non-docs `merge_group` runs drop PR-only, `QuintShardsStep`, and `QuintPrChecks` obligations, keeping only
 `BaseIdentity`, `FastGates`, and `ToolsGate`. -/
 theorem retain_required_group_non_docs_iff
-    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) (check_tools : Bool)
-    (h : route ≠ .Docs) :
-    evidence_policy.retain_required kind route .Group check_tools = ok true ↔
+    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
+    (check_tools quint_pr_checks : Bool) (h : route ≠ .Docs) :
+    evidence_policy.retain_required kind route .Group check_tools quint_pr_checks = ok true ↔
       kind = .BaseIdentity ∨ kind = .FastGates ∨ kind = .ToolsGate := by
   cases route with
   | Docs => exact absurd rfl h
@@ -256,20 +280,31 @@ theorem retain_required_group_non_docs_iff
 
 /-- On a ready PR, `QuintShardsStep` is retained iff `check-tools` is selected. -/
 theorem retain_required_ready_quint_shards_iff
-    (route : evidence_policy.RouteKind) (check_tools : Bool) :
-    evidence_policy.retain_required .QuintShardsStep route .Ready check_tools = ok check_tools :=
+    (route : evidence_policy.RouteKind) (check_tools quint_pr_checks : Bool) :
+    evidence_policy.retain_required .QuintShardsStep route .Ready check_tools quint_pr_checks =
+      ok check_tools :=
   rfl
 
-/-- Ready PRs retain every required obligation other than `QuintShardsStep` unconditionally and retain
-`QuintShardsStep` iff `check_tools = true`; docs-only `merge_group` runs exclude `QuintShardsStep`. -/
+/-- On a ready PR, `quint-pr-checks` is retained iff the change selects it. -/
+theorem retain_required_ready_quint_pr_checks_iff
+    (route : evidence_policy.RouteKind) (check_tools quint_pr_checks : Bool) :
+    evidence_policy.retain_required .QuintPrChecks route .Ready check_tools quint_pr_checks =
+      ok quint_pr_checks :=
+  rfl
+
+/-- Ready PRs retain `QuintShardsStep` iff `check_tools = true`, `QuintPrChecks` iff
+`quint_pr_checks = true`, and every other required obligation unconditionally; docs-only `merge_group`
+runs exclude both. -/
 theorem retain_required_ready_and_docs_group
-    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind) (check_tools : Bool) :
-    (evidence_policy.retain_required kind route .Ready check_tools = ok true ↔
-      kind ≠ .QuintShardsStep ∨ check_tools = true) ∧
-    (evidence_policy.retain_required kind .Docs .Group check_tools = ok true ↔
-      kind ≠ .QuintShardsStep) := by
+    (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
+    (check_tools quint_pr_checks : Bool) :
+    (evidence_policy.retain_required kind route .Ready check_tools quint_pr_checks = ok true ↔
+      (kind = .QuintShardsStep → check_tools = true) ∧
+      (kind = .QuintPrChecks → quint_pr_checks = true)) ∧
+    (evidence_policy.retain_required kind .Docs .Group check_tools quint_pr_checks = ok true ↔
+      kind ≠ .QuintShardsStep ∧ kind ≠ .QuintPrChecks) := by
   constructor
-  · cases kind <;> cases check_tools <;> simp [evidence_policy.retain_required]
+  · cases kind <;> cases check_tools <;> cases quint_pr_checks <;> simp [evidence_policy.retain_required]
   · cases kind <;> simp [evidence_policy.retain_required]
 
 /-- Primary (run-scoped) checks never inherit the capture's `run` or `attempt`; omitted fields

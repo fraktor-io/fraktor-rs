@@ -5,7 +5,8 @@ use std::{collections::BTreeMap, fmt, io, process::Command};
 
 use serde::Deserialize;
 use tools_check_domain::{
-  classify_path, combine_path, should_run_check_tools, CheckToolsInput, DiffState, EventKind, PathKind,
+  classify_path, classify_quint_pr_path, combine_path, combine_quint_pr_path, should_run_check_tools,
+  should_run_quint_pr_checks, CheckToolsInput, DiffState, EventKind, PathKind, QuintPrChecksInput, QuintPrDiffState,
 };
 use xtask_domain::{
   evidence::{bound, RunBinding},
@@ -214,17 +215,27 @@ fn rewrite_blob_keys(blobs: &BTreeMap<String, String>, crates: Option<&[Workspac
   blobs.iter().map(|(k, v)| (canonical_selection_path(k, crates), v.clone())).collect()
 }
 
+fn event_kind(event: &str) -> EventKind {
+  match event {
+    | "pull_request" => EventKind::PullRequest,
+    | "merge_group" => EventKind::MergeGroup,
+    | _ => EventKind::Other,
+  }
+}
+
+fn quint_pr_checks_needed(event: &str, docs_only: bool, changes: &[Change<'_>]) -> bool {
+  let diff = changes
+    .iter()
+    .fold(QuintPrDiffState::Empty, |diff, change| combine_quint_pr_path(diff, classify_quint_pr_path(change.path)));
+  should_run_quint_pr_checks(QuintPrChecksInput { event: event_kind(event), docs_only, diff })
+}
+
 fn check_tools_needed(
   event: &str,
   docs_only: bool,
   changes: &[Change<'_>],
   head_crates: Option<&[WorkspaceCrate]>,
 ) -> bool {
-  let event_kind = match event {
-    | "pull_request" => EventKind::PullRequest,
-    | "merge_group" => EventKind::MergeGroup,
-    | _ => EventKind::Other,
-  };
   let mut diff = DiffState::Empty;
   for change in changes {
     let kind = match normalize_crate_path(change.path, head_crates) {
@@ -233,7 +244,7 @@ fn check_tools_needed(
     };
     diff = combine_path(diff, kind);
   }
-  should_run_check_tools(CheckToolsInput { event: event_kind, docs_only, diff })
+  should_run_check_tools(CheckToolsInput { event: event_kind(event), docs_only, diff })
 }
 
 pub(crate) fn plan_for_trees(
@@ -292,12 +303,14 @@ pub(crate) fn plan_for_trees(
     combined(&norm_changes, &inventory(&norm_old, &norm_a), &inventory(&norm_new, &norm_b))
       .ok_or(PlanError::InvalidSelection)?;
   let check_tools = check_tools_needed(event, plan.route == "docs", &changes, head_crates.as_deref());
+  let quint_pr_checks = quint_pr_checks_needed(event, plan.route == "docs", &changes);
   plan.apply_stage(
     binding.stage,
     binding.attempt,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
     check_tools,
+    quint_pr_checks,
   );
   Ok(plan)
 }
