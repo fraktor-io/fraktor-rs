@@ -35,8 +35,10 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
   /// when the nested behavior changed or `None` when it is unchanged.
   fn start_nested(&self, ctx: &mut dyn ActorContext<O>) -> Result<Option<Behavior<O>>, ActorError>;
 
-  /// Delivers a statically typed outer message `O` to the interceptor.
-  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<PartialReceive<O>, ActorError>;
+  /// Delivers the statically typed outer message `O` in `slot` to the
+  /// interceptor. A message that the behavior gives back is in `slot` again, and
+  /// the answer is `unhandled`.
+  fn receive_in_place(&self, ctx: &mut dyn ActorContext<O>, slot: &mut Option<O>) -> Result<Behavior<O>, ActorError>;
 
   /// Delivers a type-erased message, routing through `around_receive` when it
   /// matches `O` or bypassing directly to the nested behavior otherwise.

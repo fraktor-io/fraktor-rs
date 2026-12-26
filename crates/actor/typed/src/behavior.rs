@@ -364,16 +364,38 @@ impl<T: 'static> Behavior<T> {
   /// Panics when this behavior is `same`, `unhandled` or deferred, which
   /// cannot handle an input before they are resolved or started.
   pub fn interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError> {
-    let received = match &self.kind {
-      | Kind::Empty => return Ok(PartialReceive::Unhandled(message)),
-      | Kind::Receive(behavior) => behavior.receive_partial(ctx, message)?,
-      | Kind::Intercepted(behavior) => behavior.receive(ctx, message)?,
-      | _ => return self.interpret(ctx, Input::Message(message)).map(PartialReceive::Handled),
+    let mut slot = Some(message);
+    let next = self.interpret_message_in_place(ctx, &mut slot)?;
+    Ok(PartialReceive::from_slot(next, slot))
+  }
+
+  /// Lets this behavior handle the message in `slot`, and returns the next
+  /// behavior. A message that the behavior gives back is in `slot` again, and
+  /// the answer is `unhandled`.
+  ///
+  /// Mirrors `Behavior.interpretMessage` (`Behavior.scala:274-275`), which hands
+  /// on a reference to the message. A message by value is copied by every call it
+  /// is passed through, so it stays in the slot until the handler takes it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] as [`Self::interpret_message`] does.
+  pub(crate) fn interpret_message_in_place(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    slot: &mut Option<T>,
+  ) -> Result<Behavior<T>, ActorError> {
+    let next = match &self.kind {
+      | Kind::Empty => return Ok(Behavior::unhandled()),
+      | Kind::Receive(behavior) => behavior.receive_in_place(ctx, slot)?,
+      | Kind::Intercepted(behavior) => behavior.receive_in_place(ctx, slot)?,
+      | _ => {
+        let message = slot.take().expect("the interpreter is handed a message");
+        return self.interpret(ctx, Input::Message(message));
+      },
     };
-    match received {
-      | PartialReceive::Handled(next) => next.start(ctx).map(PartialReceive::Handled),
-      | unhandled @ PartialReceive::Unhandled(_) => Ok(unhandled),
-    }
+    // `unhandled` starts as itself, also after a message was given back.
+    next.start(ctx)
   }
 
   /// Lets this behavior handle `signal`, and returns the next behavior.
@@ -456,7 +478,7 @@ impl<T: 'static> Behavior<T> {
       },
       | Kind::Intercepted(behavior) => {
         let next = match input {
-          | Input::Message(message) => behavior.receive(ctx, message)?.into_behavior(),
+          | Input::Message(message) => behavior.receive_in_place(ctx, &mut Some(message))?,
           | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
         };
         next.start(ctx)

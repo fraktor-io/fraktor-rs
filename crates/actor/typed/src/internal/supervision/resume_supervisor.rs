@@ -84,9 +84,26 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for ResumeSupervisor<T> {
     message: T,
     target: &ReceiveTarget<'_, T>,
   ) -> Result<PartialReceive<T>, ActorError> {
-    match FailureMatcher::run_intercepted(|| target.apply(ctx, message)) {
-      | Ok(received) => Ok(received),
-      | Err(error) => self.handle_error(ctx, error).map(PartialReceive::Handled),
+    let mut declined = None;
+    let next = self.around_receive_in_place(ctx, &mut Some(message), target, &mut declined)?;
+    Ok(PartialReceive::from_slot(next, declined))
+  }
+
+  fn around_receive_in_place(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    slot: &mut Option<T>,
+    target: &ReceiveTarget<'_, T>,
+    declined: &mut Option<T>,
+  ) -> Result<Behavior<T>, ActorError> {
+    match FailureMatcher::run_intercepted(|| target.apply_in_place(ctx, slot)) {
+      | Ok(next) => {
+        if slot.is_some() {
+          *declined = slot.take();
+        }
+        Ok(next)
+      },
+      | Err(error) => self.handle_error(ctx, error),
     }
   }
 

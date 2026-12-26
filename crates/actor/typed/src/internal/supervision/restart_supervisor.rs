@@ -625,15 +625,34 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
     message: T,
     target: &ReceiveTarget<'_, T>,
   ) -> Result<PartialReceive<T>, ActorError> {
+    let mut declined = None;
+    let next = self.around_receive_in_place(ctx, &mut Some(message), target, &mut declined)?;
+    Ok(PartialReceive::from_slot(next, declined))
+  }
+
+  fn around_receive_in_place(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    slot: &mut Option<T>,
+    target: &ReceiveTarget<'_, T>,
+    declined: &mut Option<T>,
+  ) -> Result<Behavior<T>, ActorError> {
     if self.is_restarting() {
-      self.stash_input(ctx, StashedInput::Message(message));
-      return Ok(PartialReceive::Handled(Behaviors::same()));
+      if let Some(message) = slot.take() {
+        self.stash_input(ctx, StashedInput::Message(message));
+      }
+      return Ok(Behaviors::same());
     }
-    match FailureMatcher::run_intercepted(|| target.apply(ctx, message)) {
-      | Ok(received) => Ok(received),
+    match FailureMatcher::run_intercepted(|| target.apply_in_place(ctx, slot)) {
+      | Ok(next) => {
+        if slot.is_some() {
+          *declined = slot.take();
+        }
+        Ok(next)
+      },
       | Err(error) => {
         let failed = target.behavior().clone();
-        self.handle_runtime_failure(ctx, error, Some(&failed)).map(PartialReceive::Handled)
+        self.handle_runtime_failure(ctx, error, Some(&failed))
       },
     }
   }

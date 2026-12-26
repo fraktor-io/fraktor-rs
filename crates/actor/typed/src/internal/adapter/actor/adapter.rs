@@ -39,10 +39,7 @@ use fraktor_actor_typed_domain::behavior::NextBehaviorStep;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{
-    poison_pill::PoisonPill, Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, PartialReceive, Signal,
-    Terminated,
-  },
+  behavior::{poison_pill::PoisonPill, Behavior, Behaviors, ChildFailed, MessageAdaptionFailure, Signal, Terminated},
   internal::{
     adapter::{
       actor::{ActorAdapterState, ActorContextAdapter, ComposedStoppingBehavior, TypeMismatchMessage},
@@ -189,22 +186,38 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_message(classic, message))
+  /// Handles what an envelope held, or nothing when its message was taken
+  /// before.
+  ///
+  /// `ActorAdapter.aroundReceive` takes a signal before a protocol message
+  /// (`ActorAdapter.scala:117-121`).
+  fn handle_carried(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
+    match slot {
+      | Some(message) if Self::is_poison_pill(message) => self.handle_signal(classic, &Signal::PoisonPill),
+      | Some(_) => self.handle_message(classic, slot),
+      | None => Ok(()),
+    }
   }
 
-  fn interpret_message(&mut self, classic: &mut ClassicActorContext<'_>, message: T) -> Result<(), ActorError> {
-    let interpreted = {
+  /// Handles the message in `slot`, which stays there until the behavior takes
+  /// it.
+  fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
+    UnstashException::unwrapping(|| self.interpret_message(classic, slot))
+  }
+
+  fn interpret_message(
+    &mut self,
+    classic: &mut ClassicActorContext<'_>,
+    slot: &mut Option<T>,
+  ) -> Result<(), ActorError> {
+    let next = {
       let mut context =
         ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
-      self.behavior.interpret_message(&mut context, message)?
+      self.behavior.interpret_message_in_place(&mut context, slot)?
     };
-    match interpreted {
-      | PartialReceive::Handled(next) => self.next(classic, next, || Some(CarriedMessage::<T>::empty().into_message())),
-      | PartialReceive::Unhandled(message) => {
-        self.next(classic, Behavior::unhandled(), || Some(CarriedMessage::new(message).into_message()))
-      },
-    }
+    self.next(classic, next, || {
+      Some(slot.take().map_or_else(CarriedMessage::<T>::empty, CarriedMessage::new).into_message())
+    })
   }
 
   fn handle_any_message(
@@ -511,12 +524,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   /// the kinds are tried does not change which branch takes an input.
   fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
-      // `ActorAdapter.aroundReceive` takes a signal before a protocol message.
-      match carried.take() {
-        | Some(message) if Self::is_poison_pill(&message) => self.handle_signal(classic, &Signal::PoisonPill)?,
-        | Some(message) => self.handle_message(classic, message)?,
-        | None => {},
-      }
+      self.handle_carried(classic, &mut carried.take())?;
     } else if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
       let signal = self.terminated(terminated);
       self.handle_signal(classic, &signal)?;
@@ -553,7 +561,9 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
       if let Some(run) = adapt.take() {
-        self.with_safely_adapted(classic, run, Self::handle_message)?;
+        self.with_safely_adapted(classic, run, |actor, classic, message| {
+          actor.handle_message(classic, &mut Some(message))
+        })?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<Box<dyn Any + Send>>>() {
       if let Some(run) = adapt.take() {
@@ -587,10 +597,10 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       self.handle_signal(classic, &Signal::PoisonPill)?;
     } else {
       match message.try_into_inner::<T>() {
-        | Ok(message) => self.handle_message(classic, message)?,
+        | Ok(message) => self.handle_message(classic, &mut Some(message))?,
         | Err(message) => {
           if let Some(message) = self.classic_message.and_then(|read| read(&message)) {
-            self.handle_message(classic, message)?;
+            self.handle_message(classic, &mut Some(message))?;
           } else {
             // Mirrors `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`):
             // a message of another type flows through message handling so

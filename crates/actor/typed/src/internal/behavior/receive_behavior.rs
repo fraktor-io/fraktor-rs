@@ -27,8 +27,10 @@ use crate::{
   internal::adapter::actor::TypeMismatchMessage,
 };
 
-/// Handles a message with the given function, which may give it back.
-type OnMessage<T> = Box<dyn Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync>;
+/// Handles the message in the slot with the given function, which puts it back
+/// into the slot when it does not take it.
+type OnMessage<T> =
+  Box<dyn Fn(&mut dyn ActorContext<T>, &mut Option<T>) -> Result<Behavior<T>, ActorError> + Send + Sync>;
 
 /// Handles a signal with the given function.
 type OnSignal<T> = Box<dyn Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync>;
@@ -47,17 +49,38 @@ pub(crate) struct ReceiveBehavior<T: 'static> {
 }
 
 impl<T: 'static> ReceiveBehavior<T> {
-  pub(crate) fn new(on_message: OnMessage<T>, on_signal: Option<OnSignal<T>>) -> Self {
-    Self { on_message, on_signal }
+  /// Hands every message to `on_message`, which takes it for good.
+  pub(crate) fn total(
+    on_message: impl Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+    on_signal: Option<OnSignal<T>>,
+  ) -> Self {
+    let on_message = move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| on_message(ctx, Self::take(slot));
+    Self { on_message: Box::new(on_message), on_signal }
   }
 
-  /// Hands `message` to the function, which may give it back unhandled.
-  pub(crate) fn receive_partial(
+  /// Hands every message to `on_message`, which may give it back unhandled.
+  pub(crate) fn partial(
+    on_message: impl Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
+  ) -> Self {
+    let on_message = move |ctx: &mut dyn ActorContext<T>, slot: &mut Option<T>| {
+      Ok(on_message(ctx, Self::take(slot))?.into_behavior_returning(slot))
+    };
+    Self { on_message: Box::new(on_message), on_signal: None }
+  }
+
+  /// Takes the message that the interpreter has put into `slot`.
+  fn take(slot: &mut Option<T>) -> T {
+    slot.take().expect("a behavior is handed a message")
+  }
+
+  /// Hands the message in `slot` to the function. A message that the function
+  /// gives back is in `slot` again, and the answer is `unhandled`.
+  pub(crate) fn receive_in_place(
     &self,
     ctx: &mut dyn ActorContext<T>,
-    message: T,
-  ) -> Result<PartialReceive<T>, ActorError> {
-    (self.on_message)(ctx, message)
+    slot: &mut Option<T>,
+  ) -> Result<Behavior<T>, ActorError> {
+    (self.on_message)(ctx, slot)
   }
 
   /// Downcasts a type-erased `message` to `T` and hands it to the function,
@@ -85,13 +108,15 @@ impl<T: 'static> ReceiveBehavior<T> {
         },
       }
     };
-    self.receive_partial(ctx, typed)
+    let mut slot = Some(typed);
+    let next = self.receive_in_place(ctx, &mut slot)?;
+    Ok(PartialReceive::from_slot(next, slot))
   }
 }
 
 impl<T: 'static> ExtensibleBehavior<T> for ReceiveBehavior<T> {
   fn receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError> {
-    Ok(self.receive_partial(ctx, message)?.into_behavior())
+    self.receive_in_place(ctx, &mut Some(message))
   }
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {

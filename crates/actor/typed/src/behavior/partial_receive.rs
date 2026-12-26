@@ -48,4 +48,21 @@ impl<T: 'static> PartialReceive<T> {
       | Self::Unhandled(_) => Behavior::unhandled(),
     }
   }
+
+  /// Returns the next behavior, and puts a message given back into `slot`.
+  pub(crate) fn into_behavior_returning(self, slot: &mut Option<T>) -> Behavior<T> {
+    match self {
+      | Self::Handled(next) => next,
+      | Self::Unhandled(message) => {
+        *slot = Some(message);
+        Behavior::unhandled()
+      },
+    }
+  }
+
+  /// The answer of a handler that returned `next` and left in `slot` the
+  /// message it gave back.
+  pub(crate) fn from_slot(next: Behavior<T>, slot: Option<T>) -> Self {
+    slot.map_or(Self::Handled(next), Self::Unhandled)
+  }
 }
