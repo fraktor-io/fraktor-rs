@@ -4896,7 +4896,7 @@ pub fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-re
 pub fn fraktor_config_domain::resolve::StackWindow::is_empty(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::len(self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
-pub fn fraktor_config_domain::resolve::TargetRetention::decide(is_missing: bool, cycle_broken: bool, lowest_read: Option<usize>, open_windows: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::TargetRetention::decide(is_missing: bool, cycle_broken: bool, reads: WindowReads, open_windows: usize) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
@@ -4906,6 +4906,11 @@ pub fn fraktor_config_domain::resolve::VisitStack::new(capacity: usize) -> Self	
 pub fn fraktor_config_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::restarted(&self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::found_nothing_in(self, open_windows: usize) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_windows: usize) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::unread() -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::with_read(self, index: usize, found: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
@@ -10510,6 +10515,7 @@ pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
 pub struct fraktor_config_domain::resolve::OpenWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
+pub struct fraktor_config_domain::resolve::WindowReads	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain

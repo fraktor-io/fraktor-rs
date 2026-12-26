@@ -73,12 +73,19 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
 
 /-- [fraktor_config_domain::resolve::target_retention::TargetRetention]
-    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 7:0-12:1
+    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 9:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive resolve.target_retention.TargetRetention where
 | Retained : resolve.target_retention.TargetRetention
 | Discarded : resolve.target_retention.TargetRetention
+
+/-- [fraktor_config_domain::resolve::window_reads::WindowReads]
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 10:0-13:1
+    Visibility: public -/
+structure resolve.window_reads.WindowReads where
+  value : Option Std.Usize
+  missing : Option Std.Usize
 
 /-- [fraktor_config_domain::resolve::visit_error::VisitError]
     Source: 'crates/config/domain/src/resolve/visit_error.rs', lines 7:0-12:1

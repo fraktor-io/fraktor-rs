@@ -15,7 +15,7 @@ use fraktor_config_domain::{
   merge::ValueKind,
   resolve::{
     ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
-    VisitStack,
+    VisitStack, WindowReads,
   },
 };
 
@@ -54,7 +54,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     retained: RetainedLayers::default(),
     reads_forward: true,
     cycle_broken: false,
-    lowest_window_read: None,
+    window_reads: WindowReads::unread(),
     reentered: None,
   };
   let mut prefix = Vec::new();
@@ -80,8 +80,8 @@ struct Resolver<'a> {
   /// array element, and fields read from the layers below a definition, are not.
   reads_forward: bool,
   cycle_broken: bool,
-  /// Lowest index of the open windows that the target being evaluated has looked into.
-  lowest_window_read: Option<usize>,
+  /// Looks of the target being evaluated into the open windows.
+  window_reads: WindowReads,
   /// Index of the window whose definition was entered again, while that cycle is reported.
   reentered: Option<usize>,
 }
@@ -235,9 +235,10 @@ impl Resolver<'_> {
     shadow_mask: Option<ShadowMask<'_>>,
   ) -> Result<ResolvedSlot, ConfigError> {
     if let Some(index) = SelfRefWindow::innermost(&self.self_ref_windows, target_path) {
-      self.note_window_read(index);
       let layers = self.self_ref_windows[index].layers().to_vec();
-      return self.eval_exact_windowed_substitution(target_path, &layers, optional, origin, shadow_mask);
+      let result = self.eval_exact_windowed_substitution(target_path, &layers, optional, origin, shadow_mask);
+      self.note_window_read(index, matches!(result, Ok(ResolvedSlot::Value(_))));
+      return result;
     }
     let reads_memo = self.self_ref_windows.is_empty();
     let writes_memo = reads_memo && shadow_mask.is_none();
@@ -271,7 +272,7 @@ impl Resolver<'_> {
           },
         }
         let prev_cycle_broken = mem::replace(&mut self.cycle_broken, false);
-        let prev_window_read = mem::take(&mut self.lowest_window_read);
+        let prev_window_reads = mem::replace(&mut self.window_reads, WindowReads::unread());
         let result = self.with_reads_forward(!from_window, |resolver| {
           if from_window {
             resolver.in_container(|resolver| resolver.eval_masked(target_path, &raw_val, writes_memo, shadow_mask))
@@ -281,17 +282,15 @@ impl Resolver<'_> {
         });
         let broke_here = self.cycle_broken;
         self.cycle_broken = prev_cycle_broken || broke_here;
-        let window_read = mem::replace(&mut self.lowest_window_read, prev_window_read);
-        if let Some(index) = window_read {
-          self.note_window_read(index);
-        }
+        let window_reads = self.window_reads;
+        self.window_reads = prev_window_reads.merged(window_reads);
         let popped = self.visit_stack.pop();
         debug_assert_eq!(popped, Some(target_id));
         match result {
           | Ok(slot) => {
             let is_missing = matches!(slot, ResolvedSlot::Omitted);
             let open_windows = self.self_ref_windows.len();
-            let retention = TargetRetention::decide(is_missing, broke_here, window_read, open_windows);
+            let retention = TargetRetention::decide(is_missing, broke_here, window_reads, open_windows);
             // A masked result leaves hidden fields out, so it is not the value of the target elsewhere.
             let is_whole = shadow_mask.is_none() && slot.is_resolved();
             let slot = if is_whole && retention == TargetRetention::Retained {
@@ -327,16 +326,18 @@ impl Resolver<'_> {
     }
   }
 
-  /// Records that the target being evaluated depends on the open window at `index`.
-  fn note_window_read(&mut self, index: usize) {
-    self.lowest_window_read = Some(self.lowest_window_read.map_or(index, |lowest| lowest.min(index)));
+  /// Records that the target being evaluated looked into the open window at `index`, and whether it
+  /// `found` a value there.
+  fn note_window_read(&mut self, index: usize, found: bool) {
+    self.window_reads = self.window_reads.with_read(index, found);
   }
 
   fn layers_below(&mut self, target_path: &ConfigPath) -> Option<Vec<ConfigValue>> {
     let index = SelfRefWindow::innermost(&self.self_ref_windows, target_path)?;
-    self.note_window_read(index);
     let window = &self.self_ref_windows[index];
-    matches!(window.window(), LayerWindow::Below(_)).then(|| window.layers().to_vec())
+    let below = matches!(window.window(), LayerWindow::Below(_)).then(|| window.layers().to_vec());
+    self.note_window_read(index, below.as_ref().is_some_and(|layers| !layers.is_empty()));
+    below
   }
 
   /// Looks up a child path such as `${a.b}` below the definition of `a` that the substitution is a
@@ -366,17 +367,19 @@ impl Resolver<'_> {
     let Some(index) = innermost else {
       return Ok(None);
     };
-    self.note_window_read(index);
     let window = &self.self_ref_windows[index];
     if !matches!(window.window(), LayerWindow::Below(_)) {
+      self.note_window_read(index, false);
       return Ok(None);
     }
     let (win_path, below) = (window.path().clone(), window.layers().to_vec());
     let rem = &target_path.segments()[win_path.len()..];
-    match self.extract_from_layers(Some(&win_path), &below, rem, origin, seen_subs)? {
-      | ExtractOutcome::Found(val) => Ok(Some(val)),
-      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => Ok(None),
-    }
+    let found = match self.extract_from_layers(Some(&win_path), &below, rem, origin, seen_subs)? {
+      | ExtractOutcome::Found(val) => Some(val),
+      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
+    };
+    self.note_window_read(index, found.is_some());
+    Ok(found)
   }
 
   fn eval_exact_windowed_substitution(
@@ -828,7 +831,7 @@ impl Resolver<'_> {
       let slot = slot.clone();
       if scope < self.self_ref_windows.len() {
         // The result holds in that window, and may also depend on every window around it.
-        self.note_window_read(0);
+        self.note_window_read(0, true);
       }
       return Ok(slot);
     }
@@ -855,7 +858,7 @@ impl Resolver<'_> {
     let outer_window = SelfRefWindow::innermost(&self.self_ref_windows, current_path);
     let is_container = matches!(layer, ConfigValue::List(..) | ConfigValue::Object(_));
     if let (true, Some(index)) = (is_container, outer_window) {
-      self.note_window_read(index);
+      self.note_window_read(index, true);
     }
     let window = LayerWindow::select(is_container, outer_window.is_some(), StackWindow::below(layers.len(), index));
     if window == LayerWindow::Unwindowed {

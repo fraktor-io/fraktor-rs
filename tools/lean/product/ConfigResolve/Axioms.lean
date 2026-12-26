@@ -20,5 +20,8 @@ import ConfigResolve
 #print axioms fraktor_config_domain.cycle_elsewhere_is_an_error
 #print axioms fraktor_config_domain.reentered_iff_document_repeats
 #print axioms fraktor_config_domain.fresh_definition_is_not_reentered
+#print axioms fraktor_config_domain.unread_has_no_look
+#print axioms fraktor_config_domain.read_counts_as_value_or_missing
+#print axioms fraktor_config_domain.merged_reads_are_the_reads_of_both
 #print axioms fraktor_config_domain.retained_iff_own_windows_and_no_missing_link
 #print axioms fraktor_config_domain.broken_cycle_does_not_discard_a_value

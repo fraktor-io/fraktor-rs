@@ -2,9 +2,9 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `LayerWindow`, `OpenWindow`, `TargetRetention`, `ExpansionBudget`, #1012, #1015).
+`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowReads`, `TargetRetention`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 21 cycle-detection, lookup-verdict, self-reference window, retention, and
+Covers all 24 cycle-detection, lookup-verdict, self-reference window, retention, and
 expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
@@ -12,7 +12,7 @@ open Aeneas Aeneas.Std Result
 namespace fraktor_config_domain
 open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.open_window
   resolve.resolve_verdict resolve.stack_window resolve.target_retention resolve.visit_error
-  resolve.visit_stack
+  resolve.visit_stack resolve.window_reads
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
 def isMember (s : VisitStack) (node : Std.U32) : Prop :=
@@ -858,31 +858,111 @@ theorem fresh_definition_is_not_reentered (windows : Slice OpenWindow) (opened :
   | none => rfl
   | some i => exact absurd (List.mem_of_getElem? hr.1.1) hfresh
 
-/-- The result of a target holds everywhere if and only if every window that it looked into was
-    opened by the target itself, and the target is not the link that a broken cycle leaves out.
-    Source: Lightbend config v1.4.9 `HOCON.md:784-806` (one value for a substitution and its target)
-    and `HOCON.md:851-853` (the missing link). -/
+private theorem spec_result {α : Type} {x : Result α} {p : α → Prop} (h : x ⦃ p ⦄) :
+    ∃ v, x = ok v ∧ p v := by
+  cases x with
+  | ret v => exact ⟨v, rfl, (WP.spec_ok v).1 h⟩
+  | vis e k => exact ((WP.spec_vis e k).1 h).elim
+  | div => exact (WP.spec_div.1 h).elim
+
+/-- The smaller of two window indices, where an absent one does not count. -/
+private theorem lowest_spec (left right : Option Std.Usize) :
+    WindowReads.lowest left right ⦃ r =>
+      ∀ n : Nat, (∃ i ∈ r, i.val < n) ↔ (∃ i ∈ left, i.val < n) ∨ ∃ i ∈ right, i.val < n ⦄ := by
+  cases left with
+  | none => cases right <;> simp [WindowReads.lowest]
+  | some a =>
+    cases right with
+    | none => simp [WindowReads.lowest]
+    | some b =>
+      by_cases hle : a ≤ b
+      · simp only [WindowReads.lowest, hle, ↓reduceIte, WP.spec_ok, Option.mem_def,
+          Option.some.injEq, exists_eq_left']
+        intro n
+        scalar_tac
+      · simp only [WindowReads.lowest, hle, ↓reduceIte, WP.spec_ok, Option.mem_def,
+          Option.some.injEq, exists_eq_left']
+        intro n
+        scalar_tac
+
+/-- Whether one of the first `n` windows gave a value to a target with these reads. -/
+def GaveValue (reads : WindowReads) (n : Nat) : Prop := ∃ i ∈ reads.value, i.val < n
+
+/-- Whether one of the first `n` windows had no value for a target with these reads. -/
+def GaveNothing (reads : WindowReads) (n : Nat) : Prop := ∃ i ∈ reads.missing, i.val < n
+
+/-- A target that looked into no window got neither a value nor a missing reference from one.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-850` (looking back happens only for a cycle). -/
+theorem unread_has_no_look :
+    WindowReads.unread ⦃ r => ∀ n : Nat, ¬ GaveValue r n ∧ ¬ GaveNothing r n ⦄ := by
+  simp [WindowReads.unread, GaveValue, GaveNothing]
+
+/-- A look into a window counts for every window count that includes it, as the kind of look it was,
+    and no earlier look is forgotten.
+    Source: Lightbend config v1.4.9 `HOCON.md:849-853` (looking back resolves the cycle, or the
+    substitution is missing). -/
+theorem read_counts_as_value_or_missing (reads : WindowReads) (index : Std.Usize) (found : Bool) :
+    WindowReads.with_read reads index found ⦃ r =>
+      ∀ n : Nat,
+        (GaveValue r n ↔ GaveValue reads n ∨ (found = true ∧ index.val < n)) ∧
+          (GaveNothing r n ↔ GaveNothing reads n ∨ (found = false ∧ index.val < n)) ⦄ := by
+  cases found with
+  | true =>
+    obtain ⟨low, hlow, hspec⟩ := spec_result (lowest_spec reads.value (some index))
+    simp [WindowReads.with_read, hlow, GaveValue, GaveNothing] at hspec ⊢
+    exact hspec
+  | false =>
+    obtain ⟨low, hlow, hspec⟩ := spec_result (lowest_spec reads.missing (some index))
+    simp [WindowReads.with_read, hlow, GaveValue, GaveNothing] at hspec ⊢
+    exact hspec
+
+/-- A target looked into exactly the windows that it or a target inside it looked into.
+    Source: Lightbend config v1.4.9 `HOCON.md:843-853`. -/
+theorem merged_reads_are_the_reads_of_both (reads inner : WindowReads) :
+    WindowReads.merged reads inner ⦃ r =>
+      ∀ n : Nat,
+        (GaveValue r n ↔ GaveValue reads n ∨ GaveValue inner n) ∧
+          (GaveNothing r n ↔ GaveNothing reads n ∨ GaveNothing inner n) ⦄ := by
+  obtain ⟨v, hv, hvspec⟩ := spec_result (lowest_spec reads.value inner.value)
+  obtain ⟨m, hm, hmspec⟩ := spec_result (lowest_spec reads.missing inner.missing)
+  simp [WindowReads.merged, hv, hm, GaveValue, GaveNothing] at hvspec hmspec ⊢
+  exact fun n => ⟨hvspec n, hmspec n⟩
+
+private theorem found_value_in_spec (reads : WindowReads) (open_windows : Std.Usize) :
+    WindowReads.found_value_in reads open_windows ⦃ r =>
+      r = true ↔ GaveValue reads open_windows.val ⦄ := by
+  cases h : reads.value <;>
+    simp [WindowReads.found_value_in, WindowReads.is_within, GaveValue, h]
+
+private theorem found_nothing_in_spec (reads : WindowReads) (open_windows : Std.Usize) :
+    WindowReads.found_nothing_in reads open_windows ⦃ r =>
+      r = true ↔ GaveNothing reads open_windows.val ⦄ := by
+  cases h : reads.missing <;>
+    simp [WindowReads.found_nothing_in, WindowReads.is_within, GaveNothing, h]
+
+/-- The result of a target holds everywhere if and only if no window around the target gave it a
+    value, and the target is not the missing link of a cycle. It is the missing link when it has no
+    value because a cycle was broken or because a window around it had none.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-848` (a substitution has the final value of its
+    path) and `HOCON.md:849-853` (looking back, and the missing link). -/
 theorem retained_iff_own_windows_and_no_missing_link (is_missing cycle_broken : Bool)
-    (lowest_read : Option Std.Usize) (open_windows : Std.Usize) :
-    TargetRetention.decide is_missing cycle_broken lowest_read open_windows ⦃ r =>
+    (reads : WindowReads) (open_windows : Std.Usize) :
+    TargetRetention.decide is_missing cycle_broken reads open_windows ⦃ r =>
       r = .Retained ↔
-        (∀ index ∈ lowest_read, ¬ index.val < open_windows.val) ∧
-          ¬ (is_missing = true ∧ cycle_broken = true) ⦄ := by
-  cases lowest_read with
-  | none => cases is_missing <;> cases cycle_broken <;> simp [TargetRetention.decide]
-  | some index =>
-    by_cases hlt : index < open_windows
-    · have hval : index.val < open_windows.val := by scalar_tac
-      simp [TargetRetention.decide, hlt, hval]
-    · have hval : ¬ index.val < open_windows.val := by scalar_tac
-      cases is_missing <;> cases cycle_broken <;> simp [TargetRetention.decide, hlt] <;> scalar_tac
+        ¬ GaveValue reads open_windows.val ∧
+          ¬ (is_missing = true ∧
+            (cycle_broken = true ∨ GaveNothing reads open_windows.val)) ⦄ := by
+  obtain ⟨v, hv, hvspec⟩ := spec_result (found_value_in_spec reads open_windows)
+  obtain ⟨m, hm, hmspec⟩ := spec_result (found_nothing_in_spec reads open_windows)
+  cases v <;> cases m <;> cases is_missing <;> cases cycle_broken <;>
+    simp_all [TargetRetention.decide]
 
 /-- A target that has a value is treated the same whether or not a cycle was broken on the way.
-    Source: Lightbend config v1.4.9 `HOCON.md:784-806`. -/
+    Source: Lightbend config v1.4.9 `HOCON.md:847-848`. -/
 theorem broken_cycle_does_not_discard_a_value (cycle_broken : Bool)
-    (lowest_read : Option Std.Usize) (open_windows : Std.Usize) :
-    TargetRetention.decide false cycle_broken lowest_read open_windows =
-      TargetRetention.decide false false lowest_read open_windows := by
+    (reads : WindowReads) (open_windows : Std.Usize) :
+    TargetRetention.decide false cycle_broken reads open_windows =
+      TargetRetention.decide false false reads open_windows := by
   cases cycle_broken <;> simp [TargetRetention.decide]
 
 end fraktor_config_domain

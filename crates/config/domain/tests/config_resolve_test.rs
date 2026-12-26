@@ -5,7 +5,7 @@
 
 use fraktor_config_domain::resolve::{
   ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
-  VisitStack,
+  VisitStack, WindowReads,
 };
 
 #[test]
@@ -245,17 +245,44 @@ fn a_definition_is_reentered_only_while_every_other_field_shows_the_same() {
 
 #[test]
 fn a_target_is_retained_unless_it_is_the_missing_link_or_looked_backward() {
+  let unread = WindowReads::unread();
   for (is_missing, cycle_broken) in [(false, false), (false, true), (true, false), (true, true)] {
     let complete = if is_missing && cycle_broken { TargetRetention::Discarded } else { TargetRetention::Retained };
-    let decide = |lowest_read, open| TargetRetention::decide(is_missing, cycle_broken, lowest_read, open);
-    assert_eq!(decide(None, 0), complete);
-    assert_eq!(decide(None, 3), complete);
-    // Windows that the target opened itself are closed again, also when it opened the first one.
-    assert_eq!(decide(Some(0), 0), complete);
-    assert_eq!(decide(Some(3), 3), complete);
-    assert_eq!(decide(Some(usize::MAX), 3), complete);
-    // Windows around the target.
-    assert_eq!(decide(Some(0), 1), TargetRetention::Discarded);
-    assert_eq!(decide(Some(2), 3), TargetRetention::Discarded);
+    let decide = |reads, open| TargetRetention::decide(is_missing, cycle_broken, reads, open);
+    assert_eq!(decide(unread, 0), complete);
+    assert_eq!(decide(unread, 3), complete);
+    for found in [false, true] {
+      // Windows that the target opened itself are closed again, also when it opened the first one.
+      assert_eq!(decide(unread.with_read(0, found), 0), complete);
+      assert_eq!(decide(unread.with_read(3, found), 3), complete);
+      assert_eq!(decide(unread.with_read(usize::MAX, found), 3), complete);
+    }
+    // A value from a window around the target.
+    assert_eq!(decide(unread.with_read(0, true), 1), TargetRetention::Discarded);
+    assert_eq!(decide(unread.with_read(2, true), 3), TargetRetention::Discarded);
+    // A window around the target that had no value makes only a missing target the missing link.
+    let link = if is_missing { TargetRetention::Discarded } else { TargetRetention::Retained };
+    assert_eq!(decide(unread.with_read(0, false), 1), link);
+    assert_eq!(decide(unread.with_read(2, false), 3), link);
+    // One value is enough, whichever look comes first and wherever the other window is.
+    for (value, nothing) in [(0, 1), (1, 0)] {
+      assert_eq!(decide(unread.with_read(value, true).with_read(nothing, false), 2), TargetRetention::Discarded);
+      assert_eq!(decide(unread.with_read(nothing, false).with_read(value, true), 2), TargetRetention::Discarded);
+    }
   }
+}
+
+#[test]
+fn window_reads_keep_the_outermost_look_of_each_kind() {
+  let seen = |reads: WindowReads| [0, 1, 2, 3].map(|open| (reads.found_value_in(open), reads.found_nothing_in(open)));
+  let unread = WindowReads::unread();
+  assert_eq!(seen(unread), [(false, false); 4]);
+  let both = [(false, false), (false, true), (true, true), (true, true)];
+  let (value, nothing) = (unread.with_read(1, true), unread.with_read(0, false));
+  assert_eq!(seen(value.with_read(0, false)), both);
+  assert_eq!(seen(value.with_read(2, true).with_read(2, false).with_read(0, false)), both);
+  assert_eq!(seen(value.merged(nothing)), both);
+  assert_eq!(seen(nothing.merged(value.with_read(2, false))), both);
+  assert_eq!(value.merged(unread), value);
+  assert_eq!(unread.merged(value), value);
 }

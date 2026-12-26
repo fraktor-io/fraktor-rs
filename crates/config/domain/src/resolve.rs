@@ -12,6 +12,7 @@ mod stack_window;
 mod target_retention;
 mod visit_error;
 mod visit_stack;
+mod window_reads;
 
 pub use expansion_budget::ExpansionBudget;
 pub use expansion_error::ExpansionError;
@@ -22,3 +23,4 @@ pub use stack_window::StackWindow;
 pub use target_retention::TargetRetention;
 pub use visit_error::VisitError;
 pub use visit_stack::VisitStack;
+pub use window_reads::WindowReads;

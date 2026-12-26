@@ -349,32 +349,55 @@ def resolve.stack_window.StackWindow.contains
   then ok (index < self.end)
   else ok false
 
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::is_within]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 53:2-58:3 -/
+def resolve.window_reads.WindowReads.is_within
+  (index : Option Std.Usize) (open_windows : Std.Usize) : Result Bool := do
+  match index with
+  | none => ok false
+  | some index1 => ok (index1 < open_windows)
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::found_nothing_in]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 41:2-43:3
+    Visibility: public -/
+def resolve.window_reads.WindowReads.found_nothing_in
+  (self : resolve.window_reads.WindowReads) (open_windows : Std.Usize) :
+  Result Bool
+  := do
+  resolve.window_reads.WindowReads.is_within self.missing open_windows
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::found_value_in]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 36:2-38:3
+    Visibility: public -/
+def resolve.window_reads.WindowReads.found_value_in
+  (self : resolve.window_reads.WindowReads) (open_windows : Std.Usize) :
+  Result Bool
+  := do
+  resolve.window_reads.WindowReads.is_within self.value open_windows
+
 /-- [fraktor_config_domain::resolve::target_retention::{fraktor_config_domain::resolve::target_retention::TargetRetention}::decide]:
-    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 21:2-32:3
+    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 24:2-33:3
     Visibility: public -/
 def resolve.target_retention.TargetRetention.decide
-  (is_missing : Bool) (cycle_broken : Bool) (lowest_read : Option Std.Usize)
-  (open_windows : Std.Usize) :
+  (is_missing : Bool) (cycle_broken : Bool)
+  (reads : resolve.window_reads.WindowReads) (open_windows : Std.Usize) :
   Result resolve.target_retention.TargetRetention
   := do
-  match lowest_read with
-  | none =>
+  let b ← resolve.window_reads.WindowReads.found_value_in reads open_windows
+  if b
+  then ok resolve.target_retention.TargetRetention.Discarded
+  else
     if is_missing
     then
       if cycle_broken
       then ok resolve.target_retention.TargetRetention.Discarded
-      else ok resolve.target_retention.TargetRetention.Retained
-    else ok resolve.target_retention.TargetRetention.Retained
-  | some index =>
-    if index < open_windows
-    then ok resolve.target_retention.TargetRetention.Discarded
-    else
-      if is_missing
-      then
-        if cycle_broken
+      else
+        let b1 ←
+          resolve.window_reads.WindowReads.found_nothing_in reads open_windows
+        if b1
         then ok resolve.target_retention.TargetRetention.Discarded
         else ok resolve.target_retention.TargetRetention.Retained
-      else ok resolve.target_retention.TargetRetention.Retained
+    else ok resolve.target_retention.TargetRetention.Retained
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::MAX_CAPACITY]
     Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 20:2-20:37
@@ -478,5 +501,55 @@ def resolve.visit_stack.VisitStack.pop
       let node ← Array.index_usize self.entries next_len
       let a ← Array.update self.entries next_len 0#u32
       ok (some node, { self with entries := a, len := next_len })
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::unread]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 17:2-19:3
+    Visibility: public -/
+def resolve.window_reads.WindowReads.unread
+  : Result resolve.window_reads.WindowReads := do
+  ok { value := none, missing := none }
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::lowest]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 45:2-51:3 -/
+def resolve.window_reads.WindowReads.lowest
+  (left : Option Std.Usize) (right : Option Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match left with
+  | none => ok right
+  | some a =>
+    match right with
+    | none => ok left
+    | some b => if a <= b
+                then ok left
+                else ok right
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::with_read]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 22:2-28:3
+    Visibility: public -/
+def resolve.window_reads.WindowReads.with_read
+  (self : resolve.window_reads.WindowReads) (index : Std.Usize) (found : Bool)
+  :
+  Result resolve.window_reads.WindowReads
+  := do
+  if found
+  then
+    let o ← resolve.window_reads.WindowReads.lowest self.value (some index)
+    ok { self with value := o }
+  else
+    let o ← resolve.window_reads.WindowReads.lowest self.missing (some index)
+    ok { self with missing := o }
+
+/-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::merged]:
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 31:2-33:3
+    Visibility: public -/
+def resolve.window_reads.WindowReads.merged
+  (self : resolve.window_reads.WindowReads)
+  (inner : resolve.window_reads.WindowReads) :
+  Result resolve.window_reads.WindowReads
+  := do
+  let o ← resolve.window_reads.WindowReads.lowest self.value inner.value
+  let o1 ← resolve.window_reads.WindowReads.lowest self.missing inner.missing
+  ok { value := o, missing := o1 }
 
 end fraktor_config_domain

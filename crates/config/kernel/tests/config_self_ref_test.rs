@@ -594,6 +594,16 @@ fn a_target_completed_by_a_broken_cycle_keeps_its_value() {
       "a={x=1}\na={x=${b}, y=[${?b.p}]}\nb=${?c}\nc={p=[${?a.y}]}\nd=${b.p}",
       r#"{"a":{"x":{"p":[[[]]]},"y":[[]]},"b":{"p":[[[]]]},"c":{"p":[[[]]]},"d":[[[]]]}"#,
     ),
+    // `b` looks into a window of `a` that shows no earlier definition, so the reference is missing there
+    // too. It does not matter which field is resolved first.
+    ("a=${b}\na=${?a}\nb=[${?a}]", r#"{"a":[],"b":[]}"#),
+    ("b=${a}\nb=${?b}\na=[${?b}]", r#"{"a":[],"b":[]}"#),
+    ("a=${b}\na=${?a}\na=${?a}\nb=[${?a}]", r#"{"a":[],"b":[]}"#),
+    // The earlier definition has no value either.
+    ("a=${?a}\na=${b}\nb=[${?a}]", r#"{"a":[],"b":[]}"#),
+    ("a=${?missing}\na=${b}\nb=[${?a}]", r#"{"a":[],"b":[]}"#),
+    // Evaluated again, `b` would merge the array with an object and fail.
+    ("a=[${?b}]\na=${?a}\nb=${?a}{q=4}", r#"{"a":[{"q":4}],"b":{"q":4}}"#),
   ] {
     assert_eq!(resolve(hocon).root().to_string(), expected, "hocon=`{hocon}`");
   }
