@@ -66,9 +66,9 @@ impl Drop for SpawnedActorSystem {
   }
 }
 
-/// Creates a system, runs `initialize` with sole access to it, then starts
-/// its driver on `handle`. Initialization can return actor references for
-/// use after the driver takes ownership. `handle` must have a timer enabled.
+/// Creates a system, runs `initialize` on it, then starts its driver on
+/// `handle`. Initialization can return actor references for use after the
+/// driver takes ownership. `handle` must have a timer enabled.
 ///
 /// Threads of the system, and none of `handle`, run the internal dispatcher
 /// from the start, also when `setup` holds no [`DispatcherPrerequisites`]. So
@@ -76,6 +76,10 @@ impl Drop for SpawnedActorSystem {
 /// as `SystemMaterializer` does (`SystemMaterializer.scala:106-113`), even when
 /// the caller occupies the only worker of the runtime. Actors on a dispatcher
 /// without an executor of its own wait for the driver.
+///
+/// The guardians run on those threads while `initialize` runs. An actor that
+/// it creates may not have started yet when it returns, even after
+/// [`ActorSystem::run_until_idle`], because its guardian attaches it.
 ///
 /// # Panics
 ///
