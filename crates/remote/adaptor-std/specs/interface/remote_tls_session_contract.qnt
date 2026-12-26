@@ -102,7 +102,7 @@ module remote_tls_session_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:88-112
   action init: bool = state' = initial
 
-  // fraktor-added: a handshake of the model or of a mutant; `change` is what the mutant does to its result.
+  // fraktor-added: a handshake of the model or of a broken copy of it; `change` is what the copy does to its result.
   action handshake(change: (Offer, State) => State): bool = {
     nondet server = Set(TrustedServer, UntrustedServer, WrongName).oneOf()
     nondet client = Set(TrustedClient, UntrustedClient, NoCertificate).oneOf()
