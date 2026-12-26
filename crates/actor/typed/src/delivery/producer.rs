@@ -46,6 +46,9 @@ pub(super) struct Producer<T: 'static> {
   /// so they cannot drop unconfirmed messages before the new consumer receives
   /// them (#2394).
   holding_for_replacement: bool,
+  /// False after a request of a consumer that only uses flow control. No message is kept or
+  /// sent again then (`ProducerControllerImpl.scala:417-419, 477-479`).
+  support_resend: bool,
   unconfirmed: VecDeque<(u64, T, bool)>,
   replies: VecDeque<(u64, ActorRef<u64>)>,
 }
@@ -65,6 +68,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       first_seq_nr: 1,
       registration_id: 0,
       holding_for_replacement: false,
+      support_resend: true,
       unconfirmed: VecDeque::new(),
       replies: VecDeque::new(),
     };
@@ -101,13 +105,28 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
           state.send(message, Some(reply_to))?;
         },
-        | ProducerCommand::Request { registration_id, window, via_timeout } => {
+        | ProducerCommand::Request { registration_id, window, support_resend, via_timeout } => {
           let is_current = registration_id == state.registration_id;
           let requested = state.demand.requested;
           let was_holding = state.holding_for_replacement;
-          state.demand = state.demand.request(window.confirmed, window.through);
+          let through = if support_resend {
+            window.through
+          } else {
+            state.demand.limit_without_resend(window.confirmed, window.through)
+          };
+          state.demand = state.demand.request(window.confirmed, through);
           state.on_confirmed(window.confirmed, is_current);
+          // A late request of a replaced consumer must not drop the messages that are held for
+          // the new one (#2394).
+          if is_current || !was_holding {
+            state.support_resend = support_resend;
+            if !support_resend {
+              state.unconfirmed.clear();
+              state.holding_for_replacement = false;
+            }
+          }
           if is_current
+            && support_resend
             && !state.holding_for_replacement
             && (via_timeout || was_holding || window.confirmed == state.first_seq_nr)
           {
@@ -166,7 +185,9 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if let Some(reply_to) = reply_to {
       self.replies.push_back((seq_nr, reply_to));
     }
-    self.unconfirmed.push_back((seq_nr, message.clone(), ack));
+    if self.support_resend {
+      self.unconfirmed.push_back((seq_nr, message.clone(), ack));
+    }
     if seq_nr == self.first_seq_nr {
       self.start_resend_first_timer();
     }

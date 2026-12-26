@@ -500,6 +500,7 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::restart() -> Res
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
+pub const fn fraktor_actor_typed::delivery::ConsumerController::deliver_then_stop() -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::delivery::ProducerController::register_consumer(consumer: ActorRef<ConsumerController<T>>) -> Self	typed-delivery
@@ -4583,6 +4584,8 @@ pub fn fraktor_actor_typed::context::SentAsk::response_type_name(&self) -> &'sta
 pub fn fraktor_actor_typed::context::SentAsk::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
 pub fn fraktor_actor_typed::delivery::ConsumerController::create() -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ConsumerController::with_retry_intervals(size: u32, resend_interval_min: Duration, resend_interval_max: Duration) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ConsumerController::with_service_key(service_key: ServiceKey<Self>, settings: ConsumerControllerSettings) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ConsumerController::with_settings(settings: ConsumerControllerSettings) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ProducerController::with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self>	typed-delivery
@@ -8261,6 +8264,10 @@ pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-su
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
 pub fraktor_actor_typed::context::PipedFailure::Failed(E)	typed-pipe-to-self
 pub fraktor_actor_typed::context::PipedFailure::Panicked(ActorError)	typed-pipe-to-self
+pub fraktor_actor_typed::delivery::ConsumerControllerSettings::flow_control_window: u32	typed-delivery
+pub fraktor_actor_typed::delivery::ConsumerControllerSettings::only_flow_control: bool	typed-delivery
+pub fraktor_actor_typed::delivery::ConsumerControllerSettings::resend_interval_max: Duration	typed-delivery
+pub fraktor_actor_typed::delivery::ConsumerControllerSettings::resend_interval_min: Duration	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery
@@ -10482,6 +10489,7 @@ pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pip
 pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::ConsumerControllerSettings	typed-delivery
 pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::MessageWithConfirmation<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery

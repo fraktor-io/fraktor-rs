@@ -29,9 +29,12 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, ConsumerControllerSettings, Delivery, ProducerController, RequestNext},
+  receptionist::{Listing, Receptionist, ServiceKey},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
+
+use super::reliable_delivery_path::{asked, flow_control_path, settings, DeliveryPath};
 
 struct Pair {
   kit: ActorTestKit,
@@ -83,7 +86,9 @@ fn receive(deliveries: &TestProbe<Delivery<u64>>, seq_nr: u64) -> Delivery<u64> 
   delivery
 }
 
-// ConsumerControllerSpec.scala L312-348: "allow restart of consumer"
+// ConsumerControllerSpec.scala:312-348
+// under "ConsumerController must"
+// "allow restart of consumer"
 #[test]
 fn allows_restart_of_consumer() {
   let pair = Pair::register("ReliableDeliveryConsumerRestart");
@@ -146,7 +151,9 @@ fn a_failed_consumer_receives_the_delivery_in_flight_again() {
   seen.expect_no_message();
 }
 
-// ConsumerControllerSpec.scala L487-515: "send Ack when stopped"
+// ConsumerControllerSpec.scala:487-515
+// under "ConsumerController must"
+// "send Ack when stopped"
 #[test]
 fn sends_ack_when_stopped() {
   let mut pair = Pair::register("ReliableDeliveryAckWhenStopped");
@@ -245,6 +252,27 @@ fn a_confirmation_with_no_message_in_flight_is_unhandled() {
 
 const REMOTE: &str = "pekko://other@example.org:7355/user/remote#7";
 
+// ConsumerController.scala:302-313 and ConsumerControllerImpl.scala:134-136: the controller is
+// listed before `Start`, and no longer after it stopped.
+#[test]
+fn a_consumer_controller_registers_itself_with_its_service_key() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryServiceKey");
+  let key = ServiceKey::<ConsumerController<u64>>::new("consumer");
+  let listings = kit.create_test_probe::<Listing>();
+  kit.system().receptionist().tell(Receptionist::subscribe(&key, listings.actor_ref().clone()));
+  assert!(listings.receive_message().service_instances(&key).is_empty());
+
+  let controller = kit.spawn(ConsumerController::with_service_key(key.clone(), ConsumerControllerSettings::default()));
+  let found = listings.receive_message().service_instances(&key);
+  assert_eq!(found, vec![controller.clone()]);
+
+  // The listed reference takes the commands of a consumer controller.
+  found[0].tell(ConsumerController::deliver_then_stop());
+  listings.expect_terminated(&controller);
+  assert!(listings.receive_message().service_instances(&key).is_empty());
+  kit.shutdown_test_kit();
+}
+
 fn remote<T: Send + Sync + 'static>() -> ActorRef<T> {
   ClassicActorRef::for_remote_path(ActorPath::from_string(REMOTE).expect("remote path")).to_typed()
 }
@@ -326,4 +354,68 @@ fn supervisor_strategy_for_illegal_argument_exception_restarts_delivery_controll
     });
 
   kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:517-560
+// under "ConsumerController must"
+// "support graceful stopping"
+#[test]
+fn supports_graceful_stopping() {
+  let path = DeliveryPath::new("ReliableDeliveryGracefulStop", settings(20, false));
+  path.start();
+  path.send(1, false);
+  path.confirm(&path.receive(1));
+
+  path.send(2, false);
+  let second = path.receive(2);
+  path.send(3, false);
+  path.send(4, false);
+  path.command(ConsumerController::deliver_then_stop());
+
+  path.confirm(&second);
+  let third = path.receive(3);
+  path.send(5, false);
+  path.confirm(&third);
+  path.confirm(&path.receive(4));
+  path.confirm(&path.receive(5));
+
+  assert!(path.has_stopped(), "the controller stops");
+  // The first one is from `PostStop`, the second one from the callback of the final confirmation.
+  assert_eq!(path.take_acks(), vec![4, 5]);
+}
+
+// ConsumerControllerSpec.scala:673-705
+// under "ConsumerController without resending must"
+// "accept lost message"
+#[test]
+fn accepts_lost_message() {
+  let path = flow_control_path("ReliableDeliveryAcceptLost", 20);
+  path.send(1, false);
+  path.confirm(&path.receive(1));
+  assert_eq!(path.take_requests(), vec![asked(0, 20, false), asked(1, 20, false)]);
+
+  path.send(2, true);
+  for seq_nr in 3..=4 {
+    path.send(seq_nr, false);
+    path.confirm(&path.receive(seq_nr));
+  }
+
+  // Skip many. The producer is asked for more only after the retry timer has fired.
+  for seq_nr in 5..=20 {
+    path.send(seq_nr, true);
+  }
+  assert!(path.demand().is_none(), "the window is used up");
+  path.retry();
+  assert_eq!(path.take_requests(), vec![asked(4, 14, true)]);
+  // ProducerControllerImpl.scala:487-489: 21 is next, and the request leaves room for 10.
+  for seq_nr in 21..=31 {
+    path.send(seq_nr, true);
+  }
+  assert!(path.demand().is_none(), "the expanded window is used up");
+  path.retry();
+  for seq_nr in 32..=34 {
+    path.send(seq_nr, true);
+  }
+  path.send(35, false);
+  path.confirm(&path.receive(35));
 }
