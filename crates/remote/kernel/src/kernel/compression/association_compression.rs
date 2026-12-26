@@ -182,6 +182,12 @@ impl AssociationCompression {
     *self = Self::new(self.manifests().peer_uid(), self.settings, now_nanos);
   }
 
+  /// The inbound streams restarted. Their new decoder samples from zero (`Codecs.scala:396-401`), while
+  /// the tables outlive the streams (`ArteryTransport.scala:308`).
+  pub(crate) const fn on_inbound_restart(&mut self, now_nanos: u64) {
+    self.sampler = HitSampler::new(now_nanos);
+  }
+
   /// The outbound lane restarted. Its new encoder starts from empty tables (`Codecs.scala:89`),
   /// while the inbound tables outlive the streams (`ArteryTransport.scala:308`).
   pub(crate) fn on_lane_restart(&mut self) {
