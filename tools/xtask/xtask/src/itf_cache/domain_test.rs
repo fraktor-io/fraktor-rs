@@ -600,3 +600,37 @@ fn verify_manifest_catches_mutant_matching_baseline_by_hash_or_semantic_states()
     trace:             "itf-cache/traces/demo/mutant/bug.itf.json".to_owned(),
   }]);
 }
+
+#[test]
+fn verify_manifest_reports_a_sibling_baseline_that_cannot_be_compared() {
+  let closure = sample_closure("module m { action init = true action step = true run smokeTest = init }", None);
+  let mutant_trace =
+    br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[{"#meta":{"index":0},"x":99}]}"##;
+  let manifest = Manifest {
+    schema_version: SCHEMA_VERSION,
+    entries:        BTreeMap::from([
+      ("demo/smoke".to_owned(), sample_test_entry(&closure, VALID_TEST_TRACE)),
+      ("demo/mutant/bug".to_owned(), sample_test_entry(&closure, mutant_trace)),
+    ]),
+  };
+  let broken: [Option<&[u8]>; 5] =
+    [None, Some(b"not json"), Some(b"{}"), Some(br#"{"states":[]}"#), Some(br#"{"states":1}"#)];
+
+  for baseline_bytes in broken {
+    let observe =
+      |bytes: Option<&[u8]>| ObservedEntry { qnt_closure: Ok(closure.clone()), trace_bytes: bytes.map(<[u8]>::to_vec) };
+    let observations = BTreeMap::from([
+      ("demo/smoke".to_owned(), observe(baseline_bytes)),
+      ("demo/mutant/bug".to_owned(), observe(Some(mutant_trace))),
+    ]);
+    let issues = verify_manifest(&manifest, &observations);
+    assert!(
+      issues.iter().any(|issue| matches!(
+        issue,
+        VerificationIssue::UnverifiableBaseline { entry_id, baseline_entry_id, .. }
+          if entry_id == "demo/mutant/bug" && baseline_entry_id == "demo/smoke"
+      )),
+      "{baseline_bytes:?}: {issues:?}"
+    );
+  }
+}

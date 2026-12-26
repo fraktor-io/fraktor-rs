@@ -14,7 +14,7 @@ use serde_json::Value;
 use super::{
   domain::{
     check_mutant_baseline_divergence, compute_sha256_hex, compute_trace_states_fingerprint, is_mutant_entry_id,
-    validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue,
+    is_safe_rel_path, validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue,
   },
   qnt_closure::collect_qnt_closure,
 };
@@ -37,6 +37,27 @@ pub(crate) fn load_manifest(manifest_path: &Path) -> Result<Manifest, String> {
     return Err(VerificationIssue::InvalidSchemaVersion { found: manifest.schema_version }.to_string());
   }
   Ok(manifest)
+}
+
+/// Fingerprint the states of the cached trace at `trace`, or return `None` when no such file
+/// exists.
+///
+/// Entries that a run did not select are not schema-checked, so the path is checked here before the
+/// file is opened.
+pub(crate) fn load_trace_fingerprint(root: &Path, trace: &str) -> Result<Option<String>, String> {
+  if !is_safe_rel_path(trace) || !trace.ends_with(".json") {
+    return Err(format!("`trace` must be a safe repo-relative `.json` path, got `{trace}`"));
+  }
+  match fs::read(root.join(trace)) {
+    | Ok(bytes) => compute_trace_states_fingerprint(&bytes).map(Some).map_err(|err| format!("`{trace}`: {err}")),
+    | Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+    | Err(err) => Err(format!("read `{trace}`: {err}")),
+  }
+}
+
+/// Fingerprint a sibling baseline trace, which must exist for the divergence guard to hold.
+pub(crate) fn load_baseline_fingerprint(root: &Path, trace: &str) -> Result<String, String> {
+  load_trace_fingerprint(root, trace)?.ok_or_else(|| format!("`{trace}` does not exist"))
 }
 
 /// Collect distinct `.qnt` spec paths registered under `mbt-replays/*.json` with `job == "quint"`.
@@ -97,7 +118,7 @@ pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
 
   // Memoize `.qnt` closure collection per spec path so specs with many entries are read once.
   let mut closure_cache: BTreeMap<String, Result<BTreeMap<String, Vec<u8>>, _>> = BTreeMap::new();
-  let mut baseline_states_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
+  let mut baseline_states_cache: BTreeMap<String, Result<String, String>> = BTreeMap::new();
   let mut entry_issues = Vec::new();
 
   for entry_id in &target_ids {
@@ -127,11 +148,7 @@ pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
           if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, &manifest, |sib_id, sib| {
             baseline_states_cache
               .entry(sib_id.to_owned())
-              .or_insert_with(|| {
-                fs::read(options.root.join(&sib.trace))
-                  .ok()
-                  .and_then(|sib_bytes| compute_trace_states_fingerprint(&sib_bytes))
-              })
+              .or_insert_with(|| load_baseline_fingerprint(&options.root, &sib.trace))
               .clone()
           }) {
             entry_issues.push(issue);

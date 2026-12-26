@@ -16,11 +16,11 @@ use tempfile::TempDir;
 use super::{
   domain::{
     apply_mutant_edits, check_mutant_baseline_divergence, compute_qnt_closure_hash, compute_sha256_hex,
-    compute_trace_states_fingerprint, is_mutant_entry_id, validate_entry_schema, Manifest, ManifestEntry, MutantEdit,
-    TraceKind, BUNDLE_FORMAT_V1,
+    compute_trace_states_fingerprint, is_mutant_entry_id, mutant_match_issue, validate_entry_schema, Manifest,
+    ManifestEntry, MutantEdit, TraceKind, VerificationIssue, BUNDLE_FORMAT_V1,
   },
   qnt_closure::collect_qnt_closure,
-  verify::load_manifest,
+  verify::{load_baseline_fingerprint, load_manifest, load_trace_fingerprint},
 };
 
 const DEFAULT_SAMPLES: usize = 100;
@@ -42,6 +42,14 @@ struct PlannedGeneration {
   entry:            ManifestEntry,
   qnt_closure_hash: String,
   staged_closure:   Option<BTreeMap<String, Vec<u8>>>,
+}
+
+/// A generated trace that passed the divergence checks and waits outside the cache.
+struct StagedTrace {
+  entry_id:    String,
+  entry:       ManifestEntry,
+  staged_path: PathBuf,
+  trace_count: usize,
 }
 
 enum MutantSource {
@@ -180,56 +188,18 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
   }
 
   let quint_bin = resolve_quint_binary(&options.root, options.quint_bin.as_deref());
-  let mut sibling_states_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
-  let mut generated_count = 0usize;
+  let staged_dir = TempDir::with_prefix("fraktor-itf-staged-")
+    .map_err(|err| format!("create staging directory for generated traces: {err}"))?;
+  let mut staged_traces = Vec::with_capacity(planned.len());
+  let mut preserved_mutants = BTreeMap::new();
+  for (index, job) in planned.into_iter().enumerate() {
+    let staged_path = staged_dir.path().join(format!("{index}.json"));
+    staged_traces.push(stage_trace(options, &quint_bin, &manifest, &mut preserved_mutants, job, staged_path)?);
+  }
 
-  for job in planned {
-    let (trace_bytes, trace_count) = match &job.staged_closure {
-      | Some(staged) => {
-        let stage_dir = stage_qnt_closure(&job.entry_id, staged)?;
-        generate_trace_payload(stage_dir.path(), &quint_bin, &job.entry_id, &job.entry)?
-      },
-      | None => generate_trace_payload(&options.root, &quint_bin, &job.entry_id, &job.entry)?,
-    };
-    let itf_json_hash = compute_sha256_hex(&trace_bytes);
-
-    if job.staged_closure.is_some() {
-      let mut candidate_entry = job.entry.clone();
-      candidate_entry.qnt_closure_hash = job.qnt_closure_hash.clone();
-      candidate_entry.itf_json_hash = itf_json_hash.clone();
-      if let Some(issue) =
-        check_mutant_baseline_divergence(&job.entry_id, &candidate_entry, &trace_bytes, &manifest, |sib_id, sib| {
-          sibling_states_cache
-            .entry(sib_id.to_owned())
-            .or_insert_with(|| {
-              fs::read(options.root.join(&sib.trace)).ok().and_then(|bytes| compute_trace_states_fingerprint(&bytes))
-            })
-            .clone()
-        })
-      {
-        return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
-      }
-    }
-
-    let out_path = options.root.join(&job.entry.trace);
-    write_atomic(&out_path, &trace_bytes)?;
-
-    let slot = manifest
-      .entries
-      .get_mut(&job.entry_id)
-      .ok_or_else(|| format!("entry `{}` disappeared from manifest", job.entry_id))?;
-    slot.qnt_closure_hash = job.qnt_closure_hash.clone();
-    slot.itf_json_hash = itf_json_hash.clone();
-    generated_count += 1;
-
-    println!(
-      "itf-cache generate: {} -> {} ({trace_count} trace(s), {} bytes, qnt={}.., itf={}..)",
-      job.entry_id,
-      job.entry.trace,
-      trace_bytes.len(),
-      &job.qnt_closure_hash[..12],
-      &itf_json_hash[..12],
-    );
+  let generated_count = staged_traces.len();
+  for staged in &staged_traces {
+    commit_trace(&options.root, &mut manifest, staged)?;
   }
 
   let mut manifest_json =
@@ -237,6 +207,98 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
   manifest_json.push('\n');
   write_atomic(&manifest_path, manifest_json.as_bytes())?;
   println!("itf-cache generate: updated {} ({generated_count} entries)", options.manifest_rel);
+  Ok(())
+}
+
+/// Generate the trace of `job` into `staged_path` and check mutant divergence against it. Nothing
+/// in the repository changes here, so a refused run leaves every cached trace as it was.
+fn stage_trace(
+  options: &GenerateOptions,
+  quint_bin: &str,
+  manifest: &Manifest,
+  preserved_mutants: &mut BTreeMap<String, Option<String>>,
+  job: PlannedGeneration,
+  staged_path: PathBuf,
+) -> Result<StagedTrace, String> {
+  let (trace_bytes, trace_count) = match &job.staged_closure {
+    | Some(staged) => {
+      let stage_dir = stage_qnt_closure(&job.entry_id, staged)?;
+      generate_trace_payload(stage_dir.path(), quint_bin, &job.entry_id, &job.entry)?
+    },
+    | None => generate_trace_payload(&options.root, quint_bin, &job.entry_id, &job.entry)?,
+  };
+  let mut entry = job.entry;
+  entry.qnt_closure_hash = job.qnt_closure_hash;
+  entry.itf_json_hash = compute_sha256_hex(&trace_bytes);
+
+  if job.staged_closure.is_some() {
+    let issue = check_mutant_baseline_divergence(&job.entry_id, &entry, &trace_bytes, manifest, |_, sibling| {
+      load_baseline_fingerprint(&options.root, &sibling.trace)
+    });
+    if let Some(issue) = issue {
+      return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
+    }
+  } else {
+    check_preserved_mutants(&options.root, manifest, preserved_mutants, &job.entry_id, &entry.spec, &trace_bytes)?;
+  }
+
+  fs::write(&staged_path, &trace_bytes).map_err(|err| format!("write {}: {err}", staged_path.display()))?;
+  Ok(StagedTrace { entry_id: job.entry_id, entry, staged_path, trace_count })
+}
+
+/// Compare the new trace of baseline `baseline_id` with every mutant trace of the same `spec`,
+/// which the run leaves in place.
+///
+/// A mutant without a trace is skipped: its first generation needs the baselines, and `verify`
+/// reports it as `[MISSING_TRACE]`.
+fn check_preserved_mutants(
+  root: &Path,
+  manifest: &Manifest,
+  preserved_mutants: &mut BTreeMap<String, Option<String>>,
+  baseline_id: &str,
+  spec: &str,
+  baseline_bytes: &[u8],
+) -> Result<(), String> {
+  let mut baseline_fingerprint = None;
+  for (mutant_id, mutant) in &manifest.entries {
+    if mutant.spec != spec || !is_mutant_entry_id(mutant_id) {
+      continue;
+    }
+    if !preserved_mutants.contains_key(mutant_id) {
+      let loaded = load_trace_fingerprint(root, &mutant.trace).map_err(|detail| {
+        let issue =
+          VerificationIssue::InvalidTraceJson { entry_id: mutant_id.clone(), trace: mutant.trace.clone(), detail };
+        format!("{issue}\ncannot compare it with the new trace of `{baseline_id}`; no cached trace was changed")
+      })?;
+      preserved_mutants.insert(mutant_id.clone(), loaded);
+    }
+    let Some(Some(mutant_fingerprint)) = preserved_mutants.get(mutant_id) else {
+      continue;
+    };
+    let baseline = match &baseline_fingerprint {
+      | Some(fingerprint) => fingerprint,
+      | None => baseline_fingerprint.insert(compute_trace_states_fingerprint(baseline_bytes)?),
+    };
+    if let Some(issue) = mutant_match_issue(mutant_id, mutant, baseline_id, mutant_fingerprint == baseline) {
+      return Err(format!("{issue}\nno cached trace was changed; regenerate the mutant before its baseline"));
+    }
+  }
+  Ok(())
+}
+
+/// Move a checked trace into the cache and record its hashes in `manifest`.
+fn commit_trace(root: &Path, manifest: &mut Manifest, staged: &StagedTrace) -> Result<(), String> {
+  let StagedTrace { entry_id, entry, staged_path, trace_count } = staged;
+  let trace_bytes = fs::read(staged_path).map_err(|err| format!("read {}: {err}", staged_path.display()))?;
+  write_atomic(&root.join(&entry.trace), &trace_bytes)?;
+  manifest.entries.insert(entry_id.clone(), entry.clone());
+  println!(
+    "itf-cache generate: {entry_id} -> {} ({trace_count} trace(s), {} bytes, qnt={}.., itf={}..)",
+    entry.trace,
+    trace_bytes.len(),
+    &entry.qnt_closure_hash[..12],
+    &entry.itf_json_hash[..12],
+  );
   Ok(())
 }
 
