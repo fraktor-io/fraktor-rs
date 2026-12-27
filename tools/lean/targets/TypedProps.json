@@ -1,7 +1,7 @@
 {
   "rust_paths": [
-    "crates/actor/typed/src/props/entry_kind.rs",
-    "crates/actor/typed/src/props/lookup.rs"
+    "crates/actor/typed/src/props/props_entry_kind.rs",
+    "crates/actor/typed/src/props/props_lookup.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -11,7 +11,7 @@
   "axioms_file": "product/TypedProps/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed",
-    "start_from": "crate::props::lookup::PropsLookup::first_index_of,crate::props::lookup::PropsLookup::count_of,crate::props::lookup::PropsLookup::resolve_dispatcher_code",
+    "start_from": "crate::props::props_lookup::PropsLookup::first_index_of,crate::props::props_lookup::PropsLookup::count_of,crate::props::props_lookup::PropsLookup::resolve_dispatcher_code",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
