@@ -2,12 +2,14 @@
 
 //! Pure substitution-resolution cycle detection, lookup verdicts, and expansion budgets (#1012).
 
+mod cycle_verdict;
 mod expansion_budget;
 mod expansion_error;
 mod resolve_verdict;
 mod visit_error;
 mod visit_stack;
 
+pub use cycle_verdict::CycleVerdict;
 pub use expansion_budget::ExpansionBudget;
 pub use expansion_error::ExpansionError;
 pub use resolve_verdict::ResolveVerdict;

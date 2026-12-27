@@ -2418,6 +2418,7 @@ pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
+pub enum fraktor_config_domain::resolve::CycleVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
@@ -5117,6 +5118,7 @@ pub fn fraktor_config_domain::literal::UnquotedRule::can_start(input: &[u8]) -> 
 pub fn fraktor_config_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
 pub fn fraktor_config_domain::merge::MergeDecision::decide(winner: ValueKind, fallback: ValueKind) -> Self	config-merge-domain
 pub fn fraktor_config_domain::merge::MergeDecision::result_kind(self, winner: ValueKind, fallback: ValueKind) -> ValueKind	config-merge-domain
+pub fn fraktor_config_domain::resolve::CycleVerdict::decide(optional: bool, target: usize, chain: &[usize]) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ExpansionBudget::bytes(self) -> u64	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ExpansionBudget::consume(&mut self, added_bytes: u64, added_steps: u64) -> Result<(), ExpansionError>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ExpansionBudget::is_exhausted(self) -> bool	config-resolve-domain
@@ -8827,6 +8829,8 @@ pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Unresolved	config-merge-domain
+pub fraktor_config_domain::resolve::CycleVerdict::OmitLink	config-resolve-domain
+pub fraktor_config_domain::resolve::CycleVerdict::ReportCycle	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain

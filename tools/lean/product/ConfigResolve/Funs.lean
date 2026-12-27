@@ -21,6 +21,52 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::is_inside]: loop 0:
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 37:4-44:3 -/
+@[rust_loop]
+def resolve.cycle_verdict.CycleVerdict.is_inside_loop
+  (target : Std.Usize) (chain : Slice Std.Usize) (last : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  if i < last
+  then
+    let i1 ← Slice.index_usize chain i
+    if i1 = target
+    then ok true
+    else
+      let i2 ← i + 1#usize
+      resolve.cycle_verdict.CycleVerdict.is_inside_loop target chain last i2
+  else ok false
+partial_fixpoint
+
+/-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::is_inside]:
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 31:2-44:3 -/
+def resolve.cycle_verdict.CycleVerdict.is_inside
+  (target : Std.Usize) (chain : Slice Std.Usize) : Result Bool := do
+  let b ← core.slice.Slice.is_empty chain
+  if b
+  then ok false
+  else
+    let i := Slice.len chain
+    let last ← i - 1#usize
+    resolve.cycle_verdict.CycleVerdict.is_inside_loop target chain last 1#usize
+
+/-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::decide]:
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 22:2-28:3
+    Visibility: public -/
+def resolve.cycle_verdict.CycleVerdict.decide
+  (optional : Bool) (target : Std.Usize) (chain : Slice Std.Usize) :
+  Result resolve.cycle_verdict.CycleVerdict
+  := do
+  if optional
+  then
+    let b ← resolve.cycle_verdict.CycleVerdict.is_inside target chain
+    if b
+    then ok resolve.cycle_verdict.CycleVerdict.OmitLink
+    else ok resolve.cycle_verdict.CycleVerdict.ReportCycle
+  else ok resolve.cycle_verdict.CycleVerdict.ReportCycle
+
 /-- [fraktor_config_domain::resolve::expansion_budget::{fraktor_config_domain::resolve::expansion_budget::ExpansionBudget}::new]:
     Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 22:2-24:3
     Visibility: public -/

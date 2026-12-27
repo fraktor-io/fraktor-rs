@@ -9,3 +9,6 @@ import ConfigResolve
 #print axioms fraktor_config_domain.expansion_bytes_le_max
 #print axioms fraktor_config_domain.expansion_steps_le_max
 #print axioms fraktor_config_domain.expansion_exhaust_sticky
+#print axioms fraktor_config_domain.cycle_omits_iff_optional_inside
+#print axioms fraktor_config_domain.cycle_separates_inner_from_leading_links
+#print axioms fraktor_config_domain.cycle_required_link_reports
