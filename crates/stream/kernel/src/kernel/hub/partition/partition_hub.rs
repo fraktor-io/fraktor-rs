@@ -22,11 +22,13 @@ use fraktor_stream_kernel_domain::hub::PartitionIntake;
 
 use super::{hub_logic, ConsumerInfo, PartitionHubSource};
 use crate::kernel::{
+  dsl::{Sink, Source},
   error::StreamError,
   io::IllegalArgumentError,
   operators::SinkStage,
   stage::{CreateContext, StageLogic},
   sync::Arc,
+  traversal::NotUsed,
 };
 
 /// Chooses a consumer for each element of one hub.
@@ -114,6 +116,14 @@ impl<T: Send + 'static> PartitionHub<T> {
     })?;
     let factory: Box<PartitionerFactory<T>> = Box::new(move || Box::new(partitioner()));
     Ok(Self { partitioner: Arc::from(factory), intake })
+  }
+}
+
+impl<T: Send + 'static> PartitionHub<T> {
+  /// The hub as a sink that materializes the source of its consumers (`PartitionHub.sink`, `Hub.scala:1040-1045`).
+  #[must_use]
+  pub fn sink(self) -> Sink<T, Source<T, NotUsed>> {
+    Sink::from_stage(self).map_materialized_value(|source| Source::from_stage("PartitionHubSource", source))
   }
 }
 
