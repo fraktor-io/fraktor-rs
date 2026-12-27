@@ -25,6 +25,8 @@
 // encoder of the replay drops the hints of `broadcast`, so that they open no connection. The time window of the
 // restart counter is in `remote_restart_counter_contract.qnt`. Here all failures come within it.
 //
+// `quint verify` proves the invariant by induction: one action from any state that has it leads to a state that has it.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:77-120, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-932, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1083, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-242
 // spec: no counterpart.
@@ -208,6 +210,19 @@ module outbound_streams_boundary {
     seen: contract::initial,
   }
 
+  // fraktor-added: every phase of a stream.
+  pure def phases: Set[Phase] = Set(
+    Waiting,
+    Associating,
+    Restarting,
+    Running,
+    Lazy,
+    Stopped,
+    Removed,
+    RemovedAssociating,
+    RemovedRestarting,
+  )
+
   // fraktor-added: the stream with a name.
   pure def laneOf(s: State, id: LaneId): Lane = if (id == Control) s.control else s.ordinary
 
@@ -219,8 +234,11 @@ module outbound_streams_boundary {
   pure def isStarting(lane: Lane): bool =
     lane.phase.in(Set(Associating, Restarting, RemovedAssociating, RemovedRestarting))
 
+  // fraktor-added: the stream was removed.
+  pure def isRemovedLane(lane: Lane): bool = lane.phase.in(Set(Removed, RemovedAssociating, RemovedRestarting))
+
   // fraktor-added: the association was removed.
-  pure def isRemoved(s: State): bool = s.control.phase.in(Set(Removed, RemovedAssociating, RemovedRestarting))
+  pure def isRemoved(s: State): bool = isRemovedLane(s.control)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:807-810
   pure def running(lane: Lane): Lane =
@@ -400,11 +418,17 @@ module outbound_streams_boundary {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-193
-  pure def linked(before: State, after: State): State = {
+  pure def linked(before: State, result: State): State = {
+    // The checker puts an argument in at each place that uses it, and a `val` only once.
+    val after = result
     val control = after.control.delivered > before.control.delivered
     val ordinary =
       after.ordinary.delivered > before.ordinary.delivered or after.later.delivered > before.later.delivered
-    val lanes = { ...after, control: linkedLane(after.control, control), ordinary: linkedLane(after.ordinary, ordinary) }
+    val lanes = {
+      ...after,
+      control: linkedLane(after.control, control),
+      ordinary: linkedLane(after.ordinary, ordinary),
+    }
     sendsSeen(lanes, control, ordinary)
   }
 
@@ -414,8 +438,161 @@ module outbound_streams_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:725-736
   pure def controlIdles(s: State): State = { ...disconnected(s, Control), seen: contract::idles(s.seen) }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1081
+  pure def terminatesAfterTheLimitIn(s: State): bool = s.terminations > 0 implies s.failures > MAX_RESTARTS
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
+  pure def quarantinesForEachControlFailureIn(s: State): bool = s.quarantines == s.seen.controlFailures
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  pure def hintsEachQueueOnceIn(s: State): bool = s.hinted == s.seen.hintsDue
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:907-921
+  pure def lanesRunTogetherIn(s: State): bool = (s.later.phase == Flowing) iff (s.ordinary.phase == Running)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-193
+  pure def connectsWithAMessageIn(s: State): bool = and {
+    s.control.connections <= s.control.delivered,
+    s.ordinary.connections <= s.ordinary.delivered + s.later.delivered,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:204-222
+  pure def connectionEndsWithItsStreamIn(s: State): bool =
+    Set(s.control, s.ordinary).forall(lane => lane.isConnected implies lane.phase == Running)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:725-736
+  pure def idleStopEndsTheConnectionIn(s: State): bool = s.seen.isControlIdle implies not(s.control.isConnected)
+
+  // fraktor-added: the contract knows each stream that starts or runs.
+  pure def contractSeesEachStreamIn(s: State): bool = and {
+    (s.control.phase == Running) iff (s.seen.control == contract::Live),
+    (s.ordinary.phase == Running) iff (s.seen.ordinary == contract::Live),
+    isStarting(s.control) iff (s.seen.control == contract::Claimed),
+    isStarting(s.ordinary) iff (s.seen.ordinary == contract::Claimed),
+  }
+
+  // fraktor-added: what the rules need beside them, so that they hold after an action, too.
+  pure def isInOrder(s: State): bool = and {
+    Set(Waiting, Associating, RemovedAssociating).forall(phase =>
+      (s.control.phase == phase) iff (s.ordinary.phase == phase)
+    ),
+    isRemovedLane(s.control) iff isRemovedLane(s.ordinary),
+    s.control.queued >= 0,
+    s.ordinary.queued >= 0,
+    s.later.queued >= 0,
+    s.seen.isShutdown == s.isShutdown,
+    s.seen.restarts <= s.failures,
+  }
+
+  // fraktor-added: all that holds in every state. One action from any such state, reachable or not, leads to another.
+  // So it holds after any number of actions.
+  pure def inductive(s: State): bool = and {
+    contractHolds(s.seen, MAX_RESTARTS),
+    terminatesAfterTheLimitIn(s),
+    quarantinesForEachControlFailureIn(s),
+    hintsEachQueueOnceIn(s),
+    lanesRunTogetherIn(s),
+    connectsWithAMessageIn(s),
+    connectionEndsWithItsStreamIn(s),
+    idleStopEndsTheConnectionIn(s),
+    contractSeesEachStreamIn(s),
+    isInOrder(s),
+  }
+
+  // fraktor-added: what the contract says about a stream in each phase, by `contractSeesEachStream`.
+  pure def seenAs(phase: Phase): contract::Stream =
+    if (phase == Running) contract::Live
+    else if (phase.in(Set(Associating, Restarting, RemovedAssociating, RemovedRestarting))) contract::Claimed
+    else contract::Resting
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:758-765
-  action init: bool = state' = initial
+  action start: bool = state' = initial
+
+  // fraktor-added: any state that is `inductive`, reachable or not. The number of starts, which no rule limits, is not
+  // below zero, and it is chosen before the rest. The simulator tries every value of a finite set until the rest holds,
+  // but an integer once. A simulation has to walk from `start`.
+  action anywhere: bool = {
+    nondet controlStarts = Int.oneOf()
+    all {
+      controlStarts >= 0,
+      {
+        nondet controlPhase = phases.oneOf()
+        nondet controlQueued = Int.oneOf()
+        nondet controlDelivered = Int.oneOf()
+        nondet controlRefused = Int.oneOf()
+        nondet controlRestarts = Int.oneOf()
+        nondet controlConnections = Int.oneOf()
+        nondet controlConnected = Bool.oneOf()
+        nondet ordinaryPhase = phases.oneOf()
+        nondet ordinaryStarts = Int.oneOf()
+        nondet ordinaryQueued = Int.oneOf()
+        nondet ordinaryDelivered = Int.oneOf()
+        nondet ordinaryRefused = Int.oneOf()
+        nondet ordinaryRestarts = Int.oneOf()
+        nondet ordinaryConnections = Int.oneOf()
+        nondet ordinaryConnected = Bool.oneOf()
+        nondet laterPhase = Set(Holding, Flowing, Ended, Gone).oneOf()
+        nondet laterQueued = Int.oneOf()
+        nondet laterDelivered = Int.oneOf()
+        nondet laterRefused = Int.oneOf()
+        nondet hinted = Int.oneOf()
+        nondet failures = Int.oneOf()
+        nondet dropped = Int.oneOf()
+        nondet quarantines = Int.oneOf()
+        nondet terminations = Int.oneOf()
+        nondet restarts = Int.oneOf()
+        nondet isShutdown = Bool.oneOf()
+        nondet isControlIdle = Bool.oneOf()
+        val control = {
+          phase: controlPhase,
+          starts: controlStarts,
+          queued: controlQueued,
+          delivered: controlDelivered,
+          refused: controlRefused,
+          restarts: controlRestarts,
+          isConnected: controlConnected,
+          connections: controlConnections,
+        }
+        val ordinary = {
+          phase: ordinaryPhase,
+          starts: ordinaryStarts,
+          queued: ordinaryQueued,
+          delivered: ordinaryDelivered,
+          refused: ordinaryRefused,
+          restarts: ordinaryRestarts,
+          isConnected: ordinaryConnected,
+          connections: ordinaryConnections,
+        }
+        // The rules leave the contract no other choice than these values.
+        val seen = {
+          ...contract::initial,
+          control: seenAs(controlPhase),
+          ordinary: seenAs(ordinaryPhase),
+          isShutdown: isShutdown,
+          restarts: restarts,
+          controlFailures: quarantines,
+          hintsDue: hinted,
+          isControlIdle: isControlIdle,
+        }
+        val s = {
+          control: control,
+          ordinary: ordinary,
+          later: { phase: laterPhase, queued: laterQueued, delivered: laterDelivered, refused: laterRefused },
+          hinted: hinted,
+          isShutdown: isShutdown,
+          failures: failures,
+          dropped: dropped,
+          quarantines: quarantines,
+          terminations: terminations,
+          seen: seen,
+        }
+        all { inductive(s), state' = s }
+      },
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from. A simulation walks from `start`.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-781
   action associate: bool = state' = associated(state)
@@ -681,67 +858,48 @@ module outbound_streams_boundary {
     any { associate, finishAssociate, offer, mutantSetupShutdownWhenRunning, abortStreams, mutantConnectAfterAbort }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1081
-  val terminatesAfterTheLimit: bool = state.terminations > 0 implies state.failures > MAX_RESTARTS
+  val terminatesAfterTheLimit: bool = terminatesAfterTheLimitIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
-  val quarantinesForEachControlFailure: bool = state.quarantines == state.seen.controlFailures
+  val quarantinesForEachControlFailure: bool = quarantinesForEachControlFailureIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
-  val hintsEachQueueOnce: bool = state.hinted == state.seen.hintsDue
+  val hintsEachQueueOnce: bool = hintsEachQueueOnceIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:907-921
-  val lanesRunTogether: bool = (state.later.phase == Flowing) iff (state.ordinary.phase == Running)
+  val lanesRunTogether: bool = lanesRunTogetherIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-193
-  val connectsWithAMessage: bool = and {
-    state.control.connections <= state.control.delivered,
-    state.ordinary.connections <= state.ordinary.delivered + state.later.delivered,
-  }
+  val connectsWithAMessage: bool = connectsWithAMessageIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:204-222
-  val connectionEndsWithItsStream: bool =
-    Set(state.control, state.ordinary).forall(lane => lane.isConnected implies lane.phase == Running)
+  val connectionEndsWithItsStream: bool = connectionEndsWithItsStreamIn(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:725-736
-  val idleStopEndsTheConnection: bool = state.seen.isControlIdle implies not(state.control.isConnected)
+  val idleStopEndsTheConnection: bool = idleStopEndsTheConnectionIn(state)
 
   // fraktor-added: the contract knows each stream that starts or runs.
-  val contractSeesEachStream: bool = and {
-    (state.control.phase == Running) iff (state.seen.control == contract::Live),
-    (state.ordinary.phase == Running) iff (state.seen.ordinary == contract::Live),
-    isStarting(state.control) iff (state.seen.control == contract::Claimed),
-    isStarting(state.ordinary) iff (state.seen.ordinary == contract::Claimed),
-  }
+  val contractSeesEachStream: bool = contractSeesEachStreamIn(state)
 
-  // fraktor-added: the contract and the rules above together.
-  val invariant: bool = and {
-    contractHolds(state.seen, MAX_RESTARTS),
-    terminatesAfterTheLimit,
-    quarantinesForEachControlFailure,
-    hintsEachQueueOnce,
-    lanesRunTogether,
-    connectsWithAMessage,
-    connectionEndsWithItsStream,
-    idleStopEndsTheConnection,
-    contractSeesEachStream,
-  }
+  // fraktor-added: the contract and the rules above together, with what the induction needs.
+  val invariant: bool = and { contractHolds(state.seen, MAX_RESTARTS), inductive(state) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-781
-  run associateTwiceTest = init
+  run associateTwiceTest = start
     .then(state' = linked(state, offered(state, Control))).then(associate).then(associate)
     .expect(state.control.starts == 1 and state.ordinary.starts == 0 and invariant)
     .then(finishAssociate).then(associate)
     .expect(state.control.delivered == 1 and state.control.starts == 1 and state.ordinary.starts == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:107-117
-  run restartOnceTest = init
+  run restartOnceTest = start
     .then(associate).then(finishAssociate).then(stopIdle)
     .then(state' = linked(state, offered(state, Ordinary))).then(state' = linked(state, offered(state, Ordinary)))
     .expect(state.ordinary.starts == 2 and state.ordinary.queued == 2 and invariant)
     .then(finishRestart).expect(state.ordinary.delivered == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:868-932
-  run laterLaneTest = init
+  run laterLaneTest = start
     .then(offerLater).then(associate).then(finishAssociate).then(broadcast)
     .expect(state.later.delivered == 1 and state.hinted == 3 and invariant)
     .then(stopIdle).then(offerLater).then(broadcast)
@@ -750,19 +908,19 @@ module outbound_streams_boundary {
     .expect(state.later.delivered == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
-  run shutdownDuringRestartTest = init
+  run shutdownDuringRestartTest = start
     .then(associate).then(finishAssociate).then(stopIdle).then(state' = linked(state, offered(state, Ordinary)))
     .then(beginShutdown).then(finishRestart)
     .expect(state.ordinary.phase == Lazy and state.dropped == 1 and invariant)
     .then(state' = linked(state, offered(state, Ordinary))).expect(state.ordinary.refused == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
-  run shutdownDuringAssociateTest = init
+  run shutdownDuringAssociateTest = start
     .then(associate).then(beginShutdown).then(finishAssociate).then(associate)
     .expect(state.control.phase == Waiting and state.control.starts == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1081
-  run restartLimitTest = init
+  run restartLimitTest = start
     .then(associate).then(finishAssociate)
     .then(state' = linked(state, failed(state, Control)))
     .expect(state.quarantines == 1 and state.control.phase == Lazy and invariant)
@@ -770,19 +928,19 @@ module outbound_streams_boundary {
     .expect(state.terminations == 1 and state.ordinary.phase == Stopped and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677
-  run removeDuringRestartTest = init
+  run removeDuringRestartTest = start
     .then(associate).then(finishAssociate).then(stopQuarantined)
     .then(state' = linked(state, offered(state, Control))).then(remove).then(finishRestart)
     .expect(state.control.phase == Removed and state.dropped == 1 and state.quarantines == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1002-1019
-  run abortTest = init
+  run abortTest = start
     .then(associate).then(finishAssociate).then(beginShutdown)
     .then(state' = linked(state, failed(state, Control))).then(abortStreams)
     .expect(state.control.phase == Stopped and state.ordinary.phase == Stopped and state.quarantines == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:184-222
-  run connectionTest = init
+  run connectionTest = start
     .then(associate).then(finishAssociate).expect(state.control.connections == 0 and invariant)
     .then(state' = linked(state, offered(state, Control))).then(state' = linked(state, offered(state, Control)))
     .expect(state.control.isConnected and state.control.connections == 1 and invariant)

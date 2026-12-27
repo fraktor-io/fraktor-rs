@@ -165,7 +165,7 @@ impl<T: Replayed> ItfReplayDriver for ReplayDriver<T> {
 
   fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     let action = step.action_taken();
-    if action == "init" {
+    if matches!(action, "init" | "start") {
       self.log.walks.set(self.log.walks.get() + 1);
       self.log.has_parted.set(false);
     }
