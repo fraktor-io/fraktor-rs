@@ -31,6 +31,7 @@ module outbound_streams_rules {
     ordinary: Stream,
     isShutdown: bool,
     restarts: int,
+    controlFailures: int,
     startedTwice: bool,
     startedLate: bool,
     restartedLate: bool,
@@ -42,6 +43,7 @@ module outbound_streams_rules {
     ordinary: Resting,
     isShutdown: false,
     restarts: 0,
+    controlFailures: 0,
     startedTwice: false,
     startedLate: false,
     restartedLate: false,
@@ -74,6 +76,10 @@ module outbound_streams_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1064-1070
   pure def countsRestart(c: Contract): Contract =
     { ...c, restarts: c.restarts + 1, restartedLate: c.restartedLate or c.isShutdown }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
+  pure def controlFails(c: Contract): Contract =
+    { ...c, controlFailures: if (c.isShutdown) c.controlFailures else c.controlFailures + 1 }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
   pure def shutsDown(c: Contract): Contract = { ...c, isShutdown: true }
@@ -229,13 +235,14 @@ module outbound_streams_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1007-1081
   pure def failed(s: State, id: LaneId): State = {
     val lane = laneOf(s, id)
+    val heard = { ...s, seen: if (id == Control) contract::controlFails(s.seen) else s.seen }
     val stopped = {
-      ...withLane(s, id, { ...lane, phase: Stopped }),
-      seen: contract::rests(s.seen, id == Control, id == Ordinary),
+      ...withLane(heard, id, { ...lane, phase: Stopped }),
+      seen: contract::rests(heard.seen, id == Control, id == Ordinary),
     }
     val told = if (id == Control and not(s.isShutdown)) s.quarantines + 1 else s.quarantines
     if (s.isShutdown) stopped
-    else if (s.failures < MAX_RESTARTS) { ...restartsCounted(s, id), quarantines: told }
+    else if (s.failures < MAX_RESTARTS) { ...restartsCounted(heard, id), quarantines: told }
     else { ...stopped, failures: s.failures + 1, terminations: s.terminations + 1, quarantines: told }
   }
 
@@ -420,7 +427,7 @@ module outbound_streams_boundary {
   val terminatesAfterTheLimit: bool = state.terminations > 0 implies state.failures > MAX_RESTARTS
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
-  val quarantinesOnlyAfterFailures: bool = state.quarantines <= state.failures
+  val quarantinesForEachControlFailure: bool = state.quarantines == state.seen.controlFailures
 
   // fraktor-added: the contract knows each stream that starts or runs.
   val contractSeesEachStream: bool = and {
@@ -434,7 +441,7 @@ module outbound_streams_boundary {
   val invariant: bool = and {
     contractHolds(state.seen, MAX_RESTARTS),
     terminatesAfterTheLimit,
-    quarantinesOnlyAfterFailures,
+    quarantinesForEachControlFailure,
     contractSeesEachStream,
   }
 

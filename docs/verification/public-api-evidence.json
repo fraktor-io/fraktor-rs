@@ -6729,7 +6729,7 @@
     ],
     "quint": [
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#contractSeesEachStream",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesOnlyAfterFailures",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesForEachControlFailure",
       "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#terminatesAfterTheLimit"
     ],
     "pbt": [
