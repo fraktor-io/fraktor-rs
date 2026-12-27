@@ -46,7 +46,7 @@
 - 手動の実行は、`dry_run` を `false` にしない限り予行です。タグを計画し、ノートをアーティファクト `nightly-release-notes` として保存しますが、タグも GitHub Release も作りません。`gh workflow run nightly-release.yml --ref <branch> -f dry_run=true` のように、どのブランチでも実行できます。ただし GitHub が手動の実行を受け付けるのは、ワークフローのファイルが `main` に入った後だけです。
 - リリースを作るのは `main` での実行だけです。定時の実行か、`gh workflow run nightly-release.yml --ref main -f dry_run=false` です。
 - そのタグ以降に `main` のコミットが無ければ、何もしません。
-- `[workspace.package]` に `version` が無い間は、警告を出して何もしません。
+- `[workspace.package]` に `version` が無い間と、`version` が `0.0.0` の間は、警告を出して何もしません。
 - ファイルの変更、プルリクエストの作成、クレートのパッケージ化、crates.io への公開は行いません。`Lib Release` は `-` を含むタグをすべて無視します。
 - タグのバージョンは現在のワークスペースのバージョンです。そのため、`v0.1.0` より後に作った `v0.1.0-nightly.*` は `v0.1.0` より新しいコミットを含みますが、セマンティックバージョニングの順序では `v0.1.0` より前に並びます。
 

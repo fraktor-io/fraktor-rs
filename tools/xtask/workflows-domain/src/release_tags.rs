@@ -121,6 +121,12 @@ pub fn nightly_prerelease(at: &[u8], scheduled: bool) -> Option<[u8; 19]> {
   ])
 }
 
+/// Whether `major.minor.patch` is `0.0.0`, which the workspace has until its first release and
+/// which therefore takes no nightly tag.
+pub fn is_uninitialized_version(major: u64, minor: u64, patch: u64) -> bool {
+  major == 0 && minor == 0 && patch == 0
+}
+
 /// A parent of a commit. Both are positions in the history, where a commit comes before its parents.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParentLink {

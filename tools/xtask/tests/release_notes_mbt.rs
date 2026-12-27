@@ -38,8 +38,14 @@ const SPEC: &str = "specs/boundary/release_notes_boundary.qnt";
 const MAIN: &str = "release_notes_boundary";
 const SEED: &str = "0x3295";
 /// The runs, with the number of their states.
-const RUNS: [(&str, usize); 5] =
-  [("headersTest", 10), ("footersTest", 10), ("releasesTest", 8), ("mergeTest", 4), ("sideTagTest", 4)];
+const RUNS: [(&str, usize); 6] = [
+  ("headersTest", 10),
+  ("footersTest", 10),
+  ("releasesTest", 8),
+  ("mergeTest", 4),
+  ("sideTagTest", 4),
+  ("versionsTest", 12),
+];
 const SECTIONS: [(&str, &str); 6] = [
   ("## Breaking Changes", "Breaking"),
   ("## Features", "Features"),
@@ -48,7 +54,6 @@ const SECTIONS: [(&str, &str); 6] = [
   ("## Refactors", "Refactors"),
   ("## Other", "Others"),
 ];
-const NIGHTLY: &str = "v0.1.0-nightly.20261227-";
 
 /// What the command under test does wrong.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +70,10 @@ enum Fault {
   MilestoneFromNightly,
   /// A scheduled run keeps the hour of its start.
   KeepsStartHour,
+  /// Version 0.0.0 has a nightly.
+  ReleasesZero,
+  /// Version 0.0.1 counts as 0.0.0.
+  SkipsPatch,
 }
 
 /// The name of a constructor.
@@ -171,9 +180,21 @@ impl View {
   }
 }
 
+/// `Version` of the model as `[workspace.package]` writes it.
+fn version_text(version: &str) -> Option<&'static str> {
+  match version {
+    | "NoVersion" => None,
+    | "Zero" => Some("0.0.0"),
+    | "Patch" => Some("0.0.1"),
+    | "Minor" => Some("0.1.0"),
+    | other => panic!("unknown version `{other}`"),
+  }
+}
+
 /// A Git repository, with the numbers that the model gives its commits.
 struct Repository {
   dir:        TempDir,
+  version:    Option<&'static str>,
   commits:    BTreeMap<String, usize>,
   milestones: usize,
   sides:      usize,
@@ -184,11 +205,17 @@ impl Repository {
   fn new() -> Self {
     let dir = tempdir().unwrap();
     git(dir.path(), &["init", "-q", "-b", "main"]);
-    fs::write(dir.path().join("Cargo.toml"), "[workspace.package]\nversion = \"0.1.0\"\n").unwrap();
-    git(dir.path(), &["add", "Cargo.toml"]);
-    let mut repository = Self { dir, commits: BTreeMap::new(), milestones: 0, sides: 0, side_tag: None };
-    repository.commit("feat: start");
+    let mut repository = Self { dir, version: None, commits: BTreeMap::new(), milestones: 0, sides: 0, side_tag: None };
+    repository.set_version(Some("0.1.0"), "feat: start");
     repository
+  }
+
+  fn set_version(&mut self, version: Option<&'static str>, message: &str) {
+    let line = version.map(|version| format!("version = \"{version}\"\n")).unwrap_or_default();
+    fs::write(self.root().join("Cargo.toml"), format!("[workspace.package]\n{line}")).unwrap();
+    git(self.root(), &["add", "Cargo.toml"]);
+    self.version = version;
+    self.commit(message);
   }
 
   fn root(&self) -> &Path {
@@ -230,8 +257,9 @@ impl Repository {
     git(self.root(), &["branch", "-q", "-D", "side"]);
   }
 
-  /// Runs the command, and reads the lines of its notes, if it wrote any, and what it printed.
-  fn run(&self, args: &[&str]) -> (std::result::Result<String, String>, BTreeSet<Line>) {
+  /// Runs the command, and reads the lines of its notes, if it wrote any, and what it printed on
+  /// its two streams.
+  fn run(&self, args: &[&str]) -> (std::result::Result<(String, String), String>, BTreeSet<Line>) {
     let notes = tempdir().unwrap();
     let file = notes.path().join("notes.md");
     let out = xtask_cli()
@@ -243,7 +271,7 @@ impl Repository {
       .output()
       .unwrap();
     let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap().trim().to_owned();
-    let answer = if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) };
+    let answer = if out.status.success() { Ok((text(&out.stdout), text(&out.stderr))) } else { Err(text(&out.stderr)) };
     (answer, fs::read_to_string(file).map(|notes| self.lines(&notes)).unwrap_or_default())
   }
 
@@ -314,6 +342,15 @@ impl Replay {
         self.repository.commit(&message.text(&name, self.fault));
       },
       | "MergeSide" => self.repository.merge_side(&constructor(arguments, "kind")?),
+      | "SetVersion" => {
+        let version = version_text(&constructor(arguments, "version")?);
+        let written = match (self.fault, version) {
+          | (Some(Fault::ReleasesZero), Some("0.0.0")) => Some("0.1.0"),
+          | (Some(Fault::SkipsPatch), Some("0.0.1")) => Some("0.0.0"),
+          | _ => version,
+        };
+        self.repository.set_version(written, "chore: change the version");
+      },
       | "ReleaseMilestone" => self.view = self.release_milestone(),
       | "ReleaseNightly" => {
         self.view = self.release_nightly(argument(arguments, "hour")?, argument(arguments, "scheduled")?);
@@ -333,7 +370,7 @@ impl Replay {
     }
     let name = self.repository.milestone();
     let (answer, lines) = self.repository.run(&["milestone", &name]);
-    assert_eq!(answer.as_deref(), Ok(""), "a milestone prints no tag");
+    assert_eq!(answer, Ok((String::new(), String::new())), "a milestone prints neither a tag nor a warning");
     View { seen: Answer { lines, ..View::new("Released").seen } }
   }
 
@@ -352,9 +389,14 @@ impl Replay {
     }
     let (answer, lines) = self.repository.run(&args);
     match answer {
-      | Ok(name) if name.is_empty() => View { seen: Answer { lines, ..View::new("Quiet").seen } },
-      | Ok(name) => {
-        let hour = name.strip_prefix(NIGHTLY).and_then(|hour| hour.parse().ok());
+      | Ok((name, reason)) if name.is_empty() => {
+        let warned = reason.starts_with("::warning::No nightly release: Cargo.toml ");
+        assert!(warned || reason.contains("no commit since"), "no tag for another reason: {reason}");
+        View { seen: Answer { lines, ..View::new(if warned { "Warned" } else { "Quiet" }).seen } }
+      },
+      | Ok((name, _)) => {
+        let version = self.repository.version.expect("a tag needs a version");
+        let hour = name.strip_prefix(&format!("v{version}-nightly.20261227-")).and_then(|hour| hour.parse().ok());
         git(root, &["tag", &name]);
         View { seen: Answer { outcome: "Released".into(), hour: hour.unwrap_or_else(|| panic!("tag {name}")), lines } }
       },
@@ -431,13 +473,14 @@ fn replay(name: &str, fault: Option<Fault>) -> (std::result::Result<(), String>,
 /// Where a replay stops: the step, the call, and the answers of the model and of the command.
 #[derive(Debug, PartialEq, Eq)]
 struct Divergence {
-  step:    usize,
-  action:  String,
-  hours:   (usize, usize),
+  step:     usize,
+  action:   String,
+  outcomes: (String, String),
+  hours:    (usize, usize),
   /// The lines of the model that the command does not write.
-  missing: Vec<(usize, String)>,
+  missing:  Vec<(usize, String)>,
   /// The lines of the command that the model does not have.
-  extra:   Vec<(usize, String)>,
+  extra:    Vec<(usize, String)>,
 }
 
 fn divergence(run: &str, fault: Fault) -> Divergence {
@@ -449,23 +492,34 @@ fn divergence(run: &str, fault: Fault) -> Divergence {
   let step = log.len() - 1;
   let (action, got) = log[step].clone();
   let model = &wanted[step].1.seen;
-  assert_eq!(model.outcome, got.seen.outcome, "{fault:?} on {run}: the outcomes differ as well");
   let only = |of: &BTreeSet<Line>, not_in: &BTreeSet<Line>| {
     of.difference(not_in).map(|line| (line.at, line.section.clone())).collect()
   };
   Divergence {
     step,
     action,
+    outcomes: (model.outcome.clone(), got.seen.outcome.clone()),
     hours: (model.hour, got.seen.hour),
     missing: only(&model.lines, &got.seen.lines),
     extra: only(&got.seen.lines, &model.lines),
   }
 }
 
+fn outcomes(model: &str, command: &str) -> (String, String) {
+  (model.to_owned(), command.to_owned())
+}
+
 /// A divergence in the lines of the notes alone.
 fn in_lines(step: usize, action: &str, hour: usize, missing: &[(usize, &str)], extra: &[(usize, &str)]) -> Divergence {
   let owned = |lines: &[(usize, &str)]| lines.iter().map(|(at, section)| (*at, (*section).to_owned())).collect();
-  Divergence { step, action: action.into(), hours: (hour, hour), missing: owned(missing), extra: owned(extra) }
+  Divergence {
+    step,
+    action: action.into(),
+    outcomes: outcomes("Released", "Released"),
+    hours: (hour, hour),
+    missing: owned(missing),
+    extra: owned(extra),
+  }
 }
 
 #[test]
@@ -482,7 +536,7 @@ fn replays_every_run_and_random_walks() {
       sections.extend(view.seen.lines.into_iter().map(|line| line.section));
     }
   }
-  assert_eq!(outcomes, ["NotRun", "Quiet", "Refused", "Released"].map(str::to_owned).into());
+  assert_eq!(outcomes, ["NotRun", "Quiet", "Refused", "Released", "Warned"].map(str::to_owned).into());
   assert_eq!(sections, SECTIONS.map(|(_, name)| name.to_owned()).into(), "a section is never replayed");
   let (result, log) = replay("init", None);
   result.unwrap_or_else(|err| panic!("random walks: {err}"));
@@ -529,7 +583,29 @@ fn milestone_from_nightly_diverges() {
 #[test]
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn keeps_start_hour_diverges() {
-  let expected =
-    Divergence { step: 1, action: "ReleaseNightly".into(), hours: (0, 11), missing: vec![], extra: vec![] };
+  let expected = Divergence { hours: (0, 11), ..in_lines(1, "ReleaseNightly", 0, &[], &[]) };
   assert_eq!(divergence("releasesTest", Fault::KeepsStartHour), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn releases_zero_diverges() {
+  let expected = Divergence {
+    outcomes: outcomes("Warned", "Released"),
+    hours: (0, 9),
+    ..in_lines(2, "ReleaseNightly", 0, &[], &[(1, "Features"), (2, "Others")])
+  };
+  assert_eq!(divergence("versionsTest", Fault::ReleasesZero), expected);
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn skips_patch_diverges() {
+  let missing = [(1, "Features"), (2, "Others"), (3, "Others"), (4, "Others")];
+  let expected = Divergence {
+    outcomes: outcomes("Released", "Warned"),
+    hours: (9, 0),
+    ..in_lines(6, "ReleaseNightly", 0, &missing, &[])
+  };
+  assert_eq!(divergence("versionsTest", Fault::SkipsPatch), expected);
 }

@@ -46,7 +46,7 @@ While `PUBLISH_CRATES_IO` is `'false'`, the crates are packaged without `Cargo.l
 - A manual run is a dry run unless `dry_run` is `false`. It plans the tag, uploads the notes as the artifact `nightly-release-notes`, and creates neither a tag nor a GitHub Release. It works on every branch: `gh workflow run nightly-release.yml --ref <branch> -f dry_run=true`. GitHub accepts a manual run only for a workflow file that is already on `main`.
 - Only a run on `main` creates a release: a scheduled one, or `gh workflow run nightly-release.yml --ref main -f dry_run=false`.
 - A run does nothing when `main` has no commit since that tag.
-- A run does nothing, with a warning, while `[workspace.package]` has no `version`.
+- A run does nothing, with a warning, while `[workspace.package]` has no `version` or its `version` is `0.0.0`.
 - A nightly changes no file, opens no pull request, packages no crate, and never reaches crates.io. `Lib Release` ignores every tag that contains `-`.
 - The version in the tag is the current workspace version, so `v0.1.0-nightly.*` tags cut after `v0.1.0` contain later commits than `v0.1.0`, although Semantic Versioning sorts them before it.
 

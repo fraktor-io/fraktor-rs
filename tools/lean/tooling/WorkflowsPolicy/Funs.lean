@@ -1236,8 +1236,19 @@ def release_tags.nightly_prerelease
       else ok none
     else ok none
 
+/-- [workflows_domain::release_tags::is_uninitialized_version]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 126:0-128:1
+    Visibility: public -/
+def release_tags.is_uninitialized_version
+  (major : Std.U64) (minor : Std.U64) (patch : Std.U64) : Result Bool := do
+  if major = 0#u64
+  then if minor = 0#u64
+       then ok (patch = 0#u64)
+       else ok false
+  else ok false
+
 /-- [workflows_domain::release_tags::shorter]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 151:0-157:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 157:0-163:1 -/
 def release_tags.shorter
   (known : Option Std.Usize) (child : Option Std.Usize) :
   Result (Option Std.Usize)
@@ -1255,7 +1266,7 @@ def release_tags.shorter
            ok (some i)
 
 /-- [workflows_domain::release_tags::measure_depths]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 141:2-147:3
+    Source: 'workflows-domain/src/release_tags.rs', lines 147:2-153:3
     Visibility: public -/
 @[rust_loop]
 def release_tags.measure_depths_loop
@@ -1287,7 +1298,7 @@ def release_tags.measure_depths_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::measure_depths]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 135:0-148:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 141:0-154:1
     Visibility: public -/
 def release_tags.measure_depths
   (depths : Slice (Option Std.Usize)) (links : Slice release_tags.ParentLink) :
@@ -1301,7 +1312,7 @@ def release_tags.measure_depths
     release_tags.measure_depths_loop s links 0#usize
 
 /-- [workflows_domain::release_tags::accepted_depth]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 160:0-165:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 166:0-171:1 -/
 def release_tags.accepted_depth
   (release : release_tags.TagKind) (site : release_tags.TagSite) :
   Result (Option Std.Usize)
@@ -1317,7 +1328,7 @@ def release_tags.accepted_depth
     | release_tags.TagKind.Nightly => ok site.depth
 
 /-- [workflows_domain::release_tags::nearer]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 167:0-179:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 173:0-185:1 -/
 def release_tags.nearer
   (best : Option (Std.Usize × Std.Usize)) (index : Std.Usize)
   (depth : Option Std.Usize) :
@@ -1335,7 +1346,7 @@ def release_tags.nearer
       else ok best
 
 /-- [workflows_domain::release_tags::previous_tag_index]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 187:2-190:3
+    Source: 'workflows-domain/src/release_tags.rs', lines 193:2-196:3
     Visibility: public -/
 @[rust_loop]
 def release_tags.previous_tag_index_loop
@@ -1355,7 +1366,7 @@ def release_tags.previous_tag_index_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::previous_tag_index]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 184:0-195:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 190:0-201:1
     Visibility: public -/
 def release_tags.previous_tag_index
   (sites : Slice release_tags.TagSite) (release : release_tags.TagKind) :
@@ -1368,7 +1379,7 @@ def release_tags.previous_tag_index
               ok (some index)
 
 /-- [workflows_domain::release_tags::has_at]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 200:2-207:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 206:2-213:1 -/
 @[rust_loop]
 def release_tags.has_at_loop
   (text : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8)
@@ -1394,7 +1405,7 @@ def release_tags.has_at_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::has_at]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 198:0-207:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 204:0-213:1 -/
 @[reducible]
 def release_tags.has_at
   (text : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8) :
@@ -1403,14 +1414,14 @@ def release_tags.has_at
   release_tags.has_at_loop text start word 0#usize
 
 /-- [workflows_domain::release_tags::is_upper]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 210:0-212:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 216:0-218:1 -/
 def release_tags.is_upper (byte : Std.U8) : Result Bool := do
   if byte >= 65#u8
   then ok (byte <= 90#u8)
   else ok false
 
 /-- [workflows_domain::release_tags::is_letter]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 215:0-217:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 221:0-223:1 -/
 def release_tags.is_letter (byte : Std.U8) : Result Bool := do
   let b ← release_tags.is_upper byte
   if b
@@ -1420,7 +1431,7 @@ def release_tags.is_letter (byte : Std.U8) : Result Bool := do
        else ok false
 
 /-- [workflows_domain::release_tags::lower]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 219:0-225:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 225:0-231:1 -/
 def release_tags.lower (byte : Std.U8) : Result Std.U8 := do
   let b ← release_tags.is_upper byte
   if b
@@ -1428,7 +1439,7 @@ def release_tags.lower (byte : Std.U8) : Result Std.U8 := do
   else ok byte
 
 /-- [workflows_domain::release_tags::is_type]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 233:2-240:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 239:2-246:1 -/
 @[rust_loop]
 def release_tags.is_type_loop
   (subject : Slice Std.U8) («name» : Slice Std.U8) (index : Std.Usize) :
@@ -1449,7 +1460,7 @@ def release_tags.is_type_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::is_type]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 228:0-240:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 234:0-246:1 -/
 def release_tags.is_type
   (subject : Slice Std.U8) («end» : Std.Usize) («name» : Slice Std.U8) :
   Result Bool
@@ -1464,7 +1475,7 @@ def release_tags.is_type
     else release_tags.is_type_loop subject «name» 0#usize
 
 /-- [workflows_domain::release_tags::category_of]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 243:0-257:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 249:0-263:1 -/
 def release_tags.category_of
   (subject : Slice Std.U8) («end» : Std.Usize) (breaking : Bool) :
   Result release_tags.ReleaseCategory
@@ -1503,7 +1514,7 @@ def release_tags.category_of
           else ok release_tags.ReleaseCategory.Other
 
 /-- [workflows_domain::release_tags::letters_end]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 283:2-285:3 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 289:2-291:3 -/
 @[rust_loop]
 def release_tags.letters_end_loop
   (subject : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -1521,13 +1532,13 @@ def release_tags.letters_end_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::letters_end]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 281:0-287:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 287:0-293:1 -/
 @[reducible]
 def release_tags.letters_end (subject : Slice Std.U8) : Result Std.Usize := do
   release_tags.letters_end_loop subject 0#usize
 
 /-- [workflows_domain::release_tags::scope_close]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 292:2-294:3 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 298:2-300:3 -/
 @[rust_loop]
 def release_tags.scope_close_loop
   (subject : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -1544,14 +1555,14 @@ def release_tags.scope_close_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::scope_close]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 290:0-296:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 296:0-302:1 -/
 @[reducible]
 def release_tags.scope_close
   (subject : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   release_tags.scope_close_loop subject start
 
 /-- [workflows_domain::release_tags::header_after]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 299:0-307:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 305:0-313:1 -/
 def release_tags.header_after
   (subject : Slice Std.U8) (type_end : Std.Usize)
   (scope_end : Option Std.Usize) (after : Std.Usize) :
@@ -1574,7 +1585,7 @@ def release_tags.header_after
   else ok none
 
 /-- [workflows_domain::release_tags::header_of]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 309:0-322:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 315:0-328:1 -/
 def release_tags.header_of
   (subject : Slice Std.U8) : Result (Option release_tags.Header) := do
   let type_end ← release_tags.letters_end subject
@@ -1596,7 +1607,7 @@ def release_tags.header_of
     else release_tags.header_after subject type_end none type_end
 
 /-- [workflows_domain::release_tags::is_blank]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 338:2-345:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 344:2-351:1 -/
 @[rust_loop]
 def release_tags.is_blank_loop
   (line : Slice Std.U8) (index : Std.Usize) : Result Bool := do
@@ -1622,13 +1633,13 @@ def release_tags.is_blank_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::is_blank]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 336:0-345:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 342:0-351:1 -/
 @[reducible]
 def release_tags.is_blank (line : Slice Std.U8) : Result Bool := do
   release_tags.is_blank_loop line 0#usize
 
 /-- [workflows_domain::release_tags::token_end]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 350:2-352:3 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 356:2-358:3 -/
 @[rust_loop]
 def release_tags.token_end_loop
   (line : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -1656,13 +1667,13 @@ def release_tags.token_end_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::token_end]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 348:0-354:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 354:0-360:1 -/
 @[reducible]
 def release_tags.token_end (line : Slice Std.U8) : Result Std.Usize := do
   release_tags.token_end_loop line 0#usize
 
 /-- [workflows_domain::release_tags::body_line]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 356:0-368:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 362:0-374:1
     Visibility: public -/
 def release_tags.body_line
   (line : Slice Std.U8) : Result release_tags.BodyLine := do
@@ -1708,7 +1719,7 @@ def release_tags.body_line
         else ok release_tags.BodyLine.Text
 
 /-- [workflows_domain::release_tags::read_line]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 381:0-395:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 387:0-401:1 -/
 def release_tags.read_line
   (last : release_tags.Paragraph) (line : release_tags.BodyLine) :
   Result release_tags.Paragraph
@@ -1735,7 +1746,7 @@ def release_tags.read_line
     else ok { ended := false, footers := b, breaking := false }
 
 /-- [workflows_domain::release_tags::has_breaking_footer]: loop 0:
-    Source: 'workflows-domain/src/release_tags.rs', lines 402:2-405:3 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 408:2-411:3 -/
 @[rust_loop]
 def release_tags.has_breaking_footer_loop
   (body : Slice release_tags.BodyLine) (last : release_tags.Paragraph)
@@ -1753,7 +1764,7 @@ def release_tags.has_breaking_footer_loop
 partial_fixpoint
 
 /-- [workflows_domain::release_tags::has_breaking_footer]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 399:0-407:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 405:0-413:1 -/
 def release_tags.has_breaking_footer
   (body : Slice release_tags.BodyLine) : Result Bool := do
   let last ←
@@ -1762,7 +1773,7 @@ def release_tags.has_breaking_footer
   ok last.breaking
 
 /-- [workflows_domain::release_tags::classify_commit]:
-    Source: 'workflows-domain/src/release_tags.rs', lines 411:0-421:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 417:0-427:1
     Visibility: public -/
 def release_tags.classify_commit
   (subject : Slice Std.U8) (body : Slice release_tags.BodyLine) :

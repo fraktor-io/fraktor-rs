@@ -156,10 +156,10 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 ## Release Notes
 
 - `xtask release-notes milestone <vX.Y.Z> --notes-file <file>`: writes the Markdown notes of the commits since the previous `vX.Y.Z` tag, sorted by Conventional Commits type. It ignores nightly tags.
-- `xtask release-notes nightly <rev> --at <YYYYMMDDHH> [--scheduled] --notes-file <file>`: writes the notes of the commits since the newest `vX.Y.Z` or nightly tag and prints the nightly tag to create. It prints nothing when there is no such commit or when `[workspace.package]` has no `version`. `--scheduled` rounds the hour down to 00 or 12.
+- `xtask release-notes nightly <rev> --at <YYYYMMDDHH> [--scheduled] --notes-file <file>`: writes the notes of the commits since the newest `vX.Y.Z` or nightly tag and prints the nightly tag to create. It prints nothing when there is no such commit or when `[workspace.package]` has no `version` or has version `0.0.0`. `--scheduled` rounds the hour down to 00 or 12.
 - The start of the notes is the nearest tag by the number of parent links, so a tag on a side branch does not win over a nearer one.
 - A commit is a breaking change when its header has a `!`, or when its last paragraph follows a blank line, starts with a footer, and has a line that starts with `BREAKING CHANGE:` or `BREAKING-CHANGE:` (Conventional Commits 1.0.0). A quote in another paragraph does not count.
-- `workflows-domain::release_tags` decides the kind of a tag, the nightly tag, the distance of each commit, the tag that the notes start from, the parts of a commit header, the footers, and the section of a commit. `xtask` keeps the Git calls and the Markdown. `tools/lean/tooling/WorkflowsPolicy/ReleaseTags.lean` proves these decisions for every input, and `tests/release_notes_mbt.rs` replays `specs/boundary/release_notes_boundary.qnt` on the command in real Git repositories.
+- `workflows-domain::release_tags` decides the kind of a tag, the nightly tag, the version that takes no nightly, the distance of each commit, the tag that the notes start from, the parts of a commit header, the footers, and the section of a commit. `xtask` keeps the Git calls and the Markdown. `tools/lean/tooling/WorkflowsPolicy/ReleaseTags.lean` proves these decisions for every input, and `tests/release_notes_mbt.rs` replays `specs/boundary/release_notes_boundary.qnt` on the command in real Git repositories.
 
 ## Documentation Site Deployment
 

@@ -26764,8 +26764,8 @@
       "test": "footersTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "6ecdf67992407c3f90bbf96cabb479f8a62cd5a68dfec35135936949a1a964d2"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "6e55bb962f2070d9526b1c70b351d4f8289df6c328c4fbcde300c4338ce4ada8"
     },
     "release_notes_boundary/headersTest": {
       "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
@@ -26775,8 +26775,8 @@
       "test": "headersTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "dc53c1eadd83887cb74a509c54d623ad2ddafe287ae037c70f463942d07bf8ab"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "0de70ee26b30042ca1a41b5ed1dc2cd3c817c8e1a7a37a4c54774ebc0097c9a0"
     },
     "release_notes_boundary/init": {
       "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
@@ -26788,8 +26788,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "2070e2f029c60408e650f30cd666a5d8221bab87de7e30296c3d96a680abe41e"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "207c7d2c4f50c38cd8d5f7077c1e7cacc9088fb00812a96543cc56ffff0e0e35"
     },
     "release_notes_boundary/mergeTest": {
       "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
@@ -26799,8 +26799,8 @@
       "test": "mergeTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "26e10ef44be1a874fb4bdce7761652d928ce859773c765e4866aa286af4c9755"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "b45eae897a598e01677ca6f36a6bd82051c037b275c42a6ac73bedb24530fbcd"
     },
     "release_notes_boundary/releasesTest": {
       "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
@@ -26810,8 +26810,8 @@
       "test": "releasesTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "fe021ae65888ceb3254f1c238033550235a0fb0bc9857c23be9b89a0ce285bad"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "f86b15eb16cf74934a63f8f147e3c9d1234f12451199ef8bd559b50e2d406725"
     },
     "release_notes_boundary/sideTagTest": {
       "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
@@ -26821,8 +26821,19 @@
       "test": "sideTagTest",
       "seed": "0x3295",
       "max_samples": 1,
-      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
-      "itf_json_hash": "5cb7cc0ff85e3485164c2b864de4862f87ebf0a89b3955038709ca395a507867"
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "047bf4b32afa976ef6ac919cacdd7c25dfca0f9ecb4370aeb526d873018b20a8"
+    },
+    "release_notes_boundary/versionsTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/versionsTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "versionsTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "22c662301112363840d0f2cd9e90c7554c28db7dcf039593383dd05f9d2d07c9",
+      "itf_json_hash": "9d6eb7f1e401917da06ae55164b124b9348e64da927c46daf869f226e3e3a9f3"
     },
     "remote_actor_ref_resolve_cache_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt",

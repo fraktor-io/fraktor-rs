@@ -5,6 +5,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, contract::IGNORED_TEST_SHARDS, job_with_continue_on_error, main_cadence_fault,
   main_push_fault,
   publisher_queue::{publisher_queue_fault, PublisherQueue, PublisherQueueFault},
+  release_tags::is_uninitialized_version,
   should_run_workflows, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
 
@@ -343,4 +344,12 @@ fn the_rest_shard_excludes_exactly_the_packages_of_the_other_shards() {
   assert_eq!(rest.len(), 1);
   assert!(rest[0].1.starts_with("--workspace "));
   assert_eq!(named(rest[0].1, "--exclude").into_iter().collect::<BTreeSet<_>>(), unique);
+}
+
+#[test]
+fn only_version_0_0_0_is_uninitialized() {
+  assert!(is_uninitialized_version(0, 0, 0));
+  for (major, minor, patch) in [(0, 0, 1), (0, 1, 0), (1, 0, 0), (0, 0, u64::MAX), (0, u64::MAX, 0), (u64::MAX, 0, 0)] {
+    assert!(!is_uninitialized_version(major, minor, patch), "{major}.{minor}.{patch}");
+  }
 }
