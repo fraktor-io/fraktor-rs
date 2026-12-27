@@ -92,8 +92,13 @@ impl<'a> ActorRefFormat<'a> {
   /// Writes `ContainerFormats.ActorRef`.
   pub(super) fn encode(&self, reference: &ActorRef) -> Vec<u8> {
     let mut writer = ProtoWriter::new();
-    writer.bytes::<1>(self.serialized_path(reference).as_bytes());
+    self.write(reference, &mut writer);
     writer.finish()
+  }
+
+  /// Appends the fields of `ContainerFormats.ActorRef` to `writer`.
+  pub(super) fn write(&self, reference: &ActorRef, writer: &mut ProtoWriter) {
+    writer.bytes::<1>(self.serialized_path(reference).as_bytes());
   }
 
   /// Reads `ContainerFormats.ActorRef`.

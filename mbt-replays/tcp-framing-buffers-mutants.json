@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/impl/tcp_framing_buffers_impl.qnt",
+  "source": "crates/remote/kernel/src/kernel/framing/tcp_framing_decoder_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "fraktor_remote_kernel",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "kernel::framing::tcp_framing_decoder::tests::framing_buffers_reject_each_mutant"
+}

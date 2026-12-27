@@ -106,45 +106,43 @@ impl SystemMessageSerializer {
       },
       | SystemMessage::Terminate => writer.varint::<1>(Self::TERMINATE),
       | SystemMessage::Supervise { child, is_async } => {
-        let mut data = ProtoWriter::new();
-        data.bytes::<1>(&self.actor_refs().encode(child));
-        data.varint::<2>(u64::from(*is_async));
         writer.varint::<1>(Self::SUPERVISE);
-        writer.bytes::<5>(&data.finish());
+        writer.nested::<5>(|data| {
+          data.nested::<1>(|path| self.actor_refs().write(child, path));
+          data.varint::<2>(u64::from(*is_async));
+        });
       },
       | SystemMessage::Watch { watchee, watcher } => {
         writer.varint::<1>(Self::WATCH);
-        writer.bytes::<2>(&self.encode_watch(watchee, watcher));
+        writer.nested::<2>(|data| self.write_watch(watchee, watcher, data));
       },
       | SystemMessage::Unwatch { watchee, watcher } => {
         writer.varint::<1>(Self::UNWATCH);
-        writer.bytes::<2>(&self.encode_watch(watchee, watcher));
+        writer.nested::<2>(|data| self.write_watch(watchee, watcher, data));
       },
       | SystemMessage::Failed { failure, uid } => {
-        let mut data = ProtoWriter::new();
-        data.bytes::<1>(&self.actor_refs().encode(failure.child()));
-        data.varint::<2>(i64::from(*uid) as u64);
         writer.varint::<1>(Self::FAILED);
         writer.bytes::<3>(&self.throwables().enclose_failure(failure)?);
-        writer.bytes::<6>(&data.finish());
+        writer.nested::<6>(|data| {
+          data.nested::<1>(|path| self.actor_refs().write(failure.child(), path));
+          data.varint::<2>(i64::from(*uid) as u64);
+        });
       },
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
-        let mut data = ProtoWriter::new();
-        data.bytes::<1>(&self.actor_refs().encode(actor));
-        data.varint::<2>(u64::from(*existence_confirmed));
-        data.varint::<3>(u64::from(*address_terminated));
         writer.varint::<1>(Self::DEATH_WATCH_NOTIFICATION);
-        writer.bytes::<7>(&data.finish());
+        writer.nested::<7>(|data| {
+          data.nested::<1>(|path| self.actor_refs().write(actor, path));
+          data.varint::<2>(u64::from(*existence_confirmed));
+          data.varint::<3>(u64::from(*address_terminated));
+        });
       },
     }
     Ok(writer.finish())
   }
 
-  fn encode_watch(&self, watchee: &ActorRef, watcher: &ActorRef) -> Vec<u8> {
-    let mut data = ProtoWriter::new();
-    data.bytes::<1>(&self.actor_refs().encode(watchee));
-    data.bytes::<2>(&self.actor_refs().encode(watcher));
-    data.finish()
+  fn write_watch(&self, watchee: &ActorRef, watcher: &ActorRef, data: &mut ProtoWriter) {
+    data.nested::<1>(|path| self.actor_refs().write(watchee, path));
+    data.nested::<2>(|path| self.actor_refs().write(watcher, path));
   }
 
   fn decode(&self, bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<SystemMessage, SerializationError> {

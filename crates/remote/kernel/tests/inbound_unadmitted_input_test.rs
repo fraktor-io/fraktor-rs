@@ -44,15 +44,17 @@ use fraktor_remote_kernel_domain::{
 use fraktor_remote_port::RemoteSerializerPort;
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 
-/// Records the largest request of the current thread.
+/// Records the largest request of the current thread, and the sum of them.
 struct LargestRequest;
 
 thread_local! {
   static LARGEST: Cell<usize> = const { Cell::new(0) };
+  static REQUESTED: Cell<usize> = const { Cell::new(0) };
 }
 
 fn record(size: usize) {
   LARGEST.with(|largest| largest.set(largest.get().max(size)));
+  REQUESTED.with(|requested| requested.set(requested.get() + size));
 }
 
 unsafe impl GlobalAlloc for LargestRequest {
@@ -333,4 +335,23 @@ fn reading_a_frame_that_is_not_admitted_requests_no_more_than_the_limit() {
   for origin in [Origin::BeforeHandshake, Origin::Quarantined] {
     assert_eq!(largest_request(origin), admitted, "{origin:?}");
   }
+}
+
+/// `TcpFraming.scala:130-141` copies the bytes of a frame once. Here the buffer of the last frame takes
+/// them, so a frame of the same size requests no memory for its bytes at all.
+#[test]
+fn frames_are_read_and_delivered_in_one_buffer() {
+  let payload = vec![b'x'; 16 * 1024];
+  let bytes = frame(&envelope(&payload));
+  let mut receiver = Receiver::new(Origin::Admitted, StreamId::Ordinary);
+  receiver.receive(&bytes).expect("a valid frame");
+
+  REQUESTED.with(|requested| requested.set(0));
+  for _ in 0..8 {
+    receiver.receive(&bytes).expect("a valid frame");
+  }
+  let requested = REQUESTED.with(Cell::get);
+
+  assert_eq!(receiver.delivered, [payload.len(); 9]);
+  assert!(requested < payload.len(), "{requested} bytes for eight frames of {} bytes", bytes.len());
 }
