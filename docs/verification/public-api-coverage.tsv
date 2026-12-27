@@ -3395,6 +3395,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::run_u
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler(&self) -> Arc<dyn Scheduler>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::scheduler_tick_duration(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> ActorRef	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::start_extension_scheduler(&self, settings: SchedulerSettings, thread_name_suffix: &str, log: LogPublisher) -> Result<ExtensionScheduler, ConfigurationError>	extension-scheduler
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop(&self, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop_through_guardian(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::system_actor_of<'name>(&self, props: Props, name: impl ActorNameArg<'name>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
@@ -3780,6 +3781,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&se
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure(&self, _message: Option<&str>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure_with_cause(&self, message: Option<&str>, _cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>)	dispatcher-execution-context
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler::is_dedicated(&self) -> bool	extension-scheduler
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::and<T: Setup>(self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::empty() -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::from_setups<I>(setups: I) -> Self where I: IntoIterator<Item = Arc<dyn Setup>>	gap-actor-config
@@ -11326,6 +11328,7 @@ pub mod fraktor_actor_kernel::kernel::actor::logging::marker	namespace
 pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
 pub mod fraktor_actor_kernel::kernel::actor::receive_timeout	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
+pub mod fraktor_actor_kernel::kernel::actor::scheduler::extension	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
 pub mod fraktor_actor_kernel::kernel::actor::system_guardian	namespace
@@ -11871,6 +11874,7 @@ pub struct fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable	gap
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask<F> where F: Fn() + Send + Sync	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::actor::scheduler::LightArrayRevolverScheduler	gap-actor-time
+pub struct fraktor_actor_kernel::kernel::actor::scheduler::extension::ExtensionScheduler	extension-scheduler
 pub struct fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::setup::ClockSetup	ask-lifecycle

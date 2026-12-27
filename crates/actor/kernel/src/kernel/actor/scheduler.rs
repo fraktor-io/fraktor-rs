@@ -19,6 +19,7 @@
 mod already_cancelled;
 mod atomic_cancellable;
 mod cancellable;
+pub mod extension;
 mod fn_scheduler_task;
 mod inline_task_executor;
 mod light_array_revolver_scheduler;

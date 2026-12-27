@@ -1890,6 +1890,15 @@
     ],
     "scope": "\u5b9f\u969b\u306e\u767b\u9332 API \u3067\u30d5\u30a1\u30af\u30c8\u30ea\u306e\u6210\u529f\u3001\u5931\u6557\u3001\u5dfb\u304d\u623b\u308a\u3092\u5f85\u3064\u3002\u8a2d\u5b9a\u3057\u305f\u4f5c\u6210\u671f\u9650\u304c\u5f85\u3061\u624b\u306b\u3060\u3051\u9069\u7528\u3055\u308c\u308b\u3053\u3068\u3068\u3001\u5f8c\u306e\u767b\u9332\u304c\u4fdd\u6301\u6e08\u307f\u306e\u7d50\u679c\u3092\u53d7\u3051\u53d6\u308b\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
+  "extension-scheduler": {
+    "mbt": [
+      "extension-scheduler"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt#invariant"
+    ],
+    "scope": "start_extension_scheduler lends the scheduler of the system when it ticks at least as often as asked, and starts a dedicated one otherwise. close ends the dedicated one alone. The replay drives both schedulers of a real system without threads, and extension_scheduler_test covers the thread names, the repeating tasks, the dispatcher that takes them and a SchedulerSetup (#3274)."
+  },
   "fatal-begin-handling": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#begin_handling_refines"

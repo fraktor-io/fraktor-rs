@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+  "main": "extension_scheduler_boundary",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

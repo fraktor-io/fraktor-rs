@@ -174,6 +174,7 @@ mod event_stream_lower_restart_spec;
 mod event_stream_spec;
 mod executor_order_test;
 mod explicit_ask_spec;
+mod extension_scheduler_test;
 mod extension_spec;
 mod external_child_spawn_regression_test;
 mod failed_root_guardian_test;

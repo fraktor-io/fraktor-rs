@@ -1,0 +1,18 @@
+{
+  "issue": 3274,
+  "behavior": "An extension uses the scheduler of its system when that one ticks at least as often as asked, and its close then does nothing. Otherwise it starts a dedicated scheduler, and its close ends that one alone (Pekko v2.0.0 Cluster.scala:168-205)",
+  "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+  "module": "extension_scheduler_boundary",
+  "run": "closeEndsTheDedicatedSchedulerTest",
+  "replay": "extension-scheduler",
+  "evidence": {
+    "operation": "An extension asks for a tick of 20 ms in a system that ticks every 10, 20 or 100 ms on a boundary without threads. The walk books a task on both schedulers, moves the clock, drives the system, closes the scheduler of the extension, and ends the system",
+    "observation": "Only beside the tick of 100 ms is the scheduler dedicated. It runs its task within 60 ms, takes none after its close, and the scheduler of the system goes on. Each of the four broken models differs at its own action, in the named fields",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass all seven runs. The URL of the CI job for Apalache is filled in after the merge.",
+      "reach": "Locally, extension_scheduler_matches_quint_spec passes with quint 0.35.0. The URL of the CI job is filled in after the merge.",
+      "rust": "Locally, extension_scheduler_rejects_each_mutant names the action and the fields of each broken model. The URL of the CI job is filled in after the merge.",
+      "before_fix": "This is a feature (#3274), so there is no commit before a fix."
+    }
+  }
+}

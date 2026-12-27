@@ -357,6 +357,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "malformed_selection_mbt_test",
       "--test",
+      "extension_scheduler_mbt_test",
+      "--test",
       "module_dispatchers_mbt_test",
       "--test",
       "deploy_fallback_mbt_test",

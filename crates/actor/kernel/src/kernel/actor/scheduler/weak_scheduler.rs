@@ -18,31 +18,46 @@
 
 use core::time::Duration;
 
+use super::extension::DedicatedSchedulers;
 use super::{Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
 use crate::kernel::sync::{Arc, Weak};
 
-/// Non-owning handle to either the default wheel or an injected custom scheduler.
+/// Non-owning handle to the scheduler of a system.
 #[derive(Clone)]
-pub(crate) enum WeakScheduler {
+pub(crate) struct WeakScheduler {
+  selected: Selected,
+  /// The schedulers of the extensions of that system.
+  dedicated: Weak<DedicatedSchedulers>,
+}
+
+/// Either the default wheel or an injected custom scheduler.
+#[derive(Clone)]
+enum Selected {
   Wheel(Weak<LightArrayRevolverScheduler>),
   Custom(Weak<dyn Scheduler>),
 }
 
 impl WeakScheduler {
   pub(crate) fn wheel(weak: Weak<LightArrayRevolverScheduler>) -> Self {
-    Self::Wheel(weak)
+    Self { selected: Selected::Wheel(weak), dedicated: Weak::new() }
   }
 
   pub(crate) fn custom(weak: Weak<dyn Scheduler>) -> Self {
-    Self::Custom(weak)
+    Self { selected: Selected::Custom(weak), dedicated: Weak::new() }
   }
 
-  /// Returns whether the caller is the scheduler's own thread, running a task.
+  pub(super) fn with_dedicated(self, dedicated: Weak<DedicatedSchedulers>) -> Self {
+    Self { dedicated, ..self }
+  }
+
+  /// Returns whether the caller is the own thread of the scheduler or of a dedicated
+  /// one of an extension, running a task.
   pub(crate) fn is_ticking_here(&self) -> bool {
-    match self {
-      | Self::Wheel(wheel) => wheel.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
-      | Self::Custom(custom) => custom.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
-    }
+    let own = match &self.selected {
+      | Selected::Wheel(wheel) => wheel.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
+      | Selected::Custom(custom) => custom.upgrade().is_some_and(|scheduler| scheduler.is_ticking_here()),
+    };
+    own || self.dedicated.upgrade().is_some_and(|dedicated| dedicated.is_ticking_here())
   }
 
   pub(crate) fn schedule_once(
@@ -51,9 +66,9 @@ impl WeakScheduler {
     task: Arc<dyn SchedulerTask>,
     executor: Arc<dyn TaskExecutor>,
   ) -> Option<Result<Arc<dyn Cancellable>, ScheduleError>> {
-    match self {
-      | Self::Wheel(wheel) => wheel.upgrade().map(|scheduler| scheduler.schedule_once(delay, task, executor)),
-      | Self::Custom(custom) => custom.upgrade().map(|scheduler| scheduler.schedule_once(delay, task, executor)),
+    match &self.selected {
+      | Selected::Wheel(wheel) => wheel.upgrade().map(|scheduler| scheduler.schedule_once(delay, task, executor)),
+      | Selected::Custom(custom) => custom.upgrade().map(|scheduler| scheduler.schedule_once(delay, task, executor)),
     }
   }
 }

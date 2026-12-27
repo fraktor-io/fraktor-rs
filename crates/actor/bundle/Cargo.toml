@@ -475,6 +475,10 @@ name = "module_dispatchers_mbt_test"
 path = "tests/module_dispatchers_mbt_test.rs"
 
 [[test]]
+name = "extension_scheduler_mbt_test"
+path = "tests/extension_scheduler_mbt_test.rs"
+
+[[test]]
 name = "supplied_scheduler_mbt_test"
 path = "tests/supplied_scheduler_mbt_test.rs"
 
