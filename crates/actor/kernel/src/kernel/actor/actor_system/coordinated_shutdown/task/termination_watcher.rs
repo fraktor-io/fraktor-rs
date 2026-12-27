@@ -34,6 +34,10 @@ use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
+#[cfg(test)]
+#[path = "termination_watcher_test.rs"]
+mod tests;
+
 /// One task's wait for the end of an actor.
 use alloc::vec;
 use core::mem;
@@ -207,15 +211,18 @@ impl TerminationWatcher {
   }
 
   /// Returns the function reference that watches the actors of other
-  /// systems, creating it on the first use.
+  /// systems, creating it on the first use. A waker that panics fails in this
+  /// system, as it does for an actor of its own, and not in the system that
+  /// stops the actor.
   fn remote_watcher(&self, system: &WeakActorSystem) -> ActorRef {
     if let Some(watcher) = self.remote_watcher.with(|watcher| watcher.clone()) {
       return watcher;
     }
     let watched = Arc::clone(&self.watched);
+    let home = system.clone();
     let watcher = system.function_ref(REMOTE_WATCHER_NAME, move |_: Option<&ActorRef>, message: Message| {
       if let Some(terminated) = message.downcast_ref::<Terminated>() {
-        actor_ended(&watched, terminated.target());
+        home.run_termination_callback(|| actor_ended(&watched, terminated.target()));
       }
     });
     let (kept, unused) = self.remote_watcher.with(|slot| match slot {

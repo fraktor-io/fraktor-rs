@@ -21,7 +21,7 @@ use std::sync::{mpsc, Arc};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::logging::{Debug, LogEvent};
+use crate::kernel::actor::logging::{Debug, Error, LogEvent};
 use crate::kernel::actor::Terminated;
 use crate::kernel::event::{EventClass, EventStream};
 use crate::kernel::message::Message;
@@ -297,4 +297,52 @@ fn a_bus_with_a_stopped_watcher_claims_no_watch_in_another_system() {
   assert_eq!(lines.try_iter().next(), None, "nobody handles these messages");
   drop(bus);
   other.terminate();
+}
+
+/// #2830: a listener that fails at the end of a subscriber is a failure of the
+/// system of the bus, whichever system the subscriber lives in. That system
+/// reports it once, and the subscriber stops as usual.
+#[test]
+fn a_failing_listener_of_the_bus_does_not_fail_the_stop_of_a_subscriber() {
+  for is_foreign in [false, true] {
+    let mut home = ActorSystem::new("FailingListenerHome", Arc::new(ChannelBoundary::new()));
+    let mut other = ActorSystem::new("FailingListenerOther", Arc::new(ChannelBoundary::new()));
+    let (mut bus, classifier) = dead_letters_bus(&home);
+    let failing = home.function_ref("failing", |_: Option<&ActorRef>, message: Message| {
+      let line = message.downcast_ref::<Debug>().and_then(LogEvent::message).unwrap_or_default();
+      assert!(!line.contains("has terminated"), "the listener fails");
+    });
+    assert!(home.event_stream().subscribe(Some(failing), EventClass::of::<Debug>()));
+    let [home_failures, other_failures] = [&mut home, &mut other].map(|system| {
+      let (to, failures) = mpsc::channel();
+      let listener = system.function_ref("failures", move |_: Option<&ActorRef>, message: Message| {
+        if message.is::<Error>() {
+          to.send(()).ok();
+        }
+      });
+      assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
+      failures
+    });
+    let subscriber_home = if is_foreign { &mut other } else { &mut home };
+    let subscriber = subscriber_home.function_ref("subscriber", |_, _| {});
+    let (ends_to, ends) = mpsc::channel();
+    let watcher = subscriber_home.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
+      if message.is::<Terminated>() {
+        ends_to.send(()).ok();
+      }
+    });
+    assert!(bus.subscribe(subscriber.clone(), classifier.clone()));
+    subscriber_home.watch(&watcher, &subscriber);
+
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| subscriber_home.stop(&subscriber)));
+
+    assert!(outcome.is_ok(), "the panic does not reach the caller of stop");
+    assert!(subscriber_home.is_actor_terminated(&subscriber));
+    assert_eq!(ends.try_iter().count(), 1, "the other watchers hear of the end");
+    assert_eq!(home_failures.try_iter().count(), 1, "the system of the bus reports the failure");
+    assert_eq!(other_failures.try_iter().count(), 0, "the other system does not");
+    drop(bus);
+    home.terminate();
+    other.terminate();
+  }
 }

@@ -283,6 +283,11 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
 
   /// Watches `subscriber` when it belongs to another system. One that stops
   /// before the `Watch` arrives answers it with its end.
+  ///
+  /// The end arrives on the thread on which the subscriber stops. What a
+  /// listener raises there is a failure of the bus. So the system of the bus
+  /// reports it, as it does for its own subscribers, and the other system stops
+  /// the subscriber as usual.
   fn watch_foreign(&mut self, subscriber: &ActorRef) {
     if self.system.owns(subscriber) {
       return;
@@ -290,9 +295,10 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     let watcher = self.foreign_watcher.get_or_insert_with(|| {
       let name = format!("{FOREIGN_WATCHER_NAME}-{}", FOREIGN_WATCHER_ID.fetch_add(1, Ordering::Relaxed));
       let ended = termination_callback(&self.mappings, &self.event_stream, &self.name, self.debug);
+      let home = self.system.clone();
       self.system.function_ref(&name, move |_: Option<&ActorRef>, message: Message| {
         if let Some(terminated) = message.downcast_ref::<Terminated>() {
-          ended(terminated.target());
+          home.run_termination_callback(|| ended(terminated.target()));
         }
       })
     });
