@@ -66,7 +66,7 @@ const SPEC: &str = "../kernel/specs/interface/deploy_fallback_contract.qnt";
 const MAIN: &str = "deploy_fallback_contract";
 /// The props without a deployment. The `init` of the model is props with any deployment, for its proof by induction.
 const START: &str = "start";
-const WALKS: (usize, usize) = (60, 12);
+const WALKS: (usize, usize) = (60, 20);
 const BROKEN_WALKS: (usize, usize) = (10, 6);
 
 #[derive(Clone, Debug, Deserialize)]
@@ -93,7 +93,9 @@ impl Name {
 #[serde(tag = "tag", content = "value")]
 enum RouterKind {
   NoRouter,
-  Pool,
+  RoundRobinPool,
+  RandomPool,
+  SmallestMailboxPool,
   BalancingPool,
   HashingPool,
   FromConfig,
@@ -102,30 +104,10 @@ enum RouterKind {
   CustomRouter,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(tag = "tag", content = "value")]
-enum Logic {
-  #[serde(rename = "NoLogic")]
-  Absent,
-  #[serde(rename = "RoundRobinLogic")]
-  RoundRobin,
-  #[serde(rename = "RandomLogic")]
-  Random,
-  #[serde(rename = "SmallestMailboxLogic")]
-  SmallestMailbox,
-  #[serde(rename = "BalancingLogic")]
-  Balancing,
-  #[serde(rename = "HashingLogic")]
-  Hashing,
-  #[serde(rename = "UserLogic")]
-  User,
-}
-
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelRouter {
   kind: RouterKind,
-  logic: Logic,
   size: usize,
   strategy: Name,
   resizer: Name,
@@ -224,11 +206,16 @@ impl Object {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct ModelDeployment {
-  path: String,
-  config: BTreeMap<String, String>,
+struct ModelConfig {
+  settings: BTreeMap<String, String>,
   resizer: Object,
   exploring: Object,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct ModelDeployment {
+  path: String,
+  config: ModelConfig,
   router: ModelRouter,
   scope: ModelScope,
   dispatcher: Name,
@@ -391,13 +378,17 @@ impl World {
   }
 
   fn pool(&self, router: &ModelRouter) -> RouterConfig {
-    let kind = match router.logic {
-      | Logic::RoundRobin => PoolKind::RoundRobin,
-      | Logic::Random => PoolKind::Random,
-      | Logic::SmallestMailbox => PoolKind::SmallestMailbox,
-      | Logic::Balancing => PoolKind::Balancing,
-      | Logic::Hashing => PoolKind::ConsistentHashing { virtual_nodes_factor: 10 },
-      | Logic::Absent | Logic::User => panic!("no pool of the model has this logic: {router:?}"),
+    let kind = match router.kind {
+      | RouterKind::RoundRobinPool => PoolKind::RoundRobin,
+      | RouterKind::RandomPool => PoolKind::Random,
+      | RouterKind::SmallestMailboxPool => PoolKind::SmallestMailbox,
+      | RouterKind::BalancingPool => PoolKind::Balancing,
+      | RouterKind::HashingPool => PoolKind::ConsistentHashing { virtual_nodes_factor: 10 },
+      | RouterKind::NoRouter
+      | RouterKind::FromConfig
+      | RouterKind::Group
+      | RouterKind::HashingGroup
+      | RouterKind::CustomRouter => panic!("no pool of the model: {router:?}"),
     };
     let mut pool = RouterConfig::new(kind, router.size).with_pool_dispatcher(router.use_pool_dispatcher);
     if let Some(dispatcher) = router.router_dispatcher.get() {
@@ -438,9 +429,11 @@ impl World {
   fn router(&self, router: &ModelRouter) -> DeployedRouter {
     match router.kind {
       | RouterKind::NoRouter => DeployedRouter::NoRouter,
-      | RouterKind::Pool | RouterKind::BalancingPool | RouterKind::HashingPool => {
-        DeployedRouter::PoolConfig(self.pool(router))
-      },
+      | RouterKind::RoundRobinPool
+      | RouterKind::RandomPool
+      | RouterKind::SmallestMailboxPool
+      | RouterKind::BalancingPool
+      | RouterKind::HashingPool => DeployedRouter::PoolConfig(self.pool(router)),
       | RouterKind::FromConfig => DeployedRouter::FromConfig(Self::from_config(router)),
       | RouterKind::Group => DeployedRouter::GroupConfig(self.group(router, GroupKind::RoundRobin)),
       | RouterKind::HashingGroup => {
@@ -454,8 +447,8 @@ impl World {
     Deploy {
       path: deployment.path.clone(),
       section: DeploymentSection {
-        settings: deployment.config.iter().map(|(key, value)| (key.clone(), value.as_str().into())).collect(),
-        ..resizers(deployment)
+        settings: deployment.config.settings.iter().map(|(key, value)| (key.clone(), value.as_str().into())).collect(),
+        ..resizers(&deployment.config)
       },
       router: self.router(&deployment.router),
       scope: deployment.scope.setting(),
@@ -466,10 +459,10 @@ impl World {
   }
 }
 
-fn resizers(deployment: &ModelDeployment) -> DeploymentSection {
+fn resizers(config: &ModelConfig) -> DeploymentSection {
   DeploymentSection {
-    resizer: deployment.resizer.resizer().map_or_else(Default::default, Into::into),
-    optimal_size_exploring_resizer: deployment.exploring.exploring().map_or_else(Default::default, Into::into),
+    resizer: config.resizer.resizer().map_or_else(Default::default, Into::into),
+    optimal_size_exploring_resizer: config.exploring.exploring().map_or_else(Default::default, Into::into),
     ..DeploymentSection::empty()
   }
 }
