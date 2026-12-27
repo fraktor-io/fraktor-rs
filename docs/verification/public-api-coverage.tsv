@@ -1938,7 +1938,7 @@ pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::owes_flush(self, close
 pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::reads_records(self, close_owed: bool, transport_demand: bool, plaintext_taken: bool) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::is_depleted(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::needs_bytes(self) -> bool	stream-io-tls
-pub const fn fraktor_stream_kernel_domain::tls::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::exit_to_parent(self, child_consumed: u32) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::local_in_slot(self, global_offset: u32) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::new(island_id: u32, global_base: u32) -> Self	gap-stream-domain
@@ -2674,8 +2674,8 @@ pub enum fraktor_stream_kernel_domain::termination_signal::TerminationState	data
 pub enum fraktor_stream_kernel_domain::tls::TlsFlushStep	data-value
 pub enum fraktor_stream_kernel_domain::tls::TlsFlushWrap	data-value
 pub enum fraktor_stream_kernel_domain::tls::TlsPhase	data-value
-pub enum fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake	data-value
-pub enum fraktor_stream_kernel_domain::tls::TlsUnwrapStatus	data-value
+pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake	data-value
+pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus	data-value
 pub enum fraktor_stream_kernel_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::traversal::MatOpKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::traversal::WireLocality	gap-stream-domain
@@ -10145,15 +10145,15 @@ pub fraktor_stream_kernel_domain::tls::TlsPhase::TransportOutputCancelled	data-v
 pub fraktor_stream_kernel_domain::tls::TlsTransportInput::ended: bool	data-value
 pub fraktor_stream_kernel_domain::tls::TlsTransportInput::holds_bytes: bool	data-value
 pub fraktor_stream_kernel_domain::tls::TlsTransportInput::incomplete: bool	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake::Finished	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake::NeedTask	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake::NeedUnwrap	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake::NeedWrap	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapHandshake::NotHandshaking	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapStatus::BufferOverflow	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapStatus::BufferUnderflow	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapStatus::Closed	data-value
-pub fraktor_stream_kernel_domain::tls::TlsUnwrapStatus::Ok	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::Finished	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedTask	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedUnwrap	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NeedWrap	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake::NotHandshaking	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferOverflow	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferUnderflow	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Closed	data-value
+pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Ok	data-value
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::global_base: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::island_id: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::skipped_slots: u32	gap-stream-domain
@@ -10620,6 +10620,7 @@ pub mod fraktor_stream_kernel_domain::port::transitions	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::tls	namespace
+pub mod fraktor_stream_kernel_domain::tls::unwrap	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
 pub mod fraktor_stream_port::file	namespace
 pub mod fraktor_stream_port::tcp	namespace

@@ -2559,32 +2559,32 @@ def tls.tls_phase.TlsPhase.ends_inbound
   | tls.tls_phase.TlsPhase.TransportOutputCancelled => ok false
   | tls.tls_phase.TlsPhase.Completed => ok false
 
-/-- [fraktor_stream_kernel_domain::tls::tls_unwrap_status::{fraktor_stream_kernel_domain::tls::tls_unwrap_status::TlsUnwrapStatus}::leaves_incomplete_record]:
-    Source: 'crates/stream/kernel-domain/src/tls/tls_unwrap_status.rs', lines 40:2-51:3
+/-- [fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_status::{fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_status::TlsUnwrapStatus}::leaves_incomplete_record]:
+    Source: 'crates/stream/kernel-domain/src/tls/unwrap/tls_unwrap_status.rs', lines 41:2-52:3
     Visibility: public -/
-def tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
-  (self : tls.tls_unwrap_status.TlsUnwrapStatus)
-  (handshake : tls.tls_unwrap_handshake.TlsUnwrapHandshake)
+def tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
+  (self : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus)
+  (handshake : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake)
   (unread : Slice Std.U8) :
   Result Bool
   := do
   match self with
-  | tls.tls_unwrap_status.TlsUnwrapStatus.Ok =>
+  | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.Ok =>
     match handshake with
-    | tls.tls_unwrap_handshake.TlsUnwrapHandshake.NotHandshaking =>
+    | tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake.NotHandshaking =>
       let b ← tls.record_header.RecordHeader.is_complete_at_start_of unread
       ok (¬ b)
-    | tls.tls_unwrap_handshake.TlsUnwrapHandshake.Finished => ok false
-    | tls.tls_unwrap_handshake.TlsUnwrapHandshake.NeedWrap => ok false
-    | tls.tls_unwrap_handshake.TlsUnwrapHandshake.NeedUnwrap =>
+    | tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake.Finished => ok false
+    | tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake.NeedWrap => ok false
+    | tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake.NeedUnwrap =>
       let b ← tls.record_header.RecordHeader.is_complete_at_start_of unread
       ok (¬ b)
-    | tls.tls_unwrap_handshake.TlsUnwrapHandshake.NeedTask =>
+    | tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake.NeedTask =>
       let b ← tls.record_header.RecordHeader.is_complete_at_start_of unread
       ok (¬ b)
-  | tls.tls_unwrap_status.TlsUnwrapStatus.BufferOverflow => ok false
-  | tls.tls_unwrap_status.TlsUnwrapStatus.BufferUnderflow => ok true
-  | tls.tls_unwrap_status.TlsUnwrapStatus.Closed => ok false
+  | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.BufferOverflow => ok false
+  | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.BufferUnderflow => ok true
+  | tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.Closed => ok false
 
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::{fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor}::new]:
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 33:2-35:3
