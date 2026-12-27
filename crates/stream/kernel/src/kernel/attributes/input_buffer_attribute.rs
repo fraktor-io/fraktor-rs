@@ -33,6 +33,9 @@ pub struct InputBufferAttribute {
 
 impl InputBufferAttribute {
   /// Creates a validated input buffer attribute.
+  ///
+  /// # Errors
+  /// Returns an error if the initial size is zero or exceeds the maximum, or the maximum is not a power of two.
   pub fn new(initial: u32, max: u32) -> Result<Self, InputBufferError> {
     Ok(Self { config: InputBufferConfig::validate(initial, max)? })
   }

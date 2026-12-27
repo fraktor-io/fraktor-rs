@@ -22,10 +22,16 @@ use crate::kernel::error::StreamError;
 /// Callbacks invoked on a stage's output port (`stage/GraphStage.scala`).
 pub trait OutHandler: Send {
   /// Invoked when downstream pulls this outlet.
+  ///
+  /// # Errors
+  /// Returns a stream error if the handler cannot process downstream demand.
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>;
 
   /// Invoked when downstream cancels this outlet (default: `cancelStage(cause)` resolving the
   /// stage's cancellation strategy, `GraphStage.scala:1690`).
+  ///
+  /// # Errors
+  /// Returns a stream error if the handler fails while handling cancellation.
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     cx.cancel_stage(cause);
     Ok(())

@@ -48,6 +48,9 @@ pub struct MergePrioritized<T> {
 impl<T> MergePrioritized<T> {
   /// Creates a prioritized merge with one input per priority (`MergePrioritized.apply`,
   /// `Graph.scala:318-320`).
+  ///
+  /// # Errors
+  /// Returns an error for an invalid port count, a zero priority, or a sum that overflows.
   pub fn new(priorities: &[u64], eager_complete: bool) -> Result<Self, JunctionConfigError> {
     JunctionConfigError::port_count(priorities.len())?;
     if priorities.contains(&0) {

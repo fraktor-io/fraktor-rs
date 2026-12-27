@@ -33,17 +33,26 @@ impl<'a, T> ReversePortOps<'a, T> {
   }
 
   /// Wires an outlet to the target inlet (`inlet <~ outlet`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
   pub fn from(self, outlet: Outlet<T>) -> Result<(), GraphWiringError> {
     self.builder.connect(outlet, self.inlet)
   }
 
   /// Wires a flow to the target inlet and continues at the flow's own inlet.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
   pub fn from_flow<I>(self, flow: &FlowShape<I, T>) -> Result<ReversePortOps<'a, I>, GraphWiringError> {
     self.builder.connect(flow.outlet(), self.inlet)?;
     Ok(ReversePortOps::new(self.builder, flow.inlet()))
   }
 
   /// Wires the lowest free outlet of the fan-out to the target inlet.
+  ///
+  /// # Errors
+  /// Returns a wiring error if no outlet is free or the inlet cannot connect to it.
   pub fn from_fan_out(self, fan_out: &UniformFanOutShape<T>) -> Result<Outlet<T>, GraphWiringError> {
     self.builder.connect_from_fan_out(fan_out, self.inlet)
   }

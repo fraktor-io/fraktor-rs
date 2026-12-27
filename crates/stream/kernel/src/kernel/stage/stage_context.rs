@@ -167,6 +167,9 @@ impl<'a> StageContext<'a> {
   }
 
   /// Requests an element on `inlet` (`GraphStage.scala:735-752`, `GraphInterpreter.scala:877-882`).
+  ///
+  /// # Errors
+  /// Returns a protocol error if the inlet is closed or already has a pending pull.
   pub fn pull(&mut self, inlet: InletId) -> Result<(), PortProtocolError> {
     let conn_id = self.in_connections[inlet.index()];
     let transition = self.connections[conn_id].port_state().pull_in()?;
@@ -187,11 +190,17 @@ impl<'a> StageContext<'a> {
   }
 
   /// Pushes `element` on `outlet` (`GraphStage.scala:872-893`, `GraphInterpreter.scala:870-875`).
+  ///
+  /// # Errors
+  /// Returns a protocol error if the outlet is closed or downstream has not pulled.
   pub fn push<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
     self.push_any(outlet, Box::new(element))
   }
 
   /// Pushes a type-erased element on `outlet`.
+  ///
+  /// # Errors
+  /// Returns a protocol error if the outlet is closed or downstream has not pulled.
   pub fn push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError> {
     let conn_id = self.out_connections[outlet.index()];
     let transition = self.connections[conn_id].port_state().push_out()?;
@@ -213,6 +222,9 @@ impl<'a> StageContext<'a> {
 
   /// Emits `element` on `outlet`, suspending in the FIFO emit queue if `outlet` is not yet
   /// available (`GraphStage.scala:1241-1255`).
+  ///
+  /// # Errors
+  /// Propagates the protocol error if the outlet rejects an immediate push.
   pub fn emit<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
     let idx = outlet.index();
     if self.is_available_out(outlet) && self.emit_heads[idx].is_none() {
@@ -234,6 +246,9 @@ impl<'a> StageContext<'a> {
 
   /// Emits multiple elements on `outlet`, consuming the iterator lazily on demand in FIFO order
   /// with any interleaved `emit` calls (`GraphStage.scala:1147-1232`).
+  ///
+  /// # Errors
+  /// Propagates the protocol error if the outlet rejects an immediate push.
   pub fn emit_multiple<T, I>(&mut self, outlet: OutletId, elements: I) -> Result<(), PortProtocolError>
   where
     T: Send + 'static,
@@ -297,6 +312,9 @@ impl<'a> StageContext<'a> {
   }
 
   /// Grabs the delivered element from `inlet` (`GraphStage.scala:799`).
+  ///
+  /// # Errors
+  /// Returns an error if the inlet has no element or the element is not of type `T`.
   pub fn grab<T: Send + 'static>(&mut self, inlet: InletId) -> Result<T, StreamError> {
     self.grab_boxed(inlet).map(|element| *element)
   }

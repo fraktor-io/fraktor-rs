@@ -44,11 +44,17 @@ pub struct Balance<T> {
 
 impl<T> Balance<T> {
   /// Creates a balance with `output_ports` outputs (`Balance.apply`, `Graph.scala:988`).
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn new(output_ports: usize, wait_for_all_downstreams: bool) -> Result<Self, JunctionConfigError> {
     Self::with_eager_cancel(output_ports, wait_for_all_downstreams, false)
   }
 
   /// Creates a balance that cancels upstream as soon as any output cancels when `eager_cancel`.
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn with_eager_cancel(
     output_ports: usize,
     wait_for_all_downstreams: bool,

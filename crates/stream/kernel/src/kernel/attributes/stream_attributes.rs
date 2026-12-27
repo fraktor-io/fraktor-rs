@@ -30,6 +30,9 @@ pub struct StreamAttributes {
 
 impl StreamAttributes {
   /// Default Pekko v2.0.0 settings (`initial = 4`, `max = 16`, `Cancel` timeout mode, `5000ms`).
+  ///
+  /// # Panics
+  /// Panics if the built-in input buffer sizes fail validation.
   #[must_use]
   pub fn defaults() -> Self {
     let Ok(input_buffer) = InputBufferConfig::validate(4, 16) else {
@@ -43,6 +46,9 @@ impl StreamAttributes {
   }
 
   /// Creates attributes with validated `(initial, max)` input buffer sizes.
+  ///
+  /// # Errors
+  /// Returns an error if the initial size is zero or exceeds the maximum, or the maximum is not a power of two.
   pub fn with_input_buffer(mut self, initial: u32, max: u32) -> Result<Self, InputBufferError> {
     self.input_buffer = InputBufferConfig::validate(initial, max)?;
     Ok(self)

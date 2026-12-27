@@ -45,12 +45,18 @@ pub struct Broadcast<T> {
 
 impl<T> Broadcast<T> {
   /// Creates a broadcast with `output_ports` outputs (`Broadcast.apply`, `Graph.scala:606`).
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn new(output_ports: usize, eager_cancel: bool) -> Result<Self, JunctionConfigError> {
     Self::with_non_eager_cancel_outputs(output_ports, eager_cancel, &[])
   }
 
   /// Creates a broadcast whose outputs in `non_eager_cancel_outputs` never cancel the stage
   /// eagerly (`Graph.scala:609-646`).
+  ///
+  /// # Errors
+  /// Returns an error for an invalid port count, an unknown output index, or exceptions without eager cancellation.
   pub fn with_non_eager_cancel_outputs(
     output_ports: usize,
     eager_cancel: bool,

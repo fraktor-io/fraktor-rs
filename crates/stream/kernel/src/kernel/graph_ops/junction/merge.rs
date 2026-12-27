@@ -43,6 +43,9 @@ pub struct Merge<T> {
 
 impl<T> Merge<T> {
   /// Creates a merge with `input_ports` inputs (`Merge.apply`, `Graph.scala:84`).
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn new(input_ports: usize, eager_complete: bool) -> Result<Self, JunctionConfigError> {
     JunctionConfigError::port_count(input_ports)?;
     Ok(Self { input_ports, eager_complete, _marker: PhantomData })

@@ -130,6 +130,9 @@ impl TraversalBuilder {
   /// Wires one open output port (`out_slot -> in_slot`), decrementing `unwired_outs`.
   ///
   /// Outlets and inlets are numbered separately, each in the order in which this builder visits them.
+  ///
+  /// # Errors
+  /// Returns an error if the builder is complete or no unwired output remains.
   pub fn wire_out(&mut self, out_slot: usize, in_slot: usize) -> Result<(), StreamError> {
     if self.is_complete {
       return Err(StreamError::from_message("cannot wire a completed TraversalBuilder"));
@@ -144,6 +147,9 @@ impl TraversalBuilder {
 
   /// Rewires the first `MaterializeAtomic` input offset when embedding a composite builder
   /// (`TraversalBuilder.scala:816-821,877-881`).
+  ///
+  /// # Errors
+  /// Returns an error if the builder is already complete.
   pub fn rewire_first_to(&mut self, offset: isize) -> Result<(), StreamError> {
     if self.is_complete {
       return Err(StreamError::from_message("cannot rewire a completed TraversalBuilder"));
@@ -304,6 +310,9 @@ impl TraversalBuilder {
 
   /// Marks this builder complete once all output ports are wired
   /// (`TraversalBuilder.scala:657-676,1312-1330`).
+  ///
+  /// # Errors
+  /// Returns an error if any output is still unwired.
   pub fn complete(&mut self) -> Result<(), StreamError> {
     if self.unwired_outs > 0 {
       return Err(StreamError::from_error(TraversalBuilderError::UnwiredOutputs { count: self.unwired_outs }));
@@ -314,6 +323,9 @@ impl TraversalBuilder {
 
   /// Builds the immutable [`Traversal`], rejecting if `unwired_outs > 0`
   /// (`TraversalBuilder.scala:541,847-850`).
+  ///
+  /// # Errors
+  /// Returns an error if an output is unwired or the builder has not been marked complete.
   pub fn build_traversal(&self) -> Result<Traversal, StreamError> {
     if self.unwired_outs > 0 {
       return Err(StreamError::from_error(TraversalBuilderError::UnwiredOutputs { count: self.unwired_outs }));

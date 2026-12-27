@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Generated checks for most-specific and least-specific attribute lookup.
+
 // Property test for #552: over generated nested attribute lists, `Attributes::get` and
 // `Attributes::get_first` pick exactly the entries that the proven domain lookup
 // (`AttributeLookup::resolve_most_specific` / `resolve_least_specific`) picks for every built-in

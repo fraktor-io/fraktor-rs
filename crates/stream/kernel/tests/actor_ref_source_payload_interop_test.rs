@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Payload types, ordering and demand at the actor source boundary.
+
 extern crate fraktor_actor;
 
 #[allow(dead_code, reason = "the actor interop tests share helpers and each uses only a part of them")]

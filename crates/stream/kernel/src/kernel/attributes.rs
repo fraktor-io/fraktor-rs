@@ -75,6 +75,9 @@ impl Attributes {
   }
 
   /// Returns the default mandatory attributes used by `StreamMaterializer`.
+  ///
+  /// # Panics
+  /// Panics if the built-in input buffer sizes fail validation.
   #[must_use]
   pub fn defaults() -> Self {
     let Ok(input_buf) = InputBufferAttribute::new(4, 16) else {
@@ -162,6 +165,9 @@ impl Attributes {
   }
 
   /// Creates an `Attributes` with a validated [`InputBufferAttribute`].
+  ///
+  /// # Errors
+  /// Returns an error if the initial size is zero or exceeds the maximum, or the maximum is not a power of two.
   pub fn input_buffer(initial: u32, max: u32) -> Result<Self, StreamError> {
     let attr = InputBufferAttribute::new(initial, max)
       .map_err(|err| StreamError::from_message(format!("invalid input buffer: {err:?}")))?;
@@ -231,6 +237,9 @@ impl Attributes {
 
   /// Returns the mandatory attribute of exact type `A`, or fails if absent
   /// (`Attributes.scala:153-163`).
+  ///
+  /// # Errors
+  /// Returns an error if the requested attribute is absent.
   pub fn mandatory_attribute<A: Attribute>(&self) -> Result<&A, StreamError> {
     let type_id = TypeId::of::<A>();
     self

@@ -41,6 +41,9 @@ impl MatValue {
   }
 
   /// Downcasts this materialized value into `T`.
+  ///
+  /// # Errors
+  /// Returns the original value if its type differs from `T`.
   pub fn downcast<T: Send + 'static>(self) -> Result<T, Self> {
     match self.inner.downcast::<T>() {
       | Ok(boxed) => Ok(*boxed),

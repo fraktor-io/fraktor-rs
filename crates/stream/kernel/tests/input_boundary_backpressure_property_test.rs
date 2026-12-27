@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Generated checks for input prefetch and output demand.
+
 // Property-based tests of the actor-boundary backpressure budgets (#2306).
 // Mirrors Pekko's `BatchingActorInputBoundary` and `ActorOutputBoundary`
 // (v2.0.0 `stream/impl/fusing/ActorGraphInterpreter.scala:159-300, 441-591`):
