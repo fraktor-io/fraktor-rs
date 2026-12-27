@@ -3,5 +3,7 @@
   "main": "artery_handshake_stages_contract",
   "invariant": "invariant",
   "max_steps": 5,
-  "timeout_sec": 45
+  "timeout_sec": 45,
+  "full_max_steps": 6,
+  "full_timeout_sec": 48
 }
