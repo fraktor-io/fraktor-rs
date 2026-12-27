@@ -424,6 +424,19 @@ inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
 | Suppressed : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
 | Plain : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+  where
+| Ignore :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+| ReplyDeathWatchNotification :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+| PublishSuppressedDeadLetter :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord]
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 29:0-29:34
     Visibility: public -/

@@ -16,11 +16,13 @@
 
 //! Pure transitions of a mailbox's status word and waiting run, and routing
 //! decisions for the envelopes that closed and overflowing mailboxes reject and
-//! for the messages told to a reference that names no actor.
+//! for the messages told and the system messages sent to a reference that
+//! names no actor.
 
 mod closed_system_message_kind;
 mod closed_system_message_route;
 mod empty_reference_route;
+mod empty_reference_system_route;
 mod envelope_payload_class;
 mod mailbox_status_word;
 mod rejected_envelope_route;
@@ -30,11 +32,14 @@ mod waiting_run_word;
 #[cfg(test)]
 mod empty_reference_route_test;
 #[cfg(test)]
+mod empty_reference_system_route_test;
+#[cfg(test)]
 mod mailbox_routing_test;
 
 pub use closed_system_message_kind::ClosedSystemMessageKind;
 pub use closed_system_message_route::ClosedSystemMessageRoute;
 pub use empty_reference_route::EmptyReferenceRoute;
+pub use empty_reference_system_route::EmptyReferenceSystemRoute;
 pub use envelope_payload_class::EnvelopePayloadClass;
 pub use mailbox_status_word::MailboxStatusWord;
 pub use rejected_envelope_route::RejectedEnvelopeRoute;

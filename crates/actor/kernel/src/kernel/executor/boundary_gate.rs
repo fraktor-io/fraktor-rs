@@ -17,15 +17,22 @@
 //! The library's own check before it posts to a system's shard boundary.
 
 use alloc::boxed::Box;
+
+use fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute;
 use fraktor_actor_port::sync::RawLock;
 use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::WaitDrivers;
+use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{SettleAttention, ShardBoundary, SharedTables};
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, Weak};
+
+#[cfg(test)]
+#[path = "boundary_gate_test.rs"]
+mod tests;
 
 /// Whether a system still hands envelopes to the shard boundary it was
 /// created with.
@@ -138,6 +145,34 @@ impl BoundaryGate {
   pub(crate) fn send_to_nobody(&self, nobody: &ActorRef, message: Message, sender: ActorRef) {
     if let Some(tables) = self.system_tables() {
       tables.route_at_empty(message, sender, nobody.clone());
+    }
+  }
+
+  /// Does what Pekko's `EmptyLocalActorRef.sendSystemMessage` does with
+  /// `message`, sent to `nobody`, a reference that names no actor
+  /// (`ActorRef.scala:651-654, 665-692`). Its `==` compares the path and the uid
+  /// (`:181-184`), so two handles of one missing path are the same reference.
+  ///
+  /// A `Watch` is answered also when the system is gone, because the watcher
+  /// may live in another one. A dead letter is dropped then, as for an ordinary
+  /// message.
+  pub(crate) fn send_system_to_nobody(&self, nobody: &ActorRef, message: SystemMessage) {
+    let (is_watchee, is_watcher) = match &message {
+      | SystemMessage::Watch { watchee, watcher } => {
+        (watchee.compare_to(nobody).is_eq(), watcher.compare_to(nobody).is_eq())
+      },
+      | _ => (false, false),
+    };
+    match (EmptyReferenceSystemRoute::decide(message.closed_kind(), is_watchee, is_watcher), message) {
+      | (EmptyReferenceSystemRoute::ReplyDeathWatchNotification, SystemMessage::Watch { watchee, watcher }) => {
+        watcher.send_death_watch_notification(&watchee, false, false);
+      },
+      | (EmptyReferenceSystemRoute::PublishSuppressedDeadLetter, message) => {
+        if let Some(tables) = self.system_tables() {
+          tables.publish_system_at_empty(message, nobody.clone());
+        }
+      },
+      | (EmptyReferenceSystemRoute::Ignore | EmptyReferenceSystemRoute::ReplyDeathWatchNotification, _) => {},
     }
   }
 

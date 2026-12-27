@@ -5315,6 +5315,157 @@ def dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.decide
       ok
         dispatch.mailbox.empty_reference_route.EmptyReferenceRoute.PublishPlainDeadLetter
 
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}::clone]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:9-27:14
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCloneClone.clone
+  (self :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute) :
+  Result
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:9-27:14 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCloneClone
+  : core.clone.Clone
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute := {
+  clone :=
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:16-27:20 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute := {
+  cloneInst :=
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}::eq]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:22-27:31
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpPartialEqEmptyReferenceSystemRoute.eq
+  (self :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute)
+  (other :
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:22-27:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpPartialEqEmptyReferenceSystemRoute
+  : core.cmp.PartialEq
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute := {
+  eq :=
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpPartialEqEmptyReferenceSystemRoute.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpPartialEqEmptyReferenceSystemRoute
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:22-27:31 -/
+@[reducible]
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}]
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 27:33-27:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpEq
+  : core.cmp.Eq
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute := {
+  partialEqInst :=
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpPartialEqEmptyReferenceSystemRoute
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::{fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute}::decide]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 44:2-64:3
+    Visibility: public -/
+def
+  dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.decide
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  (is_watchee : Bool) (is_watcher : Bool) :
+  Result
+    dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute
+  := do
+  match kind with
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.PublishSuppressedDeadLetter
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+    =>
+    if is_watchee
+    then
+      if is_watcher
+      then
+        ok
+          dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+      else
+        ok
+          dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.ReplyDeathWatchNotification
+    else
+      ok
+        dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.Ignore
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+    =>
+    ok
+      dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute.PublishSuppressedDeadLetter
+
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:9-23:14
     Visibility: public -/
