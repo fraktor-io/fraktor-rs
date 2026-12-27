@@ -777,6 +777,7 @@ pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -
 pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
@@ -784,6 +785,7 @@ pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, gen
 pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::time_based(version: u8) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
@@ -5951,8 +5953,8 @@ pub fn fraktor_persistence_port::journal::WriterUuid::as_str(&self) -> &str	data
 pub fn fraktor_persistence_port::journal::WriterUuid::new(value: impl Into<String>) -> Option<Self>	data-value
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids<'a>(&'a self, cursor: Option<&'a str>, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> Self::IdsFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::delete_object_erased<'a>(&'a self, persistence_id: &'a str, expected_revision: Option<u64>) -> RegistryFuture<'a, Result<(), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::get_object_erased<'a>(&'a self, persistence_id: &'a str) -> RegistryFuture<'a, Result<(Option<DurableStateRecord>, u64), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::upsert_object_erased(&self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>	persistence-durable-state-port
@@ -5961,9 +5963,9 @@ pub fn fraktor_persistence_port::registry::ErasedJournal::read_highest_sequence_
 pub fn fraktor_persistence_port::registry::ErasedJournal::replay_messages_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, recovery_callback: RecoveryCallback) -> RegistryFuture<'a, Result<(), JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedReadJournal::durable_state_changes_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>>	persistence-read-journal-port
-pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_persistence_id_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
-pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_tag_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
-pub fn fraktor_persistence_port::registry::ErasedReadJournal::persistence_ids_erased<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_persistence_id_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_tag_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::persistence_ids_erased<'a>(&'a self, cursor: Option<&'a str>, to_offset: Option<&'a ReadJournalOffset>, limit: usize) -> RegistryFuture<'a, Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshot_erased<'a>(&'a self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshots_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::load_snapshot_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<Option<SnapshotRecord>, SnapshotError>>	persistence-snapshot-port
@@ -9999,6 +10001,8 @@ pub fraktor_persistence_port::journal::JournalRecord::serializer_id: i32	data-va
 pub fraktor_persistence_port::journal::JournalRecord::tags: Vec<String>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::timestamp_millis: u64	data-value
 pub fraktor_persistence_port::journal::JournalRecord::writer_uuid: Arc<str>	data-value
+pub fraktor_persistence_port::read_journal::QueryPage::highest: M	persistence-query-cursor
+pub fraktor_persistence_port::read_journal::QueryPage::rows: Vec<T>	persistence-query-cursor
 pub fraktor_persistence_port::read_journal::ReadJournalChange::manifest: String	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::offset: ReadJournalOffset	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::payload: Option<Vec<u8>>	data-value
@@ -12385,6 +12389,7 @@ pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-valu
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
 pub struct fraktor_persistence_port::journal::WriterUuid	data-value
+pub struct fraktor_persistence_port::read_journal::QueryPage<T, M>	persistence-query-cursor
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port

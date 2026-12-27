@@ -94,6 +94,24 @@ impl QueryCursor {
     matches!(self, Self::Idle) && buffered == 0 && !live
   }
 
+  /// Upper sequence number of the next read. A finite query never passes the highest
+  /// number its journal has reported. A live query keeps the bound of its caller.
+  #[must_use]
+  pub const fn upper_bound(to: u64, highest: u64, live: bool) -> u64 {
+    if live || to <= highest {
+      to
+    } else {
+      highest
+    }
+  }
+
+  /// A finite query takes its upper offset from its first page only. Offsets of a plugin
+  /// need not be comparable, so later pages cannot be used to lower or raise it.
+  #[must_use]
+  pub const fn captures_bound(captured: bool, live: bool) -> bool {
+    !captured && !live
+  }
+
   /// Inclusive sequence range check for a row returned by an identifier query.
   #[must_use]
   pub const fn in_range(next: u64, row: u64, end: u64) -> bool {

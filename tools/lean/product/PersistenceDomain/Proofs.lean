@@ -1258,6 +1258,33 @@ theorem query_finite_ends_after_last_row (n g : U64) (cap : Usize) :
   simp [QueryCursor.on_deliver, QueryCursor.reads_ahead, QueryCursor.on_pull,
     QueryCursor.on_page_received, QueryCursor.accepts, lift, h]
 
+/- EventsByPersistenceIdStage.scala:125-127. A finite query ends at the smaller of the
+   requested number and the highest stored one. A live query keeps the requested number. -/
+theorem query_upper_bound_spec (want highest : U64) (live : Bool) :
+    QueryCursor.upper_bound want highest live ⦃ r =>
+      r.val = if live then want.val else min want.val highest.val ⦄ := by
+  cases live <;> simp [QueryCursor.upper_bound]
+  split_ifs <;> simp <;> scalar_tac
+
+/- persistence_query_cursor_contract.qnt, write and drain. Whatever a later page reports,
+   the bound taken from the first page is never passed. -/
+theorem query_later_append_never_raises_bound (want first later : U64) :
+    (do
+      let bound ← QueryCursor.upper_bound want first false
+      QueryCursor.upper_bound bound later false) ⦃ r =>
+        r.val ≤ first.val ∧ (first.val ≤ later.val → r.val = min want.val first.val) ⦄ := by
+  apply WP.spec_bind (query_upper_bound_spec want first false)
+  intro bound hb
+  apply WP.spec_mono (query_upper_bound_spec bound later false)
+  intro r hr
+  simp at hb hr
+  scalar_tac
+
+/- EventsByTagStage.scala:131-133. Only the first page of a finite query sets the offset. -/
+theorem query_captures_bound_once (captured live : Bool) :
+    QueryCursor.captures_bound captured live ⦃ r => r = true ↔ captured = false ∧ live = false ⦄ := by
+  cases captured <;> cases live <;> simp [QueryCursor.captures_bound]
+
 open persistence_id_scan
 
 /- persistence_query_cursor_contract.qnt, createBelow and createBetween. A page that
