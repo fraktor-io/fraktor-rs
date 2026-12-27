@@ -26,7 +26,15 @@
 // `confirm` runs four parts of `confirmDelivered` at once, which is too much for one step of the solver.
 // In `step` each part is a step: `askForMore`, then `takeHeld` until the consumer controller is at rest
 // (`confirmInPartsTest`). `HELD_HALFWAY` is a state between two parts.
+module typed_delivery_chunked_rules {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:101
+  // The `Request` of a consumer controller. The contract of `only-flow-control` imports it.
+  type Asked = { confirmed: int, through: int, viaTimeout: bool }
+}
+
 module typed_delivery_chunked_contract {
+  import typed_delivery_chunked_rules.*
+
   // fraktor-added: a small window. The number of messages in flight between the two controllers.
   pure val WINDOW: int = 4
 
@@ -143,9 +151,6 @@ module typed_delivery_chunked_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/ConsumerController.scala:168-200
   type Chunk = { seq: int, mark: bool, begins: bool, ends: bool }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:101
-  type Asked = { confirmed: int, through: int, viaTimeout: bool }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/ConsumerController.scala:99-103
   // `seq` is 0 when no message waits for its confirmation. `parts` are the sequences of its chunks.
