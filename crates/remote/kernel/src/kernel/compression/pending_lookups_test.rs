@@ -18,22 +18,25 @@ use super::{CompressionSettings, PendingLookups, TableKind};
 use crate::kernel::artery::artery_settings::{AdvertisementValues, CompressionValues};
 
 #[test]
-fn distinct_origins_are_bounded_even_when_the_two_kinds_do_not_overlap() {
+fn each_kind_retains_every_distinct_origin_until_its_tick() {
   let settings = CompressionSettings::new(CompressionValues::default()).expect("valid compression settings");
   let mut pending = PendingLookups::default();
   for uid in 0..100 {
     pending.record(uid, TableKind::ActorRef, settings);
+    pending.record(uid, TableKind::ActorRef, settings);
     pending.record(u64::MAX - uid, TableKind::Manifest, settings);
   }
-  assert_eq!(pending.actor_refs, (0..32).collect());
-  assert_eq!(pending.manifests, (0..32).map(|uid| u64::MAX - uid).collect());
+  assert_eq!(pending.actor_refs, (0..100).collect());
+  assert_eq!(pending.manifests, (0..100).map(|uid| u64::MAX - uid).collect());
   pending.expire(TableKind::Manifest);
   assert!(pending.manifests.is_empty());
-  assert_eq!(pending.actor_refs.len(), 32);
+  assert_eq!(pending.actor_refs.len(), 100);
+  pending.expire(TableKind::ActorRef);
+  assert!(pending.actor_refs.is_empty());
 }
 
 #[test]
-fn a_disabled_kind_never_reserves_a_slot_or_expires_another_kind() {
+fn a_disabled_kind_never_records_an_origin_or_expires_another_kind() {
   let settings = CompressionSettings::new(CompressionValues {
     actor_refs: AdvertisementValues { max: None, ..AdvertisementValues::default() },
     ..CompressionValues::default()

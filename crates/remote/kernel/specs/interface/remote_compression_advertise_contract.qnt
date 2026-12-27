@@ -23,7 +23,7 @@ module remote_compression_advertise_contract {
   pure val LAST_PEER = 12
 
   // fraktor-added: remember the order of the lookup, handshake and first tick for the invariant.
-  type Lookup = NoLookup | Pending | Expired | Due | Overflow
+  type Lookup = NoLookup | Pending | Expired | Due
 
   // fraktor-added: inputs and obligations behind the observable table.
   type History = { seen: Set[str], fromPeer: Set[str], used: bool, idleOffer: bool, lookup: Lookup }
@@ -89,15 +89,6 @@ module remote_compression_advertise_contract {
   action initIgnoresEarlyLookup = state' = fresh("ignoresEarlyLookup", false)
   // fraktor-added: allow a late handshake to revive an expired counter.
   action initRetainsEarlyLookup = state' = fresh("retainsEarlyLookup", false)
-  // fraktor-added: keep a 33rd distinct origin for the same kind.
-  action initExceedsCapacity = state' = fresh("exceedsCapacity", false)
-
-  // fraktor-added: 32 other origins looked up this kind before the peer's first lookup.
-  action receiveAtCapacity = all {
-    not(state.connected),
-    state' = { ...state, history: { ...state.history, lookup: Overflow,
-      used: state.mutant == "exceedsCapacity" } },
-  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:145-146
   action receiveBeforeHandshake = all {
@@ -179,7 +170,7 @@ module remote_compression_advertise_contract {
   action step: bool = {
     val lookup = state.history.lookup
     if (not(state.connected)) {
-      if (lookup == NoLookup) any { receiveBeforeHandshake, completeHandshake, receiveAtCapacity }
+      if (lookup == NoLookup) any { receiveBeforeHandshake, completeHandshake }
       else if (lookup == Pending) any { completeHandshake, tick }
       else any { completeHandshake }
     } else if (lookup != NoLookup) any { tick }
@@ -196,7 +187,7 @@ module remote_compression_advertise_contract {
   val lookupLifetime = and {
     not(state.connected) implies (state.sent == 0 and not(state.advertising)),
     state.history.lookup == Due implies state.history.used,
-    (state.history.lookup == Expired or state.history.lookup == Overflow) implies not(state.history.used),
+    state.history.lookup == Expired implies not(state.history.used),
   }
   // fraktor-added: check all advertisement rules together.
   val invariant: bool = and { idlePeerGetsNoTable, resendsAreBounded, offerHoldsCountedManifests, lookupLifetime }
@@ -208,14 +199,6 @@ module remote_compression_advertise_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:178-205
   run lookupThenExpiryTest = init.then(receiveBeforeHandshake).then(tick)
     .expect(state.sent == 0).then(completeHandshake).then(tick).expect(state.sent == 0)
-
-  // fraktor-added: filling the bounded set leaves the next origin without a counter.
-  run fullOriginSetTest = init.then(receiveAtCapacity).then(completeHandshake).then(tick)
-    .expect(state.sent == 0 and not(state.advertising))
-
-  // fraktor-added: keeping an extra origin causes an unexpected empty offer.
-  run bugExceedsCapacityTest = initExceedsCapacity.then(receiveAtCapacity).expect(not(lookupLifetime))
-    .then(completeHandshake).then(tick).expect(state.sent == 1)
 
   // fraktor-added: missing offer after an on-time handshake.
   run bugIgnoresEarlyLookupTest = initIgnoresEarlyLookup.then(receiveBeforeHandshake).then(completeHandshake)

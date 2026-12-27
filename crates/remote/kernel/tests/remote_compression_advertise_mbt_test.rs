@@ -466,26 +466,22 @@ fn compression_lookup_before_handshake_expires_at_the_next_tick() {
 }
 
 #[test]
-fn compression_lookup_keeps_the_first_32_origins_per_kind_until_the_tick() {
+fn compression_lookup_offers_an_empty_table_to_the_33rd_origin_before_the_tick() {
   for kind in [TableKind::ActorRef, TableKind::Manifest] {
     let mut receiver = Receiver::unassociated();
     for uid in PEER..=PEER + 32 {
       receiver.unknown_id_from(uid, kind);
-      receiver.unknown_id_from(uid, kind);
     }
     receiver.peer = PEER + 32;
     receiver.handshake(StreamId::Control);
-    assert_eq!(receiver.tick_of(kind), None, "the 33rd origin did not displace any other");
+    let table = receiver.tick_of(kind).expect("the 33rd origin completed its handshake before the tick");
+    assert!(table.dictionary().is_empty());
+    receiver.acknowledge(kind);
+    assert_eq!(receiver.tick_of(kind), None);
+
     receiver.peer = PEER;
     receiver.handshake(StreamId::Control);
     assert_eq!(receiver.tick_of(kind), None, "the tick expired the other origins");
-
-    for uid in PEER + 1..=PEER + 33 {
-      receiver.unknown_id_from(uid, kind);
-    }
-    receiver.peer = PEER + 32;
-    receiver.handshake(StreamId::Control);
-    assert!(receiver.tick_of(kind).expect("the last available slot was reused").dictionary().is_empty());
   }
 }
 
@@ -617,17 +613,9 @@ impl ReplayDriver for AdvertiseDriver {
     self.log.history.borrow_mut().push(action.to_owned());
     self.sent = None;
     match action {
-      | "init" | "initIgnoresEarlyLookup" | "initRetainsEarlyLookup" | "initExceedsCapacity" => {
-        self.receiver = Receiver::unassociated();
-      },
+      | "init" | "initIgnoresEarlyLookup" | "initRetainsEarlyLookup" => self.receiver = Receiver::unassociated(),
       | init if init.starts_with("init") => self.receiver = Receiver::new(),
       | "receiveBeforeHandshake" => self.receiver.unknown_id(self.kind),
-      | "receiveAtCapacity" => {
-        for uid in PEER + 1..=PEER + 32 {
-          self.receiver.unknown_id_from(uid, self.kind);
-        }
-        self.receiver.unknown_id(self.kind);
-      },
       | "completeHandshake" => self.receiver.handshake(StreamId::Control),
       | "receiveFrame" => {
         let manifest = step.nondet_pick("frameManifest").expect("the step picks a manifest");
@@ -709,7 +697,6 @@ fn remote_compression_advertise_matches_quint_spec() {
     }
     let history = log.history.borrow();
     for order in [
-      &["receiveAtCapacity", "completeHandshake", "tick"][..],
       &["receiveBeforeHandshake", "completeHandshake", "tick"][..],
       &["receiveBeforeHandshake", "tick", "completeHandshake", "tick"][..],
     ] {
@@ -717,7 +704,6 @@ fn remote_compression_advertise_matches_quint_spec() {
     }
     let expected = [
       "init",
-      "receiveAtCapacity",
       "receiveBeforeHandshake",
       "completeHandshake",
       "receiveAck",
@@ -748,7 +734,6 @@ fn remote_compression_advertise_rejects_each_mutant() {
     ("initIgnoresUnknownId", offer),
     ("initIgnoresEarlyLookup", &["advertising", "sent"]),
     ("initRetainsEarlyLookup", &["advertising", "sent"]),
-    ("initExceedsCapacity", &["advertising", "sent"]),
   ] {
     for kind in [TableKind::ActorRef, TableKind::Manifest] {
       let (outcome, log) = replay(kind, mutant);
@@ -756,7 +741,7 @@ fn remote_compression_advertise_rejects_each_mutant() {
       let differing = log.differing.borrow();
       let history = log.history.borrow();
       assert_eq!(history.last().map(String::as_str), Some("tick"), "{kind:?}: `{mutant}` diverges on {differing:?}");
-      if matches!(mutant, "initIgnoresEarlyLookup" | "initRetainsEarlyLookup" | "initExceedsCapacity") {
+      if matches!(mutant, "initIgnoresEarlyLookup" | "initRetainsEarlyLookup") {
         assert_eq!(*differing, BTreeSet::from(["advertising".to_owned(), "sent".to_owned()]), "{kind:?}: {mutant}");
       }
       assert!(!differing.is_empty(), "{kind:?}: `{mutant}` failed without a differing state");

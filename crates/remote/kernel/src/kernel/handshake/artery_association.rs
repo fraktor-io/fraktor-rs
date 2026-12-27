@@ -53,9 +53,9 @@ use crate::kernel::{
 /// stage counts the messages of all peers, so it is no part of an association
 /// ([`InboundSampling`](crate::kernel::compression::InboundSampling)).
 ///
-/// Until the handshake, each enabled table kind remembers the first 32 distinct origins
-/// that looked up a compressed identifier. Further origins wait for a free slot and a
-/// new lookup. A handshake frees its slot and the corresponding timer expires the rest.
+/// Each enabled table kind remembers every origin that looked up a compressed identifier
+/// before its handshake. A matching handshake activates the counter. The next timer tick
+/// for that kind expires any origins still waiting for a handshake.
 pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
