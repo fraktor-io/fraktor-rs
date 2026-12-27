@@ -14,8 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/event_bus_cleanup.qnt` against the actor bus and stream.
+//! Replays `specs/impl/event_bus_cleanup_impl.qnt` against the actor bus and stream.
 //! Checked against Pekko v2.0.0 for subscriber watches and unhandled-message forwarding.
+//!
+//! The bus has one subscriber in its own system and one in another system
+//! (#2830). `FailStopForeign` stops the latter while a listener of the bus's
+//! system panics at the debug event of the end. The replay holds the watcher of
+//! the bus weakly, so it sees whether anybody else still holds it.
 
 use alloc::{format, string::ToString};
 
@@ -26,51 +31,106 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::super::{ActorEventBus, SharedMappings};
+use super::super::{ActorEventBus, Mappings, SharedMappings};
 use super::mpsc;
 use crate::kernel::{
-  actor::actor_ref::ActorRef,
+  actor::actor_ref::{ActorRef, WeakActorRef},
   actor::actor_system::ActorSystem,
-  actor::{logging::Debug, UnhandledMessage},
+  actor::{
+    logging::{Debug, Error, LogEvent},
+    UnhandledMessage,
+  },
   event::{EventClass, EventStream},
   sync::{Arc, Weak},
   tests::{assert_rejects_run_mutants, run_mbt, ChannelBoundary, RunMutant},
 };
 
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, Ordering};
+
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt";
 const SEED: &str = "0x889";
 const DROPPED_ACTOR_BUS: &str = "droppedActorBusTest";
 const FORWARDER_RELEASES_STREAM: &str = "forwarderReleasesStreamTest";
+const DROPPED_BUS_STOPS_WATCHER: &str = "droppedBusStopsWatcherTest";
+const STOPPED_FOREIGN_LEAVES: &str = "stoppedForeignLeavesTest";
+const ENDED_HOME_WATCHES_NOBODY: &str = "endedHomeWatchesNobodyTest";
+const FAILING_LISTENER_STAYS_AT_HOME: &str = "failingListenerStaysAtHomeTest";
 
 struct ActorBusFixture {
   bus: Option<ActorEventBus<()>>,
-  _system: ActorSystem,
+  home: ActorSystem,
+  other: ActorSystem,
   classifier: ActorRef,
   subscriber: ActorRef,
-  registration: Weak<SharedMappings>,
+  foreign: ActorRef,
+  mappings: Weak<SharedMappings>,
+  watcher: Option<WeakActorRef>,
+  /// Makes the listener panic at the end of a subscriber.
+  fails: Arc<AtomicBool>,
+  failures: mpsc::Receiver<()>,
 }
 
 impl ActorBusFixture {
   fn new() -> Self {
-    let mut system = ActorSystem::new("ActorBusCleanup", Arc::new(ChannelBoundary::new()));
-    let subscriber = system.function_ref("subscriber", |_, _| {});
-    let classifier = system.dead_letters();
-    let bus = ActorEventBus::new(system.downgrade(), system.event_stream(), "bus", false, {
+    let mut home = ActorSystem::new("ActorBusCleanup", Arc::new(ChannelBoundary::new()));
+    let mut other = ActorSystem::new("ActorBusForeign", Arc::new(ChannelBoundary::new()));
+    let subscriber = home.function_ref("subscriber", |_, _| {});
+    let foreign = other.function_ref("foreign", |_, _| {});
+    let classifier = home.dead_letters();
+    let bus = ActorEventBus::new(home.downgrade(), home.event_stream(), "bus", true, {
       let classifier = classifier.clone();
       move |_: &()| classifier.clone()
     });
-    let registration = Arc::downgrade(&bus.mappings);
-    Self { bus: Some(bus), _system: system, classifier, subscriber, registration }
+    let fails = Arc::new(AtomicBool::new(false));
+    let listener = home.function_ref("listener", {
+      let fails = Arc::clone(&fails);
+      move |_, message| {
+        let line = message.downcast_ref::<Debug>().and_then(LogEvent::message).unwrap_or_default();
+        let is_end = line.contains("has terminated");
+        assert!(!(is_end && fails.load(Ordering::SeqCst)), "the listener fails");
+      }
+    });
+    assert!(home.event_stream().subscribe(Some(listener), EventClass::of::<Debug>()));
+    let (failures_to, failures) = mpsc::channel();
+    let reports = home.function_ref("reports", move |_, message| {
+      if message.is::<Error>() {
+        failures_to.send(()).expect("the replay is recording failures");
+      }
+    });
+    assert!(home.event_stream().subscribe(Some(reports), EventClass::of::<Error>()));
+    let mappings = Arc::downgrade(&bus.mappings);
+    Self { bus: Some(bus), home, other, classifier, subscriber, foreign, mappings, watcher: None, fails, failures }
   }
 
-  fn register(&mut self) {
-    let bus = self.bus.as_mut().expect("the trace owns the actor bus");
-    assert!(bus.subscribe(self.subscriber.clone(), self.classifier.clone()));
+  fn bus(&mut self) -> &mut ActorEventBus<()> {
+    self.bus.as_mut().expect("the trace owns the actor bus")
   }
 
-  fn registration_alive(&self) -> bool {
-    self.registration.upgrade().is_some_and(|mappings| mappings.get().watches(&self.subscriber))
+  fn register(&mut self, subscriber: ActorRef) {
+    let classifier = self.classifier.clone();
+    assert!(self.bus().subscribe(subscriber, classifier));
+    self.watcher = self.bus().foreign_watcher.as_ref().map(ActorRef::downgrade);
+  }
+
+  fn unsubscribe_foreign(&mut self) {
+    let (foreign, classifier) = (self.foreign.clone(), self.classifier.clone());
+    assert!(self.bus().unsubscribe(&foreign, &classifier));
+  }
+
+  /// Stops the subscriber of the other system, and answers whether a panic
+  /// reached this caller.
+  fn stop_foreign(&mut self, listener_fails: bool) -> bool {
+    self.fails.store(listener_fails, Ordering::SeqCst);
+    let outcome = panic::catch_unwind(AssertUnwindSafe(|| self.other.stop(&self.foreign)));
+    self.fails.store(false, Ordering::SeqCst);
+    assert!(self.other.is_actor_terminated(&self.foreign), "the subscriber has stopped");
+    outcome.is_err()
+  }
+
+  fn holds(&self, held: impl Fn(&Mappings) -> bool) -> bool {
+    self.mappings.upgrade().is_some_and(|mappings| held(&mappings.get()))
   }
 }
 
@@ -85,6 +145,8 @@ struct World {
   stream_subscriber: Weak<mpsc::Sender<()>>,
   debug_events: mpsc::Receiver<()>,
   debug_deliveries: usize,
+  failures_reported: usize,
+  failure_escaped: bool,
 }
 
 impl World {
@@ -106,6 +168,8 @@ impl World {
       stream_subscriber,
       debug_events,
       debug_deliveries: 0,
+      failures_reported: 0,
+      failure_escaped: false,
     }
   }
 
@@ -114,8 +178,16 @@ impl World {
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
+    self.failure_escaped = false;
     match step.action_taken() {
-      | "RegisterSubscriber" => self.actor.register(),
+      | "RegisterSubscriber" => self.actor.register(self.actor.subscriber.clone()),
+      | "RegisterForeign" => self.actor.register(self.actor.foreign.clone()),
+      | "UnsubscribeForeign" => self.actor.unsubscribe_foreign(),
+      | "StopForeign" => self.failure_escaped = self.actor.stop_foreign(false),
+      | "FailStopForeign" => self.failure_escaped = self.actor.stop_foreign(true),
+      | "EndHome" => {
+        self.actor.home.terminate_and_run();
+      },
       | "DropActorBus" => self.actor.bus = None,
       | "StartForwarder" => self.stream().events.start_unhandled_message_forwarder(),
       | "PublishUnhandled" => {
@@ -127,14 +199,21 @@ impl World {
       | other => return Err(io::Error::other(format!("unexpected event bus action `{other}`")).into()),
     }
     self.debug_deliveries = self.debug_events.try_iter().count();
+    self.failures_reported = self.actor.failures.try_iter().count();
     Ok(())
   }
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct Observation {
   actor_registration_alive: bool,
+  foreign_subscribed: bool,
+  foreign_marked: bool,
+  watcher_runs: bool,
+  watcher_held: bool,
+  failures_reported: usize,
+  failure_escaped: bool,
   stream_subscriber_alive: bool,
   debug_deliveries: usize,
 }
@@ -146,7 +225,7 @@ impl ReplayDriver for CleanupDriver {
   type State = Observation;
 
   fn config() -> ReplayConfig {
-    ReplayConfig::from(quint_connect::Config { state: &["observed"], nondet: &["lastAction"] })
+    ReplayConfig::from(quint_connect::Config { state: &["state", "observed"], nondet: &["lastAction"] })
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -177,15 +256,23 @@ impl Driver for CleanupDriver {
 impl State<CleanupDriver> for Observation {
   fn from_driver(driver: &CleanupDriver) -> Result<Self> {
     let world = driver.0.as_ref().expect("the trace initializes the world");
+    let actor = &world.actor;
+    let watcher = actor.watcher.as_ref();
     Ok(Self {
-      actor_registration_alive: world.actor.registration_alive(),
+      actor_registration_alive: actor.holds(|mappings| mappings.watches(&actor.subscriber)),
+      foreign_subscribed: actor.holds(|mappings| mappings.subscribers_of(&actor.classifier).contains(&actor.foreign)),
+      foreign_marked: actor.holds(|mappings| mappings.watches(&actor.foreign)),
+      watcher_runs: watcher.and_then(WeakActorRef::upgrade).is_some_and(|watcher| !watcher.is_terminated()),
+      watcher_held: watcher.is_some_and(|watcher| !watcher.is_gone()),
+      failures_reported: world.failures_reported,
+      failure_escaped: world.failure_escaped,
       stream_subscriber_alive: world.stream_subscriber.upgrade().is_some(),
       debug_deliveries: world.debug_deliveries,
     })
   }
 }
 
-fn replay(test: &str) {
+fn replay(test: &str, mode: ReplayMode) {
   let config = Config {
     test_name: test.to_string(),
     gen_config: TestConfig {
@@ -197,13 +284,28 @@ fn replay(test: &str) {
     },
   };
   {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    if mode == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, CleanupDriver::default())
     } else {
       run_test(CleanupDriver::default(), config)
     }
   }
   .unwrap();
+}
+
+fn replay_live(test: &str) {
+  replay(test, ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+/// The scenarios of the subscriber in another system (#2830), from the ITF
+/// cache, so that every run of the unit tests plays them.
+#[test]
+fn the_ends_of_a_foreign_subscription_match_the_cached_traces() {
+  for scenario in
+    [DROPPED_BUS_STOPS_WATCHER, STOPPED_FOREIGN_LEAVES, ENDED_HOME_WATCHES_NOBODY, FAILING_LISTENER_STAYS_AT_HOME]
+  {
+    replay(scenario, ReplayMode::Cache);
+  }
 }
 
 #[test]
@@ -215,13 +317,47 @@ fn event_bus_cleanup_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn dropping_actor_bus_releases_registration() {
-  replay(DROPPED_ACTOR_BUS);
+  replay_live(DROPPED_ACTOR_BUS);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn dropping_stream_system_releases_forwarder_subscription_table() {
-  replay(FORWARDER_RELEASES_STREAM);
+  replay_live(FORWARDER_RELEASES_STREAM);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn dropping_actor_bus_stops_the_watcher_of_a_foreign_subscriber() {
+  replay_live(DROPPED_BUS_STOPS_WATCHER);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn a_stopped_foreign_subscriber_leaves_the_bus() {
+  replay_live(STOPPED_FOREIGN_LEAVES);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn a_bus_whose_system_has_ended_marks_no_foreign_subscriber() {
+  replay_live(ENDED_HOME_WATCHES_NOBODY);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn a_failing_listener_does_not_reach_the_system_of_a_foreign_subscriber() {
+  replay_live(FAILING_LISTENER_STAYS_AT_HOME);
+}
+
+/// The drop of the bus in the spec, which two mutants break.
+const DROP_BUS: &str = "withoutBus(state, false, stoppedWatcher(state.watcher))";
+
+/// Returns whether `model` differs from `rust`, and `repair` undoes all of it.
+fn only_differs(model: &Observation, rust: &Observation, repair: fn(&mut Observation)) -> bool {
+  let mut repaired = model.clone();
+  repair(&mut repaired);
+  model != rust && repaired == *rust
 }
 
 #[test]
@@ -233,29 +369,47 @@ fn event_bus_cleanup_rejects_each_mutant() {
     &[
       RunMutant {
         name: "dropped-bus-keeps-registration",
-        from: "owned: false, registered: false",
-        to: "owned: false, registered: actorBus.registered",
+        from: DROP_BUS,
+        to: "withoutBus(state, state.isRegistered, stoppedWatcher(state.watcher))",
         run: DROPPED_ACTOR_BUS,
         at: "DropActorBus",
-        differs: |model: &Observation, rust| {
-          model.actor_registration_alive
-            && !rust.actor_registration_alive
-            && model.stream_subscriber_alive == rust.stream_subscriber_alive
-            && model.debug_deliveries == rust.debug_deliveries
+        differs: |model, rust| only_differs(model, rust, |model| model.actor_registration_alive = false),
+      },
+      RunMutant {
+        name: "dropped-bus-keeps-watcher",
+        from: DROP_BUS,
+        to: "withoutBus(state, false, state.watcher)",
+        run: DROPPED_BUS_STOPS_WATCHER,
+        at: "DropActorBus",
+        differs: |model, rust| {
+          only_differs(model, rust, |model| (model.watcher_runs, model.watcher_held) = (false, false))
+        },
+      },
+      RunMutant {
+        name: "stopped-watcher-is-taken-for-a-running-one",
+        from: "withForeign(state, watcher, watcher == WatcherRuns)",
+        to: "withForeign(state, watcher, true)",
+        run: ENDED_HOME_WATCHES_NOBODY,
+        at: "RegisterForeign",
+        differs: |model, rust| only_differs(model, rust, |model| model.foreign_marked = false),
+      },
+      RunMutant {
+        name: "failing-listener-reaches-the-other-system",
+        from: "withForeignStopped(state, true, false), { ...QUIET, failuresReported: 1 }",
+        to: "withForeignStopped(state, true, true), { ...QUIET, failureEscaped: true }",
+        run: FAILING_LISTENER_STAYS_AT_HOME,
+        at: "FailStopForeign",
+        differs: |model, rust| {
+          only_differs(model, rust, |model| (model.failures_reported, model.failure_escaped) = (1, false))
         },
       },
       RunMutant {
         name: "forwarder-owns-stream-table",
-        from: "pure val forwarderStrongRefs = 0",
-        to: "pure val forwarderStrongRefs = 1",
+        from: "pure val FORWARDER_STRONG_REFS = 0",
+        to: "pure val FORWARDER_STRONG_REFS = 1",
         run: FORWARDER_RELEASES_STREAM,
         at: "DropStreamSystem",
-        differs: |model: &Observation, rust| {
-          model.stream_subscriber_alive
-            && !rust.stream_subscriber_alive
-            && model.actor_registration_alive == rust.actor_registration_alive
-            && model.debug_deliveries == rust.debug_deliveries
-        },
+        differs: |model, rust| only_differs(model, rust, |model| model.stream_subscriber_alive = false),
       },
     ],
     CleanupDriver::default,
