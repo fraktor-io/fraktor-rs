@@ -18,19 +18,29 @@
 //! (`WireConfig.scala:41-42`).
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use core::slice;
 
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue;
+use fraktor_config_kernel::{
+  value::{ConfigValue, Origin, Unresolved},
+  Config as Hocon,
+};
 
 /// One value of a configuration.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum ConfigJson {
   /// `null`, which unsets a key.
   Null,
-  /// A number, `true`, or `false`, as written.
+  /// A number, `true`, or `false`, as written. A number is rendered as its value, `1.50` as `1.5`.
   Literal(String),
   Text(String),
   List(Vec<ConfigJson>),
   Object(BTreeMap<String, ConfigJson>),
+  /// A value that is not resolved, as HOCON.
+  Substitution(String),
+  /// The values of one key, the lowest first, which are merged when they are resolved. The key is written once
+  /// for each.
+  Merge(Vec<ConfigJson>),
 }
 
 impl ConfigJson {
@@ -47,11 +57,43 @@ impl ConfigJson {
     Ok((reader.text()?, reader.rest))
   }
 
-  /// Whether `text` stands for a number without quotes, which no name of `f64` such as `-inf` does.
-  fn is_number(text: &str) -> bool {
-    text.starts_with(|first: char| first == '-' || first.is_ascii_digit())
-      && text.chars().all(|character| character.is_ascii_digit() || matches!(character, '.' | 'e' | 'E' | '+' | '-'))
-      && text.parse::<f64>().is_ok()
+  /// `text` as a number, which no name of `f64` such as `-inf` is.
+  fn number(text: &str) -> Option<ConfigValue> {
+    ConfigValue::from_number_text(text, Origin::new("wire", 1))
+  }
+
+  /// Reads `text` as a value that waits for a substitution. It is written again from what was read, so that
+  /// a comment in `text` hides nothing after it.
+  pub(super) fn substitution(text: &str, depth: usize) -> Result<Self, String> {
+    let none = || format!("[{text}] is no substitution");
+    let hocon = Hocon::parse_str(&format!("x = {text}")).map_err(|error| format!("{}: {error}", none()))?;
+    let entries = hocon.root().entries();
+    match entries.get("x") {
+      | Some(ConfigValue::Unresolved(Unresolved::DelayedMerge(..))) => Err(none()),
+      | Some(value @ ConfigValue::Unresolved(_)) if entries.len() == 1 => {
+        Self::check_levels(value, depth)?;
+        Ok(Self::Substitution(value.render_json()))
+      },
+      | _ => Err(none()),
+    }
+  }
+
+  /// Checks the depth of every value in `value`, which is at `depth`.
+  fn check_levels(value: &ConfigValue, depth: usize) -> Result<(), String> {
+    Self::check_depth(depth)?;
+    match value {
+      | ConfigValue::List(items, _) => items.iter().try_for_each(|item| Self::check_levels(item, depth + 1)),
+      | ConfigValue::Object(object) => {
+        object.entries().values().try_for_each(|value| Self::check_levels(value, depth + 1))
+      },
+      | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
+        parts.iter().try_for_each(|part| Self::check_levels(part.value(), depth))
+      },
+      | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
+        layers.iter().try_for_each(|layer| Self::check_levels(layer, depth))
+      },
+      | _ => Ok(()),
+    }
   }
 
   pub(super) fn check_depth(depth: usize) -> Result<(), String> {
@@ -69,11 +111,23 @@ impl ConfigJson {
     Ok(match value {
       | DeploymentValue::Null => Self::Null,
       | DeploymentValue::Boolean(flag) => Self::Literal(format!("{flag}")),
-      | DeploymentValue::Number(number) if Self::is_number(number) => Self::Literal(number.clone()),
+      | DeploymentValue::Number(number) if Self::number(number).is_some() => Self::Literal(number.clone()),
       | DeploymentValue::Number(other) => return Err(format!("[{other}] is no number")),
       | DeploymentValue::Text(text) => Self::Text(text.clone()),
+      | DeploymentValue::List(items) if items.iter().any(|item| matches!(item, DeploymentValue::DelayedMerge(_))) => {
+        return Err(String::from("a list holds a merge"));
+      },
       | DeploymentValue::List(items) => Self::List(items.iter().map(nested).collect::<Result<_, _>>()?),
       | DeploymentValue::Object(fields) => Self::Object(Self::from_fields(fields, depth)?),
+      | DeploymentValue::Substitution(text) => Self::substitution(text, depth)?,
+      | DeploymentValue::DelayedMerge(layers)
+        if layers.is_empty() || layers.iter().any(|layer| matches!(layer, DeploymentValue::DelayedMerge(_))) =>
+      {
+        return Err(String::from("a merge holds no value, or another merge"));
+      },
+      | DeploymentValue::DelayedMerge(layers) => {
+        Self::Merge(layers.iter().map(|layer| Self::from_value(layer, depth)).collect::<Result<_, _>>()?)
+      },
     })
   }
 
@@ -101,6 +155,8 @@ impl ConfigJson {
       | Self::Text(text) => DeploymentValue::Text(text),
       | Self::List(items) => DeploymentValue::List(items.into_iter().map(Self::into_value).collect()),
       | Self::Object(fields) => DeploymentValue::Object(Self::into_values(fields)),
+      | Self::Substitution(text) => DeploymentValue::Substitution(text),
+      | Self::Merge(layers) => DeploymentValue::DelayedMerge(layers.into_iter().map(Self::into_value).collect()),
     }
   }
 
@@ -109,6 +165,14 @@ impl ConfigJson {
     match self {
       | Self::Literal(text) | Self::Text(text) => Some(text),
       | _ => None,
+    }
+  }
+
+  /// The values that are written under the key of this one.
+  fn layers(&self) -> &[Self] {
+    match self {
+      | Self::Merge(layers) => layers,
+      | value => slice::from_ref(value),
     }
   }
 
@@ -121,7 +185,11 @@ impl ConfigJson {
   fn render_into(&self, out: &mut String) {
     match self {
       | Self::Null => out.push_str("null"),
-      | Self::Literal(text) => out.push_str(text),
+      | Self::Literal(text) => match Self::number(text) {
+        | Some(number) => out.push_str(&number.render_json()),
+        | None => out.push_str(text),
+      },
+      | Self::Substitution(text) => out.push_str(text),
       | Self::Text(text) => Self::render_text(text, out),
       | Self::List(items) => {
         out.push('[');
@@ -133,9 +201,11 @@ impl ConfigJson {
         }
         out.push(']');
       },
+      | Self::Merge(layers) => layers.iter().for_each(|layer| layer.render_into(out)),
       | Self::Object(fields) => {
         out.push('{');
-        for (index, (key, value)) in fields.iter().enumerate() {
+        let values = fields.iter().flat_map(|(key, value)| value.layers().iter().map(move |layer| (key, layer)));
+        for (index, (key, value)) in values.enumerate() {
           if index > 0 {
             out.push(',');
           }

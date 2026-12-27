@@ -16,7 +16,9 @@
 
 //! A value of a deployment section that no field of the section holds.
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+
+use super::deployment_value_error::DeploymentValueError;
 
 /// The value of a key in [`DeploymentSection::settings`](super::DeploymentSection::settings), with the type
 /// that it has in the configuration.
@@ -28,7 +30,7 @@ pub enum DeploymentValue {
   Null,
   /// `true` or `false`.
   Boolean(bool),
-  /// A number as written, so that `1.50` stays `1.50`.
+  /// A number as written, so that [`as_text`](Self::as_text) gives `1.50` for `1.50`.
   Number(String),
   /// A text, also when it reads as a number.
   Text(String),
@@ -37,18 +39,58 @@ pub enum DeploymentValue {
   /// An object in a list, or one without keys. The keys of any other object have their own paths in the
   /// section.
   Object(BTreeMap<String, DeploymentValue>),
+  /// A value that is not resolved, as HOCON: a substitution such as `${b}`, or a concatenation with one such as
+  /// `${?a}[1]`.
+  Substitution(String),
+  /// The values of one key, the lowest first, when a substitution among them decides how they are merged. An
+  /// object over `${b}` merges with it only if that is an object too.
+  DelayedMerge(Vec<DeploymentValue>),
 }
 
 impl DeploymentValue {
   /// The value as a text, as `Config.getString` gives it: numbers and booleans too, but no `null`, list, or
   /// object.
-  #[must_use]
-  pub fn as_text(&self) -> Option<&str> {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DeploymentValueError::NotResolved`] when the value waits for a substitution.
+  pub fn as_text(&self) -> Result<Option<&str>, DeploymentValueError> {
     match self {
-      | Self::Boolean(true) => Some("true"),
-      | Self::Boolean(false) => Some("false"),
-      | Self::Number(text) | Self::Text(text) => Some(text),
-      | Self::Null | Self::List(_) | Self::Object(_) => None,
+      | Self::Boolean(true) => Ok(Some("true")),
+      | Self::Boolean(false) => Ok(Some("false")),
+      | Self::Number(text) | Self::Text(text) => Ok(Some(text)),
+      | Self::Null | Self::List(_) | Self::Object(_) => Ok(None),
+      | Self::Substitution(_) | Self::DelayedMerge(_) => Err(DeploymentValueError::NotResolved),
+    }
+  }
+
+  /// This value over `fallback`, where at least one of them may wait for a substitution. A resolved value that is
+  /// no object hides everything below it.
+  pub(super) fn over(self, fallback: Self) -> Self {
+    let hides = match &self {
+      | Self::DelayedMerge(layers) => layers.first().is_some_and(Self::ends_a_merge),
+      | value => value.ends_a_merge(),
+    };
+    if hides {
+      return self;
+    }
+    let mut layers = fallback.into_layers();
+    layers.extend(self.into_layers());
+    Self::DelayedMerge(layers)
+  }
+
+  const fn ends_a_merge(&self) -> bool {
+    !matches!(self, Self::Object(_) | Self::Substitution(_) | Self::DelayedMerge(_))
+  }
+
+  pub(super) const fn is_unresolved(&self) -> bool {
+    matches!(self, Self::Substitution(_) | Self::DelayedMerge(_))
+  }
+
+  fn into_layers(self) -> Vec<Self> {
+    match self {
+      | Self::DelayedMerge(layers) => layers,
+      | value => vec![value],
     }
   }
 }

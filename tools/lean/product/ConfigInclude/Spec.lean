@@ -15,7 +15,7 @@ The form of a URL comes from these public texts, cited at each rule:
 
 The Javadoc of `java.net.URL` calls the validation of a URL implementation dependent. A rule marked
 "fraktor grammar" is one that these texts do not settle. It is a definition of fraktor, stated here in full, and
-#3128 tracks its compatibility. -/
+#3160 tracks its compatibility. -/
 
 namespace UrlSpec
 

@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::SerializationError,
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_config_kernel::value::NonNanF64;
 
 use super::{config::Config, config_json::ConfigJson};
 
@@ -167,12 +168,13 @@ impl SectionFormat {
     ConfigJson::Literal(value.to_string())
   }
 
-  /// JSON has no number for a value that is not finite, so it is written as its name.
+  /// The value in the form in which `Config` renders a double. JSON has no number for a value that is not
+  /// finite, so it is written as its name.
   fn double(value: f64) -> ConfigJson {
-    match value {
-      | finite if finite.is_finite() => ConfigJson::Literal(finite.to_string()),
-      | nan if nan.is_nan() => ConfigJson::Text(String::from("NaN")),
-      | infinite => ConfigJson::Text(String::from(if infinite > 0.0 { "Infinity" } else { "-Infinity" })),
+    match NonNanF64::new(value) {
+      | None => ConfigJson::Text(String::from("NaN")),
+      | Some(number) if value.is_finite() => ConfigJson::Literal(number.to_string()),
+      | Some(infinite) => ConfigJson::Text(infinite.to_string()),
     }
   }
 

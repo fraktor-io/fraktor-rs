@@ -252,8 +252,8 @@ fn a_setting_key_is_taken_from_the_deployment_that_holds_it() {
     .with_deploy(&Deploy::default());
   let section = props.deploy().section;
 
-  assert_eq!(section.settings.get("a").and_then(DeploymentValue::as_text), Some("props"));
-  assert_eq!(section.settings.get("b").and_then(DeploymentValue::as_text), Some("deploy"));
+  assert_eq!(section.settings.get("a").map(DeploymentValue::as_text), Some(Ok(Some("props"))));
+  assert_eq!(section.settings.get("b").map(DeploymentValue::as_text), Some(Ok(Some("deploy"))));
   assert_eq!(section.router, DeploySetting::Given(RouterSelection::RoundRobinPool));
   assert_eq!(section.dispatcher, DeploySetting::Given(String::new()), "an empty value in the config is written");
   assert_eq!(section.within, DeploySetting::NotGiven);

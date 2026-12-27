@@ -68,6 +68,28 @@ fn with_fallback_layers_the_settings_by_the_keys_of_their_paths() {
   }
 }
 
+/// `Config.withFallback` of config 1.4.9 delays the merge of a value that is not resolved.
+#[test]
+fn with_fallback_keeps_both_values_when_one_waits_for_a_substitution() {
+  let b = || DeploymentValue::Substitution("${b}".to_string());
+  let x = || DeploymentValue::from("x");
+  let object = |key: &str| DeploymentValue::Object(settings(&[(key, x())]));
+  let merge = DeploymentValue::DelayedMerge;
+  let cases = [
+    (vec![("a", b())], vec![("a", x())], vec![("a", merge(vec![x(), b()]))]),
+    (vec![("a", b())], vec![("a.c", x()), ("d", x())], vec![("a", merge(vec![object("c"), b()])), ("d", x())]),
+    (vec![("a.c", x())], vec![("a", b())], vec![("a", merge(vec![b(), object("c")]))]),
+    (vec![("a", x())], vec![("a", b())], vec![("a", x())]),
+    (vec![("a.b", x())], vec![("a.c", b())], vec![("a.b", x()), ("a.c", b())]),
+    (vec![("a", merge(vec![b(), object("c")]))], vec![("a", b())], vec![("a", merge(vec![b(), b(), object("c")]))]),
+    (vec![("a", merge(vec![x(), b()]))], vec![("a.c", x())], vec![("a", merge(vec![x(), b()]))]),
+  ];
+  for (preferred, fallback, layered) in cases {
+    let result = section(&preferred).with_fallback(section(&fallback));
+    assert_eq!(result.settings, settings(&layered), "{preferred:?} over {fallback:?}");
+  }
+}
+
 #[test]
 fn with_fallback_hides_a_field_behind_a_setting_at_its_path() {
   let filled = || DeploymentSection {
