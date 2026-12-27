@@ -19,14 +19,10 @@
 
 use std::{
   mem,
-  sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
-  },
+  sync::{Arc, Mutex},
   time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -36,11 +32,9 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
-  executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   sync::Arc as KernelArc,
 };
-use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   extension::{Persistence, PersistenceSetup, PluginSettings},
@@ -51,20 +45,12 @@ use fraktor_persistence_kernel::{
 };
 
 use super::held_journal::HeldJournal;
+use crate::manual_system::{HandClock, ManualBoundary};
 
 const JOURNAL: &str = "held";
 
 /// Makes the journal actor fail.
 pub(super) struct Crash;
-
-#[derive(Clone, Default)]
-struct HandClock(Arc<AtomicU64>);
-
-impl Clock for HandClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_millis(self.0.load(Ordering::SeqCst))
-  }
-}
 
 type Messages = Arc<Mutex<Vec<Message>>>;
 
@@ -75,36 +61,6 @@ impl Actor for Listener {
   fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     self.0.lock().expect("the messages").push(message);
     Ok(())
-  }
-}
-
-/// A boundary without background threads, so `run_until_idle` drives every actor and
-/// detached future turn deterministically on the calling thread.
-struct ManualBoundary(ChannelBoundary);
-
-impl ShardBoundary for ManualBoundary {
-  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
-    self.0.failure_catcher()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-
-  fn close(&self) {
-    self.0.close();
   }
 }
 
@@ -137,7 +93,7 @@ impl JournalWorld {
     let clock = HandClock::default();
     let mut system = ActorSystem::with_setup(
       "JournalWorld",
-      Arc::new(ManualBoundary(ChannelBoundary::new())),
+      Arc::new(ManualBoundary::new()),
       (setup).with_setup(ClockSetup::new(Arc::new(clock.clone()))),
     );
     let messages = Messages::default();
@@ -159,8 +115,7 @@ impl JournalWorld {
   }
 
   pub(super) fn pass(&self, time: Duration) {
-    let millis = u64::try_from(time.as_millis()).expect("a short time");
-    self.clock.0.fetch_add(millis, Ordering::SeqCst);
+    self.clock.pass(time);
   }
 
   /// Lets the system do all that it can, and returns what the persistent actor got.

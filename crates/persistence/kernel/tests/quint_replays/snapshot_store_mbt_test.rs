@@ -18,14 +18,10 @@
 
 use std::{
   future::{ready, Ready},
-  sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
-  },
+  sync::{Arc, Mutex},
   time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -34,11 +30,9 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
-  executor::ShardBoundary,
-  message::{Envelope, Message},
+  message::Message,
   pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
 };
-use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
   snapshot::{
@@ -54,7 +48,10 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
+use crate::{
+  manual_system::{HandClock, ManualBoundary},
+  mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant},
+};
 
 const SPEC: &str = "specs/interface/persistence_snapshot_store_contract.qnt";
 const STORE_ID: &str = "mbt.snapshot-store";
@@ -67,43 +64,6 @@ struct ObservedStore {
   #[serde(rename = "cleanupDeletes")]
   cleanup_deletes: i64,
   outcomes: Vec<String>,
-}
-
-struct ManualBoundary(ChannelBoundary);
-
-impl ShardBoundary for ManualBoundary {
-  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
-    self.0.failure_catcher()
-  }
-
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-
-  fn close(&self) {
-    self.0.close();
-  }
-}
-
-#[derive(Clone, Default)]
-struct HandClock(Arc<AtomicU64>);
-
-impl Clock for HandClock {
-  fn monotonic(&self) -> Duration {
-    Duration::from_millis(self.0.load(Ordering::SeqCst))
-  }
 }
 
 #[derive(Default)]
@@ -199,7 +159,7 @@ impl SnapshotWorld {
     let setup = ActorSystemSetup::empty()
       .with_setup(PersistenceSetup::new().with_plugin(STORE_ID, plugin).with_default_snapshot_store(STORE_ID))
       .with_setup(ClockSetup::new(Arc::new(HandClock::default())));
-    let mut system = ActorSystem::with_setup("SnapshotMbt", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+    let mut system = ActorSystem::with_setup("SnapshotMbt", Arc::new(ManualBoundary::new()), setup);
     let store_actor =
       Persistence::get(&system.downgrade()).expect("persistence").snapshot_store_for("").expect("store");
     let replies = Arc::new(Mutex::new(Vec::new()));
