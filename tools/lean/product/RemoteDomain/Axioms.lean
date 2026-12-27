@@ -104,6 +104,8 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.heavy_hitter_qualifies_new_strict
 #print axioms RemoteDomain.Proofs.heavy_hitter_hash_slot_in_bounds
 #print axioms RemoteDomain.Proofs.heavy_hitter_next_slot_in_bounds
+#print axioms RemoteDomain.Proofs.remote_watch_allowed_iff
+#print axioms RemoteDomain.Proofs.remote_watch_denied_iff
 #print axioms RemoteDomain.Proofs.watched_node_heartbeat_eligibility_iff
 #print axioms RemoteDomain.Proofs.watched_node_unreachable_emits_once
 #print axioms RemoteDomain.Proofs.watched_node_first_watch_starts_over

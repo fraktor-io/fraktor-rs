@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{NodeReachability, UnreachableDecision, WatchedNodeState};
+use super::{NodeReachability, RemoteWatchEligibility, UnreachableDecision, WatchedNodeState};
 
 #[test]
 fn zero_watched_node_is_excluded_from_heartbeats() {
@@ -56,4 +56,16 @@ fn only_the_first_watch_forgets_that_a_node_was_unreachable() {
   let watched = unwatched.register_watch();
   assert_eq!((watched.watched_count(), watched.reachability()), (1, NodeReachability::Reachable));
   assert!(watched.should_send_heartbeat());
+}
+
+#[test]
+fn eligibility_requires_cluster_or_explicit_permission() {
+  for (cluster, allow, expected) in [
+    (false, false, RemoteWatchEligibility::DeniedOutsideCluster),
+    (false, true, RemoteWatchEligibility::Allowed),
+    (true, false, RemoteWatchEligibility::Allowed),
+    (true, true, RemoteWatchEligibility::Allowed),
+  ] {
+    assert_eq!(RemoteWatchEligibility::decide(cluster, allow), expected);
+  }
 }

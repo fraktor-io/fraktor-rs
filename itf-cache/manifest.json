@@ -26921,6 +26921,32 @@
       "qnt_closure_hash": "fe495a9fe2b6af2de81cb70d3593dbf76ff80fed15a9aecb5967dd35bd4e9b1a",
       "itf_json_hash": "eed402d7378e20daf36e9cbfde5c25f11f736e40dfa71cea8231c9cc5b3ea66a"
     },
+    "remote_watcher_actor_lifecycle_contract/backgroundStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_actor_lifecycle_contract/backgroundStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "backgroundStep",
+      "seed": "0x2804",
+      "max_samples": 1,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "b122d7f8ff5271f82e02d06a3dd0511a4dd45934c839e9e170b849afbbeffff3",
+      "itf_json_hash": "bc6415cda884911d9e5ded000167159b1d4b3fa8eaae600805c3f976359789a1"
+    },
+    "remote_watcher_actor_lifecycle_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt",
+      "trace": "itf-cache/traces/remote_watcher_actor_lifecycle_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2804",
+      "max_samples": 6,
+      "max_steps": 19,
+      "mbt": true,
+      "qnt_closure_hash": "b122d7f8ff5271f82e02d06a3dd0511a4dd45934c839e9e170b849afbbeffff3",
+      "itf_json_hash": "053714e1a13dd5254d1ded37edce4dd0dbddccce084ddf3bbc5b732ebcb708de"
+    },
     "remote_watcher_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_watcher_contract.qnt",
       "trace": "itf-cache/traces/remote_watcher_contract/init.itf.json",

@@ -3094,6 +3094,24 @@ def remote_deployment.deployment_admission.DeploymentAdmission.decide
   else
     ok remote_deployment.deployment_admission.DeploymentAdmission.NotRegistered
 
+/-- [fraktor_remote_kernel_domain::remote_watcher::remote_watch_eligibility::{fraktor_remote_kernel_domain::remote_watcher::remote_watch_eligibility::RemoteWatchEligibility}::decide]:
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/remote_watch_eligibility.rs', lines 31:2-37:3
+    Visibility: public -/
+def remote_watcher.remote_watch_eligibility.RemoteWatchEligibility.decide
+  (has_cluster : Bool) (allow_unsafe_outside_cluster : Bool) :
+  Result remote_watcher.remote_watch_eligibility.RemoteWatchEligibility
+  := do
+  if has_cluster
+  then
+    ok remote_watcher.remote_watch_eligibility.RemoteWatchEligibility.Allowed
+  else
+    if allow_unsafe_outside_cluster
+    then
+      ok remote_watcher.remote_watch_eligibility.RemoteWatchEligibility.Allowed
+    else
+      ok
+        remote_watcher.remote_watch_eligibility.RemoteWatchEligibility.DeniedOutsideCluster
+
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::new]:
     Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 39:2-41:3
     Visibility: public -/

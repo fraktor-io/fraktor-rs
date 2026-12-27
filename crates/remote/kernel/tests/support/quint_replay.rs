@@ -46,6 +46,8 @@ pub(crate) struct Log {
   walk: String,
   pub(crate) actions: Rc<RefCell<BTreeSet<String>>>,
   pub(crate) action: Rc<RefCell<String>>,
+  /// Action, expected state and observed state at the first divergence.
+  pub(crate) first_mismatch: Rc<RefCell<Option<(String, Value, Value)>>>,
   /// Paths of the compared values that differ after the last action.
   pub(crate) differing: Rc<RefCell<BTreeSet<String>>>,
 }
@@ -100,7 +102,14 @@ impl PartialEq for ComparedState {
     let mut differing = BTreeSet::new();
     collect_differing("", &observed.state, &model.state, &mut differing);
     let agrees = differing.is_empty();
-    *observed.log.as_ref().expect("one side is the code under test").differing.borrow_mut() = differing;
+    let log = observed.log.as_ref().expect("one side is the code under test");
+    if !agrees {
+      log
+        .first_mismatch
+        .borrow_mut()
+        .get_or_insert_with(|| (log.action.borrow().clone(), model.state.clone(), observed.state.clone()));
+    }
+    *log.differing.borrow_mut() = differing;
     agrees
   }
 }

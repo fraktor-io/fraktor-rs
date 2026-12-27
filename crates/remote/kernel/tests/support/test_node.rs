@@ -55,8 +55,13 @@ pub(crate) struct TestNode {
 impl TestNode {
   /// A system that runs only while the test drives it.
   pub(crate) fn driven(name: &str) -> Self {
+    Self::driven_with(name, ActorSystemSetup::empty())
+  }
+
+  /// A driven system with additional components, such as an observed scheduler.
+  pub(crate) fn driven_with(name: &str, setup: ActorSystemSetup) -> Self {
     let clock = ManualClock::default();
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
     Self { system: ActorSystem::with_setup(name, Arc::new(TestBoundary::threadless()), setup), clock: Some(clock) }
   }
 
