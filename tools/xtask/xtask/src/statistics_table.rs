@@ -14,8 +14,8 @@ const HEADER: &str = "| Implementation | Total | OK | KO | % KO | Req/s | Min | 
 pub(super) const FOOTNOTE: &str = "\
 - **Total, OK, KO, % KO**: the samples taken, how many succeeded and failed, and `KO / Total * 100`. Only OK \
 samples enter the other columns.
-- **Req/s**: operations per second at the mean time per operation; `—` where the metric belongs to no message or \
-actor rate.
+- **Req/s**: operations per second at the mean time per operation; `—` where the metric has no message, \
+element or actor rate.
 - **p50 to p99**: percentiles by linear interpolation between the closest ranks (rank `(N - 1) * p / 100` of the \
 sorted samples, counted from 0), as Criterion computes them. p50 is the median.
 - **Std Dev**: the sample standard deviation (divisor `N - 1`), not the population's.

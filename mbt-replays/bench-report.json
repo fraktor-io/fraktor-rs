@@ -12,7 +12,8 @@
   "test": "replays_every_report",
   "target_files": [
     "tools/xtask/check-domain/src/bench_report.rs",
-    "tools/xtask/xtask/src/bench_report.rs"
+    "tools/xtask/xtask/src/bench_report.rs",
+    "tools/xtask/xtask/src/bench_suite.rs"
   ],
   "negative_controls": [
     "bench-report-failed-run-shown",

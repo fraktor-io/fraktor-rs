@@ -7,6 +7,7 @@ use std::{
   str::from_utf8,
 };
 mod bench_report;
+mod bench_suite;
 mod cargo_mutants;
 mod check;
 mod check_workflows;
