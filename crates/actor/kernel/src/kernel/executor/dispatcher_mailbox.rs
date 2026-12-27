@@ -394,6 +394,14 @@ impl SharedTables {
     factory.map(|factory| self.platform().thread_factory().numbers().for_threads_of(factory))
   }
 
+  /// Returns the factory with which the boundary runs the actors of the default
+  /// dispatcher, if it does.
+  fn boundary_default_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    let factory =
+      self.boundary.default_dispatcher_executor_factory().filter(|_| self.boundary.runs_default_dispatcher());
+    factory.map(|factory| self.platform().thread_factory().numbers().for_threads_of(factory))
+  }
+
   /// Installs the dispatcher registry that creation verifies against.
   fn install_dispatchers(
     &self,
@@ -447,7 +455,8 @@ impl SharedTables {
     let registrations = dispatchers.executor_registrations();
     let has_builtin_boundary_factory = waits
       && (self.boundary.internal_dispatcher_executor_factory().is_some()
-        || self.boundary.blocking_io_dispatcher_executor_factory().is_some());
+        || self.boundary.blocking_io_dispatcher_executor_factory().is_some()
+        || self.boundary_default_factory().is_some());
     if registrations.is_empty() && !has_builtin_boundary_factory {
       return None;
     }
@@ -486,6 +495,8 @@ impl SharedTables {
     // built-in dispatchers) or, for the default dispatcher, inherit the
     // registered `DEFAULT_DISPATCHER_ID` factory so guardian and actor tasks
     // keep running automatically instead of falling back to the manual queue.
+    // A boundary that runs the default dispatcher supplies its executor when
+    // the setup registers none (#2298).
     // A system whose default dispatcher has no executor is driven by its
     // caller, and so are its shutdown tasks (#1229), unless its setup registers
     // threads for the internal dispatcher.
@@ -506,6 +517,10 @@ impl SharedTables {
         let pinned_factory =
           if bootstrap_context { prior_default_factory.clone() } else { Some(Arc::clone(&registration.factory)) };
         (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
+      })
+      .or_else(|| {
+        let factory = self.boundary_default_factory().filter(|_| inherits_default)?;
+        Some((Arc::clone(&factory), Throughput::new(DEFAULT_THROUGHPUT), Some(factory)))
       });
     for builtin_id in [default_id.as_str(), internal_id.as_str()] {
       let default_has_executor =

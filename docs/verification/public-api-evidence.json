@@ -1122,7 +1122,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt#invariant"
     ],
-    "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
+    "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88), also when the boundary runs the default dispatcher without a registration (#2298). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
   },
   "dispatcher-interceptor": {
     "lean": [

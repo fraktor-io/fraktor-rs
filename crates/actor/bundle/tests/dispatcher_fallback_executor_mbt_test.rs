@@ -18,7 +18,8 @@
 //! traces on a real [`ActorSystem`] with a tracking [`DispatcherExecutorFactory`],
 //! observing lazy fallback pool allocation, slot reuse, thread names, own
 //! parallelism and throughput precedence over defaults, and rejection of
-//! unconfigured deployment `pool-dispatcher` ids.
+//! unconfigured deployment `pool-dispatcher` ids. The executor of the default dispatcher
+//! comes from the setup or from the boundary.
 
 use std::num::NonZeroUsize;
 use std::sync::{mpsc, Arc, Mutex};
@@ -39,8 +40,12 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_port::{
+  executor::ExecutorSettings, supervision::FailureCatcher, thread::ThreadSpawner, DispatcherExecutor,
+  DispatcherExecutorFactory, WakeSignal,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
 
@@ -113,7 +118,75 @@ impl Actor for ThreadNameEcho {
   }
 }
 
-fn make_system() -> (ActorSystem, Arc<Mutex<Vec<CreatedPool>>>) {
+/// Who supplies the executor of the default dispatcher.
+#[derive(Clone, Copy, Debug)]
+enum DefaultExecutor {
+  /// The setup of the application registers it.
+  Registered,
+  /// The boundary runs the default dispatcher, and the setup registers nothing (#2298).
+  Boundary,
+}
+
+const HOSTS: [DefaultExecutor; 2] = [DefaultExecutor::Registered, DefaultExecutor::Boundary];
+
+/// A [`ChannelBoundary`] that runs the default dispatcher on executors of `factory`.
+struct RunsDefaultDispatcher {
+  channel: ChannelBoundary,
+  factory: Arc<TrackingFactory>,
+}
+
+impl ShardBoundary for RunsDefaultDispatcher {
+  fn failure_catcher(&self) -> Option<Arc<dyn FailureCatcher>> {
+    self.channel.failure_catcher()
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    self.channel.thread_spawner()
+  }
+
+  fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    let factory: Arc<dyn DispatcherExecutorFactory> = Arc::clone(&self.factory) as _;
+    Some(factory)
+  }
+
+  fn runs_default_dispatcher(&self) -> bool {
+    true
+  }
+
+  fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+    self.channel.internal_dispatcher_executor_factory()
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.channel.monotonic_time()
+  }
+
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.channel.wake_signal()
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+}
+
+fn make_system(host: DefaultExecutor) -> (ActorSystem, Arc<Mutex<Vec<CreatedPool>>>) {
   let created = Arc::new(Mutex::new(Vec::new()));
   let factory = Arc::new(TrackingFactory {
     inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")),
@@ -124,8 +197,14 @@ fn make_system() -> (ActorSystem, Arc<Mutex<Vec<CreatedPool>>>) {
       .with_executor_settings(
         BALANCING_DISPATCHER,
         ExecutorSettings::empty().with_parallelism_min(4).with_parallelism_max(4).with_throughput(17),
-      )
-      .with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
+      );
+  let channel = ChannelBoundary::new();
+  let (dispatchers, boundary): (_, Arc<dyn ShardBoundary>) = match host {
+    | DefaultExecutor::Registered => {
+      (dispatchers.with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5)), Arc::new(channel))
+    },
+    | DefaultExecutor::Boundary => (dispatchers, Arc::new(RunsDefaultDispatcher { channel, factory })),
+  };
   let mut dispatch_settings = DispatchSettings::new();
   dispatch_settings.define_dispatcher(PLAIN_DISPATCHER, MailboxDefinition::default());
   let deployer = Deployer::from_sections([
@@ -150,7 +229,7 @@ fn make_system() -> (ActorSystem, Arc<Mutex<Vec<CreatedPool>>>) {
     .with_setup(dispatch_settings)
     .with_setup(dispatchers)
     .with_setup(deployer);
-  let system = ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup);
+  let system = ActorSystem::with_setup(SYSTEM_NAME, boundary, setup);
   (system, created)
 }
 
@@ -206,8 +285,8 @@ fn spawn_and_check_thread(system: &mut ActorSystem, names: &ThreadNames, dispatc
   true
 }
 
-fn difference(states: &[State]) -> Option<String> {
-  let (mut system, created) = make_system();
+fn difference(host: DefaultExecutor, states: &[State]) -> Option<String> {
+  let (mut system, created) = make_system(host);
   let names = ThreadNames::new();
   let mut last_lookup_ok = true;
   let mut last_pool_slot = 0;
@@ -274,34 +353,42 @@ fn decode(fixture: &str) -> Traces {
 #[test]
 fn dispatcher_fallback_executor_replays_the_selected_runs() {
   let traces = decode(include_str!("dispatcher_fallback_executor_traces.json"));
-  if let Some(diff) = difference(&traces.balancing_inherits_default_executor_test) {
-    panic!("balancingInheritsDefaultExecutorTest: {diff}");
-  }
-  if let Some(diff) = difference(&traces.pool_dispatcher_resolves_and_inherits_test) {
-    panic!("poolDispatcherResolvesAndInheritsTest: {diff}");
-  }
-  if let Some(diff) = difference(&traces.plain_config_inherits_defaults_test) {
-    panic!("plainConfigInheritsDefaultsTest: {diff}");
+  for host in HOSTS {
+    if let Some(diff) = difference(host, &traces.balancing_inherits_default_executor_test) {
+      panic!("balancingInheritsDefaultExecutorTest on {host:?}: {diff}");
+    }
+    if let Some(diff) = difference(host, &traces.pool_dispatcher_resolves_and_inherits_test) {
+      panic!("poolDispatcherResolvesAndInheritsTest on {host:?}: {diff}");
+    }
+    if let Some(diff) = difference(host, &traces.plain_config_inherits_defaults_test) {
+      panic!("plainConfigInheritsDefaultsTest on {host:?}: {diff}");
+    }
   }
 }
 
 #[test]
 fn dispatcher_fallback_executor_rejects_no_fallback_for_balancing() {
   let traces = decode(include_str!("dispatcher_fallback_executor_no_fallback_for_balancing_traces.json"));
-  let diff = difference(&traces.balancing_inherits_default_executor_test);
-  assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnBalancing")), "{diff:?}");
+  for host in HOSTS {
+    let diff = difference(host, &traces.balancing_inherits_default_executor_test);
+    assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnBalancing")), "{host:?}: {diff:?}");
+  }
 }
 
 #[test]
 fn dispatcher_fallback_executor_rejects_pool_dispatcher_not_configured() {
   let traces = decode(include_str!("dispatcher_fallback_executor_pool_dispatcher_not_configured_traces.json"));
-  let diff = difference(&traces.pool_dispatcher_resolves_and_inherits_test);
-  assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{diff:?}");
+  for host in HOSTS {
+    let diff = difference(host, &traces.pool_dispatcher_resolves_and_inherits_test);
+    assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{host:?}: {diff:?}");
+  }
 }
 
 #[test]
 fn dispatcher_fallback_executor_rejects_ignores_own_executor_settings() {
   let traces = decode(include_str!("dispatcher_fallback_executor_ignores_own_executor_settings_traces.json"));
-  let diff = difference(&traces.pool_dispatcher_resolves_and_inherits_test);
-  assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{diff:?}");
+  for host in HOSTS {
+    let diff = difference(host, &traces.pool_dispatcher_resolves_and_inherits_test);
+    assert!(diff.as_deref().is_some_and(|text| text.starts_with("after spawnPoolDispatcher")), "{host:?}: {diff:?}");
+  }
 }
