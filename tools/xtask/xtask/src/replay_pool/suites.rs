@@ -86,7 +86,7 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(4),
     step:   "Stream kernel MBT",
-    args:   &["-p", "fraktor-stream-kernel", "--test", "quint_replays"],
+    args:   &["-p", "fraktor-stream-kernel", "--test", "quint_replays", "--test", "tcp_coalesce_writes_mbt_test"],
     filter: None,
   },
   Suite {

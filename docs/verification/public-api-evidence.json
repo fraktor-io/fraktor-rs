@@ -5993,6 +5993,30 @@
     ],
     "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
   },
+  "stream-tcp-coalesce-writes": {
+    "lean": [
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#starts_idle",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_push_in_progress_buffers_only",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_push_disabled_flushes_immediately",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_push_at_capacity_flushes_immediately",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#small_push_starts_probe",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_write_delay_ack_flushes_on_idle_or_exhausted_or_full",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#stale_delay_ack_ignored",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_write_delay_ack_schedule_strictly_decreases_countdown",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_write_ack_empty_marks_idle",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#on_write_ack_nonempty_respects_threshold_and_disabled",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#write_ack_rearms_delay",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#spurious_write_ack_ignored",
+      "tools/lean/product/TcpCoalescePolicy/Proofs.lean#clear_restores_idle"
+    ],
+    "mbt": [
+      "stream-tcp-coalesce-writes"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt#invariant"
+    ],
+    "scope": "TCP write probes, batch size and round limits, transport acknowledgements, disabled coalescing and deferred half-close."
+  },
   "stream-tcp-port": {
     "exclude": "pending-issue:#79",
     "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."

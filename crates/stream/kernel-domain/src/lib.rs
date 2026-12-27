@@ -43,6 +43,7 @@ pub mod lifecycle;
 pub mod port;
 pub mod substream;
 pub mod supervision;
+pub mod tcp;
 pub mod termination_signal;
 pub mod tls;
 pub mod traversal;
