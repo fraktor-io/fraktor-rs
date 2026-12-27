@@ -60,10 +60,12 @@ impl RestartCause {
   /// another system (`SystemMessage.scala:231, 241`).
   pub fn new(cause: ActorError) -> Self {
     let cause_type = cause.cause_type();
-    let named = cause.downcast_ref::<ActorInitializationError>().and_then(ActorInitializationError::actor);
+    let initialization = cause.downcast_ref::<ActorInitializationError>();
+    let cause_name = if initialization.is_some() { InitializationWrapper::CAUSE_NAME } else { cause_type };
+    let named = initialization.and_then(ActorInitializationError::actor);
     let origin = named.map(|actor| Arc::new(CauseOrigin::new(actor.path(), InitializationWrapper::Whole)));
     Self {
-      cause_name: if origin.is_some() { InitializationWrapper::CAUSE_NAME } else { cause_type },
+      cause_name,
       message: CauseMessage::new(cause.text()),
       cause_type,
       cause_payload: Some(ErrorCause::from_actor_error(cause)),
@@ -98,9 +100,10 @@ impl RestartCause {
     self.actor_path.as_deref().map(CauseOrigin::path)
   }
 
-  /// Returns the wrapper of an initialization cause.
+  /// Returns the wrapper of an initialization cause. One without an actor arrived
+  /// without it.
   pub(crate) fn initialization_wrapper(&self) -> InitializationWrapper {
-    self.actor_path.as_deref().map_or(InitializationWrapper::Creation, CauseOrigin::wrapper)
+    self.actor_path.as_deref().map_or(InitializationWrapper::Nameless, CauseOrigin::wrapper)
   }
 
   /// Returns the cause of a restart that answers `failure`.

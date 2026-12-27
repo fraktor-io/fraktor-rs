@@ -21,6 +21,7 @@ use alloc::{boxed::Box, format, string::String, sync::Arc};
 use super::super::SharedTables;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
+use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::{ActorError, ErrorCause, FailureCause, FailureKind};
 use crate::kernel::dispatch::{Failure, InitializationWrapper, RestartCause, SystemMessage};
 use crate::kernel::tests::ChannelBoundary;
@@ -159,4 +160,29 @@ fn an_initialization_failure_without_a_message_reports_no_message_available() {
   assert_eq!(empty_text, Some(format!("{}: exception during creation, root cause message: []", child.path())));
   let wrapper = SharedTables::failure_cause(&none);
   assert_eq!(wrapper.cause().expect("the wrapper keeps the thrown cause").message(), None);
+}
+
+// `Recreate` carries the `Throwable` as it arrived (SystemMessage.scala:231), so an
+// ActorInitializationException whose getActor is null (Actor.scala:198-204) keeps its
+// class there, as it does in `Failed`.
+#[test]
+fn a_nameless_initialization_failure_keeps_its_kind_as_the_cause_of_a_restart() {
+  let child = actor("p/c");
+  let nameless = || ActorError::from(ActorInitializationError::from_parts(None, String::from("no actor"), None));
+  let answered = Box::new((child.path(), RestartCause::new(nameless())));
+  let failed = Failure {
+    kind: FailureKind::PostRestart,
+    cause_name: POST_RESTART,
+    restart_cause: Some(answered),
+    ..thrown(&child, 1)
+  };
+
+  let of_restart = SharedTables::failure_cause(&failed).original_cause().expect("the restart answered a failure");
+  let of_failed = SharedTables::failure_cause(&Failure::new(child, nameless()));
+
+  for cause in [of_restart, of_failed] {
+    assert_eq!(cause.kind(), FailureKind::Initialization);
+    assert_eq!((cause.message(), cause.actor_path()), (Some("no actor"), None));
+    assert!(cause.is::<ActorInitializationError>());
+  }
 }
