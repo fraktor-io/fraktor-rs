@@ -2,113 +2,27 @@
 //! `xtask qnt-spec-lint` and `xtask spec-kind` on a proof part of a 1-step induction (#3212). The
 //! valid tree is the example of docs/design/spec-kind.md section 4.4 with the templates of section
 //! 9.4. Every other test makes one change to it and names what both commands say.
-use std::{fs, path::Path, process::Output};
+use std::fs;
 
-use serde_json::{json, Value};
-use tempfile::{tempdir, TempDir};
+use serde_json::json;
 use workflow_verify::xtask_cli;
 
 #[path = "spec_kind/repository.rs"]
 mod repository;
-use repository::{create, git, run_cli, write, LIST};
+use repository::{git, write, LIST};
 
-const DOCUMENT: &str = include_str!("../../../docs/design/spec-kind.md");
+#[path = "spec_kind/proof_part_tree.rs"]
+mod proof_part_tree;
+use proof_part_tree::{
+  documented, entry, Tree, DOCUMENT, IMPORT, OTHER, PARENT, PARENT_ENTRY, PART, PART_ENTRY, RULES,
+};
+
 const JAPANESE: &str = include_str!("../../../docs/design/spec-kind.ja.md");
-const RULES: &str = "crates/actor/kernel/specs/boundary/task_slot_boundary.qnt";
-const PARENT: &str = "crates/actor/kernel/specs/impl/task_slot_impl.qnt";
-const PART: &str = "crates/actor/kernel/specs/impl/task_slot_cancel_impl.qnt";
-const OTHER: &str = "crates/actor/kernel/specs/impl/task_slot_other_impl.qnt";
-const PARENT_ENTRY: &str = "quint-verify/task_slot_impl.json";
-const PART_ENTRY: &str = "quint-verify/task_slot_cancel_impl.json";
-const IMPORT: &str = "  import task_slot_impl as model from \"./task_slot_impl\"\n";
 const KEPT: &str = "contract::contractHolds(model::state.seen)";
-
-fn documented<'a>(document: &'a str, path: &str) -> &'a str {
-  let (_, rest) = document.split_once(&format!("`{path}`:\n\n```quint\n")).unwrap_or_else(|| panic!("no {path}"));
-  rest.split_once("```\n").unwrap().0
-}
-
-/// `xtask qnt-spec-lint <root>` as a developer starts it, also when the test itself runs in CI: the
-/// trees here have no commit to compare the ratchets with, and a run in CI needs one.
-fn qnt_spec_lint(root: &Path) -> Output {
-  let mut command = xtask_cli();
-  command.arg("qnt-spec-lint").arg(root);
-  for name in ["GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "MBT_BASE_SHA"] {
-    command.env_remove(name);
-  }
-  command.output().unwrap()
-}
-
-struct Tree(TempDir);
 
 impl Tree {
   fn new() -> Self {
-    let tree = Self(tempdir().unwrap());
-    let root = tree.root();
-    create(root, &[("fraktor-actor", "crates/actor/bundle"), ("fraktor-actor-kernel", "crates/actor/kernel")]);
-    let baseline = "PEKKO_BASELINE_TAG=v2.0.0\nPEKKO_BASELINE_COMMIT=9fbd2283b1cf701c90a1223bf621942c191db61f\n";
-    write(root, "tools/pekko-source/pekko-baseline.env", baseline);
-    write(root, LIST, "");
-    for path in [RULES, PARENT, PART] {
-      write(root, path, documented(DOCUMENT, path));
-    }
-    write(root, PARENT_ENTRY, &entry(PARENT, "task_slot_impl").to_string());
-    let mut part = entry(PART, "task_slot_cancel_impl");
-    part["proof_part_of"] = json!(PARENT);
-    write(root, PART_ENTRY, &part.to_string());
-    tree
-  }
-
-  fn root(&self) -> &Path {
-    self.0.path()
-  }
-
-  /// Sets a field of a registration.
-  fn set(&self, file: &str, field: &str, value: Value) {
-    self.edit(file, |entry| entry[field] = value);
-  }
-
-  fn unset(&self, file: &str, field: &str) {
-    self.edit(file, |entry| drop(entry.as_object_mut().unwrap().remove(field).unwrap()));
-  }
-
-  fn edit(&self, file: &str, change: impl FnOnce(&mut Value)) {
-    let mut entry = serde_json::from_str(&fs::read_to_string(self.root().join(file)).unwrap()).unwrap();
-    change(&mut entry);
-    write(self.root(), file, &entry.to_string());
-  }
-
-  fn replace(&self, path: &str, from: &str, to: &str) {
-    let text = fs::read_to_string(self.root().join(path)).unwrap();
-    assert!(text.contains(from), "{path} has no {from:?}");
-    write(self.root(), path, &text.replacen(from, to, 1));
-  }
-
-  fn remove(&self, path: &str) {
-    fs::remove_file(self.root().join(path)).unwrap();
-  }
-
-  /// `<rule>: <message>` of every error that `qnt-spec-lint` prints for the part.
-  fn lint(&self) -> Vec<String> {
-    let output = qnt_spec_lint(self.root());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    let errors: Vec<String> = stderr
-      .lines()
-      .filter(|line| line.starts_with(PART))
-      .map(|line| line.split_once("error[qnt-spec-lint/").unwrap().1.replacen("]: ", ": ", 1))
-      .collect();
-    assert_eq!(output.status.code(), Some(i32::from(stderr.contains(": error["))), "{stderr}");
-    errors
-  }
-
-  /// `<code>: <detail>` of every error that `spec-kind` prints for the part.
-  fn kind(&self) -> Vec<String> {
-    let output = run_cli(self.root());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    let errors: Vec<&str> = stderr.lines().filter(|line| line.starts_with('[')).collect();
-    assert_eq!(output.status.code(), Some(i32::from(!errors.is_empty())), "{stderr}");
-    let of_part = |line: &&str| Some(line.strip_prefix('[')?.replacen(&format!("] {PART}: "), ": ", 1));
-    errors.iter().filter(|line| line.contains(&format!("] {PART}: "))).filter_map(of_part).collect()
+    Self::of(xtask_cli)
   }
 
   #[track_caller]
@@ -125,10 +39,6 @@ impl Tree {
     assert_eq!(&lint[1..], ordinary_lint(), "{broken}");
     assert!(kind.len() == 2 && kind[1].starts_with("NO_CONTRACT_ABOVE: "), "{kind:#?}");
   }
-}
-
-fn entry(spec: &str, main: &str) -> Value {
-  json!({"spec": spec, "main": main, "invariant": "invariant", "max_steps": 1, "full_max_steps": 1})
 }
 
 /// What `qnt-spec-lint` says about a spec that has no state and no scenario, and is no part.
@@ -414,7 +324,7 @@ fn a_tree_without_registrations_has_no_part() {
   assert_eq!(tree.lint(), ordinary_lint());
   // A `quint-verify` that is there and cannot be read stops the command.
   write(tree.root(), "quint-verify", "");
-  let output = qnt_spec_lint(tree.root());
+  let output = tree.qnt_spec_lint();
   let stderr = String::from_utf8(output.stderr).unwrap();
   assert!(!output.status.success() && stderr.contains("quint-verify: "), "{stderr}");
 }

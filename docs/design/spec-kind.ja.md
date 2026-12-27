@@ -368,7 +368,7 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 | ホスト | 試験だけ：`spec_kind.qnt` の再生が、`src/` の直下、2 段下、`src/tests/` にソースを書く |
 | API の仕様とその再生が示すもの | 試験だけ：`an_api_spec_shows_what_no_user_can_see`、`an_internal_spec_has_no_further_duty` |
 | 4 節の形 | 試験だけ：`a_boundary_spec_checks_its_contract`、`a_contract_that_promises_nothing_ties_no_model`、`a_model_may_keep_its_contract_in_these_forms`、`a_model_that_is_not_tied_says_which_piece_is_missing` |
-| 4.4 節の証明の部分について、登録と本文から読み取ること | 試験だけ：`tools/xtask/tests/proof_part.rs`。両方のコマンドを試す。読み取った内容の判定（`spec-kind-domain::proof_part` の `judge_part`）は `tools/lean/tooling/SpecKind/ProofPart.lean` で証明する |
+| 4.4 節の証明の部分について、登録と本文から読み取ること | 試験だけ：`proof_part_boundary.qnt` の再生と `tools/xtask/tests/proof_part.rs`。どちらも両方のコマンドを試す。読み取った内容の判定（`spec-kind-domain::proof_part` の `judge_part`）は `tools/lean/tooling/SpecKind/ProofPart.lean` で証明する |
 | 一覧の行と base | 試験だけ：`spec_separation.qnt` の再生、`every_line_of_the_list_is_a_path_or_a_path_with_a_reason`、`ci_needs_a_base_to_compare_the_list_with` |
 | 実行時の出力 | 試験だけ：`spec_separation.qnt` の再生（行）、`a_run_prints_every_row_and_the_totals`、`a_change_of_a_listed_spec_is_named`、`an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -792,6 +792,15 @@ module task_slot_impl {
 | `accept_edited_move_diverges` | 移すときに変更した仕様の行 |
 
 9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がそれらについてコマンドを動かす。4.4 節については `tools/xtask/tests/proof_part.rs` が動かす。
+
+`tools/xtask/specs/boundary/proof_part_boundary.qnt` は、4.4 節によってどの仕様が証明の部分になるかと、退けるときにどの規則を挙げるかのモデルである。`tools/xtask/tests/proof_part_mbt.rs` が、quint-connect で再生する。その場で作ったトレースと ITF キャッシュの両方を使う。手順ごとに、登録と本文をリポジトリに書き、`xtask qnt-spec-lint` と `xtask spec-kind` を実行して、それぞれの答えを比べる。run はすべての答えを見せる。負の対照はどれも片方のコマンドだけを変え、再生が食い違う手順を名指しする。
+
+| 負の対照 | コマンドの誤り |
+|---|---|
+| `lint_accepts_two_steps_diverges` | `qnt-spec-lint` が `max_steps: 2` の部分を通す |
+| `kind_accepts_own_declaration_diverges` | `spec-kind` が自分の `var` を持つ部分を通す |
+| `lint_rejects_absent_full_steps_diverges` | `qnt-spec-lint` が `full_max_steps` のない部分を退ける |
+| `kind_rejects_shared_state_diverges` | `spec-kind` が、親も取り込む状態を理由に部分を退ける |
 
 ### 9.6 `CAUTION` の注記と記録した違い（#3014）
 
