@@ -56,6 +56,7 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-actor-port", Some(Role::Layer)),
     ("fraktor-persistence-domain", Some(Role::Layer)),
     ("fraktor-stream-typed", Some(Role::Layer)),
+    ("fraktor-persistence-query", Some(Role::Layer)),
     ("fraktor-actor-adaptor-std", Some(Role::HostAdaptor)),
     ("fraktor-remote-adaptor-tokio", Some(Role::HostAdaptor)),
     ("fraktor-stream-adaptor-zstd", Some(Role::Adaptor)),
