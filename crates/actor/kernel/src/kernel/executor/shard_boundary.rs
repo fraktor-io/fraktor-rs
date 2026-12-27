@@ -106,6 +106,19 @@ pub trait ShardBoundary: Send + Sync {
     None
   }
 
+  /// Returns whether [`default_dispatcher_executor_factory`] also runs the
+  /// actors of the default dispatcher, when the setup registers no executor for it.
+  ///
+  /// The factory then stands for the `fallback` of Pekko's `default-executor`
+  /// (`reference.conf:398-400`, `AbstractDispatcher.scala:441-446`), and the
+  /// settings that the setup gives the dispatcher apply to it. A boundary whose
+  /// system is driven by its caller returns `false`, which is the default.
+  ///
+  /// [`default_dispatcher_executor_factory`]: Self::default_dispatcher_executor_factory
+  fn runs_default_dispatcher(&self) -> bool {
+    false
+  }
+
   /// Returns the factory for `pekko.actor.internal-dispatcher`
   /// (`reference.conf:643-653`), when the platform has threads.
   fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {

@@ -25,7 +25,7 @@ use fraktor_actor_adaptor_std::{
   thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory},
   user_name, StdProcessExit, StdThreadSpawner, SystemClock, UnwindCatcher,
 };
-use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSignal};
+use fraktor_actor_adaptor_tokio::{dispatcher::TokioDispatcherExecutorFactory, TokioChannel, TokioSignal};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::seed_calculate_delay;
@@ -33,16 +33,26 @@ use fraktor_actor_port::shutdown_hook::ShutdownHooks;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
 use fraktor_actor_port::{Clock, DispatcherExecutorFactory, ProcessExit, Transport, WakeSignal};
+use tokio::runtime::Handle;
 
 pub(super) struct TokioBoundary {
   transport: TokioChannel<Envelope>,
   wait_clock: SystemClock,
+  /// Makes the executors of the default dispatcher, on a runtime where an actor
+  /// that blocks leaves another worker to the rest of the application.
+  workers: Option<TokioDispatcherExecutorFactory>,
 }
 
 impl TokioBoundary {
-  pub(super) fn new() -> Self {
+  /// The boundary of a system on the runtime of `handle`.
+  pub(super) fn new(handle: &Handle) -> Self {
     seed_retry_jitter(seed_calculate_delay);
-    Self { transport: TokioChannel::new(), wait_clock: SystemClock::new() }
+    let has_several_workers = handle.metrics().num_workers() > 1;
+    Self {
+      transport: TokioChannel::new(),
+      wait_clock: SystemClock::new(),
+      workers: has_several_workers.then(|| TokioDispatcherExecutorFactory::new(handle)),
+    }
   }
 
   pub(super) fn signal(&self) -> Arc<TokioSignal> {
@@ -75,7 +85,14 @@ impl ShardBoundary for TokioBoundary {
   }
 
   fn default_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    Some(Arc::new(ForkJoinExecutorFactory::default_dispatcher()))
+    Some(match &self.workers {
+      | Some(workers) => Arc::new(workers.clone()),
+      | None => Arc::new(ForkJoinExecutorFactory::default_dispatcher()),
+    })
+  }
+
+  fn runs_default_dispatcher(&self) -> bool {
+    self.workers.is_some()
   }
 
   fn internal_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>> {

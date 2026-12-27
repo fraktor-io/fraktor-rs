@@ -18,6 +18,8 @@
 
 use std::sync::Arc;
 
+#[cfg(doc)]
+use fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory;
 use fraktor_actor_adaptor_tokio::{TokioClock, TokioSignal, TokioSpawner};
 use fraktor_actor_kernel::kernel::actor::actor_system::{termination::TerminationFuture, ActorSystem, DriveControl};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
@@ -70,14 +72,27 @@ impl Drop for SpawnedActorSystem {
 /// `handle`. Initialization can return actor references for use after the
 /// driver takes ownership. `handle` must have a timer enabled.
 ///
+/// On a runtime with several workers, the default dispatcher runs its actors on
+/// a [`TokioDispatcherExecutorFactory`] of `handle`. Different actors then run
+/// at the same time, as on Pekko's default dispatcher (`reference.conf:388-400,
+/// 478-486`), and one that blocks takes only its own worker away. The settings
+/// that `setup` gives the dispatcher, such as its throughput, apply, and an
+/// executor that `setup` registers for it goes ahead. The dispatchers that fall
+/// back to the default one run in the same way, each with workers of its own.
+///
+/// On a runtime with one worker, where such an actor would stop everything else,
+/// the driver runs these actors on Tokio's blocking threads, one at a time. To
+/// run them on that worker, register a [`TokioDispatcherExecutorFactory`] for
+/// the default dispatcher in `setup`.
+///
 /// Threads of the system, and none of `handle`, run the internal dispatcher
 /// from the start, also when `setup` holds no [`DispatcherPrerequisites`]. So
 /// the library extensions may block for a system actor while they are created,
 /// as `SystemMaterializer` does (`SystemMaterializer.scala:106-113`), even when
-/// the caller occupies the only worker of the runtime. Actors on a dispatcher
-/// without an executor of its own wait for the driver.
+/// the caller occupies the only worker of the runtime.
 ///
-/// The guardians run on those threads while `initialize` runs. An actor that
+/// The guardians run on those threads while `initialize` runs, and so may the
+/// actors of the default dispatcher on a runtime with several workers. An actor that
 /// it creates may not have started yet when it returns, even after
 /// [`ActorSystem::run_until_idle`], because its guardian attaches it.
 ///
@@ -90,7 +105,7 @@ pub fn spawn_system<T>(
   setup: ActorSystemSetup,
   initialize: impl FnOnce(&mut ActorSystem) -> T,
 ) -> (SpawnedActorSystem, T) {
-  let boundary = Arc::new(TokioBoundary::new());
+  let boundary = Arc::new(TokioBoundary::new(handle));
   let control = Arc::new(DriveControl::new(boundary.signal()));
   let setup = if setup.get::<ClockSetup>().is_none() {
     setup.with_setup(ClockSetup::new(Arc::new(TokioClock::new(handle))))

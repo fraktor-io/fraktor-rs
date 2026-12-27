@@ -43,6 +43,8 @@ mod clock;
 #[cfg(feature = "tokio")]
 mod drive_cancellation;
 #[cfg(feature = "tokio")]
+mod spawned_default_dispatcher;
+#[cfg(feature = "tokio")]
 mod spawned_system;
 mod tick_driver;
 #[cfg(feature = "tokio")]

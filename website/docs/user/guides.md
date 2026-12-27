@@ -66,7 +66,7 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-The current-thread runtime drives the actor system inside `executor.block_on`. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
+The current-thread runtime drives the actor system inside `executor.block_on`. On a multi-thread runtime with two or more workers, the actors of the default dispatcher run on those workers, several at a time. Wait for shutdown even if the request times out. Run the repository example with `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio`.
 
 ## Keep the process running until the system ends
 

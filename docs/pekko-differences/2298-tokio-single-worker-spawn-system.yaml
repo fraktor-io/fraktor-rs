@@ -1,0 +1,7 @@
+category: 環境の違い（単一ワーカー Tokio ランタイムの枯渇・デッドロック防止。直さない。オーナー承認 2026-12-27）
+topic: '1 ワーカー Tokio ランタイムでの `spawn_system` 既定ディスパッチャ実行方式'
+pekko_source: '`actor/src/main/resources/reference.conf:388-400, 478-486`（`pekko.actor.default-dispatcher` は 8〜64 スレッドの fork-join プールを既定とし、複数アクターが同時実行される）'
+current_behavior: '複数ワーカー（`num_workers >= 2`）の Tokio ランタイムでは `spawn_system` は `pekko.actor.default-dispatcher` を `TokioDispatcherExecutorFactory`（長寿命 Tokio ワーカータスク）で並行実行する。一方、`current_thread` または `worker_threads(1)` の 1 ワーカー Tokio ランタイムでは、アクター内でのブロッキング処理が唯一のランタイムワーカーを占有してアプリケーション全体を停止・枯渇させるのを防ぐため、`spawn_system` は既定で従来の `drive_async`（Tokio の blocking スレッド上で 1 ターンずつ実行）を維持する（回帰試験: `blocking_actor_steps_leave_the_runtime_worker_free`・`a_blocking_actor_leaves_the_only_worker_of_a_runtime_free`）。そのため 1 ワーカーランタイム上の既定構成では複数アクターは同時実行されない。呼出側が `ActorSystemSetup` に `Dispatchers::with_executor(DEFAULT_DISPATCHER_ID, Arc::new(TokioDispatcherExecutorFactory::new(handle)), ...)` 等を明示登録すれば 1 ワーカーでも `TokioDispatcherExecutorFactory` へ上書き切替できる（オーナー承認、2026-12-27）'
+issue: '#2298'
+resolution_plan: 環境の違いとして確定（直さない。呼出側の明示的な executor 登録で上書き可能）
+status: —

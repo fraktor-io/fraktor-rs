@@ -4111,6 +4111,7 @@ pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::poll_within(&self,
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::post(&self, envelope: Envelope)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::process_exit(&self) -> Option<Arc<dyn ProcessExit>>	coordinated-shutdown-process-exit-port
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::reentry_context_id(&self) -> Option<usize>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::runs_default_dispatcher(&self) -> bool	dispatcher-fallback-executor
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>>	coordinated-shutdown-hooks
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>>	thread-names
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::user_name(&self) -> Option<String>	gap-actor-executor

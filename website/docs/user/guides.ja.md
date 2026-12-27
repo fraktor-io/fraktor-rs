@@ -66,7 +66,7 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-単一スレッドのランタイムは `executor.block_on` の中でアクターシステムを駆動します。リクエストがタイムアウトした場合も終了を待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
+単一スレッドのランタイムは `executor.block_on` の中でアクターシステムを駆動します。ワーカーが 2 本以上あるマルチスレッドのランタイムでは、既定ディスパッチャのアクターがそれらのワーカーの上で同時に動きます。リクエストがタイムアウトした場合も終了を待ちます。リポジトリのサンプルは `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` で実行できます。
 
 ## システムが終わるまでプロセスを動かし続ける
 

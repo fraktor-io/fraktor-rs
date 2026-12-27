@@ -143,6 +143,11 @@ path = "tests/executor_task_allocation_test.rs"
 name = "message_allocation_test"
 path = "tests/message_allocation_test.rs"
 
+[[test]]
+name = "spawned_system_allocation_test"
+path = "tests/spawned_system_allocation_test.rs"
+required-features = ["tokio"]
+
 # Remaining MBT integration test targets stay standalone in this slice so
 # mbt-replays/*.json (194 files) can be migrated in bounded follow-up waves.
 
