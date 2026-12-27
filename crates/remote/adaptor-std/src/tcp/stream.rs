@@ -17,11 +17,13 @@
 //! Connections for a stream: the blocking calls run on threads of their own.
 
 mod event_queue;
+mod std_bound_listener;
 mod std_incoming_connection;
 mod std_stream_connection;
 mod std_tcp_connector;
 
 use event_queue::EventQueue;
+pub use std_bound_listener::StdBoundListener;
 pub use std_incoming_connection::StdIncomingConnection;
 use std_stream_connection::StdStreamConnection;
 pub use std_tcp_connector::StdTcpConnector;

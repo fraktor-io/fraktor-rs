@@ -18,17 +18,21 @@
 //! `impl/io/TcpStages.scala:252-520`).
 
 mod connect_target;
+mod connection_acceptor;
 mod connection_close_command;
 mod connection_event;
 mod remote_tcp_connection_port;
 mod remote_tcp_connector_port;
 mod remote_tcp_incoming_port;
+mod remote_tcp_listener_port;
 mod remote_tcp_observer;
 
 pub use connect_target::ConnectTarget;
+pub use connection_acceptor::ConnectionAcceptor;
 pub use connection_close_command::ConnectionCloseCommand;
 pub use connection_event::ConnectionEvent;
 pub use remote_tcp_connection_port::RemoteTcpConnectionPort;
 pub use remote_tcp_connector_port::RemoteTcpConnectorPort;
 pub use remote_tcp_incoming_port::RemoteTcpIncomingPort;
+pub use remote_tcp_listener_port::RemoteTcpListenerPort;
 pub use remote_tcp_observer::RemoteTcpObserver;
