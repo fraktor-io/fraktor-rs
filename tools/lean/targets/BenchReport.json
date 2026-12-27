@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/check-domain/src/bench_report.rs",
     "tools/xtask/xtask/src/bench_report.rs",
+    "tools/xtask/xtask/src/resource_report.rs",
     "tools/xtask/specs/bench_report.qnt"
   ],
   "src_dir": "tooling",
@@ -12,7 +13,7 @@
   "axioms_file": "tooling/BenchReport/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::bench_report::judge,crate::bench_report::all_usable,crate::bench_report::report",
+    "start_from": "crate::bench_report::judge,crate::bench_report::all_usable,crate::bench_report::report,crate::bench_report::judge_resource",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

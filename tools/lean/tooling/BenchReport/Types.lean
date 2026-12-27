@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::bench_report::Reading]
-    Source: 'check-domain/src/bench_report.rs', lines 9:0-16:1
+    Source: 'check-domain/src/bench_report.rs', lines 10:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive bench_report.Reading where
@@ -35,7 +35,7 @@ inductive bench_report.Reading where
   bench_report.Reading
 
 /-- [check_domain::bench_report::CaseVerdict]
-    Source: 'check-domain/src/bench_report.rs', lines 20:0-30:1
+    Source: 'check-domain/src/bench_report.rs', lines 21:0-31:1
     Visibility: public -/
 @[discriminant isize]
 inductive bench_report.CaseVerdict where
@@ -47,7 +47,7 @@ inductive bench_report.CaseVerdict where
 | MedianOutsideInterval : bench_report.CaseVerdict
 
 /-- [check_domain::bench_report::ReportVerdict]
-    Source: 'check-domain/src/bench_report.rs', lines 34:0-42:1
+    Source: 'check-domain/src/bench_report.rs', lines 35:0-43:1
     Visibility: public -/
 @[discriminant isize]
 inductive bench_report.ReportVerdict where
@@ -55,5 +55,32 @@ inductive bench_report.ReportVerdict where
 | RunFailed : bench_report.ReportVerdict
 | UnexpectedCase : bench_report.ReportVerdict
 | Incomplete : bench_report.ReportVerdict
+
+/-- [check_domain::bench_report::ResourceEntry]
+    Source: 'check-domain/src/bench_report.rs', lines 95:0-111:1
+    Visibility: public -/
+structure bench_report.ResourceEntry where
+  trials : Std.Usize
+  total : Std.Usize
+  ok : Std.Usize
+  ko : Std.Usize
+  ko_share_agrees : Bool
+  rate_metric : Bool
+  has_rate : Bool
+  unit_agrees : Bool
+  figures : Std.Usize
+  has_deviation : Bool
+
+/-- [check_domain::bench_report::ResourceVerdict]
+    Source: 'check-domain/src/bench_report.rs', lines 115:0-127:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bench_report.ResourceVerdict where
+| Usable : bench_report.ResourceVerdict
+| TrialCounts : bench_report.ResourceVerdict
+| KoShare : bench_report.ResourceVerdict
+| Rate : bench_report.ResourceVerdict
+| Unit : bench_report.ResourceVerdict
+| Figures : bench_report.ResourceVerdict
 
 end check_domain

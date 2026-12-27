@@ -4,6 +4,7 @@
 
 use std::{fmt::Write as _, fs, path::Path};
 
+use check_domain::bench_report::{judge_resource, ResourceEntry, ResourceVerdict, FIGURES};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -102,21 +103,29 @@ impl Entry {
   fn row(self, metric: &Metric, trials: usize) -> Result<Row, String> {
     let Self { total, ok, ko, min, p50, p75, p90, p95, p99, max, mean, stddev, .. } = self;
     let id = format!("{}/{}", self.metric, self.implementation);
-    if total == 0 || total != trials || ok.checked_add(ko) != Some(total) {
-      return Err(format!("{id}: {ok} OK and {ko} KO of {total}, for {trials} trials"));
-    }
-    if (self.ko_pct - ko as f64 / total as f64 * 100.0).abs() > 1e-6 {
-      return Err(format!("{id}: ko_pct is {}", self.ko_pct));
-    }
-    if self.req_per_s.is_some() != (metric.rate && ok > 0) {
-      return Err(format!("{id}: req_per_s is {:?}", self.req_per_s));
-    }
-    if self.unit != metric.unit {
-      return Err(format!("{id}: the unit is {:?}, not {:?}", self.unit, metric.unit));
-    }
-    let measured = [min, p50, p75, p90, p95, p99, max, mean];
-    if measured.iter().any(|value| value.is_some() != (ok > 0)) || stddev.is_some() != (ok > 1) {
-      return Err(format!("{id}: the figures do not match {ok} OK trials"));
+    let figures: [Option<f64>; FIGURES] = [min, p50, p75, p90, p95, p99, max, mean];
+    let verdict = judge_resource(ResourceEntry {
+      trials,
+      total,
+      ok,
+      ko,
+      ko_share_agrees: (self.ko_pct - ko as f64 / total as f64 * 100.0).abs() <= 1e-6,
+      rate_metric: metric.rate,
+      has_rate: self.req_per_s.is_some(),
+      unit_agrees: self.unit == metric.unit,
+      figures: figures.iter().flatten().count(),
+      has_deviation: stddev.is_some(),
+    });
+    let reason = match verdict {
+      | ResourceVerdict::Usable => None,
+      | ResourceVerdict::TrialCounts => Some(format!("{ok} OK and {ko} KO of {total}, for {trials} trials")),
+      | ResourceVerdict::KoShare => Some(format!("ko_pct is {}", self.ko_pct)),
+      | ResourceVerdict::Rate => Some(format!("req_per_s is {:?}", self.req_per_s)),
+      | ResourceVerdict::Unit => Some(format!("the unit is {:?}, not {:?}", self.unit, metric.unit)),
+      | ResourceVerdict::Figures => Some(format!("the figures do not match {ok} OK trials")),
+    };
+    if let Some(reason) = reason {
+      return Err(format!("{id}: {reason}"));
     }
     Ok(Row {
       implementation: self.implementation,
