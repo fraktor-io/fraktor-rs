@@ -272,6 +272,8 @@ pub(super) const SUITES: &[Suite] = &[
       "boundary_close_replay_test",
       "--test",
       "termination_callback_end_replay_test",
+      "--test",
+      "log_stack_trace_mbt_test",
     ],
     filter: None,
   },
