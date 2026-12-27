@@ -22,6 +22,8 @@
 #![no_std]
 #![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::missing_safety_doc)]
 
+extern crate alloc;
+
 pub mod actor_interop;
 pub mod async_slots;
 pub mod async_time;
@@ -39,6 +41,7 @@ pub mod hub;
 pub mod interpreter;
 pub mod lifecycle;
 pub mod port;
+pub mod substream;
 pub mod supervision;
 pub mod termination_signal;
 pub mod tls;

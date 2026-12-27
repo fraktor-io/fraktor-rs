@@ -2303,6 +2303,60 @@ def port.port_state.PortState.deliver_complete_or_fail
       else ok none
   else ok none
 
+/-- [fraktor_stream_kernel_domain::substream::timer_numbers::{fraktor_stream_kernel_domain::substream::timer_numbers::TimerNumbers}::new]:
+    Source: 'crates/stream/kernel-domain/src/substream/timer_numbers.rs', lines 37:2-39:3
+    Visibility: public -/
+def substream.timer_numbers.TimerNumbers.new
+  : Result substream.timer_numbers.TimerNumbers := do
+  ok
+    { issued := 0#u32, free := (alloc.vec.Vec.new Std.U32), free_len := 0#usize
+    }
+
+/-- [fraktor_stream_kernel_domain::substream::timer_numbers::{fraktor_stream_kernel_domain::substream::timer_numbers::TimerNumbers}::book]:
+    Source: 'crates/stream/kernel-domain/src/substream/timer_numbers.rs', lines 46:2-60:3
+    Visibility: public -/
+def substream.timer_numbers.TimerNumbers.book
+  (self : substream.timer_numbers.TimerNumbers) (booked : Option Std.U32) :
+  Result ((Option Std.U32) × substream.timer_numbers.TimerNumbers)
+  := do
+  let b := core.option.Option.is_some booked
+  if b
+  then ok (booked, self)
+  else
+    if self.free_len > 0#usize
+    then
+      let i ← self.free_len - 1#usize
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          self.free i
+      ok (some i1, { self with free_len := i })
+    else
+      if self.issued = core.num.U32.MAX
+      then ok (none, self)
+      else
+        let i ← self.issued + 1#u32
+        ok (some self.issued, { self with issued := i })
+
+/-- [fraktor_stream_kernel_domain::substream::timer_numbers::{fraktor_stream_kernel_domain::substream::timer_numbers::TimerNumbers}::release]:
+    Source: 'crates/stream/kernel-domain/src/substream/timer_numbers.rs', lines 65:2-72:3
+    Visibility: public -/
+def substream.timer_numbers.TimerNumbers.release
+  (self : substream.timer_numbers.TimerNumbers) (number : Std.U32) :
+  Result substream.timer_numbers.TimerNumbers
+  := do
+  let i := alloc.vec.Vec.len self.free
+  let v ←
+    if self.free_len < i
+    then
+      do
+      let (_, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U32)
+          self.free self.free_len
+      ok (index_mut_back number)
+    else alloc.vec.Vec.push self.free number
+  let i1 ← self.free_len + 1#usize
+  ok { self with free := v, free_len := i1 }
+
 /-- [fraktor_stream_kernel_domain::supervision::recover_with_budget::{fraktor_stream_kernel_domain::supervision::recover_with_budget::RecoverWithBudget}::new]:
     Source: 'crates/stream/kernel-domain/src/supervision/recover_with_budget.rs', lines 35:2-37:3
     Visibility: public -/

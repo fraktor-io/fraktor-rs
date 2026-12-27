@@ -1935,6 +1935,7 @@ pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::new(activ
 pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::set_keep_going(self, enabled: bool) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::port::PortChaseState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::port::PortState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::can_retry(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::record_retry(self) -> Result<Self, RecoverBudgetError>	gap-stream-domain
@@ -7346,6 +7347,8 @@ pub fn fraktor_stream_kernel_domain::port::PortState::deliver_push(self) -> Opti
 pub fn fraktor_stream_kernel_domain::port::PortState::fail_out(self) -> PortTransition	stream-port-fail-out
 pub fn fraktor_stream_kernel_domain::port::PortState::pull_in(self) -> Result<PortTransition, PortProtocolError>	stream-port-pull-in
 pub fn fraktor_stream_kernel_domain::port::PortState::push_out(self) -> Result<PortTransition, PortProtocolError>	stream-port-push-out
+pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
+pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
 pub fn fraktor_stream_port::BlockingByteSinkPort::close(&mut self) -> Result<(), PortIoError>	stream-converter-sink
 pub fn fraktor_stream_port::BlockingByteSinkPort::flush(&mut self) -> Result<(), PortIoError>	stream-converter-stop
 pub fn fraktor_stream_port::BlockingByteSinkPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-converter-sink
@@ -10706,6 +10709,7 @@ pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
 pub mod fraktor_stream_kernel_domain::port::transitions	namespace
+pub mod fraktor_stream_kernel_domain::substream	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::tls	namespace
@@ -11932,6 +11936,7 @@ pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
 pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
+pub struct fraktor_stream_kernel_domain::substream::TimerNumbers	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::tls::RecordHeader	data-value
 pub struct fraktor_stream_kernel_domain::tls::TlsDrainState	data-value
