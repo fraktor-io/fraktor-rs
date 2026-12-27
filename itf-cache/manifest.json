@@ -8964,6 +8964,46 @@
       "qnt_closure_hash": "92c759fd93c3471371c3c1074690b9750e8f330ea75991bc9f2c4905c71048fd",
       "itf_json_hash": "a095353468d015bdbb9ef9752c1d07b0ead8320d1568131534b288eceacb7daa"
     },
+    "event_sourced_behavior_bridge_contract/bridgeTest": {
+      "spec": "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/bridgeTest.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "8484d66d7ca51949596fdfdc80a2e1dd0836519cd7dc1cb7932b19b24718fdf0",
+      "itf_json_hash": "68f65d5751d1087c741a7acc08c5bf315eaca4dd23b8685703eb55d33d106004"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugEarlyReply": {
+      "spec": "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugEarlyReply.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "8484d66d7ca51949596fdfdc80a2e1dd0836519cd7dc1cb7932b19b24718fdf0",
+      "itf_json_hash": "c7a4780a26f05d773a2f9b30e0547f8865ab46e5c5f9d0273853a5a004ac8c7c"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugSkipCallback": {
+      "spec": "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugSkipCallback.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "8484d66d7ca51949596fdfdc80a2e1dd0836519cd7dc1cb7932b19b24718fdf0",
+      "itf_json_hash": "bdf1a7a03399a608484361e88bde2e865ef4885b1fa20e2742b9b09114d8f85b"
+    },
+    "event_sourced_behavior_bridge_contract/mutant/BugSkipDrain": {
+      "spec": "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+      "trace": "itf-cache/traces/event_sourced_behavior_bridge_contract/mutant/BugSkipDrain.itf.json",
+      "kind": "test",
+      "test": "bridgeTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "8484d66d7ca51949596fdfdc80a2e1dd0836519cd7dc1cb7932b19b24718fdf0",
+      "itf_json_hash": "c51dc345be58a9be7349361db55b498f77ae9ba6d16352196924608522881546"
+    },
     "event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit": {
       "spec": "crates/actor/kernel/specs/impl/event_stream_init_impl.qnt",
       "trace": "itf-cache/traces/event_stream_init_impl/event_stream_init_stepBugCheckStoreSplit.itf.json",

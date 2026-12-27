@@ -30,6 +30,7 @@
 
 extern crate alloc;
 
+pub mod behavior;
 mod effector_error;
 mod event_adapter;
 mod event_rejected_error;

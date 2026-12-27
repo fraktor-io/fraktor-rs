@@ -2267,6 +2267,28 @@
     ],
     "scope": "The internal model covers which adapter EventAdapters finds for an event of a declared or undeclared type, and what an adapter with both halves, one half, or several readers does to it. InmemEventAdaptersSpec and the failures of incomplete settings are in crates/persistence/kernel/tests/event_adapters_spec.rs."
   },
+  "persistence-event-sourced-behavior-bridge": {
+    "lean": [
+      "tools/lean/product/EventSourcedEffectBridge/Proofs.lean#persist_zero_events_writes_no_journal",
+      "tools/lean/product/EventSourcedEffectBridge/Proofs.lean#persist_nonempty_writes_journal",
+      "tools/lean/product/EventSourcedEffectBridge/Proofs.lean#stash_never_writes_and_never_stops",
+      "tools/lean/product/EventSourcedEffectBridge/Proofs.lean#unhandled_publishes_and_never_writes",
+      "tools/lean/product/EventSourcedEffectBridge/Proofs.lean#read_only_does_not_dispose_command"
+    ],
+    "mbt": [
+      "persistence-event-sourced-behavior-bridge",
+      "persistence-event-sourced-behavior-bridge-pool"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/event_sourcing/effect_bridge_test.rs#journal_and_command_dispositions_are_exclusive",
+      "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#persist_an_event_then_reply",
+      "crates/persistence/typed/tests/event_sourced_behavior_spec.rs#bounded_stash_drops_or_fails"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt#invariant"
+    ],
+    "scope": "Compare typed command effects with direct effector writes, committed replies, callback order, user stash draining and termination. Prove journal and command dispositions for every batch length and terminal directive."
+  },
   "persistence-eventsourced-mode": {
     "lean": [
       "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",

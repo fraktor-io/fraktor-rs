@@ -1,0 +1,386 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Command effects over the real journal and recovery permitter.
+#[expect(dead_code, reason = "The standalone suite uses a subset of the shared effector test harness")]
+mod effector {
+  mod aggregate_fixture;
+  mod threadless_boundary;
+
+  pub(crate) use aggregate_fixture::{
+    lost_messages, persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit,
+  };
+  pub(crate) use threadless_boundary::ThreadlessBoundary;
+}
+
+use effector as threadless_boundary;
+use effector::{lost_messages, persistence_setup, run_until_idle, test_kit_with_setup, Answer, HeldJournal, TestKit};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
+  behavior::{Behaviors, SupervisorStrategy},
+};
+use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_port::PersistencePluginId;
+use fraktor_persistence_typed::behavior::{Effect, EventSourcedBehavior, ReplyEffect, ReplyEffectWithStop};
+use fraktor_persistence_typed::signal::{EffectorSignal, EventSourcedSignal};
+use fraktor_testkit_typed::ManualTime;
+use std::{
+  num::NonZeroU64,
+  sync::{Arc, Mutex},
+  time::Duration,
+};
+
+fn system() -> (TestKit, HeldJournal) {
+  let journal = HeldJournal::default();
+  let kit = test_kit_with_setup("EffectSpec", ManualTime::config().with_setup(persistence_setup(&journal)));
+  (kit, journal)
+}
+
+fn answer(kit: &TestKit, journal: &HeldJournal, result: Answer) {
+  run_until_idle(kit);
+  journal.answer(result);
+  run_until_idle(kit);
+}
+
+fn probe(kit: &TestKit) -> (ActorRef<String>, Arc<Mutex<Vec<String>>>) {
+  let log = Arc::new(Mutex::new(vec![]));
+  let out = log.clone();
+  let actor = kit.spawn(Behaviors::receive_message(move |m| {
+    out.lock().unwrap().push(m);
+    Behaviors::same()
+  }));
+  (actor, log)
+}
+
+const APPEND: fn(String, &String) -> String = |mut state, event| {
+  state.push_str(event);
+  state
+};
+
+fn stopping(
+  effect: impl Fn(ActorRef<String>) -> ReplyEffectWithStop<String, String> + Send + Sync + 'static,
+  expected: &[&str],
+  persist: bool,
+) {
+  let (kit, journal) = system();
+  let (target, log) = probe(&kit);
+  let behavior = EventSourcedBehavior::with_enforced_replies(
+    "reply",
+    String::new(),
+    move |_, to: &ActorRef<String>| effect(to.clone()).then_stop(),
+    APPEND,
+  );
+  let actor = kit.spawn(behavior.into_behavior());
+  actor.tell(target);
+  answer(&kit, &journal, Answer::Accept);
+  if persist {
+    assert!(log.lock().unwrap().is_empty());
+    answer(&kit, &journal, Answer::Accept);
+  }
+  assert_eq!(*log.lock().unwrap(), expected);
+  assert!(kit.system().classic().is_actor_terminated(&actor.to_classic().unwrap()));
+}
+
+#[test]
+fn persist_then_reply_then_stop() {
+  stopping(|to| Effect::persist("1".into()).then_reply(to, String::clone), &["1"], true);
+}
+#[test]
+fn immediate_reply_then_stop() {
+  stopping(|to| Effect::reply(to, "42".into()), &["42"], false);
+}
+#[test]
+fn unstash_preserves_stop() {
+  stopping(|to| Effect::reply(to, "42".into()).then_unstash_all(), &["42"], false);
+}
+#[test]
+fn generic_unstash_retains_stop() {
+  fn release<E, S>(e: ReplyEffectWithStop<E, S>) -> ReplyEffectWithStop<E, S> {
+    e.then_unstash_all()
+  }
+  stopping(|to| release(Effect::reply(to, "42".into())), &["42"], false);
+}
+#[test]
+fn explicit_no_reply_then_stop() {
+  stopping(|_| Effect::no_reply(), &[], false);
+}
+
+#[derive(Clone, Copy)]
+enum Count {
+  Add,
+  Later,
+  Read,
+}
+
+fn counter(kit: &TestKit, to: ActorRef<String>) -> ActorRef<Count> {
+  kit.spawn(Behaviors::setup(move |ctx| {
+    let target = to.clone();
+    let me = ctx.self_ref();
+    EventSourcedBehavior::with_enforced_replies(
+      "count",
+      String::new(),
+      move |s: &String, m: &Count| -> ReplyEffect<String, String> {
+        match m {
+          | Count::Add => Effect::persist("1".into()).then_reply(target.clone(), String::clone).into(),
+          | Count::Later => {
+            let me = me.clone();
+            Effect::persist("1".into()).then_run(move |_| me.tell(Count::Read)).then_no_reply().into()
+          },
+          | Count::Read => Effect::reply(target.clone(), s.clone()).into(),
+        }
+      },
+      APPEND,
+    )
+    .into_behavior()
+  }))
+}
+
+#[test]
+fn persist_an_event_then_reply() {
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let actor = counter(&kit, to);
+  answer(&kit, &journal, Answer::Accept);
+  for _ in 0..3 {
+    actor.tell(Count::Add);
+  }
+  for n in 0..3 {
+    assert_eq!(log.lock().unwrap().len(), n);
+    answer(&kit, &journal, Answer::Accept);
+  }
+  assert_eq!(*log.lock().unwrap(), ["1", "11", "111"]);
+}
+
+#[test]
+fn persist_then_reply_later() {
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let actor = counter(&kit, to);
+  actor.tell(Count::Later);
+  answer(&kit, &journal, Answer::Accept);
+  assert!(log.lock().unwrap().is_empty());
+  answer(&kit, &journal, Answer::Accept);
+  assert_eq!(*log.lock().unwrap(), ["1"]);
+}
+
+#[test]
+fn reply_to_query_after_write() {
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let actor = counter(&kit, to);
+  actor.tell(Count::Add);
+  actor.tell(Count::Read);
+  answer(&kit, &journal, Answer::Accept);
+  answer(&kit, &journal, Answer::Accept);
+  assert_eq!(*log.lock().unwrap(), ["1", "1"]);
+  assert_eq!(journal.stored_ids(), [1]);
+}
+
+#[test]
+fn unhandled_and_empty_batches_run_callbacks_in_order() {
+  let (kit, journal) = system();
+  let lost = lost_messages::<bool>(&kit);
+  let (to, log) = probe(&kit);
+  let actor = kit.spawn(
+    EventSourcedBehavior::new(
+      "reads",
+      String::new(),
+      move |_, report: &bool| {
+        let a = to.clone();
+        let b = to.clone();
+        let base = if *report { Effect::unhandled() } else { Effect::persist_all(vec![]) };
+        assert!(base.events().is_empty());
+        base.then_run(move |_| a.tell("first".into())).then_run(move |_| b.tell("second".into()))
+      },
+      APPEND,
+    )
+    .into_behavior(),
+  );
+  answer(&kit, &journal, Answer::Accept);
+  actor.tell(true);
+  actor.tell(false);
+  run_until_idle(&kit);
+  assert_eq!(*lost.lock().unwrap(), ["unhandled"]);
+  assert_eq!(*log.lock().unwrap(), ["first", "second", "first", "second"]);
+  assert!(!journal.is_waiting());
+}
+
+#[test]
+fn recovery_and_retention_deliver_signals_before_the_continuation() {
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let signals = to.clone();
+  let behavior = EventSourcedBehavior::new(
+    "retention",
+    String::new(),
+    move |_, write: &bool| -> Effect<String, String> {
+      if *write {
+        Effect::persist("4".into()).then_reply(to.clone(), String::clone).then_stop().into()
+      } else {
+        Effect::stop().into()
+      }
+    },
+    APPEND,
+  )
+  .with_recovery(Recovery::Default)
+  .with_journal_plugin_id(PersistencePluginId::new("held").unwrap())
+  .with_snapshot_plugin_id(PersistencePluginId::new("pekko.persistence.no-snapshot-store").unwrap())
+  .with_retention(RetentionCriteria::snapshot_every(1, 2, false).unwrap())
+  .receive_signal(move |s, signal| {
+    match signal {
+      | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => signals.tell(format!("recovered {s}")),
+      | EffectorSignal::Persistence(EventSourcedSignal::SnapshotFailed { .. }) => {
+        signals.tell(format!("snapshot failed {s}"))
+      },
+      | _ => return Ok(false),
+    }
+    Ok(true)
+  });
+  assert_eq!(behavior.persistence_id(), "retention");
+  let template = behavior.into_behavior();
+  let actor = kit.spawn(template.clone());
+  actor.tell(true);
+  answer(&kit, &journal, Answer::Accept);
+  answer(&kit, &journal, Answer::Accept);
+  assert_eq!(*log.lock().unwrap(), ["recovered ", "snapshot failed 4", "4"]);
+  let next = kit.spawn(template);
+  next.tell(false);
+  answer(&kit, &journal, Answer::Accept);
+  assert_eq!(&log.lock().unwrap()[3], "recovered 4");
+}
+
+#[test]
+fn user_stash_survives_failed_write_and_drains_after_success() {
+  let (kit, journal) = system();
+  let time = ManualTime::from_system(kit.system());
+  let (to, log) = probe(&kit);
+  let delay = Duration::from_secs(1);
+  let actor = kit.spawn(
+    EventSourcedBehavior::new(
+      "backoff",
+      String::new(),
+      move |s: &String, m: &u8| -> Effect<String, String> {
+        match *m {
+          | 0 => Effect::persist("1".into()).then_unstash_all(),
+          | _ if s.is_empty() => Effect::stash().into(),
+          | n => Effect::reply(to.clone(), format!("{n}:{s}")).into(),
+        }
+      },
+      APPEND,
+    )
+    .on_persist_failure(SupervisorStrategy::restart_with_backoff(delay, delay, 0.0))
+    .into_behavior(),
+  );
+  answer(&kit, &journal, Answer::Accept);
+  for n in [3, 2, 0] {
+    actor.tell(n);
+  }
+  answer(&kit, &journal, Answer::Fail);
+  time.time_passes(delay * 2);
+  answer(&kit, &journal, Answer::Accept);
+  assert!(log.lock().unwrap().is_empty());
+  actor.tell(0);
+  answer(&kit, &journal, Answer::Accept);
+  assert_eq!(*log.lock().unwrap(), ["3:1", "2:1"]);
+}
+
+#[test]
+fn bounded_stash_drops_or_fails() {
+  for fail in [false, true] {
+    let (kit, journal) = system();
+    let lost = lost_messages::<u8>(&kit);
+    let actor = kit.spawn(
+      EventSourcedBehavior::new("bounded", String::new(), |_, _: &u8| Effect::stash(), APPEND)
+        .with_stash_capacity(NonZeroU64::MIN)
+        .with_stash_overflow_failure(fail)
+        .into_behavior(),
+    );
+    answer(&kit, &journal, Answer::Accept);
+    actor.tell(1);
+    actor.tell(2);
+    run_until_idle(&kit);
+    assert_eq!(kit.system().classic().is_actor_terminated(&actor.to_classic().unwrap()), fail);
+    assert_eq!(lost.lock().unwrap().contains(&"dropped"), !fail);
+  }
+}
+
+#[test]
+fn snapshot_and_tag_state_follow_the_single_and_batch_paths() {
+  for single in [true, false] {
+    let (kit, journal) = system();
+    let seen = Arc::new(Mutex::new(vec![]));
+    let observations = seen.clone();
+    let actor = kit.spawn(
+      EventSourcedBehavior::new(
+        "tagged",
+        String::new(),
+        move |_, _: &()| {
+          if single {
+            Effect::persist("2".to_owned())
+          } else {
+            Effect::persist_all(vec!["2".to_owned()])
+          }
+        },
+        APPEND,
+      )
+      .snapshot_when(move |s, _, seq| {
+        observations.lock().unwrap().push((s.clone(), seq));
+        false
+      })
+      .with_tagger_for_state(|s, e| vec![format!("{s}-{e}")])
+      .into_behavior(),
+    );
+    answer(&kit, &journal, Answer::Accept);
+    actor.tell(());
+    answer(&kit, &journal, Answer::Accept);
+    assert_eq!(*seen.lock().unwrap(), [(if single { "2" } else { "" }.to_owned(), 1)]);
+    assert_eq!(journal.rows()[0].tags, ["2-2"]);
+  }
+}
+
+#[test]
+fn stopping_one_actor_releases_only_its_own_stash() {
+  let (kit, journal) = system();
+  let template = EventSourcedBehavior::new(
+    "isolation",
+    String::new(),
+    |_, m: &Option<Arc<()>>| -> Effect<String, String> {
+      if m.is_some() {
+        Effect::stash().into()
+      } else {
+        Effect::stop().into()
+      }
+    },
+    APPEND,
+  )
+  .into_behavior();
+  let first = kit.spawn(template.clone());
+  answer(&kit, &journal, Answer::Accept);
+  let second = kit.spawn(template);
+  answer(&kit, &journal, Answer::Accept);
+  let payload = Arc::new(());
+  first.tell(Some(payload.clone()));
+  second.tell(Some(payload.clone()));
+  run_until_idle(&kit);
+  assert_eq!(Arc::strong_count(&payload), 3);
+  first.tell(None);
+  run_until_idle(&kit);
+  assert_eq!(Arc::strong_count(&payload), 2);
+  second.tell(None);
+  run_until_idle(&kit);
+  assert_eq!(Arc::strong_count(&payload), 1);
+}

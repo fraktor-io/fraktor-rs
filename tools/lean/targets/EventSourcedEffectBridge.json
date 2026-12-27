@@ -1,0 +1,37 @@
+{
+  "rust_paths": [
+    "crates/persistence/domain/src/event_sourcing/effect_bridge.rs",
+    "crates/persistence/domain/src/event_sourcing/effect_bridge/effect_dispatch_plan.rs",
+    "crates/persistence/domain/src/event_sourcing/effect_bridge/effect_kind.rs",
+    "crates/persistence/domain/src/event_sourcing/effect_bridge/side_effect_kind.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/EventSourcedEffectBridge.lean",
+    "tools/lean/product/EventSourcedEffectBridge/*"
+  ],
+  "axioms_file": "product/EventSourcedEffectBridge/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/persistence/domain",
+    "start_from": "crate::event_sourcing::effect_bridge::effect_dispatch_plan::classify_effect_dispatch,crate::event_sourcing::effect_bridge::side_effect_kind::SideEffectKind",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "EventSourcedEffectBridge.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/EventSourcedEffectBridge/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/EventSourcedEffectBridge/Funs.lean"
+      }
+    ]
+  }
+}

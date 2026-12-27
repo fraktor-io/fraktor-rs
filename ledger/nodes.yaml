@@ -24399,10 +24399,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorReplySpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorReplySpec.scala:99-180 has eight runtime cases and two type constraints checked by compile-fail examples in behavior/effect.rs and behavior/reply_effect.rs.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24410,14 +24410,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 10
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorRetentionSpec
   kind: test
