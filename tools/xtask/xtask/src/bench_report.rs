@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask bench-report [--resource-json <path>] <outcome> <criterion-dir> <out-dir>`: turns the
-//! Criterion output of `benchmarks/actor-compare` into tables of statistics (#2253), followed by
-//! the memory and CPU tables of the `resource_compare` results at `<path>` (#3174). It writes
-//! `<out-dir>/summary.md` and `<out-dir>/results.json`, and appends the tables to
-//! `$GITHUB_STEP_SUMMARY`. When the benchmark's `<outcome>` is not `success`, or a case is missing,
-//! malformed or unknown, it writes the reasons instead of the tables and fails.
+//! `xtask bench-report [--suite <name>] [--resource-json <path>] <outcome> <criterion-dir>
+//! <out-dir>`: turns the Criterion output of `benchmarks/<name>`, by default `actor-compare`, into
+//! tables of statistics (#2253, #3210), followed by the memory and CPU tables of the
+//! `resource_compare` results at `<path>` (#3174). It writes `<out-dir>/summary.md` and
+//! `<out-dir>/results.json`, and appends the tables to `$GITHUB_STEP_SUMMARY`. When the benchmark's
+//! `<outcome>` is not `success`, or a case is missing, malformed or unknown, it writes the reasons
+//! instead of the tables and fails.
 
 use std::{
   env,
@@ -21,50 +22,13 @@ use check_domain::bench_report::{judge, report, CaseVerdict, Reading, ReportVerd
 use serde_json::{json, Value};
 
 use super::{
+  bench_suite::{Scenario, Suite, ACTOR_COMPARE},
   resource_report,
   statistics_table::{table, Row, FOOTNOTE},
 };
 
-/// The rows of every table, in the order of the README's table.
-const IMPLEMENTATIONS: [&str; 8] = [
-  "fraktor_classic_std",
-  "fraktor_typed_std",
-  "fraktor_classic_tokio",
-  "fraktor_typed_tokio",
-  "actix",
-  "ractor",
-  "kameo",
-  "xtra",
-];
-
-/// The tables, in the order of the columns of the README's table.
-const SCENARIOS: [Scenario; 4] = [
-  Scenario { id: "ping_pong", title: "Ping-Pong (µs/rt)", unit: "us/round-trip", rate: false },
-  Scenario {
-    id:    "tell_throughput",
-    title: "Single Sender (M msg/s, higher is better: Min is the slowest sample)",
-    unit:  "M msg/s",
-    rate:  true,
-  },
-  Scenario {
-    id:    "mpsc_contention",
-    title: "4 Senders (M msg/s, higher is better: Min is the slowest sample)",
-    unit:  "M msg/s",
-    rate:  true,
-  },
-  Scenario { id: "spawn_lifecycle", title: "Spawn/Stop (µs/actor)", unit: "us/actor", rate: false },
-];
-
 /// The confidence level of `low` and `high` in `results.json`.
 const CONFIDENCE_LEVEL: f64 = 0.95;
-
-struct Scenario {
-  id:    &'static str,
-  title: &'static str,
-  unit:  &'static str,
-  /// The table shows elements per time, not time per element.
-  rate:  bool,
-}
 
 struct Case {
   implementation: &'static str,
@@ -103,27 +67,17 @@ impl Case {
     let microseconds = |nanoseconds: f64| nanoseconds / 1e3 / batch as f64;
     let times: Vec<f64> = self.samples.iter().map(|&sample| microseconds(sample)).collect();
     let req_per_s = 1e6 * times.len() as f64 / times.iter().sum::<f64>();
-    let shown: Vec<f64> = if self.scenario.rate { times.iter().map(|time| 1.0 / time).collect() } else { times };
+    let shown: Vec<f64> = times.into_iter().map(|time| self.scenario.unit.shown(time)).collect();
     Some(Row::complete(self.implementation, &shown, req_per_s))
   }
 
   /// Criterion's estimate of the median of a usable case.
   fn cell(&self) -> Option<Cell> {
     let Reading::Measured { batch, lower, median, upper } = self.reading else { return None };
-    let shown = |picoseconds| in_unit(self.scenario.rate, batch, picoseconds);
+    let shown = |picoseconds| self.scenario.unit.shown(picoseconds as f64 / 1e6 / batch as f64);
     // The shortest time is the highest rate.
-    let (low, high) = if self.scenario.rate { (upper, lower) } else { (lower, upper) };
+    let (low, high) = if self.scenario.unit.is_rate() { (upper, lower) } else { (lower, upper) };
     Some(Cell { low: shown(low), median: shown(median), high: shown(high) })
-  }
-}
-
-/// Microseconds per element, or millions of elements per second.
-fn in_unit(rate: bool, batch: u64, picoseconds: u64) -> f64 {
-  let microseconds = picoseconds as f64 / 1e6;
-  if rate {
-    batch as f64 / microseconds
-  } else {
-    microseconds / batch as f64
   }
 }
 
@@ -199,10 +153,13 @@ fn read_case(criterion: &Path, scenario: &'static Scenario, implementation: &'st
   }
 }
 
-fn read_cases(criterion: &Path) -> Vec<Case> {
-  IMPLEMENTATIONS
+fn read_cases(suite: &'static Suite, criterion: &Path) -> Vec<Case> {
+  suite
+    .implementations
     .iter()
-    .flat_map(|&implementation| SCENARIOS.iter().map(move |scenario| read_case(criterion, scenario, implementation)))
+    .flat_map(|&implementation| {
+      suite.scenarios.iter().map(move |scenario| read_case(criterion, scenario, implementation))
+    })
     .collect()
 }
 
@@ -306,9 +263,9 @@ fn machine() -> Result<Machine, Box<dyn Error>> {
   })
 }
 
-fn criterion_tables(cases: &[Case]) -> Result<String, String> {
-  let mut text = String::from("## Actor runtime comparison\n\n");
-  for scenario in &SCENARIOS {
+fn criterion_tables(suite: &Suite, cases: &[Case]) -> Result<String, String> {
+  let mut text = format!("## {}\n\n", suite.title);
+  for scenario in suite.scenarios {
     let cases = cases.iter().filter(|case| case.scenario.id == scenario.id);
     let rows = cases.map(|case| case.row().ok_or_else(|| format!("{}: no figures", case.id())));
     text.push_str(&table(scenario.title, &rows.collect::<Result<Vec<_>, _>>()?));
@@ -317,14 +274,14 @@ fn criterion_tables(cases: &[Case]) -> Result<String, String> {
   Ok(text)
 }
 
-fn summary(cases: &[Case], resources: &str, machine: &Machine) -> Result<String, Box<dyn Error>> {
-  let mut text = criterion_tables(cases)?;
+fn summary(suite: &Suite, cases: &[Case], resources: &str, machine: &Machine) -> Result<String, Box<dyn Error>> {
+  let mut text = criterion_tables(suite, cases)?;
   text.push_str(resources);
   writeln!(text, "## Reading the tables\n\n{FOOTNOTE}")?;
   writeln!(
     text,
-    "> For reference only. A shared runner's hardware and load change from run to run, so these figures are not \
-     comparable with the Apple M4 Pro table in `benchmarks/actor-compare/README.md`.\n"
+    "> For reference only. A shared runner's hardware and load change from run to run, so {}.\n",
+    suite.caveat
   )?;
   writeln!(text, "- Runner: {}", machine.runner)?;
   writeln!(text, "- CPU: {}, {} cores available", machine.cpu_model, machine.cores)?;
@@ -341,7 +298,7 @@ fn results(cases: &[Case], resources: Option<Value>, machine: &Machine) -> Resul
       let mut entry = json!({
         "implementation": case.implementation,
         "scenario": case.scenario.id,
-        "unit": case.scenario.unit,
+        "unit": case.scenario.unit.name(),
         "median": cell.median,
         "low": cell.low,
         "high": cell.high,
@@ -371,21 +328,27 @@ fn publish(summary: &str) -> Result<(), String> {
   file.write_all(summary.as_bytes()).map_err(|e| format!("{path}: {e}"))
 }
 
-fn no_results(label: &str, reasons: &str) -> Result<(), Box<dyn Error>> {
-  publish(&format!("## Actor runtime comparison: no results ({label})\n\nNo table is shown.\n\n- {reasons}\n"))?;
+fn no_results(suite: &Suite, label: &str, reasons: &str) -> Result<(), Box<dyn Error>> {
+  publish(&format!("## {}: no results ({label})\n\nNo table is shown.\n\n- {reasons}\n", suite.title))?;
   Err(format!("bench-report: no results ({label})\n- {reasons}").into())
 }
 
-pub(super) fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
-  let (resources, args) = match args {
-    | [flag, path, rest @ ..] if flag == "--resource-json" => (Some(Path::new(path)), rest),
-    | _ => (None, args),
-  };
-  let [outcome, criterion, out] = args else {
-    return Err("usage: xtask bench-report [--resource-json <path>] <outcome> <criterion-dir> <out-dir>".into());
-  };
+const USAGE: &str =
+  "usage: xtask bench-report [--suite <name>] [--resource-json <path>] <outcome> <criterion-dir> <out-dir>";
+
+pub(super) fn execute(mut args: &[String]) -> Result<(), Box<dyn Error>> {
+  let (mut suite, mut resources) = (&ACTOR_COMPARE, None);
+  while let [flag, value, rest @ ..] = args {
+    match flag.as_str() {
+      | "--suite" => suite = Suite::named(value).map_err(|error| format!("{error}\n{USAGE}"))?,
+      | "--resource-json" => resources = Some(Path::new(value)),
+      | _ => break,
+    }
+    args = rest;
+  }
+  let [outcome, criterion, out] = args else { return Err(USAGE.into()) };
   let (criterion, out) = (Path::new(criterion), Path::new(out));
-  let cases = read_cases(criterion);
+  let cases = read_cases(suite, criterion);
   let mut unexpected = Vec::new();
   unexpected_cases(criterion, criterion, &cases, &mut unexpected)?;
   unexpected.sort();
@@ -393,15 +356,15 @@ pub(super) fn execute(args: &[String]) -> Result<(), Box<dyn Error>> {
   let verdict = report(outcome == "success", !unexpected.is_empty(), &readings);
   if verdict != ReportVerdict::Table {
     let reasons = reasons(outcome, &unexpected, &cases).join("\n- ");
-    return no_results(report_label(verdict), &reasons);
+    return no_results(suite, report_label(verdict), &reasons);
   }
-  let (resource_tables, resources) = match resources.map(|path| resource_report::read(path, &IMPLEMENTATIONS)) {
+  let (resource_tables, resources) = match resources.map(|path| resource_report::read(path, suite)) {
     | None => (String::new(), None),
     | Some(Ok((tables, data))) => (tables, Some(data)),
-    | Some(Err(reason)) => return no_results("resource-results", &reason),
+    | Some(Err(reason)) => return no_results(suite, "resource-results", &reason),
   };
   let machine = machine()?;
-  let summary = summary(&cases, &resource_tables, &machine)?;
+  let summary = summary(suite, &cases, &resource_tables, &machine)?;
   let data = serde_json::to_string_pretty(&results(&cases, resources, &machine)?)? + "\n";
   fs::create_dir_all(out)?;
   fs::write(out.join("summary.md"), &summary)?;

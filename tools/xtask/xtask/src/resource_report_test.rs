@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 use serde_json::{json, Value};
 
-use super::{render, Metric, CPU, MEMORY};
+use super::{
+  super::bench_suite::{ACTOR_COMPARE, STREAM_COMPARE},
+  render, Suite,
+};
 
 const IMPLEMENTATIONS: [&str; 2] = ["actix", "xtra"];
-
-fn metrics() -> impl Iterator<Item = &'static Metric> {
-  MEMORY.iter().chain(&CPU)
-}
+const ACTORS: Suite = Suite { implementations: &IMPLEMENTATIONS, ..ACTOR_COMPARE };
 
 /// Two trials of every metric with the values 1 and 3.
 fn document() -> Value {
-  let results: Vec<_> = metrics()
+  let results: Vec<_> = ACTORS
+    .memory
+    .iter()
+    .chain(ACTORS.cpu)
     .flat_map(|metric| {
       IMPLEMENTATIONS.map(|implementation| {
         json!({
@@ -32,7 +35,7 @@ fn document() -> Value {
 
 #[test]
 fn shows_a_table_for_every_metric() {
-  let text = render(&document(), &IMPLEMENTATIONS).unwrap();
+  let text = render(&document(), &ACTORS).unwrap();
   let (memory, cpu) = text.split_once("## CPU Load & Efficiency\n").unwrap();
   assert!(memory.starts_with("## Memory Usage\n"), "{memory}");
   assert_eq!([memory, cpu].map(|part| part.matches("\n### ").count()), [9, 10]);
@@ -43,6 +46,8 @@ fn shows_a_table_for_every_metric() {
     table("4 Senders kernel share of CPU time (%)"),
     format!("| `actix` | 2 | 2 | 0 | 0.0% | 5000000 | {distribution}")
   );
+  assert!(text.contains(": 1000 actors, 200 ms idle, and 3 warm-up batches"), "{text}");
+  assert!(text.contains("every thread of the process, the senders included;"), "{text}");
   assert!(!text.contains("smoke run") && !text.contains("unoptimized") && !text.contains("Failed trials"), "{text}");
 }
 
@@ -59,7 +64,7 @@ fn shows_failed_trials_and_says_what_a_smoke_run_is() {
   failed["ko"] = json!(2);
   failed["ko_pct"] = json!(100.0);
   data["failures"] = json!([{"implementation": "xtra", "trial": 1, "reason": "stop: timed out"}]);
-  let text = render(&data, &IMPLEMENTATIONS).unwrap();
+  let text = render(&data, &ACTORS).unwrap();
   assert!(text.contains("| `xtra` | 2 | 0 | 2 | 100.0% | — |"), "{text}");
   for part in ["- `xtra`, trial 1: stop: timed out", "**smoke run**", "**unoptimized** build"] {
     assert!(text.contains(part), "missing {part}: {text}");
@@ -70,7 +75,7 @@ fn shows_failed_trials_and_says_what_a_smoke_run_is() {
 fn reason(change: impl Fn(&mut Value)) -> String {
   let mut data = document();
   change(&mut data);
-  render(&data, &IMPLEMENTATIONS).unwrap_err()
+  render(&data, &ACTORS).unwrap_err()
 }
 
 #[test]
@@ -103,4 +108,6 @@ fn refuses_a_document_that_does_not_fill_the_tables() {
     "bytes_per_actor/actix: the unit is \"KiB\", not \"bytes/actor\""
   );
   assert_eq!(reason(|data| data["unit"] = json!(1)).split('`').nth(1), Some("unit"));
+  let of_actors = render(&document(), &STREAM_COMPARE).unwrap_err();
+  assert_eq!(of_actors, "bytes_per_actor/actix: found where bytes_per_stream/fraktor_stream_std belongs");
 }

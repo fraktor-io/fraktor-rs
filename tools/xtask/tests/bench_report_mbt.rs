@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replays `bench_report.qnt` through the real `xtask bench-report` (#2253). Every step starts from
-//! the Criterion output of a real run of `benchmarks/actor-compare` and changes only the two cases
-//! the model follows: the first and the last cell of the table.
+//! the Criterion output of a real run of `benchmarks/actor-compare` or `benchmarks/stream-compare`
+//! (#3210) and changes only the two cases the model follows: the first and the last cell of the
+//! table.
 use std::{cell::RefCell, fs, path::Path, process::Output, rc::Rc};
 
 use check_domain::bench_report::{report, Reading, ReportVerdict};
@@ -14,8 +15,29 @@ use serde_json::{json, Map, Value};
 use tempfile::{tempdir, TempDir};
 use workflow_verify::xtask_cli;
 
-const FIRST: &str = "ping_pong/fraktor_classic_std";
-const LAST: &str = "spawn_lifecycle/xtra";
+/// A benchmark suite the command reports on.
+struct Suite {
+  options: &'static [&'static str],
+  /// The Criterion files of one real run, by case.
+  run:     &'static str,
+  /// The first and the last cell of the table.
+  first:   &'static str,
+  last:    &'static str,
+}
+
+const ACTORS: Suite = Suite {
+  options: &[],
+  run:     include_str!("data/bench_report_criterion.json"),
+  first:   "ping_pong/fraktor_classic_std",
+  last:    "spawn_lifecycle/xtra",
+};
+
+const STREAMS: Suite = Suite {
+  options: &["--suite", "stream-compare"],
+  run:     include_str!("data/bench_report_stream_criterion.json"),
+  first:   "linear_pipeline/fraktor_stream_std",
+  last:    "conflate/actix_stream_handler",
+};
 
 /// A change to the command's input that the model does not know of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +74,7 @@ struct View {
 }
 
 struct Replay {
+  suite: &'static Suite,
   views: Rc<RefCell<Vec<View>>>,
   fault: Option<Fault>,
 }
@@ -72,13 +95,9 @@ fn malformed() -> Case {
   case("malformed", 0, 0, 0, 0)
 }
 
-/// The Criterion files of one real run, by case.
-fn real_run() -> Map<String, Value> {
-  serde_json::from_str(include_str!("data/bench_report_criterion.json")).unwrap()
-}
-
-fn write_run(root: &Path, run: &Map<String, Value>) {
-  for (id, files) in run {
+fn write_run(root: &Path, suite: &Suite) {
+  let run: Map<String, Value> = serde_json::from_str(suite.run).unwrap();
+  for (id, files) in &run {
     let dir = root.join(id).join("new");
     fs::create_dir_all(&dir).unwrap();
     for (name, body) in files.as_object().unwrap() {
@@ -116,11 +135,13 @@ struct Report {
   summary: String,
 }
 
-fn run_report(outcome: &str, criterion: &Path) -> Report {
+fn run_report(suite: &Suite, outcome: &str, criterion: &Path) -> Report {
   let out = tempdir().unwrap();
   let step_summary = out.path().join("step-summary.md");
   let output = xtask_cli()
-    .args(["bench-report", outcome])
+    .arg("bench-report")
+    .args(suite.options)
+    .arg(outcome)
     .args([criterion, &out.path().join("report")])
     .env("GITHUB_STEP_SUMMARY", &step_summary)
     .env("GITHUB_SHA", "0123456789abcdef0123456789abcdef01234567")
@@ -173,9 +194,9 @@ impl Replay {
       | _ => panic!("unexpected report action {action}"),
     };
     let criterion = tempdir().unwrap();
-    write_run(criterion.path(), &real_run());
-    write_case(criterion.path(), FIRST, &first);
-    write_case(criterion.path(), LAST, &last);
+    write_run(criterion.path(), self.suite);
+    write_case(criterion.path(), self.suite.first, &first);
+    write_case(criterion.path(), self.suite.last, &last);
     if unexpected {
       fs::create_dir_all(criterion.path().join("ping_pong/new_actor/new")).unwrap();
     }
@@ -186,9 +207,9 @@ impl Replay {
     let filled = self.fault == Some(Fault::MissingCaseFilled) && action == "firstMissing";
     let repaired = self.fault == Some(Fault::MalformedCaseRepaired) && action == "lastMalformed";
     if filled || repaired {
-      write_run(criterion.path(), &real_run());
+      write_run(criterion.path(), self.suite);
     }
-    let Report { output, out, summary } = run_report(outcome, criterion.path());
+    let Report { output, out, summary } = run_report(self.suite, outcome, criterion.path());
     let stderr = String::from_utf8(output.stderr).unwrap();
     let result = match stderr.strip_prefix("bench-report: no results (") {
       | Some(rest) => rest.split(')').next().unwrap().to_owned(),
@@ -208,8 +229,8 @@ impl Replay {
       unexpected,
       first,
       last,
-      first_verdict: case_verdict(&stderr, FIRST),
-      last_verdict: case_verdict(&stderr, LAST),
+      first_verdict: case_verdict(&stderr, self.suite.first),
+      last_verdict: case_verdict(&stderr, self.suite.last),
       result,
       table_shown,
     });
@@ -231,11 +252,11 @@ impl Driver for Replay {
   }
 }
 
-fn replay(fault: Option<Fault>) -> (Result<()>, Rc<RefCell<Vec<View>>>) {
+fn replay(suite: &'static Suite, fault: Option<Fault>) -> (Result<()>, Rc<RefCell<Vec<View>>>) {
   let views = Rc::default();
-  let driver = Replay { views: Rc::clone(&views), fault };
+  let driver = Replay { suite, views: Rc::clone(&views), fault };
   let result = run_test(driver, Config {
-    test_name:  format!("bench report {fault:?}"),
+    test_name:  format!("bench report {} {fault:?}", suite.first),
     gen_config: RunConfig {
       spec:        "specs/bench_report.qnt".into(),
       main:        None,
@@ -251,14 +272,16 @@ fn replay(fault: Option<Fault>) -> (Result<()>, Rc<RefCell<Vec<View>>>) {
 
 #[test]
 fn replays_every_report() {
-  let (result, views) = replay(None);
-  result.unwrap();
-  assert_eq!(views.borrow().len(), 12, "every action runs the real command");
+  for suite in [&ACTORS, &STREAMS] {
+    let (result, views) = replay(suite, None);
+    result.unwrap();
+    assert_eq!(views.borrow().len(), 12, "every action runs the real command: {}", suite.first);
+  }
 }
 
 /// The view at the first divergence, which must be step `step`.
 fn first_divergence(fault: Fault, step: usize, action: &str) -> View {
-  let (result, views) = replay(Some(fault));
+  let (result, views) = replay(&ACTORS, Some(fault));
   let error = result.expect_err("the replay must detect the fault");
   assert!(error.to_string().contains("State invariant failed"), "step {step} {action}: {error:#}");
   let views = views.borrow();

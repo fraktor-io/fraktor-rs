@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/check-domain/src/bench_report.rs",
     "tools/xtask/xtask/src/bench_report.rs",
+    "tools/xtask/xtask/src/bench_suite.rs",
     "tools/xtask/xtask/src/resource_report.rs",
     "tools/xtask/specs/bench_report.qnt"
   ],
