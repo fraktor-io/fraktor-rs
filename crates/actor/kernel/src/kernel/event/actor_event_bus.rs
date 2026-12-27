@@ -100,6 +100,9 @@ static FOREIGN_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
 /// (`event/EventBus.scala:305-306`). A removal ends the watch in the other
 /// system too, and the reference stops with the bus, since nobody else can
 /// stop it. So a subscriber keeps no part of a bus it has left or that is gone.
+/// The bus never makes a second one. Once the end of the system has stopped it,
+/// nobody watches a new subscriber of another system, as Pekko's bus goes on
+/// telling a stopped unsubscriber (`event/EventBus.scala:419-430`).
 ///
 /// An actor leaves the bus step by step, as in Pekko: first as a classifier,
 /// and then one classifier after the other. A `publish` in between still
@@ -158,11 +161,15 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// subscriber that was not watched before is reported after its
   /// registration. Processing Register for an already stopped subscriber
   /// triggers immediate cleanup. A sequence gap leaves the new pair in the
-  /// table without starting a watch.
+  /// table without starting a watch. So does the end of the system of the bus
+  /// for a subscriber of another system: the unsubscriber has stopped, and
+  /// `Register` goes to the dead letters. That pair stays until it is
+  /// unsubscribed.
   ///
   /// # Panics
   ///
-  /// Panics when the system of the bus is gone. Panics as well when that system
+  /// Panics when the system of the bus is gone, unless a subscriber of another
+  /// system had its watch before. Panics as well when that system
   /// has ended or `/system` is going down and `subscriber` is the first one of
   /// another system: starting the lazy unsubscriber fails then in Pekko, too,
   /// after the pair is in the table (`event/EventBus.scala:316,419-422`).
@@ -170,7 +177,7 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     let Some(registers) = self.mappings.change(&mut self.seen, |seen| seen.associate(&to, &subscriber)) else {
       return false;
     };
-    if registers {
+    if registers && self.reaches_unsubscriber(&subscriber) {
       self.debug_events().registered(&subscriber);
       // The callback finds the subscriber once it is watched. One that stopped
       // before that is found stopped now.
@@ -239,9 +246,23 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
     &self.name
   }
 
+  /// Returns whether somebody handles a `Register` or an `Unregister` of
+  /// `subscriber`. Nobody does for one of another system once the reference that
+  /// watches those has stopped.
+  fn reaches_unsubscriber(&self, subscriber: &ActorRef) -> bool {
+    let has_ended = self.foreign_watcher.as_ref().is_some_and(ActorRef::is_terminated);
+    let mut is_own = false;
+    if has_ended {
+      self.system.if_present(|system| is_own = system.owns(subscriber));
+    }
+    !has_ended || is_own
+  }
+
   /// Processes one `Unregister`, unless a sequence gap stashes it.
   fn unregister(&mut self, subscriber: &ActorRef, sequence: NotificationSequence) {
-    self.debug_events().unregistered(subscriber, sequence);
+    if self.reaches_unsubscriber(subscriber) {
+      self.debug_events().unregistered(subscriber, sequence);
+    }
     if sequence.processes_notifications() {
       self.unwatch(subscriber);
     }

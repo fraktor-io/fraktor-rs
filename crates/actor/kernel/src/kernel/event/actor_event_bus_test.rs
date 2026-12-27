@@ -16,12 +16,14 @@
 
 use std::panic::{self, AssertUnwindSafe};
 use std::slice;
+use std::string::{String, ToString};
 use std::sync::{mpsc, Arc};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::{Debug, LogEvent};
 use crate::kernel::actor::Terminated;
-use crate::kernel::event::EventStream;
+use crate::kernel::event::{EventClass, EventStream};
 use crate::kernel::message::Message;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -254,4 +256,45 @@ fn a_failing_termination_callback_does_not_escape_the_drop_of_a_bus() {
     home.terminate();
     other.terminate();
   }
+}
+
+/// Records the debug lines of the bus. It lives in `other`, so it outlasts `home`.
+fn bus_lines(home: &ActorSystem, other: &mut ActorSystem) -> mpsc::Receiver<String> {
+  let (lines_to, lines) = mpsc::channel();
+  let listener = other.function_ref("lines", move |_: Option<&ActorRef>, message: Message| {
+    let line = message.downcast_ref::<Debug>().and_then(LogEvent::message);
+    if let Some(line) = line.filter(|line| line.ends_with("ForeignSubscriber.Bus")) {
+      lines_to.send(line.to_string()).ok();
+    }
+  });
+  assert!(home.event_stream().subscribe(Some(listener), EventClass::of::<Debug>()));
+  lines
+}
+
+/// #2830: the end of its system stops the watcher of the bus. Pekko's bus then
+/// tells a stopped unsubscriber (v2.0.0 event/EventBus.scala:419-430): the call
+/// answers `true`, the pair stays, and nobody claims to watch the subscriber.
+#[test]
+fn a_bus_with_a_stopped_watcher_claims_no_watch_in_another_system() {
+  let mut home = ActorSystem::new("EndedBusHome", Arc::new(ChannelBoundary::new()));
+  let mut other = ActorSystem::new("EndedBusSubscriber", Arc::new(ChannelBoundary::new()));
+  let before = other.function_ref("before", |_, _| {});
+  let after = other.function_ref("after", |_, _| {});
+  let (mut bus, classifier) = dead_letters_bus(&home);
+  let lines = bus_lines(&home, &mut other);
+  assert!(bus.subscribe(before.clone(), classifier.clone()));
+  assert_eq!(lines.try_iter().count(), 1, "the first subscriber is registered");
+  home.terminate_and_run();
+  assert!(home.is_actor_terminated(bus.foreign_watcher.as_ref().expect("the bus watches the subscriber")));
+
+  assert!(bus.subscribe(after.clone(), classifier.clone()));
+
+  assert!(!bus.mappings.get().watches(&after), "nobody watches the new subscriber");
+  assert_eq!(bus.mappings.get().subscribers_of(&classifier).len(), 2);
+  assert!(bus.unsubscribe(&after, &classifier));
+  assert!(bus.unsubscribe(&before, &classifier));
+  assert!(!bus.mappings.get().watches(&before), "the bus keeps no subscriber that has left");
+  assert_eq!(lines.try_iter().next(), None, "nobody handles these messages");
+  drop(bus);
+  other.terminate();
 }
