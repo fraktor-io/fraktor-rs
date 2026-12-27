@@ -1292,7 +1292,8 @@ fn workflow_and_local_drift_are_rejected() {
     (
       syn,
       "--workspace",
-      "$(for c in crates/*/*; do [[ $c == crates/actor/testkit-typed ]] || echo \"$c\"; done) examples",
+      "$(for m in crates/*/Cargo.toml crates/*/*/Cargo.toml; do c=${m%/Cargo.toml}; \
+       [[ $c == crates/actor/testkit-typed ]] || echo \"$c\"; done) examples",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
        crates/actor/testkit-typed, unexpected none",
     ),
