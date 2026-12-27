@@ -47,12 +47,6 @@ impl<T: Send + 'static> WithMdcBehaviorInterceptor<T> {
   {
     Self { static_mdc, mdc_for_message }
   }
-
-  fn merged_mdc(&self, dynamic: BTreeMap<String, String>) -> BTreeMap<String, String> {
-    let mut merged = self.static_mdc.clone();
-    merged.extend(dynamic);
-    merged
-  }
 }
 
 /// Clears the MDC of the context's logger when dropped, also on unwinding.
@@ -87,8 +81,12 @@ impl<T: Send + 'static> BehaviorInterceptor<T, T> for WithMdcBehaviorInterceptor
   ) -> Result<PartialReceive<T>, ActorError> {
     // The guard comes first: `mdcForMessage` runs inside Pekko's try/finally.
     let scope = MdcScope { ctx };
-    let merged = self.merged_mdc((self.mdc_for_message)(&message));
-    scope.ctx.log().set_mdc(&merged);
+    let dynamic = (self.mdc_for_message)(&message);
+    // `setMdcValues` puts the static entries first, so that a dynamic one wins
+    // (`WithMdcBehaviorInterceptor.scala:108-115`).
+    let logger = scope.ctx.log();
+    logger.set_mdc(&self.static_mdc);
+    logger.set_mdc(&dynamic);
     target.apply(scope.ctx, message)
   }
 

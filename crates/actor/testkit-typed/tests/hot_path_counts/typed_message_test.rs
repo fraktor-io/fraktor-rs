@@ -17,16 +17,25 @@
 //! What a send to a typed actor and its delivery cost next to a classic one
 //! (#101).
 
-use std::sync::mpsc;
+use std::collections::BTreeMap;
+use std::sync::{mpsc, Arc};
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::classic::ClassicActorContextOps,
+  adapter::{
+    classic::{ClassicActorContextOps, ClassicActorSystemOps},
+    typed::TypedActorRefOps,
+  },
   behavior::{Behavior, Behaviors},
   props::Props,
+  stash::StashBuffer,
 };
 
-use super::harness::{counted, follow_message, handles, report, Counts, Path, Rig, POOL_SECTIONS_OF_A_HAND_OVER};
+use super::harness::{
+  allocated_bytes, counted, follow_message, handles, report, Counts, Path, Rig, POOL_SECTIONS_OF_A_HAND_OVER,
+};
 use super::message_test::sender_handles;
 
 fn spawn(rig: &Rig, behavior: Behavior<u32>) -> ActorRef<u32> {
@@ -105,4 +114,100 @@ fn a_typed_delivery_clones_no_message() {
   let answers: Vec<_> = receiver.try_iter().collect();
   assert_eq!(answers, [1, 1], "the envelope of the message that the behavior has taken");
   report("typed: clones of a message in its delivery", &(answers[0] - 1));
+}
+
+/// Pekko's `ActorContextAdapter` keeps the adapter of the actor's reference
+/// (`ActorContextAdapter.scala:58-64`). Every call gives the same one.
+///
+/// An interceptor, such as the one that stops a typed child of a classic parent
+/// when it fails, sees the actor with its message type erased. The reference
+/// that restores the type is one allocation.
+#[test]
+fn a_typed_actor_makes_its_reference_to_itself_once() {
+  let asking = || {
+    Behaviors::receive(|context, _: u32| {
+      drop(context.self_ref());
+      Behaviors::same()
+    })
+  };
+  let plain = Path::of("typed_self_ref", |rig| {
+    let (created, receiver) = mpsc::channel();
+    let parent = Behaviors::receive(move |context, _: u32| {
+      created.send(context.spawn_anonymous(asking())).expect("the test listens");
+      Behaviors::same()
+    });
+    spawn(rig, parent).tell(0);
+    rig.run_all();
+    let child = receiver.try_recv().expect("the parent has a child");
+    move || child.tell(1)
+  });
+  assert_eq!(plain.delivery().allocations, 0);
+  let intercepted = Path::of("typed_intercepted_self_ref", |rig| {
+    let child = spawn(rig, asking());
+    move || child.tell(1)
+  });
+  assert_eq!(intercepted.delivery().allocations, 1);
+}
+
+/// The actor keeps its reference to itself only as long as it lives.
+#[test]
+fn a_typed_actor_that_asked_for_its_reference_goes_when_it_stops_or_its_system_ends() {
+  fn asking(token: &Arc<()>) -> Behavior<u32> {
+    let token = token.clone();
+    Behaviors::setup(move |context| {
+      assert_eq!(context.self_ref(), context.self_ref());
+      let token = token.clone();
+      Behaviors::receive_message(move |_| {
+        assert!(Arc::strong_count(&token) > 1);
+        Behaviors::stopped()
+      })
+    })
+  }
+
+  let token = Arc::new(());
+  let mut system = ActorSystem::new("TypedSelfRef", Arc::new(ChannelBoundary::new()));
+  let actor = system.spawn_anonymous(asking(&token), &Props::empty());
+  system.run_until_idle();
+  let stopped = actor.to_classic().expect("a kernel actor").downgrade();
+  actor.tell(1);
+  drop(actor);
+  system.run_until_idle();
+  assert!(stopped.upgrade().is_none(), "a stopped actor is gone");
+  assert_eq!(Arc::strong_count(&token), 1);
+
+  let running = system.spawn_anonymous(asking(&token), &Props::empty());
+  system.run_until_idle();
+  let left = running.to_classic().expect("a kernel actor").downgrade();
+  drop(running);
+  assert!(left.upgrade().is_some(), "the actor runs");
+  drop(system);
+  assert!(left.upgrade().is_none(), "the end of the system ends the actor");
+  assert_eq!(Arc::strong_count(&token), 1);
+}
+
+/// A message puts the static entries into the logger and takes them out again.
+/// They are copied once for that: one node of the map, one key and one value.
+#[test]
+fn a_message_copies_the_static_mdc_once() {
+  let typed = Path::of("typed_with_mdc", |rig| {
+    let static_mdc = BTreeMap::from([("static".to_owned(), "1".to_owned())]);
+    let silent = Behaviors::receive_message(|_| Behaviors::same());
+    let child = spawn(rig, Behaviors::with_mdc(static_mdc, |_: &u32| BTreeMap::new(), silent));
+    move || child.tell(1)
+  });
+  assert_eq!(typed.delivery().allocations, 3);
+}
+
+#[test]
+fn reading_a_stash_buffer_allocates_nothing() {
+  let buffer = StashBuffer::new(100);
+  (0..100_u32).for_each(|message| {
+    buffer.stash(message);
+  });
+  let (mut sum, mut found) = (0, false);
+  let bytes = allocated_bytes(|| {
+    buffer.for_each(|message| sum += message);
+    found = buffer.exists(|message| *message == 99) && buffer.contains(&50) && !buffer.contains(&100);
+  });
+  assert_eq!((sum, found, bytes), (4950, true, 0));
 }

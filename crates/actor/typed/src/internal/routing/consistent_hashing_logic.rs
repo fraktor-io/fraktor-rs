@@ -93,19 +93,12 @@ impl<T: Send> RoutingLogic<T> for ConsistentHashingLogic<T> {
   fn routees_updated(&mut self, new_routees: Vec<ActorRef<T>>) {
     let updated: BTreeMap<String, ActorRef<T>> =
       new_routees.into_iter().map(|routee| (self.to_full_address_string(&routee), routee)).collect();
-    let consistent_hash = if self.path_to_refs.is_empty() {
-      ConsistentHash::new(updated.keys().cloned(), self.consistent_hash.virtual_nodes_factor())
-    } else {
-      let mut consistent_hash = self.consistent_hash.clone();
-      for removed in self.path_to_refs.keys().filter(|key| !updated.contains_key(*key)) {
-        consistent_hash = consistent_hash.remove(removed);
-      }
-      for added in updated.keys().filter(|key| !self.path_to_refs.contains_key(*key)) {
-        consistent_hash = consistent_hash.add(added.clone());
-      }
-      consistent_hash
-    };
-    self.consistent_hash = consistent_hash;
+    // Which node owns a point does not depend on the order in which the nodes
+    // came, so this is the ring of Pekko's chain of `:-` and `:+`
+    // (`RoutingLogic.scala:111-115`).
+    if !self.path_to_refs.keys().eq(updated.keys()) {
+      self.consistent_hash = ConsistentHash::new(updated.keys().cloned(), self.consistent_hash.virtual_nodes_factor());
+    }
     self.path_to_refs = updated;
   }
 }

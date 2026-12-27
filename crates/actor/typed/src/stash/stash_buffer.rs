@@ -16,7 +16,7 @@
 
 //! A buffer of messages that a behavior keeps aside.
 
-use alloc::{boxed::Box, collections::VecDeque, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, sync::Arc};
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -192,9 +192,13 @@ impl<T: 'static> StashBuffer<T> {
   /// position. In Pekko a single thread may read it again; here a message is
   /// only `Send`, so it cannot be shared while it is read.
   pub fn exists(&self, mut predicate: impl FnMut(&T) -> bool) -> bool {
-    let keys: Vec<u64> = self.lock().messages.iter().map(|entry| entry.key).collect();
+    // Messages only join at the tail and leave from the head, so the keys in
+    // the buffer have no gap.
+    let keys = {
+      let state = self.lock();
+      state.messages.front().map_or(state.next_key, |oldest| oldest.key)..state.next_key
+    };
     keys
-      .into_iter()
       .enumerate()
       .any(|(position, key)| self.lend(key, position).is_some_and(|lent| lent.message().is_some_and(&mut predicate)))
   }
