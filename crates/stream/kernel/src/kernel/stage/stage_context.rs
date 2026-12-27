@@ -298,11 +298,18 @@ impl<'a> StageContext<'a> {
 
   /// Grabs the delivered element from `inlet` (`GraphStage.scala:799`).
   pub fn grab<T: Send + 'static>(&mut self, inlet: InletId) -> Result<T, StreamError> {
+    self.grab_boxed(inlet).map(|element| *element)
+  }
+
+  /// Like [`grab`](Self::grab), but leaves the element in its box, so that a stage that does not
+  /// change it can hand the box on with [`push_any`](Self::push_any).
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the port is empty or its element is not a `T`.
+  pub(crate) fn grab_boxed<T: Send + 'static>(&mut self, inlet: InletId) -> Result<Box<T>, StreamError> {
     let boxed = self.grab_any(inlet).ok_or_else(|| StreamError::from_message("cannot grab empty port"))?;
-    boxed
-      .downcast::<T>()
-      .map(|value| *value)
-      .map_err(|_| StreamError::from_message("stream element type mismatch on grab"))
+    boxed.downcast::<T>().map_err(|_| StreamError::from_message("stream element type mismatch on grab"))
   }
 
   /// Completes `outlet`, deferring as `EmittingCompletion` if `emit` is pending

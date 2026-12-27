@@ -106,8 +106,8 @@ impl<T> KillSwitchHandler<T> {
 
 impl<T: Send + 'static> InHandler for KillSwitchHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab::<T>(InletId::new(0))?;
-    cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)
+    let element = cx.grab_boxed::<T>(InletId::new(0))?;
+    cx.push_any(OutletId::new(0), element).map_err(StreamError::from_protocol)
   }
 }
 
@@ -132,8 +132,8 @@ impl<T> BidiChannelHandler<T> {
 
 impl<T: Send + 'static> InHandler for BidiChannelHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab::<T>(InletId::new(self.index))?;
-    cx.push(OutletId::new(self.index), element).map_err(StreamError::from_protocol)
+    let element = cx.grab_boxed::<T>(InletId::new(self.index))?;
+    cx.push_any(OutletId::new(self.index), element).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {

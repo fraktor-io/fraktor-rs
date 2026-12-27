@@ -63,8 +63,8 @@ struct WatchInHandler<T> {
 
 impl<T: Send + 'static> InHandler for WatchInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab::<T>(IN)?;
-    cx.push(OUT, element).map_err(StreamError::from_protocol)
+    let element = cx.grab_boxed::<T>(IN)?;
+    cx.push_any(OUT, element).map_err(StreamError::from_protocol)
   }
 }
 

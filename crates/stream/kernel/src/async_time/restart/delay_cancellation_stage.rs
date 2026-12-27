@@ -67,8 +67,8 @@ impl<T: Send + 'static> InHandler for Handler<T> {
     if self.core.run(|core| Ok(core.cancelled.is_some()))? {
       return Ok(());
     }
-    let element: T = cx.grab(IN)?;
-    cx.push(OUT, element).map_err(protocol_failure)
+    let element = cx.grab_boxed::<T>(IN)?;
+    cx.push_any(OUT, element).map_err(protocol_failure)
   }
 }
 

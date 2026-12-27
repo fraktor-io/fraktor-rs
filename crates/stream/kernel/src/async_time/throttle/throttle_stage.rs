@@ -44,7 +44,7 @@ const OUT: OutletId = OutletId::new(0);
 
 struct ThrottleShared<T> {
   bucket: TokenBucket<SharedClock>,
-  delayed: Option<T>,
+  delayed: Option<Box<T>>,
 }
 
 struct ThrottleInHandler<T> {
@@ -57,7 +57,7 @@ struct ThrottleInHandler<T> {
 
 impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element: T = cx.grab(IN)?;
+    let element = cx.grab_boxed::<T>(IN)?;
     let cost = match (self.cost_calculation)(&element) {
       | Ok(cost) => cost,
       | Err(error) => {
@@ -83,7 +83,7 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
     }
     let delay = self.shared.with(|shared| shared.bucket.offer(i64::from(cost)));
     match ThrottleDecision::decide(self.rate.mode(), delay) {
-      | ThrottleDecision::Emit => cx.push(OUT, element).map_err(protocol_failure),
+      | ThrottleDecision::Emit => cx.push_any(OUT, element).map_err(protocol_failure),
       | ThrottleDecision::Fail => {
         drop(element);
         cx.fail_stage(StreamError::from_error(RateExceededError::new("Maximum throttle throughput exceeded.")));
@@ -124,7 +124,7 @@ struct ThrottleTimerHandler<T> {
 impl<T: Send + 'static> TimerHandler for ThrottleTimerHandler<T> {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
     if let Some(element) = self.shared.with(|shared| shared.delayed.take()) {
-      cx.push(OUT, element).map_err(protocol_failure)?;
+      cx.push_any(OUT, element).map_err(protocol_failure)?;
     }
     if cx.is_closed_in(IN) {
       cx.complete_stage();
