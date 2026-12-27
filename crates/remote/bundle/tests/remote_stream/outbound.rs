@@ -379,21 +379,39 @@ fn stop_the_streams_to_a_quarantined_peer() {
   assert_eq!(outbound.streams.offer(StreamId::Control, vec![1]), Err((OutboundOfferError::Removed, vec![1])));
 }
 
-struct Association {
-  streams: Streams,
+struct Association<F> {
+  /// Sends the hint, and returns the number of the streams that have it.
+  send_hint: F,
   peer: UniqueAddress,
 }
 
 const HINT: &[u8] = b"ActorSystemTerminating";
 
-impl FlushedAssociation for Association {
+impl<F: Fn() -> u32 + Send + Sync> FlushedAssociation for Association<F> {
   fn send_termination_hint(&self, _: &ActorRef) -> Result<u32, ActorError> {
-    Ok(self.streams.send_to_running(false, || HINT.to_vec()))
+    Ok((self.send_hint)())
   }
 
   fn unique_remote_address(&self) -> Option<UniqueAddress> {
     Some(self.peer.clone())
   }
+}
+
+/// Starts the flush of one association.
+fn flush(
+  node: &Node,
+  timeout: Duration,
+  peer: &UniqueAddress,
+  send_hint: impl Fn() -> u32 + Send + Sync + 'static,
+) -> (FlushCompletion, ActorRef) {
+  let (done, association) = (FlushCompletion::new(), Arc::new(Association { send_hint, peer: peer.clone() }));
+  let props = FlushOnShutdown::props(done.clone(), timeout, vec![association]).expect("an association");
+  let flush = node.system().downgrade().system_actor_of(props, "remoteFlushOnShutdown").expect("a free name");
+  (done, flush)
+}
+
+fn remote_peer() -> UniqueAddress {
+  UniqueAddress::new(AddressFromUriString::apply("pekko://remote@localhost:25521"), 2)
 }
 
 #[test]
@@ -409,11 +427,9 @@ fn flush_the_streams_before_a_shutdown() {
     assert!(outbound.switch.begin_shutdown());
     assert!(!outbound.switch.begin_shutdown(), "the shutdown begins twice");
 
-    let peer = UniqueAddress::new(AddressFromUriString::apply("pekko://remote@localhost:25521"), 2);
-    let association = Arc::new(Association { streams: Arc::clone(&outbound.streams), peer: peer.clone() });
-    let done = FlushCompletion::new();
-    let props = FlushOnShutdown::props(done.clone(), patience(), vec![association]).expect("an association");
-    let flush = node.system().downgrade().system_actor_of(props, "remoteFlushOnShutdown").expect("a free name");
+    let (peer, streams) = (remote_peer(), Arc::clone(&outbound.streams));
+    let send_hint = move || streams.send_to_running(false, || HINT.to_vec());
+    let (done, flush) = flush(&node, patience(), &peer, send_hint);
 
     let peers = STREAMS.map(|_| Peer::new(outbound.accept(), None));
     let mut sent: Vec<&[u8]> = messages.iter().take(200).map(Vec::as_slice).collect();
@@ -438,4 +454,48 @@ fn flush_the_streams_before_a_shutdown() {
     assert!(outbound.try_accept().is_none(), "{adaptor:?}: a stream connects again");
     assert_eq!((outbound.told.restarts(), outbound.told.quarantines()), (vec![], vec![]));
   }
+}
+
+/// The stream ends after the broadcast has seen it run and before the message goes into its queue.
+#[test]
+fn start_no_stream_that_ends_during_a_broadcast() {
+  let node = Node::start(Adaptor::Std);
+  let outbound = Outbound::plain(&node);
+  outbound.streams.associate().expect("running streams");
+  let mut made = 0;
+  let sent = outbound.streams.send_to_running(true, || {
+    made += 1;
+    if made == 1 {
+      assert!(outbound.streams.stop_idle(StreamId::Ordinary), "the stream does not run");
+      eventually("the stream does not end", || outbound.told.restarts().len() == 1);
+    }
+    HINT.to_vec()
+  });
+  assert!(!outbound.streams.stop_idle(StreamId::Ordinary), "the broadcast starts the ended stream");
+  assert_eq!((made, sent), (2, 1), "only the large stream has the message");
+  let peer = Peer::new(outbound.accept(), None);
+  expect_bytes(&peer, &wire(StreamId::Large, &[HINT]));
+
+  // The next message of the association still starts the stream, and the broadcast is not in its queue.
+  outbound.send(StreamId::Ordinary, b"next");
+  let peer = Peer::new(outbound.accept(), None);
+  expect_bytes(&peer, &wire(StreamId::Ordinary, &[b"next"]));
+}
+
+/// The peer never acknowledges a hint that no stream has taken.
+#[test]
+fn flush_waits_for_no_stream_that_ends_during_the_shutdown() {
+  let node = Node::start(Adaptor::Std);
+  let outbound = Outbound::plain(&node);
+  outbound.streams.associate().expect("running streams");
+  let sent = outbound.streams.send_to_running(false, || {
+    outbound.streams.stop_quarantined();
+    eventually("a stream does not end", || outbound.told.restarts().len() == 3);
+    assert!(outbound.switch.begin_shutdown());
+    HINT.to_vec()
+  });
+  // The flush must end long before its own timeout.
+  let (done, _) = flush(&node, patience() * 10, &remote_peer(), move || sent);
+  eventually("the flush waits for a hint that is in no queue", || done.outcome().is_some());
+  assert_eq!(sent, 0);
 }
