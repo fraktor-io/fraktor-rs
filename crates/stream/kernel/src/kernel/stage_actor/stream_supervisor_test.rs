@@ -17,7 +17,7 @@
 extern crate std;
 
 use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem, deploy::Scope, supervision::SupervisorStrategy, Props,
+  actor_system::ActorSystem, deploy::LocalScope, supervision::SupervisorStrategy, Props,
 };
 use portable_atomic::AtomicBool;
 
@@ -38,7 +38,7 @@ fn supervisor_props_sets_local_deploy_dispatcher_and_stream_mailbox() {
     Arc::new(AtomicBool::new(false)),
     Arc::new(RetainedRegistry::new()),
   );
-  assert_eq!(default_props.deploy().scope, Scope::Local.into());
+  assert_eq!(default_props.deploy().scope, LocalScope.into());
   assert_eq!(default_props.dispatcher(), Some(DispatcherAttribute::DEFAULT_DISPATCHER));
   assert_eq!(default_props.mailbox(), Some(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME));
 
@@ -49,7 +49,7 @@ fn supervisor_props_sets_local_deploy_dispatcher_and_stream_mailbox() {
     Arc::new(AtomicBool::new(false)),
     Arc::new(RetainedRegistry::new()),
   );
-  assert_eq!(custom_props.deploy().scope, Scope::Local.into());
+  assert_eq!(custom_props.deploy().scope, LocalScope.into());
   assert_eq!(custom_props.dispatcher(), Some("custom-stream-dispatcher"));
   assert_eq!(custom_props.mailbox(), Some(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME));
 }

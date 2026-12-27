@@ -2401,7 +2401,6 @@ pub enum fraktor_actor_kernel::kernel::actor::deploy::DeploymentValueError	remot
 pub enum fraktor_actor_kernel::kernel::actor::deploy::GroupKind	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::deploy::RouterSelection	gap-actor-config
-pub enum fraktor_actor_kernel::kernel::actor::deploy::Scope	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchResolutionError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind	gap-actor-executor
@@ -3445,6 +3444,10 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::ResizerSection::empty() -> S
 pub fn fraktor_actor_kernel::kernel::actor::deploy::ResizerSection::with_fallback(self, other: ResizerSection) -> Self	deploy-setting
 pub fn fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::fqcn(&self) -> &str	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::from_setting(value: &str) -> Self	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Scope::downcast_ref<T: Scope>(&self) -> Option<&T>	deploy-fallback
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Scope::equals(&self, other: &dyn Scope) -> bool	deploy-fallback
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Scope::to_message(&self) -> Message	deploy-fallback
+pub fn fraktor_actor_kernel::kernel::actor::deploy::Scope::with_fallback(&self, other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>>	deploy-fallback
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::allows(&self, current: usize) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::bound(&self) -> Option<usize>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::from_count(count: usize) -> Self	gap-actor-executor
@@ -8469,7 +8472,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::dispatcher: DeploySetti
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::mailbox: DeploySetting<String>	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::path: String	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::router: DeployedRouter	gap-actor-config
-pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::scope: DeploySetting<Scope>	deploy-fallback
+pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::scope: DeploySetting<Arc<dyn Scope>>	deploy-fallback
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::section: DeploymentSection	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::tags: BTreeSet<String>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardIndexError)	gap-actor-config
@@ -8554,7 +8557,6 @@ pub fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::ScatterGatherP
 pub fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::SmallestMailboxPool	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::TailChoppingGroup	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::RouterSelection::TailChoppingPool	gap-actor-config
-pub fraktor_actor_kernel::kernel::actor::deploy::Scope::Local	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::Limited(NonZeroUsize)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::Unlimited	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchResolutionError::AliasCycle { name: String }	gap-actor-executor
@@ -11552,6 +11554,7 @@ pub struct fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer	gap-actor
 pub struct fraktor_actor_kernel::kernel::actor::deploy::Deploy	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::deploy::Deployer	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection	gap-actor-config
+pub struct fraktor_actor_kernel::kernel::actor::deploy::LocalScope	deploy-fallback
 pub struct fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection	data-value
 pub struct fraktor_actor_kernel::kernel::actor::deploy::ResizerSection	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings	gap-actor-executor
@@ -12815,6 +12818,7 @@ pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvi
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg<'name>: ActorNameArgSeal	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Reason: Any + Send + Sync + Debug	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression	dead-letter-routing
+pub trait fraktor_actor_kernel::kernel::actor::deploy::Scope: Any + Debug + Send + Sync	deploy-fallback
 pub trait fraktor_actor_kernel::kernel::actor::extension::Extension: Any + Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::extension::ExtensionId: Any + Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::logging::EventSink: Send + Sync	gap-actor-event

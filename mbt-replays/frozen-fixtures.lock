@@ -207,12 +207,6 @@ mbt-replays/death-watch-supervisor-restart-limit-drop-terminated.json
 mbt-replays/death-watch.json
 mbt-replays/default-pinned-dispatcher-mutants.json
 mbt-replays/default-pinned-dispatcher.json
-mbt-replays/deploy-fallback-both-enabled-not-refused.json
-mbt-replays/deploy-fallback-code-beats-section.json
-mbt-replays/deploy-fallback-empty-name-overrides.json
-mbt-replays/deploy-fallback-factory-sees-kept.json
-mbt-replays/deploy-fallback-nested-whole.json
-mbt-replays/deploy-fallback.json
 mbt-replays/dispatch-failure-reporting-mutants.json
 mbt-replays/dispatch-failure-reporting.json
 mbt-replays/dispatcher-creation-mutants.json

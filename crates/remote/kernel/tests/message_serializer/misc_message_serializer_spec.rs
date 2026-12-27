@@ -24,7 +24,7 @@ use std::{borrow::Cow, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{DefaultResizer, Scope},
+    deploy::{DefaultResizer, LocalScope},
     error::ActorInitializationError,
     supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
@@ -104,9 +104,9 @@ fn messages_without_content() {
   let fixture = Fixture::new();
   assert_eq!(round_trip(&fixture, "P", PoisonPill), PoisonPill);
   assert_eq!(round_trip(&fixture, "K", Kill), Kill);
-  assert_eq!(round_trip(&fixture, "LS", Scope::Local), Scope::Local);
+  assert_eq!(round_trip(&fixture, "LS", LocalScope), LocalScope);
   assert_eq!(round_trip(&fixture, "DONE", Done), Done);
-  for message in [Message::new(PoisonPill), Message::new(Kill), Message::new(Scope::Local), Message::new(Done)] {
+  for message in [Message::new(PoisonPill), Message::new(Kill), Message::new(LocalScope), Message::new(Done)] {
     assert!(fixture.serialize(NAME, &message).message().is_empty());
   }
 }

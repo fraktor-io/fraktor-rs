@@ -1069,6 +1069,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt#givenSettingsWin",
       "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt#givenRouterLayers",
+      "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt#givenScopeDecides",
       "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt#sectionRouterWins"
     ],
     "scope": "Props.withDeploy \u3068\u751f\u6210\u6642\u306e\u7bc0\u306e\u91cd\u306d\u3092\u3001router \u306e\u7a2e\u985e\u3054\u3068\u306e\u898f\u5247\u3001dispatcher\u30fbmailbox\u30fbscope\u30fbconfig \u306e\u5404\u30ad\u30fc\u306e\u6709\u7121\u3001resizer \u306e object \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u307e\u3067\u3001\u5b9f\u969b\u306e Props \u3068 ActorSystem \u3067\u518d\u751f\u3057\u3001\u8ca0\u306e\u5bfe\u7167\u3067\u5d29\u308c\u3092\u691c\u51fa\u3059\u308b\u3002"

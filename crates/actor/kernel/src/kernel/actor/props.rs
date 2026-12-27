@@ -63,7 +63,7 @@ pub struct Props {
   mailbox: Option<Arc<str>>,
   router: DeployedRouter,
   deploy_path: Option<Arc<str>>,
-  scope: DeploySetting<Scope>,
+  scope: DeploySetting<Arc<dyn Scope>>,
   section: Option<Arc<DeploymentSection>>,
   tags: BTreeSet<String>,
 }
@@ -471,15 +471,20 @@ impl Props {
 
   /// Records the path, scope and configuration of a deployment layered over
   /// this recipe.
-  pub(crate) fn with_placement(mut self, path: &str, scope: DeploySetting<Scope>, section: DeploymentSection) -> Self {
+  pub(crate) fn with_placement(
+    mut self,
+    path: &str,
+    scope: DeploySetting<Arc<dyn Scope>>,
+    section: DeploymentSection,
+  ) -> Self {
     self.deploy_path = (!path.is_empty()).then(|| Arc::from(path));
     self.scope = scope;
     self.section = Some(Arc::new(section));
     self
   }
 
-  pub(crate) fn scope(&self) -> DeploySetting<Scope> {
-    self.scope.clone()
+  pub(crate) const fn scope(&self) -> &DeploySetting<Arc<dyn Scope>> {
+    &self.scope
   }
 
   /// Layers `deploy` over this recipe's deployment.
@@ -494,9 +499,10 @@ impl Props {
   ///   the strategy); a consistent-hashing router takes the hash mapping of
   ///   the same kind; `FromConfig`, a group and a user's router replace it.
   /// - The resulting deployment has no tags, even if either input had tags.
-  /// - The path is `deploy`'s, the scope is `deploy`'s unless it gives none,
-  ///   and the configuration takes each key from `deploy` when it holds it
-  ///   ([`DeploymentSection::with_fallback`]).
+  /// - The path is `deploy`'s, and the configuration takes each key from
+  ///   `deploy` when it holds it ([`DeploymentSection::with_fallback`]).
+  /// - The scope is what `deploy`'s scope makes of this recipe's
+  ///   ([`Scope::with_fallback`]), and this recipe's when `deploy` gives none.
   /// - A dispatcher or mailbox `deploy` names replaces this recipe's; an
   ///   empty one keeps it.
   ///

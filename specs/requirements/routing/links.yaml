@@ -244,12 +244,15 @@ scenarios:
       - deploy_fallback_contract::noRouterKeepsPropsRouterTest
       - deploy_fallback_contract::consecutiveNamesTest
       - deploy_fallback_contract::pathScopeAndConfigTest
+      - deploy_fallback_contract::localScopeKeepsItselfTest
+      - deploy_fallback_contract::userScopeDecidesTest
+      - deploy_fallback_contract::yieldingScopeOverNoScopeTest
       - deploy_fallback_contract::givenBalancingPoolTakesOnlyTheStrategyTest
       - deploy_fallback_contract::givenHashingPoolTakesTheHashMappingTest
       - deploy_fallback_contract::resizerObjectsLayerKeyByKeyTest
       - deploy_fallback_contract::explicitZeroIsHeldTest
       - deploy_fallback_contract::exploringObjectsLayerKeyByKeyTest
-    quint_invariants: [deploy_fallback_contract::givenSettingsWin, deploy_fallback_contract::givenRouterLayers, deploy_fallback_contract::mismatchedHashingThrows]
+    quint_invariants: [deploy_fallback_contract::givenSettingsWin, deploy_fallback_contract::givenScopeDecides, deploy_fallback_contract::givenRouterLayers, deploy_fallback_contract::mismatchedHashingThrows]
     quint_actions: [deploy_fallback_contract::withRouter, deploy_fallback_contract::withDeploy]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:
@@ -358,6 +361,10 @@ negative_control_runs:
     ears_ids: [EARS-ROU-023]
     breaks: [deploy_fallback_contract::givenSettingsWin]
     mbt_replays: [mbt-replays/deploy-fallback-nested-whole.json]
+  deploy_fallback_contract::bugScopeNotAskedTest:
+    ears_ids: [EARS-ROU-023]
+    breaks: [deploy_fallback_contract::givenScopeDecides]
+    mbt_replays: [mbt-replays/deploy-fallback-scope-not-asked.json]
   deploy_fallback_contract::bugEmptyNameOverridesTest:
     ears_ids: [EARS-ROU-023]
     breaks: [deploy_fallback_contract::givenSettingsWin]

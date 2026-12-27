@@ -1,6 +1,6 @@
 /-! What `Config.withFallback` hides, stated on whole paths. `Deploy.withFallback` layers two
 configurations with it (`Deployer.scala:112`, Pekko v2.0.0). Two objects at one path are merged key by
-key, as `objWithFallback` of `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt` does.
+key, as `objectWithFallback` of `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt` does.
 Any other value of the preferred configuration is taken whole. -/
 
 namespace DeploySetting.ShadowingSpec

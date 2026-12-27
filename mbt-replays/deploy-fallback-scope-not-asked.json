@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
+  "source": "crates/actor/bundle/tests/deploy_fallback_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "deploy_fallback_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "deploy_fallback_replay_rejects_the_scope_not_asked_mutant"
+}
