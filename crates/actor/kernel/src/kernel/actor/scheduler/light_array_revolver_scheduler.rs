@@ -43,7 +43,7 @@ use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
-use fraktor_actor_port::{execution_host, Clock, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{execution_host, Clock, ExecutionFailure, WakeSignal, WakeSignalFactory};
 
 #[cfg(test)]
 #[path = "light_array_revolver_scheduler_test.rs"]
@@ -206,7 +206,10 @@ impl SchedulerInner {
         .execute(Box::new(move || {
           task.run();
         }))
-        .map_err(|failure| ScheduleError::TaskRefused(failure.to_string()))?;
+        .map_err(|failure| match failure {
+          | ExecutionFailure::Rejected(refused) => ScheduleError::TaskRefused(refused.to_string()),
+          | ExecutionFailure::NoThread(refused) => ScheduleError::TaskKeptWithoutThread(refused.to_string()),
+        })?;
       return Ok(Arc::from(Box::new(NotCancellable::new()) as Box<dyn Cancellable>));
     }
     if self.is_closed() {

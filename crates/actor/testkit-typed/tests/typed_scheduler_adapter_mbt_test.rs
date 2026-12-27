@@ -201,7 +201,9 @@ impl World {
       | Err(ScheduleError::InvalidPeriod(_)) => Outcome::Period,
       | Err(ScheduleError::DelayTooLong(_)) => Outcome::Long,
       | Err(ScheduleError::SchedulerShutDown(_)) => Outcome::Closed,
-      | Err(ScheduleError::TaskRefused(message)) => panic!("the executor takes every task: {message}"),
+      | Err(ScheduleError::TaskRefused(message) | ScheduleError::TaskKeptWithoutThread(message)) => {
+        panic!("the executor takes every task: {message}")
+      },
     };
     self.system.run_until_idle();
   }

@@ -9018,6 +9018,7 @@ pub fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl::Stop	gap-acto
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::DelayTooLong(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::InvalidPeriod(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::SchedulerShutDown(String)	gap-actor-time
+pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::TaskKeptWithoutThread(String)	data-value
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::TaskRefused(String)	data-value
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Fraktor	data-value
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Pekko	data-value

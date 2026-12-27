@@ -33,10 +33,15 @@ pub enum ScheduleError {
   DelayTooLong(String),
   /// The scheduler has already been shut down.
   SchedulerShutDown(String),
-  /// The executor failed to run a task that has no delay. The scheduler hands such a task
-  /// over in the call, and the exception of `execute` leaves `scheduleOnce`
-  /// (`LightArrayRevolverScheduler.scala:223-227`).
+  /// The executor did not take a task that has no delay, which never runs. The scheduler
+  /// hands such a task over in the call, and the exception of `execute` leaves
+  /// `scheduleOnce` (`LightArrayRevolverScheduler.scala:223-227`).
   TaskRefused(String),
+  /// The executor took a task that has no delay, but has no thread to run it now. The task
+  /// may still run, so a caller that schedules it again can have it run twice. Pekko's
+  /// `scheduleOnce` lets the `OutOfMemoryError` of `execute` out there, and has no
+  /// `Cancellable` to give either (`LightArrayRevolverScheduler.scala:223-227`).
+  TaskKeptWithoutThread(String),
 }
 
 impl fmt::Display for ScheduleError {
@@ -45,7 +50,8 @@ impl fmt::Display for ScheduleError {
       | Self::InvalidPeriod(message)
       | Self::DelayTooLong(message)
       | Self::SchedulerShutDown(message)
-      | Self::TaskRefused(message) => formatter.write_str(message),
+      | Self::TaskRefused(message)
+      | Self::TaskKeptWithoutThread(message) => formatter.write_str(message),
     }
   }
 }

@@ -2266,3 +2266,38 @@ fn a_task_without_a_delay_that_its_executor_refuses_is_the_error_of_the_call() {
     assert_eq!(error, ScheduleError::TaskRefused(String::from("the executor refused the task")));
   }
 }
+
+/// The executor may still run a task that it keeps without a thread, so the caller is told
+/// apart from the one whose task never runs.
+#[test]
+fn a_task_without_a_delay_that_its_executor_keeps_without_a_thread_is_an_error_of_its_own() {
+  #[derive(Default)]
+  struct Keeping(StdMutex<Vec<Box<dyn FnOnce() + Send>>>);
+  impl TaskExecutor for Keeping {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+      self.0.lock().unwrap().push(task);
+      Err(NoThread::new("none is left".into()).into())
+    }
+
+    fn report_failure(&self, _message: Option<&str>) {
+      panic!("the caller has the failure");
+    }
+  }
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let settings = SchedulerSettings::new(Duration::from_millis(10));
+  let scheduler = LightArrayRevolverScheduler::new(settings, clock as Arc<dyn Clock>);
+  let keeping = Arc::new(Keeping::default());
+  let runs = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&runs);
+  let task = Arc::new(FnSchedulerTask::new(move || {
+    count.fetch_add(1, Ordering::SeqCst);
+  }));
+  let Err(error) = scheduler.schedule_once(Duration::ZERO, task, Arc::clone(&keeping) as Arc<dyn TaskExecutor>) else {
+    panic!("the executor has no thread for the task")
+  };
+  assert_eq!(error, ScheduleError::TaskKeptWithoutThread(String::from("unable to start a thread: none is left")));
+  let kept = keeping.0.lock().unwrap().pop().expect("the executor keeps the task");
+  assert_eq!(runs.load(Ordering::SeqCst), 0);
+  kept();
+  assert_eq!(runs.load(Ordering::SeqCst), 1);
+}
