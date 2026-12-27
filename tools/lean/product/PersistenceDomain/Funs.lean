@@ -1176,6 +1176,138 @@ def plugin_drain.plugin_drain_state.PluginDrainState.request_drain
   plugin_drain.plugin_drain_state.PluginDrainState.notify_if_idle
     { self with phase := pdp1 }
 
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::on_pull]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 41:2-47:3
+    Visibility: public -/
+def query_cursor.QueryCursor.on_pull
+  (self : query_cursor.QueryCursor) (buffered : Std.Usize)
+  (generation : Std.U64) :
+  Result query_cursor.QueryCursor
+  := do
+  match self with
+  | query_cursor.QueryCursor.Idle =>
+    if buffered = 0#usize
+    then ok (query_cursor.QueryCursor.Fetching generation)
+    else ok query_cursor.QueryCursor.EmitBuffered
+  | query_cursor.QueryCursor.Fetching _ => ok self
+  | query_cursor.QueryCursor.EmitBuffered =>
+    ok query_cursor.QueryCursor.EmitBuffered
+  | query_cursor.QueryCursor.WaitingPoll =>
+    if buffered = 0#usize
+    then ok (query_cursor.QueryCursor.Fetching generation)
+    else ok query_cursor.QueryCursor.EmitBuffered
+  | query_cursor.QueryCursor.Completed => ok query_cursor.QueryCursor.Completed
+  | query_cursor.QueryCursor.Cancelled => ok query_cursor.QueryCursor.Cancelled
+  | query_cursor.QueryCursor.Failed => ok query_cursor.QueryCursor.Failed
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::limit]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 51:2-57:3
+    Visibility: public -/
+def query_cursor.QueryCursor.limit (size : Std.Usize) : Result Std.Usize := do
+  if size = 0#usize
+  then ok 1#usize
+  else ok size
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::accepts]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 61:2-63:3
+    Visibility: public -/
+def query_cursor.QueryCursor.accepts
+  (self : query_cursor.QueryCursor) (generation : Std.U64) : Result Bool := do
+  match self with
+  | query_cursor.QueryCursor.Idle => ok false
+  | query_cursor.QueryCursor.Fetching active =>
+    if active = generation
+    then ok true
+    else ok false
+  | query_cursor.QueryCursor.EmitBuffered => ok false
+  | query_cursor.QueryCursor.WaitingPoll => ok false
+  | query_cursor.QueryCursor.Completed => ok false
+  | query_cursor.QueryCursor.Cancelled => ok false
+  | query_cursor.QueryCursor.Failed => ok false
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::on_page_received]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 67:2-79:3
+    Visibility: public -/
+def query_cursor.QueryCursor.on_page_received
+  (self : query_cursor.QueryCursor) (generation : Std.U64) (rows : Std.Usize)
+  (limit : Std.Usize) (live : Bool) :
+  Result query_cursor.QueryCursor
+  := do
+  let b ← query_cursor.QueryCursor.accepts self generation
+  if b
+  then
+    if rows > limit
+    then ok query_cursor.QueryCursor.Failed
+    else
+      if rows != 0#usize
+      then ok query_cursor.QueryCursor.EmitBuffered
+      else
+        if live
+        then ok query_cursor.QueryCursor.WaitingPoll
+        else ok query_cursor.QueryCursor.Completed
+  else ok self
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::on_deliver]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 83:2-88:3
+    Visibility: public -/
+def query_cursor.QueryCursor.on_deliver
+  (self : query_cursor.QueryCursor) (delivered : Std.U64) (upper : Bool) :
+  Result (query_cursor.QueryCursor × Std.U64)
+  := do
+  match self with
+  | query_cursor.QueryCursor.Idle =>
+    ok (query_cursor.QueryCursor.Idle, delivered)
+  | query_cursor.QueryCursor.Fetching _ => ok (self, delivered)
+  | query_cursor.QueryCursor.EmitBuffered =>
+    let qc ←
+      if upper
+      then ok query_cursor.QueryCursor.Completed
+      else ok query_cursor.QueryCursor.Idle
+    let i ← lift (core.num.U64.saturating_add delivered 1#u64)
+    ok (qc, i)
+  | query_cursor.QueryCursor.WaitingPoll =>
+    ok (query_cursor.QueryCursor.WaitingPoll, delivered)
+  | query_cursor.QueryCursor.Completed =>
+    ok (query_cursor.QueryCursor.Completed, delivered)
+  | query_cursor.QueryCursor.Cancelled =>
+    ok (query_cursor.QueryCursor.Cancelled, delivered)
+  | query_cursor.QueryCursor.Failed =>
+    ok (query_cursor.QueryCursor.Failed, delivered)
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::in_range]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 92:2-94:3
+    Visibility: public -/
+def query_cursor.QueryCursor.in_range
+  (next : Std.U64) (row : Std.U64) («end» : Std.U64) : Result Bool := do
+  if next <= row
+  then if row <= «end»
+       then ok (row != 0#u64)
+       else ok false
+  else ok false
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::time_based]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 98:2-100:3
+    Visibility: public -/
+def query_cursor.QueryCursor.time_based (version : Std.U8) : Result Bool := do
+  ok (version = 1#u8)
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::advances]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 104:2-106:3
+    Visibility: public -/
+def query_cursor.QueryCursor.advances
+  (initial : Bool) (positioned : Bool) (greater : Bool) (opaque_changed : Bool)
+  :
+  Result Bool
+  := do
+  if positioned
+  then
+    if initial
+    then ok true
+    else if greater
+         then ok true
+         else ok opaque_changed
+  else ok false
+
 /-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::EMPTY]
     Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 30:2-30:44
     Visibility: public -/

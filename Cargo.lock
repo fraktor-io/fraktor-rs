@@ -646,6 +646,24 @@ name = "fraktor-persistence-port"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-persistence-query"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-persistence-domain",
+ "fraktor-persistence-port",
+ "fraktor-stream",
+ "fraktor-stream-kernel",
+ "fraktor-stream-testkit",
+ "fraktor-testkit",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fraktor-persistence-testkit"
 version = "0.0.0"
 dependencies = [

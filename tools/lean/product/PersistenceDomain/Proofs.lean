@@ -1166,4 +1166,77 @@ theorem no_underflow (s : PluginDrainState) :
   intro r hr hz
   simp [hr.1, hz]
 
+open query_cursor
+
+/- persistence_query_cursor_contract.qnt, first and second. A pull never requests a
+   new page while a buffered row can satisfy it. -/
+theorem query_pull_buffered (rows : Usize) (g : U64) :
+    QueryCursor.on_pull .Idle rows g ⦃ r =>
+      (r = .EmitBuffered ↔ rows.val > 0) ∧ (r = .Fetching g ↔ rows.val = 0) ⦄ := by
+  by_cases h : rows = 0#usize <;> simp [QueryCursor.on_pull, h]
+  scalar_tac
+
+theorem query_never_fetches_zero_limit (n : Usize) :
+    QueryCursor.limit n ⦃ r => 0 < r.val ∧ r.val = max 1 n.val ⦄ := by
+  unfold QueryCursor.limit
+  split <;> simp <;> scalar_tac
+
+/- persistence_query_cursor_contract.qnt, cancel and late. The page operation
+   cannot change the delivery count, which is held separately by the subscriber. -/
+theorem query_cancelled_ignores_late_page (g : U64) (n cap : Usize) (live : Bool) :
+    QueryCursor.on_page_received .Cancelled g n cap live = ok .Cancelled := by
+  simp [QueryCursor.on_page_received, QueryCursor.accepts]
+
+theorem query_stale_generation_ignored (active g : U64) (n cap : Usize) (live : Bool) :
+    active ≠ g → QueryCursor.on_page_received (.Fetching active) g n cap live = ok (.Fetching active) := by
+  intro h
+  simp [QueryCursor.on_page_received, QueryCursor.accepts, h]
+
+/- persistence_query_cursor_contract.qnt, finite and live. -/
+theorem query_finite_completes_on_empty_page (g : U64) (cap : Usize) :
+    QueryCursor.on_page_received (.Fetching g) g 0#usize cap false = ok .Completed := by
+  have h : ¬ (0#usize > cap) := by scalar_tac
+  simp [QueryCursor.on_page_received, QueryCursor.accepts, h]
+
+theorem query_live_polls_on_empty_page (g : U64) (cap : Usize) :
+    QueryCursor.on_page_received (.Fetching g) g 0#usize cap true = ok .WaitingPoll := by
+  have h : ¬ (0#usize > cap) := by scalar_tac
+  simp [QueryCursor.on_page_received, QueryCursor.accepts, h]
+
+theorem query_page_bound (g : U64) (n cap : Usize) (live : Bool) :
+    QueryCursor.on_page_received (.Fetching g) g n cap live ⦃ r =>
+      (r = .Failed ↔ cap.val < n.val) ∧ (r = .EmitBuffered ↔ 0 < n.val ∧ n.val ≤ cap.val) ⦄ := by
+  cases live <;> simp [QueryCursor.on_page_received, QueryCursor.accepts] <;>
+    split_ifs <;> simp <;> scalar_tac
+
+/- persistence_query_cursor_contract.qnt, first, second and upper. Count delivered
+   events up to the representable maximum, including the final inclusive row. -/
+theorem query_cursor_advances_only_on_delivery (q : QueryCursor) (n : U64) (upper : Bool) :
+    q.on_deliver n upper ⦃ r =>
+      (q = .EmitBuffered → r.2.val = min U64.max (n.val + 1)) ∧
+      (q ≠ .EmitBuffered → r.2 = n ∧ r.1 = q) ⦄ := by
+  cases q <;> cases upper <;> simp [QueryCursor.on_deliver, lift, u64_saturating_add_val]
+
+theorem query_upper_bound_completes_even_when_live (n : U64) :
+    QueryCursor.on_deliver .EmitBuffered n true ⦃ r => r.1 = .Completed ⦄ := by
+  simp [QueryCursor.on_deliver, lift]
+
+/- EventsByPersistenceIdQuery.scala:28-40 and Offset.scala:56-61. -/
+theorem query_inclusive_range (lo row hi : U64) :
+    QueryCursor.in_range lo row hi ⦃ r => r = true ↔ 0 < row.val ∧ lo.val ≤ row.val ∧ row.val ≤ hi.val ⦄ := by
+  unfold QueryCursor.in_range
+  split_ifs <;> simp <;> scalar_tac
+
+theorem query_uuid_version (v : U8) :
+    QueryCursor.time_based v ⦃ r => r = true ↔ v.val = 1 ⦄ := by
+  simp [QueryCursor.time_based]
+  scalar_tac
+
+/- EventsByTagQuery.scala:31-45. Neither a missing position nor an unchanged
+   resume token can identify a subsequent element. -/
+theorem query_exclusive_resume (initial present later changed : Bool) :
+    QueryCursor.advances initial present later changed ⦃ r =>
+      r = false ↔ present = false ∨ (initial = false ∧ later = false ∧ changed = false) ⦄ := by
+  cases initial <;> cases present <;> cases later <;> cases changed <;> simp [QueryCursor.advances]
+
 end PersistenceDomain.Proofs

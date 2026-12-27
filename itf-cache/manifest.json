@@ -22005,6 +22005,17 @@
       "qnt_closure_hash": "390732e6511596f12022fec281edb01a09c79386570572c1bc21716b22ac3deb",
       "itf_json_hash": "eef3458ab73d514c089f58b76f41a84c2af095854b32e00eb3bd8af70e9d2ad0"
     },
+    "persistence_query_cursor_contract/cursorTest": {
+      "spec": "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt",
+      "trace": "itf-cache/traces/persistence_query_cursor_contract/cursorTest.itf.json",
+      "kind": "test",
+      "main": "persistence_query_cursor_contract",
+      "test": "cursorTest",
+      "seed": "0x951",
+      "max_samples": 1,
+      "qnt_closure_hash": "9c5b834ccaa294fed639d42b41d7d603e66bc393cf9864698e75fd27055dbef0",
+      "itf_json_hash": "28415dac31663ef0fb0f66236e11967d3ac59c2369b8faacf04c93a8be97866a"
+    },
     "persistence_read_journal_port_contract/cancelTest": {
       "spec": "crates/persistence/port/specs/interface/persistence_read_journal_port_contract.qnt",
       "trace": "itf-cache/traces/persistence_read_journal_port_contract/cancelTest.itf.json",

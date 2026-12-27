@@ -774,6 +774,14 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Opt
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
+pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::time_based(version: u8) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
@@ -948,6 +956,8 @@ pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&sel
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Self	data-value
+pub const fn fraktor_persistence_query::PersistenceQuery::new(registry: Arc<R>, settings: ReadJournalSettings) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_query::PortReadJournal::new(port: Arc<P>, settings: ReadJournalSettings) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::assert_timeout(&self) -> Duration	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::new() -> Self	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::poll_interval(&self) -> Duration	persistence-actor-testkit
@@ -2682,6 +2692,7 @@ pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
+pub enum fraktor_persistence_domain::QueryCursor	persistence-query-cursor
 pub enum fraktor_persistence_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
 pub enum fraktor_persistence_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
 pub enum fraktor_persistence_domain::durable_state::StoreOperation<S>	persistence-durable-state-behavior
@@ -2728,6 +2739,7 @@ pub enum fraktor_persistence_port::journal::JournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalError	data-value
 pub enum fraktor_persistence_port::read_journal::ReadJournalOffset	data-value
 pub enum fraktor_persistence_port::snapshot::SnapshotError	data-value
+pub enum fraktor_persistence_query::Offset	persistence-query-cursor
 pub enum fraktor_persistence_testkit::fault::DurableStateFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::JournalFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::SnapshotFault	persistence-testkit
@@ -5968,6 +5980,9 @@ pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot<'a
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a>	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_>	persistence-snapshot-port
+pub fn fraktor_persistence_query::PersistenceId::as_str(&self) -> &str	persistence-query-cursor
+pub fn fraktor_persistence_query::PersistenceId::new(name: impl Into<String>) -> Option<Self>	persistence-query-cursor
+pub fn fraktor_persistence_query::PersistenceQuery::read_journal_for(&self, id: &PersistencePluginId) -> Option<RegistryReadJournal<R>>	persistence-query-cursor
 pub fn fraktor_persistence_testkit::dilated(duration: Duration) -> Duration	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::is_parked(&self) -> bool	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-testkit
@@ -9689,6 +9704,13 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_mil
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
+pub fraktor_persistence_domain::QueryCursor::Cancelled	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Completed	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::EmitBuffered	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Failed	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Fetching(u64)	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::Idle	persistence-query-cursor
+pub fraktor_persistence_domain::QueryCursor::WaitingPoll	persistence-query-cursor
 pub fraktor_persistence_domain::durable_state::CommandDisposition::Consumed	persistence-durable-state-behavior
 pub fraktor_persistence_domain::durable_state::CommandDisposition::Stashed	persistence-durable-state-behavior
 pub fraktor_persistence_domain::durable_state::CommandDisposition::Unhandled	persistence-durable-state-behavior
@@ -10025,6 +10047,21 @@ pub fraktor_persistence_port::snapshot::SnapshotSelection::max_sequence_nr: u64	
 pub fraktor_persistence_port::snapshot::SnapshotSelection::max_timestamp_millis: u64	data-value
 pub fraktor_persistence_port::snapshot::SnapshotSelection::min_sequence_nr: u64	data-value
 pub fraktor_persistence_port::snapshot::SnapshotSelection::min_timestamp_millis: u64	data-value
+pub fraktor_persistence_query::EventEnvelope::event: E	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::event_metadata: Option<Vec<u8>>	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::manifest: String	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::offset: Offset	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::persistence_id: PersistenceId	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::sequence_nr: u64	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::serializer_id: i32	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::tags: Vec<String>	persistence-query-cursor
+pub fraktor_persistence_query::EventEnvelope::timestamp_millis: u64	persistence-query-cursor
+pub fraktor_persistence_query::Offset::NoOffset	persistence-query-cursor
+pub fraktor_persistence_query::Offset::Opaque(Box<str>)	persistence-query-cursor
+pub fraktor_persistence_query::Offset::Sequence(u64)	persistence-query-cursor
+pub fraktor_persistence_query::Offset::TimeBasedUuid(Box<str>)	persistence-query-cursor
+pub fraktor_persistence_query::ReadJournalSettings::page_size: NonZeroUsize	persistence-query-cursor
+pub fraktor_persistence_query::ReadJournalSettings::refresh_interval: Duration	persistence-query-cursor
 pub fraktor_persistence_testkit::fault::DurableStateFault::DeleteFail(DurableStateError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::DurableStateFault::GetFail(DurableStateError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::DurableStateFault::UpsertFail(DurableStateError)	persistence-testkit
@@ -12380,6 +12417,11 @@ pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-valu
 pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
+pub struct fraktor_persistence_query::EventEnvelope<E = Vec<u8>>	persistence-query-cursor
+pub struct fraktor_persistence_query::PersistenceId	persistence-query-cursor
+pub struct fraktor_persistence_query::PersistenceQuery<R>	persistence-query-cursor
+pub struct fraktor_persistence_query::PortReadJournal<P, Selection = ()>	persistence-query-cursor
+pub struct fraktor_persistence_query::ReadJournalSettings	persistence-query-cursor
 pub struct fraktor_persistence_testkit::fault::WakeGate	persistence-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKit	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::kit::PersistenceTestKitPlugin	persistence-actor-testkit
@@ -13255,6 +13297,7 @@ pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'stat
 pub trait fraktor_persistence_port::registry::ErasedReadJournal: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
+pub trait fraktor_persistence_query::ReadJournal	persistence-query-cursor
 pub trait fraktor_persistence_testkit::kit::ProcessingPolicy<U>: Send + Sync	persistence-actor-testkit
 pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_persistence_typed::SnapshotAdapter<S>: Send + Sync + 'static	persistence-typed-effector-config
@@ -13367,6 +13410,7 @@ pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteFuture<'a>
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteManyFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::LoadFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::SaveFuture<'a>	persistence-snapshot-port
+pub type fraktor_persistence_query::RegistryReadJournal<R> = PortReadJournal<R, PersistencePluginId>	persistence-query-cursor
 pub type fraktor_remote_kernel::kernel::artery::control_stages::handles::ControlMessageObserver<M> = Arc<dyn Fn(Option<&M>) + Send + Sync>	remote-artery-control-stages
 pub type fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle::Error	remote-remoting-terminator
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
@@ -13393,4 +13437,10 @@ pub unsafe fn fraktor_actor_port::Runnable::from_raw(data: * const (), vtable: &
 pub unsafe fn fraktor_actor_port::sync::RawLock::release(&self)	raw-lock-take-release
 pub unsafe trait fraktor_actor_port::sync::RawLock: Send + Sync	gap-ports
 pub use fraktor_actor_kernel::kernel::actor::extension::LIBRARY_EXTENSIONS = library_extension::LIBRARY_EXTENSIONS	namespace
+pub use fraktor_persistence_query::CurrentEventsByPersistenceIdQuery = read_journal::CurrentEventsByPersistenceIdQuery	persistence-query-cursor
+pub use fraktor_persistence_query::CurrentEventsByTagQuery = read_journal::CurrentEventsByTagQuery	persistence-query-cursor
+pub use fraktor_persistence_query::CurrentPersistenceIdsQuery = read_journal::CurrentPersistenceIdsQuery	persistence-query-cursor
+pub use fraktor_persistence_query::EventsByPersistenceIdQuery = read_journal::EventsByPersistenceIdQuery	persistence-query-cursor
+pub use fraktor_persistence_query::EventsByTagQuery = read_journal::EventsByTagQuery	persistence-query-cursor
+pub use fraktor_persistence_query::PersistenceIdsQuery = read_journal::PersistenceIdsQuery	persistence-query-cursor
 pub use fraktor_stream_kernel::kernel::materializer::SYSTEM_MATERIALIZER = system_materializer::SYSTEM_MATERIALIZER	stream-system-materializer-guardian

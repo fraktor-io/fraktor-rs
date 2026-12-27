@@ -64,3 +64,15 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.never_drains_with_open_calls
 #print axioms PersistenceDomain.Proofs.reply_done_iff_zero_inflight_when_draining
 #print axioms PersistenceDomain.Proofs.no_underflow
+#print axioms PersistenceDomain.Proofs.query_pull_buffered
+#print axioms PersistenceDomain.Proofs.query_never_fetches_zero_limit
+#print axioms PersistenceDomain.Proofs.query_cancelled_ignores_late_page
+#print axioms PersistenceDomain.Proofs.query_stale_generation_ignored
+#print axioms PersistenceDomain.Proofs.query_finite_completes_on_empty_page
+#print axioms PersistenceDomain.Proofs.query_live_polls_on_empty_page
+#print axioms PersistenceDomain.Proofs.query_page_bound
+#print axioms PersistenceDomain.Proofs.query_cursor_advances_only_on_delivery
+#print axioms PersistenceDomain.Proofs.query_upper_bound_completes_even_when_live
+#print axioms PersistenceDomain.Proofs.query_inclusive_range
+#print axioms PersistenceDomain.Proofs.query_uuid_version
+#print axioms PersistenceDomain.Proofs.query_exclusive_resume
