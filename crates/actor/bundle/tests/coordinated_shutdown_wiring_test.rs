@@ -533,6 +533,16 @@ struct InternalRuns {
   kept: Option<Vec<Runnable>>,
 }
 
+/// Counts one run in [`InternalRuns::busy`] until it is dropped: after the run,
+/// or without one when the threads refuse or discard it.
+struct BusyRun(Arc<Mutex<InternalRuns>>);
+
+impl Drop for BusyRun {
+  fn drop(&mut self) {
+    self.0.lock().unwrap().busy -= 1;
+  }
+}
+
 impl LateGuardians {
   fn new(threads: usize) -> Self {
     let threads = ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(threads).unwrap());
@@ -588,21 +598,62 @@ impl DispatcherExecutor for LateGuardiansExecutor {
       }
       runs.busy += 1;
     }
-    let runs = Arc::clone(&self.runs);
-    let taken = self.threads.execute(Runnable::new(move || {
+    let busy = BusyRun(Arc::clone(&self.runs));
+    let slot = Arc::new(Mutex::new(Some(task)));
+    let taken_from = Arc::clone(&slot);
+    let counted = Runnable::new(move || {
+      let _busy = busy;
+      let task = taken_from.lock().unwrap().take().expect("a run is taken once");
       task.run();
-      runs.lock().unwrap().busy -= 1;
-    }));
-    // Without a thread the pool keeps the run, which still counts.
-    if matches!(taken, Err(ExecutionFailure::Rejected(_))) {
-      self.runs.lock().unwrap().busy -= 1;
-    }
-    taken
+    });
+    // The caller may hand a refused task over again, so it gets its own task
+    // back and not the one that counts. Without a thread the pool keeps the run,
+    // which still counts.
+    self.threads.execute(counted).map_err(|failure| match failure {
+      | ExecutionFailure::Rejected(rejected) => {
+        let task = slot.lock().unwrap().take().expect("a refused run has not started");
+        rejected.with_task(task).into()
+      },
+      | ExecutionFailure::NoThread(_) => failure,
+    })
   }
 
   fn shutdown(&self) {
     self.threads.shutdown();
   }
+}
+
+/// Hands `task` to a pool that is shut down, and returns it from the refusal.
+fn refused_by(executor: &dyn DispatcherExecutor, task: Runnable) -> Runnable {
+  match executor.execute(task) {
+    | Err(ExecutionFailure::Rejected(rejected)) => rejected.into_task(),
+    | other => panic!("the threads are shut down, but the pool answered {other:?}"),
+  }
+}
+
+// #3260: A dispatcher hands a refused run over again, so a refusal must return
+// the run itself and leave nothing counted as busy.
+#[test]
+fn late_guardians_return_a_refused_run_uncounted() {
+  let guardians = LateGuardians::new(1);
+  let executor = guardians.create("refusing");
+  executor.shutdown();
+  let ran = Arc::new(AtomicUsize::new(0));
+  let task_ran = Arc::clone(&ran);
+  let task = Runnable::new(move || {
+    task_ran.fetch_add(1, Ordering::SeqCst);
+  });
+  let address = task.data();
+
+  let task = refused_by(&*executor, task);
+  assert_eq!(guardians.runs.lock().unwrap().busy, 0, "a refused run is not busy");
+  let task = refused_by(&*executor, task);
+  assert_eq!(guardians.runs.lock().unwrap().busy, 0, "a run refused twice is not busy");
+
+  assert_eq!(task.data(), address, "the refusal returns the run that was handed over");
+  task.run();
+  assert_eq!(ran.load(Ordering::SeqCst), 1);
+  assert_eq!(guardians.runs.lock().unwrap().busy, 0, "a run outside the threads is not counted");
 }
 
 /// Drives the system until `is_done`. One drive is not enough where the
