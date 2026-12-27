@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_refusal_contract.qnt",
+  "main": "bounded_blocking_queue_refusal_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}

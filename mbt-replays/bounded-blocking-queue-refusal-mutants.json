@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_refusal_contract.qnt",
+  "source": "crates/actor/bundle/tests/bounded_blocking_queue_refusal_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "bounded_blocking_queue_refusal_mbt_test",
+  "test": "bounded_blocking_queue_refusal_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
