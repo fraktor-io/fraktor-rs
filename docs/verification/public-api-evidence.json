@@ -5189,9 +5189,12 @@
       "tools/lean/product/StreamDomain/TimerNumbers.lean#timer_numbers_unbook_frees_only_its_key"
     ],
     "mbt": [
-      "stream-substream-groupby-split"
+      "stream-timer-numbers"
     ],
-    "scope": "The numbers of the groupBy subscription timers, for every type of keys and every sequence of bookings, replacements, cancellations and timeouts: booked and free numbers are disjoint and gap-free, no two keys share a number, no operation fails, and a booking is refused only when every number below u32::MAX is booked."
+    "quint": [
+      "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt#invariant"
+    ],
+    "scope": "The numbers of the groupBy subscription timers, for every type of keys and every sequence of bookings, replacements, cancellations and timeouts: booked and free numbers are disjoint and gap-free, no two keys share a number, no operation fails, and a booking is refused only when every number below u32::MAX is booked. The replay calls new, book and release and runs the timers of a real GroupByStage beside them, and compares the number of each key and the active timers after every step."
   },
   "stream-timers-keep-alive": {
     "mbt": [

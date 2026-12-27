@@ -65,5 +65,6 @@ mod substream_probe;
 mod system_materializer_guardian_mbt_test;
 mod system_materializer_start_test;
 mod test_time;
+mod timer_numbers_mbt_test;
 mod traversal_phase_island_mbt_test;
 mod unfold_resource_detached_cleanup_mbt_test;
