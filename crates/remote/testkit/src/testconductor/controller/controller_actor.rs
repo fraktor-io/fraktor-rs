@@ -48,8 +48,10 @@ pub struct Controller {
   barrier: ActorRef,
   startup: StartupGate,
   nodes: BTreeMap<RoleName, NodeInfo>,
-  /// The socket at which the controller listens, or why there is none.
-  listener: Result<TcpListener, ControllerBindError>,
+  /// The socket of the controller until it stops.
+  listener: Option<TcpListener>,
+  /// Where the controller listens, or why it does not.
+  bound: Result<SocketAddr, ControllerBindError>,
 }
 
 impl Controller {
@@ -65,11 +67,15 @@ impl Controller {
     address: SocketAddr,
     settings: TestConductorSettings,
   ) -> Self {
-    let listener = TcpListener::bind(address).map_err(|error| ControllerBindError::new(address, &error));
+    let listener = TcpListener::bind(address);
+    let bound = listener
+      .as_ref()
+      .map_err(|error| ControllerBindError::new(address, error))
+      .and_then(|listener| listener.local_addr().map_err(|error| ControllerBindError::new(address, &error)));
     let barrier =
       ctx.actor_of(BarrierCoordinator::props(settings), "barriers").expect("the first child has a free name");
     let startup = StartupGate::new(initial_participants);
-    Self { self_ref: ctx.self_ref(), barrier, startup, nodes: BTreeMap::new(), listener }
+    Self { self_ref: ctx.self_ref(), barrier, startup, nodes: BTreeMap::new(), listener: listener.ok(), bound }
   }
 
   fn on_register(&mut self, ctx: &mut ActorContext<'_>, node: &NodeInfo) {
@@ -107,17 +113,11 @@ impl Controller {
     let sender = ctx.sender();
     match query {
       | ControllerQuery::GetNodes => ctx.tell(&sender, self.nodes.keys().cloned().collect::<BTreeSet<_>>()),
-      | ControllerQuery::GetSockAddr => match self.bound_address() {
+      | ControllerQuery::GetSockAddr => match self.bound.clone() {
         | Ok(address) => ctx.tell(&sender, address),
         | Err(error) => ctx.tell(&sender, Status::failure(error)),
       },
     }
-  }
-
-  fn bound_address(&self) -> Result<SocketAddr, ControllerBindError> {
-    let listener = self.listener.as_ref().map_err(Clone::clone)?;
-    let unknown = SocketAddr::from(([0, 0, 0, 0], 0));
-    listener.local_addr().map_err(|error| ControllerBindError::new(unknown, &error))
   }
 
   /// Returns what a failure of the barrier coordinator leads to, and tells the clients.
@@ -164,6 +164,13 @@ impl Actor for Controller {
     } else {
       ctx.unhandled(message);
     }
+    Ok(())
+  }
+
+  /// Closes the socket (`Conductor.scala:540-542`). The default `pre_restart` calls this before the
+  /// next controller is made, which can then listen at the same port.
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.listener = None;
     Ok(())
   }
 

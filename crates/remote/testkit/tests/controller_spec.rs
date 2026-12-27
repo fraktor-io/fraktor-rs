@@ -23,6 +23,7 @@ mod support {
 }
 
 mod controller {
+  mod restart_test;
   mod settings_test;
 }
 
