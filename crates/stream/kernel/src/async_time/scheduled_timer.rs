@@ -16,6 +16,8 @@
 
 //! One timer waiting in a [`StageTimerRegistry`](super::StageTimerRegistry).
 
+use fraktor_stream_kernel_domain::async_time::TimerCadence;
+
 use super::TimerKey;
 
 /// A scheduled firing of a stage timer, tagged with the generation it was scheduled under.
@@ -25,7 +27,7 @@ pub(crate) struct ScheduledTimer {
   pub(crate) key: TimerKey,
   pub(crate) generation: u64,
   pub(crate) deadline: i64,
-  pub(crate) interval: Option<i64>,
+  pub(crate) cadence: TimerCadence,
   pub(crate) seq: u64,
 }
 

@@ -128,6 +128,15 @@ inductive async_time.throttle_rate_error.ThrottleRateError where
 | NegativeBurstInEnforcingMode :
   async_time.throttle_rate_error.ThrottleRateError
 
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence]
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 22:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive async_time.timer_cadence.TimerCadence where
+| Once : async_time.timer_cadence.TimerCadence
+| FixedDelay : Std.I64 → async_time.timer_cadence.TimerCadence
+| FixedRate : Std.I64 → async_time.timer_cadence.TimerCadence
+
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot]
     Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 27:0-31:1
     Visibility: public -/

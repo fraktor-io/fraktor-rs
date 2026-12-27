@@ -1791,6 +1791,11 @@ pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::mode(self) 
 pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::nanos_between_tokens(self) -> i64	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::ThrottleRate::per_nanos(self) -> i64	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::TimeoutCheckInterval::of(timeout_nanos: i64) -> i64	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::clamp_interval(interval_nanos: i64) -> i64	stream-stage-timer-cadence
+pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::fixed_delay(interval_nanos: i64) -> Self	stream-stage-timer-cadence
+pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::fixed_rate(interval_nanos: i64) -> Self	stream-stage-timer-cadence
+pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::is_repeating(self) -> bool	stream-stage-timer-cadence
+pub const fn fraktor_stream_kernel_domain::async_time::TimerCadence::next_deadline(self, scheduled_deadline: i64, now: i64) -> Option<i64>	stream-stage-timer-cadence
 pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::active_generation(self) -> u64	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::cancel(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::TimerSlot::deliver(self, generation: u64) -> (Self, bool)	gap-stream-domain
@@ -2706,6 +2711,7 @@ pub enum fraktor_stream_kernel_domain::async_time::KeepAliveDecision	gap-stream-
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleDecision	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleMode	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleRateError	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::async_time::TimerCadence	stream-stage-timer-cadence
 pub enum fraktor_stream_kernel_domain::async_time::WrappedStreamEnd	data-value
 pub enum fraktor_stream_kernel_domain::attributes::AttributeKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::boundary::BoundaryDemandError	gap-stream-domain
@@ -6532,6 +6538,7 @@ pub fn fraktor_stream_kernel::async_time::StageTimers::cancel(&self, key: TimerK
 pub fn fraktor_stream_kernel::async_time::StageTimers::is_active(&self, key: TimerKey) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::now_nanos(&self) -> i64	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::release(&self)	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_at_fixed_rate(&self, key: TimerKey, initial_delay: Duration, interval: Duration)	stream-stage-timer-cadence
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::TimerHandler::on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError>	gap-stream-runtime
@@ -10192,6 +10199,9 @@ pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::CostMustBePosit
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::NegativeBurstInEnforcingMode	gap-stream-domain
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::PerMustBePositive	gap-stream-domain
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::RateTooHigh	gap-stream-domain
+pub fraktor_stream_kernel_domain::async_time::TimerCadence::FixedDelay { interval_nanos: i64 }	stream-stage-timer-cadence
+pub fraktor_stream_kernel_domain::async_time::TimerCadence::FixedRate { interval_nanos: i64 }	stream-stage-timer-cadence
+pub fraktor_stream_kernel_domain::async_time::TimerCadence::Once	stream-stage-timer-cadence
 pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Cancelled	data-value
 pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Completed	data-value
 pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Failed	data-value

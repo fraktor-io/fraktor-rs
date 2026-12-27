@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::mem;
 
-use fraktor_stream_kernel_domain::async_time::TimerSlot;
+use fraktor_stream_kernel_domain::async_time::{TimerCadence, TimerSlot};
 
 use super::{ScheduledTimer, TimerHandler, TimerKey};
 use crate::kernel::sync::Arc;
@@ -74,14 +74,14 @@ impl TimerRegistryState {
   }
 
   /// Schedules `key` of `stage_id`, replacing its active timer (`scheduleOnce`,
-  /// `scheduleWithFixedDelay`): the queued firings of the old timer are cancelled.
-  pub(crate) fn schedule(&mut self, stage_id: usize, key: TimerKey, deadline: i64, interval: Option<i64>) {
+  /// `scheduleWithFixedDelay`, `scheduleAtFixedRate`): the queued firings of the old timer are cancelled.
+  pub(crate) fn schedule(&mut self, stage_id: usize, key: TimerKey, deadline: i64, cadence: TimerCadence) {
     self.queue.retain(|timer| !timer.is_for(stage_id, key));
     let slot = self.slots.get(&(stage_id, key)).copied().unwrap_or_default();
-    let (next, generation) = slot.schedule(interval.is_some());
+    let (next, generation) = slot.schedule(cadence.is_repeating());
     self.slots.insert((stage_id, key), next);
     let seq = self.take_seq();
-    self.queue.push(ScheduledTimer { stage_id, key, generation, deadline, interval, seq });
+    self.queue.push(ScheduledTimer { stage_id, key, generation, deadline, cadence, seq });
   }
 
   /// Cancels `key` of `stage_id` (`cancelTimer`). A firing already taken out of the queue
@@ -115,17 +115,17 @@ impl TimerRegistryState {
     self.handlers.remove(&stage_id)
   }
 
-  /// Takes the first `limit` firings due at `now` out of the queue in firing order; a taken
-  /// repeating timer is queued again `interval` after `now` (fixed delay).
+  /// Takes the first `limit` firings due at `now` out of the queue in firing order; a repeating
+  /// timer is requeued only after selection so catch-up takes at most one turn per key per batch.
   pub(crate) fn drain_due(&mut self, now: i64, limit: usize) -> Vec<ScheduledTimer> {
     let mut due: Vec<ScheduledTimer> = self.queue.iter().copied().filter(|timer| timer.is_due(now)).collect();
     due.sort_by_key(|timer| timer.order(now));
     due.truncate(limit);
     self.queue.retain(|timer| !due.iter().any(|taken| taken.seq == timer.seq));
     for timer in &due {
-      if let Some(interval) = timer.interval {
+      if let Some(deadline) = timer.cadence.next_deadline(timer.deadline, now) {
         let seq = self.take_seq();
-        self.queue.push(ScheduledTimer { deadline: now.wrapping_add(interval), seq, ..*timer });
+        self.queue.push(ScheduledTimer { deadline, seq, ..*timer });
       }
     }
     due
