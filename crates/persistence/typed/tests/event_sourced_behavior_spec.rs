@@ -114,6 +114,65 @@ fn generic_unstash_retains_stop() {
   }
   stopping(|to| release(Effect::reply(to, "42".into())), &["42"], false);
 }
+// The corresponding forbidden calls are compile-fail examples on Effect::stash and ReplyEffect.
+#[test]
+fn stashed_command_can_unstash_without_stopping() {
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let first = Mutex::new(true);
+  let actor = kit.spawn(
+    EventSourcedBehavior::with_enforced_replies(
+      "requeue",
+      String::new(),
+      move |_, _: &()| -> ReplyEffect<String, String> {
+        let mut waiting = first.lock().unwrap();
+        if *waiting {
+          *waiting = false;
+          Effect::stash().then_unstash_all()
+        } else {
+          Effect::reply(to.clone(), "released".to_owned()).into()
+        }
+      },
+      APPEND,
+    )
+    .into_behavior(),
+  );
+  answer(&kit, &journal, Answer::Accept);
+  actor.tell(());
+  run_until_idle(&kit);
+  assert_eq!(*log.lock().unwrap(), ["released"]);
+  assert!(!kit.system().classic().is_actor_terminated(&actor.to_classic().unwrap()));
+}
+
+#[test]
+fn narrowed_reply_type_permits_another_command() {
+  fn release(e: ReplyEffect<String, String>) -> ReplyEffect<String, String> {
+    e.then_unstash_all()
+  }
+  let (kit, journal) = system();
+  let (to, log) = probe(&kit);
+  let actor = kit.spawn(
+    EventSourcedBehavior::with_enforced_replies(
+      "narrow",
+      String::new(),
+      move |_, send: &bool| {
+        if *send {
+          release(Effect::reply(to.clone(), "still running".to_owned()).into())
+        } else {
+          release(Effect::no_reply().into())
+        }
+      },
+      APPEND,
+    )
+    .into_behavior(),
+  );
+  answer(&kit, &journal, Answer::Accept);
+  actor.tell(false);
+  actor.tell(true);
+  run_until_idle(&kit);
+  assert_eq!(*log.lock().unwrap(), ["still running"]);
+}
+
 #[test]
 fn explicit_no_reply_then_stop() {
   stopping(|_| Effect::no_reply(), &[], false);

@@ -24402,7 +24402,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: 'EventSourcedBehaviorReplySpec.scala:99-180 has eight runtime cases and two type constraints checked by compile-fail examples in behavior/effect.rs and behavior/reply_effect.rs.'
+    reason: 'EventSourcedBehaviorReplySpec.scala:99-180 has ten cases. The two stop capability tests also have compile-fail examples in behavior/effect.rs and behavior/reply_effect.rs.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24417,6 +24417,25 @@ nodes:
   rust:
     crate: fraktor-persistence-typed
     test_file: crates/persistence/typed/tests/event_sourced_behavior_spec.rs
+    tests_not_counted:
+    - test: unhandled_and_empty_batches_run_callbacks_in_order
+      kind: auxiliary
+      reason: 'Checks the command and callback rules of EventSourcedBehaviorSpec (#949).'
+    - test: recovery_and_retention_deliver_signals_before_the_continuation
+      kind: auxiliary
+      reason: 'Checks recovery and snapshot signals across incarnations (#949).'
+    - test: user_stash_survives_failed_write_and_drains_after_success
+      kind: auxiliary
+      reason: 'Covers journal supervision in EventSourcedBehaviorStashSpec (#949).'
+    - test: bounded_stash_drops_or_fails
+      kind: auxiliary
+      reason: 'Covers the two overflow outcomes of the user stash (#949).'
+    - test: snapshot_and_tag_state_follow_the_single_and_batch_paths
+      kind: auxiliary
+      reason: 'Compares snapshot and tag inputs on the two write paths (#949).'
+    - test: stopping_one_actor_releases_only_its_own_stash
+      kind: auxiliary
+      reason: 'Checks isolation and destruction of actor-local stashes (#949).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorRetentionSpec.scala
