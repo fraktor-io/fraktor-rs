@@ -2,6 +2,7 @@
   "rust_paths": [
     "crates/config/domain/src/include/authority_rule.rs",
     "crates/config/domain/src/include/byte_scan.rs",
+    "crates/config/domain/src/include/char_scan.rs",
     "crates/config/domain/src/include/url_rule.rs",
     "crates/config/domain/src/include/url_verdict.rs"
   ],

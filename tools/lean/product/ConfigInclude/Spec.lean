@@ -11,6 +11,7 @@ The form of a URL comes from these public texts, cited at each rule:
 - RFC 3986, section 3.2 (authority), 3.2.1 (user information), 3.2.2 (host), and 3.2.3 (port);
 - the Javadoc of `java.net.URL` and `java.net.JarURLConnection` (Java SE 21);
 - JEP 220, for the `jrt` scheme;
+- RFC 3629, for the UTF-8 form of a character;
 - `core::net::Ipv6Addr`, for the address between brackets.
 
 The Javadoc of `java.net.URL` calls the validation of a URL implementation dependent. A rule marked "observed" is
@@ -64,18 +65,56 @@ def IsWord (word : String) (text : List Nat) : Prop :=
 instance (word : String) (text : List Nat) : Decidable (IsWord word text) :=
   inferInstanceAs (Decidable (_ = _))
 
-def value (digits : List Nat) : Nat := digits.foldl (fun sum digit => sum * 10 + (digit - 48)) 0
+/-- `10xxxxxx`, which every byte of a character after its first one is (RFC 3629, section 3). -/
+def Continues (byte : Nat) : Prop := 128 ≤ byte ∧ byte ≤ 191
+
+instance (byte : Nat) : Decidable (Continues byte) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- The code point of the character of the Basic Multilingual Plane that starts with these bytes, and the number of
+its bytes: `0xxxxxxx`, `110xxxxx 10xxxxxx`, or `1110xxxx 10xxxxxx 10xxxxxx`, where a longer form than needed is no
+character (RFC 3629, section 3). A byte that starts no such character stands alone as the replacement character
+U+FFFD, which no rule names. So does each byte of a character of another plane, because no rule names one. -/
+def character (first second third : Nat) : Nat × Nat :=
+  if first < 128 then (first, 1)
+  else if 194 ≤ first ∧ first ≤ 223 ∧ Continues second then ((first - 192) * 64 + (second - 128), 2)
+  else if 224 ≤ first ∧ first ≤ 239 ∧ Continues second ∧ Continues third ∧
+      2048 ≤ (first - 224) * 4096 + (second - 128) * 64 + (third - 128) then
+    ((first - 224) * 4096 + (second - 128) * 64 + (third - 128), 3)
+  else (65533, 1)
+
+/-- The code points of a text. The 0 in place of a missing byte continues no character. -/
+def characters : List Nat → List Nat
+  | [] => []
+  | first :: rest =>
+    let next := character first (rest.getD 0 0) (rest.getD 1 0)
+    next.1 :: characters (rest.drop (next.2 - 1))
+termination_by text => text.length
+decreasing_by simp only [List.length_drop, List.length_cons]; exact Nat.lt_succ_of_le (Nat.sub_le _ _)
+
+/-- Observed: the code points of the digit 0 in the 37 scripts of the Basic Multilingual Plane that have decimal
+digits (Unicode general category `Nd`). The digits 1 to 9 follow each of them. -/
+def zeros : List Nat :=
+  [0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0,
+    0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620,
+    0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10]
+
+/-- The value of a decimal digit. -/
+def digit (code : Nat) : Option Nat :=
+  (zeros.find? fun start => start ≤ code ∧ code ≤ start + 9).map (code - ·)
+
+def value (digits : List Nat) : Nat :=
+  digits.foldl (fun sum code => sum * 10 + (digit code).getD 0) 0
 
 /-- One or more decimal digits with a value up to `max`. -/
-def Number (digits : List Nat) (max : Nat) : Prop :=
-  digits ≠ [] ∧ (∀ digit ∈ digits, 48 ≤ digit ∧ digit ≤ 57) ∧ value digits ≤ max
+def Number (text : List Nat) (max : Nat) : Prop :=
+  text ≠ [] ∧ (∀ code ∈ characters text, (digit code).isSome) ∧ value (characters text) ≤ max
 
 /-- Empty, or the text of an integer from -1 to 2^31 - 1 with an optional sign.
 
 RFC 3986, section 3.2.3, has `port = *DIGIT`, so a port may be empty and may have leading zeros. The Javadoc of the
 constructors of `java.net.URL` takes -1 for the default port, refuses every other negative number, and has the
-port as an `int`, whose largest value is 2^31 - 1. Fraktor grammar: the text of a URL may write that whole range,
-with a sign `+` or `-` in front of the digits. -/
+port as an `int`, whose largest value is 2^31 - 1. Observed: the text of a URL may write that whole range, with a
+sign `+` or `-` in front of the digits, and the digits may be those of any script. -/
 def Port (text : List Nat) : Prop :=
   text = [] ∨ Number text (2 ^ 31 - 1) ∨ (∃ digits, text = 43 :: digits ∧ Number digits (2 ^ 31 - 1)) ∨
     ∃ digits, text = 45 :: digits ∧ Number digits 1
@@ -83,10 +122,18 @@ def Port (text : List Nat) : Prop :=
 /-- `/`, `?` or `#`, which end an authority (RFC 3986, section 3.2). -/
 def endsAuthority (byte : Nat) : Bool := byte = 47 ∨ byte = 63 ∨ byte = 35
 
+/-- Observed: what no host without brackets has, which is a blank, a control character, one of these ASCII
+delimiters, or one of the 17 characters that turn into a text with an ASCII delimiter under a compatibility
+normalization. -/
+def Delimiter (code : Nat) : Prop :=
+  code ≤ 32 ∨ code = 127 ∨ code ∈ "\"<>:[\\]^`{|}".toList.map Char.toNat ∨
+    code ∈ [0x2047, 0x2048, 0x2049, 0x2100, 0x2101, 0x2105, 0x2106, 0x2a74, 0xfe55, 0xfe56, 0xfe5f, 0xfe6b, 0xff03,
+      0xff0f, 0xff1a, 0xff1f, 0xff20]
+
 open Classical in
 /-- `[address%zone]:port` or `host:port`, where the port and its colon may be missing (RFC 3986, sections 3.2.2 and
 3.2.3). The Javadoc of `java.net.URL` adds the zone, which it calls a scope id. Fraktor grammar: the text of the
-zone and the characters of a host without brackets are not judged. -/
+zone is not judged. -/
 noncomputable def hostAndPort (text : List Nat) : Verdict :=
   if text.head? = some 91 then
     match splitFirst 93 text.tail with
@@ -97,8 +144,11 @@ noncomputable def hostAndPort (text : List Nat) : Verdict :=
       else .refused
   else
     match splitFirst 58 text with
-    | none => .accepted
-    | some (_, port) => if Port port then .accepted else .refused
+    | none => if ∃ code ∈ characters text, Delimiter code then .refused else .accepted
+    | some (host, port) =>
+      if ∃ code ∈ characters host, Delimiter code then .refused
+      else if Port port then .accepted
+      else .refused
 
 /-- Neither a control byte nor a backslash. -/
 def Plain (byte : Nat) : Prop := 32 ≤ byte ∧ byte ≠ 127 ∧ byte ≠ 92
@@ -135,11 +185,18 @@ further protocol is. -/
 def HasAuthority (protocol : List Nat) : Prop :=
   ∃ word ∈ ["http", "https", "ftp", "file", "jrt", "jmod"], IsWord word protocol
 
+/-- Unicode white space (`Zs`, `Zl`, `Zp`) without the no-break spaces U+00A0, U+2007 and U+202F, and the control
+characters U+0009 to U+000D and U+001C to U+001F. -/
+def WhiteSpace (code : Nat) : Prop :=
+  (9 ≤ code ∧ code ≤ 13) ∨ (28 ≤ code ∧ code ≤ 32) ∨ code = 0x1680 ∨
+    (0x2000 ≤ code ∧ code ≤ 0x200a ∧ code ≠ 0x2007) ∨ code ∈ [0x2028, 0x2029, 0x205f, 0x3000]
+
 open Classical in
 /-- A URL that names no archive, from its protocol and what follows the colon. The Javadoc of `java.net.URL` refuses
-an unknown protocol. Observed: `mailto` is known. Fraktor grammar: it needs a text after its colon. -/
+an unknown protocol. Observed: `mailto` is known, and needs a character other than white space after its colon. -/
 noncomputable def known (protocol rest : List Nat) : Verdict :=
-  if IsWord "mailto" protocol then if rest = [] then .refused else .accepted
+  if IsWord "mailto" protocol then
+    if ∃ code ∈ characters rest, ¬ WhiteSpace code then .accepted else .refused
   else if HasAuthority protocol then afterProtocol rest
   else .refused
 

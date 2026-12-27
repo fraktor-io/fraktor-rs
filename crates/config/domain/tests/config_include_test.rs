@@ -99,3 +99,98 @@ fn a_bracketed_host_is_left_to_the_address_parser_without_its_zone() {
   }
   assert_refused(&["http://[::1", "http://[::1]x", "http://[::1]:x"]);
 }
+
+#[test]
+fn a_host_has_no_blank_and_no_ascii_delimiter() {
+  assert_accepted(&[
+    "http://a_b!$&'()*+,;=~%/",
+    "http://\u{e9}\u{3000}",
+    "http://:80",
+    "http:///h h",
+    "http://u@h?a b",
+  ]);
+  for byte in (0..=0x20).chain([0x7f]).chain(*b"\"<>[\\]^`{|}") {
+    let host = char::from(byte);
+    assert_refused(&[&format!("http://a{host}b"), &format!("http://{host}b:80"), &format!("jar:ftp://u@a{host}/!/")]);
+  }
+}
+
+/// These characters turn into text with a delimiter under a compatibility normalization.
+#[test]
+fn a_host_has_no_compatible_form_of_a_delimiter() {
+  let forms = [
+    '\u{2047}', '\u{2048}', '\u{2049}', '\u{2100}', '\u{2101}', '\u{2105}', '\u{2106}', '\u{2a74}', '\u{fe55}',
+    '\u{fe56}', '\u{fe5f}', '\u{fe6b}', '\u{ff03}', '\u{ff0f}', '\u{ff1a}', '\u{ff1f}', '\u{ff20}',
+  ];
+  for form in forms {
+    assert_refused(&[&format!("http://{form}"), &format!("http://u@a{form}b:80/")]);
+    assert_accepted(&[&format!("http://h/{form}"), &format!("http://{form}@h")]);
+  }
+  let taken = (0x80..=0x10ffff).filter_map(char::from_u32).filter(|form| !forms.contains(form));
+  for form in taken {
+    assert_eq!(UrlRule::judge(format!("http://{form}").as_bytes()), UrlVerdict::Accepted, "{form:?}");
+  }
+}
+
+#[test]
+fn a_port_takes_the_decimal_digits_of_every_script_of_the_basic_plane() {
+  let zeros = [
+    0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xde6, 0xe50, 0xed0,
+    0xf20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80, 0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620,
+    0xa8d0, 0xa900, 0xa9d0, 0xa9f0, 0xaa50, 0xabf0, 0xff10,
+  ];
+  assert_eq!(zeros.len(), 37);
+  for form in (0..=0x10ffff).filter_map(char::from_u32) {
+    let code = u32::from(form);
+    let digit = zeros.iter().find(|zero| (**zero..**zero + 10).contains(&code)).map(|zero| code - zero);
+    if matches!(form, '/' | '?' | '#' | '@') || code <= 0x20 {
+      continue;
+    }
+    let expected = |taken: bool| if taken { UrlVerdict::Accepted } else { UrlVerdict::Refused };
+    assert_eq!(UrlRule::judge(format!("http://h:{form}").as_bytes()), expected(digit.is_some()), "{form:?}");
+    // 2147483640 plus the digit is a port up to 2147483647.
+    let last = format!("http://h:214748364{form}");
+    assert_eq!(UrlRule::judge(last.as_bytes()), expected(digit.is_some_and(|digit| digit <= 7)), "{form:?}");
+  }
+  assert_accepted(&["http://h:\u{ff18}0", "http://h:-\u{661}", "http://h:+\u{a621}\u{967}8"]);
+  assert_refused(&["http://h:-\u{662}", "http://h:\u{ff0b}1", "http://h:1\u{bd}", "http://h:\u{660}x"]);
+  assert_eq!(address("http://[::1]:\u{966}".as_bytes()), Some(b"::1".as_slice()));
+}
+
+#[test]
+fn a_mail_address_has_more_than_white_space_before_the_fragment() {
+  assert_accepted(&["mailto:x", "mailto:?", "mailto: x", "mailto:\u{a0}", "mailto:\u{2007}", "mailto:\u{202f}#"]);
+  assert_accepted(&["mailto:\u{85}", "mailto:\u{feff}", "mailto:\u{1}\u{3000}", "jar:mailto:\u{3000}x!/"]);
+  assert_refused(&[
+    "mailto: #x",
+    "mailto:\u{3000}",
+    "mailto:\u{1680}\t\u{2028}",
+    "mailto:\u{b}#",
+    "jar:mailto:\u{3000}!/",
+  ]);
+  let blanks = (0x9..=0xd).chain(0x1c..=0x20).chain([0x1680]).chain(0x2000..=0x2006).chain(0x2008..=0x200a);
+  let blanks: Vec<char> = blanks.chain([0x2028, 0x2029, 0x205f, 0x3000]).filter_map(char::from_u32).collect();
+  for form in (0..=0x10ffff).filter_map(char::from_u32).filter(|form| *form != '#') {
+    let expected = if blanks.contains(&form) { UrlVerdict::Refused } else { UrlVerdict::Accepted };
+    assert_eq!(UrlRule::judge(format!("mailto:{form}#").as_bytes()), expected, "{form:?}");
+  }
+}
+
+/// A byte that belongs to no character is neither a delimiter, nor a digit, nor white space.
+#[test]
+fn a_text_that_is_not_utf_8_is_judged_without_a_panic() {
+  for text in [
+    b"http://h:\xff".as_slice(),
+    b"http://h:\xef\xbc",
+    b"http://h:-\xd9",
+    b"http://h:\xc0\xb1",
+    b"http://h:\xe0\x80\xb1",
+  ] {
+    assert_eq!(UrlRule::judge(text), UrlVerdict::Refused, "{text:?}");
+  }
+  for text in
+    [b"http://h\xff".as_slice(), b"http://\xe2\x84", b"http://\xf0\x9d", b"mailto:\xe3\x80", b"mailto:\xc0\xa0"]
+  {
+    assert_eq!(UrlRule::judge(text), UrlVerdict::Accepted, "{text:?}");
+  }
+}

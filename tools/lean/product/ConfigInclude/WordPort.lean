@@ -1,12 +1,12 @@
 -- SPDX-License-Identifier: Apache-2.0
-import ConfigInclude.Scan
+import ConfigInclude.Chars
 
 /-! The words and the port of `fraktor-config-domain::include` (#3101) against `UrlSpec.lower` and `UrlSpec.Port`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open include.authority_rule include.byte_scan include.url_rule include.url_verdict
+open include.authority_rule include.byte_scan include.char_scan include.url_rule include.url_verdict
 
 @[step]
 theorem to_lower_spec (byte : Std.U8) :
@@ -91,12 +91,12 @@ theorem is_word_spec (input : Slice Std.U8) (first last : Std.Usize) (word : Sli
     constructor <;> intro <;> scalar_tac
 
 theorem fold_ge (digits : List Nat) (sum : Nat) :
-    sum ≤ digits.foldl (fun sum digit => sum * 10 + (digit - 48)) sum := by
+    sum ≤ digits.foldl (fun sum code => sum * 10 + (UrlSpec.digit code).getD 0) sum := by
   induction digits generalizing sum with
   | nil => simp
   | cons head tail ih =>
     simp only [List.foldl_cons]
-    have := ih (sum * 10 + (head - 48))
+    have := ih (sum * 10 + (UrlSpec.digit head).getD 0)
     scalar_tac
 
 @[step]
@@ -104,47 +104,44 @@ theorem is_number_loop_spec (input : Slice Std.U8) (last : Std.Usize) (max : Std
     (idx : Std.Usize) (sum : Std.U32) (h : idx.val ≤ last.val) (hl : last.val ≤ input.val.length)
     (hs : sum.val ≤ max.val) :
     AuthorityRule.is_number_loop input last max idx sum ⦃ r => r.val ≤ last.val ∧
-      (r.val = last.val ↔ (∀ digit ∈ part input idx.val last.val, 48 ≤ digit ∧ digit ≤ 57) ∧
-        (part input idx.val last.val).foldl (fun sum digit => sum * 10 + (digit - 48)) sum.val ≤ max.val) ⦄ := by
+      (r.val = last.val ↔
+        (∀ code ∈ UrlSpec.characters (part input idx.val last.val), (UrlSpec.digit code).isSome) ∧
+        (UrlSpec.characters (part input idx.val last.val)).foldl
+          (fun sum code => sum * 10 + (UrlSpec.digit code).getD 0) sum.val ≤ max.val) ⦄ := by
   unfold AuthorityRule.is_number_loop
   split
-  · have hc := part_cons input idx.val last.val (by scalar_tac) hl
-    have hlt : idx.val ≠ last.val := by scalar_tac
-    step with byte_spec as ⟨i, hi⟩
-    rw [← hi] at hc
+  · have hlt : idx.val ≠ last.val := by scalar_tac
+    step as ⟨o, code, tail, hc, ho⟩
     rw [hc]
     simp only [List.mem_cons, forall_eq_or_imp, List.foldl_cons]
-    have hge := fold_ge (part input (idx.val + 1) last.val) (sum.val * 10 + (i.val - 48))
     split
-    · split
-      · simp only [bind_ok, ↓reduceIte]
-        step as ⟨i1, h1⟩
-        step as ⟨digit, h2⟩
-        have hd : digit.val = i.val - 48 := by scalar_tac
+    · simp only at ho
+      simp only [WP.spec_ok]
+      exact ⟨h, iff_of_false hlt (by simp [ho])⟩
+    · rename_i pair
+      obtain ⟨digit, next⟩ := pair
+      simp only at ho ⊢
+      obtain ⟨hd, h1, h2, ht⟩ := ho
+      have hge := fold_ge tail (sum.val * 10 + digit.val)
+      simp only [hd, Option.getD_some, Option.isSome_some, true_and]
+      change (if digit > max then _ else _) ⦃ _ ⦄
+      split
+      · simp only [WP.spec_ok]
+        exact ⟨h, iff_of_false hlt (by rintro ⟨-, h3⟩; scalar_tac)⟩
+      · step as ⟨i2, h3⟩
+        step as ⟨i3, h4⟩
         split
         · simp only [WP.spec_ok]
           exact ⟨h, iff_of_false hlt (by rintro ⟨-, h3⟩; scalar_tac)⟩
-        · step as ⟨i2, h3⟩
-          step as ⟨i3, h4⟩
-          split
-          · simp only [WP.spec_ok]
-            exact ⟨h, iff_of_false hlt (by rintro ⟨-, h3⟩; scalar_tac)⟩
-          · step as ⟨i4, h5⟩
-            step as ⟨sum1, h6⟩
-            step as ⟨idx1, h7⟩
-            step as ⟨r, h8, h9⟩
-            refine ⟨h8, ?_⟩
-            have hsum : sum1.val = sum.val * 10 + (i.val - 48) := by scalar_tac
-            rw [h9, h7, hsum]
-            have : 48 ≤ i.val ∧ i.val ≤ 57 := by scalar_tac
-            simp [this]
-      · simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-        exact ⟨h, iff_of_false hlt (by rintro ⟨⟨h3, -⟩, -⟩; scalar_tac)⟩
-    · simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-      exact ⟨h, iff_of_false hlt (by rintro ⟨⟨h3, -⟩, -⟩; scalar_tac)⟩
+        · step as ⟨i4, h5⟩
+          step as ⟨sum1, h6⟩
+          step as ⟨r, h8, h9⟩
+          refine ⟨h8, ?_⟩
+          have hsum : sum1.val = sum.val * 10 + digit.val := by scalar_tac
+          rw [h9, hsum, ht]
   · have : idx.val = last.val := by scalar_tac
     simp only [WP.spec_ok]
-    simp [this, part_self, hs]
+    simp [this, part_self, UrlSpec.characters, hs]
 termination_by last.val - idx.val
 decreasing_by scalar_decr_tac
 
@@ -165,12 +162,19 @@ theorem is_number_spec (input : Slice Std.U8) (first last : Std.Usize) (max : St
   · have h4 : first.val = last.val := by scalar_tac
     simp [h4, part_self]
 
+/-- A text that starts with a sign is no number. -/
+theorem no_signed_number (sign : Nat) (text : List Nat) (max : Nat) (h : sign < 128)
+    (hd : UrlSpec.digit sign = none) : ¬ UrlSpec.Number (sign :: text) max := by
+  rintro ⟨-, h1, -⟩
+  have := h1 sign (by rw [characters_ascii sign text h]; exact List.mem_cons_self)
+  simp [hd] at this
+
 theorem port_minus (text : List Nat) : UrlSpec.Port (45 :: text) ↔ UrlSpec.Number text 1 := by
-  simp [UrlSpec.Port, UrlSpec.Number]
+  simp [UrlSpec.Port, no_signed_number 45 text _ (by decide) (by decide)]
 
 theorem port_plus (text : List Nat) :
     UrlSpec.Port (43 :: text) ↔ UrlSpec.Number text (2 ^ 31 - 1) := by
-  simp [UrlSpec.Port, UrlSpec.Number]
+  simp [UrlSpec.Port, no_signed_number 43 text _ (by decide) (by decide)]
 
 theorem port_plain (head : Nat) (text : List Nat) (h1 : head ≠ 45) (h2 : head ≠ 43) :
     UrlSpec.Port (head :: text) ↔ UrlSpec.Number (head :: text) (2 ^ 31 - 1) := by

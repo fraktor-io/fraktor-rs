@@ -4,14 +4,12 @@ pekko_source: '`WireConfig.scala:76-82`; Lightbend `config` v1.4.9 (#974): `HOCO
 current_behavior: >-
   Pekko v2.0.0 reads the manifest `CF` with Lightbend `config` v1.4.9, which leaves the text of `include url()` to `java.net.URL`.
   `HOCON.md`, RFC 3986, and the Javadoc of `java.net.URL` and `JarURLConnection` do not settle every text, so the answers of
-  `WireConfig.parseString` (`WireConfig.scala:81`), seen from outside on JDK 21, 25, and 26, do. fraktor still differs in these rules.
-  Host: Pekko refuses blanks, control bytes, the ASCII delimiters `"<>[\]^`, the backtick, and `{|}`, and 17 other characters that
-  are compatible forms of delimiters. Port: Pekko takes the decimal digits of every script in the Basic Multilingual Plane.
-  `mailto`: Pekko needs a character other than Unicode white space in front of the fragment. IPv6 address: Pekko takes leading
-  zeros (`::00001`, and a dotted part of up to 15 characters), and refuses an empty zone and a zone with a control byte, `[`, or
-  a backslash. A text that fraktor refuses and Pekko accepts fails with `NotSerializable`.
+  `WireConfig.parseString` (`WireConfig.scala:81`), seen from outside on JDK 21, 25, and 26, do. fraktor still differs in the
+  IPv6 address between brackets: Pekko takes leading zeros (`::00001`, and a dotted part of up to 15 characters), and refuses an
+  empty zone and a zone with a control byte, `[`, or a backslash. A text that fraktor refuses and Pekko accepts fails with
+  `NotSerializable`.
 issue: '#3160'
 resolution_plan: >-
-  #3160 is done in three pull requests. The second one settles the host, the port, and `mailto`. The third one settles the IPv6
-  address, removes `UrlVerdict::AcceptedIfIpv6`, and deletes this file.
+  #3160 is done in three pull requests, of which the last one remains. It settles the IPv6 address and its zone, removes
+  `UrlVerdict::AcceptedIfIpv6`, and deletes this file.
 status: open
