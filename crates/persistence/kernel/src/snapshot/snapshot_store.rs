@@ -16,7 +16,7 @@
 
 //! The actor of a snapshot store plugin (`SnapshotStore.scala:29-190`).
 
-use alloc::{boxed::Box, string::String};
+use alloc::boxed::Box;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventStream,
   message::Message,
   pattern::circuit_breaker::CircuitBreaker,
-  serialization::{Serialization, SerializationExtension, SerializerId},
+  serialization::{Serialization, SerializationExtension, SerializerId, Serializers},
   sync::Arc,
 };
 use fraktor_actor_port::execution_host;
@@ -352,11 +352,7 @@ fn encode_snapshot(
 ) -> Result<SnapshotRecord, ActorError> {
   let serializer = serialization.find_serializer_for(payload)?;
   let bytes = serializer.to_binary(payload)?;
-  let manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
-    string_manifest.manifest(payload).into_owned()
-  } else {
-    String::new()
-  };
+  let manifest = Serializers::manifest_for(serializer.as_ref(), payload, serialization.types())?.into_owned();
   Ok(SnapshotRecord {
     persistence_id: metadata.persistence_id.clone(),
     sequence_nr: metadata.sequence_nr,

@@ -21,7 +21,7 @@ use alloc::{string::String, vec::Vec};
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   message::Message,
-  serialization::{Serialization, SerializationError, SerializerId},
+  serialization::{Serialization, SerializationError, SerializerId, Serializers},
   sync::Arc,
 };
 use fraktor_persistence_port::journal::JournalRecord;
@@ -52,21 +52,19 @@ pub struct PersistentRepr {
 impl PersistentRepr {
   /// Encodes this envelope into a [`JournalRecord`] using the actor system's [`Serialization`] registry.
   ///
-  /// The serializer's own string manifest is recorded in [`JournalRecord::manifest`] for decoding,
-  /// while the event-adapter manifest (`self.manifest`) is carried separately in
-  /// [`JournalRecord::adapter_manifest`].
+  /// The manifest that the serializer asks for ([`Serializers::manifest_for`]) is recorded in
+  /// [`JournalRecord::manifest`] for decoding, while the event-adapter manifest (`self.manifest`)
+  /// is carried separately in [`JournalRecord::adapter_manifest`].
   ///
   /// # Errors
   ///
-  /// Returns [`SerializationError`] if no serializer is bound for `self.payload` or binary
-  /// encoding fails.
+  /// Returns [`SerializationError`] if no serializer is bound for `self.payload`, binary
+  /// encoding fails, or the serializer asks for a type name that is not registered.
   pub fn to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError> {
     let serializer = serialization.find_serializer_for(&self.payload)?;
     let bytes = serializer.to_binary(&self.payload)?;
-    let serializer_manifest = match serializer.as_string_manifest().map(|s| s.manifest(&self.payload)) {
-      | Some(manifest) if !manifest.is_empty() => Arc::from(manifest),
-      | _ => Arc::default(),
-    };
+    let manifest = Serializers::manifest_for(serializer.as_ref(), &self.payload, serialization.types())?;
+    let serializer_manifest = if manifest.is_empty() { Arc::default() } else { Arc::from(manifest) };
     Ok(JournalRecord {
       persistence_id: Arc::clone(&self.persistence_id),
       sequence_nr: self.sequence_nr,
