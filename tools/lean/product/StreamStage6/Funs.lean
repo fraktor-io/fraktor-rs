@@ -531,6 +531,65 @@ def async_time.timeout_check_interval.TimeoutCheckInterval.of
     then ok lower
     else ok half
 
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::{fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence}::clamp_interval]:
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 42:2-48:3
+    Visibility: public -/
+def async_time.timer_cadence.TimerCadence.clamp_interval
+  (interval_nanos : Std.I64) : Result Std.I64 := do
+  if interval_nanos < 1#i64
+  then ok 1#i64
+  else ok interval_nanos
+
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::{fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence}::fixed_delay]:
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 52:2-54:3
+    Visibility: public -/
+def async_time.timer_cadence.TimerCadence.fixed_delay
+  (interval_nanos : Std.I64) :
+  Result async_time.timer_cadence.TimerCadence
+  := do
+  let i ← async_time.timer_cadence.TimerCadence.clamp_interval interval_nanos
+  ok (async_time.timer_cadence.TimerCadence.FixedDelay i)
+
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::{fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence}::fixed_rate]:
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 58:2-60:3
+    Visibility: public -/
+def async_time.timer_cadence.TimerCadence.fixed_rate
+  (interval_nanos : Std.I64) :
+  Result async_time.timer_cadence.TimerCadence
+  := do
+  let i ← async_time.timer_cadence.TimerCadence.clamp_interval interval_nanos
+  ok (async_time.timer_cadence.TimerCadence.FixedRate i)
+
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::{fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence}::is_repeating]:
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 64:2-66:3
+    Visibility: public -/
+def async_time.timer_cadence.TimerCadence.is_repeating
+  (self : async_time.timer_cadence.TimerCadence) : Result Bool := do
+  let b ←
+    match self with
+    | async_time.timer_cadence.TimerCadence.Once => ok true
+    | async_time.timer_cadence.TimerCadence.FixedDelay _ => ok false
+    | async_time.timer_cadence.TimerCadence.FixedRate _ => ok false
+  ok (¬ b)
+
+/-- [fraktor_stream_kernel_domain::async_time::timer_cadence::{fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence}::next_deadline]:
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 71:2-77:3
+    Visibility: public -/
+def async_time.timer_cadence.TimerCadence.next_deadline
+  (self : async_time.timer_cadence.TimerCadence) (scheduled_deadline : Std.I64)
+  (now : Std.I64) :
+  Result (Option Std.I64)
+  := do
+  match self with
+  | async_time.timer_cadence.TimerCadence.Once => ok none
+  | async_time.timer_cadence.TimerCadence.FixedDelay interval_nanos =>
+    let i ← lift (core.num.I64.wrapping_add now interval_nanos)
+    ok (some i)
+  | async_time.timer_cadence.TimerCadence.FixedRate interval_nanos =>
+    let i ←
+      lift (core.num.I64.wrapping_add scheduled_deadline interval_nanos)
+    ok (some i)
+
 /-- [fraktor_stream_kernel_domain::async_time::timer_slot::{fraktor_stream_kernel_domain::async_time::timer_slot::TimerSlot}::new]:
     Source: 'crates/stream/kernel-domain/src/async_time/timer_slot.rs', lines 36:2-38:3
     Visibility: public -/

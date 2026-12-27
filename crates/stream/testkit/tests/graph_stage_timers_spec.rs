@@ -24,19 +24,29 @@ extern crate fraktor_actor;
 
 use std::{
   fmt::Debug,
-  sync::{Arc, Mutex},
-  time::Duration,
+  sync::{mpsc, Arc, Mutex},
+  thread,
+  time::{Duration, Instant},
 };
 
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, setup::ActorSystemSetup};
 use fraktor_stream_kernel::{
-  async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
+  async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   kernel::{
+    attributes::{Attributes, SyncProcessingLimitAttribute},
     error::StreamError,
+    interpreter::GraphInterpreter,
+    materializer::StreamMaterializer,
     shape::{InletId, OutletId},
+    stage::callback::AsyncCallback,
     stage::{InHandler, OutHandler, StageContext, StageLogic},
+    stage_actor::StreamSupervisor,
   },
 };
 use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
+
+use crate::stream_test_kit_spec::dilated;
 
 const TEST_SINGLE_TIMER: TimerKey = TimerKey::new(1);
 const TEST_SINGLE_TIMER_RESUBMIT: TimerKey = TimerKey::new(2);
@@ -272,4 +282,92 @@ fn graph_stage_timer_support_must_propagate_error_if_on_timer_throws_an_exceptio
   let mut probe = AsyncTimeProbe::<i32, i32>::manual(throwing);
   probe.request(1);
   assert_eq!(probe.expect_error().to_string(), "Expected exception to the rule");
+}
+
+fn timed_stage(registry: &StageTimerRegistry, handler: impl TimerHandler + 'static) -> GraphInterpreter {
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  registry.install(&mut stage, 0, Box::new(handler));
+  GraphInterpreter::new(vec![stage], vec![])
+}
+
+#[test]
+fn graph_stage_timer_support_must_fire_fixed_rate_without_drift() {
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+  let timers = registry.stage_timers(0);
+  let mut interpreter =
+    timed_stage(&registry, TestStageTimer { log: Arc::default(), tick_count: 0, timers: timers.clone() });
+  interpreter.init();
+  timers.schedule_at_fixed_rate(TICK, ms(30), ms(100));
+  clock.advance(ms(225));
+  for deadline in [130_000_000, 230_000_000] {
+    assert_eq!(registry.fire_due(&mut interpreter, 1), 1);
+    assert_eq!(registry.next_deadline(), Some(deadline));
+  }
+  assert_eq!(registry.fire_due(&mut interpreter, 1), 0);
+  clock.advance(ms(5));
+  assert_eq!(registry.fire_due(&mut interpreter, 1), 1);
+  assert_eq!(registry.next_deadline(), Some(330_000_000));
+}
+
+struct InterleavingTimer {
+  events: mpsc::Sender<&'static str>,
+  callback: AsyncCallback<()>,
+  ticks: usize,
+}
+
+impl TimerHandler for InterleavingTimer {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    self.ticks += 1;
+    self.events.send("tick").expect("record timer");
+    if self.ticks == 1 {
+      self.callback.invoke(());
+    } else if self.ticks == 3 {
+      cx.complete_stage();
+    }
+    Ok(())
+  }
+}
+
+#[test]
+fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() {
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites());
+  let mut system = ActorSystem::with_setup("FixedRateStage", Arc::new(ChannelBoundary::new()), setup);
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let shared = SharedClock::new(clock.clone());
+  let registry = StageTimerRegistry::new(shared.clone());
+  let attrs = Attributes::from_attribute(SyncProcessingLimitAttribute::new(1));
+  let materializer = StreamMaterializer::from_attributes(attrs).with_supervisor(&supervisor).with_clock(shared);
+  let (events, received) = mpsc::channel();
+  let mut stage = StageLogic::new(vec![], vec![]);
+  let side = events.clone();
+  let callback = stage.async_callback(move |_, ()| {
+    side.send("async").expect("record callback");
+    Ok(())
+  });
+  let timers = registry.stage_timers(0);
+  stage.set_pre_start(move |cx| {
+    cx.set_keep_going(true);
+    timers.schedule_at_fixed_rate(TICK, ms(10), ms(10));
+    clock.advance(ms(35));
+    Ok(())
+  });
+  registry.install(&mut stage, 0, Box::new(InterleavingTimer { events, callback, ticks: 0 }));
+  materializer
+    .materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), Some(registry.clone()))
+    .expect("stage");
+  let deadline = Instant::now() + dilated(Duration::from_secs(3));
+  while registry.has_handler(0) && Instant::now() < deadline {
+    system.run_until_idle();
+    thread::yield_now();
+  }
+  materializer.shutdown();
+  system.run_until_idle();
+  assert_eq!(received.try_iter().collect::<Vec<_>>(), ["tick", "async", "tick", "tick"]);
+  assert_eq!(registry.queued(), 0);
 }

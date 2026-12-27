@@ -15,6 +15,12 @@ stage 6A Quint specifications:
 | `cancelled_timer_never_fires` | `stream_timers_timeout.qnt` | `cancelTimer` / `deliverTimerMsg`, `staleOrCancelledGenNeverFires` |
 | `stale_generation_never_fires` | `stream_timers_timeout.qnt` | `deliverTimerMsg`, `staleOrCancelledGenNeverFires` |
 | `once_timer_fires_and_deactivates` | `stream_timers_timeout.qnt` | `deliverTimerMsg` |
+| `clamp_interval_positive` | `stage_timer_cadence_contract.qnt` | positive `INTERVAL` for a progressing clock |
+| `repeating_periods` | `stage_timer_cadence_contract.qnt` | `rate`, `delay` |
+| `once_never_reschedules` | `stage_timer_cadence_contract.qnt` | `onceDeactivatesAfterFire` |
+| `fixed_delay_advances_from_now` | `stage_timer_cadence_contract.qnt` | `fixedDelayShiftsFromNow` |
+| `fixed_rate_advances_from_scheduled_deadline` | `stage_timer_cadence_contract.qnt` | `fixedRatePhaseLocked` |
+| `fixed_rate_repeating_and_once_non_repeating` | `stage_timer_cadence_contract.qnt` | `repeatingStaysActive`, `onceDeactivatesAfterFire` |
 | `idle_not_expired_at_activity` | `stream_timers_timeout.qnt` | `timeoutExpire` (only after the deadline) |
 | `backpressure_not_expired_after_pull` | `stream_timers_timeout.qnt` | `timeoutExpire` (only while waiting for demand) |
 | `keep_alive_injects_only_after_deadline` | `stream_timers_timeout.qnt` | `keepAliveInject` |
@@ -591,5 +597,53 @@ theorem asked_predicate_decides (how : WrappedStreamEnd) (finishing limit failur
     simp [asked, verdict, async_time.restart_conditions.RestartConditions.new,
       async_time.restart_conditions.RestartConditions.asks_predicate,
       async_time.restart_conditions.RestartConditions.restarts]
+
+open async_time.timer_cadence
+
+/- Informal: an interval must advance the clock by at least one nanosecond. Preserve
+every positive period (Scheduler.scala:267-283) and use the smallest step otherwise. -/
+theorem clamp_interval_positive (n : I64) :
+    TimerCadence.clamp_interval n ⦃ r => 1 ≤ r.val ∧ (1 ≤ n.val → r = n) ∧ (n.val ≤ 0 → r.val = 1) ⦄ := by
+  unfold TimerCadence.clamp_interval
+  split <;> simp <;> scalar_tac
+
+/- Informal: both repeating operations retain the chosen schedule and normalize the
+period before registration (GraphStage.scala:2024-2036,2058-2070). -/
+theorem repeating_periods (n : I64) :
+    (TimerCadence.fixed_rate n ⦃ c => ∃ p, c = .FixedRate p ∧ p.val = max 1 n.val ⦄) ∧
+    (TimerCadence.fixed_delay n ⦃ c => ∃ p, c = .FixedDelay p ∧ p.val = max 1 n.val ⦄) := by
+  unfold TimerCadence.fixed_rate TimerCadence.fixed_delay TimerCadence.clamp_interval
+  split <;> simp <;> scalar_tac
+
+/- Informal: a single shot has no successor, even when delivered late
+(GraphStage.scala:1947-1975,1999-2006, onceDeactivatesAfterFire). -/
+theorem once_never_reschedules (deadline now : I64) :
+    TimerCadence.next_deadline .Once deadline now = ok none := by
+  rfl
+
+/- Informal: a delay starts at delivery, independently of the original deadline
+(GraphStage.scala:2024-2036, fixedDelayShiftsFromNow). The clock is signed modulo 2^64. -/
+theorem fixed_delay_advances_from_now (period deadline now : I64) :
+    ∃ t, TimerCadence.next_deadline (.FixedDelay period) deadline now = ok (some t) ∧
+      t.val = (now.val + period.val).bmod (2 ^ 64) := by
+  exact ⟨core.num.I64.wrapping_add now period,
+    by simp [TimerCadence.next_deadline, lift], core.num.I64.wrapping_add_val_eq _ _⟩
+
+/- Informal: the next scheduled instant stays on the original phase for any delivery time,
+including missed periods and clock wrap (GraphStage.scala:2058-2070, Scheduler.scala:267-283,
+fixedRatePhaseLocked). -/
+theorem fixed_rate_advances_from_scheduled_deadline (period deadline now : I64) :
+    ∃ t, TimerCadence.next_deadline (.FixedRate period) deadline now = ok (some t) ∧
+      t.val = (deadline.val + period.val).bmod (2 ^ 64) := by
+  exact ⟨core.num.I64.wrapping_add deadline period,
+    by simp [TimerCadence.next_deadline, lift], core.num.I64.wrapping_add_val_eq _ _⟩
+
+/- Informal: both periodic callbacks keep the timer registered, a single shot consumes
+the registration (GraphStage.scala:1947-2065, repeatingStaysActive). -/
+theorem fixed_rate_repeating_and_once_non_repeating (period : I64) :
+    TimerCadence.is_repeating .Once = ok false ∧
+    TimerCadence.is_repeating (.FixedDelay period) = ok true ∧
+    TimerCadence.is_repeating (.FixedRate period) = ok true := by
+  simp [TimerCadence.is_repeating]
 
 end StreamStage6.Proofs

@@ -5156,6 +5156,23 @@
     ],
     "scope": "The logs of a stage that fails in preStart, in a port event or in postStop: whether each error is logged, and at the failure level of the LogLevels attribute that StageLogic::set_attributes stored, with the cause that LogPublisher::warning_with_cause carries at Warning. The cancellation strategy that set_attributes derives is outside this scope."
   },
+  "stream-stage-timer-cadence": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#clamp_interval_positive",
+      "tools/lean/product/StreamStage6/Proofs.lean#repeating_periods",
+      "tools/lean/product/StreamStage6/Proofs.lean#once_never_reschedules",
+      "tools/lean/product/StreamStage6/Proofs.lean#fixed_delay_advances_from_now",
+      "tools/lean/product/StreamStage6/Proofs.lean#fixed_rate_advances_from_scheduled_deadline",
+      "tools/lean/product/StreamStage6/Proofs.lean#fixed_rate_repeating_and_once_non_repeating"
+    ],
+    "mbt": [
+      "stream-stage-timer-cadence"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt#invariant"
+    ],
+    "scope": "StageTimers and TimerCadence preserve scheduled phase for fixed rate, start fixed delay at delivery, and discard superseded callbacks for the same key."
+  },
   "stream-std-blocking-byte-sink": {
     "mbt": [
       "stream-std-blocking-byte-sink"

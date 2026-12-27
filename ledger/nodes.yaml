@@ -35009,6 +35009,13 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_stage_timers_spec.rs
+    tests_not_counted:
+    - test: graph_stage_timer_support_must_fire_fixed_rate_without_drift
+      kind: auxiliary
+      reason: "遅れた固定周期タイマーの予定時刻を確認する補助試験（#2790）。GraphStageTimersSpec.scala の原典6件には含まれない。"
+    - test: graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor
+      kind: auxiliary
+      reason: "固定周期タイマーが遅れを取り戻す間の非同期入力の順序を確認する補助試験（#2790）。GraphStageTimersSpec.scala の原典6件には含まれない。"
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphUnzipSpec.scala

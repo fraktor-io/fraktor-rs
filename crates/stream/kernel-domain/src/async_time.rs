@@ -35,6 +35,7 @@ mod throttle_mode;
 mod throttle_rate;
 mod throttle_rate_error;
 mod timeout_check_interval;
+mod timer_cadence;
 mod timer_slot;
 mod wrapped_stream_end;
 
@@ -51,5 +52,9 @@ pub use throttle_mode::ThrottleMode;
 pub use throttle_rate::ThrottleRate;
 pub use throttle_rate_error::ThrottleRateError;
 pub use timeout_check_interval::TimeoutCheckInterval;
+pub use timer_cadence::TimerCadence;
 pub use timer_slot::TimerSlot;
 pub use wrapped_stream_end::WrappedStreamEnd;
+
+#[cfg(test)]
+mod timer_cadence_test;

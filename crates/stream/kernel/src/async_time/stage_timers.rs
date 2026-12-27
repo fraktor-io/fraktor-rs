@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use fraktor_stream_kernel_domain::async_time::TimerCadence;
+
 use super::{SharedClock, TimerKey, TimerRegistryState};
 use crate::kernel::sync::{LockCell, Weak};
 
@@ -39,26 +41,31 @@ impl StageTimers {
 
   /// Schedules `key` to fire once after `delay`, replacing its active timer (`scheduleOnce`).
   pub fn schedule_once(&self, key: TimerKey, delay: Duration) {
-    let deadline = self.clock.now_nanos().wrapping_add(SharedClock::nanos_of(delay));
-    let waker = self.registry.upgrade().and_then(|registry| {
-      registry.with(|state| {
-        state.schedule(self.stage_id, key, deadline, None);
-        state.waker_clone()
-      })
-    });
-    if let Some(waker) = waker {
-      waker();
-    }
+    self.schedule(key, delay, TimerCadence::Once);
   }
 
-  /// Schedules `key` to fire after `initial_delay` and then every `delay`, replacing its
-  /// active timer (`scheduleWithFixedDelay`).
+  /// Fires after `initial_delay`, then waits `delay` after each firing, replacing the active
+  /// timer for `key` (`scheduleWithFixedDelay`).
   pub fn schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration) {
+    self.schedule(key, initial_delay, TimerCadence::fixed_delay(SharedClock::nanos_of(delay)));
+  }
+
+  /// Fires after `initial_delay` and then at a fixed rate, replacing the active timer for `key`
+  /// (`scheduleAtFixedRate`, `GraphStage.scala:2058-2084`).
+  ///
+  /// Each deadline advances by `interval` from the previous scheduled deadline. Late delivery
+  /// can therefore cause a burst of callbacks as the timer catches up. Use
+  /// [`schedule_with_fixed_delay`](Self::schedule_with_fixed_delay) to space out late firings.
+  /// A zero interval advances by one nanosecond.
+  pub fn schedule_at_fixed_rate(&self, key: TimerKey, initial_delay: Duration, interval: Duration) {
+    self.schedule(key, initial_delay, TimerCadence::fixed_rate(SharedClock::nanos_of(interval)));
+  }
+
+  fn schedule(&self, key: TimerKey, initial_delay: Duration, cadence: TimerCadence) {
     let deadline = self.clock.now_nanos().wrapping_add(SharedClock::nanos_of(initial_delay));
-    let interval = SharedClock::nanos_of(delay).max(1);
     let waker = self.registry.upgrade().and_then(|registry| {
       registry.with(|state| {
-        state.schedule(self.stage_id, key, deadline, Some(interval));
+        state.schedule(self.stage_id, key, deadline, cadence);
         state.waker_clone()
       })
     });

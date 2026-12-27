@@ -58,6 +58,7 @@ mod resting_system;
 mod retry_flow_mbt_test;
 mod scan_partitioned_user_panic_mbt_test;
 mod stage_error_log_mbt_test;
+mod stage_timer_cadence_mbt_test;
 mod started_supervisor;
 mod step_executor;
 mod stream_snapshot_collection_mbt_test;

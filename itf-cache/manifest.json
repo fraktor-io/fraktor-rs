@@ -29456,6 +29456,106 @@
       "qnt_closure_hash": "0e5d7bf0c5d256d602619aceeb4b4b886aeb1f62b5f76cad14b543ce41ba3e5c",
       "itf_json_hash": "805e05594cdf7fcc0d469d86ccadc52925724d6326799590d94b29317bf6fffa"
     },
+    "stage_timer_cadence_contract/fixedDelayDriftsOnLateFireTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/fixedDelayDriftsOnLateFireTest.itf.json",
+      "kind": "test",
+      "test": "fixedDelayDriftsOnLateFireTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "cdf3f9424b32bcadff78ff0c2e455d25ffeb2d112fd487e9ad7646da2d3d551d"
+    },
+    "stage_timer_cadence_contract/fixedRateCancelStopsRepeatsTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/fixedRateCancelStopsRepeatsTest.itf.json",
+      "kind": "test",
+      "test": "fixedRateCancelStopsRepeatsTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "22a0f7bcad8064871c326571d50041fa26e165e1d4a22dee4a9d62edb501dcc5"
+    },
+    "stage_timer_cadence_contract/fixedRateCatchesUpOnLateFireTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/fixedRateCatchesUpOnLateFireTest.itf.json",
+      "kind": "test",
+      "test": "fixedRateCatchesUpOnLateFireTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "83044efcfae1a85b598fe7a6d0e6cbfbf99cacd53c2739433b6794062cc11f4d"
+    },
+    "stage_timer_cadence_contract/mutantDeactivateTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/mutantDeactivateTest.itf.json",
+      "kind": "test",
+      "test": "mutantDeactivateTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "d07464cbcf1331b42335edae366d74e65f5885d3af4589446290f9c9ff934c4a"
+    },
+    "stage_timer_cadence_contract/mutantDelayTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/mutantDelayTest.itf.json",
+      "kind": "test",
+      "test": "mutantDelayTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "41a892f3a45742871091bbb33578e92d3d6efca1214c0216991f1fcccc59abc3"
+    },
+    "stage_timer_cadence_contract/mutantRateTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/mutantRateTest.itf.json",
+      "kind": "test",
+      "test": "mutantRateTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "36f63e10aed5de598639e813ffb3ac91f44afbdfa07d77d47f61f6d2fa1974c8"
+    },
+    "stage_timer_cadence_contract/mutantReplaceTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/mutantReplaceTest.itf.json",
+      "kind": "test",
+      "test": "mutantReplaceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "63db372697ef231195ae797df41c0086904589748f8f3afd6fd47e1453f2f313"
+    },
+    "stage_timer_cadence_contract/onceFiresOnceTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/onceFiresOnceTest.itf.json",
+      "kind": "test",
+      "test": "onceFiresOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "629a7fff5fb3fa3f506bf27db71d8b5c7281e83c4962bf19ad242e01dcde948b"
+    },
+    "stage_timer_cadence_contract/rescheduleReplacesFixedRateWithOnceTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/rescheduleReplacesFixedRateWithOnceTest.itf.json",
+      "kind": "test",
+      "test": "rescheduleReplacesFixedRateWithOnceTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "dc90eb8ff3b43faac4d440992ed7ad51dc522fbb198e9922709805d7011c581b"
+    },
+    "stage_timer_cadence_contract/staleInFlightFiringDroppedTest": {
+      "spec": "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt",
+      "trace": "itf-cache/traces/stage_timer_cadence_contract/staleInFlightFiringDroppedTest.itf.json",
+      "kind": "test",
+      "test": "staleInFlightFiringDroppedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "9e3e6e9aad2f70e0b2308f447ef82ba4446b30b9b8306cd92d2f48ae10e00eeb",
+      "itf_json_hash": "3412f87e63df97e9d4d59d7d0df79d46a8b2f3bb6bee48f2809a91e7eaff98ba"
+    },
     "std_affinity_pool_impl/init": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_affinity_pool_impl.qnt",
       "trace": "itf-cache/traces/std_affinity_pool_impl/init.itf.json",
