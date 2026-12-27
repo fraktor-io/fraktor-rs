@@ -91,6 +91,12 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
+    step:   "Stream typed MBT",
+    args:   &["-p", "fraktor-stream-typed", "--test", "stream_typed_actor_source_sink_mbt_test"],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(4),
     step:   "Stream bundle MBT",
     args:   &["-p", "fraktor-stream", "--test", "hub_contract", "--test", "stream_supervisor_hierarchy_mt_mbt"],
     filter: None,

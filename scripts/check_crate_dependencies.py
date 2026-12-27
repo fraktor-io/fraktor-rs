@@ -138,7 +138,8 @@ ALLOWED = {
         STREAM_ADAPTOR_ZSTD,
     },
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
-    STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL},
+    # The typed and classic actor sinks share TerminalSignal from the stream kernel domain.
+    STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL, STREAM_KERNEL_DOMAIN},
     TESTKIT: {PORT, KERNEL, KERNEL_DOMAIN, ADAPTOR_STD, BUNDLE},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
     TESTKIT_ITF: set(),
@@ -165,7 +166,8 @@ DEV_ONLY = {
     STREAM_BUNDLE: {BUNDLE, PORT, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
     # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
     STREAM_TESTKIT: {KERNEL},
-    STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
+    # The typed source and sink tests replay cached Quint traces through the ITF testkit.
+    STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED, TESTKIT_ITF},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_ITF, TESTKIT_PBT},
