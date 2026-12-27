@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 name: Ignored tests
 
 # Every night, the ignored tests run and the reasons of their #[ignore] are
@@ -36,12 +37,75 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/check_ignored_tests.py --annotate closed --repo "$GITHUB_REPOSITORY" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # The ignored tests of the workspace and of tools/kernel-source-tests in one
+  # job passed 60 minutes, so they are split by crate family (#3177). `rest` is
+  # the whole workspace without the crates the other shards name, so a new crate
+  # runs there without a registration. `-p` builds without the features that
+  # `--workspace` turns on through other members: `actor` asks for
+  # `fraktor-actor/tokio`, so no test behind that feature is ever left out.
+  # `xtask check-workflows` compares the shards with `IGNORED_TEST_SHARDS`.
   run:
-    name: cargo test -- --ignored
+    name: cargo test -- --ignored (${{ matrix.shard }})
+    # GitHub's runners, not fraktor-pr, whose machines are for pull requests.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      # Leaves most of the 20 GitHub-hosted jobs that run at once to PR checks.
+      max-parallel: 4
+      matrix:
+        include:
+          # The kernel's unit tests build through tools/kernel-source-tests
+          # (#1021) with the features ci.yml's quint job runs its replays with.
+          - shard: kernel-source-tests
+            selection: >-
+              --manifest-path tools/kernel-source-tests/Cargo.toml --lib
+              --no-default-features --features test-support,blocking-api
+          - shard: persistence
+            selection: >-
+              -p fraktor-persistence-adaptor-std
+              -p fraktor-persistence-kernel
+          - shard: persistence-typed
+            selection: -p fraktor-persistence-typed
+          - shard: stream
+            selection: >-
+              -p fraktor-stream
+              -p fraktor-stream-kernel
+          - shard: actor
+            selection: >-
+              -p fraktor-actor
+              -p fraktor-actor-adaptor-embassy
+              -p fraktor-actor-adaptor-std
+              -p fraktor-actor-adaptor-tokio
+              -p fraktor-actor-kernel
+              --features fraktor-actor/tokio
+          - shard: actor-testkit
+            selection: >-
+              -p fraktor-testkit
+              -p fraktor-testkit-typed
+          - shard: remote
+            selection: >-
+              -p fraktor-remote
+              -p fraktor-remote-kernel
+          - shard: rest
+            selection: >-
+              --workspace
+              --exclude fraktor-persistence-adaptor-std
+              --exclude fraktor-persistence-kernel
+              --exclude fraktor-persistence-typed
+              --exclude fraktor-stream
+              --exclude fraktor-stream-kernel
+              --exclude fraktor-actor
+              --exclude fraktor-actor-adaptor-embassy
+              --exclude fraktor-actor-adaptor-std
+              --exclude fraktor-actor-adaptor-tokio
+              --exclude fraktor-actor-kernel
+              --exclude fraktor-testkit
+              --exclude fraktor-testkit-typed
+              --exclude fraktor-remote
+              --exclude fraktor-remote-kernel
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -59,10 +123,5 @@ jobs:
       - uses: ./.github/actions/quint-evaluator
         with:
           token: ${{ github.token }}
-      # The kernel's unit tests build through tools/kernel-source-tests (#1021)
-      # with the features ci.yml's quint job runs its replays with.
-      - name: workspace
-        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace --no-fail-fast -- --ignored
-      - name: kernel source tests
-        if: ${{ !cancelled() }}
-        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored
+      - name: ignored tests
+        run: PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked ${{ matrix.selection }} --no-fail-fast -- --ignored

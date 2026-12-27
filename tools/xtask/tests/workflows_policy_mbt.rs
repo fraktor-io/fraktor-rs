@@ -1109,28 +1109,34 @@ fn rejects_ignored_test_fail_fast() {
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
   let path = root.path().join(".github/workflows/ignored-tests.yml");
   let original = fs::read_to_string(&path).unwrap();
-  for step in ["workspace", "kernel source tests"] {
-    let marker = format!("- name: {step}\n");
-    let (before, after) = original.split_once(&marker).unwrap();
-    let guard = "        if: ${{ !cancelled() }}\n";
-    let unguarded = after.strip_prefix(guard).unwrap_or(after);
-    let mut cases = vec![
-      (after.replacen(" --no-fail-fast", "", 1), "requires cargo test --no-fail-fast"),
-      (format!("        if: false\n{unguarded}"), "has an unexpected condition"),
-      (format!("        continue-on-error: true\n{after}"), "must propagate failures"),
-    ];
-    if step == "kernel source tests" {
-      cases.push((unguarded.to_owned(), "has an unexpected condition"));
-    }
-    for (changed, diagnostic) in cases {
-      fs::write(&path, format!("{before}{marker}{changed}")).unwrap();
-      let output = cli(root.path()).output().unwrap();
-      let reason = format!("ignored-tests.yml: {step} {diagnostic}");
-      assert_eq!(
-        (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
-        (Some(1), Some(reason.as_str())),
-      );
-    }
+  let step = "      - name: ignored tests\n";
+  let shards = "the shards differ from IGNORED_TEST_SHARDS (#3177)";
+  let every_shard = "every shard must run and propagate failures";
+  for (from, to, diagnostic) in [
+    (" --no-fail-fast", String::new(), "ignored tests requires cargo test --no-fail-fast"),
+    (step, format!("{step}        if: false\n"), "ignored tests has an unexpected condition"),
+    (step, format!("{step}        continue-on-error: true\n"), "ignored tests must propagate failures"),
+    ("fail-fast: false", "fail-fast: true".into(), "a failing shard must not cancel the others"),
+    ("    timeout-minutes: 45\n", "    timeout-minutes: 45\n    if: false\n".into(), every_shard),
+    ("    timeout-minutes: 45\n", "    timeout-minutes: 45\n    continue-on-error: true\n".into(), every_shard),
+    ("              -p fraktor-remote-kernel\n", String::new(), shards),
+    ("              --exclude fraktor-remote\n", "              --exclude fraktor-edge-kernel\n".into(), shards),
+    ("              --features fraktor-actor/tokio\n", String::new(), shards),
+    (
+      "          - shard: persistence-typed\n            selection: -p fraktor-persistence-typed\n",
+      String::new(),
+      shards,
+    ),
+  ] {
+    assert_eq!(original.matches(from).count(), 1, "{from}");
+    fs::write(&path, original.replace(from, &to)).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let reason = format!("ignored-tests.yml: {diagnostic}");
+    assert_eq!(
+      (output.status.code(), String::from_utf8_lossy(&output.stderr).lines().next()),
+      (Some(1), Some(reason.as_str())),
+      "{from}"
+    );
   }
 }
 

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
+use std::collections::BTreeSet;
+
 use workflows_domain::{
-  accepts_workflow, action_allowed, job_with_continue_on_error, main_cadence_fault, main_push_fault,
+  accepts_workflow, action_allowed, contract::IGNORED_TEST_SHARDS, job_with_continue_on_error, main_cadence_fault,
+  main_push_fault,
   publisher_queue::{publisher_queue_fault, PublisherQueue, PublisherQueueFault},
   should_run_workflows, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
@@ -325,4 +328,19 @@ fn cargo_mutants_all_unviable_shard_tests_nothing() {
   use workflows_domain::cargo_mutants::{shard_verdict, ShardRecord, ShardVerdict, Tally};
   let t = Tally { entries: 3, total: 3, caught: 0, missed: 0, timeout: 0, unviable: 3 };
   assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 3, tally: Some(t) }), ShardVerdict::Empty);
+}
+
+#[test]
+fn the_rest_shard_excludes_exactly_the_packages_of_the_other_shards() {
+  let named = |selection: &'static str, flag: &str| -> Vec<&'static str> {
+    let words: Vec<_> = selection.split(' ').collect();
+    words.windows(2).filter(|pair| pair[0] == flag).map(|pair| pair[1]).collect()
+  };
+  let (rest, others): (Vec<_>, Vec<_>) = IGNORED_TEST_SHARDS.iter().partition(|(shard, _)| *shard == "rest");
+  let packages: Vec<_> = others.iter().flat_map(|(_, selection)| named(selection, "-p")).collect();
+  let unique: BTreeSet<_> = packages.iter().copied().collect();
+  assert_eq!(unique.len(), packages.len(), "a package runs in two shards: {packages:?}");
+  assert_eq!(rest.len(), 1);
+  assert!(rest[0].1.starts_with("--workspace "));
+  assert_eq!(named(rest[0].1, "--exclude").into_iter().collect::<BTreeSet<_>>(), unique);
 }
