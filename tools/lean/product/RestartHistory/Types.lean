@@ -645,6 +645,13 @@ structure executor.pool_drain_input.PoolDrainInput where
   end_due : Bool
   completed_since_drive : Bool
 
+/-- [fraktor_actor_kernel_domain::executor::runs_before_yield::RunsBeforeYield]
+    Source: 'crates/actor/kernel-domain/src/executor/runs_before_yield.rs', lines 27:0-30:1
+    Visibility: public -/
+structure executor.runs_before_yield.RunsBeforeYield where
+  runs : Std.U32
+  runs_per_yield : Std.U32
+
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1
     Visibility: public -/
@@ -668,6 +675,23 @@ structure executor.termination_settle_input.TerminationSettleInput where
   end_requested : Bool
   reserved : Bool
   manual_empty : Bool
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_decision::WorkerCountDecision]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_decision.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive executor.worker_count_decision.WorkerCountDecision where
+| Start : Std.Usize → executor.worker_count_decision.WorkerCountDecision
+| Refuse : executor.worker_count_decision.WorkerCountDecision
+
+/-- [fraktor_actor_kernel_domain::executor::worker_count_input::WorkerCountInput]
+    Source: 'crates/actor/kernel-domain/src/executor/worker_count_input.rs', lines 25:0-36:1
+    Visibility: public -/
+structure executor.worker_count_input.WorkerCountInput where
+  limit : Std.Usize
+  parallelism : Option Std.Usize
+  core_pool_size : Option Std.Usize
+  max_pool_size : Option Std.Usize
 
 /-- [fraktor_actor_kernel_domain::extension::extension_caller::ExtensionCaller]
     Source: 'crates/actor/kernel-domain/src/extension/extension_caller.rs', lines 21:0-26:1
