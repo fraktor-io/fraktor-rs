@@ -11,7 +11,7 @@ Source of specification (Quint):
 `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`
 (`atFullThrottle`, `defaultMinimumRunnable`, `effectiveLimit`, #2715), and
 `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`
-(`Gate`, `callsForWorker`, `nextInTurn`). -/
+(`Gate`, `callsForWorker`). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -430,21 +430,6 @@ theorem the_gate_hides_no_call (view : thread_pool.fork_join_decision.PoolView)
   intro b hb
   rw [hb, hshown, hword, a_word_shows_its_gate]
   exact a_fitted_gate_hides_no_call _ _ calls
-
-/-- A worker that has served `served` takes a peer after it before one up to it, and the lower one first. -/
-theorem turn_of_spec (peer served : Std.Usize) :
-    thread_pool.fork_join_decision.turn_of peer served
-      ⦃ t => t.1 = decide (peer.val ≤ served.val) ∧ t.2 = peer ⦄ := by
-  unfold thread_pool.fork_join_decision.turn_of
-  simp [WP.spec_ok]
-
-/-- That order is the one in which the slots `0` to `last` come round after `served`. -/
-theorem the_turn_goes_round (last served a b : Nat) (hs : served ≤ last) (ha : a ≤ last)
-    (hb : b ≤ last) :
-    slotsBefore last served a < slotsBefore last served b ↔
-      (served < a ∧ b ≤ served) ∨ ((a ≤ served ↔ b ≤ served) ∧ a < b) := by
-  unfold slotsBefore
-  split <;> split <;> scalar_tac
 
 /-! ### No foreign task waits behind more than `cap` local claims -/
 

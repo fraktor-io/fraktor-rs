@@ -1,0 +1,11 @@
+import ForkJoinQueueChoice
+#print axioms ForkJoinQueueChoice.Proofs.turn_iff
+#print axioms ForkJoinQueueChoice.Proofs.the_turn_goes_round
+#print axioms ForkJoinQueueChoice.Proofs.is_served_before_spec
+#print axioms ForkJoinQueueChoice.Proofs.one_of_two_queues_is_first
+#print axioms ForkJoinQueueChoice.Proofs.not_both_first
+#print axioms ForkJoinQueueChoice.Proofs.first_of_three
+#print axioms ForkJoinQueueChoice.Proofs.no_queue_is_served_before_the_choice
+#print axioms ForkJoinQueueChoice.Proofs.the_choice_has_the_smallest_stamp
+#print axioms ForkJoinQueueChoice.Proofs.a_lane_is_chosen_only_for_an_older_task
+#print axioms ForkJoinQueueChoice.Proofs.the_chosen_worker_is_next_in_turn

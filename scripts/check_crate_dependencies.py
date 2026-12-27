@@ -110,8 +110,8 @@ REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_A
 ALLOWED = {
     PORT: set(),
     ADAPTOR_EMBASSY: {PORT, KERNEL},
-    ADAPTOR_STD: {PORT},
-    # The worker asks the kernel domain when it yields (#2298).
+    # The workers ask the kernel domain which queue is next (#101) and when to yield (#2298).
+    ADAPTOR_STD: {PORT, KERNEL_DOMAIN},
     ADAPTOR_TOKIO: {PORT, KERNEL_DOMAIN},
     ADAPTOR_WASM: {PORT, KERNEL},
     KERNEL_DOMAIN: set(),
