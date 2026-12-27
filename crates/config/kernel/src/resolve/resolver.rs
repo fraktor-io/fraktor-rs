@@ -32,6 +32,8 @@ enum ExtractOutcome {
   Found(ConfigValue),
   MissingInObject,
   HiddenByNonObject,
+  /// A required substitution on the way has no value, and unresolved substitutions are allowed.
+  Unresolvable,
 }
 
 pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Result<ConfigObject, ConfigError> {
@@ -183,7 +185,11 @@ impl Resolver<'_> {
     if let Some(cached) = self.memo.get(target_path).cloned() {
       return self.finish_substitution(cached, target_path, optional, origin);
     }
-    let raw_target = self.lookup_raw_target(target_path, origin)?;
+    let raw_target = match self.lookup_raw(target_path, origin, &mut Vec::new())? {
+      | ExtractOutcome::Found(value) => Some(value),
+      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => None,
+      | ExtractOutcome::Unresolvable => return self.unresolved_or_err(target_path, optional, origin),
+    };
     let tree_present = raw_target.is_some();
     match ResolveVerdict::decide(optional, tree_present, false, false) {
       | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
@@ -262,35 +268,23 @@ impl Resolver<'_> {
     }
   }
 
-  fn lookup_raw_target(
-    &mut self,
-    target_path: &ConfigPath,
-    origin: &Origin,
-  ) -> Result<Option<ConfigValue>, ConfigError> {
-    let mut seen_subs = Vec::new();
-    self.lookup_raw_with_seen(target_path, origin, &mut seen_subs)
-  }
-
-  fn lookup_raw_with_seen(
+  fn lookup_raw(
     &mut self,
     target_path: &ConfigPath,
     origin: &Origin,
     seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<Option<ConfigValue>, ConfigError> {
+  ) -> Result<ExtractOutcome, ConfigError> {
     let segs = target_path.segments();
     let Some(first) = segs.first() else {
-      return Ok(None);
+      return Ok(ExtractOutcome::MissingInObject);
     };
     let Some(entry) = self.root.get(first).cloned() else {
-      return Ok(None);
+      return Ok(ExtractOutcome::MissingInObject);
     };
     if segs.len() == 1 {
-      return Ok(Some(entry));
+      return Ok(ExtractOutcome::Found(entry));
     }
-    match self.extract_path(&entry, &segs[1..], origin, seen_subs)? {
-      | ExtractOutcome::Found(val) => Ok(Some(val)),
-      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => Ok(None),
-    }
+    self.extract_path(&entry, &segs[1..], origin, seen_subs)
   }
 
   fn extract_path(
@@ -362,6 +356,7 @@ impl Resolver<'_> {
             | None => ExtractOutcome::HiddenByNonObject,
           });
         },
+        | ExtractOutcome::Unresolvable => return Ok(ExtractOutcome::Unresolvable),
       }
     }
     Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found))
@@ -386,27 +381,21 @@ impl Resolver<'_> {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
     seen_subs.push(sub_path.clone());
-    let sub_target = self.lookup_raw_with_seen(sub_path, sub_origin, seen_subs);
+    let sub_target = self.lookup_raw(sub_path, sub_origin, seen_subs);
     let popped = seen_subs.pop();
     debug_assert_eq!(popped.as_ref(), Some(sub_path));
     match sub_target? {
-      | None => {
+      | ExtractOutcome::Unresolvable => Ok(ExtractOutcome::Unresolvable),
+      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => {
         if sub_opt {
           Ok(ExtractOutcome::MissingInObject)
         } else if self.options.allow_unresolved() {
-          let mut combined = sub_path.segments().to_vec();
-          combined.extend_from_slice(segs);
-          let combined_path = ConfigPath::from_segments(combined)?;
-          Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Substitution {
-            path: combined_path,
-            optional: false,
-            origin: sub_origin.clone(),
-          })))
+          Ok(ExtractOutcome::Unresolvable)
         } else {
           Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
         }
       },
-      | Some(raw_sub) => {
+      | ExtractOutcome::Found(raw_sub) => {
         let reopened = match raw_sub {
           | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
           | other => other,
