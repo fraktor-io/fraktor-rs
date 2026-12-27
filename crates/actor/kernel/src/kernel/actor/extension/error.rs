@@ -17,6 +17,7 @@
 //! The failure of creating or looking up an extension, kept as a value.
 
 use alloc::{
+  boxed::Box,
   format,
   string::{String, ToString},
 };
@@ -31,10 +32,15 @@ use crate::kernel::actor::error::ConfigurationError;
 /// port cannot carry an arbitrary exception as a value, so a failure is
 /// kept as the name of its cause and a message: two requests that fail for
 /// the same reason return equal values.
+///
+/// When the failure of an extension ended the start of its system, the failure
+/// of the start has the one of the extension as its
+/// [`source`](error::Error::source).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionError {
   cause_name: &'static str,
   message: String,
+  source: Option<Box<Self>>,
 }
 
 impl ExtensionError {
@@ -44,7 +50,7 @@ impl ExtensionError {
   /// constructor, naming the exception the original would have thrown
   /// (for example `"TestException"`).
   pub fn new(cause_name: &'static str, message: impl Into<String>) -> Self {
-    Self { cause_name, message: message.into() }
+    Self { cause_name, message: message.into(), source: None }
   }
 
   /// The failure of a request that arrived while the extension is being
@@ -54,7 +60,7 @@ impl ExtensionError {
   /// Returned on re-entry, on overlapping classic and weak registration,
   /// or when the host has no blocking signal for the caller.
   pub(crate) fn in_progress() -> Self {
-    Self { cause_name: "ExtensionInProgress", message: String::from("extension is being created") }
+    Self::new("ExtensionInProgress", "extension is being created")
   }
 
   pub(crate) fn creation_panicked() -> Self {
@@ -74,7 +80,7 @@ impl ExtensionError {
   /// throws for an unregistered id: `extension` only looks up, and
   /// creating is `register_extension`'s work.
   pub(crate) fn not_registered() -> Self {
-    Self { cause_name: "ExtensionNotRegistered", message: String::from("extension is not registered") }
+    Self::new("ExtensionNotRegistered", "extension is not registered")
   }
 
   /// The failure of a request that reaches the system through a view that
@@ -84,9 +90,10 @@ impl ExtensionError {
   }
 
   /// The failure of a system that did not start, so that no extension could be
-  /// created in it.
+  /// created in it. It keeps the failure of the extension that ended the start.
   pub(crate) fn system_not_started(failure: &ConfigurationError) -> Self {
-    Self::new("ConfigurationException", failure.to_string())
+    let extension = failure.with_cause_ref(|error: &Self| Box::new(error.clone()));
+    Self { source: extension.ok().flatten(), ..Self::new("ConfigurationException", failure.to_string()) }
   }
 
   /// Returns the name of the cause this failure stands for.
@@ -106,4 +113,8 @@ impl fmt::Display for ExtensionError {
   }
 }
 
-impl error::Error for ExtensionError {}
+impl error::Error for ExtensionError {
+  fn source(&self) -> Option<&(dyn error::Error + 'static)> {
+    self.source.as_deref().map(|error| error as &(dyn error::Error + 'static))
+  }
+}

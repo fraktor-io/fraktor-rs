@@ -21,7 +21,7 @@ use fraktor_actor_kernel::kernel::actor::{
   extension::{ExtensionError, ExtensionId},
 };
 
-use crate::receptionist::Receptionist;
+use crate::{adapter::classic::ClassicActorSystemOps, receptionist::Receptionist};
 
 pub(super) struct ReceptionistId;
 
@@ -29,6 +29,6 @@ impl ExtensionId for ReceptionistId {
   type Ext = Receptionist;
 
   fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError> {
-    Receptionist::create(&system.downgrade())
+    Receptionist::create(&system.downgrade(), || system.to_typed())
   }
 }

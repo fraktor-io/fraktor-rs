@@ -26,6 +26,7 @@ mod receptionist_value;
 mod registered;
 mod service_key;
 mod service_key_id;
+mod setup;
 
 pub use command::ReceptionistCommand;
 pub(crate) use command_kind::CommandKind;
@@ -35,3 +36,4 @@ pub use receptionist_value::Receptionist;
 pub use registered::Registered;
 pub use service_key::ServiceKey;
 pub use service_key_id::ServiceKeyId;
+pub use setup::ReceptionistSetup;

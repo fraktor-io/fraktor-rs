@@ -1,0 +1,18 @@
+{
+  "issue": 2502,
+  "tracking_issue": 2502,
+  "behavior": "A ReceptionistSetup wins over the local receptionist, and the receptionist of a system is created once (Receptionist.scala:465-477, ExtensionsImpl.scala:94-104).",
+  "spec": "crates/actor/typed/specs/interface/receptionist_setup_contract.qnt",
+  "module": "receptionist_setup_contract",
+  "run": "setupReplacesTheReceptionistTest",
+  "replay": "receptionist-setup",
+  "evidence": {
+    "operation": "Start typed and classic systems with a ReceptionistSetup that supplies a probe or fails, and access the receptionist one after the other, from several threads, and from an actor.",
+    "observation": "The caller gets the supplied actor, the factory runs once, no localReceptionist runs, and mutantIgnoresSetup diverges on answer, factoryCalls, localRuns and receptionist.",
+    "pending": {
+      "reach": "The CI job URL exists once the pull request is open.",
+      "quint": "The CI job URL exists once the pull request is open.",
+      "rust": "The CI job URL exists once the pull request is open."
+    }
+  }
+}
