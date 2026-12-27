@@ -211,3 +211,66 @@ fn actor_interpreter_retries_and_fails_on_its_own_threads() {
   assert!(seen.requests >= 2);
   assert!(!seen.pulled);
 }
+
+#[test]
+fn delayed_handshake_cannot_displace_the_live_incarnation() {
+  for quarantine in [None, Some(false), Some(true)] {
+    for request in [false, true] {
+      let mut lane = fresh();
+      let first = remote();
+      let live = UniqueAddress::new(remote().address().clone(), 0);
+      lane.send_from(first.uid(), Message::new(HandshakeRsp::new(first.clone())), true, false);
+      if let Some(harmless) = quarantine {
+        lane.peer.quarantine(&first, harmless);
+      }
+      // A fresh incarnation may have a numerically smaller identifier.
+      lane.send_from(
+        live.uid(),
+        Message::new(HandshakeReq::new(live.clone(), local().address().clone())),
+        false,
+        false,
+      );
+      lane.start();
+      let late = if request {
+        Message::new(HandshakeReq::new(first.clone(), local().address().clone()))
+      } else {
+        Message::new(HandshakeRsp::new(first.clone()))
+      };
+      lane.tick(2);
+      lane.send_from(first.uid(), late, !request, false);
+      lane.send_from(live.uid(), Message::new(42), false, false);
+      let seen = lane.probe.seen();
+      assert_eq!((seen.inbound, seen.unknown), (1, 0), "quarantine={quarantine:?}, request={request}");
+      assert_eq!(seen.responses, 1 + usize::from(request));
+      lane.tick(1);
+      assert_eq!(lane.probe.seen().requests, 2, "a stale frame must not refresh the live lane");
+    }
+  }
+}
+
+#[test]
+fn a_quarantine_inherited_from_the_association_blocks_registration() {
+  let mut state = AssociationState::with_peer(0);
+  state.retire_peer();
+  state.register(remote().uid());
+  let mut lane = Streams::new(state);
+  let retired = UniqueAddress::new(remote().address().clone(), 0);
+  lane.send_from(0, Message::new(HandshakeRsp::new(retired)), true, false);
+  lane.send(Message::new(42), false, false);
+  assert_eq!(lane.probe.seen().inbound, 1);
+}
+
+#[test]
+fn queued_completion_cannot_release_a_lane_for_a_replaced_peer() {
+  let mut lane = fresh();
+  lane.start();
+  let live = UniqueAddress::new(remote().address().clone(), 3);
+  lane.receive(remote().uid(), Message::new(HandshakeRsp::new(remote())), true, false);
+  lane.receive(live.uid(), Message::new(HandshakeRsp::new(live)), true, false);
+  lane.out.run_async_inputs(1, 100);
+  lane.out.execute(100);
+  assert!(!lane.probe.seen().pulled, "the first callback has been superseded");
+  lane.out.run_async_inputs(1, 100);
+  lane.out.execute(100);
+  assert!(lane.probe.seen().pulled, "the live callback releases the lane");
+}

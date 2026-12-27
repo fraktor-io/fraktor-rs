@@ -64,6 +64,19 @@ def artery_handshake_stage.inbound_admission_decision.notify_quarantine
        then ok false
        else ok (¬ notice)
 
+/-- [fraktor_remote_kernel_domain::artery_handshake_stage::inbound_admission_decision::registration_candidate]:
+    Source: 'crates/remote/kernel-domain/src/artery_handshake_stage/inbound_admission_decision.rs', lines 53:0-59:1
+    Visibility: public -/
+def artery_handshake_stage.inbound_admission_decision.registration_candidate
+  (uid : Std.U64) (superseded : Bool) (quarantined : Bool) :
+  Result (Option Std.U64)
+  := do
+  if superseded
+  then ok none
+  else if quarantined
+       then ok none
+       else ok (some uid)
+
 /-- [fraktor_remote_kernel_domain::artery_handshake_stage::termination_hint_decision::on_termination_hint]:
     Source: 'crates/remote/kernel-domain/src/artery_handshake_stage/termination_hint_decision.rs', lines 23:0-31:1
     Visibility: public -/

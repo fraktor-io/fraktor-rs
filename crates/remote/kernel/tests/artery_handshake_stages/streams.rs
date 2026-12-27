@@ -258,18 +258,22 @@ impl Streams {
     self.out.execute(100);
   }
   pub fn send(&mut self, msg: Message, control: bool, sender: bool) {
-    let env = HandshakeEnvelope {
-      origin_uid: remote().uid(),
-      sender: sender.then(|| self.sender.clone()),
-      recipient: None,
-      message: msg,
-    };
+    self.send_from(remote().uid(), msg, control, sender);
+  }
+
+  pub fn send_from(&mut self, origin_uid: u64, msg: Message, control: bool, sender: bool) {
+    self.receive(origin_uid, msg, control, sender);
+    self.out.run_async_inputs(100, 100);
+    self.out.execute(100);
+  }
+
+  pub fn receive(&mut self, origin_uid: u64, msg: Message, control: bool, sender: bool) {
+    let env =
+      HandshakeEnvelope { origin_uid, sender: sender.then(|| self.sender.clone()), recipient: None, message: msg };
     let graph = if control { &mut self.control } else { &mut self.ordinary };
     graph.invoke_stage_callback(0, |cx| cx.push(OUT, env).map_err(StreamError::from_protocol));
     graph.execute(100);
     self.node.advance(Duration::ZERO);
-    self.out.run_async_inputs(100, 100);
-    self.out.execute(100);
   }
   pub fn data(&mut self, value: u32) {
     self.out.invoke_stage_callback(0, |cx| cx.push(OUT, value).map_err(StreamError::from_protocol));
