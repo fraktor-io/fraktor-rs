@@ -11123,6 +11123,31 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/actor/testkit-typed/tests/watch_spec.rs
+    tests_not_counted:
+    - test: watch_with_debug_renders_the_values_of_both_messages
+      kind: auxiliary
+      reason: "#2604: checks that watch_with_debug names the values in the failure text. WatchSpec.scala matches only a part of the text and names no value."
+    - test: get_notified_with_a_message_whose_type_has_no_equality
+      kind: auxiliary
+      reason: "#2604: covers watch_with_any, for a message type without PartialEq (DeathWatch.scala:52-66). No case of WatchSpec.scala uses a message without equals."
+    - test: fail_when_watch_with_any_gets_another_message
+      kind: auxiliary
+      reason: "#2604: another object without PartialEq is refused (DeathWatch.scala:126-132). No case of WatchSpec.scala uses a message without equals."
+    - test: fail_when_watch_is_used_after_watch_with_any
+      kind: auxiliary
+      reason: "#2604: a plain watch after watch_with_any is refused (DeathWatch.scala:126-132). The upstream case is ported with watch_with."
+    - test: allow_redefinition_of_a_message_whose_type_has_no_equality_using_unwatch
+      kind: auxiliary
+      reason: "#2604: unwatch allows another watch_with_any. The upstream case is ported with watch_with."
+    - test: watch_with_any_below_a_transformer_names_and_delivers_the_inner_message
+      kind: auxiliary
+      reason: "#2604: covers watch_with_any on the context of a behavior below transform_messages, which no case of WatchSpec.scala uses."
+    - test: allow_idempotent_invocations_of_watch_with_any_with_one_shared_message
+      kind: auxiliary
+      reason: "#2604: one shared Message is the same as itself (DeathWatch.scala:126-132). The upstream case is ported with watch_with."
+    - test: allow_idempotent_invocations_of_watch_with_any_with_one_shared_message_below_a_transformer
+      kind: auxiliary
+      reason: "#2604: the same for the context of a behavior below transform_messages, which no case of WatchSpec.scala uses."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/WatchTest.java
