@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{OutboundRestart, OutboundStreamEnd};
+use super::{IdleAction, IdleAssociation, OutboundRestart, OutboundStreamEnd};
+use crate::association_state::RemoteUidState;
 
 const ENDS: [OutboundStreamEnd; 6] = [
   OutboundStreamEnd::Completed,
@@ -44,4 +45,33 @@ fn only_a_failure_counts_as_a_restart() {
 fn only_the_control_stream_quarantines() {
   assert_eq!(ENDS.map(|end| end.quarantines(true, false)), [false, false, false, true, false, true]);
   assert!(!ENDS.iter().any(|end| end.quarantines(false, false)));
+}
+
+#[test]
+fn an_idle_association_stops_before_its_peer_is_quarantined() {
+  let on_tick = |now, state| IdleAssociation::at(now, 100, state).on_tick(10, 50);
+  let known = RemoteUidState::UidKnown;
+  let times = [0, 100, 109, 110, 149, 150, u64::MAX];
+  let (nothing, stop, quarantine) = (IdleAction::Nothing, IdleAction::StopStreams, IdleAction::Quarantine);
+  assert_eq!(times.map(|now| on_tick(now, known)), [nothing, nothing, nothing, stop, stop, quarantine, quarantine]);
+  assert_eq!(on_tick(150, RemoteUidState::UidQuarantined), stop);
+  assert_eq!(on_tick(150, RemoteUidState::UidUnknown), quarantine);
+}
+
+#[test]
+fn only_a_peer_without_uid_stops_after_an_ignored_quarantine() {
+  let stops = |now, state| IdleAssociation::at(now, 100, state).stops_without_uid(50);
+  assert!(stops(150, RemoteUidState::UidUnknown));
+  assert!(!stops(149, RemoteUidState::UidUnknown));
+  assert!(!stops(150, RemoteUidState::UidKnown));
+  assert!(!stops(150, RemoteUidState::UidQuarantined));
+}
+
+#[test]
+fn the_transport_keeps_an_association_with_a_known_peer() {
+  let is_removable = |now, state| IdleAssociation::at(now, 100, state).is_removable(50);
+  assert!(is_removable(150, RemoteUidState::UidUnknown));
+  assert!(is_removable(150, RemoteUidState::UidQuarantined));
+  assert!(!is_removable(149, RemoteUidState::UidQuarantined));
+  assert!(!is_removable(u64::MAX, RemoteUidState::UidKnown));
 }

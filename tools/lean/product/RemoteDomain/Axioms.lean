@@ -175,3 +175,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.outbound_stream_end_restart_counted_iff
 #print axioms RemoteDomain.Proofs.outbound_stream_end_restart_lazy_iff
 #print axioms RemoteDomain.Proofs.outbound_stream_end_quarantines_iff
+#print axioms RemoteDomain.Proofs.idle_association_at
+#print axioms RemoteDomain.Proofs.idle_association_on_tick_quarantine_iff
+#print axioms RemoteDomain.Proofs.idle_association_on_tick_stop_iff
+#print axioms RemoteDomain.Proofs.idle_association_on_tick_total
+#print axioms RemoteDomain.Proofs.idle_association_stops_without_uid_iff
+#print axioms RemoteDomain.Proofs.idle_association_is_removable_iff

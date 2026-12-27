@@ -381,6 +381,22 @@ structure instrument_metadata.metadata_entry.MetadataEntry where
   id : instrument_metadata.instrument_id.InstrumentId
   length : Std.U32
 
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_action::IdleAction]
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_action.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive outbound_stream.idle_action.IdleAction where
+| Nothing : outbound_stream.idle_action.IdleAction
+| StopStreams : outbound_stream.idle_action.IdleAction
+| Quarantine : outbound_stream.idle_action.IdleAction
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::idle_association::IdleAssociation]
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/idle_association.rs', lines 24:0-27:1
+    Visibility: public -/
+structure outbound_stream.idle_association.IdleAssociation where
+  idle_nanos : Std.U64
+  uid_state : association_state.remote_uid_state.RemoteUidState
+
 /-- [fraktor_remote_kernel_domain::outbound_stream::outbound_restart::OutboundRestart]
     Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_restart.rs', lines 21:0-28:1
     Visibility: public -/

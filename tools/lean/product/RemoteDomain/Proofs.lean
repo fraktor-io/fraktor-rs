@@ -69,6 +69,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
 | `path_hash_us_ascii_spec`, `path_hash_with_spec`, `path_hash_with_injective`, `path_hash_with_separates_ascii`, `path_hash_matches_java` | none (`Unsafe.java:111-145`) | the hash of a path has no state between two lookups |
 | `hit_sampler_mask_for_rate_spec`, `hit_sampler_mask_boundaries`, `hit_sampler_rate_per_second_spec`, `hit_sampler_should_record_disabled`, `hit_sampler_should_record_unmasked`, `hit_sampler_on_tick_spec`, `hit_sampler_record_message_disabled`, `hit_sampler_record_message_spec` | `remote_compression_sampling_contract.qnt` (`Codecs.scala:396-400,491,580-595`) | `maskForRate`, `recordMessage`, `tick`, `disabledNeverRecords` |
+| `idle_association_at`, `idle_association_on_tick_total`, `idle_association_on_tick_quarantine_iff`, `idle_association_on_tick_stop_iff`, `idle_association_stops_without_uid_iff`, `idle_association_is_removable_iff` | `outbound_timers_boundary.qnt` | `idleTicked` (`Age`), `quarantineStops` |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -3026,5 +3027,64 @@ theorem outbound_stream_end_quarantines_iff (ended : outbound_stream.outbound_st
       is_control = true ∧ is_closed = false ∧ (ended = .StoppedIdle ∨ ended = .Failed) := by
   cases ended <;> cases is_control <;> cases is_closed <;>
     simp [outbound_stream.outbound_stream_end.OutboundStreamEnd.quarantines]
+
+/- Informal: an association is idle for the time from its last use to now, and for no time when another
+thread has used it after the clock was read. The state of the UID stays the same, and no input fails
+(`Association.scala:693-694`). -/
+theorem idle_association_at (now_nanos last_used_nanos : Std.U64) (uid_state : association_state.remote_uid_state.RemoteUidState) :
+    outbound_stream.idle_association.IdleAssociation.at now_nanos last_used_nanos uid_state ⦃ idle =>
+      idle.idle_nanos.val = now_nanos.val - last_used_nanos.val ∧ idle.uid_state = uid_state ⦄ := by
+  have hDifference : (core.num.U64.saturating_sub now_nanos last_used_nanos).val =
+      now_nanos.val - last_used_nanos.val := by
+    simp only [core.num.U64.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+    have hMax : Max.max 0 (now_nanos.bv.toNat - last_used_nanos.bv.toNat) =
+        now_nanos.bv.toNat - last_used_nanos.bv.toNat := Nat.max_eq_right (Nat.zero_le _)
+    rw [hMax]
+    exact Nat.mod_eq_of_lt (by scalar_tac)
+  simp [outbound_stream.idle_association.IdleAssociation.at, lift, hDifference]
+
+/- Informal: a tick of the idle timer quarantines the peer exactly when nobody has used the association for
+`quarantine-idle-outbound-after` and the peer is not quarantined already (`Association.scala:695`). -/
+theorem idle_association_on_tick_quarantine_iff (idle : outbound_stream.idle_association.IdleAssociation)
+    (stop_after quarantine_after : Std.U64) :
+    outbound_stream.idle_association.IdleAssociation.on_tick idle stop_after quarantine_after = ok .Quarantine ↔
+      quarantine_after.val ≤ idle.idle_nanos.val ∧ idle.uid_state ≠ .UidQuarantined := by
+  rcases idle with ⟨nanos, uid⟩
+  cases uid <;> simp [outbound_stream.idle_association.IdleAssociation.on_tick] <;> split_ifs <;> simp
+
+/- Informal: a tick stops the idle streams exactly when nobody has used the association for
+`stop-idle-outbound-after`, and it does not quarantine the peer (`Association.scala:709`). -/
+theorem idle_association_on_tick_stop_iff (idle : outbound_stream.idle_association.IdleAssociation)
+    (stop_after quarantine_after : Std.U64) :
+    outbound_stream.idle_association.IdleAssociation.on_tick idle stop_after quarantine_after = ok .StopStreams ↔
+      stop_after.val ≤ idle.idle_nanos.val ∧
+        (idle.idle_nanos.val < quarantine_after.val ∨ idle.uid_state = .UidQuarantined) := by
+  rcases idle with ⟨nanos, uid⟩
+  cases uid <;> simp [outbound_stream.idle_association.IdleAssociation.on_tick] <;> split_ifs <;> simp <;> scalar_tac
+
+/- Informal: a tick of the idle timer never fails (`Association.scala:695-745`). -/
+theorem idle_association_on_tick_total (idle : outbound_stream.idle_association.IdleAssociation)
+    (stop_after quarantine_after : Std.U64) :
+    ∃ action, outbound_stream.idle_association.IdleAssociation.on_tick idle stop_after quarantine_after = ok action := by
+  rcases idle with ⟨nanos, uid⟩
+  cases uid <;> simp [outbound_stream.idle_association.IdleAssociation.on_tick] <;> split_ifs <;> simp
+
+/- Informal: the tick itself stops the streams of a peer that it could not quarantine, exactly when the peer
+has no UID and nobody has used the association in the meantime (`Association.scala:704-708`). -/
+theorem idle_association_stops_without_uid_iff (idle : outbound_stream.idle_association.IdleAssociation) (quarantine_after : Std.U64) :
+    outbound_stream.idle_association.IdleAssociation.stops_without_uid idle quarantine_after = ok true ↔
+      idle.uid_state = .UidUnknown ∧ quarantine_after.val ≤ idle.idle_nanos.val := by
+  rcases idle with ⟨nanos, uid⟩
+  cases uid <;> simp [outbound_stream.idle_association.IdleAssociation.stops_without_uid]
+
+/- Informal: the transport removes an association exactly when nobody has used it for
+`remove-quarantined-association-after`, and its peer is quarantined or has no UID
+(`Association.scala:1222-1226`). -/
+theorem idle_association_is_removable_iff (idle : outbound_stream.idle_association.IdleAssociation) (remove_after : Std.U64) :
+    outbound_stream.idle_association.IdleAssociation.is_removable idle remove_after = ok true ↔
+      remove_after.val ≤ idle.idle_nanos.val ∧
+        (idle.uid_state = .UidQuarantined ∨ idle.uid_state = .UidUnknown) := by
+  rcases idle with ⟨nanos, uid⟩
+  cases uid <;> simp [outbound_stream.idle_association.IdleAssociation.is_removable]
 
 end RemoteDomain.Proofs
