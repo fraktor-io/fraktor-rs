@@ -39,13 +39,14 @@ def cluster_family.source_of
   | some krate => ok (cluster_source.ClusterSource.Registered krate)
 
 /-- [crate_boundary_domain::cluster_family::sharding_bundle_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 192:0-206:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 205:0-219:1 -/
 def cluster_family.sharding_bundle_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok false
+    | cluster_crate.ClusterCrate.CoordinationDomain => ok false
     | cluster_crate.ClusterCrate.ClusterDomain => ok false
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle => ok true
@@ -74,13 +75,14 @@ def cluster_family.sharding_bundle_directs_to
   | cluster_target.ClusterTarget.OtherExternal => ok false
 
 /-- [crate_boundary_domain::cluster_family::ddata_bundle_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 177:0-190:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 190:0-203:1 -/
 def cluster_family.ddata_bundle_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok false
+    | cluster_crate.ClusterCrate.CoordinationDomain => ok false
     | cluster_crate.ClusterCrate.ClusterDomain => ok false
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle => ok true
@@ -109,13 +111,14 @@ def cluster_family.ddata_bundle_directs_to
   | cluster_target.ClusterTarget.OtherExternal => ok false
 
 /-- [crate_boundary_domain::cluster_family::cluster_bundle_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 165:0-175:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 178:0-188:1 -/
 def cluster_family.cluster_bundle_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.CoordinationDomain => ok false
     | cluster_crate.ClusterCrate.ClusterDomain => ok false
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle => ok false
@@ -144,7 +147,7 @@ def cluster_family.cluster_bundle_directs_to
   | cluster_target.ClusterTarget.OtherExternal => ok false
 
 /-- [crate_boundary_domain::cluster_family::is_actor_kernel_layer]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 83:0-85:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 88:0-90:1 -/
 def cluster_family.is_actor_kernel_layer
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
@@ -163,13 +166,15 @@ def cluster_family.is_actor_kernel_layer
   | cluster_target.ClusterTarget.OtherExternal => ok false
 
 /-- [crate_boundary_domain::cluster_family::sharding_typed_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 148:0-163:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 161:0-176:1 -/
 def cluster_family.sharding_typed_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
       cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
@@ -226,13 +231,15 @@ def cluster_family.sharding_typed_directs_to
       cluster_target.ClusterTarget.OtherExternal
 
 /-- [crate_boundary_domain::cluster_family::sharding_kernel_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 132:0-146:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 145:0-159:1 -/
 def cluster_family.sharding_kernel_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
+      cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle =>
@@ -290,13 +297,15 @@ def cluster_family.sharding_kernel_directs_to
       cluster_target.ClusterTarget.OtherExternal
 
 /-- [crate_boundary_domain::cluster_family::cluster_typed_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 116:0-129:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 129:0-142:1 -/
 def cluster_family.cluster_typed_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
+      cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle =>
@@ -353,13 +362,15 @@ def cluster_family.cluster_typed_directs_to
       cluster_target.ClusterTarget.OtherExternal
 
 /-- [crate_boundary_domain::cluster_family::ddata_kernel_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 106:0-114:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 119:0-127:1 -/
 def cluster_family.ddata_kernel_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
       cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
@@ -420,13 +431,15 @@ def cluster_family.ddata_kernel_directs_to
       cluster_target.ClusterTarget.OtherExternal
 
 /-- [crate_boundary_domain::cluster_family::cluster_tools_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 96:0-104:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 109:0-117:1 -/
 def cluster_family.cluster_tools_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
+      cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel => ok true
     | cluster_crate.ClusterCrate.ClusterBundle =>
@@ -488,13 +501,15 @@ def cluster_family.cluster_tools_directs_to
       cluster_target.ClusterTarget.OtherExternal
 
 /-- [crate_boundary_domain::cluster_family::cluster_kernel_directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 88:0-94:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 101:0-107:1 -/
 def cluster_family.cluster_kernel_directs_to
   (target : cluster_target.ClusterTarget) : Result Bool := do
   match target with
   | cluster_target.ClusterTarget.Cluster cc =>
     match cc with
     | cluster_crate.ClusterCrate.Coordination => ok true
+    | cluster_crate.ClusterCrate.CoordinationDomain =>
+      cluster_family.is_actor_kernel_layer target
     | cluster_crate.ClusterCrate.ClusterDomain => ok true
     | cluster_crate.ClusterCrate.ClusterKernel =>
       cluster_family.is_actor_kernel_layer target
@@ -554,8 +569,82 @@ def cluster_family.cluster_kernel_directs_to
     cluster_family.is_actor_kernel_layer
       cluster_target.ClusterTarget.OtherExternal
 
+/-- [crate_boundary_domain::cluster_family::coordination_directs_to]:
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 93:0-98:1 -/
+def cluster_family.coordination_directs_to
+  (target : cluster_target.ClusterTarget) : Result Bool := do
+  match target with
+  | cluster_target.ClusterTarget.Cluster cc =>
+    match cc with
+    | cluster_crate.ClusterCrate.Coordination =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.CoordinationDomain => ok true
+    | cluster_crate.ClusterCrate.ClusterDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTools =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ClusterTyped =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataPort =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataAdaptorLmdb =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.DdataBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingDomain =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingKernel =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingBundle =>
+      cluster_family.is_actor_kernel_layer target
+    | cluster_crate.ClusterCrate.ShardingTyped =>
+      cluster_family.is_actor_kernel_layer target
+  | cluster_target.ClusterTarget.ActorPort =>
+    cluster_family.is_actor_kernel_layer cluster_target.ClusterTarget.ActorPort
+  | cluster_target.ClusterTarget.ActorKernelDomain =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernelDomain
+  | cluster_target.ClusterTarget.ActorKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorKernel
+  | cluster_target.ClusterTarget.ActorBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorBundle
+  | cluster_target.ClusterTarget.ActorTyped =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ActorTyped
+  | cluster_target.ClusterTarget.RemoteKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteKernel
+  | cluster_target.ClusterTarget.RemoteBundle =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.RemoteBundle
+  | cluster_target.ClusterTarget.ConfigKernel =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ConfigKernel
+  | cluster_target.ClusterTarget.OtherLocal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherLocal
+  | cluster_target.ClusterTarget.LoggingFacade =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.LoggingFacade
+  | cluster_target.ClusterTarget.ParkingLot =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.ParkingLot
+  | cluster_target.ClusterTarget.OtherExternal =>
+    cluster_family.is_actor_kernel_layer
+      cluster_target.ClusterTarget.OtherExternal
+
 /-- [crate_boundary_domain::cluster_family::directs_to]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 63:0-81:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 67:0-86:1 -/
 def cluster_family.directs_to
   (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
   :
@@ -563,7 +652,8 @@ def cluster_family.directs_to
   := do
   match krate with
   | cluster_crate.ClusterCrate.Coordination =>
-    cluster_family.is_actor_kernel_layer target
+    cluster_family.coordination_directs_to target
+  | cluster_crate.ClusterCrate.CoordinationDomain => ok false
   | cluster_crate.ClusterCrate.ClusterDomain => ok false
   | cluster_crate.ClusterCrate.ClusterKernel =>
     cluster_family.cluster_kernel_directs_to target
@@ -582,6 +672,7 @@ def cluster_family.directs_to
     | cluster_target.ClusterTarget.Cluster cc =>
       match cc with
       | cluster_crate.ClusterCrate.Coordination => ok false
+      | cluster_crate.ClusterCrate.CoordinationDomain => ok false
       | cluster_crate.ClusterCrate.ClusterDomain => ok false
       | cluster_crate.ClusterCrate.ClusterKernel => ok false
       | cluster_crate.ClusterCrate.ClusterBundle => ok false
@@ -619,7 +710,7 @@ def cluster_family.directs_to
     cluster_family.sharding_typed_directs_to target
 
 /-- [crate_boundary_domain::cluster_family::external_verdict]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 44:0-60:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 47:0-64:1 -/
 def cluster_family.external_verdict
   (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
   (kind : dependency_kind.DependencyKind) :
@@ -654,6 +745,8 @@ def cluster_family.external_verdict
       ok cluster_verdict.ClusterVerdict.Allowed
     | cluster_target.ClusterTarget.OtherExternal =>
       ok cluster_verdict.ClusterVerdict.Allowed
+  | cluster_crate.ClusterCrate.CoordinationDomain =>
+    ok cluster_verdict.ClusterVerdict.WrongDirection
   | cluster_crate.ClusterCrate.ClusterDomain =>
     ok cluster_verdict.ClusterVerdict.WrongDirection
   | cluster_crate.ClusterCrate.ClusterKernel =>
@@ -846,7 +939,7 @@ def cluster_family.external_verdict
       ok cluster_verdict.ClusterVerdict.Allowed
 
 /-- [crate_boundary_domain::cluster_family::outbound_verdict]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 33:0-40:1 -/
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 36:0-43:1 -/
 def cluster_family.outbound_verdict
   (krate : cluster_crate.ClusterCrate) (target : cluster_target.ClusterTarget)
   (kind : dependency_kind.DependencyKind) :
@@ -919,7 +1012,7 @@ def cluster_family.outbound_verdict
       cluster_target.ClusterTarget.OtherExternal kind
 
 /-- [crate_boundary_domain::cluster_family::edge_verdict]:
-    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 17:0-31:1
+    Source: 'crate-boundary-domain/src/cluster_family.rs', lines 17:0-34:1
     Visibility: public -/
 def cluster_family.edge_verdict
   (source : cluster_source.ClusterSource)
@@ -936,6 +1029,8 @@ def cluster_family.edge_verdict
       match cc with
       | cluster_crate.ClusterCrate.Coordination =>
         ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.CoordinationDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
       | cluster_crate.ClusterCrate.ClusterDomain =>
         ok cluster_verdict.ClusterVerdict.WrongDirection
       | cluster_crate.ClusterCrate.ClusterKernel =>
@@ -1022,6 +1117,8 @@ def cluster_family.edge_verdict
       match cc with
       | cluster_crate.ClusterCrate.Coordination =>
         ok cluster_verdict.ClusterVerdict.Allowed
+      | cluster_crate.ClusterCrate.CoordinationDomain =>
+        ok cluster_verdict.ClusterVerdict.WrongDirection
       | cluster_crate.ClusterCrate.ClusterDomain =>
         ok cluster_verdict.ClusterVerdict.WrongDirection
       | cluster_crate.ClusterCrate.ClusterKernel =>

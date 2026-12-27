@@ -23,7 +23,10 @@ pub fn edge_verdict(source: ClusterSource, target: ClusterTarget, kind: Dependen
     },
     | ClusterSource::Unregistered | ClusterSource::Outside => match target {
       | ClusterTarget::Cluster(
-        ClusterCrate::ClusterDomain | ClusterCrate::DdataDomain | ClusterCrate::ShardingDomain,
+        ClusterCrate::CoordinationDomain
+        | ClusterCrate::ClusterDomain
+        | ClusterCrate::DdataDomain
+        | ClusterCrate::ShardingDomain,
       ) => ClusterVerdict::WrongDirection,
       | _ => ClusterVerdict::Allowed,
     },
@@ -43,6 +46,7 @@ fn outbound_verdict(krate: ClusterCrate, target: ClusterTarget, kind: Dependency
 /// by the pull request that adds its adaptor (D8).
 fn external_verdict(krate: ClusterCrate, target: ClusterTarget, kind: DependencyKind) -> ClusterVerdict {
   match krate {
+    | ClusterCrate::CoordinationDomain
     | ClusterCrate::ClusterDomain
     | ClusterCrate::DdataDomain
     | ClusterCrate::DdataPort
@@ -62,11 +66,12 @@ fn external_verdict(krate: ClusterCrate, target: ClusterTarget, kind: Dependency
 /// Whether the crate may depend on another crate of the repository, in every kind.
 fn directs_to(krate: ClusterCrate, target: ClusterTarget) -> bool {
   match krate {
+    | ClusterCrate::CoordinationDomain
     | ClusterCrate::ClusterDomain
     | ClusterCrate::DdataDomain
     | ClusterCrate::DdataPort
     | ClusterCrate::ShardingDomain => false,
-    | ClusterCrate::Coordination => is_actor_kernel_layer(target),
+    | ClusterCrate::Coordination => coordination_directs_to(target),
     | ClusterCrate::ClusterKernel => cluster_kernel_directs_to(target),
     | ClusterCrate::ClusterTools => cluster_tools_directs_to(target),
     | ClusterCrate::DdataKernel => ddata_kernel_directs_to(target),
@@ -82,6 +87,14 @@ fn directs_to(krate: ClusterCrate, target: ClusterTarget) -> bool {
 
 fn is_actor_kernel_layer(target: ClusterTarget) -> bool {
   matches!(target, ClusterTarget::ActorPort | ClusterTarget::ActorKernelDomain | ClusterTarget::ActorKernel)
+}
+
+/// No other crate names the domain crate of the leases.
+fn coordination_directs_to(target: ClusterTarget) -> bool {
+  match target {
+    | ClusterTarget::Cluster(ClusterCrate::CoordinationDomain) => true,
+    | _ => is_actor_kernel_layer(target),
+  }
 }
 
 /// The join check sends, parses and compares a `Config` (`JoinConfigCompatChecker.scala:40`, #884).

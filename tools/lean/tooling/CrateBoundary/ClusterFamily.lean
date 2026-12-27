@@ -24,7 +24,7 @@ def arrows : ClusterTarget → List ClusterTarget
   | .RemoteKernel => [.ActorKernel]
   | .RemoteBundle => [.RemoteKernel, .ActorBundle]
   -- `coordination` on `actor` (622-623)
-  | .Cluster .Coordination => [.ActorKernel]
+  | .Cluster .Coordination => [.ActorKernel, .Cluster .CoordinationDomain]
   -- `cluster` on `remote` and `coordination` (160-163); config by the decision Q3 of the plan
   | .Cluster .ClusterKernel =>
     [.Cluster .ClusterDomain, .RemoteKernel, .Cluster .Coordination, .ConfigKernel]
@@ -127,7 +127,8 @@ def Bundle (c : ClusterCrate) : Prop := c = .ClusterBundle ∨ c = .DdataBundle 
 
 /-- The domain and port crates, which are translated to Lean or have no dependencies by design. -/
 def Pure (c : ClusterCrate) : Prop :=
-  c = .ClusterDomain ∨ c = .DdataDomain ∨ c = .ShardingDomain ∨ c = .DdataPort
+  c = .CoordinationDomain ∨ c = .ClusterDomain ∨ c = .DdataDomain ∨ c = .ShardingDomain ∨
+    c = .DdataPort
 
 instance (c : ClusterCrate) : Decidable (Bundle c) :=
   inferInstanceAs (Decidable (_ ∨ _))
@@ -138,6 +139,8 @@ instance (c : ClusterCrate) : Decidable (Pure c) :=
 def Withheld (c : ClusterCrate) (t : ClusterTarget) : Prop :=
   -- Only the cluster kernel and the bundles may use config (Q3).
   (t = .ConfigKernel ∧ c ≠ .ClusterKernel ∧ ¬ Bundle c) ∨
+  -- The judgments of a lease belong to the lease API, which applies them.
+  (t = .Cluster .CoordinationDomain ∧ c ≠ .Coordination) ∨
   -- The port of the durable store belongs to distributed data.
   (t = .Cluster .DdataPort ∧ c ≠ .DdataKernel ∧ c ≠ .DdataAdaptorLmdb ∧ c ≠ .DdataBundle) ∨
   -- A bundle names no domain crate, and of the actor layer only the kernel and the bundle.
@@ -235,7 +238,7 @@ theorem pure_crates_take_nothing (c : ClusterCrate) (t : ClusterTarget) (k : Dep
   · exact (external_spec c t k o).1 h
   · have none : ¬ Permitted c t := by
       intro p
-      rcases h with rfl | rfl | rfl | rfl <;> cases p.1 <;> contradiction
+      rcases h with rfl | rfl | rfl | rfl | rfl <;> cases p.1 <;> contradiction
     simp [direction_spec c t k o, none]
 
 /-- No crate depends on `parking_lot`, and none on a repository crate that the plan does not name. -/
@@ -280,7 +283,8 @@ theorem inbound_spec (s : ClusterSource) (t : ClusterTarget) (k : DependencyKind
     edge_verdict s t k ⦃ v =>
       (v = .Allowed ∨ v = .WrongDirection) ∧
       (v = .WrongDirection ↔ ∃ d, t = .Cluster d ∧
-        (s = .Persistence ∨ d = .ClusterDomain ∨ d = .DdataDomain ∨ d = .ShardingDomain)) ⦄ := by
+        (s = .Persistence ∨ d = .CoordinationDomain ∨ d = .ClusterDomain ∨ d = .DdataDomain ∨
+          d = .ShardingDomain)) ⦄ := by
   cases s with
   | Registered c => exact absurd rfl (h c)
   | _ =>

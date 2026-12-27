@@ -25,7 +25,8 @@ KINDS = (None, "dev", "build")
 ACTOR_KERNEL_LAYER = {"fraktor-actor-port", "fraktor-actor-kernel-domain", "fraktor-actor-kernel"}
 # docs/design/cluster-port-plan.md section 2, written out by hand.
 CLUSTER_DIRECTIONS = {
-    "fraktor-coordination": ACTOR_KERNEL_LAYER,
+    "fraktor-coordination": {*ACTOR_KERNEL_LAYER, "fraktor-coordination-domain"},
+    "fraktor-coordination-domain": set(),
     "fraktor-cluster-domain": set(),
     "fraktor-cluster-kernel": {
         *ACTOR_KERNEL_LAYER,
@@ -489,6 +490,7 @@ class CrateDependenciesTest(unittest.TestCase):
             ("fraktor-remote-kernel", "fraktor-cluster-kernel"),
             ("fraktor-persistence-kernel", "fraktor-cluster-kernel"),
             ("fraktor-persistence", "fraktor-coordination"),
+            ("unlisted-tool", "fraktor-coordination-domain"),
             ("unlisted-tool", "fraktor-cluster-domain"),
             ("unlisted-tool", "fraktor-distributed-data-domain"),
             ("unlisted-tool", "fraktor-cluster-sharding-domain"),

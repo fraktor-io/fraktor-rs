@@ -21,11 +21,12 @@ set_option maxRecDepth 2048
 namespace crate_boundary_domain
 
 /-- [crate_boundary_domain::cluster_crate::ClusterCrate]
-    Source: 'crate-boundary-domain/src/cluster_crate.rs', lines 4:0-20:1
+    Source: 'crate-boundary-domain/src/cluster_crate.rs', lines 4:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive cluster_crate.ClusterCrate where
 | Coordination : cluster_crate.ClusterCrate
+| CoordinationDomain : cluster_crate.ClusterCrate
 | ClusterDomain : cluster_crate.ClusterCrate
 | ClusterKernel : cluster_crate.ClusterCrate
 | ClusterBundle : cluster_crate.ClusterCrate

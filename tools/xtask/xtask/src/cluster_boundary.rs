@@ -47,6 +47,7 @@ struct Judged {
 fn cluster_crate(name: &str) -> Option<ClusterCrate> {
   match name {
     | "fraktor-coordination" => Some(ClusterCrate::Coordination),
+    | "fraktor-coordination-domain" => Some(ClusterCrate::CoordinationDomain),
     | "fraktor-cluster-domain" => Some(ClusterCrate::ClusterDomain),
     | "fraktor-cluster-kernel" => Some(ClusterCrate::ClusterKernel),
     | "fraktor-cluster" => Some(ClusterCrate::ClusterBundle),
