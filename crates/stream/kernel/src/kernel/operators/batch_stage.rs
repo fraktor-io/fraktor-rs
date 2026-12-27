@@ -41,10 +41,10 @@ const OUT: OutletId = OutletId::new(0);
 
 type BoxedCostFn<In> = Box<dyn Fn(&In) -> Result<i64, StreamError> + Send + Sync>;
 type BoxedSeedFn<In, Out> = Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
-type BoxedAggregateFn<In, Out> = Box<dyn Fn(&Out, In) -> Result<Out, StreamError> + Send + Sync>;
+type BoxedAggregateFn<In, Out> = Box<dyn Fn(&mut Out, In) -> Result<(), StreamError> + Send + Sync>;
 type CostFn<In> = Arc<dyn Fn(&In) -> Result<i64, StreamError> + Send + Sync>;
 type SeedFn<In, Out> = Arc<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
-type AggregateFn<In, Out> = Arc<dyn Fn(&Out, In) -> Result<Out, StreamError> + Send + Sync>;
+type AggregateFn<In, Out> = Arc<dyn Fn(&mut Out, In) -> Result<(), StreamError> + Send + Sync>;
 
 fn supervised<R, E>(result: Result<Result<R, E>, StreamError>) -> Result<R, StreamError>
 where
@@ -59,8 +59,9 @@ where
 
 /// Aggregates elements while downstream is slower, up to a total weight of `max`.
 ///
-/// `aggregate` borrows the current aggregate, so a failing `aggregate` under `Resume` keeps it,
-/// as Pekko keeps its immutable `agg`.
+/// `aggregate` updates the batch in place. With `Resume`, validate before mutating.
+/// A failed update costs no weight but retains any partial changes. `Restart` drops
+/// the batch and any pending element and restores the full budget.
 pub struct BatchStage<In, Out> {
   max: i64,
   cost_fn: CostFn<In>,
@@ -87,7 +88,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   pub fn new(
     max: i64,
     seed: impl Fn(In) -> Out + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) + Send + Sync + 'static,
   ) -> Self {
     Self::weighted(max, |_: &In| 1, seed, aggregate)
   }
@@ -98,7 +99,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
     max: i64,
     cost_fn: impl Fn(&In) -> i64 + Send + Sync + 'static,
     seed: impl Fn(In) -> Out + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) + Send + Sync + 'static,
   ) -> Self {
     let cost_fn: BoxedCostFn<In> = Box::new(move |elem| StreamError::catching(|| cost_fn(elem)));
     let seed: BoxedSeedFn<In, Out> = Box::new(move |elem| StreamError::catching(|| seed(elem)));
@@ -118,7 +119,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   #[must_use]
   pub fn conflate_with_seed(
     seed: impl Fn(In) -> Out + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) + Send + Sync + 'static,
   ) -> Self {
     Self::weighted(1, |_: &In| 0, seed, aggregate)
   }
@@ -128,7 +129,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   pub fn try_new<E>(
     max: i64,
     seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
@@ -143,7 +144,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
     max: i64,
     cost_fn: impl Fn(&In) -> Result<i64, E> + Send + Sync + 'static,
     seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
@@ -166,7 +167,7 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
   #[must_use]
   pub fn try_conflate_with_seed<E>(
     seed: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static,
-    aggregate: impl Fn(&Out, In) -> Result<Out, E> + Send + Sync + 'static,
+    aggregate: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static,
   ) -> Self
   where
     E: Error + Send + Sync + 'static,
@@ -185,13 +186,13 @@ impl<In: Send + 'static, Out: Send + 'static> BatchStage<In, Out> {
 impl<T: Send + 'static> BatchStage<T, T> {
   /// `conflate(aggregate)`: `conflateWithSeed` with the identity seed (`Flow.scala:2458`).
   #[must_use]
-  pub fn conflate(aggregate: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self {
+  pub fn conflate(aggregate: impl Fn(&mut T, T) + Send + Sync + 'static) -> Self {
     Self::conflate_with_seed(|elem| elem, aggregate)
   }
 
   /// `try_conflate`: an `Err` of `aggregate` is supervised like a thrown exception.
   #[must_use]
-  pub fn try_conflate<E>(aggregate: impl Fn(&T, T) -> Result<T, E> + Send + Sync + 'static) -> Self
+  pub fn try_conflate<E>(aggregate: impl Fn(&mut T, T) -> Result<(), E> + Send + Sync + 'static) -> Self
   where
     E: Error + Send + Sync + 'static,
   {
@@ -250,9 +251,8 @@ impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
         self.budget = next;
         Ok(())
       },
-      | BatchStep::Aggregate => match self.agg.as_ref() {
-        | Some(agg) => (self.aggregate)(agg, elem).map(|agg| {
-          self.agg = Some(agg);
+      | BatchStep::Aggregate => match self.agg.as_mut() {
+        | Some(agg) => (self.aggregate)(agg, elem).map(|()| {
           self.budget = next;
         }),
         | None => Err(StreamError::from_message("batch aggregate is missing")),

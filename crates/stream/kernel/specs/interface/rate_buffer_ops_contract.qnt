@@ -1,452 +1,456 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of rate-decoupling operators:
-// Buffer (OverflowStrategy 5 modes), Batch (unit & heavy cost), Conflate (zero cost),
-// and Expand/Extrapolate (Ops.scala:1245-1293 exact pull & completion semantics)
-// (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+// spec-version: 0.2.0
 //
-// Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/OverflowStrategy.scala:34-98
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319
-//   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2615
-module rate_buffer_ops {
-  // Mode fixed at init: 0 = Buffer, 1 = Batch, 2 = Conflate (cost=0), 3 = Expand/Extrapolate
-  var opMode: int
-  // Overflow strategy (for Buffer): 0=DropHead, 1=DropTail, 2=DropBuffer, 3=Backpressure, 4=Fail
-  var overflow: int
-  // Stage phase: 0 = Running, 1 = Completed, 2 = Failed
-  var phase: int
-  // Buffer state (capacity = 2)
-  var bufLen: int
-  var outAvailable: bool
-  var inPulled: bool
-  var upstreamDone: bool
-  // Batch/Conflate state (max = 2)
-  var batchLeft: int
-  var hasAgg: bool
-  var hasPending: bool
-  var pendingCost: int
-  // Expand/Extrapolate state (Ops.scala:1254-1289)
-  var expandIterRem: int
-  var expanded: bool
-  // Defect flags (only for actions whose violation isn't directly visible in post-state)
-  var droppedPendingOnFlush: bool
-  var directBypassViolated: bool
+// A receiver controls demand while the sender fills a buffer, builds a batch or supplies an expansion.
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBufferSpec.scala:59-208, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchSpec.scala:125-396, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala:27-48, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConflateSpec.scala:171-295, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowExpandSpec.scala:146-202
+// Differences: In-place accumulation and typed errors on hosts without the standard library.
+// CAUTION (2026-12-27, #3171): Resume keeps partial mutations because copying every accumulator
+// before calling user code would require Clone. Validate before mutating. Restart resets the
+// state. See docs/pekko-differences/3171-stream-mut-accumulator-resume.yaml.
+module rate_buffer_ops_contract {
+  // fraktor-added: A small queue reaches every overflow branch.
+  pure val BUFFER_CAP = 2
 
-  action init: bool =
-    nondet mode = oneOf(Set(0, 1, 2, 3))
-    nondet ov = oneOf(Set(0, 1, 2, 3, 4))
-    all {
-      opMode' = mode,
-      overflow' = ov,
-      phase' = 0,
-      bufLen' = 0,
-      outAvailable' = false,
-      inPulled' = true,
-      upstreamDone' = false,
-      batchLeft' = 2,
-      hasAgg' = false,
-      hasPending' = false,
-      pendingCost' = 0,
-      expandIterRem' = 0,
-      expanded' = false,
-      droppedPendingOnFlush' = false,
-      directBypassViolated' = false,
-    }
+  // fraktor-added: Two unit inputs fit and a heavy one costs three.
+  pure val BATCH_MAX = 2
 
-  // Ops.scala:1023-1033 — Buffer direct passthrough when out is already available.
+  // fraktor-added: The iterator retains an element after its first emission.
+  pure val EXPAND_LEN = 2
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:951-1319
+  type Operator = Buffer | Batch | Conflate | Expand
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  type Overflow = DropHead | DropTail | DropBuffer | Backpressure | Fail
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1115-1126
+  type Strategy = Stop | Resume | Restart
+
+  // fraktor-added: Terminal signals at the outlet.
+  type Phase = Running | Completed | Failed
+
+  // fraktor-added: The four operators share the same sender and receiver observations.
+  type State = {
+    operator: Operator, overflow: Overflow, strategy: Strategy, phase: Phase,
+    bufLen: int, outAvailable: bool, inPulled: bool, upstreamDone: bool,
+    batchLeft: int, hasAgg: bool, hasPending: bool, pendingCost: int,
+    expandIterRem: int, expanded: bool,
+  }
+
+  // fraktor-added: Record pre-call budgets and deferred costs for independent postconditions.
+  type Action =
+    | Start({ operator: Operator, overflow: Overflow, strategy: Strategy })
+    | BufPushDirect | BufEnqueue | BufPull | BufUpstreamComplete
+    | BatchPushAggregate({ cost: int }) | BatchPushDeferPending({ cost: int }) | BatchPullFlush({ cost: int })
+    | BatchPushCostFail({ left: int, held: bool }) | BatchPushSeedFail
+    | BatchPushAggregateFail({ left: int, held: bool }) | BatchPullPendingFail
+    | ConflatePush | ConflatePull | ConflatePushSeedFail | ConflatePushAggregateFail
+    | ExpandPush | ExpandPullFromIter | ExpandUpstreamComplete | Idle
+
+  // fraktor-added: The operator and its ports.
+  var state: State
+
+  // fraktor-added: The last interaction for replay.
+  var lastAction: Action
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1107-1110
+  pure def accepting(state: State, op: Operator): bool = state.operator == op and state.inPulled
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
+  pure def emptyBatch(s: State): State = {
+    ...s, hasAgg: false, hasPending: false, pendingCost: 0,
+    batchLeft: if (s.operator == Conflate) 1 else BATCH_MAX,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1165
+  pure def failed(s: State): State = match s.strategy {
+    | Stop => { ...s, phase: Failed, inPulled: false }
+    | Resume => { ...s, inPulled: true }
+    | Restart => { ...emptyBatch(s), inPulled: true }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1107-1109
+  action start(op: Operator, overflow: Overflow, strategy: Strategy): bool = all {
+    state' = {
+      operator: op, overflow: overflow, strategy: strategy, phase: Running,
+      bufLen: 0, outAvailable: false, inPulled: true, upstreamDone: false,
+      batchLeft: if (op == Conflate) 1 else BATCH_MAX, hasAgg: false, hasPending: false,
+      pendingCost: 0, expandIterRem: 0, expanded: false,
+    },
+    lastAction' = Start({ operator: op, overflow: overflow, strategy: strategy }),
+  }
+
+  // fraktor-added: Vary only the policies that the operator uses.
+  action init: bool = {
+    nondet op = oneOf(Set(Buffer, Batch, Conflate, Expand))
+    nondet ov = oneOf(Set(DropHead, DropTail, DropBuffer, Backpressure, Fail))
+    nondet strategy = oneOf(Set(Stop, Resume, Restart))
+    start(op, if (op == Buffer) ov else DropHead, if (op == Batch or op == Conflate) strategy else Stop)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1023-1033
   action bufPushDirect: bool = all {
-    opMode == 0, phase == 0, inPulled, outAvailable, bufLen == 0,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = 0,
-    outAvailable' = false, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    accepting(state, Buffer), state.outAvailable,
+    state' = { ...state, outAvailable: false },
+    lastAction' = BufPushDirect,
   }
 
-  // Ops.scala:961-1017 — Buffer enqueue with 5 OverflowStrategy modes (cap = 2).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
   action bufEnqueue: bool = all {
-    opMode == 0, phase == 0, inPulled, not(outAvailable),
-    opMode' = opMode, overflow' = overflow,
-    phase' = if (overflow == 4 and bufLen == 2) 2 else 0,
-    bufLen' =
-      if (bufLen < 2) bufLen + 1
-      else if (overflow == 2) 1
-      else if (overflow == 0 or overflow == 1) 2
-      else bufLen,
-    outAvailable' = false,
-    inPulled' =
-      if (overflow == 4 and bufLen == 2) false
-      else if (overflow == 3 and bufLen + 1 >= 2) false
-      else true,
-    upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    accepting(state, Buffer), not(state.outAvailable),
+    val full = state.bufLen == BUFFER_CAP
+    val rejected = full and state.overflow == Fail
+    val queued = if (not(full)) state.bufLen + 1 else if (state.overflow == DropBuffer) 1 else BUFFER_CAP
+    state' = { ...state, bufLen: queued, phase: if (rejected) Failed else Running,
+      inPulled: not(rejected) and (state.overflow != Backpressure or queued < BUFFER_CAP) },
+    lastAction' = BufEnqueue,
   }
 
-  // Ops.scala:1036-1043 — Buffer downstream pull drains one element or marks outAvailable.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1036-1043
   action bufPull: bool = all {
-    opMode == 0, phase == 0,
-    opMode' = opMode, overflow' = overflow,
-    phase' = if (upstreamDone and bufLen <= 1) 1 else 0,
-    bufLen' = if (bufLen > 0) bufLen - 1 else 0,
-    outAvailable' = if (bufLen == 0 and not(upstreamDone)) true else false,
-    inPulled' = if (upstreamDone) false else true,
-    upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Buffer, state.phase == Running, not(state.outAvailable),
+    state' = { ...state, phase: if (state.upstreamDone and state.bufLen == 1) Completed else Running,
+      bufLen: if (state.bufLen > 0) state.bufLen - 1 else 0,
+      outAvailable: state.bufLen == 0, inPulled: not(state.upstreamDone) },
+    lastAction' = BufPull,
   }
 
-  // Ops.scala:1045-1047 — Buffer upstream completion completes only when buffer is empty.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1045-1047
   action bufUpstreamComplete: bool = all {
-    opMode == 0, phase == 0, not(upstreamDone),
-    opMode' = opMode, overflow' = overflow,
-    phase' = if (bufLen == 0) 1 else 0,
-    bufLen' = bufLen, outAvailable' = outAvailable, inPulled' = false,
-    upstreamDone' = true, batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Buffer, state.phase == Running, not(state.upstreamDone),
+    state' = { ...state, phase: if (state.bufLen == 0) Completed else Running,
+      upstreamDone: true, inPulled: false, outAvailable: false },
+    lastAction' = BufUpstreamComplete,
   }
 
-  // Ops.scala:1109-1195 — Batch seeds or aggregates with cost in {1, 3}; pulls while pending == null (Ops.scala:1165).
-  action batchPushAggregate: bool = all {
-    opMode == 1, phase == 0, inPulled, not(hasPending),
-    nondet cost = oneOf(Set(1, 3))
-    all {
-      (not(hasAgg) or batchLeft >= cost),
-      opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-      outAvailable' = outAvailable,
-      inPulled' = true,
-      upstreamDone' = upstreamDone,
-      batchLeft' = batchLeft - cost,
-      hasAgg' = true, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = expandIterRem, expanded' = expanded,
-      droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
-    },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1165
+  action batchPushAggregate(cost: int): bool = all {
+    accepting(state, Batch), not(state.hasAgg) or state.batchLeft >= cost,
+    state' = { ...state, batchLeft: state.batchLeft - cost, hasAgg: true },
+    lastAction' = BatchPushAggregate({ cost: cost }),
   }
 
-  // Ops.scala:1160-1195 — Batch defers element (saving pendingCost) and backpressures when cost > left.
-  action batchPushDeferPending: bool = all {
-    opMode == 1, phase == 0, inPulled, hasAgg, not(hasPending),
-    nondet cost = oneOf(Set(1, 3))
-    all {
-      cost > batchLeft,
-      opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-      outAvailable' = outAvailable, inPulled' = false, upstreamDone' = upstreamDone,
-      batchLeft' = batchLeft, hasAgg' = true, hasPending' = true, pendingCost' = cost,
-      expandIterRem' = expandIterRem, expanded' = expanded,
-      droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
-    },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1145-1165
+  action batchPushDeferPending(cost: int): bool = all {
+    accepting(state, Batch), state.hasAgg, cost > state.batchLeft,
+    state' = { ...state, hasPending: true, pendingCost: cost, inPulled: false },
+    lastAction' = BatchPushDeferPending({ cost: cost }),
   }
 
-  // Ops.scala:1079-1105 — Batch flushes agg on pull and reseeds with left = max - pendingCost.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
   action batchPullFlush: bool = all {
-    opMode == 1, phase == 0, hasAgg,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = false, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = if (hasPending) 2 - pendingCost else 2,
-    hasAgg' = hasPending, hasPending' = false, pendingCost' = 0,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Batch, state.phase == Running, state.hasAgg,
+    state' = { ...emptyBatch(state), inPulled: true, hasAgg: state.hasPending,
+      batchLeft: BATCH_MAX - state.pendingCost },
+    lastAction' = BatchPullFlush({ cost: state.pendingCost }),
   }
 
-  // Flow.scala:2428-2431 — Conflate is Batch(1, cost=0): never defers to pending or backpressures.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2428-2431
   action conflatePush: bool = all {
-    opMode == 2, phase == 0, inPulled,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = outAvailable, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = 1, hasAgg' = true, hasPending' = false, pendingCost' = 0,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    accepting(state, Conflate),
+    state' = { ...state, hasAgg: true },
+    lastAction' = ConflatePush,
   }
 
-  // Flow.scala:2428-2431 — Conflate emits aggregated value on downstream pull.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1172-1202
   action conflatePull: bool = all {
-    opMode == 2, phase == 0, hasAgg,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = false, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = 1, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Conflate, state.phase == Running, state.hasAgg,
+    state' = { ...state, hasAgg: false, outAvailable: false },
+    lastAction' = ConflatePull,
   }
 
-  // Ops.scala:1254-1261 — Expand receives upstream element, installs iterator of length 2, expanded = false.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
+  action batchPushCostFail: bool = all {
+    accepting(state, Batch),
+    state' = failed(state),
+    lastAction' = BatchPushCostFail({ left: state.batchLeft, held: state.hasAgg }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  action batchPushSeedFail: bool = all {
+    accepting(state, Batch), not(state.hasAgg),
+    state' = failed(state),
+    lastAction' = BatchPushSeedFail,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  action batchPushAggregateFail: bool = all {
+    accepting(state, Batch), state.hasAgg, state.batchLeft >= 1,
+    state' = failed(state),
+    lastAction' = BatchPushAggregateFail({ left: state.batchLeft, held: state.hasAgg }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
+  action batchPullPendingFail: bool = all {
+    state.operator == Batch, state.hasPending,
+    state' = failed(emptyBatch(state)),
+    lastAction' = BatchPullPendingFail,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  action conflatePushSeedFail: bool = all {
+    accepting(state, Conflate), not(state.hasAgg),
+    state' = failed(state),
+    lastAction' = ConflatePushSeedFail,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  action conflatePushAggregateFail: bool = all {
+    accepting(state, Conflate), state.hasAgg,
+    state' = failed(state),
+    lastAction' = ConflatePushAggregateFail,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1254-1261
   action expandPush: bool = all {
-    opMode == 3, phase == 0, inPulled, not(upstreamDone),
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = outAvailable, inPulled' = false, upstreamDone' = false,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = 2, expanded' = false,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    accepting(state, Expand),
+    state' = { ...state, expandIterRem: EXPAND_LEN, expanded: false, inPulled: false },
+    lastAction' = ExpandPush,
   }
 
-  // Ops.scala:1274-1289 — First pull sets expanded=true and pulls upstream (or completes if upstream closed).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1276-1289
   action expandPullFromIter: bool = all {
-    opMode == 3, phase == 0, expandIterRem > 0,
-    opMode' = opMode, overflow' = overflow,
-    phase' = if (not(expanded) and upstreamDone) 1 else 0,
-    bufLen' = bufLen, outAvailable' = false,
-    inPulled' = if (not(expanded) and not(upstreamDone)) true else inPulled,
-    upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem - 1,
-    expanded' = true,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Expand, state.phase == Running, state.expandIterRem > 0,
+    state' = { ...state, expandIterRem: state.expandIterRem - 1, expanded: true,
+      phase: if (state.upstreamDone) Completed else Running, inPulled: not(state.upstreamDone) },
+    lastAction' = ExpandPullFromIter,
   }
 
-  // Ops.scala:1266-1272 — Expand onUpstreamFinish waits ONLY if iterator.hasNext && !expanded; else completes immediately.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1267-1274
   action expandUpstreamComplete: bool = all {
-    opMode == 3, phase == 0, not(upstreamDone),
-    opMode' = opMode, overflow' = overflow,
-    phase' = if (expandIterRem > 0 and not(expanded)) 0 else 1,
-    bufLen' = bufLen, outAvailable' = outAvailable, inPulled' = false,
-    upstreamDone' = true, batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.operator == Expand, state.phase == Running, not(state.upstreamDone),
+    state' = { ...state, upstreamDone: true, inPulled: false,
+      phase: if (state.expandIterRem > 0 and not(state.expanded)) Running else Completed },
+    lastAction' = ExpandUpstreamComplete,
   }
 
+  // fraktor-added: A terminal stream rests.
   action idle: bool = all {
-    phase != 0,
-    opMode' = opMode, overflow' = overflow, phase' = phase, bufLen' = bufLen,
-    outAvailable' = outAvailable, inPulled' = inPulled, upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = droppedPendingOnFlush, directBypassViolated' = directBypassViolated,
+    state.phase != Running, state' = state, lastAction' = Idle,
   }
 
-  action step = any {
-    bufPushDirect,
-    bufEnqueue,
-    bufPull,
-    bufUpstreamComplete,
-    batchPushAggregate,
-    batchPushDeferPending,
-    batchPullFlush,
-    conflatePush,
-    conflatePull,
-    expandPush,
-    expandPullFromIter,
-    expandUpstreamComplete,
-    idle,
+  // fraktor-added: Exercise unit costs and costs larger than the maximum.
+  action step: bool = {
+    nondet cost = oneOf(Set(1, 3))
+    any {
+      bufPushDirect, bufEnqueue, bufPull, bufUpstreamComplete,
+      batchPushAggregate(cost), batchPushDeferPending(cost), batchPullFlush,
+      batchPushCostFail, batchPushSeedFail, batchPushAggregateFail, batchPullPendingFail,
+      conflatePush, conflatePull, conflatePushSeedFail, conflatePushAggregateFail,
+      expandPush, expandPullFromIter, expandUpstreamComplete, idle,
+    }
   }
 
-  // --- Leaf invariants ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  val bufferSizeNeverExceedsCap: bool = state.bufLen >= 0 and state.bufLen <= BUFFER_CAP
 
-  val bufferSizeNeverExceedsCap: bool =
-    (opMode == 0) implies (bufLen >= 0 and bufLen <= 2)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1023-1033
+  val bufferDirectPassthrough: bool = lastAction == BufPushDirect implies
+    (state.bufLen == 0 and not(state.outAvailable))
 
-  val bufferDirectPassthrough: bool = not(directBypassViolated)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1036-1047
+  val bufferDrainsBeforeComplete: bool = (state.operator == Buffer and state.phase == Completed) implies state.bufLen == 0
 
-  val bufferDrainsBeforeComplete: bool =
-    (opMode == 0 and phase == 1) implies (bufLen == 0)
-
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:998-1009
   val backpressureStopsPullWhenFull: bool =
-    (opMode == 0 and overflow == 3 and bufLen == 2) implies not(inPulled)
+    (state.overflow == Backpressure and state.bufLen == BUFFER_CAP) implies not(state.inPulled)
 
-  val batchPendingBackpressures: bool =
-    (opMode == 1 and hasPending) implies not(inPulled)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1145-1165
+  val batchPendingBackpressures: bool = state.hasPending implies not(state.inPulled)
 
-  val batchPreservesPendingOnFlush: bool = not(droppedPendingOnFlush)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
+  val batchPreservesPendingOnFlush: bool = match lastAction {
+    | BatchPullFlush(p) => state.hasAgg == (p.cost > 0) and state.batchLeft == BATCH_MAX - p.cost
+    | _ => true
+  }
 
-  val conflateNeverBackpressures: bool =
-    (opMode == 2 and phase == 0) implies (inPulled and not(hasPending))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1164-1165
+  val conflateNeverBackpressures: bool = (state.operator == Conflate and state.phase == Running) implies
+    (state.inPulled and not(state.hasPending) and not(state.outAvailable))
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1267-1285
   val expandCompletesWhenExpandedAndUpstreamDone: bool =
-    (opMode == 3 and upstreamDone and expanded) implies (phase == 1)
+    (state.operator == Expand and state.upstreamDone and state.expanded) implies state.phase == Completed
 
-  val invariant = and {
-    bufferSizeNeverExceedsCap,
-    bufferDirectPassthrough,
-    bufferDrainsBeforeComplete,
-    backpressureStopsPullWhenFull,
-    batchPendingBackpressures,
-    batchPreservesPendingOnFlush,
-    conflateNeverBackpressures,
-    expandCompletesWhenExpandedAndUpstreamDone,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  val resumeKeepsBatch: bool = state.strategy == Resume implies (match lastAction {
+    | BatchPushAggregateFail(p) => state.batchLeft == p.left and state.hasAgg == p.held
+    | BatchPushCostFail(p) => state.batchLeft == p.left and state.hasAgg == p.held
+    | ConflatePushAggregateFail => state.hasAgg
+    | _ => true
+  })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1093-1101
+  val failuresRespectStrategy: bool = {
+    val failedCall = match lastAction {
+      | BatchPushAggregateFail(_) => true
+      | BatchPushCostFail(_) => true
+      | BatchPushSeedFail => true
+      | BatchPullPendingFail => true
+      | ConflatePushAggregateFail => true
+      | ConflatePushSeedFail => true
+      | _ => false
+    }
+    failedCall implies and {
+      (state.strategy == Stop) iff state.phase == Failed,
+      state.strategy != Stop implies state.inPulled,
+      (state.strategy == Restart or lastAction == BatchPullPendingFail) implies
+        (not(state.hasAgg) and not(state.hasPending) and state.batchLeft == (if (state.operator == Conflate) 1 else BATCH_MAX)),
+    }
   }
 
-  // --- Negative-control defect actions (not in step) ---
-
-  action bugBufferEnqueueWhenOutAvailable: bool = all {
-    opMode == 0, outAvailable,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen + 1,
-    outAvailable' = true, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = false, directBypassViolated' = true,
+  // fraktor-added: The obligations of all four operators.
+  val invariant: bool = and {
+    bufferSizeNeverExceedsCap, bufferDirectPassthrough, bufferDrainsBeforeComplete,
+    backpressureStopsPullWhenFull, batchPendingBackpressures, batchPreservesPendingOnFlush,
+    conflateNeverBackpressures, expandCompletesWhenExpandedAndUpstreamDone, resumeKeepsBatch, failuresRespectStrategy,
   }
 
-  action bugBackpressurePullsWhenFull: bool = all {
-    opMode == 0, overflow == 3, bufLen == 2,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = 2,
-    outAvailable' = false, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = false, directBypassViolated' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1047
+  run bufferBackpressureAndDrainTest = start(Buffer, Backpressure, Stop)
+    .then(bufPull).then(bufPushDirect).then(bufEnqueue).then(bufEnqueue).then(bufUpstreamComplete).then(bufPull).then(bufPull).then(idle)
+    .expect(state.phase == Completed and state.bufLen == 0 and invariant)
 
-  action bugBufferCompleteDropsQueued: bool = all {
-    opMode == 0, bufLen > 0,
-    opMode' = opMode, overflow' = overflow, phase' = 1, bufLen' = bufLen,
-    outAvailable' = false, inPulled' = false, upstreamDone' = true,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = false, directBypassViolated' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  run bufferFailsTest = start(Buffer, Fail, Stop)
+    .then(bufEnqueue).then(bufEnqueue).then(bufEnqueue)
+    .expect(state.phase == Failed and invariant)
 
-  action bugBatchDropsPendingOnFlush: bool = all {
-    opMode == 1, hasPending,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = false, inPulled' = true, upstreamDone' = upstreamDone,
-    batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-    expandIterRem' = expandIterRem, expanded' = expanded,
-    droppedPendingOnFlush' = true, directBypassViolated' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  run bufferDropsHeadTest = start(Buffer, DropHead, Stop)
+    .then(bufEnqueue).then(bufEnqueue).then(bufEnqueue).then(bufPull)
+    .expect(state.bufLen == 1 and invariant)
 
-  action bugExpandStaysRunningAfterExpandedComplete: bool = all {
-    opMode == 3, expanded, expandIterRem > 0,
-    opMode' = opMode, overflow' = overflow, phase' = 0, bufLen' = bufLen,
-    outAvailable' = false, inPulled' = false, upstreamDone' = true,
-    batchLeft' = batchLeft, hasAgg' = hasAgg, hasPending' = hasPending, pendingCost' = pendingCost,
-    expandIterRem' = expandIterRem, expanded' = true,
-    droppedPendingOnFlush' = false, directBypassViolated' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  run bufferDropsTailTest = start(Buffer, DropTail, Stop)
+    .then(bufEnqueue).then(bufEnqueue).then(bufEnqueue).then(bufPull)
+    .expect(state.bufLen == 1 and invariant)
 
-  // --- Witness runs ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:961-1017
+  run bufferDropsAllTest = start(Buffer, DropBuffer, Stop)
+    .then(bufEnqueue).then(bufEnqueue).then(bufEnqueue)
+    .expect(state.bufLen == 1 and invariant)
 
-  run bufferBackpressureAndDrainTest =
-    all {
-      opMode' = 0, overflow' = 3, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bufPull)
-      .then(bufPushDirect)
-      .then(bufEnqueue)
-      .then(bufEnqueue)
-      .expect(not(inPulled) and bufLen == 2 and invariant)
-      .then(bufUpstreamComplete)
-      .then(bufPull)
-      .then(bufPull)
-      .expect(phase == 1 and bufLen == 0 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
+  run batchDeferAndReseedTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullFlush).then(batchPullFlush)
+    .expect(not(state.hasAgg) and invariant)
 
-  run batchDeferAndReseedTest =
-    all {
-      opMode' = 1, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(batchPushAggregate)
-      .then(batchPushDeferPending)
-      .expect(hasPending and not(inPulled) and invariant)
-      .then(batchPullFlush)
-      .expect(hasAgg and not(hasPending) and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1145-1165
+  run batchHeavySeedTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(3)).then(batchPushDeferPending(1)).then(batchPullFlush)
+    .expect(state.batchLeft == 1 and invariant)
 
-  run conflateZeroCostTest =
-    all {
-      opMode' = 2, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 1, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(conflatePush)
-      .then(conflatePush)
-      .then(conflatePush)
-      .expect(inPulled and not(hasPending) and hasAgg and invariant)
-      .then(conflatePull)
-      .expect(not(hasAgg) and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1165
+  run conflateZeroCostTest = start(Conflate, DropHead, Stop)
+    .then(conflatePush).then(conflatePush).then(conflatePush).then(conflatePull)
+    .expect(not(state.hasAgg) and invariant)
 
-  run expandPullAndCompleteTest =
-    all {
-      opMode' = 3, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(expandPush)
-      .then(expandPullFromIter)
-      .expect(expanded and inPulled and phase == 0 and invariant)
-      .then(expandUpstreamComplete)
-      .expect(phase == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1254-1289
+  run expandPullAndCompleteTest = start(Expand, DropHead, Stop)
+    .then(expandPush).then(expandPullFromIter).then(expandUpstreamComplete)
+    .expect(state.phase == Completed and invariant)
 
-  // Ops.scala:1266-1289 — upstream completing before the first pull leaves the stage waiting; the
-  // pull then emits from the iterator and completes.
-  run expandWaitsForPullBeforeCompleteTest =
-    all {
-      opMode' = 3, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(expandPush)
-      .then(expandUpstreamComplete)
-      .expect(phase == 0 and upstreamDone and not(expanded) and invariant)
-      .then(expandPullFromIter)
-      .expect(phase == 1 and expanded and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1266-1289
+  run expandWaitsForPullBeforeCompleteTest = start(Expand, DropHead, Stop)
+    .then(expandPush).then(expandUpstreamComplete).then(expandPullFromIter)
+    .expect(state.phase == Completed and state.expanded and invariant)
 
-  // --- Negative-control runs ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1254-1289
+  run expandExhaustsIteratorTest = start(Expand, DropHead, Stop)
+    .then(expandPush).then(expandPullFromIter).then(expandPullFromIter).then(expandPush)
+    .expect(state.expandIterRem == EXPAND_LEN and invariant)
 
-  run bugBufferEnqueueWhenOutAvailableTest =
-    all {
-      opMode' = 0, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = true, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bugBufferEnqueueWhenOutAvailable)
-      .expect(not(bufferDirectPassthrough))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run batchAggregateResumePreservesBudgetTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail).then(batchPushAggregate(1))
+    .expect(state.batchLeft == 0 and state.inPulled and invariant)
 
-  run bugBackpressurePullsWhenFullTest =
-    all {
-      opMode' = 0, overflow' = 3, phase' = 0, bufLen' = 2,
-      outAvailable' = false, inPulled' = false, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bugBackpressurePullsWhenFull)
-      .expect(not(backpressureStopsPullWhenFull))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run batchAggregateRestartDropsAggTest = start(Batch, DropHead, Restart)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail)
+    .expect(not(state.hasAgg) and state.batchLeft == BATCH_MAX and invariant)
 
-  run bugBufferCompleteDropsQueuedTest =
-    all {
-      opMode' = 0, overflow' = 0, phase' = 0, bufLen' = 1,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bugBufferCompleteDropsQueued)
-      .expect(not(bufferDrainsBeforeComplete))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run batchAggregateStopFailsTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail)
+    .expect(state.phase == Failed and invariant)
 
-  run bugBatchDropsPendingOnFlushTest =
-    all {
-      opMode' = 1, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = false, upstreamDone' = false,
-      batchLeft' = 0, hasAgg' = true, hasPending' = true, pendingCost' = 1,
-      expandIterRem' = 0, expanded' = false,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bugBatchDropsPendingOnFlush)
-      .expect(not(batchPreservesPendingOnFlush))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run conflateAggregateResumeKeepsAggTest = start(Conflate, DropHead, Resume)
+    .then(conflatePush).then(conflatePushAggregateFail).then(conflatePush).then(conflatePull)
+    .expect(not(state.hasAgg) and invariant)
 
-  run bugExpandStaysRunningAfterExpandedCompleteTest =
-    all {
-      opMode' = 3, overflow' = 0, phase' = 0, bufLen' = 0,
-      outAvailable' = false, inPulled' = true, upstreamDone' = false,
-      batchLeft' = 2, hasAgg' = false, hasPending' = false, pendingCost' = 0,
-      expandIterRem' = 1, expanded' = true,
-      droppedPendingOnFlush' = false, directBypassViolated' = false,
-    }
-      .then(bugExpandStaysRunningAfterExpandedComplete)
-      .expect(not(expandCompletesWhenExpandedAndUpstreamDone))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run conflateAggregateRestartResetsAggTest = start(Conflate, DropHead, Restart)
+    .then(conflatePush).then(conflatePushAggregateFail)
+    .expect(not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
+  run conflateAggregateStopTest = start(Conflate, DropHead, Stop)
+    .then(conflatePush).then(conflatePushAggregateFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
+  run batchPendingFlushStopTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullPendingFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
+  run batchCostStopTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushCostFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run batchSeedStopTest = start(Batch, DropHead, Stop)
+    .then(batchPushSeedFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run conflateSeedStopTest = start(Conflate, DropHead, Stop)
+    .then(conflatePushSeedFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
+  run batchPendingFlushResumeTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullPendingFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
+  run batchCostResumeTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushCostFail)
+    .expect(state.inPulled and state.hasAgg and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run batchSeedResumeTest = start(Batch, DropHead, Resume)
+    .then(batchPushSeedFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run conflateSeedResumeTest = start(Conflate, DropHead, Resume)
+    .then(conflatePushSeedFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
+  run batchPendingFlushRestartTest = start(Batch, DropHead, Restart)
+    .then(batchPushAggregate(1)).then(batchPushDeferPending(3)).then(batchPullPendingFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1110-1127
+  run batchCostRestartTest = start(Batch, DropHead, Restart)
+    .then(batchPushAggregate(1)).then(batchPushCostFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run batchSeedRestartTest = start(Batch, DropHead, Restart)
+    .then(batchPushSeedFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
+  run conflateSeedRestartTest = start(Conflate, DropHead, Restart)
+    .then(conflatePushSeedFail)
+    .expect(state.inPulled and not(state.hasAgg) and invariant)
 }

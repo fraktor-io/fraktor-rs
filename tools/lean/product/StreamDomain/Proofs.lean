@@ -55,11 +55,11 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `cancel_cause_normal_iff_not_failure` | `crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt` | `doOnCancelTrigger`, `doOnCancelClassifiesNormalCause` |
 | `delayed_cancel_suppressed_after_terminal` | `crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt` | `upstreamComplete` / `delayTimerExpire`, `alternateTerminalSuppressesDelay` |
 | `first_element_gate_fires_once` | `crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt` | `doOnFirstElem`, `doOnFirstBoundedByRestarts` |
-| `buffer_fail_strategy_fails_when_full` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`overflow == 4`, `bufLen == 2` → `phase' = 2`), `bufferSizeNeverExceedsCap` |
-| `buffer_backpressure_stops_pull_when_reaching_cap` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`overflow == 3`, `bufLen + 1 >= 2` → `inPulled' = false`), `backpressureStopsPullWhenFull` |
-| `buffer_drop_strategies_never_fail` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`overflow ∈ {0, 1, 2}` → `phase' = 0`), `bufferSizeNeverExceedsCap` |
-| `batch_budget_defers_when_cost_exceeds_left` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `batchPushDeferPending` (`hasAgg`, `cost > batchLeft`), `batchPendingBackpressures` |
-| `batch_flush_restores_budget_after_emit` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `batchPullFlush` (`not(hasPending)` → `batchLeft' = 2`, `hasAgg' = false`), `batchPreservesPendingOnFlush` |
+| `buffer_fail_strategy_fails_when_full` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`state.overflow == Fail`, `state.bufLen == BUFFER_CAP` → `phase: Failed`), `bufferSizeNeverExceedsCap` |
+| `buffer_backpressure_stops_pull_when_reaching_cap` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`state.overflow == Backpressure`, `queued == BUFFER_CAP` → `inPulled: false`), `backpressureStopsPullWhenFull` |
+| `buffer_drop_strategies_never_fail` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `bufEnqueue` (`state.overflow ∈ {DropHead, DropTail, DropBuffer}` → `phase: Running`), `bufferSizeNeverExceedsCap` |
+| `batch_budget_defers_when_cost_exceeds_left` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `batchPushDeferPending` (`state.hasAgg`, `cost > state.batchLeft` → `hasPending: true`, `inPulled: false`), `batchPendingBackpressures` |
+| `batch_flush_restores_budget_after_emit` | `crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt` | `batchPullFlush` (`not(state.hasPending)` → `batchLeft: BATCH_MAX`, `hasAgg: false`), `batchPreservesPendingOnFlush` |
 | `length_field_too_large_precedes_negative` | `crates/stream/kernel/specs/interface/io_framing_contract.qnt` | `lengthFieldDecision`, `frameWithinMaximum` |
 | `length_field_negative_ignored_when_computed` | `crates/stream/kernel/specs/interface/io_framing_contract.qnt` | `lengthFieldDecision` (`custom`) |
 | `length_field_below_minimum_rejected` | `crates/stream/kernel/specs/interface/io_framing_contract.qnt` | `lengthFieldDecision` |

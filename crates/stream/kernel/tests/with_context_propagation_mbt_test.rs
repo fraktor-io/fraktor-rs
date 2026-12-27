@@ -23,7 +23,7 @@
 
 extern crate fraktor_actor;
 
-mod support {
+mod quint_replays {
   mod flow_bench;
 
   pub(super) use flow_bench::flow_between;
@@ -43,8 +43,8 @@ use fraktor_stream_kernel::{
     stage::{InHandler, OutHandler, StageContext},
   },
 };
+use quint_replays::flow_between;
 use serde::Deserialize;
-use support::flow_between;
 
 #[derive(Deserialize)]
 struct TraceRow {

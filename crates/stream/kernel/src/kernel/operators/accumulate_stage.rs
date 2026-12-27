@@ -17,7 +17,7 @@
 //! Demand-driven accumulation (Pekko Ops.scala, Scan, Fold, Reduce and StatefulMap).
 
 use alloc::{boxed::Box, vec};
-use core::marker::PhantomData;
+use core::{convert::Infallible, error::Error, marker::PhantomData};
 
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
@@ -35,12 +35,26 @@ const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
 type Install = dyn Fn(&mut StageLogic, SupervisionDecider) + Send + Sync;
-type Seed<S, Out> = dyn Fn() -> (S, Option<Out>) + Send + Sync;
-type Advance<In, S, Out> = dyn Fn(&S, In) -> (S, Option<Out>, bool) + Send + Sync;
+type Seed<S, Out> = dyn Fn() -> Result<(S, Option<Out>), StreamError> + Send + Sync;
+type Advance<In, S, Out> = dyn Fn(&mut S, In) -> Result<(Option<Out>, bool), StreamError> + Send + Sync;
 type Finish<S, Out> = dyn Fn(S) -> Result<Option<Out>, StreamError> + Send + Sync;
 
+fn supervised<R, E>(result: Result<Result<R, E>, StreamError>) -> Result<R, StreamError>
+where
+  E: Error + Send + Sync + 'static,
+{
+  match result {
+    | Ok(Ok(value)) => Ok(value),
+    | Ok(Err(error)) => Err(StreamError::from_error(error)),
+    | Err(panic) => Err(panic),
+  }
+}
+
 /// A reusable linear stage with a fresh accumulator per materialization.
-/// Callbacks borrow the previous value so supervision can resume after a failed update.
+///
+/// Callbacks update the accumulator in place. When using `Resume`, validate before
+/// mutating because an error or panic leaves partial updates in place. `Restart`
+/// creates fresh state. The fallible constructors also supervise errors on `no_std`.
 pub struct AccumulateStage<In, Out> {
   install: Arc<Install>,
   elements: PhantomData<fn(In) -> Out>,
@@ -53,80 +67,139 @@ impl<In, Out> Clone for AccumulateStage<In, Out> {
 }
 
 impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
-  /// Emits the seed on the first request, then the running result after every input.
+  /// Emits the seed on first demand and one snapshot after each successful update.
+  /// Restart emits the seed again before requesting more input.
   #[must_use]
-  pub fn scan(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self
+  pub fn scan(zero: Out, f: impl Fn(&mut Out, In) + Send + Sync + 'static) -> Self
   where
     Out: Clone + Sync,
   {
+    Self::try_scan::<Infallible>(zero, move |state, input| {
+      f(state, input);
+      Ok(())
+    })
+  }
+
+  /// Like [`scan`](Self::scan), supervising errors from `f`. Resume emits no snapshot for a failed update.
+  #[must_use]
+  pub fn try_scan<E>(zero: Out, f: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static) -> Self
+  where
+    Out: Clone + Sync,
+    E: Error + Send + Sync + 'static,
+  {
     Self::build(
       "scan",
-      move || (zero.clone(), Some(zero.clone())),
-      move |state, input| {
-        let next = f(state, input);
-        (next.clone(), Some(next), false)
-      },
+      move || StreamError::catching(|| (zero.clone(), Some(zero.clone()))),
+      move |state, input| supervised(StreamError::catching(|| f(state, input).map(|()| (Some(state.clone()), false)))),
       |_| Ok(None),
       false,
     )
   }
 
-  /// Emits one final result, including the seed when upstream was empty.
+  /// Emits the final accumulator once, including the seed when upstream was empty.
   #[must_use]
-  pub fn fold(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self
+  pub fn fold(zero: Out, f: impl Fn(&mut Out, In) + Send + Sync + 'static) -> Self
   where
     Out: Clone + Sync,
   {
     Self::fold_while(zero, |_| true, f)
   }
 
-  /// Folds through the first result for which `keep_going` returns false.
+  /// Like [`fold`](Self::fold), supervising errors from `f`.
+  #[must_use]
+  pub fn try_fold<E>(zero: Out, f: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static) -> Self
+  where
+    Out: Clone + Sync,
+    E: Error + Send + Sync + 'static,
+  {
+    Self::try_fold_while(zero, |_| Ok(true), f)
+  }
+
+  /// Folds through the first updated accumulator for which `keep_going` returns false.
   #[must_use]
   pub fn fold_while(
     zero: Out,
     keep_going: impl Fn(&Out) -> bool + Send + Sync + 'static,
-    f: impl Fn(&Out, In) -> Out + Send + Sync + 'static,
+    f: impl Fn(&mut Out, In) + Send + Sync + 'static,
   ) -> Self
   where
     Out: Clone + Sync,
   {
+    Self::try_fold_while::<Infallible>(
+      zero,
+      move |state| Ok(keep_going(state)),
+      move |state, input| {
+        f(state, input);
+        Ok(())
+      },
+    )
+  }
+
+  /// Like [`fold_while`](Self::fold_while), supervising both callbacks.
+  /// Resume keeps the updated accumulator if the predicate fails.
+  #[must_use]
+  pub fn try_fold_while<E>(
+    zero: Out,
+    keep_going: impl Fn(&Out) -> Result<bool, E> + Send + Sync + 'static,
+    f: impl Fn(&mut Out, In) -> Result<(), E> + Send + Sync + 'static,
+  ) -> Self
+  where
+    Out: Clone + Sync,
+    E: Error + Send + Sync + 'static,
+  {
     Self::build(
       "fold",
-      move || (zero.clone(), None),
+      move || StreamError::catching(|| (zero.clone(), None)),
       move |state, input| {
-        let next = f(state, input);
-        let done = !keep_going(&next);
-        (next, None, done)
+        supervised(StreamError::catching(|| {
+          f(state, input)?;
+          keep_going(state).map(|more| (None, !more))
+        }))
       },
       |state| Ok(Some(state)),
       false,
     )
   }
 
-  /// Maps each element with private state. The closing callback runs once per state
-  /// and can emit a final element while the outlet remains open.
+  /// Maps each element with private mutable state. The closing callback runs once per
+  /// created state and can emit a final element while the outlet remains open.
   #[must_use]
   pub fn stateful_map<S: Send + 'static>(
     create: impl Fn() -> S + Send + Sync + 'static,
-    f: impl Fn(&S, In) -> (S, Out) + Send + Sync + 'static,
+    f: impl Fn(&mut S, In) -> Out + Send + Sync + 'static,
     close: impl Fn(S) -> Option<Out> + Send + Sync + 'static,
   ) -> Self {
+    Self::try_stateful_map::<S, Infallible>(
+      move || Ok(create()),
+      move |state, input| Ok(f(state, input)),
+      move |state| Ok(close(state)),
+    )
+  }
+
+  /// Like [`stateful_map`](Self::stateful_map), supervising errors from `f`.
+  /// Errors from `create` or `close` fail the stage without retrying the close.
+  #[must_use]
+  pub fn try_stateful_map<S: Send + 'static, E>(
+    create: impl Fn() -> Result<S, E> + Send + Sync + 'static,
+    f: impl Fn(&mut S, In) -> Result<Out, E> + Send + Sync + 'static,
+    close: impl Fn(S) -> Result<Option<Out>, E> + Send + Sync + 'static,
+  ) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
     Self::build(
       "statefulMap",
-      move || (create(), None),
-      move |state, input| {
-        let (next, value) = f(state, input);
-        (next, Some(value), false)
-      },
-      move |state| Ok(close(state)),
+      move || supervised(StreamError::catching(&create)).map(|state| (state, None)),
+      move |state, input| supervised(StreamError::catching(|| f(state, input))).map(|value| (Some(value), false)),
+      move |state| supervised(StreamError::catching(|| close(state))),
       true,
     )
   }
 
   fn build<S: Send + 'static>(
     label: &'static str,
-    seed: impl Fn() -> (S, Option<Out>) + Send + Sync + 'static,
-    advance: impl Fn(&S, In) -> (S, Option<Out>, bool) + Send + Sync + 'static,
+    seed: impl Fn() -> Result<(S, Option<Out>), StreamError> + Send + Sync + 'static,
+    advance: impl Fn(&mut S, In) -> Result<(Option<Out>, bool), StreamError> + Send + Sync + 'static,
     finish: impl Fn(S) -> Result<Option<Out>, StreamError> + Send + Sync + 'static,
     close_on_stop: bool,
   ) -> Self {
@@ -161,16 +234,29 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
 impl<T: Send + 'static> AccumulateStage<T, T> {
   /// Uses the first input as the seed and fails if upstream completes empty.
   #[must_use]
-  pub fn reduce(f: impl Fn(&T, T) -> T + Send + Sync + 'static) -> Self {
+  pub fn reduce(f: impl Fn(&mut T, T) + Send + Sync + 'static) -> Self {
+    Self::try_reduce::<Infallible>(move |state, input| {
+      f(state, input);
+      Ok(())
+    })
+  }
+
+  /// Like [`reduce`](Self::reduce), supervising errors from `f`.
+  /// Restart discards the accumulator and waits for a new first input.
+  #[must_use]
+  pub fn try_reduce<E>(f: impl Fn(&mut T, T) -> Result<(), E> + Send + Sync + 'static) -> Self
+  where
+    E: Error + Send + Sync + 'static,
+  {
     Self::build(
       "reduce",
-      || (None::<T>, None),
+      || Ok((None::<T>, None)),
       move |state, input| {
-        let next = match state {
-          | Some(value) => f(value, input),
-          | None => input,
-        };
-        (Some(next), None, false)
+        match state {
+          | Some(value) => supervised(StreamError::catching(|| f(value, input)))?,
+          | None => *state = Some(input),
+        }
+        Ok((None, false))
       },
       |state| state.map(Some).ok_or_else(|| StreamError::from_message("reduce over empty stream")),
       false,
@@ -228,7 +314,7 @@ impl<In, S, Out> Accumulator<In, S, Out> {
 
   fn finish_state(&mut self) -> Result<Option<Out>, StreamError> {
     match self.state.take() {
-      | Some(state) => StreamError::catching(|| (self.finish)(state))?,
+      | Some(state) => (self.finish)(state),
       | None => Ok(None),
     }
   }
@@ -236,7 +322,7 @@ impl<In, S, Out> Accumulator<In, S, Out> {
 
 impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
   fn start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let (state, initial) = StreamError::catching(|| (self.seed)())?;
+    let (state, initial) = (self.seed)()?;
     self.state = Some(state);
     if let Some(value) = initial {
       cx.emit(OUT, value).map_err(StreamError::from_protocol)?;
@@ -270,12 +356,11 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
   }
 
   fn push(&mut self, cx: &mut StageContext<'_>, input: In) -> Result<(), StreamError> {
-    let Some(state) = self.state.as_ref() else {
+    let Some(state) = self.state.as_mut() else {
       return Err(StreamError::from_message("input without accumulator"));
     };
-    match StreamError::catching(|| (self.advance)(state, input)) {
-      | Ok((next, output, done)) => {
-        self.state = Some(next);
+    match (self.advance)(state, input) {
+      | Ok((output, done)) => {
         if done {
           return self.complete(cx);
         }

@@ -499,7 +499,6 @@ crates/stream/kernel/specs/interface/io_tcp_demand_contract.qnt
 crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt
 crates/stream/kernel/specs/interface/kill_switch_contract.qnt
 crates/stream/kernel/specs/interface/lazy_future_unfold_contract.qnt
-crates/stream/kernel/specs/interface/linear_transform_fold_contract.qnt
 crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt
 crates/stream/kernel/specs/interface/map_async_user_panic_contract.qnt
 crates/stream/kernel/specs/interface/materialized_future_wake_contract.qnt
@@ -509,7 +508,6 @@ crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt
 crates/stream/kernel/specs/interface/numeric_ack_values_contract.qnt
 crates/stream/kernel/specs/interface/partition_hub_contract.qnt  # moved from crates/stream/bundle/specs/interface/partition_hub_contract.qnt
 crates/stream/kernel/specs/interface/port_protocol_contract.qnt
-crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt
 crates/stream/kernel/specs/interface/restart_backoff_contract.qnt
 crates/stream/kernel/specs/interface/retry_flow_contract.qnt
 crates/stream/kernel/specs/interface/scan_partitioned_user_panic_contract.qnt

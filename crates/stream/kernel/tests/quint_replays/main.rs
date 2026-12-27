@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 
+mod accumulator_probe;
 mod actor_graph_interpreter_driver_mbt_test;
 mod actor_ref_materializer_supervisor_mbt_test;
 mod async_input_events_mbt_test;
@@ -28,6 +29,7 @@ mod compare_test;
 mod drive;
 mod dsl_materialization_mbt_test;
 mod flatten_stage_mbt_test;
+mod flow_bench;
 mod flow_with_context_supervision_mbt_test;
 mod gated_executor;
 mod graph_interpreter_abort_mbt_test;
@@ -39,6 +41,7 @@ mod io_tls_mbt_test;
 mod io_tls_session_test;
 mod io_tls_threads_test;
 mod kill_switch_bidi_mbt_test;
+mod linear_transform_fold_mbt_test;
 mod log_records;
 mod map_async_user_panic_mbt_test;
 mod mbt_support_test;
@@ -47,6 +50,7 @@ mod output_stream_source_mbt_test;
 mod partition_hub_mbt_test;
 mod port_protocol_mbt_test;
 mod port_user;
+mod rate_buffer_ops_mbt_test;
 mod replay;
 mod restart_backoff_mbt_test;
 mod resting_system;

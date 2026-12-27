@@ -46,13 +46,26 @@ scenarios:
     - finish
     mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
     rust_tests:
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
+    - crates/stream/kernel/tests/quint_replays/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
   SCN-SLT-002:
     quint_runs:
+    - scanResumeKeepsAccTest
+    - scanRestartReemitsZeroTest
+    - scanStopFailsTest
+    - foldResumeKeepsAccTest
+    - foldRestartResetsToZeroTest
+    - foldStopFailsTest
+    - foldWhileResumeTest
+    - foldWhileRestartTest
+    - foldWhileStopTest
+    - reduceResumeKeepsAccTest
+    - reduceRestartEmptyFailsTest
+    - reduceRestartThenStepTest
+    - reduceStopTest
     - scanEmitsZeroThenStepsTest
     - foldAndReduceTest
     - reduceNonEmptyAndEmptyTest
@@ -61,10 +74,14 @@ scenarios:
     - foldWhileTest
     - emptyScanTest
     quint_invariants:
+    - resumePreservesState
+    - restartClearsState
+    - stopFailsImmediately
     - scanEmitsZeroBeforeElements
     - foldEmitsExactlyOnceOnComplete
     - reduceEmptyAlwaysFails
     quint_actions:
+    - superviseFail
     - scanEmitZero
     - scanStep
     - foldStep
@@ -75,68 +92,90 @@ scenarios:
     - reduceComplete
     mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
     rust_tests:
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::empty_upstream_waits_for_demand_before_scan_seed_or_fold_result
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::restarted_scan_emits_a_new_seed_and_restarted_fold_discards_prior_inputs
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::folds_clone_only_the_seed
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::scan_clones_each_snapshot_once_including_the_new_seed_on_restart
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::reduce_and_stateful_map_need_no_clone
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::supervised_updates_keep_partial_mutations_only_on_resume
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::restarted_reduce_fails_without_another_seed
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::fold_predicate_sees_the_update_before_its_error_is_supervised
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::restart_waits_for_fresh_demand_after_emitting_the_scan_seed
+    - crates/stream/kernel/tests/quint_replays/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::empty_upstream_waits_for_demand_before_scan_seed_or_fold_result
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::restarted_scan_emits_a_new_seed_and_restarted_fold_discards_prior_inputs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
   SCN-SLT-003:
     quint_runs:
+    - statefulMapResumeNoCloseTest
+    - statefulMapRestartClosesAndResetsTest
+    - statefulMapStopEmitsTailAndFailsTest
     - statefulMapLifecycleTest
     - statefulMapTwoInputsTest
     quint_invariants:
+    - resumePreservesState
+    - restartClearsState
+    - stopFailsImmediately
+    - statefulMapClosesOnTerminal
     - statefulMapTailEmittedAtComplete
     quint_actions:
+    - superviseFail
     - statefulMapStep
     - statefulMapComplete
     mbt_replays: [mbt-replays/stream-linear-transform-fold.json]
     rust_tests:
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::simultaneous_materializations_close_independent_states_once_on_cancel_and_finish
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::failed_update_resumes_with_old_state_or_closes_it_before_restart
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::stopping_on_update_failure_emits_tail_and_cancels_input
-    - crates/stream/kernel/tests/linear_transform_fold_mbt_test.rs::dropping_a_running_materialization_closes_its_last_state_once
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::failed_create_or_close_never_closes_a_state_twice
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::failed_close_on_completion_is_terminal_even_with_resume
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::supervised_updates_keep_partial_mutations_only_on_resume
+    - crates/stream/kernel/tests/quint_replays/linear_transform_fold_mbt_test.rs::linear_transform_fold_runs_replay
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::simultaneous_materializations_close_independent_states_once_on_cancel_and_finish
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::failed_update_resumes_with_old_state_or_closes_it_before_restart
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::stopping_on_update_failure_emits_tail_and_cancels_input
+    - crates/stream/kernel/tests/accumulate_stage_spec.rs::dropping_a_running_materialization_closes_its_last_state_once
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
 negative_control_runs:
-  bugFilterMissSkipsPullTest:
-    ears_ids:
-    - EARS-SLT-001
-    breaks:
-    - filterMissAlwaysRepulls
+  transformAndCollectTest:
+    ears_ids: [EARS-SLT-001]
+    breaks: [filterMissAlwaysRepulls]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
-  bugCollectFirstEmitsTwiceTest:
-    ears_ids:
-    - EARS-SLT-002
-    breaks:
-    - collectFirstAtMostOneOut
+  collectFirstAndWhileTest:
+    ears_ids: [EARS-SLT-002]
+    breaks: [collectFirstAtMostOneOut]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
-  bugScanSkipsZeroTest:
-    ears_ids:
-    - EARS-SLT-003
-    breaks:
-    - scanEmitsZeroBeforeElements
+  scanEmitsZeroThenStepsTest:
+    ears_ids: [EARS-SLT-003]
+    breaks: [scanEmitsZeroBeforeElements]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
-  bugFoldCompletesWithoutOutputTest:
-    ears_ids:
-    - EARS-SLT-004
-    breaks:
-    - foldEmitsExactlyOnceOnComplete
+  emptyFoldTest:
+    ears_ids: [EARS-SLT-004]
+    breaks: [foldEmitsExactlyOnceOnComplete]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
-  bugReduceCompletesEmptyTest:
-    ears_ids:
-    - EARS-SLT-005
-    breaks:
-    - reduceEmptyAlwaysFails
+  emptyReduceTest:
+    ears_ids: [EARS-SLT-005]
+    breaks: [reduceEmptyAlwaysFails]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
-  bugStatefulMapDropsOnCompleteTailTest:
-    ears_ids:
-    - EARS-SLT-006
-    breaks:
-    - statefulMapTailEmittedAtComplete
+  statefulMapLifecycleTest:
+    ears_ids: [EARS-SLT-006]
+    breaks: [statefulMapTailEmittedAtComplete]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
+  scanRestartReemitsZeroTest:
+    ears_ids: [EARS-SLT-003]
+    breaks: [restartClearsState]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
+  foldResumeKeepsAccTest:
+    ears_ids: [EARS-SLT-004]
+    breaks: [resumePreservesState]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
+  reduceRestartEmptyFailsTest:
+    ears_ids: [EARS-SLT-005]
+    breaks: [restartClearsState]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
+  statefulMapResumeNoCloseTest:
+    ears_ids: [EARS-SLT-006]
+    breaks: [resumePreservesState]
     mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowMapSpec.scala

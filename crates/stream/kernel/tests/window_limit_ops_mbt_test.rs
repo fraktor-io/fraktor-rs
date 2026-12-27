@@ -48,7 +48,7 @@
 
 extern crate fraktor_actor;
 
-mod support {
+mod quint_replays {
   mod flow_bench;
 
   pub(super) use flow_bench::flow_between;
@@ -78,8 +78,8 @@ use fraktor_stream_kernel::{
     traversal::NotUsed,
   },
 };
+use quint_replays::flow_between;
 use serde::Deserialize;
-use support::flow_between;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
