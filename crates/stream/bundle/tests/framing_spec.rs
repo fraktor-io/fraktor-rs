@@ -34,6 +34,7 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   framing::FramingError,
   graph_ops::{BidiFlow, GraphDsl, GraphFlow},
+  io::IllegalArgumentError,
   operators::{FlowStage, MapStage, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
@@ -149,7 +150,7 @@ fn bytes(text: &str) -> ByteString {
 
 fn simple_lines(delimiter: &str, maximum: i32, allow_truncation: bool) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
   vec![
-    Framing::delimiter(bytes(delimiter), maximum, allow_truncation),
+    Framing::delimiter(bytes(delimiter), maximum, allow_truncation).unwrap(),
     Arc::new(MapStage::new(|frame: ByteString| frame.decode_string())),
   ]
 }
@@ -187,7 +188,7 @@ fn work_with_various_delimiters_and_test_sequences() {
         }
       }
       let input = sequence.iter().map(|s| s.concat(&delimiter)).collect();
-      let result = run_bytes(input, vec![RECHUNK.clone(), Framing::delimiter(delimiter.clone(), 256, false)]);
+      let result = run_bytes(input, vec![RECHUNK.clone(), Framing::delimiter(delimiter.clone(), 256, false).unwrap()]);
       assert_eq!(result.unwrap(), sequence, "delimiter: {delimiter:?}");
     }
   }
@@ -286,7 +287,7 @@ fn work_with_various_byte_orders_frame_lengths_and_offsets() {
           .collect();
         let result = run_bytes(
           frames.clone(),
-          vec![RECHUNK.clone(), Framing::length_field(field_length, offset, i32::MAX, byte_order)],
+          vec![RECHUNK.clone(), Framing::length_field(field_length, offset, i32::MAX, byte_order).unwrap()],
         );
         assert_eq!(
           result.unwrap(),
@@ -334,7 +335,8 @@ fn work_with_various_byte_orders_frame_lengths_and_offsets_using_compute_frame_s
           frames.clone(),
           vec![
             RECHUNK.clone(),
-            Framing::length_field_with_compute_frame_size(field_length, field_offset, i32::MAX, byte_order, compute),
+            Framing::length_field_with_compute_frame_size(field_length, field_offset, i32::MAX, byte_order, compute)
+              .unwrap(),
           ],
         );
         assert_eq!(
@@ -349,7 +351,9 @@ fn work_with_various_byte_orders_frame_lengths_and_offsets_using_compute_frame_s
 
 #[test]
 fn length_field_work_with_empty_streams() {
-  assert!(run_bytes(Vec::new(), vec![Framing::length_field(4, 0, i32::MAX, ByteOrder::BigEndian)]).unwrap().is_empty());
+  assert!(run_bytes(Vec::new(), vec![Framing::length_field(4, 0, i32::MAX, ByteOrder::BigEndian).unwrap()])
+    .unwrap()
+    .is_empty());
 }
 
 #[test]
@@ -358,7 +362,7 @@ fn work_with_grouped_frames() {
   let single = encode(&reference_chunk().take(100), 0, 1, ByteOrder::BigEndian);
   let grouped = (0..group_size).fold(ByteString::empty(), |acc, _| acc.concat(&single));
   let mut probe = LinearStreamProbe::<ByteString, ByteString>::manual(
-    vec![Framing::length_field(1, 0, i32::MAX, ByteOrder::BigEndian)],
+    vec![Framing::length_field(1, 0, i32::MAX, ByteOrder::BigEndian).unwrap()],
     &Attributes::none(),
   );
   probe.request(1).send_next(grouped).send_complete().expect_next(single.clone());
@@ -373,11 +377,11 @@ fn report_oversized_frames() {
   let reference = reference_chunk();
   assert_framing_error(run_bytes(
     vec![encode(&reference.take(100), 0, 1, ByteOrder::BigEndian)],
-    vec![Framing::length_field(1, 0, 99, ByteOrder::BigEndian)],
+    vec![Framing::length_field(1, 0, 99, ByteOrder::BigEndian).unwrap()],
   ));
   assert_framing_error(run_bytes(
     vec![encode(&reference.take(100), 49, 1, ByteOrder::BigEndian)],
-    vec![Framing::length_field(1, 0, 100, ByteOrder::BigEndian)],
+    vec![Framing::length_field(1, 0, 100, ByteOrder::BigEndian).unwrap()],
   ));
 }
 
@@ -392,7 +396,7 @@ fn length_field_report_truncated_frames() {
           let partial = full.drop_right(1);
           let result = run_bytes(
             vec![full, partial],
-            vec![RECHUNK.clone(), Framing::length_field(field_length, field_offset, i32::MAX, byte_order)],
+            vec![RECHUNK.clone(), Framing::length_field(field_length, field_offset, i32::MAX, byte_order).unwrap()],
           );
           assert!(
             result.as_ref().is_err_and(|e| e.downcast_ref::<FramingError>().is_some()),
@@ -408,8 +412,10 @@ fn length_field_report_truncated_frames() {
 #[test]
 fn fail_the_stage_on_negative_length_field_values() {
   let bs = ByteString::from_array(&(-4_i32).to_le_bytes(), 0, 4);
-  let error =
-    assert_framing_error(run_bytes(vec![bs], vec![Framing::length_field(4, 0, 1000, ByteOrder::LittleEndian)]));
+  let error = assert_framing_error(run_bytes(
+    vec![bs],
+    vec![Framing::length_field(4, 0, 1000, ByteOrder::LittleEndian).unwrap()],
+  ));
   assert_eq!(error.to_string(), "Decoded frame header reported negative size -4");
 }
 
@@ -420,7 +426,7 @@ fn ignore_length_field_value_when_provided_compute_frame_size() {
   let bs = ByteString::from_array(&raw, 0, raw.len());
   let result = run_bytes(
     vec![bs.clone()],
-    vec![Framing::length_field_with_compute_frame_size(4, 0, 1000, ByteOrder::LittleEndian, |_, _| 8)],
+    vec![Framing::length_field_with_compute_frame_size(4, 0, 1000, ByteOrder::LittleEndian, |_, _| 8).unwrap()],
   );
   assert_eq!(result.unwrap(), vec![bs]);
 }
@@ -430,7 +436,7 @@ fn fail_the_stage_on_compute_frame_size_values_less_than_minimum_chunk_size() {
   let bs = ByteString::from_array(&4_i32.to_le_bytes(), 0, 4);
   let error = assert_framing_error(run_bytes(
     vec![bs],
-    vec![Framing::length_field_with_compute_frame_size(4, 0, 1000, ByteOrder::LittleEndian, |_, _| 3)],
+    vec![Framing::length_field_with_compute_frame_size(4, 0, 1000, ByteOrder::LittleEndian, |_, _| 3).unwrap()],
   ));
   assert_eq!(error.to_string(), "Computed frame size 3 is less than minimum chunk size 4");
 }
@@ -440,6 +446,29 @@ fn let_zero_length_field_values_pass_through() {
   let payload = encode(&ByteString::from_array(&[42], 0, 1), 0, 4, ByteOrder::LittleEndian);
   let empty = encode(&ByteString::empty(), 0, 4, ByteOrder::LittleEndian);
   let input = vec![empty.clone(), payload.clone(), empty.clone()];
-  let result = run_bytes(input, vec![Framing::length_field(4, 0, 1000, ByteOrder::LittleEndian)]);
+  let result = run_bytes(input, vec![Framing::length_field(4, 0, 1000, ByteOrder::LittleEndian).unwrap()]);
   assert_eq!(result.unwrap(), vec![empty.clone(), payload, empty]);
+}
+
+#[test]
+fn refuse_an_empty_delimiter() {
+  let error = Framing::delimiter(ByteString::empty(), 256, true).err().expect("an empty delimiter is refused");
+  assert_eq!(
+    error.downcast_ref::<IllegalArgumentError>(),
+    Some(&IllegalArgumentError::new("delimiter must not be empty"))
+  );
+}
+
+#[test]
+fn refuse_a_length_field_that_is_not_1_to_4_bytes_long() {
+  let refusal = IllegalArgumentError::requirement_failed("Length field length must be 1, 2, 3 or 4.");
+  for field_length in [0, 5, usize::MAX] {
+    for stage in [
+      Framing::length_field(field_length, 0, 1000, ByteOrder::BigEndian),
+      Framing::length_field_with_compute_frame_size(field_length, 0, 1000, ByteOrder::BigEndian, |_, length| length),
+    ] {
+      let error = stage.err().expect("the field length is refused");
+      assert_eq!(error.downcast_ref::<IllegalArgumentError>(), Some(&refusal), "fieldLength: {field_length}");
+    }
+  }
 }

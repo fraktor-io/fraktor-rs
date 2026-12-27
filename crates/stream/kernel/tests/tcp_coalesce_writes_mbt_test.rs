@@ -45,7 +45,10 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   graph_ops::GraphFlow,
   interpreter::{Connection, GraphInterpreter},
-  io::tcp::{TcpConnectionHandle, TcpConnectionStage},
+  io::{
+    tcp::{TcpConnectionHandle, TcpConnectionStage},
+    IllegalArgumentError,
+  },
   materializer::SystemMaterializer,
   operators::FlowStage,
   shape::OutletId,
@@ -311,7 +314,8 @@ impl ReplayDriver for TcpDriver {
     progress.action = step.action_taken().to_owned();
     if step.action_taken() == "Init" {
       let rounds = u32::deserialize(step.nondet_pick("rounds").expect("initial budget").clone())?;
-      let stage = TcpConnectionStage::outbound().with_write_buffer_size(3).with_coalesce_writes(rounds);
+      let stage =
+        TcpConnectionStage::outbound().with_write_buffer_size(3).expect("a positive size").with_coalesce_writes(rounds);
       self.harness = Some(Harness::new(stage));
       return Ok(());
     }
@@ -415,9 +419,15 @@ fn tcp_coalesce_writes_rejects_mutants() {
 }
 
 #[test]
+fn a_write_buffer_size_of_zero_is_refused() {
+  let error = TcpConnectionStage::outbound().with_write_buffer_size(0).expect_err("a size of zero is refused");
+  assert_eq!(error.downcast_ref::<IllegalArgumentError>(), Some(&IllegalArgumentError::new("requirement failed")));
+}
+
+#[test]
 fn first_full_or_oversized_write_holds_demand_through_both_transport_writes() {
   for count in [3, 4] {
-    let mut h = Harness::new(TcpConnectionStage::outbound().with_write_buffer_size(3));
+    let mut h = Harness::new(TcpConnectionStage::outbound().with_write_buffer_size(3).expect("a positive size"));
     h.push_bytes(count);
     assert!(!h.demand);
     assert_eq!(h.record.lock().unwrap().writes, [Vec::<u8>::new()]);

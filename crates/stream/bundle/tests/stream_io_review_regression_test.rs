@@ -55,7 +55,8 @@ impl BlockingByteSourcePort for EndThenFailingClose {
 
 #[test]
 fn input_stream_source_reports_only_the_close_failure_at_end_of_stream() {
-  let source = InputStreamSourceStage::new(|| Ok(Box::new(EndThenFailingClose) as Box<dyn BlockingByteSourcePort>), 8);
+  let source = InputStreamSourceStage::new(|| Ok(Box::new(EndThenFailingClose) as Box<dyn BlockingByteSourcePort>), 8)
+    .expect("a positive chunk size");
   let (mut probe, _) =
     LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.request(1);
@@ -89,8 +90,10 @@ fn run_to_ignore(source: InputStreamSourceStage) -> IoResultFuture {
 
 #[test]
 fn input_stream_source_completes_its_io_result_when_the_read_panics() {
-  let future =
-    run_to_ignore(InputStreamSourceStage::new(|| Ok(Box::new(PanickingSource) as Box<dyn BlockingByteSourcePort>), 8));
+  let future = run_to_ignore(
+    InputStreamSourceStage::new(|| Ok(Box::new(PanickingSource) as Box<dyn BlockingByteSourcePort>), 8)
+      .expect("a positive chunk size"),
+  );
   let outcome = future.value().expect("the IOResult is completed");
   assert!(outcome.is_err());
 }
@@ -235,7 +238,7 @@ fn file_io_never_redirects_a_non_utf8_path_to_another_file() {
   let sink_error = FileIO::to_path(&target).err().expect("a non-UTF-8 path is rejected");
   assert_eq!(sink_error.kind(), IoErrorKind::InvalidArgument);
   let source_error = FileIO::from_path(&target).err().expect("a non-UTF-8 path is rejected");
-  assert_eq!(source_error.kind(), IoErrorKind::InvalidArgument);
+  assert_eq!(source_error.downcast_ref::<PortIoError>().map(PortIoError::kind), Some(IoErrorKind::InvalidArgument));
   assert!(!lossy.exists());
 }
 
@@ -297,7 +300,7 @@ fn file_sink_completes_its_io_result_when_the_channel_drop_panics() {
 
 #[test]
 fn file_source_completes_its_io_result_when_the_channel_drop_panics() {
-  let source = FileSourceStage::new(Arc::new(DropPanickingOpener), "f", 8, 0);
+  let source = FileSourceStage::new(Arc::new(DropPanickingOpener), "f", 8, 0).expect("a positive chunk size");
   let (mut probe, future) =
     LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.request(1).expect_complete();
@@ -376,8 +379,10 @@ impl Drop for ClosePanicking {
 
 #[test]
 fn input_stream_source_survives_a_port_whose_close_and_drop_panic() {
-  let future =
-    run_to_ignore(InputStreamSourceStage::new(|| Ok(Box::new(ClosePanicking) as Box<dyn BlockingByteSourcePort>), 8));
+  let future = run_to_ignore(
+    InputStreamSourceStage::new(|| Ok(Box::new(ClosePanicking) as Box<dyn BlockingByteSourcePort>), 8)
+      .expect("a positive chunk size"),
+  );
   assert!(future.value().expect("the IOResult is completed").is_err());
 }
 

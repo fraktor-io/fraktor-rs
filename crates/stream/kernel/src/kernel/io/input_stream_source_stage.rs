@@ -16,7 +16,7 @@
 
 //! `InputStreamSource` (`impl/io/InputStreamSource.scala:36-142`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, format, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_port::BlockingByteSourcePort;
@@ -26,7 +26,7 @@ use crate::kernel::{
   dsl::Source,
   error::{AbruptTerminationError, StreamError},
   graph_ops::{GraphFragment, GraphStage},
-  io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
+  io::{close_port, port_call, IllegalArgumentError, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
   shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
@@ -46,18 +46,22 @@ pub struct InputStreamSourceStage {
 impl InputStreamSourceStage {
   /// The source of the stream that `factory` opens when the stage starts.
   ///
-  /// # Panics
-  /// Panics when `chunk_size` is zero (`chunkSize must be > 0`).
-  #[must_use]
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] when `chunk_size` is zero (`InputStreamSource.scala:43`).
   pub fn new(
     factory: impl Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync + 'static,
     chunk_size: usize,
-  ) -> Self {
-    assert!(chunk_size > 0, "chunkSize must be > 0 (was {chunk_size})");
+  ) -> Result<Self, StreamError> {
+    if chunk_size == 0 {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
+        "chunkSize must be > 0 (was {chunk_size})"
+      ))));
+    }
     let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync> = Box::new(factory);
     let attributes = Attributes::name("inputStreamSource")
       .and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
-    Self { factory: Arc::from(boxed), chunk_size, attributes }
+    Ok(Self { factory: Arc::from(boxed), chunk_size, attributes })
   }
 
   /// Adds `attributes`, for example a dispatcher overriding `ActorAttributes.IODispatcher`

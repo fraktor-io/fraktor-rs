@@ -37,22 +37,32 @@ const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Factories that bridge blocking `std::io` streams and streams of bytes.
 pub struct StreamConverters;
 
+fn read_in_default_chunks<R: Read + Send + 'static>(
+  factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
+) -> InputStreamSourceStage {
+  StreamConverters::from_input_stream_with(factory, DEFAULT_CHUNK_SIZE).expect("the default chunk size is positive")
+}
+
 impl StreamConverters {
   /// Reads the stream `factory` opens, in chunks of 8192 bytes (`fromInputStream(in)`).
   #[must_use]
   pub fn from_input_stream<R: Read + Send + 'static>(
     factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
   ) -> InputStreamSourceStage {
-    Self::from_input_stream_with(factory, DEFAULT_CHUNK_SIZE)
+    read_in_default_chunks(factory)
   }
 
   /// Reads the stream `factory` opens, in chunks of `chunk_size` bytes (`fromInputStream(in,
   /// chunkSize)`).
-  #[must_use]
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError)
+  /// when `chunk_size` is zero.
   pub fn from_input_stream_with<R: Read + Send + 'static>(
     factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
     chunk_size: usize,
-  ) -> InputStreamSourceStage {
+  ) -> Result<InputStreamSourceStage, StreamError> {
     InputStreamSourceStage::new(
       move || {
         factory()

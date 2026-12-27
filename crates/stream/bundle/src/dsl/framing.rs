@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::bytes::{byte_iterator::ByteOrder, byte_string::ByteString};
 use fraktor_stream_kernel::kernel::{
+  error::StreamError,
   framing::{DelimiterFramingStage, LengthFieldFramingStage, SimpleFramingProtocolEncoderStage},
   graph_ops::{BidiFlow, GraphFlow},
   operators::{FlowStage, MapStage},
@@ -36,42 +37,54 @@ pub struct Framing;
 impl Framing {
   /// Splits on `delimiter`, failing on frames longer than `maximum_frame_length`
   /// (`Framing.delimiter`).
-  #[must_use]
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError)
+  /// when `delimiter` is empty.
   pub fn delimiter(
     delimiter: ByteString,
     maximum_frame_length: i32,
     allow_truncation: bool,
-  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(DelimiterFramingStage::new(delimiter, maximum_frame_length, allow_truncation))
+  ) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    Ok(Arc::new(DelimiterFramingStage::new(delimiter, maximum_frame_length, allow_truncation)?))
   }
 
   /// Splits on a length field of `field_length` bytes at `field_offset` (`Framing.lengthField`).
-  #[must_use]
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError)
+  /// unless `field_length` is 1, 2, 3 or 4.
   pub fn length_field(
     field_length: usize,
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
-  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(LengthFieldFramingStage::new(field_length, field_offset, maximum_frame_length, byte_order))
+  ) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    Ok(Arc::new(LengthFieldFramingStage::new(field_length, field_offset, maximum_frame_length, byte_order)?))
   }
 
   /// As [`Self::length_field`], with the frame size computed by `compute_frame_size`.
-  #[must_use]
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError)
+  /// unless `field_length` is 1, 2, 3 or 4.
   pub fn length_field_with_compute_frame_size(
     field_length: usize,
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
     compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static,
-  ) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(LengthFieldFramingStage::with_compute_frame_size(
+  ) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    Ok(Arc::new(LengthFieldFramingStage::with_compute_frame_size(
       field_length,
       field_offset,
       maximum_frame_length,
       byte_order,
       compute_frame_size,
-    ))
+    )?))
   }
 
   /// Prefixes each message with a 4-byte big-endian length (`simpleFramingProtocolEncoder`).
@@ -100,5 +113,6 @@ impl Framing {
 
   fn decoding_length_field(maximum_message_length: i32) -> LengthFieldFramingStage {
     LengthFieldFramingStage::new(4, 0, maximum_message_length.saturating_add(4), ByteOrder::BigEndian)
+      .expect("a length field of 4 bytes is valid")
   }
 }

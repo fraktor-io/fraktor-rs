@@ -243,7 +243,7 @@ fn stage_for(rows: &[TraceRow]) -> (Box<dyn FlowStage<Mat = NotUsed>>, bool) {
     (Box::new(ByteStringParserStage::new(|| LineParser)), true)
   } else {
     let allow = has(rows, "selectAllowTruncation");
-    (Box::new(DelimiterFramingStage::new(ByteString::from_string("\n"), MAX_FRAME, allow)), false)
+    (Box::new(DelimiterFramingStage::new(ByteString::from_string("\n"), MAX_FRAME, allow).expect("a delimiter")), false)
   }
 }
 
@@ -388,7 +388,8 @@ fn io_framing_stages_release_their_closures() {
   let stage = LengthFieldFramingStage::with_compute_frame_size(1, 0, 100, ByteOrder::BigEndian, move |_, len| {
     assert!(Arc::strong_count(&held) >= 1);
     len + 1
-  });
+  })
+  .expect("a valid field length");
   let mut run = Pipeline::new(Box::new(stage), false);
   run.send("\u{1}a");
   run.complete();

@@ -330,7 +330,8 @@ fn length_field_framing(c: &mut Criterion) {
   let mut b = GraphDsl::new();
   let source = b.add(ByteChunkSource { count: FRAMING_MESSAGES, payload });
   let encoder = b.add(TypedFlow::new(SimpleFramingProtocolEncoderStage::new(1024)));
-  let decoder = b.add(TypedFlow::new(LengthFieldFramingStage::new(4, 0, 1024, ByteOrder::BigEndian)));
+  let framing = LengthFieldFramingStage::new(4, 0, 1024, ByteOrder::BigEndian).expect("a length field of 4 bytes");
+  let decoder = b.add(TypedFlow::new(framing));
   let (sink, counts) = b.add_mat(FramedCountSink);
   b.connect(source, encoder.inlet()).expect("connect source to framing encoder");
   b.connect(encoder.outlet(), decoder.inlet()).expect("connect encoder to length-field decoder");

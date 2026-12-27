@@ -210,8 +210,11 @@ struct Harness {
 impl Harness {
   fn new(half_close: bool) -> Self {
     // The close and read-demand contracts drive payload acknowledgements only.
-    let stage =
-      TcpConnectionStage::outbound().with_half_close(half_close).with_write_buffer_size(2).with_coalesce_writes(0);
+    let stage = TcpConnectionStage::outbound()
+      .with_half_close(half_close)
+      .with_write_buffer_size(2)
+      .expect("a positive size")
+      .with_coalesce_writes(0);
     let attrs = Attributes::none();
     let env = MaterializationEnv::empty();
     let create_cx = CreateContext::new(&attrs, &env);

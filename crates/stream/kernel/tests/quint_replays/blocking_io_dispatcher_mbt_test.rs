@@ -389,7 +389,7 @@ impl BlockingIoDriver {
       | Operator::FileSource => {
         let opener: Arc<dyn FileChannelOpenerPort> =
           Arc::new(RecordingOpener { bytes: b"hi".to_vec(), threads: threads.clone() });
-        let mut source = FileSourceStage::new(opener, "virtual", 2, 0).into_source();
+        let mut source = FileSourceStage::new(opener, "virtual", 2, 0).expect("a positive chunk size").into_source();
         if override_default {
           source = source.add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
         }
@@ -428,6 +428,7 @@ impl BlockingIoDriver {
           },
           1,
         )
+        .expect("a positive chunk size")
         .into_source();
         if override_default {
           source = source.add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));

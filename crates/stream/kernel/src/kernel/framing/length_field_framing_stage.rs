@@ -25,6 +25,7 @@ use super::FramingError;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
+  io::IllegalArgumentError,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -50,38 +51,47 @@ impl LengthFieldFramingStage {
   /// Frames whose payload length is the `field_length`-byte field at `field_offset`, in
   /// `byte_order`; a frame is the header and the payload (`Framing.lengthField`).
   ///
-  /// # Panics
-  /// Panics unless `field_length` is 1, 2, 3 or 4 (`Framing.scala:85`).
-  #[must_use]
-  pub fn new(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder) -> Self {
-    assert!((1..=4).contains(&field_length), "Length field length must be 1, 2, 3 or 4.");
-    Self {
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] unless `field_length` is 1, 2, 3 or 4 (`Framing.scala:73`).
+  pub fn new(
+    field_length: usize,
+    field_offset: usize,
+    maximum_frame_length: i32,
+    byte_order: ByteOrder,
+  ) -> Result<Self, StreamError> {
+    if !(1..=4).contains(&field_length) {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(
+        "Length field length must be 1, 2, 3 or 4.",
+      )));
+    }
+    Ok(Self {
       field_length,
       field_offset,
       maximum_frame_length,
       byte_order,
       compute_frame_size: None,
       attributes: Attributes::name("lengthFieldFraming"),
-    }
+    })
   }
 
   /// As [`Self::new`], with the frame size computed from the bytes before the length field and the
   /// decoded length; negative lengths are then not rejected (`Framing.scala:101-112`, #27884).
   ///
-  /// # Panics
-  /// Panics unless `field_length` is 1, 2, 3 or 4.
-  #[must_use]
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] unless `field_length` is 1, 2, 3 or 4 (`Framing.scala:104`).
   pub fn with_compute_frame_size(
     field_length: usize,
     field_offset: usize,
     maximum_frame_length: i32,
     byte_order: ByteOrder,
     compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static,
-  ) -> Self {
-    let mut stage = Self::new(field_length, field_offset, maximum_frame_length, byte_order);
+  ) -> Result<Self, StreamError> {
+    let mut stage = Self::new(field_length, field_offset, maximum_frame_length, byte_order)?;
     let boxed: BoxedComputeFrameSize = Box::new(compute_frame_size);
     stage.compute_frame_size = Some(Arc::from(boxed));
-    stage
+    Ok(stage)
   }
 }
 

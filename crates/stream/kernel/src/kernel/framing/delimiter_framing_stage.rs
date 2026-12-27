@@ -25,6 +25,7 @@ use super::FramingError;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
+  io::IllegalArgumentError,
   operators::{FlowStage, SharedCore},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -45,17 +46,20 @@ impl DelimiterFramingStage {
   /// Frames ended by `delimiter`, at most `maximum_frame_length` bytes each; with
   /// `allow_truncation` the bytes after the last delimiter are emitted as a final frame.
   ///
-  /// # Panics
-  /// Panics when `delimiter` is empty, as `ByteString.head` throws in the original.
-  #[must_use]
-  pub fn new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Self {
-    assert!(!delimiter.is_empty(), "delimiter must not be empty");
-    Self {
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] when `delimiter` is empty. The original fails when it reads
+  /// the first byte of the delimiter (`Framing.scala:224`).
+  pub fn new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Result<Self, StreamError> {
+    if delimiter.is_empty() {
+      return Err(StreamError::from_error(IllegalArgumentError::new("delimiter must not be empty")));
+    }
+    Ok(Self {
       delimiter,
       limit: FrameLengthLimit::new(maximum_frame_length),
       allow_truncation,
       attributes: Attributes::name("delimiterFraming"),
-    }
+    })
   }
 }
 

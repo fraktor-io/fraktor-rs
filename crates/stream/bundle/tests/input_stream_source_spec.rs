@@ -36,7 +36,7 @@ use fraktor_stream::dsl::StreamConverters;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   error::{AbruptTerminationError, StreamError},
-  io::{InputStreamSourceStage, IoOperationIncompleteError, IoResultFuture},
+  io::{IllegalArgumentError, InputStreamSourceStage, IoOperationIncompleteError, IoResultFuture},
   operators::sink::ForeachSink,
 };
 use fraktor_stream_port::{BlockingByteSourcePort, IoErrorKind, PortIoError};
@@ -99,6 +99,7 @@ fn scripted(read_fails: bool, close_fails: bool, closed: Arc<AtomicBool>) -> Inp
     },
     8192,
   )
+  .expect("a positive chunk size")
 }
 
 fn cause_message(future: &IoResultFuture) -> String {
@@ -135,9 +136,21 @@ fn return_fail_if_close_fails() {
 // InputStream Source must: return failure if creation fails
 #[test]
 fn return_failure_if_creation_fails() {
-  let source = InputStreamSourceStage::new(|| Err(StreamError::from_error(OhDear("oh dear indeed"))), 8192);
+  let source = InputStreamSourceStage::new(|| Err(StreamError::from_error(OhDear("oh dear indeed"))), 8192)
+    .expect("a positive chunk size");
   let future = run_to_ignore(source);
   assert_eq!(cause_message(&future), "oh dear indeed");
+}
+
+#[test]
+fn refuse_a_chunk_size_of_zero() {
+  let error = StreamConverters::from_input_stream_with(|| Ok(Cursor::new(vec![1, 2, 3])), 0)
+    .err()
+    .expect("a chunk size of zero is refused");
+  assert_eq!(
+    error.downcast_ref::<IllegalArgumentError>(),
+    Some(&IllegalArgumentError::requirement_failed("chunkSize must be > 0 (was 0)"))
+  );
 }
 
 // InputStream Source must: handle failure on read
@@ -150,7 +163,8 @@ fn handle_failure_on_read() {
 // InputStream Source must: include number of bytes when downstream doesn't read all of it
 #[test]
 fn include_number_of_bytes_when_downstream_does_not_read_all_of_it() {
-  let source = StreamConverters::from_input_stream_with(|| Ok(Cursor::new(vec![1_u8; 100])), 1);
+  let source =
+    StreamConverters::from_input_stream_with(|| Ok(Cursor::new(vec![1_u8; 100])), 1).expect("a positive chunk size");
   let (mut probe, future) =
     LinearStreamProbe::<ByteString, ByteString>::from_source_stage(&source, Vec::new(), &Attributes::none());
   probe.request_next(ByteString::from_array(&[1], 0, 1)).cancel(None);
@@ -223,6 +237,7 @@ fn emit_as_soon_as_read() {
     },
     1,
   )
+  .expect("a positive chunk size")
   .into_source();
   assert_eq!(
     source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
@@ -262,6 +277,7 @@ fn allow_overriding_the_dispatcher_using_attributes() {
     move || Ok(LatchedReader { emitted: false, latch: latch.clone(), thread_names: names_for_reader.clone() }),
     1,
   )
+  .expect("a positive chunk size")
   .into_source()
   .add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
   assert_eq!(

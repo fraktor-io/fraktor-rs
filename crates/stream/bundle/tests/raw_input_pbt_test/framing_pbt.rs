@@ -99,7 +99,7 @@ fn run_delimiter_framing(
   max_frame_length: i32,
   allow_truncation: bool,
 ) -> Result<Vec<Vec<u8>>, DelimiterErrorKind> {
-  let stage = Framing::delimiter(bs(delimiter), max_frame_length, allow_truncation);
+  let stage = Framing::delimiter(bs(delimiter), max_frame_length, allow_truncation).expect("a delimiter");
   LinearStreamProbe::<ByteString, ByteString>::from_elements(chunks_to_byte_strings(chunks), vec![stage])
     .run_to_seq()
     .map(|frames| frames.into_iter().map(|frame| frame.to_vec()).collect())
@@ -122,7 +122,8 @@ fn run_length_field_framing(
     | None => {
       Framing::length_field(params.field_length, params.field_offset, params.max_frame_length, params.byte_order)
     },
-  };
+  }
+  .expect("a valid field length");
   LinearStreamProbe::<ByteString, ByteString>::from_elements(chunks_to_byte_strings(chunks), vec![stage])
     .run_to_seq()
     .map(|frames| frames.into_iter().map(|frame| frame.to_vec()).collect())

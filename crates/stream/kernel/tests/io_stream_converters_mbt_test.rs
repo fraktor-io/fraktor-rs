@@ -113,7 +113,7 @@ impl Streams {
     let cx = CreateContext::new(&attrs, &env);
     let reader = Reader::default();
     let port = reader.clone();
-    let stage = InputStreamSourceStage::new(move || Ok(Box::new(port.clone())), 8);
+    let stage = InputStreamSourceStage::new(move || Ok(Box::new(port.clone())), 8).unwrap();
     let (source, read_result) = stage.create_logic_and_materialized_value(0, &cx).unwrap();
     let mut downstream = StageLogic::new(vec![0], vec![]);
     downstream.set_in_handler(0, Box::new(Peer));
