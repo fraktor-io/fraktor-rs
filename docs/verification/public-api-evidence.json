@@ -1431,6 +1431,20 @@
     ],
     "scope": "What a reference that names no actor does with a message (#2395): it answers an Identify unless a selection that spread carries it, never publishes a DeadLetter again, and publishes every other message once. Lean proves the decision for every case, and the empty-ref-routing MBT replays it on a real system."
   },
+  "empty-reference-system-routing": {
+    "lean": [
+      "tools/lean/product/MailboxRouting/EmptyReferenceSystem.lean#empty_reference_system_send_refines",
+      "tools/lean/product/MailboxRouting/EmptyReferenceSystem.lean#empty_reference_system_received_keeps_contract",
+      "tools/lean/product/MailboxRouting/EmptyReferenceSystem.lean#empty_reference_system_invariant"
+    ],
+    "mbt": [
+      "empty-ref-system-message"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt#invariant"
+    ],
+    "scope": "What a reference that names no actor does with a system message (#2572): it answers a Watch of itself by somebody else, publishes a Terminate and a DeathWatchNotification as suppressed dead letters, and ignores the rest. Lean proves the decision for every kind and every watch, and the empty-ref-system-message MBT replays it on a real executor."
+  },
   "erased-actor-context-effects": {
     "mbt": [
       "erased-context-effects"

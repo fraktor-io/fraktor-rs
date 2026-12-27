@@ -6,6 +6,7 @@ no actor, and the status word of a mailbox, translated from:
 - `crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt`
 - `crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`
 - `crates/actor/kernel/specs/interface/empty_ref_routing_contract.qnt`
+- `crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt`
 - `crates/actor/bundle/specs/mailbox_scheduling.qnt`
 
 What is translated:
@@ -25,6 +26,11 @@ What is translated:
 | `empty_ref_routing.qnt` | `Outcome`, `Nothing`, `Answer`, `Dead`, `Suppressed` | `EmptyRef.Outcome` and its constants |
 | `empty_ref_routing.qnt` | `route` without a broken rule (`tell`, `selectNobody`) | `EmptyRef.route` |
 | `empty_ref_routing.qnt` | `invariant` and its five parts | `EmptyRef.Invariant` and its five parts |
+| `empty_ref_system_message_boundary.qnt` | `Party`, `Letter` | `EmptyRefSystem.Party`, `EmptyRefSystem.Letter` |
+| `empty_ref_system_message_boundary.qnt` | `Kind` of what is sent | `SystemKind` |
+| `empty_ref_system_message_boundary.qnt` | `State` | `EmptyRefSystem.Received` |
+| `empty_ref_system_message_boundary.qnt` | `received` (`send`) | `EmptyRefSystem.received` |
+| `empty_ref_system_message_boundary.qnt` | `contractHolds` (`invariant`) and its three parts | `EmptyRefSystem.ContractHolds` and its three parts |
 | `mailbox_scheduling.qnt` | `closed`, `scheduled`, `suspendCount` | `Status` |
 | `mailbox_scheduling.qnt` | `initWith` | `Status.start` |
 | `mailbox_scheduling.qnt` | `canBeScheduled` | `Status.canBeScheduled` |
@@ -235,6 +241,60 @@ def Invariant (m : Sent) (o : Outcome) : Prop :=
     OthersPublished m o ∧ AtMostOne o
 
 end EmptyRef
+
+namespace EmptyRefSystem
+
+/-- `Party` that a `Watch` or a letter names. -/
+inductive Party where
+  | deadLetters
+  | emptyRef
+  | otherRef
+  deriving DecidableEq, Repr
+
+/-- `Letter`, with its form as a flag. `NO_LETTER` is `none` of `Option Letter`. -/
+structure Letter where
+  suppressed : Bool
+  sender : Party
+  recipient : Party
+  deriving DecidableEq, Repr
+
+/-- `State`: one message, the notices that its watcher got, and the letter that was published. -/
+structure Received where
+  kind : SystemKind
+  watchee : Party
+  watcher : Party
+  notices : Nat
+  letter : Option Letter
+  deriving DecidableEq, Repr
+
+/-- `received`. -/
+def received (kind : SystemKind) (watchee watcher : Party) : Received :=
+  let ignored : Received := { kind, watchee, watcher, notices := 0, letter := none }
+  match kind with
+  | .watch =>
+    if watchee = .emptyRef ∧ watcher ≠ .emptyRef then { ignored with notices := 1 } else ignored
+  | .terminate | .deathWatchNotification =>
+    { ignored with letter := some { suppressed := true, sender := .deadLetters, recipient := .emptyRef } }
+  | _ => ignored
+
+/-- `onlyAWatchBySomebodyElseIsAnswered`. -/
+def OnlyAWatchBySomebodyElseIsAnswered (r : Received) : Prop :=
+  r.notices = if r.kind = .watch ∧ r.watchee = .emptyRef ∧ r.watcher ≠ .emptyRef then 1 else 0
+
+/-- `suppressedMessagesNameTheReference`. -/
+def SuppressedMessagesNameTheReference (r : Received) : Prop :=
+  r.kind = .terminate ∨ r.kind = .deathWatchNotification →
+    r.letter = some { suppressed := true, sender := .deadLetters, recipient := .emptyRef }
+
+/-- `othersPublishNothing`. -/
+def OthersPublishNothing (r : Received) : Prop :=
+  ¬ (r.kind = .terminate ∨ r.kind = .deathWatchNotification) → r.letter = none
+
+/-- `contractHolds`. -/
+def ContractHolds (r : Received) : Prop :=
+  OnlyAWatchBySomebodyElseIsAnswered r ∧ SuppressedMessagesNameTheReference r ∧ OthersPublishNothing r
+
+end EmptyRefSystem
 
 /-- What `mailbox_scheduling.qnt` keeps of one mailbox in the status word. `unused` is the bit below
 the count of suspends. The model has no such bit, and no step sets it. -/

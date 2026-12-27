@@ -36,6 +36,7 @@ use crate::kernel::{
     actor_ref::{next_actor_id, ActorRef, DeadLettersEndpoint},
     dead_letter::{DeadLetter, DeadLettersShared},
   },
+  dispatch::SystemMessage,
   event, executor,
   message::{Envelope, Message},
   sync::{Arc, Weak},
@@ -127,6 +128,12 @@ impl SharedTables {
   /// through the shared rules.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef) {
     self.dead_letters_shared.route_at_empty(message, sender, empty, &self.dead_letters);
+  }
+
+  /// Publishes `message`, a suppressed system message sent to `empty`, a
+  /// reference whose path named no actor.
+  pub(super) fn publish_system_at_empty(&self, message: SystemMessage, empty: ActorRef) {
+    self.dead_letters_shared.publish_system_at_empty(message, empty, &self.dead_letters);
   }
 
   /// Records the subscription table the dead letter routing rules publish

@@ -1,6 +1,7 @@
 import MailboxRouting.Proofs
 import MailboxRouting.WaitingRun
 import MailboxRouting.EmptyReference
+import MailboxRouting.EmptyReferenceSystem
 import MailboxRouting.StatusWord
 
 #print axioms MailboxRouting.Proofs.closed_routing_invariant
@@ -57,6 +58,9 @@ import MailboxRouting.StatusWord
 #print axioms MailboxRouting.Proofs.empty_reference_suppressed_published
 #print axioms MailboxRouting.Proofs.empty_reference_others_published
 #print axioms MailboxRouting.Proofs.empty_reference_at_most_one
+#print axioms MailboxRouting.Proofs.empty_reference_system_send_refines
+#print axioms MailboxRouting.Proofs.empty_reference_system_received_keeps_contract
+#print axioms MailboxRouting.Proofs.empty_reference_system_invariant
 #print axioms MailboxRouting.Proofs.and_not_two_mod
 #print axioms MailboxRouting.Proofs.and_not_two_div
 #print axioms MailboxRouting.Proofs.word_ne_zero

@@ -324,6 +324,15 @@ impl DeadLettersShared {
     self.take_empty_route(route, message, sender, empty, dead_letters);
   }
 
+  /// Publishes `message`, a suppressed system message sent to `empty`, a
+  /// reference whose path named no actor.
+  ///
+  /// `EmptyLocalActorRef.sendSystemMessage` names `deadLetters` as the sender
+  /// and itself as the recipient (`ActorRef.scala:651-654, 688-696`).
+  pub(crate) fn publish_system_at_empty(&self, message: SystemMessage, empty: ActorRef, dead_letters: &ActorRef) {
+    self.publish(SuppressedDeadLetter::from_message(Message::with_display(message), dead_letters.clone(), empty));
+  }
+
   /// Does what `route` says with `message` for the reference `empty`.
   fn take_empty_route(
     &self,
