@@ -167,10 +167,19 @@ class CountDefinitionsTest(unittest.TestCase):
 
 class SymbolTest(unittest.TestCase):
     def test_the_symbol_carries_the_version_of_the_port(self):
-        self.assertEqual(
-            link_common.symbol_for('[package]\nname = "fraktor-actor-port"\nversion = "1.2.3"\n'),
-            "__fraktor_actor_port_execution_host_v1_2_3",
-        )
+        manifest = '[package]\nname = "fraktor-actor-port"\nversion = "1.2.3"\n'
+        for symbol in ("__fraktor_actor_port_execution_host_v1_2_3", "__fraktor_actor_port_execution_host_v1_2_3_life"):
+            with self.subTest(symbol=symbol):
+                self.assertEqual(link_common.symbol_for(manifest, f'  #[link_name = "{symbol}"]\n'), symbol)
+
+    def test_a_source_of_another_version_has_no_symbol(self):
+        source = '#[link_name = "__fraktor_actor_port_execution_host_v1_2_30"]\n'
+        with self.assertRaises(SystemExit):
+            link_common.symbol_for('version = "1.2.3"\n', source)
+
+    def test_the_real_port_declares_its_symbol(self):
+        symbol = link_common.symbol_for(link_common.PORT_MANIFEST.read_text(), link_common.PORT_SOURCE.read_text())
+        self.assertIn(f'#[export_name = "{symbol}"]', link_common.PORT_SOURCE.read_text())
 
 
 MSVC_MISSING = f"""error: linking with `link.exe` failed: exit code: 1120

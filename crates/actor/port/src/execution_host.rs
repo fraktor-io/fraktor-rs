@@ -157,8 +157,12 @@ extern "Rust" {
   // step. The value pairs the host with a marker of the invocation of
   // `define_execution_host!` that defined it (#931 S10, A2, option a): the
   // signature changed with 0.1.0, and so did the name, so a host defined
-  // before it never resolves this declaration.
-  #[link_name = "__fraktor_actor_port_execution_host_v0_2_0"]
+  // before it never resolves this declaration. The name ends in `_context_life`
+  // because earlier commits of the same version have other methods in
+  // `ExecutionHost`: a call through their vtable would reach the wrong one (#2882).
+  // `the_link_name_changes_with_the_methods_of_the_host` lists the methods that
+  // the name stands for.
+  #[link_name = "__fraktor_actor_port_execution_host_v0_2_0_context_life"]
   fn linked_execution_host() -> (&'static u8, &'static dyn ExecutionHost);
 
   // The host's `context_id`, called on the host's own type rather than
@@ -215,8 +219,9 @@ pub fn execution_context_id() -> Option<usize> {
 /// invoke it again; one that assembles the kernel without the bundle invokes
 /// it once, in the crate that chooses the host.
 ///
-/// The names of the symbols carry the version of this crate, so a host
-/// defined against another version of the port does not link with this one.
+/// The names of the symbols carry the version of this crate, and an ending for a
+/// change within a version, so a host defined against another shape of
+/// [`ExecutionHost`](crate::ExecutionHost) does not link with this one.
 ///
 /// # Examples
 ///
@@ -267,7 +272,7 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_v0_2_0"]
+      #[export_name = "__fraktor_actor_port_execution_host_v0_2_0_context_life"]
       fn linked_execution_host() -> (&'static u8, &'static dyn $crate::ExecutionHost) {
         (&PROVIDER, &$host)
       }
