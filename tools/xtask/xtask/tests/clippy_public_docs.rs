@@ -18,8 +18,10 @@ const ADVISORY_CRATE: &str = "fraktor-actor-kernel";
 // Libraries without a public documentation warning, whose `#![deny(...)]` the wrapper must not downgrade.
 const PROMOTED_CRATES: &[&str] = &[
   "fraktor-actor",
+  "fraktor-actor-adaptor-std",
   "fraktor-actor-adaptor-tokio",
   "fraktor-actor-kernel-domain",
+  "fraktor-actor-port",
   "fraktor-persistence-domain",
   "fraktor-persistence-kernel",
   "fraktor-remote",
@@ -27,7 +29,10 @@ const PROMOTED_CRATES: &[&str] = &[
   "fraktor-remote-adaptor-tokio",
   "fraktor-remote-kernel-domain",
   "fraktor-stream",
+  "fraktor-stream-kernel-domain",
   "fraktor-stream-typed",
+  "fraktor-testkit",
+  "fraktor-testkit-typed",
 ];
 
 const PUBLIC_FUNCTIONS: &str = "
