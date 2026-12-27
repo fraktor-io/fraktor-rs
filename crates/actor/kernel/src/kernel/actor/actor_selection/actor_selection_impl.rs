@@ -201,7 +201,8 @@ impl ActorSelection {
   /// whose path holds a name with a `/` (`ActorPath.scala:359-360`). Only
   /// elements that this program gave the selection itself can do so. A
   /// selection that arrives as a message fails the actor that receives it
-  /// instead.
+  /// instead. The panic message gives the reason and leaves out the text of the
+  /// element, because a panic message usually ends up in a log.
   ///
   /// A uid that is not an `i32` in an element that no lookup reads, such as one
   /// behind a missing actor, does not panic: the message is a dead letter for
@@ -254,7 +255,7 @@ impl ActorSelection {
   /// Panics as [`tell`](Self::tell) does.
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
     if let Err(error) = self.deliver(message, sender) {
-      panic!("{error}");
+      panic!("{}", error.reason());
     }
   }
 

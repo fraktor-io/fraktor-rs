@@ -42,14 +42,20 @@ pub enum InvalidSelectionElementError {
   PathSeparator(String),
 }
 
+impl InvalidSelectionElementError {
+  /// Says what is wrong with the element without quoting its text.
+  pub(super) const fn reason(&self) -> &'static str {
+    match self {
+      | Self::InvalidUid(_) => "invalid uid after # in selection element",
+      | Self::PathSeparator(_) => "/ is a path separator and is not legal in ActorPath names",
+    }
+  }
+}
+
 impl fmt::Display for InvalidSelectionElementError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    match self {
-      | Self::InvalidUid(element) => write!(formatter, "invalid uid after # in selection element: [{element}]"),
-      | Self::PathSeparator(name) => {
-        write!(formatter, "/ is a path separator and is not legal in ActorPath names: [{name}]")
-      },
-    }
+    let (Self::InvalidUid(text) | Self::PathSeparator(text)) = self;
+    write!(formatter, "{}: [{text}]", self.reason())
   }
 }
 

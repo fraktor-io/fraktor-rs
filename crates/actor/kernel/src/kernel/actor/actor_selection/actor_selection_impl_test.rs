@@ -27,6 +27,7 @@ use core::hash::Hash;
 use core::hash::Hasher;
 
 use std::collections::hash_map::DefaultHasher;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use super::ActorSelection;
 use super::ActorSelectionMessage;
@@ -484,15 +485,25 @@ impl Actor for SelectorParent {
   }
 }
 
+/// The panic message names the reason alone: the text of the element must not
+/// reach a log through it.
 #[test]
-#[should_panic(expected = "invalid uid after # in selection element: [target#abc]")]
 fn a_string_path_whose_fragment_is_not_a_uid_fails_the_tell() {
   let mut generations = Generations::new();
   let target = generations.system.actor_of_named(generations.recorder_props(), "target").expect("target starts");
   generations.system.run_until_idle();
 
-  let selection = generations.system.actor_selection_from_string("/user/target#abc");
-  generations.send(&selection, &target);
+  for (selection, reason) in [
+    (generations.system.actor_selection_from_string("/user/target#abc"), "invalid uid after # in selection element"),
+    (
+      ActorSelection::from_elements(target.clone(), ["a/b"]),
+      "/ is a path separator and is not legal in ActorPath names",
+    ),
+  ] {
+    let told = catch_unwind(AssertUnwindSafe(|| selection.tell("ping", target.clone())));
+    let payload = told.expect_err("the tell panics");
+    assert_eq!(payload.downcast_ref::<String>().map(String::as_str), Some(reason));
+  }
 }
 
 /// Pekko throws out of `tell` here (`ActorSelection.scala:218-222`,
