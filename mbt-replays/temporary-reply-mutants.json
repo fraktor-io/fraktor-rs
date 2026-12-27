@@ -1,13 +1,13 @@
 {
   "spec": "crates/actor/kernel/specs/interface/temporary_reply_contract.qnt",
-  "source": "crates/actor/kernel/src/kernel/executor/temporary_reply_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/temporary_reply_mbt_test.rs",
   "layer": "runtime",
-  "target_crate": "fraktor-actor-kernel",
+  "target_crate": "fraktor-actor",
   "role": "negative",
   "mode": "quint-connect",
-  "manifest": "tools/kernel-source-tests/Cargo.toml",
-  "target": "kernel_source_tests",
+  "package": "fraktor-actor",
+  "target": "temporary_reply_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::executor::executor_value::tests::temporary_reply_mbt_test::temporary_reply_rejects_each_mutant"
+  "step": "Actor bundle MBT",
+  "test": "temporary_reply_rejects_each_mutant"
 }

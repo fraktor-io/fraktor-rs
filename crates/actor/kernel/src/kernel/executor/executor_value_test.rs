@@ -92,8 +92,6 @@ mod started_head_leaves_mbt_test;
 mod started_head_leaves_test;
 mod system_end_waits_mbt_test;
 mod system_guardian_mbt_test;
-#[cfg(feature = "blocking-api")]
-mod temporary_reply_mbt_test;
 mod tick_duration_warning_test;
 mod unnamed_child_names_test;
 mod user_guardian_watch_test;

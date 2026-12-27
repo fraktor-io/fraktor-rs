@@ -291,6 +291,8 @@ pub(super) const SUITES: &[Suite] = &[
       "log_stack_trace_mbt_test",
       "--test",
       "run_failure_types_mbt_test",
+      "--test",
+      "temporary_reply_mbt_test",
     ],
     filter: None,
   },

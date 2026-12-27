@@ -14,56 +14,57 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the Quint traces of `temporary_reply.qnt` through the reply
-//! addresses of asks and of scatter-gather routers.
+//! Replays `../kernel/specs/interface/temporary_reply_contract.qnt` through the
+//! reply addresses of asks and of scatter-gather routers, with public API alone.
+//!
+//! The fields of the model's `Observation` are read from the system. What the
+//! model remembers beside them, such as a deadline or a watch, shows in one of
+//! them in a later step: a deadline that is gone gives no outcome, and a watch
+//! that is gone gives no notice.
 
-use alloc::{boxed::Box, format, string::ToString, vec, vec::Vec};
-use core::time::Duration;
+mod support {
+  #[expect(dead_code, reason = "this replay plays the runs of the spec and takes no random walks")]
+  mod replay_trail;
+  pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+}
 
-use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use quint_connect::{
-  runner::{run_test, Config as TestRunner, TestConfig},
-  Config, Driver, Result, State, Step,
-};
-use serde::Deserialize;
-use spin::Mutex;
+use std::cell::RefCell;
+use std::error::Error;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::result::Result as StdResult;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use std::{env, fs, iter, mem, process};
 
-use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::error::IllegalStateException;
-use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
-use crate::kernel::actor::Actor;
-use crate::kernel::actor::ActorContext;
-use crate::kernel::actor::Props;
-use crate::kernel::actor::Status;
-use crate::kernel::actor::Terminated;
-use crate::kernel::event::EventClass;
-use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
-use crate::kernel::message::Message;
-use crate::kernel::pattern::{AskError, AskFuture};
-use crate::kernel::routing::router_config::PoolKind;
-use crate::kernel::routing::router_config::RouterConfig;
-use crate::kernel::routing::{
-  management::AddRoutee, scatter_gather::ScatterGatherFirstCompletedRoutingLogic, AskTimeoutException, Routee, Router,
-  TimeoutException,
-};
-use crate::kernel::sync::{Arc, Weak};
-use crate::kernel::tests::ChannelBoundary;
-use crate::kernel::tests::{assert_rejects_run_mutants, pick_i64, RunMutant};
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
+use fraktor_actor_kernel::kernel::actor::error::{ActorKilledError, IllegalStateException};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status, Terminated};
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
+use fraktor_actor_kernel::kernel::routing::management::AddRoutee;
+use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
+use fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
+use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Routee, Router, TimeoutException};
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use quint_connect::runner::{run_test, Config as TestRunner, TestConfig};
+use quint_connect::{Config, Driver, Result, State, Step};
+use serde::Deserialize;
 
-use crate::kernel::actor::supervision::ActorError;
-use core::error;
-use core::iter;
-use core::mem;
-use core::result;
+use support::{differences_after, Compared, Differences, Fields, Trail};
+
 struct ManualClock(Mutex<Duration>);
 
 impl Clock for ManualClock {
   fn monotonic(&self) -> Duration {
-    *self.0.lock()
+    *self.0.lock().unwrap()
   }
 }
 
@@ -86,12 +87,12 @@ struct Probe {
 }
 
 impl Actor for Probe {
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> StdResult<(), ActorError> {
     if let Some(reply) = message.downcast_ref::<ReplyAt>() {
-      *reply.clock.0.lock() = reply.now;
+      *reply.clock.0.lock().unwrap() = reply.now;
       context.sender().tell("reply", context.self_ref());
     } else if let Some(notice) = message.downcast_ref::<Terminated>() {
-      self.notices.lock().push(notice.clone());
+      self.notices.lock().unwrap().push(notice.clone());
     } else if let Some(command) = message.downcast_ref::<ReplyCommand>() {
       match command {
         | ReplyCommand::Watch(target) => drop(context.watch(target)?),
@@ -99,27 +100,10 @@ impl Actor for Probe {
         | ReplyCommand::Stop(target) => context.stop(target),
       }
     } else {
-      *self.asked.lock() = Some((context.self_ref(), context.sender()));
+      *self.asked.lock().unwrap() = Some((context.self_ref(), context.sender()));
     };
     Ok(())
   }
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(tag = "tag")]
-enum Kind {
-  Ask,
-  Gather,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
-#[serde(tag = "tag")]
-enum Layout {
-  Local,
-  RemoteRoutee,
-  RemoteDeadline,
-  MultiRoutee,
-  Unqueryable,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -133,40 +117,45 @@ enum Outcome {
   Stopped,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq)]
+/// What a user sees of a reply address, as the model's `Observation` names it.
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReplyState {
-  kind: Kind,
-  layout: Layout,
-  now: u64,
-  deadline: u64,
-  timer_key: u64,
+struct Observation {
   outcome: Outcome,
   replies: usize,
-  watching: bool,
   notices: usize,
+  ask_dead_letters: usize,
+  gather_dead_letters: usize,
+  winner: u64,
   system_terminated: bool,
   deadline_system_terminated: bool,
-  ask_dead_letters: usize,
-  routee1_pending: bool,
-  routee2_pending: bool,
-  winner: u64,
-  gather_dead_letters: usize,
 }
 
-fn shared_of(system: &ActorSystem) -> Result<Arc<SharedTables>> {
-  system
-    .dead_letters()
-    .dead_letters_owner()
-    .and_then(Weak::upgrade)
-    .ok_or_else(|| IllegalStateException::new("the system's tables are missing".into()).into())
+impl Fields for Observation {
+  fn fields(&self) -> Vec<(&'static str, String)> {
+    vec![
+      ("outcome", format!("{:?}", self.outcome)),
+      ("replies", self.replies.to_string()),
+      ("notices", self.notices.to_string()),
+      ("askDeadLetters", self.ask_dead_letters.to_string()),
+      ("gatherDeadLetters", self.gather_dead_letters.to_string()),
+      ("winner", self.winner.to_string()),
+      ("systemTerminated", self.system_terminated.to_string()),
+      ("deadlineSystemTerminated", self.deadline_system_terminated.to_string()),
+    ]
+  }
 }
 
-fn is_stopped(cause: &(dyn error::Error + Send + Sync + 'static)) -> bool {
+fn pick_i64(step: &dyn StepView, name: &str) -> Result<i64> {
+  let pick = step.nondet_pick(name).ok_or_else(|| IllegalStateException::new(format!("missing pick {name}")))?;
+  Ok(i64::deserialize(pick.clone())?)
+}
+
+fn is_stopped(cause: &(dyn Error + Send + Sync + 'static)) -> bool {
   cause.downcast_ref::<ActorKilledError>().is_some_and(|stopped| stopped.message() == "Stopped")
 }
 
-fn is_reply_failure(cause: &(dyn error::Error + Send + Sync + 'static)) -> bool {
+fn is_reply_failure(cause: &(dyn Error + Send + Sync + 'static)) -> bool {
   cause.downcast_ref::<IllegalStateException>().is_some_and(|failure| failure.to_string() == "reply failure")
 }
 
@@ -178,14 +167,13 @@ fn probe_props(asked: &Arc<Mutex<Option<(ActorRef, ActorRef)>>>, notices: &Arc<M
 
 fn recorder(system: &mut ActorSystem, replies: &Arc<Mutex<Vec<Message>>>) -> ActorRef {
   let replies = replies.clone();
-  system.function_ref("replies", move |_: Option<&ActorRef>, message: Message| replies.lock().push(message))
+  system.function_ref("replies", move |_: Option<&ActorRef>, message: Message| replies.lock().unwrap().push(message))
 }
 
 /// An ask without a deadline to a probe, piped to a recorder. The probe
 /// watches the reply address.
 struct AskFixture {
   system: ActorSystem,
-  shared: Arc<SharedTables>,
   responder: ActorRef,
   replier: ActorRef,
   future: AskFuture,
@@ -198,7 +186,6 @@ struct AskFixture {
 impl AskFixture {
   fn start() -> Result<Self> {
     let mut system = ActorSystem::new("TemporaryReplyAskMBT", Arc::new(ChannelBoundary::new()));
-    let shared = shared_of(&system)?;
     let dead_replies = Arc::new(Mutex::new(0_usize));
     let dead_recorder = system.function_ref("deadReplies", {
       let dead_replies = dead_replies.clone();
@@ -208,7 +195,7 @@ impl AskFixture {
             || cause_of(letter.message()).is_some_and(is_reply_failure)
         });
         if is_dead_reply {
-          *dead_replies.lock() += 1;
+          *dead_replies.lock().unwrap() += 1;
         }
       }
     });
@@ -225,10 +212,11 @@ impl AskFixture {
     system.run_until_idle();
     let replier = asked
       .lock()
+      .unwrap()
       .take()
       .map(|(_, replier)| replier)
       .ok_or_else(|| IllegalStateException::new("ask was not delivered".into()))?;
-    Ok(Self { system, shared, responder, replier, future, replies, notices, dead_replies })
+    Ok(Self { system, responder, replier, future, replies, notices, dead_replies })
   }
 
   fn command(&self, command: ReplyCommand) {
@@ -251,7 +239,7 @@ impl AskFixture {
     Ok(())
   }
 
-  fn state(&self) -> Result<ReplyState> {
+  fn state(&self) -> Result<Observation> {
     if self.system.is_terminated() {
       return Err(IllegalStateException::new("stopping the reply address terminated the system".into()).into());
     }
@@ -262,7 +250,7 @@ impl AskFixture {
       | Err(AskError::Failed(cause)) if is_stopped(cause.as_ref()) => Outcome::Stopped,
       | other => return Err(IllegalStateException::new(format!("unexpected ask result {other:?}")).into()),
     };
-    let replies = self.replies.lock();
+    let replies = self.replies.lock().unwrap();
     let expected_payload = |message: &Message| match outcome {
       | Outcome::Replied => message.downcast_ref::<&str>() == Some(&"reply"),
       | Outcome::Failed => cause_of(message).is_some_and(is_reply_failure),
@@ -273,30 +261,22 @@ impl AskFixture {
       return Err(IllegalStateException::new(format!("unexpected piped replies {replies:?}")).into());
     }
     let notices = checked_notices(&self.notices, Some(&self.replier))?;
-    Ok(ReplyState {
-      kind: Kind::Ask,
-      layout: Layout::Local,
-      now: 0,
-      deadline: 0,
-      timer_key: 0,
+    Ok(Observation {
       outcome,
       replies: replies.len(),
-      watching: self.shared.is_watching(&self.responder, &self.replier),
       notices,
+      ask_dead_letters: *self.dead_replies.lock().unwrap(),
+      gather_dead_letters: 0,
+      winner: 0,
       system_terminated: false,
       deadline_system_terminated: false,
-      ask_dead_letters: *self.dead_replies.lock(),
-      routee1_pending: false,
-      routee2_pending: false,
-      winner: 0,
-      gather_dead_letters: 0,
     })
   }
 }
 
 /// The notices of `notices`, each of which must tell of `replier`.
 fn checked_notices(notices: &Mutex<Vec<Terminated>>, replier: Option<&ActorRef>) -> Result<usize> {
-  let notices = notices.lock();
+  let notices = notices.lock().unwrap();
   for notice in notices.iter() {
     if replier.is_none_or(|replier| notice.target() != replier)
       || !notice.existence_confirmed()
@@ -313,8 +293,8 @@ struct RaceProbe {
 }
 
 impl Actor for RaceProbe {
-  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
-    self.asked.lock().push((context.self_ref(), context.sender()));
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> StdResult<(), ActorError> {
+    self.asked.lock().unwrap().push((context.self_ref(), context.sender()));
     Ok(())
   }
 }
@@ -335,28 +315,18 @@ enum InitialRoutees {
   RemoteDeadline,
 }
 
-/// The second of the deadline of each ask, which starts at 10 and waits for 5.
-/// The wheel keeps the deadline itself: it shows when the clock comes to it.
-const DEADLINE: u64 = 15;
-
 struct GatherFixture {
-  layout: Layout,
   system: ActorSystem,
   /// The system of the routee, when it lives in another system.
   routee_system: Option<ActorSystem>,
-  /// The tables of the system that keeps the ask's deadline: the routee's.
-  shared: Arc<SharedTables>,
   clock: Arc<ManualClock>,
   /// The routee and the reply address it was asked from.
   ask: Option<(ActorRef, ActorRef)>,
   /// The two competing routees and their reply addresses in `MultiRoutee`.
   race_asks: Vec<(ActorRef, ActorRef)>,
-  /// The timeout keys of the two competing routees in `MultiRoutee`.
-  race_keys: Vec<ScatterGatherTimeoutKey>,
   /// The actor that watches the reply address, and whether it lives in the
   /// routee's system.
   watcher: Option<(ActorRef, bool)>,
-  initial_key: Option<ScatterGatherTimeoutKey>,
   replies: Arc<Mutex<Vec<Message>>>,
   notices: Arc<Mutex<Vec<Terminated>>>,
   gather_dead_letters: Arc<Mutex<usize>>,
@@ -370,14 +340,13 @@ impl GatherFixture {
       Arc::new(ChannelBoundary::new()),
       ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
     );
-    let shared = shared_of(&system)?;
     let gather_dead_letters = Arc::new(Mutex::new(0_usize));
     let dead_recorder = system.function_ref("gatherDeadReplies", {
       let gather_dead_letters = gather_dead_letters.clone();
       move |_, message: Message| {
         let reply = message.downcast_ref::<DeadLetter>().and_then(|letter| letter.message().downcast_ref::<&str>());
         if matches!(reply, Some(&"reply-1" | &"reply-2")) {
-          *gather_dead_letters.lock() += 1;
+          *gather_dead_letters.lock().unwrap() += 1;
         }
       }
     });
@@ -395,25 +364,20 @@ impl GatherFixture {
       system.actor_of(props.with_router(RouterConfig::new(PoolKind::ScatterGatherFirstCompleted { within }, 2)));
     pool.tell("question", recorder(&mut system, &replies));
     system.run_until_idle();
-    let mut race_asks = mem::take(&mut *asked.lock());
+    let mut race_asks = mem::take(&mut *asked.lock().unwrap());
     race_asks.sort_by_key(|(_, replier)| {
       replier.path().name().strip_prefix("ask-$").and_then(|id| id.parse::<u64>().ok()).unwrap_or(0)
     });
-    let race_keys: Vec<_> = shared.inner.with(|state| state.scheduled_router_deadlines.keys().copied().collect());
-    if race_asks.len() != 2 || race_keys.len() != 2 {
-      return Err(IllegalStateException::new("race did not start two routee asks and timers".into()).into());
+    if race_asks.len() != 2 {
+      return Err(IllegalStateException::new("race did not start two routee asks".into()).into());
     }
     Ok(Self {
-      layout: Layout::MultiRoutee,
       system,
       routee_system: None,
-      shared,
       clock,
       ask: None,
       race_asks,
-      race_keys,
       watcher: None,
-      initial_key: None,
       replies,
       notices: Arc::new(Mutex::new(Vec::new())),
       gather_dead_letters,
@@ -431,7 +395,6 @@ impl GatherFixture {
     };
     let mut routee_system = remote
       .then(|| ActorSystem::with_setup("TemporaryReplyGatherMBTRoutee", Arc::new(ChannelBoundary::new()), clock_setup));
-    let shared = shared_of(routee_system.as_ref().unwrap_or(&system))?;
     let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
     let asked: Arc<Mutex<Option<(ActorRef, ActorRef)>>> = Arc::default();
     let notices = Arc::new(Mutex::new(Vec::new()));
@@ -477,30 +440,19 @@ impl GatherFixture {
       other.run_until_idle();
       system.run_until_idle();
     }
-    let ask = asked.lock().take();
-    let initial_key = timer(&shared)?;
+    let ask = asked.lock().unwrap().take();
     let asks_a_routee = !matches!(initial_routees, InitialRoutees::Several | InitialRoutees::NoRoutee);
-    if asks_a_routee && (ask.is_none() || initial_key.is_none()) {
-      return Err(IllegalStateException::new("gather did not start a routee ask and timer".into()).into());
+    if asks_a_routee && ask.is_none() {
+      return Err(IllegalStateException::new("gather did not start a routee ask".into()).into());
     }
     let watcher = watcher.or_else(|| ask.as_ref().map(|(routee, _)| (routee.clone(), remote)));
-    let layout = match initial_routees {
-      | InitialRoutees::Remote => Layout::RemoteRoutee,
-      | InitialRoutees::RemoteDeadline => Layout::RemoteDeadline,
-      | InitialRoutees::Several | InitialRoutees::NoRoutee => Layout::Unqueryable,
-      | InitialRoutees::Pool => Layout::Local,
-    };
     Ok(Self {
-      layout,
       system,
       routee_system,
-      shared,
       clock,
       ask,
       race_asks: Vec::new(),
-      race_keys: Vec::new(),
       watcher,
-      initial_key,
       replies,
       notices,
       gather_dead_letters: Arc::new(Mutex::new(0)),
@@ -542,7 +494,7 @@ impl GatherFixture {
   fn step(&mut self, step: &dyn StepView) -> Result {
     match step.action_taken() {
       | "Advance" => {
-        *self.clock.0.lock() = Duration::from_secs(pick_i64(step, "reading")?.try_into()?);
+        *self.clock.0.lock().unwrap() = Duration::from_secs(pick_i64(step, "reading")?.try_into()?);
       },
       | "Reply" => {
         let (routee, replier) = self.ask()?;
@@ -613,93 +565,27 @@ impl GatherFixture {
     })
   }
 
-  fn race_state(&self) -> Result<ReplyState> {
-    let (routee1_pending, routee2_pending) = self.shared.inner.with(|state| {
-      let is_pending = |key| state.scheduled_router_deadlines.contains_key(key);
-      (is_pending(&self.race_keys[0]), is_pending(&self.race_keys[1]))
-    });
-    let deadline = if routee1_pending || routee2_pending { DEADLINE } else { 0 };
-    let timer_key = u64::from(routee1_pending) + u64::from(routee2_pending);
-    let replies = self.replies.lock();
-    let (outcome, winner) = Self::outcome(&replies)?;
-    Ok(ReplyState {
-      kind: Kind::Gather,
-      layout: Layout::MultiRoutee,
-      now: self.shared.now_opt().ok_or_else(|| IllegalStateException::new("clock is missing".into()))?.as_secs(),
-      deadline,
-      timer_key,
-      outcome,
-      replies: replies.len(),
-      watching: false,
-      notices: 0,
-      system_terminated: self.system.is_terminated(),
-      deadline_system_terminated: self.system.is_terminated(),
-      ask_dead_letters: 0,
-      routee1_pending,
-      routee2_pending,
-      winner,
-      gather_dead_letters: *self.gather_dead_letters.lock(),
-    })
-  }
-
-  fn state(&self) -> Result<ReplyState> {
-    if self.layout == Layout::MultiRoutee {
-      return self.race_state();
-    }
-    let (deadline, timer_key) = match timer(&self.shared)? {
-      | Some(key) if Some(key) == self.initial_key => (DEADLINE, 1),
-      | Some(key) => {
-        return Err(
-          IllegalStateException::new(format!("cancel key changed from {:?} to {key:?}", self.initial_key)).into(),
-        );
-      },
-      | None => (0, 0),
-    };
-    let replies = self.replies.lock();
+  fn state(&self) -> Result<Observation> {
+    let replies = self.replies.lock().unwrap();
     let (outcome, winner) = Self::outcome(&replies)?;
     let notices = checked_notices(&self.notices, self.ask.as_ref().map(|(_, replier)| replier))?;
-    let watching = match (self.watcher.as_ref(), self.ask.as_ref()) {
-      | (Some((watcher, _)), Some((_, replier))) => self.shared.is_watching(watcher, replier),
-      | _ => false,
-    };
-    let (system_terminated, deadline_system_terminated) = match self.routee_system.as_ref() {
-      | Some(other) => (self.system.is_terminated(), other.is_terminated()),
-      | None => (self.system.is_terminated(), self.system.is_terminated()),
-    };
-    Ok(ReplyState {
-      kind: Kind::Gather,
-      layout: self.layout,
-      now: self.shared.now_opt().ok_or_else(|| IllegalStateException::new("clock is missing".into()))?.as_secs(),
-      deadline,
-      timer_key,
+    let deadline_system = self.routee_system.as_ref().unwrap_or(&self.system);
+    Ok(Observation {
       outcome,
       replies: replies.len(),
-      watching,
       notices,
-      system_terminated,
-      deadline_system_terminated,
       ask_dead_letters: 0,
-      routee1_pending: false,
-      routee2_pending: false,
+      gather_dead_letters: *self.gather_dead_letters.lock().unwrap(),
       winner,
-      gather_dead_letters: 0,
+      system_terminated: self.system.is_terminated(),
+      deadline_system_terminated: deadline_system.is_terminated(),
     })
   }
 }
 
 /// The failure an asker got, when it got one.
-fn cause_of(message: &Message) -> Option<&(dyn error::Error + Send + Sync + 'static)> {
+fn cause_of(message: &Message) -> Option<&(dyn Error + Send + Sync + 'static)> {
   message.downcast_ref::<Status>().and_then(Status::cause)
-}
-
-fn timer(shared: &SharedTables) -> Result<Option<ScatterGatherTimeoutKey>> {
-  let (count, entry) = shared
-    .inner
-    .with(|state| (state.scheduled_router_deadlines.len(), state.scheduled_router_deadlines.keys().next().copied()));
-  if count > 1 {
-    return Err(IllegalStateException::new(format!("one ask has {count} pending timers")).into());
-  }
-  Ok(entry)
 }
 
 enum Fixture {
@@ -707,20 +593,31 @@ enum Fixture {
   Gather(Box<GatherFixture>),
 }
 
-#[derive(Default)]
-struct ReplyDriver(Option<Fixture>);
+struct ReplyDriver {
+  trail: Rc<RefCell<Trail>>,
+  fixture: Option<Fixture>,
+}
+
+impl ReplyDriver {
+  fn new(trail: &Rc<RefCell<Trail>>) -> Self {
+    Self { trail: Rc::clone(trail), fixture: None }
+  }
+}
 
 impl ReplayDriver for ReplyDriver {
-  type State = ReplyState;
+  type State = Compared<Observation>;
 
   fn config() -> ReplayConfig {
     ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
+    if !self.trail.borrow_mut().begin(step.action_taken()) {
+      return Ok(());
+    }
     let routees = match step.action_taken() {
       | "StartAsk" => {
-        self.0 = Some(Fixture::Ask(Box::new(AskFixture::start()?)));
+        self.fixture = Some(Fixture::Ask(Box::new(AskFixture::start()?)));
         return Ok(());
       },
       | "Start" => InitialRoutees::Pool,
@@ -729,18 +626,18 @@ impl ReplayDriver for ReplyDriver {
       | "StartRemoteRoutee" => InitialRoutees::Remote,
       | "StartRemoteDeadline" => InitialRoutees::RemoteDeadline,
       | "StartRace" => {
-        self.0 = Some(Fixture::Gather(Box::new(GatherFixture::start_race()?)));
+        self.fixture = Some(Fixture::Gather(Box::new(GatherFixture::start_race()?)));
         return Ok(());
       },
       | _ => {
-        return match self.0.as_mut() {
+        return match self.fixture.as_mut() {
           | Some(Fixture::Ask(fixture)) => fixture.step(step.action_taken()),
           | Some(Fixture::Gather(fixture)) => fixture.step(step),
           | None => Err(IllegalStateException::new("trace has not started".into()).into()),
         };
       },
     };
-    self.0 = Some(Fixture::Gather(Box::new(GatherFixture::start(routees)?)));
+    self.fixture = Some(Fixture::Gather(Box::new(GatherFixture::start(routees)?)));
     Ok(())
   }
 
@@ -750,7 +647,7 @@ impl ReplayDriver for ReplyDriver {
 }
 
 impl Driver for ReplyDriver {
-  type State = ReplyState;
+  type State = Compared<Observation>;
 
   fn config() -> Config {
     <Self as ReplayDriver>::config().into()
@@ -761,42 +658,103 @@ impl Driver for ReplyDriver {
   }
 }
 
-impl State<ReplyDriver> for ReplyState {
+impl State<ReplyDriver> for Compared<Observation> {
   fn from_driver(driver: &ReplyDriver) -> Result<Self> {
-    match driver.0.as_ref() {
-      | Some(Fixture::Ask(fixture)) => fixture.state(),
-      | Some(Fixture::Gather(fixture)) => fixture.state(),
-      | None => Err(IllegalStateException::new("trace has not started".into()).into()),
-    }
+    let state = match driver.fixture.as_ref() {
+      | Some(Fixture::Ask(fixture)) => fixture.state()?,
+      | Some(Fixture::Gather(fixture)) => fixture.state()?,
+      | None => return Err(IllegalStateException::new("trace has not started".into()).into()),
+    };
+    Ok(Self::observed(state, &driver.trail))
   }
 }
 
-const SPEC: &str = "../../crates/actor/kernel/specs/interface/temporary_reply_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/temporary_reply_contract.qnt";
 const SEED: &str = "0x269671";
 
-type Mutant = RunMutant<'static, ReplyState>;
+/// Replays the run `test` of the spec, or of a broken copy of it, and returns where
+/// the system first leaves it.
+fn replay_run(broken: Option<&BrokenSpec>, test: &str, name: String) -> Differences {
+  let config = TestRunner {
+    test_name: name.clone(),
+    gen_config: TestConfig {
+      spec: SPEC.to_string(),
+      main: Some("temporary_reply".to_string()),
+      test: test.to_string(),
+      max_samples: Some(1),
+      seed: SEED.to_string(),
+    },
+  };
+  let trail = Rc::default();
+  let driver = ReplyDriver::new(&trail);
+  let result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let config = match broken {
+      | Some(broken) => broken.in_place_of_the_spec(config),
+      | None => config,
+    };
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else if let Some(broken) = broken {
+    run_test(driver, broken.in_place_of_the_spec(config))
+  } else {
+    run_test(driver, config)
+  };
+  result.unwrap_or_else(|error| panic!("{name}: {error:#}"));
+  let (steps, differences) = trail.borrow().outcome();
+  assert!(steps > 1, "{name}: the run takes steps");
+  differences
+}
 
 fn replay(tests: &[&str]) {
   for test in tests {
-    let config = TestRunner {
-      test_name: test.to_string(),
-      gen_config: TestConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        test: test.to_string(),
-        max_samples: Some(1),
-        seed: SEED.to_string(),
-      },
-    };
-    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ReplyDriver::default())
-    } else {
-      run_test(ReplyDriver::default(), config)
-    };
-    if let Err(error) = replay_result {
-      panic!("{test}: {error:#}");
-    }
+    assert_eq!(replay_run(None, test, test.to_string()), Differences::new(), "{test}: the system follows the model");
   }
+}
+
+/// A copy of the spec that is removed on drop. It keeps the file name, which
+/// names the spec in the ITF cache and in the trace evidence.
+struct BrokenSpec {
+  directory: PathBuf,
+  path: String,
+}
+
+impl BrokenSpec {
+  fn new(name: &str, source: &str) -> Self {
+    let directory = env::temp_dir().join(format!("fraktor-temporary-reply-{name}-{}", process::id()));
+    fs::create_dir(&directory).expect("create a directory for the broken spec");
+    let path = directory.join("temporary_reply_contract.qnt");
+    fs::write(&path, source).expect("write the broken spec");
+    Self { path: path.to_str().expect("a UTF-8 temporary path").to_string(), directory }
+  }
+
+  fn in_place_of_the_spec(&self, mut config: TestRunner<TestConfig>) -> TestRunner<TestConfig> {
+    config.gen_config.spec.clone_from(&self.path);
+    config
+  }
+}
+
+impl Drop for BrokenSpec {
+  fn drop(&mut self) {
+    drop(fs::remove_dir_all(&self.directory));
+  }
+}
+
+/// `source` without the lines and line ends that expect something of a run. A
+/// mutant breaks what the runs expect, and `quint test` writes no trace for a
+/// run that fails.
+fn without_expects(source: &str) -> String {
+  let kept = |line: &str| line.find(".expect(").unwrap_or(line.len());
+  source.lines().map(|line| format!("{}\n", &line[..kept(line)])).collect()
+}
+
+/// One broken rule of the model. The system leaves its run after `at`, in the
+/// fields of `found`: the name, the value in the model and the one in the system.
+struct Mutant {
+  name: &'static str,
+  from: &'static str,
+  to: &'static str,
+  run: &'static str,
+  at: &'static str,
+  found: &'static [(&'static str, &'static str, &'static str)],
 }
 
 #[test]
@@ -863,12 +821,17 @@ fn scatter_gather_first_completed_race_mbt() {
 
 // Negative controls (#739, #853): each mutant breaks one rule of the model,
 // and the real reply address rejects the run it changes, at the first state
-// that differs and on what the rule decides (#969, #979). The mutant's runs
-// keep their steps without their expectations.
+// that differs and on the values that the rule decides (#969, #979).
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn temporary_reply_rejects_each_mutant() {
-  assert_rejects_run_mutants(SPEC, SEED, &mutants(), ReplyDriver::default);
+  let source = fs::read_to_string(SPEC).expect("read the spec");
+  for Mutant { name, from, to, run, at, found } in mutants() {
+    assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in the spec");
+    let spec = BrokenSpec::new(name, &without_expects(&source.replacen(from, to, 1)));
+    let differences = replay_run(Some(&spec), run, format!("{run} {name}"));
+    assert_eq!(differences, differences_after(at, found), "{name}: {run} differs after `{at}`");
+  }
 }
 
 fn mutants() -> [Mutant; 24] {
@@ -880,7 +843,7 @@ fn mutants() -> [Mutant; 24] {
       to: "else s",
       run: "watchReplyTest",
       at: "Watch",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "1", "2")],
     },
     // The ask's watcher hears nothing after the ask ended.
     Mutant {
@@ -889,7 +852,7 @@ fn mutants() -> [Mutant; 24] {
       to: "else s",
       run: "askStopFromContextTest",
       at: "Watch",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "1", "2")],
     },
     // A stop leaves a pending address as it is.
     Mutant {
@@ -898,7 +861,7 @@ fn mutants() -> [Mutant; 24] {
       to: "r",
       run: "stopFromSystemTest",
       at: "StopFromSystem",
-      differs: |model, rust| model.outcome != rust.outcome,
+      found: &[("outcome", "Pending", "Stopped"), ("replies", "0", "1"), ("notices", "0", "1")],
     },
     // A stop from the system leaves the ask pending.
     Mutant {
@@ -907,7 +870,7 @@ fn mutants() -> [Mutant; 24] {
       to: "transition(s, StopFromSystem)",
       run: "askStopFromSystemTest",
       at: "StopFromSystem",
-      differs: |model, rust| model.outcome != rust.outcome,
+      found: &[("outcome", "Pending", "Stopped"), ("replies", "0", "1"), ("notices", "0", "1")],
     },
     // A stop from the actor's context does not reach the ask (#775).
     Mutant {
@@ -916,7 +879,7 @@ fn mutants() -> [Mutant; 24] {
       to: "transition(s, StopFromContext)",
       run: "askStopFromContextTest",
       at: "StopFromContext",
-      differs: |model, rust| model.outcome != rust.outcome,
+      found: &[("outcome", "Pending", "Stopped"), ("replies", "0", "1"), ("notices", "0", "1")],
     },
     // A stop ends the address without failing the ask (#772).
     Mutant {
@@ -925,7 +888,7 @@ fn mutants() -> [Mutant; 24] {
       to: "if (r.outcome == Pending) { ...complete(r, Stopped), replies: r.replies } else r",
       run: "stopFromContextTest",
       at: "StopFromContext",
-      differs: |model, rust| model.replies != rust.replies,
+      found: &[("replies", "0", "1")],
     },
     // Every ending skips the watcher's notice (#705).
     Mutant {
@@ -934,7 +897,7 @@ fn mutants() -> [Mutant; 24] {
       to: "notices: r.notices",
       run: "askStopFromSystemTest",
       at: "StopFromSystem",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "0", "1")],
     },
     // One entry alone, the stop from the actor's context, ends the address
     // without telling its watcher.
@@ -944,7 +907,7 @@ fn mutants() -> [Mutant; 24] {
       to: "transition({ ...stop(s), notices: s.notices }, StopFromContext)",
       run: "stopFromContextTest",
       at: "StopFromContext",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "0", "1")],
     },
     // One entry alone, the reply, ends the address without telling its watcher.
     Mutant {
@@ -954,7 +917,7 @@ fn mutants() -> [Mutant; 24] {
         "transition(if (s.outcome == Pending) { ...complete(s, Replied), notices: s.notices } else lateReply(s), Reply)",
       run: "watchReplyTest",
       at: "Reply",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "0", "1")],
     },
     // One entry alone, a normal ask reply, ends the address without telling its watcher (#130).
     Mutant {
@@ -964,7 +927,7 @@ fn mutants() -> [Mutant; 24] {
         "transition(if (s.outcome == Pending) { ...complete(s, Replied), notices: s.notices } else lateReply(s), Reply)",
       run: "askStopAfterReplyTest",
       at: "Reply",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "0", "1")],
     },
     // One entry alone, the expiry, ends the address without telling its watcher.
     Mutant {
@@ -973,7 +936,7 @@ fn mutants() -> [Mutant; 24] {
       to: "if (armed(s) and reading >= s.deadline) { ...complete(moved, TimedOut), notices: s.notices } else moved",
       run: "watchTimeoutTest",
       at: "Advance",
-      differs: |model, rust| model.notices != rust.notices,
+      found: &[("notices", "0", "1")],
     },
     // A reply that comes after the deadline loses, though the expiry has not run
     // (#2635).
@@ -984,7 +947,7 @@ fn mutants() -> [Mutant; 24] {
         "transition(if (s.outcome == Pending) complete(moved, if (reading >= s.deadline) TimedOut else Replied) else moved",
       run: "replyAtDeadlineTest",
       at: "ReplyAt",
-      differs: |model, rust| (&model.outcome, &rust.outcome) == (&Outcome::TimedOut, &Outcome::Replied),
+      found: &[("outcome", "TimedOut", "Replied")],
     },
     // #705, the address before #1452: terminating the gathering system ends
     // the reply address that a routee in another system keeps.
@@ -994,17 +957,17 @@ fn mutants() -> [Mutant; 24] {
       to: "transition({ ...stop(s), systemTerminated: true }, Terminate)",
       run: "terminateLeavesDeadlineTest",
       at: "Terminate",
-      differs: |model, rust| model.outcome != rust.outcome,
+      found: &[("outcome", "Stopped", "Pending"), ("replies", "1", "0"), ("notices", "1", "0")],
     },
     // The deadline outlives the routee's system and expires the address (the
     // form before #1452).
     Mutant {
       name: "deadline-system-keeps-deadline",
-      from: "val updated = if (armed(s)) { ...s, deadline: 0, timerKey: 0 } else s",
+      from: "val updated = if (armed(s)) { ...s, deadline: 0 } else s",
       to: "val updated = s",
       run: "deadlineSystemEndsPendingTest",
-      at: "TerminateDeadlineSystem",
-      differs: |model, rust| model.timer_key != rust.timer_key,
+      at: "Advance",
+      found: &[("outcome", "TimedOut", "Pending"), ("replies", "1", "0"), ("notices", "1", "0")],
     },
     // A reply to the address of an ask that has ended is dropped, not sent to
     // dead letters (#2030).
@@ -1014,7 +977,7 @@ fn mutants() -> [Mutant; 24] {
       to: "else s, Reply)",
       run: "askReplyAfterReplyTest",
       at: "Reply",
-      differs: |model, rust| model.ask_dead_letters != rust.ask_dead_letters,
+      found: &[("askDeadLetters", "0", "1")],
     },
     // Unwatch keeps the watch.
     Mutant {
@@ -1022,8 +985,8 @@ fn mutants() -> [Mutant; 24] {
       from: "transition({ ...s, watching: false }, Unwatch)",
       to: "transition(s, Unwatch)",
       run: "unwatchBeforeReplyTest",
-      at: "Unwatch",
-      differs: |model, rust| model.watching != rust.watching,
+      at: "Reply",
+      found: &[("notices", "1", "0")],
     },
     // A Status.Failure reply is recorded as a normal reply (#1907).
     Mutant {
@@ -1032,7 +995,7 @@ fn mutants() -> [Mutant; 24] {
       to: "if (s.outcome == Pending) complete(s, Replied) else lateReply(s), ReplyFailure",
       run: "askReplyFailureTest",
       at: "ReplyFailure",
-      differs: |model, rust| model.outcome != rust.outcome,
+      found: &[("outcome", "Replied", "Failed")],
     },
     // A Status.Failure to the address of an ask that has ended is dropped, not
     // sent to dead letters (#1907, #2030).
@@ -1042,7 +1005,7 @@ fn mutants() -> [Mutant; 24] {
       to: "if (s.outcome == Pending) complete(s, Failed) else s, ReplyFailure",
       run: "askReplyFailureAfterReplyTest",
       at: "ReplyFailure",
-      differs: |model, rust| model.ask_dead_letters != rust.ask_dead_letters,
+      found: &[("askDeadLetters", "0", "1")],
     },
     // Multi-routee race: a losing routee overwrites the first winner (#1894).
     Mutant {
@@ -1051,7 +1014,7 @@ fn mutants() -> [Mutant; 24] {
       to: "      } else { ...cleared, winner: routee }\n    } else {",
       run: "raceSecondRouteeWinsTest",
       at: "ReplyFrom",
-      differs: |model, rust| model.winner != rust.winner,
+      found: &[("winner", "1", "2")],
     },
     // Multi-routee race: a losing routee delivers a second reply (#1894).
     Mutant {
@@ -1060,7 +1023,7 @@ fn mutants() -> [Mutant; 24] {
       to: "      } else { ...cleared, replies: r.replies + 1 }\n    } else {",
       run: "raceSecondRouteeWinsTest",
       at: "ReplyFrom",
-      differs: |model, rust| model.replies != rust.replies,
+      found: &[("replies", "2", "1")],
     },
     // Multi-routee race: a duplicate reply to an ended routee is dropped instead of dead-lettered (#1894).
     Mutant {
@@ -1069,34 +1032,34 @@ fn mutants() -> [Mutant; 24] {
       to: "gatherDeadLetters: r.gatherDeadLetters,",
       run: "raceSecondRouteeWinsTest",
       at: "ReplyFrom",
-      differs: |model, rust| model.gather_dead_letters != rust.gather_dead_letters,
+      found: &[("gatherDeadLetters", "0", "1")],
     },
     // A non-empty gather with only NoRoutee fails early instead of staying pending (#131).
     Mutant {
       name: "no-routee-fails-early",
-      from: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: Pending, replies: 0",
-      to: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: NoRoutees, replies: 1",
+      from: "layout: Unqueryable, deadline: 0, outcome: Pending, replies: 0",
+      to: "layout: Unqueryable, deadline: 0, outcome: NoRoutees, replies: 1",
       run: "onlyNoRouteeTest",
       at: "StartNoRoutee",
-      differs: |model, rust| model.outcome != rust.outcome || model.replies != rust.replies,
+      found: &[("outcome", "NoRoutees", "Pending"), ("replies", "1", "0")],
     },
     // A non-empty gather with only Several fails early instead of staying pending (#131).
     Mutant {
       name: "several-routees-fail-early",
-      from: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: Pending, replies: 0",
-      to: "layout: Unqueryable, deadline: 0, timerKey: 0, outcome: NoRoutees, replies: 1",
+      from: "layout: Unqueryable, deadline: 0, outcome: Pending, replies: 0",
+      to: "layout: Unqueryable, deadline: 0, outcome: NoRoutees, replies: 1",
       run: "onlySeveralRouteesTest",
       at: "StartSeveral",
-      differs: |model, rust| model.outcome != rust.outcome || model.replies != rust.replies,
+      found: &[("outcome", "NoRoutees", "Pending"), ("replies", "1", "0")],
     },
     // A gather whose routees cannot be asked still schedules its deadline.
     Mutant {
       name: "several-routees-keep-deadline",
-      from: "layout: Unqueryable, deadline: 0, timerKey: 0,",
+      from: "layout: Unqueryable, deadline: 0,",
       to: "layout: Unqueryable,",
       run: "onlySeveralRouteesTest",
-      at: "StartSeveral",
-      differs: |model, rust| (model.deadline, model.timer_key) != (rust.deadline, rust.timer_key),
+      at: "Advance",
+      found: &[("outcome", "TimedOut", "Pending"), ("replies", "1", "0")],
     },
   ]
 }

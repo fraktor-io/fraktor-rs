@@ -189,7 +189,6 @@ crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt  # moved
 crates/actor/kernel/specs/interface/system_termination_contract.qnt  # moved from crates/actor/bundle/specs/interface/system_termination_contract.qnt
 crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt  # moved from crates/actor/bundle/specs/interface/tail_chopping_router_contract.qnt
 crates/actor/kernel/specs/interface/temp_container_contract.qnt  # moved from crates/actor/bundle/specs/interface/temp_container_contract.qnt
-crates/actor/kernel/specs/interface/temporary_reply_contract.qnt  # moved from crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
 crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt  # moved from crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt
 crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt  # moved from crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt
 crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt  # moved from crates/actor/bundle/specs/interface/termination_callback_end_contract.qnt
