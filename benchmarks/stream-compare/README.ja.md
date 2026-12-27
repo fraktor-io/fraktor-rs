@@ -4,7 +4,7 @@
 
 `fraktor-stream` を std と Tokio のワーカーで動かし、`futures` / `tokio-stream` のコンビネータ、`actix::StreamHandler` の 2 つと比較する。`benchmarks/stream-compare` は独自の Cargo ワークスペースと `Cargo.lock` を持つ。アクターを比べる [`benchmarks/actor-compare`](../actor-compare/README.ja.md) の、ストリーム版に当たる。
 
-基準となる数値はまだ載せていない。この比較を動かすワークフローもまだない。[#3210](https://github.com/fraktor-io/fraktor-rs/issues/3210) の後続の変更で加える。
+基準となる数値はまだ載せていない。[定期実行のワークフロー](#定期実行のワークフロー)が、参考値として計測する。
 
 ## 比較する実装
 
@@ -71,6 +71,24 @@ cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- bench-repo
 ```
 
 実装とシナリオの一覧はそちらにもある。構成を変えるときは、両方を同じように変える。ケースに欠落・読めない出力・未知のものがあるときは、表の代わりに理由を書いて終了コード 1 で終わる。
+
+## 定期実行のワークフロー
+
+[`.github/workflows/bench-stream-compare.yml`](../../.github/workflows/bench-stream-compare.yml) は、UTC の日次スケジュールと `workflow_dispatch` で、このクレートのコンパイル・実行時の劣化を防ぎ、計測もする。GitHub ホストの `ubuntu-latest` だけで動き、PR やマージキューのゲートには含めない。2 つのスモークテストと依存の検査を実行し、スモークテストが両方とも成功したときは、2 つの本計測も実行する。
+
+```sh
+cargo bench --manifest-path benchmarks/stream-compare/Cargo.toml --locked -- --test
+cargo run --release --locked --manifest-path benchmarks/stream-compare/Cargo.toml --bin resource_compare -- --smoke --output "$RUNNER_TEMP/resource-smoke.json"
+cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/stream-compare/Cargo.toml check licenses bans sources
+cargo bench --manifest-path benchmarks/stream-compare/Cargo.toml --locked
+cargo run --release --locked --manifest-path benchmarks/stream-compare/Cargo.toml --bin resource_compare -- --output "$RUNNER_TEMP/stream-compare/resource-results.json"
+```
+
+結果は実行ごとに実行ページへ[統計表](#統計表)で示し、`stream-compare-results` アーティファクトとして 90 日間残す。中身は表（`summary.md`）、数値（`results.json`）、`resource_compare` の出力（`resource-results.json`）、Criterion の JSON ファイル（`criterion/`）。
+
+どの失敗でも実行は失敗する。スモークテストか Criterion のベンチマークが失敗したとき、ケースに欠落・読めない出力・未知のものがあるとき、またはメモリと CPU の結果が欠けているか不完全なときは、表もアーティファクトも出さない。依存の検査だけ、またはメモリと CPU の試行の一部だけが失敗したときは、表を出し、失敗した試行を KO として示す。
+
+共有ランナーの数値は参考値である。ハードウェアも負荷も実行ごとに変わるため、ほかのマシンの数値とは比べない。
 
 ## 統計表
 
