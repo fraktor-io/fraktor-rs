@@ -35,7 +35,7 @@ impl<'a> CreateContext<'a> {
 
   /// Attaches the stage's local index inside its island interpreter for timer registration.
   #[must_use]
-  pub(crate) const fn with_stage_id(mut self, stage_id: usize) -> Self {
+  pub const fn with_stage_id(mut self, stage_id: usize) -> Self {
     self.stage_id = Some(stage_id);
     self
   }
@@ -54,7 +54,7 @@ impl<'a> CreateContext<'a> {
 
   /// Returns the stage's local index inside its island interpreter, when assigned.
   #[must_use]
-  pub(crate) const fn stage_id(&self) -> Option<usize> {
+  pub const fn stage_id(&self) -> Option<usize> {
     self.stage_id
   }
 

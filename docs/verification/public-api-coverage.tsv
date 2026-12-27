@@ -943,6 +943,11 @@ pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySetti
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::config_name(self) -> &'static str	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues::enabled(&self) -> bool	remote-artery-settings
 pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::config_name(self) -> &'static str	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::handshake_stages::FlushReplierStage::new(peer: HandshakePeer, expected_acks: i32) -> Self	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel::kernel::artery::handshake_stages::InboundHandshakeStage::new(peer: HandshakePeer, control: bool) -> Self	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel::kernel::artery::handshake_stages::InboundQuarantineCheckStage::new(peer: HandshakePeer, propagate_harmless: bool) -> Self	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel::kernel::artery::handshake_stages::OutboundHandshakeStage::new(peer: HandshakePeer, settings: HandshakeSettings) -> Self	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel::kernel::artery::handshake_stages::TerminationHintReplierStage::new(peer: HandshakePeer, control: bool, timeout: Duration) -> Self	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::entries(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
@@ -1261,6 +1266,9 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, 
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
 pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
+pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::decide_inbound_gate(handshake_complete: bool, is_handshake_msg: bool, is_quarantined: bool, _in_control_stream: bool) -> InboundGateAction	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool	remote-artery-handshake-stages
+pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::on_termination_hint(in_control_stream: bool, has_sender: bool) -> TerminationHintAction	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
@@ -1677,7 +1685,9 @@ pub const fn fraktor_stream_kernel::kernel::stage::CancellationStrategy::resolut
 pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::env(&self) -> &'a MaterializationEnv	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::inherited(&self) -> &'a Attributes	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::new(inherited: &'a Attributes, env: &'a MaterializationEnv) -> Self	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::stage_id(&self) -> Option<usize>	remote-artery-handshake-stages
 pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::with_inherited<'b>(&self, inherited: &'b Attributes) -> CreateContext<'b> where 'a: 'b	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::stage::CreateContext::with_stage_id(mut self, stage_id: usize) -> Self	remote-artery-handshake-stages
 pub const fn fraktor_stream_kernel::kernel::stage::MaterializationEnv::empty() -> Self	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::stage::MaterializationEnv::supervisor(&self) -> Option<&StreamSupervisor>	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::stage::MaterializationEnv::timers(&self) -> Option<&StageTimerRegistry>	stream-blueprint-reuse
@@ -2630,6 +2640,8 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>
 pub enum fraktor_remote_kernel_domain::ResolvedReference	data-value
 pub enum fraktor_remote_kernel_domain::allow_list::ManifestClass	remote-allow-list
 pub enum fraktor_remote_kernel_domain::allow_list::ParseVerdict	remote-allow-list
+pub enum fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction	remote-artery-handshake-stages
+pub enum fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction	remote-artery-handshake-stages
 pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::OutboundMessageKind	remote-unified-association
@@ -5916,6 +5928,14 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::harmless_quarantine(&self, from: &UniqueAddress)	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::is_heartbeat(&self, message: &Message) -> bool	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::is_shutdown(&self) -> bool	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::missing_sender(&self, envelope: &HandshakeEnvelope)	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::send_control(&self, message: Message)	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::unknown_origin(&self, envelope: &HandshakeEnvelope)	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer::new(local: UniqueAddress, remote: Address, association: AssociationState, events: Arc<dyn HandshakeEvents>) -> Self	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer::quarantine(&self, from: &UniqueAddress, harmless: bool)	remote-artery-handshake-stages
 pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::large_message_dropped(&self)	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::restarts(&self, cause: &StreamError)	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::terminate(&self, cause: &StreamError)	remote-inbound-transport
@@ -9624,6 +9644,10 @@ pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::Hos
 pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::HostName	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::connection_timeout: Duration	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::outbound_client_hostname: Option<String>	data-value
+pub fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEnvelope::message: Message	remote-artery-handshake-stages
+pub fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEnvelope::origin_uid: u64	remote-artery-handshake-stages
+pub fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEnvelope::recipient: Option<ActorRef>	remote-artery-handshake-stages
+pub fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEnvelope::sender: Option<ActorRef>	remote-artery-handshake-stages
 pub fraktor_remote_kernel::kernel::artery::inbound::StreamFrame::bytes: ByteString	remote-inbound-transport
 pub fraktor_remote_kernel::kernel::artery::inbound::StreamFrame::stream: StreamId	remote-inbound-transport
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::InvalidAgeThreshold	data-value
@@ -9854,6 +9878,13 @@ pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoParser	remote-allo
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::Parses	remote-allow-list
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
+pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::CompleteHandshake	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::DropAndNotifyQuarantined	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::DropUnauthenticated	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::InboundGateAction::Forward	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::LogMissingSender	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::ReplyAndScheduleHarmlessQuarantine	remote-artery-handshake-stages
+pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction::ReplyOnly	remote-artery-handshake-stages
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
@@ -10822,6 +10853,7 @@ pub mod fraktor_remote_adaptor_tokio::tcp::stream	remote-stream-connection
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
+pub mod fraktor_remote_kernel::kernel::artery::handshake_stages	remote-artery-handshake-stages
 pub mod fraktor_remote_kernel::kernel::artery::inbound	remote-inbound-transport
 pub mod fraktor_remote_kernel::kernel::artery::lru_bounded_cache	namespace
 pub mod fraktor_remote_kernel::kernel::artery::outbound	namespace
@@ -10860,6 +10892,7 @@ pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::delivery	namespace
 pub mod fraktor_remote_kernel::kernel::timer	namespace
 pub mod fraktor_remote_kernel_domain::allow_list	namespace
+pub mod fraktor_remote_kernel_domain::artery_handshake_stage	remote-artery-handshake-stages
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
@@ -11672,6 +11705,13 @@ pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues	
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::InvalidArterySetting	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::FlushReplierStage	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEnvelope	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::InboundHandshakeStage	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::InboundQuarantineCheckStage	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::OutboundHandshakeStage<M>	remote-artery-handshake-stages
+pub struct fraktor_remote_kernel::kernel::artery::handshake_stages::TerminationHintReplierStage	remote-artery-handshake-stages
 pub struct fraktor_remote_kernel::kernel::artery::inbound::InboundStreams<M>	remote-inbound-transport
 pub struct fraktor_remote_kernel::kernel::artery::inbound::StreamFrame	remote-inbound-transport
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
@@ -12426,6 +12466,7 @@ pub trait fraktor_persistence_testkit::kit::ProcessingPolicy<U>: Send + Sync	per
 pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_persistence_typed::SnapshotAdapter<S>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_remote::ProtobufTypeRegistryConfigExt: Sized	remote-protobuf-allow-list-config
+pub trait fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents: Send + Sync	remote-artery-handshake-stages
 pub trait fraktor_remote_kernel::kernel::artery::inbound::InboundListener: Send + Sync	remote-inbound-transport
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::artery::outbound::OutboundListener<T>: Send + Sync	remote-outbound-streams

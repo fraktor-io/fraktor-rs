@@ -1,0 +1,38 @@
+{
+  "rust_paths": [
+    "crates/remote/kernel-domain/src/artery_handshake_stage.rs",
+    "crates/remote/kernel-domain/src/artery_handshake_stage/inbound_admission_decision.rs",
+    "crates/remote/kernel-domain/src/artery_handshake_stage/inbound_gate_action.rs",
+    "crates/remote/kernel-domain/src/artery_handshake_stage/termination_hint_action.rs",
+    "crates/remote/kernel-domain/src/artery_handshake_stage/termination_hint_decision.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ArteryHandshakeStages.lean",
+    "tools/lean/product/ArteryHandshakeStages/*"
+  ],
+  "axioms_file": "product/ArteryHandshakeStages/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/kernel-domain",
+    "start_from": "crate::artery_handshake_stage::inbound_admission_decision::decide_inbound_gate,crate::artery_handshake_stage::inbound_admission_decision::notify_quarantine,crate::artery_handshake_stage::termination_hint_decision::on_termination_hint",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ArteryHandshakeStages.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/ArteryHandshakeStages/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/ArteryHandshakeStages/Funs.lean"
+      }
+    ]
+  }
+}

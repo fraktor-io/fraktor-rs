@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Artery handshake contract on live stream stages.
+
+extern crate fraktor_remote_testkit;
+
+mod support {
+  mod quint_replay;
+  mod test_host;
+  mod test_node;
+  mod test_time;
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+  pub(super) use test_node::TestNode;
+  pub(super) use test_time::TestTime;
+}
+
+mod artery_handshake_stages {
+  mod streams;
+
+  pub(super) use streams::{local, outbound, remote, Probe, Streams};
+}
+
+use artery_handshake_stages::{local, outbound, remote, Probe, Streams};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_remote_kernel::kernel::{
+  control::{HandshakeReq, HandshakeRsp},
+  handshake::AssociationState,
+  serialization::artery::{ActorSystemTerminating, ArteryHeartbeat, Flush},
+};
+use fraktor_stream_kernel::{
+  async_time::StageTimerRegistry,
+  kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+};
+use quint_connect::runner::{run_test, Config, RunConfig};
+use serde_json::{json, Value};
+use std::{
+  thread,
+  time::{Duration, Instant},
+};
+use support::{drive, is_cache_mode, replay_cached, Picks, Replayed, TestNode, TestTime};
+
+struct Walk {
+  streams: Streams,
+  event: &'static str,
+  before: usize,
+}
+
+impl Walk {
+  fn new() -> Self {
+    Self { streams: Streams::new(AssociationState::new()), event: "Idle", before: 0 }
+  }
+  fn replies(&self) -> usize {
+    let seen = self.streams.probe.seen();
+    seen.responses + seen.notices + seen.flush.len() + seen.hints
+  }
+  fn inbound(&mut self, action: &str, picks: &Picks<'_>) -> &'static str {
+    let s = &mut self.streams;
+    match action {
+      | "unknown" | "mutantUnknown" => {
+        s.send(Message::new(17), false, false);
+        "Unknown"
+      },
+      | "request" => {
+        s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
+        "Replied"
+      },
+      | "deliver" => {
+        s.send(Message::new(18), true, false);
+        "Accepted"
+      },
+      | "quarantined" | "mutantQuarantined" => {
+        s.peer.quarantine(&remote(), false);
+        s.send(Message::new(19), false, false);
+        "Refused"
+      },
+      | "heartbeat" => {
+        s.peer.quarantine(&remote(), false);
+        s.send(Message::new(ArteryHeartbeat), true, false);
+        "Silent"
+      },
+      | "flush" => {
+        let control = picks.get::<bool>("onControl");
+        s.send(Message::new(Flush), control, true);
+        if control {
+          "ControlFlush"
+        } else {
+          "Flush"
+        }
+      },
+      | "ordinary" | "mutantOrdinary" | "control" | "missing" => {
+        s.send(
+          Message::new(ActorSystemTerminating::new(remote())),
+          !matches!(action, "ordinary" | "mutantOrdinary"),
+          action != "missing",
+        );
+        match action {
+          | "control" => "ControlHint",
+          | "missing" => "Missing",
+          | _ => "OrdinaryHint",
+        }
+      },
+      | "endControl" | "mutantLoseDeadline" => {
+        s.end_control();
+        "Draining"
+      },
+      | "expire" => {
+        s.tick(1);
+        "Expired"
+      },
+      | _ => panic!("unexpected inbound event {action}"),
+    }
+  }
+}
+
+impl Replayed for Walk {
+  fn apply(&mut self, action: &str, picks: &Picks<'_>) {
+    if action == "idle" {
+      return;
+    }
+    self.before = self.replies();
+    match action {
+      | "init" => *self = Self::new(),
+      | "pull" => self.streams.start(),
+      | "complete" => self.streams.send(Message::new(HandshakeRsp::new(remote())), true, false),
+      | "retry" => self.streams.tick(1),
+      | "timeout" => {
+        for _ in 0..5 {
+          self.streams.tick(1);
+        }
+      },
+      | "inject" => {
+        self.streams.tick(2);
+        self.streams.data(23);
+        self.event = "Injected";
+      },
+      | "probe" => {
+        self.streams.tick(3);
+        self.event = "Probed";
+      },
+      | other => self.event = self.inbound(other, picks),
+    }
+  }
+  fn observe(&self) -> Value {
+    let s = &self.streams;
+    let seen = s.probe.seen();
+    let phase = match seen.error.as_deref() {
+      | Some("Artery handshake timed out") => "TimedOut",
+      | Some(other) => panic!("unexpected stream failure {other}"),
+      | None if seen.pulled => "Active",
+      | None if seen.requests > 0 => "Waiting",
+      | None => "Start",
+    };
+    json!({"state":{
+    "event":{"tag":self.event,"value":null},"phase":{"tag":phase,"value":null},
+    "requests":seen.requests,"forwarded":seen.inbound>0 || !seen.data.is_empty(),
+    "replies":self.replies()-self.before,
+    "scheduled":s.control_timers.queued()+s.ordinary_timers.queued()>0,
+    "harmless":seen.harmless>0
+    }})
+  }
+}
+
+fn config(step: &str, steps: usize, samples: usize) -> Config<RunConfig> {
+  Config {
+    test_name: format!("artery_handshake_stages {step}"),
+    gen_config: RunConfig {
+      spec: "specs/interface/artery_handshake_stages_contract.qnt".into(),
+      main: None,
+      init: Some("init".into()),
+      step: Some(step.into()),
+      seed: "0x2802".into(),
+      max_samples: Some(samples),
+      max_steps: Some(steps),
+    },
+  }
+}
+
+#[test]
+#[ignore = "requires the Quint command or cached traces"]
+fn artery_handshake_stages_match_quint_spec() {
+  let (driver, log) = drive("step", Walk::new());
+  let outcome = if is_cache_mode() {
+    replay_cached(driver, "artery_handshake_stages_contract/step")
+  } else {
+    run_test(driver, config("step", 5, 180))
+  };
+  let actions = log.assert_followed(outcome);
+  let all = [
+    "init",
+    "pull",
+    "complete",
+    "retry",
+    "timeout",
+    "unknown",
+    "request",
+    "deliver",
+    "quarantined",
+    "heartbeat",
+    "flush",
+    "ordinary",
+    "control",
+    "endControl",
+    "expire",
+    "missing",
+    "probe",
+    "inject",
+    "idle",
+  ];
+  assert_eq!(actions, all.map(str::to_owned).into());
+}
+
+#[test]
+#[ignore = "requires the Quint command or cached traces"]
+fn artery_handshake_stages_reject_each_mutant() {
+  for (step, action, field, steps) in [
+    ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4),
+    ("mutantUnknown", "mutantUnknown", "forwarded", 1),
+    ("mutantOrdinary", "mutantOrdinary", "scheduled", 1),
+    ("mutantStepQuarantined", "mutantQuarantined", "forwarded", 3),
+  ] {
+    let (driver, log) = drive(step, Walk::new());
+    let id = format!("artery_handshake_stages_contract/{step}");
+    let outcome = if is_cache_mode() { replay_cached(driver, &id) } else { run_test(driver, config(step, steps, 1)) };
+    let path = format!("state.{field}");
+    log.assert_rejected(outcome, &[action], &[&path]);
+    assert_eq!(*log.differing.borrow(), [path].into(), "{action}: exact divergent field");
+    let (expected, actual) = log.mismatch.take().expect("the first divergent state");
+    assert_eq!(
+      (&expected["state"][field], &actual["state"][field]),
+      (&json!(action != "mutantLoseDeadline"), &json!(action == "mutantLoseDeadline")),
+      "{action}: {field} model and implementation"
+    );
+  }
+}
+
+#[test]
+fn hosted_interpreter_probes_an_idle_registered_peer() {
+  let node = TestNode::threaded("handshakeProbes");
+  let supervisor = StreamSupervisor::start(&node.system).unwrap();
+  let timers = StageTimerRegistry::new(supervisor.clock().unwrap());
+  let probe = Probe::default();
+  let graph = outbound(
+    &probe,
+    probe.peer(AssociationState::with_peer(remote().uid())),
+    &timers,
+    TestTime::dilated(Duration::from_millis(40)),
+  );
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  materializer.materialize_interpreter(graph, Some(timers)).unwrap();
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(10));
+  while probe.seen().requests < 3 && Instant::now() < deadline {
+    thread::sleep(TestTime::dilated(Duration::from_millis(5)));
+  }
+  let seen = probe.seen();
+  materializer.shutdown();
+  node.system.terminate();
+  assert!(seen.pulled && seen.requests >= 3);
+  assert!(seen.error.is_none());
+}

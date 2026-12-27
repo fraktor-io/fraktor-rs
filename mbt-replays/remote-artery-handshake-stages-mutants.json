@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/artery_handshake_stages_contract.qnt",
+  "source": "crates/remote/kernel/tests/artery_handshake_stages_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "artery_handshake_stages_mbt_test",
+  "test": "artery_handshake_stages_reject_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

@@ -2769,6 +2769,23 @@
     ],
     "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
   },
+  "remote-artery-handshake-stages": {
+    "lean": [
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#harmless_quarantine_only_on_control_stream",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#reply_obligations",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#quarantined_origin_never_forwarded",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#non_handshake_dropped_before_completion",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#gate_obligations",
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#notice_suppression"
+    ],
+    "mbt": [
+      "remote-artery-handshake-stages"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/artery_handshake_stages_contract.qnt#invariant"
+    ],
+    "scope": "Artery lane registration, timed requests, inbound admission, quarantine notifications and replies to flush and termination markers. The stream context supplies the stage index for timer registration."
+  },
   "remote-artery-immutable-long-map": {
     "pbt": [
       "crates/remote/kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"

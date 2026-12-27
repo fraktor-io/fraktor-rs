@@ -16,6 +16,11 @@
 
 //! The lock that connections of the remote kernel share values under.
 
+use fraktor_actor_kernel::kernel::sync;
+
 mod lock_cell;
 
 pub(crate) use lock_cell::LockCell;
+
+/// Shared ownership using the actor kernel platform implementation.
+pub(crate) type Arc<T> = sync::Arc<T>;
