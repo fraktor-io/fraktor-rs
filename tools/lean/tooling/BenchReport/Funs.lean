@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::bench_report::judge]:
-    Source: 'check-domain/src/bench_report.rs', lines 45:0-61:1
+    Source: 'check-domain/src/bench_report.rs', lines 46:0-62:1
     Visibility: public -/
 def bench_report.judge
   (reading : bench_report.Reading) : Result bench_report.CaseVerdict := do
@@ -44,7 +44,7 @@ def bench_report.judge
           else ok bench_report.CaseVerdict.Usable
 
 /-- [check_domain::bench_report::all_usable]: loop 0:
-    Source: 'check-domain/src/bench_report.rs', lines 66:2-74:1
+    Source: 'check-domain/src/bench_report.rs', lines 67:2-75:1
     Visibility: public -/
 @[rust_loop]
 def bench_report.all_usable_loop
@@ -67,7 +67,7 @@ def bench_report.all_usable_loop
 partial_fixpoint
 
 /-- [check_domain::bench_report::all_usable]:
-    Source: 'check-domain/src/bench_report.rs', lines 64:0-74:1
+    Source: 'check-domain/src/bench_report.rs', lines 65:0-75:1
     Visibility: public -/
 @[reducible]
 def bench_report.all_usable
@@ -75,7 +75,7 @@ def bench_report.all_usable
   bench_report.all_usable_loop readings 0#usize
 
 /-- [check_domain::bench_report::report]:
-    Source: 'check-domain/src/bench_report.rs', lines 77:0-87:1
+    Source: 'check-domain/src/bench_report.rs', lines 78:0-88:1
     Visibility: public -/
 def bench_report.report
   (run_succeeded : Bool) (unexpected_case : Bool)
@@ -96,5 +96,54 @@ def bench_report.report
         then ok bench_report.ReportVerdict.Table
         else ok bench_report.ReportVerdict.Incomplete
   else ok bench_report.ReportVerdict.RunFailed
+
+/-- [check_domain::bench_report::FIGURES]
+    Source: 'check-domain/src/bench_report.rs', lines 91:0-91:29
+    Visibility: public -/
+@[global_simps, irreducible] def bench_report.FIGURES : Std.Usize := 8#usize
+
+/-- [check_domain::bench_report::judge_resource]:
+    Source: 'check-domain/src/bench_report.rs', lines 130:0-147:1
+    Visibility: public -/
+def bench_report.judge_resource
+  (entry : bench_report.ResourceEntry) :
+  Result bench_report.ResourceVerdict
+  := do
+  let expected_figures ←
+    if entry.ok > 0#usize
+    then ok bench_report.FIGURES
+    else ok 0#usize
+  if entry.total = 0#usize
+  then ok bench_report.ResourceVerdict.TrialCounts
+  else
+    if entry.total != entry.trials
+    then ok bench_report.ResourceVerdict.TrialCounts
+    else
+      if entry.ok > entry.total
+      then ok bench_report.ResourceVerdict.TrialCounts
+      else
+        let i ← entry.total - entry.ok
+        if entry.ko != i
+        then ok bench_report.ResourceVerdict.TrialCounts
+        else
+          if entry.ko_share_agrees
+          then
+            let measured ←
+              if entry.rate_metric
+              then ok (entry.ok > 0#usize)
+              else ok false
+            if entry.has_rate != measured
+            then ok bench_report.ResourceVerdict.Rate
+            else
+              if entry.unit_agrees
+              then
+                if entry.figures != expected_figures
+                then ok bench_report.ResourceVerdict.Figures
+                else
+                  if entry.has_deviation != (entry.ok > 1#usize)
+                  then ok bench_report.ResourceVerdict.Figures
+                  else ok bench_report.ResourceVerdict.Usable
+              else ok bench_report.ResourceVerdict.Unit
+          else ok bench_report.ResourceVerdict.KoShare
 
 end check_domain

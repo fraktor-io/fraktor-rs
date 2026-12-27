@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use check_domain::{
+  bench_report::{judge_resource, ResourceEntry, ResourceVerdict, FIGURES},
   bind, cache_write_allowed, inventory_parity,
   merge_group_gate::{
     ci_itf_mbt_runs, ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, issue_action,
@@ -209,4 +210,46 @@ fn a_failed_run_of_main_is_reported_once_per_cause() {
   assert_eq!(issue_action(false, false), IssueAction::Open);
   assert_eq!(issue_action(false, true), IssueAction::Comment);
   assert_eq!([issue_action(true, false), issue_action(true, true)], [IssueAction::Skip; 2]);
+}
+
+/// An entry of the memory and CPU results is accepted only when all of it agrees (#3174).
+#[test]
+fn a_resource_entry_is_judged_at_its_boundaries() {
+  let two = ResourceEntry {
+    trials:          2,
+    total:           2,
+    ok:              2,
+    ko:              0,
+    ko_share_agrees: true,
+    rate_metric:     true,
+    has_rate:        true,
+    unit_agrees:     true,
+    figures:         FIGURES,
+    has_deviation:   true,
+  };
+  let one = ResourceEntry { ok: 1, ko: 1, has_deviation: false, ..two };
+  let none = ResourceEntry { ok: 0, ko: 2, has_rate: false, figures: 0, has_deviation: false, ..two };
+  let unrated = ResourceEntry { rate_metric: false, has_rate: false, ..two };
+  for entry in [two, one, none, unrated] {
+    assert_eq!(judge_resource(entry), ResourceVerdict::Usable, "{entry:?}");
+  }
+  for (entry, verdict) in [
+    (ResourceEntry { trials: 0, total: 0, ..none }, ResourceVerdict::TrialCounts),
+    (ResourceEntry { trials: 3, ..two }, ResourceVerdict::TrialCounts),
+    (ResourceEntry { ko: 1, ..two }, ResourceVerdict::TrialCounts),
+    (ResourceEntry { ko: 0, ..one }, ResourceVerdict::TrialCounts),
+    // The sum of the counts wraps around to the total.
+    (ResourceEntry { ok: usize::MAX, ko: 3, ..two }, ResourceVerdict::TrialCounts),
+    (ResourceEntry { ko_share_agrees: false, ..two }, ResourceVerdict::KoShare),
+    (ResourceEntry { has_rate: false, ..two }, ResourceVerdict::Rate),
+    (ResourceEntry { has_rate: true, ..none }, ResourceVerdict::Rate),
+    (ResourceEntry { has_rate: true, ..unrated }, ResourceVerdict::Rate),
+    (ResourceEntry { unit_agrees: false, ..two }, ResourceVerdict::Unit),
+    (ResourceEntry { figures: FIGURES - 1, ..one }, ResourceVerdict::Figures),
+    (ResourceEntry { figures: 1, ..none }, ResourceVerdict::Figures),
+    (ResourceEntry { has_deviation: false, ..two }, ResourceVerdict::Figures),
+    (ResourceEntry { has_deviation: true, ..one }, ResourceVerdict::Figures),
+  ] {
+    assert_eq!(judge_resource(entry), verdict, "{entry:?}");
+  }
 }

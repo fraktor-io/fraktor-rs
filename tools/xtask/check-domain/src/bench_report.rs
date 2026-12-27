@@ -2,7 +2,8 @@
 //! Whether a benchmark run may be shown as a results table (#2253).
 //!
 //! A table is shown only for a run that succeeded and measured every expected case, so a partial
-//! result can never read as a complete one.
+//! result can never read as a complete one. The memory and CPU results follow the same rule: every
+//! entry must account for each of its trials and hold exactly the figures they yield (#3174).
 
 /// What was found for one expected case. Times are picoseconds per batch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -83,5 +84,64 @@ pub fn report(run_succeeded: bool, unexpected_case: bool, readings: &[Reading]) 
     ReportVerdict::Incomplete
   } else {
     ReportVerdict::Table
+  }
+}
+
+/// The figures that one OK trial already yields: Min, p50, p75, p90, p95, p99, Max and Mean.
+pub const FIGURES: usize = 8;
+
+/// What one entry of the memory and CPU results holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ResourceEntry {
+  /// The trials that the run was set to do.
+  pub trials:          usize,
+  pub total:           usize,
+  pub ok:              usize,
+  pub ko:              usize,
+  /// The share of KO trials is the one that the counts give.
+  pub ko_share_agrees: bool,
+  /// The metric belongs to a stream of messages.
+  pub rate_metric:     bool,
+  pub has_rate:        bool,
+  /// The unit is the one of the metric.
+  pub unit_agrees:     bool,
+  /// How many of the `FIGURES` are present.
+  pub figures:         usize,
+  pub has_deviation:   bool,
+}
+
+/// Whether one entry can fill its row, or the first reason it cannot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ResourceVerdict {
+  Usable,
+  /// There is no trial, not every trial was counted, or a trial is neither OK nor KO, or both.
+  TrialCounts,
+  /// The share of KO trials contradicts the counts.
+  KoShare,
+  /// A rate is missing, or present without an OK trial or a message to count.
+  Rate,
+  /// The unit is not the one of the metric.
+  Unit,
+  /// The distribution is not the one that this number of OK trials yields.
+  Figures,
+}
+
+/// Judges one entry of the memory and CPU results.
+pub fn judge_resource(entry: ResourceEntry) -> ResourceVerdict {
+  let ResourceEntry { trials, total, ok, ko, .. } = entry;
+  let measured = ok > 0;
+  let expected_figures = if measured { FIGURES } else { 0 };
+  if total == 0 || total != trials || ok > total || ko != total - ok {
+    ResourceVerdict::TrialCounts
+  } else if !entry.ko_share_agrees {
+    ResourceVerdict::KoShare
+  } else if entry.has_rate != (entry.rate_metric && measured) {
+    ResourceVerdict::Rate
+  } else if !entry.unit_agrees {
+    ResourceVerdict::Unit
+  } else if entry.figures != expected_figures || entry.has_deviation != (ok > 1) {
+    ResourceVerdict::Figures
+  } else {
+    ResourceVerdict::Usable
   }
 }
