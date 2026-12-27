@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/actor_event_bus_order_contract.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/actor_event_bus_order_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::event::actor_event_bus::tests::actor_event_bus_order_mbt_test::quint_spec_rejects_a_bus_that_misses_the_end_of_a_foreign_subscriber"
+}

@@ -56,6 +56,13 @@
 //! `bugUnsubscribeAllKeepsClassifier` leaves the subscriber in classifier
 //! `keepC` after the one-argument unsubscribe (#661); the bus removes it from
 //! every classifier, so the replay stops on `members`.
+//!
+//! The spec names no system, because Pekko's unsubscriber watches a subscriber
+//! wherever it lives (ActorClassificationUnsubscriber.scala:44-50). So the same
+//! traces also run with the subscribers of [`FOREIGN`] in a second system
+//! (#2830). Its negative control ends the watch of such a subscriber behind the
+//! back of the bus, which is the shape before #2830: no end in another system
+//! reached the bus. That replay stops on `members` after a `stop`.
 
 use alloc::{
   collections::{BTreeMap, BTreeSet},
@@ -82,7 +89,7 @@ use crate::kernel::{
   event::EventClass,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary},
+  tests::{assert_all_rejected, pick_i64, rejected_as_named, replay_mbt, run_mbt_with_step, ChannelBoundary},
 };
 
 use core::mem;
@@ -94,6 +101,22 @@ const SAMPLES: usize = 60;
 const STEPS: usize = 10;
 const CLASSIFIERS: [i64; 2] = [1, 2];
 const NAMES: [&str; 4] = ["a", "b", "c", "d"];
+/// The subscribers that [`Placement::TwoSystems`] puts into the second system.
+/// Subscriber 3 is classifier 2 as well.
+const FOREIGN: [usize; 2] = [1, 3];
+/// Both systems have this name. So the addresses are equal, and the ranks still
+/// follow [`ActorRef::compare_to`].
+const SYSTEM_NAME: &str = "ActorEventBusOrderMbt";
+
+/// Where the subscribers live, and whether the bus hears of the end of those in
+/// the second system.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Placement {
+  #[default]
+  OneSystem,
+  TwoSystems,
+  TwoSystemsUnheard,
+}
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 struct ActorEventBusOrderState {
@@ -112,6 +135,8 @@ type SenderLog = Arc<Mutex<Vec<(i64, Option<ActorRef>)>>>;
 
 struct World {
   system: ActorSystem,
+  other: ActorSystem,
+  placement: Placement,
   bus: ActorEventBus<i64>,
   classifiers: Vec<ActorRef>,
   subscribers: Vec<ActorRef>,
@@ -122,7 +147,12 @@ struct World {
 
 impl World {
   fn new() -> Self {
-    let mut system = ActorSystem::new("ActorEventBusOrderMbt", Arc::new(ChannelBoundary::new()));
+    Self::with_placement(Placement::OneSystem)
+  }
+
+  fn with_placement(placement: Placement) -> Self {
+    let mut system = ActorSystem::new(SYSTEM_NAME, Arc::new(ChannelBoundary::new()));
+    let mut other = ActorSystem::new(SYSTEM_NAME, Arc::new(ChannelBoundary::new()));
     let received = Arc::new(Mutex::new(Vec::new()));
     let senders = Arc::new(Mutex::new(Vec::new()));
     let debug_log = Arc::new(Mutex::new(Vec::new()));
@@ -133,7 +163,8 @@ impl World {
       .map(|(rank, name)| {
         let received = Arc::clone(&received);
         let senders = Arc::clone(&senders);
-        system.function_ref(name, move |sender: Option<&ActorRef>, message: Message| {
+        let home = if placement != Placement::OneSystem && FOREIGN.contains(&rank) { &mut other } else { &mut system };
+        home.function_ref(name, move |sender: Option<&ActorRef>, message: Message| {
           if message.is::<i64>() {
             received.lock().push(rank as i64);
             senders.lock().push((rank as i64, sender.cloned()));
@@ -159,7 +190,7 @@ impl World {
       move |event: &i64| classifiers[(*event - 1) as usize].clone()
     });
     debug_log.lock().clear();
-    Self { system, bus, classifiers, subscribers, received, senders, debug_log }
+    Self { system, other, placement, bus, classifiers, subscribers, received, senders, debug_log }
   }
 
   fn clear_debug_log(&mut self) {
@@ -249,9 +280,20 @@ impl World {
       .ok_or_else(|| io::Error::other(format!("subscriber `{s}` out of range")).into())
   }
 
+  fn is_foreign(&self, s: i64) -> bool {
+    self.placement != Placement::OneSystem && usize::try_from(s).is_ok_and(|rank| FOREIGN.contains(&rank))
+  }
+
   fn stop(&mut self, s: i64) -> Result {
     let subscriber = self.subscriber(s)?;
-    self.system.stop(&subscriber);
+    if self.placement == Placement::TwoSystemsUnheard {
+      if let Some(watcher) = &self.bus.foreign_watcher {
+        self.system.downgrade().unwatch(watcher, &subscriber);
+      }
+    }
+    let home = if self.is_foreign(s) { &mut self.other } else { &mut self.system };
+    home.stop(&subscriber);
+    self.other.run_until_idle();
     self.system.run_until_idle();
     Ok(())
   }
@@ -308,6 +350,7 @@ impl World {
 
 #[derive(Default)]
 struct ActorEventBusOrderDriver {
+  placement: Placement,
   world: Option<World>,
   walks: BTreeMap<i64, Vec<i64>>,
   last_unregister_debug: BTreeSet<i64>,
@@ -316,6 +359,10 @@ struct ActorEventBusOrderDriver {
 }
 
 impl ActorEventBusOrderDriver {
+  fn with_placement(placement: Placement) -> Self {
+    Self { placement, ..Self::default() }
+  }
+
   fn world(&mut self) -> Result<&mut World> {
     self.world.as_mut().ok_or_else(|| io::Error::other("no bus before init").into())
   }
@@ -353,8 +400,9 @@ impl ReplayDriver for ActorEventBusOrderDriver {
     }
     match step.action_taken() {
       | "init" => {
-        if let Some(old) = self.world.replace(World::new()) {
+        if let Some(old) = self.world.replace(World::with_placement(self.placement)) {
           old.system.terminate();
+          old.other.terminate();
         }
       },
       | "subscribe" | "bugSubscribe" | "bugSubscribeSelfSubscribed" => {
@@ -662,6 +710,33 @@ fn actor_event_bus_order_matches_quint_spec() {
     STEPS,
     ActorEventBusOrderDriver::default(),
   );
+}
+
+// #2830: the contract holds wherever the subscribers live.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_event_bus_order_matches_quint_spec_with_foreign_subscribers() {
+  run_mbt_with_step(
+    "actor_event_bus_order_matches_quint_spec_with_foreign_subscribers",
+    SPEC,
+    "step",
+    SEED,
+    SAMPLES,
+    STEPS,
+    ActorEventBusOrderDriver::with_placement(Placement::TwoSystems),
+  );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn quint_spec_rejects_a_bus_that_misses_the_end_of_a_foreign_subscriber() {
+  assert_all_rejected([rejected_as_named(
+    "a bus that misses the end of a foreign subscriber",
+    ActorEventBusOrderDriver::with_placement(Placement::TwoSystemsUnheard),
+    Some("stop"),
+    |model, rust| rust.members.is_superset(&model.members) && rust.members != model.members,
+    |observed| replay_mbt("unheard foreign end", SPEC, None, SEED, SAMPLES, STEPS, observed),
+  )]);
 }
 
 #[test]

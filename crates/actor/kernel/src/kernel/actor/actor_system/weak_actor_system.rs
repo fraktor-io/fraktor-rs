@@ -181,6 +181,14 @@ impl WeakActorSystem {
     self.executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
+  /// Runs `work` with this handle unless the system is gone, for a caller that
+  /// may outlive it. The system stays while `work` runs.
+  pub(crate) fn if_present(&self, work: impl FnOnce(&Self)) {
+    if let Some(_system) = self.executor.upgrade() {
+      work(self);
+    }
+  }
+
   /// Starts a child of `parent`, an actor or a guardian of this system.
   ///
   /// Mirrors `ActorContext.actorOf` reached through a non-owning handle.
