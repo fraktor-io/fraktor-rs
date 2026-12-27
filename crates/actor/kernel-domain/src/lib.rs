@@ -27,6 +27,7 @@
 extern crate alloc;
 
 pub mod actor;
+pub mod bytes;
 pub mod dispatch;
 pub mod event;
 pub mod executor;

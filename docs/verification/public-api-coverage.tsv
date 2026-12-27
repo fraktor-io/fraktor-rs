@@ -303,6 +303,7 @@ pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalke
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
 pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
+pub const fn fraktor_actor_kernel_domain::bytes::NumericReadVerdict::decide(len: usize, offset: usize, size: usize) -> Self	numeric-read-bounds
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::actor_placement(has_shared_executor: bool, has_pinned_executor: bool) -> ActorExecutorPlacement	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::allows_bootstrap_override(is_default_id: bool, has_shared_executor: bool, has_pinned_executor: bool) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::execution_context_target(kind: Option<DispatcherKindTag>, is_default: bool, has_slot: bool, has_builtin_factory: bool, has_default_factory: bool, has_pool: bool) -> ExecutionContextTarget	named-execution-context
@@ -2412,6 +2413,7 @@ pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerSta
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
+pub enum fraktor_actor_kernel_domain::bytes::NumericReadVerdict	numeric-read-bounds
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::ApplicationClaim	setup-default-dispatchers
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
@@ -8676,6 +8678,8 @@ pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent:
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
+pub fraktor_actor_kernel_domain::bytes::NumericReadVerdict::OutOfBounds	numeric-read-bounds
+pub fraktor_actor_kernel_domain::bytes::NumericReadVerdict::Readable	numeric-read-bounds
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -10884,6 +10888,7 @@ pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
 pub mod fraktor_actor_kernel_domain::actor	namespace
 pub mod fraktor_actor_kernel_domain::actor::actor_ref_provider	namespace
+pub mod fraktor_actor_kernel_domain::bytes	numeric-read-bounds
 pub mod fraktor_actor_kernel_domain::dispatch	namespace
 pub mod fraktor_actor_kernel_domain::dispatch::mailbox	mailbox-routing
 pub mod fraktor_actor_kernel_domain::event	namespace
