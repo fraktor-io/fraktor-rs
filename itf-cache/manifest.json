@@ -6460,6 +6460,108 @@
       "qnt_closure_hash": "01d0191561d124b79607c5eb6722e48adb7d284252d7068a918d43bd28707e9f",
       "itf_json_hash": "f6bb05f285d1b28f724bd04ab58a56bf147e2410448b347330f767f7ca259ad6"
     },
+    "crate_layout_boundary/depthTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/depthTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "depthTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "4663fcef0dda38008c8297b5f0d16515ceb0409684dd9775a9853a1009ee4287"
+    },
+    "crate_layout_boundary/domainRoleTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/domainRoleTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "domainRoleTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "614363fbfd2a75287342599e78ae253f082485d046f5f541e3df037f0b782768"
+    },
+    "crate_layout_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/init.itf.json",
+      "kind": "run",
+      "main": "crate_layout_boundary",
+      "init": "init",
+      "step": "step",
+      "seed": "0x3362",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "c3a11f5833da8474594c2f7dded532e00b496db7acae98df91c49f7a05714d5a"
+    },
+    "crate_layout_boundary/mutantFreezeCoversTheGroupTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantFreezeCoversTheGroupTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantFreezeCoversTheGroupTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "ba542fae250cc529752942aaa0d5e90954455a42b81be892077e406b27db5694"
+    },
+    "crate_layout_boundary/mutantFrozenNameIsFreeTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantFrozenNameIsFreeTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantFrozenNameIsFreeTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "dbb1cc1ad9ab54e161636006fbcfdf4b10a2d9ff88cdf815176dc5be71f8c44b"
+    },
+    "crate_layout_boundary/mutantOneLevelPassesTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantOneLevelPassesTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantOneLevelPassesTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "ccd413f5cc65c407f082544a46ab71cf4bb61c0fd09d67731b5d7b29048cf805"
+    },
+    "crate_layout_boundary/mutantPinnedPathKeepsBothNamesTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantPinnedPathKeepsBothNamesTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantPinnedPathKeepsBothNamesTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "43fb151f42ec54799afef25cffe258dae36c86e9bd19fa978ccb5f72ee3cc160"
+    },
+    "crate_layout_boundary/mutantStaleRowIsKeptTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/mutantStaleRowIsKeptTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "mutantStaleRowIsKeptTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "70f0e1968e796d21bf48330b10e84f9767e6fa0cd66bc2c49bf9c87539abfe69"
+    },
+    "crate_layout_boundary/nameTest": {
+      "spec": "tools/xtask/specs/boundary/crate_layout_boundary.qnt",
+      "trace": "itf-cache/traces/crate_layout_boundary/nameTest.itf.json",
+      "kind": "test",
+      "main": "crate_layout_boundary",
+      "test": "nameTest",
+      "seed": "0x3362",
+      "max_samples": 1,
+      "qnt_closure_hash": "7144c3b3456ff73c00500102840c889981b26381a81dd9d56026d364bc5db338",
+      "itf_json_hash": "3575d71023f6aee91a95039e4add1bc96d233d4a219c3cba079191f60a046c05"
+    },
     "custom_guardian_contract/bugBusy_Test": {
       "spec": "crates/actor/kernel/specs/interface/custom_guardian_contract.qnt",
       "trace": "itf-cache/traces/custom_guardian_contract/bugBusy_Test.itf.json",
