@@ -17,6 +17,7 @@
 //! Actor identity and mutable state covered by the same exclusive borrow.
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
+use fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict;
 
 use crate::context::{ActorContext, WrongActorContextError};
 
@@ -57,10 +58,14 @@ impl<S> OwnedBehaviorState<S> {
   }
 
   fn for_actor(&mut self, path: ActorPath, uid: i32) -> Result<&mut S, WrongActorContextError> {
-    match &self.owner {
-      | None => self.owner = Some((path, uid)),
-      | Some((owner, incarnation)) if *incarnation == uid && *owner == path => {},
-      | Some(_) => return Err(WrongActorContextError),
+    let (bound_incarnation, same_path) = match &self.owner {
+      | None => (None, false),
+      | Some((owner, incarnation)) => (Some(*incarnation), *owner == path),
+    };
+    match ActorOwnershipVerdict::decide(bound_incarnation, same_path, uid) {
+      | ActorOwnershipVerdict::BindOwner => self.owner = Some((path, uid)),
+      | ActorOwnershipVerdict::AllowSameOwner => {},
+      | ActorOwnershipVerdict::RejectForeignOwner => return Err(WrongActorContextError),
     }
     Ok(&mut self.value)
   }

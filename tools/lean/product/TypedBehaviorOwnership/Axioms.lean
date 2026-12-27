@@ -1,0 +1,10 @@
+import TypedBehaviorOwnership
+
+#print axioms TypedBehaviorOwnership.Proofs.decide_refines_spec
+#print axioms TypedBehaviorOwnership.Proofs.unbound_always_binds_owner
+#print axioms TypedBehaviorOwnership.Proofs.same_owner_accepted
+#print axioms TypedBehaviorOwnership.Proofs.same_owner_allowed_iff_path_and_incarnation_match
+#print axioms TypedBehaviorOwnership.Proofs.foreign_path_always_rejected
+#print axioms TypedBehaviorOwnership.Proofs.foreign_incarnation_always_rejected
+#print axioms TypedBehaviorOwnership.Proofs.verdict_total_and_exclusive
+#print axioms TypedBehaviorOwnership.Proofs.bound_owner_is_immutable
