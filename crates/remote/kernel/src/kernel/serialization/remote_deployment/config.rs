@@ -28,7 +28,10 @@ use fraktor_actor_kernel::kernel::{
   serialization::{SerializationError, SerializationErrorKind},
 };
 
-use fraktor_config_kernel::{value::ConfigValue, Config as Hocon};
+use fraktor_config_kernel::{
+  value::{ConfigValue, Unresolved},
+  Config as Hocon,
+};
 
 use super::config_json::ConfigJson;
 
@@ -64,7 +67,8 @@ impl Config {
   }
 
   /// Reads HOCON, in which every `include` is an empty object (`WireConfig.scala:61-82`): a peer cannot make
-  /// this node read a file or ask a server.
+  /// this node read a file or ask a server. A substitution stays unresolved (`MiscMessageSerializer.scala:553-556`),
+  /// and reading its value fails.
   pub(in crate::kernel::serialization) fn decode(bytes: &[u8]) -> Result<Self, SerializationError> {
     if bytes.is_empty() {
       return Ok(Self::default());
@@ -88,7 +92,15 @@ impl Config {
       | ConfigValue::Null(_) => DeploymentValue::Null,
       | ConfigValue::Bool(flag, _) => DeploymentValue::Boolean(*flag),
       | ConfigValue::Int(number, _) => DeploymentValue::Number(number.to_string()),
-      | ConfigValue::BigInt(number, _) => DeploymentValue::Number(number.to_string()),
+      | ConfigValue::BigInt(number, _) => {
+        let text = String::from(number.source_text());
+        // An integer beyond 64 bits is a text to `Config`.
+        if text.parse::<i64>().is_ok() {
+          DeploymentValue::Number(text)
+        } else {
+          DeploymentValue::Text(text)
+        }
+      },
       | ConfigValue::Double(number, _) => {
         DeploymentValue::Number(number.source_text().map_or_else(|| number.to_string(), String::from))
       },
@@ -97,9 +109,10 @@ impl Config {
         DeploymentValue::List(items.iter().map(|item| Self::read_value(item, depth + 1)).collect::<Result<_, _>>()?)
       },
       | ConfigValue::Object(object) => DeploymentValue::Object(Self::read_fields(object.entries(), depth)?),
-      | ConfigValue::Unresolved(unresolved) => {
-        return Err(format!("{}: a substitution is not resolved", unresolved.origin()));
-      },
+      | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => DeploymentValue::DelayedMerge(
+        layers.iter().rev().map(|layer| Self::read_value(layer, depth)).collect::<Result<_, _>>()?,
+      ),
+      | ConfigValue::Unresolved(_) => ConfigJson::substitution(&value.render_json(), depth)?.into_value(),
     })
   }
 

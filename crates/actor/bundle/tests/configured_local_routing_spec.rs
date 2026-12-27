@@ -89,7 +89,7 @@ struct MyRoutingLogic(BTreeMap<String, DeploymentValue>);
 impl RoutingLogic for MyRoutingLogic {
   fn select(&self, message: &Message, _routees: &[Routee]) -> Routee {
     let key = message.downcast_ref::<&'static str>().expect("the case sends a key");
-    Routee::Custom(Arc::new(MyRoutee(self.0[*key].as_text().expect("a text").to_string())))
+    Routee::Custom(Arc::new(MyRoutee(self.0[*key].as_text().expect("a resolved value").expect("a text").to_string())))
   }
 }
 

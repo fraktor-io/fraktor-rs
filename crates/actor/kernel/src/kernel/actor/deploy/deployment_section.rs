@@ -162,7 +162,9 @@ impl DeploymentSection {
   ///
   /// The paths of [`settings`](Self::settings) name keys of the same
   /// configuration: a value here that is no object, `null` too, hides what
-  /// `other` has at its path and beneath it, in a field or in `settings`.
+  /// `other` has at its path and beneath it, in a field or in `settings`. Two settings of which one waits for a
+  /// substitution are both kept, as [`DeploymentValue::DelayedMerge`]. A field has no such form, so the
+  /// preferred side alone counts where the other side has a field.
   #[must_use]
   pub fn with_fallback(mut self, mut other: DeploymentSection) -> Self {
     let settings = SettingTree::from_settings(mem::take(&mut self.settings));

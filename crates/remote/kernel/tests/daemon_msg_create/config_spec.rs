@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
-    Deploy, DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
-    RouterSelection,
+    Deploy, DeploymentSection, DeploymentValue, DeploymentValueError, NumberOfInstances,
+    OptimalSizeExploringResizerSection, ResizerSection, RouterSelection,
   },
   message::Message,
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
@@ -75,7 +75,7 @@ fn daemon_msg_create_config_of_an_application_has_no_schema() {
     r#"{"within":"5 seconds"}"#,
     r#"{"dispatcher":{"name":"worker"}}"#,
     r#"{"mailbox":[1,null],"router":{"a.b":{}},"virtual-nodes-factor":"many"}"#,
-    r#"{"nr-of-instances":1.50,"optimal-size-exploring-resizer":{"enabled":"OFF"},"resizer":false}"#,
+    r#"{"nr-of-instances":1.5,"optimal-size-exploring-resizer":{"enabled":"OFF"},"resizer":false}"#,
     r#"{"pool-dispatcher":{"type":"Dispatcher"},"routees":7,"tail-chopping-router":{"interval":true}}"#,
   ] {
     let read = node.serialization.deserialize(json.as_bytes(), MISC, "CF").expect("a Config");
@@ -146,7 +146,7 @@ fn daemon_msg_create_config_keeps_the_types_of_unknown_values() {
     r#"{"custom":"null"}"#,
     r#"{"custom":true,"other":"true"}"#,
     r#"{"custom":1,"other":"1"}"#,
-    r#"{"custom":1.50,"other":-2e3}"#,
+    r#"{"custom":1.5,"other":-2000}"#,
     r#"{"custom":{}}"#,
     r#"{"custom":{"a":null,"b":{"c":[]}}}"#,
     r#"{"custom":[{"a.b":[1,"1",{}]},[]]}"#,
@@ -170,18 +170,18 @@ fn daemon_msg_create_config_keeps_known_values_as_written() {
   for json in [
     r#"{"nr-of-instances":1.5}"#,
     r#"{"nr-of-instances":"5"}"#,
-    r#"{"nr-of-instances":2e1,"virtual-nodes-factor":"10"}"#,
+    r#"{"nr-of-instances":20,"virtual-nodes-factor":"10"}"#,
     r#"{"nr-of-instances":2147483648}"#,
     r#"{"nr-of-instances":true}"#,
     r#"{"tail-chopping-router":{"interval":10},"within":"5 seconds"}"#,
     r#"{"tail-chopping-router":{"interval":"1.5s"},"within":1000}"#,
     r#"{"dispatcher":7,"mailbox":false,"router":"round-robin-pool"}"#,
     r#"{"router":"org.apache.pekko.routing.RoundRobinPool"}"#,
-    r#"{"routees":{"custom":1,"paths":["/user/a",1.50]}}"#,
-    r#"{"resizer":{"backoff-rate":0.10,"enabled":"on","lower-bound":1.5,"messages-per-resize":"10"}}"#,
-    r#"{"resizer":{"backoff-threshold":"0.3","pressure-threshold":1e0,"rampup-rate":"nan","upper-bound":9.9}}"#,
-    r#"{"optimal-size-exploring-resizer":{"action-interval":"5s","chance-of-exploration":0.40,"enabled":"off"}}"#,
-    r#"{"optimal-size-exploring-resizer":{"downsize-after-underutilized-for":"72h","optimization-range":16.0}}"#,
+    r#"{"routees":{"custom":1,"paths":["/user/a",1.5]}}"#,
+    r#"{"resizer":{"backoff-rate":0.1,"enabled":"on","lower-bound":1.5,"messages-per-resize":"10"}}"#,
+    r#"{"resizer":{"backoff-threshold":"0.3","pressure-threshold":1,"rampup-rate":"nan","upper-bound":9.9}}"#,
+    r#"{"optimal-size-exploring-resizer":{"action-interval":"5s","chance-of-exploration":0.4,"enabled":"off"}}"#,
+    r#"{"optimal-size-exploring-resizer":{"downsize-after-underutilized-for":"72h","optimization-range":16}}"#,
   ] {
     let section = read(&node, json).expect("a section");
     assert_eq!(write(&node, &section).expect("the same Config"), json);
@@ -312,7 +312,7 @@ fn daemon_msg_create_config_keeps_known_keys_that_no_field_can_hold() {
     r#"{"pool-dispatcher":null}"#,
     r#"{"pool-dispatcher":{"type":"Dispatcher"}}"#,
     r#"{"resizer":null,"routees":null,"tail-chopping-router":null}"#,
-    r#"{"resizer":{"enabled":"OFF","lower-bound":-1,"upper-bound":3e9}}"#,
+    r#"{"resizer":{"enabled":"OFF","lower-bound":-1,"upper-bound":3000000000}}"#,
     r#"{"resizer":{"enabled":null}}"#,
     r#"{"routees":{"paths":null},"tail-chopping-router":{"interval":null}}"#,
     r#"{"routees":{"paths":["/user/a",null]},"virtual-nodes-factor":"many"}"#,
@@ -462,11 +462,11 @@ fn daemon_msg_create_config_is_read_as_hocon() {
     ("a = 1", r#"{"a":1}"#),
     ("a = 1\nb { c = two }", r#"{"a":1,"b":{"c":"two"}}"#),
     ("# comment\na.b : yes // comment\n\"c.d\" = null,", r#"{"a":{"b":"yes"},"c.d":null}"#),
-    ("within = 10 seconds\nlist = [1.50, on\n true]", r#"{"list":[1.50,"on",true],"within":"10 seconds"}"#),
+    ("within = 10 seconds\nlist = [1.50, on\n true]", r#"{"list":[1.5,"on",true],"within":"10 seconds"}"#),
     ("a { b = 1 }, a { c = 2 }, d = 1, d = 2", r#"{"a":{"b":1,"c":2},"d":2}"#),
     (r#"{"a":{"b":1},"a":{"c":2}}"#, r#"{"a":{"b":1,"c":2}}"#),
     ("a = \"\"\"x\ny\"\"\"", r#"{"a":"x\ny"}"#),
-    ("a = 18446744073709551616", r#"{"a":18446744073709551616}"#),
+    ("a = 18446744073709551616", r#"{"a":"18446744073709551616"}"#),
     ("# nothing", "{}"),
     (" ", "{}"),
   ] {
@@ -512,8 +512,8 @@ fn daemon_msg_create_config_that_is_malformed_hocon_is_refused() {
     ("include foo", "quoted resource name"),
     ("include file(\"a\"", "')'"),
     ("include url(\"nowhere\")", "invalid URL"),
-    ("a = ${b}\nb = 1", "substitution"),
-    ("a = [x ${?b}]", "substitution"),
+    ("a + b = 1", "object key"),
+    ("a = [{b += 1}]", "list"),
     (&deep, "nest"),
     (&deep_path, ""),
   ] {
@@ -522,4 +522,115 @@ fn daemon_msg_create_config_that_is_malformed_hocon_is_refused() {
     let text = error.to_string();
     assert!(text.contains("Invalid Config: ") && text.contains(reason), "{reason}: {text}");
   }
+}
+
+/// `MiscMessageSerializer.scala:177-179` renders with `ConfigRenderOptions.concise`: a number is written as its
+/// value, and an integer beyond 64 bits is a text. Observed on `com.typesafe:config:1.4.9`.
+#[test]
+fn daemon_msg_create_config_writes_numbers_as_their_values() {
+  let node = node();
+  for (hocon, json) in [
+    ("a = 1.50", r#"{"a":1.5}"#),
+    ("a = 1.0", r#"{"a":1}"#),
+    ("a = 2e3", r#"{"a":2000}"#),
+    ("a = 12345678.5", r#"{"a":1.23456785E7}"#),
+    ("a = 0.0001", r#"{"a":1.0E-4}"#),
+    ("a = 007", r#"{"a":7}"#),
+    ("a = 1.", r#"{"a":1}"#),
+    ("a = 1e400", r#"{"a":Infinity}"#),
+    ("a = [-1e400, 1e-400]", r#"{"a":[-Infinity,0]}"#),
+    ("a = \"1.50\", b = 1.50 x", r#"{"a":"1.50","b":"1.50 x"}"#),
+  ] {
+    assert_eq!(rewrite(&node, hocon).unwrap_or_else(|error| panic!("{hocon}: {error}")), json, "{hocon}");
+  }
+  let section = read(&node, "nr-of-instances = 007, virtual-nodes-factor = 3., custom = 1.50").expect("a section");
+  assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(7)));
+  assert_eq!(section.virtual_nodes_factor, Given(3));
+  assert_eq!(section.settings["custom"].as_text(), Ok(Some("1.50")), "`getString` gives the text as written");
+  assert_eq!(section.settings["nr-of-instances"].as_text(), Ok(Some("007")));
+}
+
+/// A field that this side sets has the same form as a value that it read.
+#[test]
+fn daemon_msg_create_config_writes_the_doubles_of_fields_as_their_values() {
+  let node = node();
+  for (value, json) in [
+    (2.0, "2"),
+    (0.1, "0.1"),
+    (1e21, "1.0E21"),
+    (1e-5, "1.0E-5"),
+    (f64::INFINITY, r#""Infinity""#),
+    (f64::NEG_INFINITY, r#""-Infinity""#),
+  ] {
+    let resizer = ResizerSection { rampup_rate: Given(value), ..ResizerSection::empty() };
+    let section = DeploymentSection { resizer: Given(resizer), ..DeploymentSection::empty() };
+    let written = write(&node, &section).expect("a section");
+    assert_eq!(written, format!(r#"{{"resizer":{{"rampup-rate":{json}}}}}"#));
+    assert_eq!(read(&node, &written).expect("the same section"), section);
+  }
+}
+
+/// `MiscMessageSerializer.scala:553-556` does not resolve what it reads, and `:177-179` writes it unresolved again.
+#[test]
+fn daemon_msg_create_config_keeps_substitutions_unresolved() {
+  let node = node();
+  for (hocon, json) in [
+    ("a = ${b}", "{\"a\":${b}}"),
+    ("a = ${b}\nb = 1", "{\"a\":${b},\"b\":1}"),
+    ("a = [x ${?b}]", "{\"a\":[\"x \"${?b}]}"),
+    ("a += 1", "{\"a\":${?a}[1]}"),
+    ("a = [1.50], a += 007", "{\"a\":[1.5],\"a\":${?a}[7]}"),
+    ("a { b = 1, b = ${c}, d = 2 }", "{\"a\":{\"b\":1,\"b\":${c},\"d\":2}}"),
+    ("a = ${b}, a = {c = 1}, a = {d = ${e}}", "{\"a\":${b},\"a\":{\"c\":1},\"a\":{\"d\":${e}}}"),
+    (
+      "within = ${b}, resizer = ${c}, resizer { enabled = on }",
+      "{\"resizer\":${c},\"resizer\":{\"enabled\":\"on\"},\"within\":${b}}",
+    ),
+  ] {
+    let written = rewrite(&node, hocon).unwrap_or_else(|error| panic!("{hocon}: {error}"));
+    assert_eq!(written, json, "{hocon}");
+    assert_eq!(rewrite(&node, &written).expect("the same Config"), json);
+    let section = read(&node, hocon).unwrap_or_else(|error| panic!("{hocon}: {error}"));
+    assert_eq!(write(&node, &section).expect("the same Config"), json, "in a deployment");
+  }
+}
+
+/// `ConfigException.NotResolved` comes when the value is read. Its neighbours are read as ever.
+#[test]
+fn daemon_msg_create_config_refuses_to_read_an_unresolved_value() {
+  let node = node();
+  let section = read(&node, "a = ${b}, b = 1, c = [1], c += 2, within = ${b}").expect("a section");
+  for path in ["a", "c", "within"] {
+    assert_eq!(section.settings[path].as_text(), Err(DeploymentValueError::NotResolved), "{path}");
+  }
+  assert_eq!(section.settings["b"].as_text(), Ok(Some("1")));
+  assert_eq!(section.within, NotGiven);
+}
+
+#[test]
+fn daemon_msg_create_config_with_a_text_that_is_no_substitution_is_refused() {
+  let node = node();
+  for text in ["", "1", "b", "${b", "${b}, c = 1", "${b}\nx = 2", "{b = ${c}}", "[${b}]"] {
+    let mut section = DeploymentSection::empty();
+    section.settings.insert(String::from("a"), DeploymentValue::Substitution(String::from(text)));
+    let error = write(&node, &section).expect_err(text);
+    assert!(error.to_string().contains(&format!("key [a]: [{text}] is no substitution")), "{error}");
+  }
+  // What follows a comment is on its own line in a file, but not on the wire.
+  let mut section = DeploymentSection::empty();
+  section.settings.insert(String::from("a"), DeploymentValue::Substitution(String::from("${b} // c")));
+  section.settings.insert(String::from("d"), DeploymentValue::Boolean(true));
+  assert_eq!(write(&node, &section).expect("a section"), "{\"a\":${b},\"d\":true}");
+
+  let deep = format!("${{b}}{}{}", "[".repeat(40), "]".repeat(40));
+  section.settings.insert(String::from("a"), DeploymentValue::Substitution(deep.clone()));
+  let error = write(&node, &section).expect_err("nested too deep");
+  assert!(error.to_string().contains("nested deeper"), "{error}");
+  assert!(read(&node, &format!("a = {deep}")).is_err(), "neither side takes what the other refuses");
+
+  let merge = DeploymentValue::DelayedMerge(vec![DeploymentValue::Null, "x".into()]);
+  let mut section = DeploymentSection::empty();
+  section.settings.insert(String::from("a"), DeploymentValue::List(vec![merge]));
+  let error = write(&node, &section).expect_err("a merge in a list");
+  assert!(error.to_string().contains("key [a]: a list holds a merge"), "{error}");
 }

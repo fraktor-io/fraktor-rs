@@ -1,0 +1,14 @@
+category: Temporary difference (to be brought back to upstream)
+topic: URL syntax of `include url()` in a `Config` on the wire
+pekko_source: '`WireConfig.scala:76-82`; Lightbend `config` v1.4.9 (#974): `HOCON.md:926-928, 1114-1115`, `ConfParserTest.scala:758-765`'
+current_behavior: >-
+  Pekko v2.0.0 reads the manifest `CF` with Lightbend `config` v1.4.9, which leaves the text of `include url()` to `java.net.URL`.
+  `HOCON.md`, RFC 3986, and the Javadoc of `java.net.URL` and `JarURLConnection` do not settle every text, and the Javadoc calls
+  the validation implementation dependent.
+  For the rest (protocols beyond the documented ones, signed ports, nested archives, a `url:` prefix, blanks around the URL)
+  fraktor has its own grammar, stated in `tools/lean/product/ConfigInclude/Spec.lean`. A text that it refuses and Pekko accepts
+  fails with `NotSerializable`.
+issue: '#3160'
+resolution_plan: >-
+  #3160 settles each rule marked "fraktor grammar" in `ConfigInclude/Spec.lean`. The pull request that closes #3160 deletes this file.
+status: open

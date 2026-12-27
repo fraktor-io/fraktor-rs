@@ -31,7 +31,8 @@ use super::deployment_value::DeploymentValue;
 /// An object of a configuration, whose values know the paths they were written under.
 ///
 /// `Config.withFallback` merges two objects key by key, and takes any other value of the preferred
-/// configuration whole: it hides what the fallback has at its path and beneath it (`Deployer.scala:112`).
+/// configuration whole: it hides what the fallback has at its path and beneath it (`Deployer.scala:112`). When
+/// one of the two waits for a substitution, both are kept until it is resolved.
 #[derive(Default)]
 pub(super) struct SettingTree {
   /// The path of an object that is written without keys.
@@ -55,7 +56,22 @@ impl Node {
   fn with_fallback(self, fallback: Self) -> Self {
     match (self, fallback) {
       | (Self::Object(preferred), Self::Object(fallback)) => Self::Object(preferred.with_fallback(fallback)),
+      | (Self::Value(path, value), fallback) if value.is_unresolved() => {
+        Self::Value(path, value.over(fallback.into_value()))
+      },
+      | (Self::Object(object), Self::Value(path, fallback)) if fallback.is_unresolved() => {
+        Self::Value(path, Self::Object(object).into_value().over(fallback))
+      },
       | (preferred, _) => preferred,
+    }
+  }
+
+  fn into_value(self) -> DeploymentValue {
+    match self {
+      | Self::Value(_, value) => value,
+      | Self::Object(object) => {
+        DeploymentValue::Object(object.nodes.into_iter().map(|(key, node)| (key, node.into_value())).collect())
+      },
     }
   }
 }

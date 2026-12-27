@@ -2273,6 +2273,7 @@ pub enum fraktor_actor_kernel::kernel::actor::deploy::DeployError	gap-actor-conf
 pub enum fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer	resizer-variant-view
 pub enum fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue	remote-daemon-msg-create
+pub enum fraktor_actor_kernel::kernel::actor::deploy::DeploymentValueError	remote-daemon-msg-create
 pub enum fraktor_actor_kernel::kernel::actor::deploy::GroupKind	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances	gap-actor-config
 pub enum fraktor_actor_kernel::kernel::actor::deploy::RouterSelection	gap-actor-config
@@ -3231,7 +3232,7 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup(&self, elem
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup_path(&self, path: &str) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(mut self, mut other: DeploymentSection) -> Self	deploy-setting
-pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_text(&self) -> Option<&str>	data-value
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_text(&self) -> Result<Option<&str>, DeploymentValueError>	remote-daemon-msg-create
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::with_fallback(self, other: OptimalSizeExploringResizerSection) -> Self	deploy-setting
 pub fn fraktor_actor_kernel::kernel::actor::deploy::ResizerSection::empty() -> Self	data-value
@@ -8104,11 +8105,14 @@ pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::tail_choppin
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::virtual_nodes_factor: DeploySetting<u32>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::within: DeploySetting<Duration>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Boolean(bool)	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::DelayedMerge(Vec<DeploymentValue>)	remote-daemon-msg-create
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::List(Vec<DeploymentValue>)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Null	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Number(String)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Object(BTreeMap<String, DeploymentValue>)	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Substitution(String)	remote-daemon-msg-create
 pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::Text(String)	data-value
+pub fraktor_actor_kernel::kernel::actor::deploy::DeploymentValueError::NotResolved	remote-daemon-msg-create
 pub fraktor_actor_kernel::kernel::actor::deploy::GroupKind::Broadcast	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::GroupKind::ConsistentHashing { virtual_nodes_factor: u32 }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::GroupKind::Random	gap-actor-config
