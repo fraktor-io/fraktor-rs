@@ -12,13 +12,16 @@
 // `associate` claims every stream that waits before it starts the first one, the control stream. The ordinary stream
 // runs right after it, so the model takes the second half of `associate` as one step.
 //
+// The ordinary stream has two lanes (`outbound-lanes`). Its first lane stands for the stream: only a message for it
+// starts an ended stream again. The later lane has a queue that waits, runs, or has ended.
+//
 // Left out: the large stream, which follows the rules of the ordinary one, a full queue
 // (`remote_large_message_stream_contract.qnt`), and the connection inside a stream with its own restarts
 // (`crates/remote/bundle/tests/remote_stream/outbound.rs`). The time window of the restart counter is in
 // `remote_restart_counter_contract.qnt`. Here all failures come within it.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:77-120, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-863, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1083
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:77-120, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-932, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1083
 // spec: no counterpart.
 // Differences: none.
 module outbound_streams_rules {
@@ -32,6 +35,8 @@ module outbound_streams_rules {
     isShutdown: bool,
     restarts: int,
     controlFailures: int,
+    hintsDue: int,
+    startedByLater: bool,
     startedTwice: bool,
     startedLate: bool,
     restartedLate: bool,
@@ -44,6 +49,8 @@ module outbound_streams_rules {
     isShutdown: false,
     restarts: 0,
     controlFailures: 0,
+    hintsDue: 0,
+    startedByLater: false,
     startedTwice: false,
     startedLate: false,
     restartedLate: false,
@@ -81,12 +88,19 @@ module outbound_streams_rules {
   pure def controlFails(c: Contract): Contract =
     { ...c, controlFailures: if (c.isShutdown) c.controlFailures else c.controlFailures + 1 }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  pure def hints(c: Contract, queues: int): Contract = { ...c, hintsDue: c.hintsDue + queues }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:926-931
+  pure def startsByLater(c: Contract): Contract = { ...c, startedByLater: true }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
   pure def shutsDown(c: Contract): Contract = { ...c, isShutdown: true }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:107-112
   pure def contractHolds(c: Contract, maxRestarts: int): bool = and {
     not(c.startedTwice),
+    not(c.startedByLater),
     not(c.startedLate),
     not(c.restartedLate),
     c.restarts <= maxRestarts,
@@ -109,10 +123,18 @@ module outbound_streams_boundary {
   // fraktor-added: one stream. `starts` counts the callers that build it, `queued` the messages that wait for it.
   type Lane = { phase: Phase, starts: int, queued: int, delivered: int, refused: int, restarts: int }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:187-197
+  type LaterPhase = Holding | Flowing | Ended | Gone
+
+  // fraktor-added: the queue of the second ordinary lane.
+  type Later = { phase: LaterPhase, queued: int, delivered: int, refused: int }
+
   // fraktor-added: the streams, what the listener has heard, and the contract state.
   type State = {
     control: Lane,
     ordinary: Lane,
+    later: Later,
+    hinted: int,
     isShutdown: bool,
     failures: int,
     dropped: int,
@@ -128,6 +150,8 @@ module outbound_streams_boundary {
   pure val initial: State = {
     control: { phase: Waiting, starts: 0, queued: 0, delivered: 0, refused: 0, restarts: 0 },
     ordinary: { phase: Waiting, starts: 0, queued: 0, delivered: 0, refused: 0, restarts: 0 },
+    later: { phase: Holding, queued: 0, delivered: 0, refused: 0 },
+    hinted: 0,
     isShutdown: false,
     failures: 0,
     dropped: 0,
@@ -153,6 +177,13 @@ module outbound_streams_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:807-810
   pure def running(lane: Lane): Lane =
     { ...lane, phase: Running, delivered: lane.delivered + lane.queued, queued: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:917-921
+  pure def laterRuns(later: Later): Later =
+    { ...later, phase: Flowing, delivered: later.delivered + later.queued, queued: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:907-915
+  pure def laterEnds(later: Later): Later = if (later.phase == Flowing) { ...later, phase: Ended } else later
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:984-985
   pure def lazy(lane: Lane): Lane = { ...lane, phase: Lazy, queued: 0, restarts: lane.restarts + 1 }
@@ -182,12 +213,21 @@ module outbound_streams_boundary {
       ordinary: { ...s.ordinary, phase: Waiting },
       seen: contract::rests(s.seen, true, true),
     }
-    else { ...s, control: running(s.control), ordinary: running(ordinary), seen: contract::runs(s.seen, true, true) }
+    else {
+      ...s,
+      control: running(s.control),
+      ordinary: running(ordinary),
+      later: laterRuns(s.later),
+      seen: contract::runs(s.seen, true, true),
+    }
   }
 
   // fraktor-added: the stream of a lazy restart runs.
-  pure def restartRuns(s: State, id: LaneId): State =
-    { ...withLane(s, id, running(laneOf(s, id))), seen: contract::runs(s.seen, id == Control, id == Ordinary) }
+  pure def restartRuns(s: State, id: LaneId): State = {
+    ...withLane(s, id, running(laneOf(s, id))),
+    later: if (id == Ordinary) laterRuns(s.later) else s.later,
+    seen: contract::runs(s.seen, id == Control, id == Ordinary),
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:980-982
   pure def restartEnds(s: State, id: LaneId): State = {
@@ -220,9 +260,30 @@ module outbound_streams_boundary {
     else withLane(s, id, { ...lane, refused: lane.refused + 1 })
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:926-931
+  pure def laterOffered(later: Later): Later =
+    if (later.phase == Flowing) { ...later, delivered: later.delivered + 1 }
+    else if (later.phase == Holding) { ...later, queued: later.queued + 1 }
+    else { ...later, refused: later.refused + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  pure def hintedQueues(s: State): int = {
+    val out = Set(Lazy, Removed, RemovedAssociating, RemovedRestarting)
+    val streams = Set(Control, Ordinary).filter(id => not(laneOf(s, id).phase.in(out))).size()
+    if (s.later.phase == Gone) streams else streams + 1
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  pure def hintsSent(s: State): State = {
+    ...s,
+    hinted: s.hinted + hintedQueues(s),
+    seen: contract::hints(s.seen, hintedQueues(s)),
+  }
+
   // fraktor-added: a stream that was stopped starts again with the next message.
   pure def restsUntilUsed(s: State, id: LaneId): State = {
     ...withLane(s, id, lazy(laneOf(s, id))),
+    later: if (id == Ordinary) laterEnds(s.later) else s.later,
     seen: contract::rests(s.seen, id == Control, id == Ordinary),
   }
 
@@ -238,6 +299,7 @@ module outbound_streams_boundary {
     val heard = { ...s, seen: if (id == Control) contract::controlFails(s.seen) else s.seen }
     val stopped = {
       ...withLane(heard, id, { ...lane, phase: Stopped }),
+      later: if (id == Ordinary) laterEnds(s.later) else s.later,
       seen: contract::rests(heard.seen, id == Control, id == Ordinary),
     }
     val told = if (id == Control and not(s.isShutdown)) s.quarantines + 1 else s.quarantines
@@ -266,7 +328,8 @@ module outbound_streams_boundary {
     ...s,
     control: laneRemoved(s.control),
     ordinary: laneRemoved(s.ordinary),
-    dropped: s.dropped + s.control.queued + s.ordinary.queued,
+    later: { ...s.later, phase: Gone, queued: 0 },
+    dropped: s.dropped + s.control.queued + s.ordinary.queued + s.later.queued,
     seen: contract::rests(s.seen, s.control.phase == Running, s.ordinary.phase == Running),
   }
 
@@ -290,6 +353,12 @@ module outbound_streams_boundary {
     nondet lane = Set(Control, Ordinary).oneOf()
     state' = offered(state, lane)
   }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:457-463
+  action offerLater: bool = state' = { ...state, later: laterOffered(state.later) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  action broadcast: bool = state' = hintsSent(state)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:980-982
   action finishRestart: bool = {
@@ -333,14 +402,18 @@ module outbound_streams_boundary {
       ...state,
       control: laneAborted(state.control),
       ordinary: laneAborted(state.ordinary),
+      later: laterEnds(state.later),
       seen: contract::rests(state.seen, state.control.phase == Running, state.ordinary.phase == Running),
     },
   }
 
+  // fraktor-added: the actions that need no start before them. A random walk takes them as one, so that it does not end
+  // before it has seen a restart.
+  action anyTime: bool = any { offerLater, broadcast, stopQuarantined, remove, beginShutdown }
+
   // fraktor-added: next-state relation of the model.
-  action step: bool = any {
-    associate, finishAssociate, offer, finishRestart, failStream, stopIdle, stopQuarantined, remove, beginShutdown, abortStreams,
-  }
+  action step: bool =
+    any { associate, finishAssociate, offer, finishRestart, failStream, stopIdle, abortStreams, anyTime }
 
   // fraktor-added: negative control, a second `associate` starts a stream that another caller starts.
   action mutantStartTwice: bool = all {
@@ -396,6 +469,22 @@ module outbound_streams_boundary {
     state' = { ...quarantineStopped(state), quarantines: state.quarantines + 1 },
   }
 
+  // fraktor-added: negative control, a hint that counts a stream that waits for a restart.
+  action mutantHintLazyStream: bool = all {
+    state.ordinary.phase == Lazy,
+    state' = { ...hintsSent(state), hinted: state.hinted + hintedQueues(state) + 1 },
+  }
+
+  // fraktor-added: negative control, a message for the second lane that starts the ended stream.
+  action mutantRestartByLater: bool = {
+    nondet lane = Set(Ordinary).oneOf()
+    all {
+      not(state.isShutdown),
+      state.ordinary.phase == Lazy,
+      state' = { ...restartBegins(state, lane), seen: contract::startsByLater(restartBegins(state, lane).seen) },
+    }
+  }
+
   // fraktor-added: a shutdown that comes while a stream restarts, for the walks of the next mutants.
   action mutantSetupShutdownInRestart: bool = all { state.ordinary.phase == Restarting, beginShutdown }
 
@@ -423,11 +512,23 @@ module outbound_streams_boundary {
   // fraktor-added: the walks of `mutantQuarantineOnStop`.
   action mutantStepQuarantineOnStop: bool = any { associate, finishAssociate, offer, mutantQuarantineOnStop }
 
+  // fraktor-added: the walks of `mutantHintLazyStream`.
+  action mutantStepHintLazyStream: bool = any { associate, finishAssociate, stopIdle, broadcast, mutantHintLazyStream }
+
+  // fraktor-added: the walks of `mutantRestartByLater`.
+  action mutantStepRestartByLater: bool = any { associate, finishAssociate, stopIdle, offerLater, mutantRestartByLater }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1081
   val terminatesAfterTheLimit: bool = state.terminations > 0 implies state.failures > MAX_RESTARTS
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
   val quarantinesForEachControlFailure: bool = state.quarantines == state.seen.controlFailures
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546
+  val hintsEachQueueOnce: bool = state.hinted == state.seen.hintsDue
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:907-921
+  val lanesRunTogether: bool = (state.later.phase == Flowing) iff (state.ordinary.phase == Running)
 
   // fraktor-added: the contract knows each stream that starts or runs.
   val contractSeesEachStream: bool = and {
@@ -442,6 +543,8 @@ module outbound_streams_boundary {
     contractHolds(state.seen, MAX_RESTARTS),
     terminatesAfterTheLimit,
     quarantinesForEachControlFailure,
+    hintsEachQueueOnce,
+    lanesRunTogether,
     contractSeesEachStream,
   }
 
@@ -458,6 +561,15 @@ module outbound_streams_boundary {
     .then(state' = offered(state, Ordinary)).then(state' = offered(state, Ordinary))
     .expect(state.ordinary.starts == 2 and state.ordinary.queued == 2 and invariant)
     .then(finishRestart).expect(state.ordinary.delivered == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:868-932
+  run laterLaneTest = init
+    .then(offerLater).then(associate).then(finishAssociate).then(broadcast)
+    .expect(state.later.delivered == 1 and state.hinted == 3 and invariant)
+    .then(stopIdle).then(offerLater).then(broadcast)
+    .expect(state.later.refused == 1 and state.ordinary.starts == 1 and state.hinted == 5 and invariant)
+    .then(state' = offered(state, Ordinary)).then(finishRestart).then(offerLater)
+    .expect(state.later.delivered == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
   run shutdownDuringRestartTest = init

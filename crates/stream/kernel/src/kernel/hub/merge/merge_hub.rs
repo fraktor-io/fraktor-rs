@@ -20,10 +20,12 @@ use core::marker::PhantomData;
 
 use super::{hub_settings::HubSettings, DrainingMergeHub, MergeHubSink};
 use crate::kernel::{
+  dsl::{Sink, Source},
   error::StreamError,
   io::IllegalArgumentError,
   operators::SourceStage,
   stage::{CreateContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const DEFAULT_SETTINGS: HubSettings = HubSettings::new(16, 0).expect("the default buffer holds elements");
@@ -88,6 +90,14 @@ impl<T> MergeHub<T> {
   #[must_use]
   pub const fn with_draining(self) -> DrainingMergeHub<T> {
     DrainingMergeHub::new(self.settings)
+  }
+}
+
+impl<T: Send + 'static> MergeHub<T> {
+  /// The hub as a source that materializes the sink of its producers (`MergeHub.source`, `Hub.scala:157`).
+  #[must_use]
+  pub fn source(self) -> Source<T, Sink<T, NotUsed>> {
+    Source::from_stage("MergeHub", self).map_materialized_value(Sink::from_stage)
   }
 }
 

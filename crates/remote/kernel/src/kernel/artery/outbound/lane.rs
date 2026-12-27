@@ -14,12 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One outbound stream: its queue, its run, and the right to start it.
+//! One outbound stream: its queues, its run, and the right to start it.
 
 mod lane_claim;
 mod outbound_lane;
 mod outbound_run;
+mod run_completion;
 
 pub(super) use lane_claim::LaneClaim;
 pub(super) use outbound_lane::{LaneQueue, OutboundLane};
 pub(super) use outbound_run::OutboundRun;
+pub(super) use run_completion::RunCompletion;

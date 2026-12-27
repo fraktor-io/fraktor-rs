@@ -5808,7 +5808,7 @@ pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::restar
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::terminate(&self, stream: StreamId, cause: &StreamError)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::associate(&self) -> Result<(), StreamError>	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::new(transport: OutboundTransport, transport_switch: TransportKillSwitch, encoder: impl Fn(StreamId) -> Flow<T, ByteString, NotUsed> + Send + Sync + 'static, listener: Arc<dyn OutboundListener<T>>, (materializer, executor): (StreamMaterializer, Arc<dyn TaskExecutor>), clock: impl RemoteClockPort + Send + Sync + 'static, has_large_stream: bool) -> Arc<Self>	remote-outbound-streams
-pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::offer(&self, stream: StreamId, message: T) -> Result<(), (OutboundOfferError, T)>	remote-outbound-streams
+pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::offer(&self, queue_index: usize, message: T) -> Result<(), (OutboundOfferError, T)>	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::remove(&self)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::send_to_running(&self, excludes_control: bool, mut make: impl FnMut() -> T) -> u32	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::stop_idle(&self, stream: StreamId) -> bool	remote-outbound-streams
@@ -6879,6 +6879,7 @@ pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::new(buffer_s
 pub fn fraktor_stream_kernel::kernel::hub::broadcast::BroadcastHub::starting_after(consumers: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-broadcast-hub
 pub fn fraktor_stream_kernel::kernel::hub::merge::DrainingControl::drain_and_complete(&self)	stream-merge-hub
 pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::new(per_producer_buffer_size: usize) -> Result<Self, StreamError>	stream-merge-hub
+pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::source(self) -> Source<T, Sink<T, NotUsed>>	stream-merge-hub
 pub fn fraktor_stream_kernel::kernel::hub::merge::MergeHub::with_max_total_buffer(per_producer_buffer_size: usize, max_total_buffer_size: usize) -> Result<Self, StreamError>	stream-merge-hub
 pub fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::consumer_id_by_index(&self, index: usize) -> Result<u64, StreamError>	stream-partition-hub
 pub fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::consumer_ids(&self) -> impl ExactSizeIterator<Item = u64> + '_	stream-partition-hub
