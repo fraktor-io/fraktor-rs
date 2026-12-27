@@ -33,6 +33,15 @@ pub struct HeartbeatHistory {
 
 impl HeartbeatHistory {
   /// Creates an empty history capped at `max_sample_size` samples.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::ZeroMaxSampleSize`] if `max_sample_size` is zero.
+  ///
+  /// # Panics
+  ///
+  /// Panics if a buffer of `max_sample_size` samples exceeds `isize::MAX` bytes, because the full
+  /// buffer is reserved up front.
   pub fn new(max_sample_size: usize) -> Result<Self, FailureDetectorError> {
     if max_sample_size == 0 {
       return Err(FailureDetectorError::ZeroMaxSampleSize);

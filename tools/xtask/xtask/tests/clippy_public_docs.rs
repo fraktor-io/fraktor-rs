@@ -28,6 +28,7 @@ const PROMOTED_CRATES: &[&str] = &[
   "fraktor-remote",
   "fraktor-remote-adaptor-std",
   "fraktor-remote-adaptor-tokio",
+  "fraktor-remote-kernel",
   "fraktor-remote-kernel-domain",
   "fraktor-stream",
   "fraktor-stream-kernel",

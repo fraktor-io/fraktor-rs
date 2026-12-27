@@ -50,6 +50,10 @@ impl PhiAccrualSettings {
   }
 
   /// Sets the suspicion threshold (`must be > 0`; positive infinity is accepted, matching Pekko).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::NonPositiveThreshold`] if `threshold` is NaN, zero, or negative.
   pub fn with_threshold(mut self, threshold: f64) -> Result<Self, FailureDetectorError> {
     if threshold.is_nan() || threshold <= 0.0 {
       return Err(FailureDetectorError::NonPositiveThreshold);
@@ -59,6 +63,10 @@ impl PhiAccrualSettings {
   }
 
   /// Sets the maximum sample window size (`must be >= 1`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::ZeroMaxSampleSize`] if `max_sample_size` is zero.
   pub const fn with_max_sample_size(mut self, max_sample_size: usize) -> Result<Self, FailureDetectorError> {
     if max_sample_size == 0 {
       return Err(FailureDetectorError::ZeroMaxSampleSize);
@@ -68,6 +76,10 @@ impl PhiAccrualSettings {
   }
 
   /// Sets the minimum standard deviation floor (`must be > 0`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::NonPositiveMinStdDeviation`] if `min_std_deviation` is zero.
   pub const fn with_min_std_deviation(mut self, min_std_deviation: Duration) -> Result<Self, FailureDetectorError> {
     if min_std_deviation.is_zero() {
       return Err(FailureDetectorError::NonPositiveMinStdDeviation);
@@ -84,6 +96,10 @@ impl PhiAccrualSettings {
   }
 
   /// Sets the initial heartbeat interval estimate (`must be > 0`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::NonPositiveFirstHeartbeatEstimate`] if `estimate` is zero.
   pub const fn with_first_heartbeat_estimate(mut self, estimate: Duration) -> Result<Self, FailureDetectorError> {
     if estimate.is_zero() {
       return Err(FailureDetectorError::NonPositiveFirstHeartbeatEstimate);

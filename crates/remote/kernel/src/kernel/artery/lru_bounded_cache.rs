@@ -96,6 +96,10 @@ where
   }
 
   /// Returns a cached value for `key` or computes and caches it according to the policy.
+  ///
+  /// # Panics
+  ///
+  /// Panics if an occupied slot holds no value, which the lookup rules out before it reads the slot.
   pub fn get_or_compute(&mut self, key: K) -> V {
     if !self.policy.is_key_cacheable(&key) {
       return self.policy.compute(&key);

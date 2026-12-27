@@ -88,6 +88,10 @@ where
 {
   /// Starts the lane and the inbound side of an association with `state` (`preStart`): the handshake
   /// deadline, the liveness probe, and any enabled compression advertisement timers are armed.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the default compression table sizes are rejected, which no argument can cause.
   #[must_use]
   pub fn new(
     local: UniqueAddress,

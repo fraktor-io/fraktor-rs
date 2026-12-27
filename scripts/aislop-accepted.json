@@ -352,48 +352,6 @@
           "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/actor/kernel/src/kernel/text/version/version_value.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/deadline_failure_detector.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/heartbeat_history.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
         }
       ]
     },
@@ -458,18 +416,6 @@
           "engine": "lint",
           "rule": "clippy/clippy::missing_panics_doc",
           "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/remote/kernel/src/kernel/artery/lru_bounded_cache.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/remote/kernel/src/kernel/handshake/artery_association.rs",
           "message": "docs for function which may panic missing `# Panics` section"
         }
       ]

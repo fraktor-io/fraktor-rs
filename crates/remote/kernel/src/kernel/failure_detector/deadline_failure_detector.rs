@@ -33,6 +33,10 @@ pub struct DeadlineFailureDetector<C: RemoteClockPort> {
 
 impl<C: RemoteClockPort> DeadlineFailureDetector<C> {
   /// Constructs a `DeadlineFailureDetector` with an injectable monotonic clock.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::NonPositiveHeartbeatInterval`] if `interval` is zero.
   pub fn new(pause: Duration, interval: Duration, clock: C) -> Result<Self, FailureDetectorError> {
     if interval.is_zero() {
       return Err(FailureDetectorError::NonPositiveHeartbeatInterval);
