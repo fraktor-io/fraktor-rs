@@ -186,6 +186,15 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 29:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.selection_element_verdict.SelectionElementVerdict where
+| Name : actor.selection_element_verdict.SelectionElementVerdict
+| InvalidUid : actor.selection_element_verdict.SelectionElementVerdict
+| PathSeparator : actor.selection_element_verdict.SelectionElementVerdict
+
 /-- [fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention]
     Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 32:0-37:1
     Visibility: public -/

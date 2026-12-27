@@ -1,0 +1,11 @@
+import SelectionElementVerdict
+
+#print axioms SelectionElementVerdict.Proofs.for_lookup_refines
+#print axioms SelectionElementVerdict.Proofs.for_received_path_refines
+#print axioms SelectionElementVerdict.Proofs.received_path_matches_unresolved
+#print axioms SelectionElementVerdict.Proofs.received_path_accepts_iff_well_formed
+#print axioms SelectionElementVerdict.Proofs.the_uid_is_reported_before_the_separator
+#print axioms SelectionElementVerdict.Proofs.told_path_differs_only_on_a_bad_uid
+#print axioms SelectionElementVerdict.Proofs.told_path_never_fails_on_a_uid
+#print axioms SelectionElementVerdict.Proofs.refutes_mutant_malformed_is_a_name
+#print axioms SelectionElementVerdict.Proofs.refutes_mutant_separator_first

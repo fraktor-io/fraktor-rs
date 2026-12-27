@@ -2057,6 +2057,17 @@
     "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing (#57), and every query and step of MailboxStatusWord in fraktor-actor-kernel-domain, among them that a closed word stays closed and that one caller at a time gets the run (#2439)."
   },
   "malformed-selection": {
+    "lean": [
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#for_lookup_refines",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#for_received_path_refines",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#received_path_matches_unresolved",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#received_path_accepts_iff_well_formed",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#the_uid_is_reported_before_the_separator",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#told_path_differs_only_on_a_bad_uid",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#told_path_never_fails_on_a_uid",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#refutes_mutant_malformed_is_a_name",
+      "tools/lean/product/SelectionElementVerdict/Proofs.lean#refutes_mutant_separator_first"
+    ],
     "mbt": [
       "malformed-selection"
     ],

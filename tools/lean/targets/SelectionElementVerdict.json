@@ -1,0 +1,15 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/actor/selection_element_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/SelectionElementVerdict.lean",
+    "tools/lean/product/SelectionElementVerdict/*"
+  ],
+  "axioms_file": "product/SelectionElementVerdict/Axioms.lean",
+  "extract": null,
+  "depends_on": [
+    "RestartHistory"
+  ]
+}
