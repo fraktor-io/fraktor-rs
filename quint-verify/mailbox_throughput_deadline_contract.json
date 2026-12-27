@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_deadline_contract.qnt",
+  "main": "mailbox_throughput_deadline_contract",
+  "invariant": "invariant",
+  "max_steps": 8,
+  "timeout_sec": 90,
+  "full_max_steps": 10,
+  "full_timeout_sec": 180
+}

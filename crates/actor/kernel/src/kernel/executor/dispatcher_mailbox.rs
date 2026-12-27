@@ -68,7 +68,7 @@ use crate::kernel::{
       DispatcherPool, ExecutionContextExecutor, HandOverFailure, LazyDispatcherExecutor, LazyDispatcherPrerequisites,
     },
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
-    DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+    ThroughputDeadline, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   message::Envelope,
   sync::{arc_dyn, Arc, LockCell},
@@ -98,6 +98,7 @@ mod slot_entrance;
 
 pub(crate) use dispatcher_instance::DispatcherInstance;
 use fallback_settings::fallback_settings;
+pub(super) use fallback_settings::resolve_throughput_deadline;
 pub(super) use pinned_dispatcher_configurator::PinnedDispatcherConfigurator;
 use slot_entrance::SlotEntrance;
 
@@ -127,7 +128,7 @@ type MadePool = (
 
 /// Where a mailbox runs among its system's pools: the slot of its executor,
 /// the throughput of its runs, and whether the executor is its own.
-type PoolPlace = (usize, Throughput, bool);
+pub(super) type PoolPlace = (usize, Throughput, bool);
 
 impl SharedTables {
   /// Installs the dispatcher registry from `setup`.
@@ -884,27 +885,38 @@ impl SharedTables {
 
   /// Builds a mailbox of `kind`. The queue of an `attached` actor is built
   /// later, in its guardian's turn ([`UnstartedQueue`]). The mailbox runs on
-  /// the executor `pool` names, with its throughput, or by hand when it
-  /// names none.
+  /// the executor `pool` names, with its throughput and the deadline of its
+  /// runs, or by hand when it names none.
   pub(super) fn build_mailbox_for(
     &self,
     capacities: (CapacityLimit, CapacityLimit),
     kind: MailboxKind,
     deferred: bool,
     attached: bool,
-    pool: Option<PoolPlace>,
+    (pool, deadline): (Option<PoolPlace>, Option<ThroughputDeadline>),
     calling_thread: bool,
   ) -> Result<BuiltMailbox, PanicPayload> {
+    let throughput = pool.map_or(Throughput::new(MANUAL_THROUGHPUT), |(_, throughput, _)| throughput);
     self.build_mailbox_with_timeout(
       (capacities, PushTimeout::DEFAULT),
       kind,
       deferred,
       attached,
       pool,
-      Throughput::new(MANUAL_THROUGHPUT),
+      self.run_limits(throughput, deadline),
       calling_thread,
       None,
     )
+  }
+
+  /// Returns the limits of one run. The deadline is measured on the clock of the
+  /// system, and a platform without one has no deadline.
+  fn run_limits(&self, throughput: Throughput, deadline: Option<ThroughputDeadline>) -> RunLimits {
+    let limits = RunLimits::new(throughput);
+    match deadline.and_then(|deadline| Some((deadline, self.scheduler.monotonic_clock()?))) {
+      | Some((deadline, clock)) => limits.with_deadline(deadline, clock),
+      | None => limits,
+    }
   }
 
   #[allow(clippy::too_many_arguments)]
@@ -915,7 +927,7 @@ impl SharedTables {
     deferred: bool,
     attached: bool,
     pool: Option<PoolPlace>,
-    manual_throughput: Throughput,
+    limits: RunLimits,
     calling_thread: bool,
     team: Option<Arc<BalancingTeam<ActorCell>>>,
   ) -> Result<BuiltMailbox, PanicPayload> {
@@ -986,11 +998,7 @@ impl SharedTables {
     } else {
       (catch_unwind(move || build())?, None)
     };
-    let limits = if calling_thread {
-      RunLimits::calling_thread()
-    } else {
-      RunLimits::new(pool.map_or(manual_throughput, |(_, throughput, _)| throughput))
-    };
+    let limits = if calling_thread { RunLimits::calling_thread() } else { limits };
     let mailbox = Mailbox::for_actor(queue, limits, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route))
       .with_team(team)
       .with_plain_queue(has_plain_queue);

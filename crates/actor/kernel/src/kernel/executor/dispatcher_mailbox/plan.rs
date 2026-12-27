@@ -27,7 +27,7 @@ use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory, 
 use super::{
   super::executor_value::{ExecutorState, SharedTables, MANUAL_THROUGHPUT},
   dispatcher_instance::TeamSource,
-  fallback_settings, BuiltMailbox, PinnedDispatcherConfigurator,
+  fallback_settings, resolve_throughput_deadline, BuiltMailbox, PinnedDispatcherConfigurator,
 };
 use crate::kernel::{
   actor::{
@@ -38,7 +38,7 @@ use crate::kernel::{
     },
     Props,
   },
-  dispatch::{DispatcherKind, Throughput, INTERNAL_DISPATCHER_ID},
+  dispatch::{DispatcherKind, Throughput, ThroughputDeadline, INTERNAL_DISPATCHER_ID},
   sync::Arc,
 };
 
@@ -68,6 +68,8 @@ pub(in super::super) struct MailboxPlan {
   kind: MailboxKind,
   limits: MailboxLimits,
   site: MailboxSite,
+  /// When a run takes no further message (`throughput-deadline-time`).
+  deadline: Option<ThroughputDeadline>,
   calling_thread: bool,
   /// The team whose queue the mailbox takes in place of one of its `kind`.
   team: Option<TeamSource>,
@@ -87,6 +89,7 @@ impl MailboxPlan {
       kind: self.kind.clone(),
       limits: self.limits,
       site: self.site.clone(),
+      deadline: self.deadline,
       calling_thread: self.calling_thread,
       team: None,
       wrong_queue: self.wrong_queue.clone(),
@@ -144,13 +147,12 @@ impl SharedTables {
       .as_ref()
       .zip(actor_requirement)
       .and_then(|(team, requirement)| state.dispatch_settings.queue_mismatch(team.queue_kind(), requirement));
+    let (site, deadline) = self.place_in(state, dispatcher, kind);
     Ok(MailboxPlan {
       kind: queue,
       limits,
-      site: match dispatcher {
-        | Some(dispatcher) => self.site_in(state, dispatcher.id, kind),
-        | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
-      },
+      site,
+      deadline,
       calling_thread: kind == Some(DispatcherKind::CallingThread),
       team,
       wrong_queue,
@@ -189,6 +191,26 @@ impl SharedTables {
       limits.push_timeout,
     )?;
     Ok((queue.into_owned(), MailboxLimits { capacity, push_timeout, ..limits }))
+  }
+
+  /// Returns where the mailboxes of `dispatcher` run, and the deadline of their
+  /// runs.
+  fn place_in(
+    &self,
+    state: &ExecutorState,
+    dispatcher: Option<&ConfiguredDispatcher<'_>>,
+    kind: Option<DispatcherKind>,
+  ) -> (MailboxSite, Option<ThroughputDeadline>) {
+    let Some(dispatcher) = dispatcher else {
+      return (MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)), None);
+    };
+    let site = self.site_in(state, dispatcher.id, kind);
+    // The default dispatcher keeps its kind when it is registered as a pinned one.
+    let deadline = match site {
+      | MailboxSite::Pinned(_) => None,
+      | _ => resolve_throughput_deadline(self, state, dispatcher.id),
+    };
+    (site, deadline)
   }
 
   /// Returns where the mailboxes of the dispatcher `id` run.
@@ -253,6 +275,7 @@ impl SharedTables {
         | DispatcherLookup::Broken(error) => return Err(error.to_string()),
       };
       let kind = dispatcher.and_then(|dispatcher| s.dispatchers.kind_of(dispatcher.id));
+      let (site, deadline) = self.place_in(s, dispatcher, kind);
       Ok(MailboxPlan {
         kind: MailboxKind::Unbounded,
         limits: MailboxLimits {
@@ -260,10 +283,8 @@ impl SharedTables {
           stash_capacity: CapacityLimit::Unlimited,
           push_timeout: PushTimeout::Immediate,
         },
-        site: match dispatcher {
-          | Some(dispatcher) => self.site_in(s, dispatcher.id, kind),
-          | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
-        },
+        site,
+        deadline,
         calling_thread: kind == Some(DispatcherKind::CallingThread),
         team: None,
         wrong_queue: None,
@@ -296,7 +317,7 @@ impl SharedTables {
     deferred: bool,
     attached: bool,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    let MailboxPlan { mut kind, mut limits, site, calling_thread, team, wrong_queue } = plan;
+    let MailboxPlan { mut kind, mut limits, site, deadline, calling_thread, team, wrong_queue } = plan;
     let team = match team {
       | Some(source) => {
         let (team, team_kind, team_capacity) = self.team_of(source)?;
@@ -333,7 +354,7 @@ impl SharedTables {
       deferred,
       attached,
       place,
-      by_hand,
+      self.run_limits(place.map_or(by_hand, |(_, throughput, _)| throughput), deadline),
       calling_thread && own_slot.is_none(),
       team,
     );

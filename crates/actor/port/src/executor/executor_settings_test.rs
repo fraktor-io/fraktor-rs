@@ -144,6 +144,17 @@ fn attempt_teamwork_falls_back_and_is_no_executor_override() {
 }
 
 #[test]
+fn the_throughput_deadline_falls_back_and_is_no_executor_override() {
+  let deadline = |millis| ExecutorSettings::empty().with_throughput_deadline_time(Duration::from_millis(millis));
+
+  assert_eq!(deadline(0).with_fallback(deadline(100)), deadline(0), "0ms turns the deadline of the fallback off");
+  assert_eq!(ExecutorSettings::empty().with_fallback(deadline(100)), deadline(100));
+  assert_ne!(deadline(100), deadline(0));
+  assert_ne!(deadline(0), ExecutorSettings::empty());
+  assert!(!deadline(100).has_executor_overrides());
+}
+
+#[test]
 fn the_life_settings_of_a_thread_pool_are_executor_settings() {
   let keep_alive = ExecutorSettings::empty().with_keep_alive_time(Duration::from_secs(5));
   let core_timeout = ExecutorSettings::empty().with_allow_core_timeout(false);
