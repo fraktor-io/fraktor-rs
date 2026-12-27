@@ -36469,7 +36469,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を resizable_multi_reader_ring_buffer_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "原典 8 ケースのうち 7 件を移植・緑化済み（#1888）。残りは \"keep cursor reads linear when equally paced readers consume an element\"（:132-153）。原典は試験が実装した Cursor の読み取り回数を数えるが、fraktor のバッファは cursor を内部に持ち、読み取り回数を外から観測できない。"
   needs:
     testkit: []
     premise_flags: ['random']
@@ -36477,13 +36477,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 3
-    ported: 2
-    passing: 2
+    total: 8
+    ported: 7
+    passing: 7
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/resizable_multi_reader_ring_buffer_spec.rs
+    tests_not_counted:
+    - test: validates_power_of_two_bounds_and_rejects_empty_reads_or_full_writes
+      kind: auxiliary
+      reason: "#1888 で追加した、サイズの検査（ResizableMultiReaderRingBuffer.scala:34-39）を確かめる補助試験。原典のケースではない。"
+    - test: multi_reader_oldest_cursor_tracking_growth_and_removal
+      kind: auxiliary
+      reason: "#1888 で追加した、拡張時の cursor の付け替えと remaining_for を確かめる補助試験。原典のケースではない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   name: stream-tests:RestartSpec
@@ -37511,7 +37518,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 1 件を stream_dispatcher_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: "1 件を移植・緑化済み（#1888）。残りは非推奨の別名 pekko.stream.default-blocking-io-dispatcher（stream の reference.conf:204）の lookup（:34-40）。actor kernel の DispatchSettings にこの別名が無く、lookup は not configured になる。"
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -37526,6 +37533,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/stream_dispatcher_spec.rs
+    tests_not_counted:
+    - test: default_dispatcher_attribute_matches_materializer_default
+      kind: auxiliary
+      reason: "#1888 で追加した、DispatcherAttribute の定数と materializer の既定値を確かめる補助試験。原典のケースではない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
   name: stream-tests:StreamRefsSpec
@@ -37703,10 +37714,10 @@ nodes:
     module: stream-tests
     class: SystemMaterializerSpec
     test_cases_approx: 2
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 1 件を system_materializer_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -37715,13 +37726,18 @@ nodes:
     coverage: approx
   cases:
     total: 2
-    ported: 1
-    passing: 1
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/system_materializer_spec.rs
+    tests_not_counted:
+    - test: default_system_materializer_runs_streams_and_derives_additional_instances
+      kind: auxiliary
+      reason: "#1888 で追加した、with_attributes で派生した materializer の属性を確かめる補助試験。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/io/TLSUtilsSpec.scala
   name: stream-tests:TLSUtilsSpec
   kind: test
@@ -38085,10 +38101,10 @@ nodes:
     module: stream-tests
     class: MaterializerWithAttributesSpec
     test_cases_approx: 3
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "Stage 3B (#1888) で代表ケース 2 件を materializer_with_attributes_spec.rs へ移植・緑化済み（残余ケース/GAP 追跡中）。"
+    reason: null
   needs:
     testkit: null
     premise_flags: null
@@ -38097,13 +38113,21 @@ nodes:
     coverage: approx
   cases:
     total: 3
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/materializer_with_attributes_spec.rs
+    tests_not_counted:
+    - test: materializer_with_attributes_applies_default_attributes_to_streams
+      kind: auxiliary
+      reason: "#1888 で追加した、traversal に渡る入力バッファと dispatcher の既定属性を確かめる補助試験。原典のケースではない。"
+    - test: stream_level_attributes_override_materializer_with_attributes
+      kind: auxiliary
+      reason: "#1888 で追加した、stream の dispatcher 属性が materializer の既定に優先することを確かめる補助試験。原典のケースではない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FanoutPublisherBehaviorSpec.scala
   name: stream-tests:FanoutPublisherBehaviorSpec
   kind: test
