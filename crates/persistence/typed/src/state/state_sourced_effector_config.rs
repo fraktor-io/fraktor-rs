@@ -29,7 +29,8 @@ use super::StateEffectorSignal;
 use crate::SnapshotAdapter;
 
 type InitialState<S> = Arc<dyn Fn() -> S + Send + Sync>;
-type SignalHandler<S> = Arc<dyn Fn(&S, &StateEffectorSignal) -> Result<bool, ActorError> + Send + Sync>;
+/// The last argument is the last revision.
+type SignalHandler<S> = Arc<dyn Fn(&S, &StateEffectorSignal, u64) -> Result<bool, ActorError> + Send + Sync>;
 type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// Configuration of a [`StateSourcedEffector`](super::StateSourcedEffector) with state `S`.
@@ -37,14 +38,14 @@ type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 /// The state only has to be `Send`. The aggregate owns it, and lends it to a callback for as long as
 /// the callback runs.
 pub struct StateSourcedEffectorConfig<S> {
-  pub(super) persistence: PersistenceConfig,
+  pub(crate) persistence: PersistenceConfig,
   pub(super) initial_state: InitialState<S>,
   pub(super) store: Arc<dyn ErasedDurableStateStore>,
-  pub(super) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
+  pub(crate) snapshot_adapter: Arc<dyn SnapshotAdapter<S>>,
   pub(super) tag: String,
   pub(super) recovery_timeout: Option<Duration>,
   pub(super) on_persist_failure: Option<BackoffSupervisorStrategy>,
-  pub(super) signal_handler: Option<SignalHandler<S>>,
+  pub(crate) signal_handler: Option<SignalHandler<S>>,
   pub(super) mode: PersistenceMode,
   pub(super) clock: Clock,
 }
@@ -138,7 +139,7 @@ impl<S: Send + 'static> StateSourcedEffectorConfig<S> {
     mut self,
     handler: impl Fn(&S, &StateEffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static,
   ) -> Self {
-    self.signal_handler = Some(Arc::new(handler));
+    self.signal_handler = Some(Arc::new(move |state, signal, _| handler(state, signal)));
     self
   }
 

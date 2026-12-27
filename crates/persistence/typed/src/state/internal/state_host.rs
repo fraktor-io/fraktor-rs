@@ -351,7 +351,7 @@ where
     drop(self.cell.take_write());
     drop(self.cell.take_unstashes());
     if matches!(signal, Signal::PostStop) {
-      drop(self.cell.take_waiting());
+      self.cell.clear_stashes();
     }
     let catch_and_log = current.is_none();
     let own = current.map_or(Ok(()), |current| {

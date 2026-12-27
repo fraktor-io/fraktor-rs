@@ -766,6 +766,7 @@ pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolic
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::durable_state::SideEffectOutcome::after<F>(self, step: &SideEffectKind<F>) -> Self	persistence-durable-state-behavior
 pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::catches_teardown_failure(self) -> bool	persistence-effector-lifecycle
 pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::ended(self) -> Self	persistence-effector-lifecycle
 pub const fn fraktor_persistence_domain::effector::EffectorLifecycle::has_reached_running(self) -> bool	persistence-effector-lifecycle
@@ -945,6 +946,11 @@ pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_c
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_typed::JournalFailureError::cause(&self) -> &ActorError	persistence-typed-effector
 pub const fn fraktor_persistence_typed::RecoveryTimedOutError::new(message: String) -> Self	persistence-typed-effector
+pub const fn fraktor_persistence_typed::durable_state::Effect::delete() -> EffectBuilder<S>	persistence-durable-state-behavior
+pub const fn fraktor_persistence_typed::durable_state::Effect::none() -> EffectBuilder<S>	persistence-durable-state-behavior
+pub const fn fraktor_persistence_typed::durable_state::Effect::persist(state: S) -> EffectBuilder<S>	persistence-durable-state-behavior
+pub const fn fraktor_persistence_typed::durable_state::Effect::unhandled() -> EffectBuilder<S>	persistence-durable-state-behavior
+pub const fn fraktor_persistence_typed::durable_state::EffectBuilder::state(&self) -> Option<&S>	persistence-durable-state-behavior
 pub const fn fraktor_persistence_typed::signal::SnapshotMetadata::new(persistence_id: String, sequence_nr: u64, timestamp_millis: u64) -> Self	persistence-typed-effector
 pub const fn fraktor_persistence_typed::state::DurableStateStoreError::cause(&self) -> &ActorError	persistence-state-sourced-effector
 pub const fn fraktor_persistence_typed::state::DurableStateStoreError::is_revision_conflict(&self) -> bool	persistence-state-sourced-effector
@@ -2231,6 +2237,7 @@ pub const fraktor_persistence::config::PluginConfigResolver::SNAPSHOT_STORE_FALL
 pub const fraktor_persistence::config::PluginConfigResolver::STATE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
+pub const fraktor_persistence_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
@@ -2620,6 +2627,9 @@ pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
 pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
+pub enum fraktor_persistence_domain::durable_state::CommandDisposition	persistence-durable-state-behavior
+pub enum fraktor_persistence_domain::durable_state::PrimaryEffect<S>	persistence-durable-state-behavior
+pub enum fraktor_persistence_domain::durable_state::StoreOperation<S>	persistence-durable-state-behavior
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorLifecycle	data-value
@@ -5644,6 +5654,7 @@ pub fn fraktor_persistence_adaptor_tokio::TokioPortFuture::new(handle: Handle, f
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned(inner: S, owner: &TokioPluginExecutor) -> Self	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned_plugin_settings(owner: &TokioPluginExecutor, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::plugin_settings(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-plugin
+pub fn fraktor_persistence_domain::durable_state::EffectPlan::of(effect: PrimaryEffect<S>) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
 pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::accept(&mut self) -> bool	persistence-plugin-termination
 pub fn fraktor_persistence_domain::plugin_drain::PluginDrainState::finish(&mut self) -> PluginDrainAction	persistence-plugin-termination
@@ -6052,6 +6063,31 @@ pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_tagger_fo
 pub fn fraktor_persistence_typed::behavior::ReplyEffect::then_unstash_all(mut self) -> Self	persistence-event-sourced-behavior-bridge
 pub fn fraktor_persistence_typed::behavior::ReplyEffectWithStop::then_stop(mut self) -> Self	persistence-event-sourced-behavior-bridge
 pub fn fraktor_persistence_typed::behavior::ReplyEffectWithStop::then_unstash_all(mut self) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::from_config<R: Into<Effect<S>>>(config: StateSourcedEffectorConfig<S>, handler: impl Fn(&S, &M, &StateSourcedEffector<S, M>) -> R + Send + Sync + 'static) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::into_behavior(self) -> Behavior<M>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::last_sequence_number(effector: &StateSourcedEffector<S, M>) -> u64	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::new<R: Into<Effect<S>>>(persistence_id: impl Into<String>, empty: S, store: Arc<dyn ErasedDurableStateStore>, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::on_persist_failure(mut self, strategy: BackoffSupervisorStrategy) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::persistence_id(&self) -> &str	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::receive_signal(mut self, handler: impl Fn(&S, &StateEffectorSignal, u64) -> Result<bool, ActorError> + Send + Sync + 'static) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::snapshot_adapter(mut self, adapter: impl SnapshotAdapter<S>) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::with_enforced_replies<R: Into<ReplyEffect<S>>>(persistence_id: impl Into<String>, empty: S, store: Arc<dyn ErasedDurableStateStore>, handler: impl Fn(&S, &M) -> R + Send + Sync + 'static) -> Self where S: Clone + Sync	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::DurableStateBehavior::with_tag(mut self, tag: impl Into<String>) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::Effect::no_reply() -> ReplyEffectWithStop<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::Effect::reply<R: Send + 'static>(to: ActorRef<R>, message: R) -> ReplyEffectWithStop<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::Effect::stash() -> ReplyEffect<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::Effect::stop() -> EffectBuilder<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::Effect::unstash_all() -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::EffectBuilder::then_no_reply(self) -> ReplyEffectWithStop<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::EffectBuilder::then_reply<R: 'static>(mut self, to: ActorRef<R>, reply: impl FnOnce(&S) -> R + Send + 'static) -> ReplyEffectWithStop<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::EffectBuilder::then_run(mut self, callback: impl FnOnce(&S) + Send + 'static) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::EffectBuilder::then_stop(mut self) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::EffectBuilder::then_unstash_all(mut self) -> Effect<S>	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::ReplyEffect::then_unstash_all(mut self) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::ReplyEffectWithStop::then_stop(mut self) -> Self	persistence-durable-state-behavior
+pub fn fraktor_persistence_typed::durable_state::ReplyEffectWithStop::then_unstash_all(mut self) -> Self	persistence-durable-state-behavior
 pub fn fraktor_persistence_typed::state::DurableStateStoreError::message(&self) -> &str	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed::state::DurableStateStoreError::persist(persistence_id: &str, revision: u64, is_revision_conflict: bool, cause: ActorError) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed::state::DurableStateStoreError::persistence_id(&self) -> &str	persistence-state-sourced-effector
@@ -9517,6 +9553,21 @@ pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::timestamp_mil
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value
 pub fraktor_persistence_domain::PersistenceMode::Ephemeral	data-value
 pub fraktor_persistence_domain::PersistenceMode::Persisted	data-value
+pub fraktor_persistence_domain::durable_state::CommandDisposition::Consumed	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::CommandDisposition::Stashed	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::CommandDisposition::Unhandled	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::EffectPlan::command: CommandDisposition	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::EffectPlan::store: StoreOperation<S>	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::PrimaryEffect::Delete	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::PrimaryEffect::Persist(S)	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::PrimaryEffect::PersistNothing	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::PrimaryEffect::Stash	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::PrimaryEffect::Unhandled	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::SideEffectOutcome::stops: bool	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::SideEffectOutcome::unstashes: bool	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::StoreOperation::Delete	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::StoreOperation::Nothing	persistence-durable-state-behavior
+pub fraktor_persistence_domain::durable_state::StoreOperation::Upsert(S)	persistence-durable-state-behavior
 pub fraktor_persistence_domain::effector::CommandDecision::Discard	data-value
 pub fraktor_persistence_domain::effector::CommandDecision::Handle	data-value
 pub fraktor_persistence_domain::effector::CommandDecision::Overflow	data-value
@@ -11227,6 +11278,7 @@ pub mod fraktor_persistence::config	persistence-hocon-config
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
+pub mod fraktor_persistence_domain::durable_state	persistence-durable-state-behavior
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_persistence_domain::event_sourcing::effect_bridge	persistence-event-sourced-behavior-bridge
@@ -11258,6 +11310,7 @@ pub mod fraktor_persistence_testkit::kit	persistence-actor-testkit
 pub mod fraktor_persistence_testkit::memory	namespace
 pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_persistence_typed::behavior	persistence-event-sourced-behavior-bridge
+pub mod fraktor_persistence_typed::durable_state	persistence-durable-state-behavior
 pub mod fraktor_persistence_typed::signal	persistence-typed-effector
 pub mod fraktor_persistence_typed::state	persistence-state-sourced-effector
 pub mod fraktor_remote_adaptor_std::tcp	namespace
@@ -12009,6 +12062,8 @@ pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
+pub struct fraktor_persistence_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_domain::durable_state::SideEffectOutcome	persistence-durable-state-behavior
 pub struct fraktor_persistence_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
@@ -12118,6 +12173,11 @@ pub struct fraktor_persistence_typed::behavior::EffectBuilder<E, S>	persistence-
 pub struct fraktor_persistence_typed::behavior::EventSourcedBehavior<M: 'static, E, S>	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_typed::behavior::ReplyEffect<E, S>	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_typed::behavior::ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed::durable_state::DurableStateBehavior<M: 'static, S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed::durable_state::Effect<S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed::durable_state::EffectBuilder<S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed::durable_state::ReplyEffect<S>	persistence-durable-state-behavior
+pub struct fraktor_persistence_typed::durable_state::ReplyEffectWithStop<S>	persistence-durable-state-behavior
 pub struct fraktor_persistence_typed::signal::SnapshotMetadata	persistence-typed-effector
 pub struct fraktor_persistence_typed::state::DurableStateStoreError	persistence-state-sourced-effector
 pub struct fraktor_persistence_typed::state::StateSourcedEffector<S, M: 'static>	persistence-state-sourced-effector

@@ -25,12 +25,12 @@ use fraktor_actor_typed::{behavior::Behavior, context::ActorContext, stash::Stas
 /// The effector's deferred turns belong to one incarnation. This count and the commands
 /// live outside journal supervision and are released together when the actor stops.
 pub(crate) struct UserStash<M: 'static> {
-  pub(super) buffer: StashBuffer<M>,
+  pub(crate) buffer: StashBuffer<M>,
   remaining: AtomicUsize,
 }
 
 impl<M: 'static> UserStash<M> {
-  pub(super) fn new(capacity: usize) -> Self {
+  pub(crate) fn new(capacity: usize) -> Self {
     Self { buffer: StashBuffer::new(capacity), remaining: AtomicUsize::new(0) }
   }
 
@@ -45,7 +45,7 @@ impl<M: 'static> UserStash<M> {
 }
 
 impl<M: Clone + Send + 'static> UserStash<M> {
-  pub(super) fn start(
+  pub(crate) fn start(
     self: &Arc<Self>,
     ctx: &mut dyn ActorContext<M>,
     next: Behavior<M>,
@@ -54,7 +54,7 @@ impl<M: Clone + Send + 'static> UserStash<M> {
     self.resume(ctx, next)
   }
 
-  pub(super) fn resume(
+  pub(crate) fn resume(
     self: &Arc<Self>,
     ctx: &mut dyn ActorContext<M>,
     next: Behavior<M>,
