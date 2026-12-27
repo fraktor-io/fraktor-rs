@@ -13,11 +13,12 @@ categories = ["concurrency", "no-std"]
 publish = false
 exclude = ["**/*.qnt"]
 
-# `docs/design/cluster-port-plan.md` section 2 allows the actor kernel layer alone, in every kind of
-# dependency, so the tests bring their own execution host.
+# `docs/design/cluster-port-plan.md` section 2 allows the actor kernel layer and the domain crate
+# alone, in every kind of dependency, so the tests bring their own execution host.
 [dependencies]
 fraktor-actor-kernel.workspace = true
 fraktor-actor-port.workspace = true
+fraktor-coordination-domain.workspace = true
 
 [dev-dependencies]
 itf = "0.4"

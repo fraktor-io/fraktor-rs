@@ -4,7 +4,7 @@
   "layer": "runtime",
   "target_crate": "fraktor-coordination",
   "target_files": [
-    "crates/coordination/src/lease/heartbeat_rule.rs",
+    "crates/coordination-domain/src/heartbeat_rule.rs",
     "crates/coordination/src/lease/timeout_settings.rs",
     "crates/coordination/src/lease/lease_health_check.rs",
     "crates/coordination/src/lease/provider/lease_provider.rs",

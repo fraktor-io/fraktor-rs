@@ -25,7 +25,7 @@ const LEAST_DERIVED_INTERVAL: u128 = 5_000_000_000;
 /// Without a `configured` interval it is a tenth of the timeout, and at least five seconds
 /// (`TimeoutSettings.scala:24-29`). As in Pekko, both divisions cut off the rest.
 #[must_use]
-pub(super) const fn heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128> {
+pub const fn heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128> {
   let interval = match configured {
     | Some(interval) => interval,
     | None => {

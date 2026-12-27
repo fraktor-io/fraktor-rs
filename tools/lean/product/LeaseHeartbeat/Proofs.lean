@@ -6,14 +6,14 @@ what that rule means for the timeouts of Pekko v2.0.0 `TimeoutSettings.scala:22-
 
 namespace LeaseHeartbeat.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_coordination
+open Aeneas Aeneas.Std Result fraktor_coordination_domain
 open LeaseHeartbeat.Spec
 
 /-- `heartbeat_interval` refines `accepted`. It neither overflows nor panics. -/
 theorem heartbeat_interval_spec (timeout : Std.U128) (configured : Option Std.U128) :
-    lease.heartbeat_rule.heartbeat_interval timeout configured
+    heartbeat_rule.heartbeat_interval timeout configured
       ⦃ r => r.map (·.val) = accepted timeout.val (configured.map (·.val)) ⦄ := by
-  unfold lease.heartbeat_rule.heartbeat_interval
+  unfold heartbeat_rule.heartbeat_interval
   cases configured with
   | some interval =>
     simp only
@@ -25,9 +25,9 @@ theorem heartbeat_interval_spec (timeout : Std.U128) (configured : Option Std.U1
       simp [WP.spec_ok, accepted, chosen, h, this]
   | none =>
     step as ⟨tenth, htenth⟩
-    have hleast : lease.heartbeat_rule.LEAST_DERIVED_INTERVAL.val = leastDerivedInterval := by
+    have hleast : heartbeat_rule.LEAST_DERIVED_INTERVAL.val = leastDerivedInterval := by
       simp [global_simps, leastDerivedInterval]
-    by_cases hd : tenth > lease.heartbeat_rule.LEAST_DERIVED_INTERVAL
+    by_cases hd : tenth > heartbeat_rule.LEAST_DERIVED_INTERVAL
     · have hc : tenth.val = derivedInterval timeout.val := by
         unfold derivedInterval; scalar_tac
       simp only [hd, ite_true]
@@ -37,11 +37,11 @@ theorem heartbeat_interval_spec (timeout : Std.U128) (configured : Option Std.U1
         simp [WP.spec_ok, accepted, chosen, h, this, hc]
       · have : ¬ derivedInterval timeout.val < timeout.val / 2 := by scalar_tac
         simp [WP.spec_ok, accepted, chosen, h, this]
-    · have hc : lease.heartbeat_rule.LEAST_DERIVED_INTERVAL.val = derivedInterval timeout.val := by
+    · have hc : heartbeat_rule.LEAST_DERIVED_INTERVAL.val = derivedInterval timeout.val := by
         unfold derivedInterval; scalar_tac
       simp only [hd, ite_false]
       step as ⟨half, hhalf⟩
-      by_cases h : lease.heartbeat_rule.LEAST_DERIVED_INTERVAL < half
+      by_cases h : heartbeat_rule.LEAST_DERIVED_INTERVAL < half
       · have : derivedInterval timeout.val < timeout.val / 2 := by scalar_tac
         simp [WP.spec_ok, accepted, chosen, h, this, hc]
       · have : ¬ derivedInterval timeout.val < timeout.val / 2 := by scalar_tac
