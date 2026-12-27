@@ -34591,11 +34591,11 @@
       "init": "init",
       "step": "step",
       "seed": "0x739",
-      "max_samples": 24,
-      "max_steps": 7,
+      "max_samples": 40,
+      "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "c7521c5037981c299fffe6cf7fc2d82e8781005e0843889088c1241acf4e9a50",
-      "itf_json_hash": "862653392d6b0542fc59bec355ecb91c2b79854e4cd3906bd73389a882b502f1"
+      "qnt_closure_hash": "c8587b53a6052d09dd601cfa1d70a1026ebe77c1f15c41be5dcdadff60ceef59",
+      "itf_json_hash": "ee93ff786ca182da544e7298dc6ff30f3e5e2428dc8d885d4c1991fcf2761ad6"
     },
     "tokio_tick_driver_contract/init": {
       "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt",

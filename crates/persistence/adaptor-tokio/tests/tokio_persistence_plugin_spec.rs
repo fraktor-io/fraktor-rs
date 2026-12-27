@@ -20,7 +20,7 @@
 mod support;
 
 use std::{
-  future::Future,
+  future::{Future, Ready},
   num::NonZeroUsize,
   pin::Pin,
   sync::{mpsc, Arc, Barrier},
@@ -29,14 +29,8 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  message::Message,
-};
-use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioPluginExecutor, TokioSnapshotStore};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioPluginExecutor, TokioPortFuture, TokioSnapshotStore};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   extension::{Persistence, PersistenceSetup, PluginLookupError},
@@ -53,7 +47,7 @@ use fraktor_persistence_testkit::{
   tck::drive_port_future,
 };
 use fraktor_testkit::test_kit::TestProbe;
-use support::TokioTimerJournal;
+use support::{system_with_persistence, write_request, TokioTimerJournal};
 use tokio::{
   runtime::{Builder, Handle, Id as RuntimeId},
   time::sleep,
@@ -124,15 +118,6 @@ impl SnapshotStorePort for TokioTimerSnapshotStore {
       inner.delete_snapshots(&pid, criteria).await
     })
   }
-}
-
-fn system_with_persistence(persistence: PersistenceSetup) -> ActorSystem {
-  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
-  let setup = ActorSystemSetup::empty()
-    .with_setup(std_dispatcher_prerequisites())
-    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
-    .with_setup(persistence);
-  ActorSystem::with_setup("TokioPersistencePlugin", Arc::new(ChannelBoundary::new()), setup)
 }
 
 #[test]
@@ -486,30 +471,9 @@ fn check_open_write(workers: NonZeroUsize) {
   );
   assert!(probe.expect_msg_type::<LoadSnapshotResult>().snapshot.is_none());
   let entity_id = "owned";
-  let seq = 1;
-  let repr = PersistentRepr {
-    persistence_id: String::from(entity_id),
-    sequence_nr: seq,
-    writer_uuid: String::from("writer-1"),
-    timestamp_millis: 0,
-    manifest: String::new(),
-    tags: Vec::new(),
-    deleted: false,
-    payload: Message::new(format!("ev-{seq}")),
-    sender: None,
-  };
-  let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
-  journal_actor.tell(
-    WriteMessages {
-      messages: vec![PersistentEnvelope::Atomic(batch)],
-      persistent_actor: probe.ref_handle(),
-      actor_instance_id: seq as i32,
-      bypass_circuit_breaker: false,
-    },
-    probe.ref_handle(),
-  );
+  journal_actor.tell(write_request(entity_id, &probe), probe.ref_handle());
 
-  let (worker, resume, threads) = open.recv_timeout(wait).expect("open write");
+  let (worker, resume, threads, _) = open.recv_timeout(wait).expect("open write");
   assert_ne!(worker.id(), application.handle().id());
   assert_eq!(worker.metrics().num_workers(), workers.get());
   for observed in threads {
@@ -562,7 +526,7 @@ fn shutdown_waits_for_detached_writes_and_unpolled_calls() {
   let cancelled = journal.delete_messages_to("cancelled", 1);
   let mut write = Box::pin(journal.write_messages(vec![]));
   assert!(write.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
-  let (worker, resume, _) = open.recv_timeout(wait).expect("open write");
+  let (worker, resume, _, completed) = open.recv_timeout(wait).expect("open write");
   drop(write);
   let (done, stopped) = mpsc::channel();
   let waiter = thread::spawn(move || done.send(owner.shutdown_and_wait()).expect("notify shutdown"));
@@ -570,6 +534,7 @@ fn shutdown_waits_for_detached_writes_and_unpolled_calls() {
   assert_eq!(drive_port_future(unpolled, wait), Some(Ok(0)));
   assert!(stopped.recv_timeout(dilated(Duration::from_millis(25))).is_err());
   resume.send(false).expect("detached task survives");
+  assert!(drive_port_future(completed, wait).expect("detached write").expect("completion"));
   stopped.recv_timeout(wait).expect("shutdown completed").expect("clean shutdown");
   waiter.join().expect("waiter");
   assert!(matches!(drive_port_future(worker.spawn(async {}), wait), Some(Err(error)) if error.is_cancelled()));
@@ -614,4 +579,18 @@ fn closed_owner_refuses_late_plugin_factories() {
     );
   }
   drive_port_future(system.terminate(), dilated(Duration::from_secs(5))).expect("system terminated");
+}
+
+#[test]
+fn handle_future_preserves_send_and_sync_independently() {
+  fn needs_send<T: Send>() {}
+  fn needs_sync<T: Sync>() {}
+  fn check_send<F: Future + Send>() {
+    needs_send::<TokioPortFuture<F>>();
+  }
+  fn check_sync<F: Future + Sync>() {
+    needs_sync::<TokioPortFuture<F>>();
+  }
+  check_send::<Ready<()>>();
+  check_sync::<Ready<()>>();
 }

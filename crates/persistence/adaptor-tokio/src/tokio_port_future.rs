@@ -19,6 +19,7 @@
 use std::{
   future::Future,
   pin::Pin,
+  sync::{Mutex, PoisonError},
   task::{Context, Poll},
 };
 
@@ -38,7 +39,7 @@ pub struct TokioPortFuture<F: Future> {
 
 impl<F: Future> TokioPortFuture<F> {
   pub(crate) fn owned(handle: Handle, task: impl Future<Output = F::Output> + Send + 'static) -> Self {
-    Self { handle, future: Some(PortTask::Owned(Box::pin(task))) }
+    Self { handle, future: Some(PortTask::Owned(Mutex::new(Box::pin(task)))) }
   }
 
   /// Creates a new `TokioPortFuture` that enters `handle` whenever `future` is polled or dropped.
@@ -57,7 +58,7 @@ impl<F: Future> Future for TokioPortFuture<F> {
     let future = this.future.as_mut().expect("TokioPortFuture polled after drop");
     match future {
       | PortTask::Inline(call) => call.as_mut().poll(cx),
-      | PortTask::Owned(task) => task.as_mut().poll(cx),
+      | PortTask::Owned(task) => task.get_mut().unwrap_or_else(PoisonError::into_inner).as_mut().poll(cx),
     }
   }
 }
