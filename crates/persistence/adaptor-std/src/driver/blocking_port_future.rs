@@ -167,7 +167,9 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         let slot = Arc::new(Slot::new(cx.waker().clone()));
         this.phase = FuturePhase::InFlight(Arc::clone(&slot));
         let job = Job { work: Some((action, on_failure)), slot };
-        match executor.execute(Box::new(move || job.run())) {
+        // An execution context that the user gives may panic. The panic drops the job, which fails the
+        // future, and goes no further, as `Future(...)` fails when `execute` throws.
+        panic::catch_unwind(AssertUnwindSafe(|| match executor.execute(Box::new(move || job.run())) {
           | Ok(()) => {},
           // A dispatcher of the system has logged the refusal. The drop of the job fails the future.
           | Err(ExecutionFailure::Rejected(refused)) => drop(refused),
@@ -176,7 +178,8 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
             let message = refused.to_string();
             executor.report_failure_with_cause(Some(&message), any::type_name::<NoThread>(), Some(Box::new(refused)));
           },
-        }
+        }))
+        .ok();
         Poll::Pending
       },
       | FuturePhase::InPlace { action, on_failure } => Poll::Ready(run_caught(action, on_failure)),

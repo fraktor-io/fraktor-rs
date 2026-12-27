@@ -16,7 +16,13 @@
 
 //! Runs the file work of a store one task at a time, in order, on a dispatcher.
 
-use std::{any::Any, cell::Cell, num::NonZeroUsize, sync::Arc};
+use std::{
+  any::Any,
+  cell::Cell,
+  num::NonZeroUsize,
+  panic::{self, AssertUnwindSafe},
+  sync::Arc,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
@@ -31,7 +37,7 @@ thread_local! {
 }
 
 /// A [`SerializedSuspendableExecutionContext`] that drops the tasks of a sweep that its dispatcher
-/// refuses.
+/// refuses, or panics on.
 ///
 /// The context alone would keep them, and every later task, forever: it stays `On` for a sweep that
 /// never runs (`SerializedSuspendableExecutionContext.scala:93`). A store needs them dropped, because
@@ -73,14 +79,17 @@ struct SweepContext(Arc<dyn TaskExecutor>);
 impl TaskExecutor for SweepContext {
   fn execute(&self, sweep: Task) -> Result<(), ExecutionFailure> {
     let sweep = Sweep(Some(sweep));
-    match self.0.execute(Box::new(move || sweep.run())) {
+    // A panic of the dispatcher drops the sweep as well. It ends here, because the context submits the
+    // next sweep from a `drop`, where a second panic would abort the process.
+    panic::catch_unwind(AssertUnwindSafe(|| match self.0.execute(Box::new(move || sweep.run())) {
       // The dispatcher has logged the refusal. The drop of the sweep runs it, which drops its tasks.
       | Err(ExecutionFailure::Rejected(refused)) => {
         drop(refused);
         Ok(())
       },
       | other => other,
-    }
+    }))
+    .unwrap_or(Ok(()))
   }
 
   fn report_failure_with_cause(
