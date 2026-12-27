@@ -378,6 +378,12 @@ pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::millis(&self) -> 
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::minutes(&self) -> i64	stored-value
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::seconds(&self) -> i64	stored-value
 pub const fn fraktor_actor_kernel_domain::executor::CallingThreadLockDecision::decide(is_held_by_current: bool, is_free: bool, has_work: bool) -> Self	calling-thread-lock
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::enter(self, number: u64) -> Self	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::leave(self) -> Self	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_forget(self, noted: Self, is_live: Option<bool>, is_drained: bool) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::may_sweep(self, is_live: Option<bool>) -> bool	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::number_after(latest: u64) -> u64	calling-thread-queue-visits
+pub const fn fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::starts_sweep(registered: usize) -> bool	calling-thread-queue-visits
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_handling(self) -> (Self, bool)	fatal-begin-handling
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::begin_shutdown(self) -> (Self, bool)	fatal-begin-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::finish(self) -> (Self, bool)	fatal-finish
@@ -2075,6 +2081,8 @@ pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHO
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
+pub const fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::NONE: Self	calling-thread-queue-visits
+pub const fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits::SWEEP_FROM: usize	calling-thread-queue-visits
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
@@ -11087,6 +11095,7 @@ pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mai
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
+pub struct fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
 pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order

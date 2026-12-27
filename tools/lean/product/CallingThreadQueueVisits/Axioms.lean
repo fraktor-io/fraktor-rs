@@ -1,0 +1,15 @@
+import CallingThreadQueueVisits
+#print axioms CallingThreadQueueVisits.Proofs.number_after_spec
+#print axioms CallingThreadQueueVisits.Proofs.none_is_unvisited
+#print axioms CallingThreadQueueVisits.Proofs.enter_counts_one_more
+#print axioms CallingThreadQueueVisits.Proofs.leave_counts_one_less
+#print axioms CallingThreadQueueVisits.Proofs.leave_on_a_count_of_zero_changes_nothing
+#print axioms CallingThreadQueueVisits.Proofs.may_sweep_iff
+#print axioms CallingThreadQueueVisits.Proofs.may_forget_iff
+#print axioms CallingThreadQueueVisits.Proofs.an_unended_visit_keeps_the_queue
+#print axioms CallingThreadQueueVisits.Proofs.a_live_context_keeps_its_queue
+#print axioms CallingThreadQueueVisits.Proofs.a_host_that_cannot_tell_keeps_every_queue
+#print axioms CallingThreadQueueVisits.Proofs.a_visit_since_the_note_keeps_the_queue
+#print axioms CallingThreadQueueVisits.Proofs.the_drained_queue_of_a_departed_context_goes
+#print axioms CallingThreadQueueVisits.Proofs.starts_sweep_iff
+#print axioms CallingThreadQueueVisits.Proofs.a_sweep_starts_before_the_queues_have_more_than_doubled
