@@ -1239,4 +1239,35 @@ theorem query_exclusive_resume (initial present later changed : Bool) :
       r = false ↔ present = false ∨ (initial = false ∧ later = false ∧ changed = false) ⦄ := by
   cases initial <;> cases present <;> cases later <;> cases changed <;> simp [QueryCursor.advances]
 
+open persistence_id_scan
+
+/- persistence_query_cursor_contract.qnt, createBelow and createBetween. A page that
+   holds a name the subscriber has not received is always delivered. -/
+theorem id_scan_emits_iff_fresh (rows fresh : Usize) (wrapped passed : Bool) :
+    PersistenceIdScan.after_page rows fresh wrapped passed ⦃ r => r = .Emit ↔ 0 < fresh.val ⦄ := by
+  unfold PersistenceIdScan.after_page
+  split_ifs <;> simp <;> scalar_tac
+
+/- AllPersistenceIdsStage.scala:65-69 loses no name. The scan rests only after it has
+   read from the first name, up to its starting point or the end of the catalogue. -/
+theorem id_scan_drained_iff_catalogue_read (rows fresh : Usize) (wrapped passed : Bool) :
+    PersistenceIdScan.after_page rows fresh wrapped passed ⦃ r =>
+      r = .Drained ↔ fresh.val = 0 ∧ wrapped = true ∧ (rows.val = 0 ∨ passed = true) ⦄ := by
+  cases wrapped <;> cases passed <;> simp [PersistenceIdScan.after_page] <;>
+    split_ifs <;> simp <;> scalar_tac
+
+/- AllPersistenceIdsStage.scala:65-69. A scan that began in the middle returns to the
+   first name exactly when it reaches the end, so it goes round at most once. -/
+theorem id_scan_restarts_once_at_the_end (rows fresh : Usize) (wrapped passed : Bool) :
+    PersistenceIdScan.after_page rows fresh wrapped passed ⦃ r =>
+      r = .Restart ↔ fresh.val = 0 ∧ wrapped = false ∧ rows.val = 0 ⦄ := by
+  cases wrapped <;> cases passed <;> simp [PersistenceIdScan.after_page] <;>
+    split_ifs <;> simp <;> scalar_tac
+
+/- AllPersistenceIdsStage.scala:65-69. Reading on needs a row to read on from. -/
+theorem id_scan_next_has_a_position (rows fresh : Usize) (wrapped passed : Bool) :
+    PersistenceIdScan.after_page rows fresh wrapped passed ⦃ r => r = .Next → 0 < rows.val ⦄ := by
+  cases wrapped <;> cases passed <;> simp [PersistenceIdScan.after_page] <;>
+    split_ifs <;> simp <;> scalar_tac
+
 end PersistenceDomain.Proofs
