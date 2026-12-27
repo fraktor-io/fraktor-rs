@@ -69,7 +69,6 @@ crates/actor/kernel/specs/impl/receive_timeout_impl.qnt  # moved from crates/act
 crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt  # moved from crates/actor/bundle/specs/reentrant_lock.qnt
 crates/actor/kernel/specs/impl/restart_pending_child_impl.qnt  # moved from crates/actor/bundle/specs/restart_pending_child.qnt
 crates/actor/kernel/specs/impl/routed_startup_impl.qnt  # moved from crates/actor/bundle/specs/routed_startup.qnt
-crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt  # moved from crates/actor/bundle/specs/router_deadline_booking.qnt
 crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt  # moved from crates/actor/bundle/specs/router_select_reentry.qnt
 crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt  # moved from crates/actor/bundle/specs/scheduler_catch_up.qnt
 crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt  # moved from crates/actor/bundle/specs/scheduler_worker.qnt
