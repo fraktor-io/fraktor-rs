@@ -27,7 +27,7 @@ use core::str::Chars;
 
 use fraktor_actor_kernel_domain::actor::{DeploySetting, SettingShadowing, SettingShape};
 
-use super::deployment_value::DeploymentValue;
+use super::{deployment_value::DeploymentValue, typed_setting::TypedSetting};
 
 /// An object of a configuration, whose values know the paths they were written under.
 ///
@@ -58,6 +58,13 @@ impl Node {
     match self {
       | Self::Value(_, value) => value.holds_unresolved(),
       | Self::Object(object) => object.nodes.values().any(Self::holds_unresolved),
+    }
+  }
+
+  fn stands_for(&self, field: &dyn TypedSetting) -> bool {
+    match self {
+      | Self::Value(_, value) => value.is_unresolved() || field.reads_from(value),
+      | Self::Object(_) => field.reads_from(&DeploymentValue::Object(BTreeMap::new())),
     }
   }
 
@@ -174,22 +181,22 @@ impl SettingTree {
     }
   }
 
-  /// Takes the value of a field. What the tree has at `path` already is the same value as it was written.
-  pub(super) fn adopt(&mut self, path: &[&str], value: DeploymentValue) {
-    if !self.holds(path) {
-      let parts: Vec<String> = path.iter().copied().map(String::from).collect();
-      self.insert(&parts, path.join("."), value);
+  /// Takes the value of a field. What the tree has at `path` stays when the field was read from it, since it is
+  /// the same value as it was written, or when it waits for a substitution. The field was set later otherwise.
+  pub(super) fn adopt(&mut self, path: &[&str], field: &dyn TypedSetting) {
+    if self.at(path).is_some_and(|node| node.stands_for(field)) {
+      return;
     }
+    let parts: Vec<String> = path.iter().copied().map(String::from).collect();
+    self.insert(&parts, path.join("."), field.setting());
   }
 
-  fn holds(&self, path: &[&str]) -> bool {
-    let Some((key, rest)) = path.split_first() else {
-      return true;
-    };
-    match self.nodes.get(*key) {
-      | Some(Node::Object(object)) => object.holds(rest),
-      | Some(Node::Value(..)) => true,
-      | None => false,
+  fn at(&self, path: &[&str]) -> Option<&Node> {
+    let (key, rest) = path.split_first()?;
+    match self.nodes.get(*key)? {
+      | node if rest.is_empty() => Some(node),
+      | Node::Object(object) => object.at(rest),
+      | Node::Value(..) => None,
     }
   }
 

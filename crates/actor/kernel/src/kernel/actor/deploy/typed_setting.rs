@@ -34,6 +34,9 @@ use super::{
 /// typed side of such a pair takes the form that it has on the wire.
 pub(super) trait TypedSetting {
   fn setting(&self) -> DeploymentValue;
+
+  /// Whether a field that is read from `written` holds this value.
+  fn reads_from(&self, written: &DeploymentValue) -> bool;
 }
 
 /// An object, whose keys are fields of their own.
@@ -41,11 +44,19 @@ impl TypedSetting for () {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Object(BTreeMap::new())
   }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    matches!(written, DeploymentValue::Object(_))
+  }
 }
 
 impl TypedSetting for bool {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Boolean(*self)
+  }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    written.as_boolean() == Ok(Some(*self))
   }
 }
 
@@ -53,11 +64,19 @@ impl TypedSetting for i32 {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Number(self.to_string())
   }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    written.as_int() == Ok(Some(*self))
+  }
 }
 
 impl TypedSetting for u32 {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Number(self.to_string())
+  }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    matches!(written.as_int(), Ok(Some(number)) if Self::try_from(number) == Ok(*self))
   }
 }
 
@@ -72,11 +91,19 @@ impl TypedSetting for f64 {
       DeploymentValue::from(if self.is_sign_negative() { "-Infinity" } else { "Infinity" })
     }
   }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    written.as_double() == Ok(Some(*self))
+  }
 }
 
 impl TypedSetting for Duration {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Text(format!("{}ns", self.as_nanos()))
+  }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    written.as_duration() == Ok(Some(*self))
   }
 }
 
@@ -84,11 +111,20 @@ impl TypedSetting for String {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::Text(self.clone())
   }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    written.as_text() == Ok(Some(self.as_str()))
+  }
 }
 
 impl TypedSetting for Vec<String> {
   fn setting(&self) -> DeploymentValue {
     DeploymentValue::List(self.iter().map(TypedSetting::setting).collect())
+  }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    matches!(written, DeploymentValue::List(items)
+      if items.len() == self.len() && self.iter().zip(items).all(|(path, item)| path.reads_from(item)))
   }
 }
 
@@ -99,6 +135,13 @@ impl TypedSetting for NumberOfInstances {
       | Self::NotANumber(text) => text.setting(),
     }
   }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    match self {
+      | Self::Value(value) => value.reads_from(written),
+      | Self::NotANumber(text) => written.as_int() == Ok(None) && text.reads_from(written),
+    }
+  }
 }
 
 impl TypedSetting for RouterSelection {
@@ -107,5 +150,9 @@ impl TypedSetting for RouterSelection {
       | Self::FromCode => "from-code",
       | other => other.fqcn(),
     })
+  }
+
+  fn reads_from(&self, written: &DeploymentValue) -> bool {
+    matches!(written.as_text(), Ok(Some(name)) if Self::from_setting(name) == *self)
   }
 }
