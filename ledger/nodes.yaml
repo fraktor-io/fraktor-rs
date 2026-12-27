@@ -31375,6 +31375,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_batch_spec.rs
+    tests_not_counted:
+    - test: non_clone_batch_restarts_without_the_partial_update
+      kind: auxiliary
+      reason: "Auxiliary Rust test added in #3171 verifying non-Clone &mut batch accumulators drop partial updates on Supervision::Restart."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowBatchWeightedSpec.scala
@@ -31664,6 +31668,10 @@ nodes:
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_conflate_spec.rs
+    tests_not_counted:
+    - test: try_conflate_resumes_or_restarts_after_partial_mutation
+      kind: auxiliary
+      reason: "Auxiliary Rust test added in #3171 verifying &mut try_conflate accumulators retain partial mutations on Resume and reset on Restart."
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowDelaySpec.scala
