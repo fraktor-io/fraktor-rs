@@ -28,7 +28,7 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    mpsc::{self, Receiver, Sender},
+    mpsc::{self, Receiver, RecvTimeoutError, Sender},
     Arc, Mutex,
   },
   thread::{self, JoinHandle},
@@ -133,42 +133,81 @@ struct ParallelStoreState {
 
 type BarrierPair = (Sender<()>, Receiver<()>);
 
+/// How long a call may take before the replay counts it as blocked. A call that overlaps the held one
+/// always completes, however slow the disk is, so only a real fault waits this long (#3223).
+const CALL_LIMIT: Duration = Duration::from_secs(30);
+
+/// A store call that stays inside the store until it is released. It has no time limit while it is held,
+/// because the replay decides how long that is.
+struct HeldCall {
+  release: Sender<()>,
+  done: Receiver<()>,
+  thread: JoinHandle<()>,
+}
+
+impl HeldCall {
+  /// Runs `call` on a thread of its own, and returns once it sends on the sender that it is given.
+  fn start(call: impl FnOnce(BarrierPair) + Send + 'static) -> Self {
+    let (started_tx, started) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let (done_tx, done) = mpsc::channel();
+    let thread = thread::spawn(move || {
+      call((started_tx, release_rx));
+      done_tx.send(()).ok();
+    });
+    started.recv_timeout(dilated(CALL_LIMIT)).expect("the call is held inside the store");
+    Self { release, done, thread }
+  }
+
+  /// Releases the call and returns how it ended, or `None` when it did not end within the limit.
+  fn end(self) -> Option<thread::Result<()>> {
+    self.release.send(()).ok();
+    match self.done.recv_timeout(dilated(CALL_LIMIT)) {
+      | Err(RecvTimeoutError::Timeout) => None,
+      | _ => Some(self.thread.join()),
+    }
+  }
+
+  fn finish(self) {
+    self.end().expect("the released call completes").expect("the held call");
+  }
+}
+
 struct ParallelStoreMbt {
   _dir: TempDir,
   journal: Arc<FileJournal>,
   snapshots: Arc<LocalSnapshotStore>,
   snap_hook_gate: Arc<Mutex<Option<BarrierPair>>>,
-  journal_read_release: Option<(Sender<()>, JoinHandle<()>)>,
+  held_journal_read: Option<HeldCall>,
   journal_reads_completed: i64,
   journal_concurrent_ops_completed: i64,
   journal_blocked_ops: i64,
   journal_seq_b: u64,
-  snapshot_call_release: Option<(Sender<()>, JoinHandle<()>)>,
+  held_snapshot_call: Option<HeldCall>,
   snapshot_calls_completed: i64,
   snapshot_concurrent_calls_completed: i64,
   snapshot_blocked_calls: i64,
   snapshot_seq_c: u64,
+  call_limit: Duration,
 }
 
 impl Drop for ParallelStoreMbt {
   fn drop(&mut self) {
-    if let Some((tx, handle)) = self.journal_read_release.take() {
-      tx.send(()).ok();
-      handle.join().ok();
-    }
-    if let Some((tx, handle)) = self.snapshot_call_release.take() {
-      tx.send(()).ok();
-      handle.join().ok();
-    }
+    self.held_journal_read.take().and_then(HeldCall::end);
+    self.held_snapshot_call.take().and_then(HeldCall::end);
   }
 }
 
 impl ParallelStoreMbt {
   fn new() -> Self {
-    Self::on(file_dispatcher(), file_dispatcher())
+    Self::on(file_dispatcher(), file_dispatcher(), dilated(CALL_LIMIT))
   }
 
-  fn on(replay_dispatcher: Arc<dyn TaskExecutor>, stream_dispatcher: Arc<dyn TaskExecutor>) -> Self {
+  fn on(
+    replay_dispatcher: Arc<dyn TaskExecutor>,
+    stream_dispatcher: Arc<dyn TaskExecutor>,
+    call_limit: Duration,
+  ) -> Self {
     let dir = TempDir::new("store");
     let j_dir = dir.path().join("journal");
     let s_dir = dir.path().join("snapshots");
@@ -186,7 +225,7 @@ impl ParallelStoreMbt {
       .expect("open LocalSnapshotStore"),
     );
 
-    let timeout = dilated(Duration::from_secs(5));
+    let timeout = dilated(CALL_LIMIT);
     let seed_a = JournalWriteBatch::new("pid-a".into(), vec![journal_record("pid-a", 1)]).expect("batch a");
     let seed_b = JournalWriteBatch::new("pid-b".into(), vec![journal_record("pid-b", 1)]).expect("batch b");
     drive_port_future(journal.write_messages(vec![seed_a, seed_b]), timeout).expect("driver").expect("seed journal");
@@ -207,16 +246,17 @@ impl ParallelStoreMbt {
       journal,
       snapshots,
       snap_hook_gate,
-      journal_read_release: None,
+      held_journal_read: None,
       journal_reads_completed: 0,
       journal_concurrent_ops_completed: 0,
       journal_blocked_ops: 0,
       journal_seq_b: 1,
-      snapshot_call_release: None,
+      held_snapshot_call: None,
       snapshot_calls_completed: 0,
       snapshot_concurrent_calls_completed: 0,
       snapshot_blocked_calls: 0,
       snapshot_seq_c: 1,
+      call_limit,
     }
   }
 
@@ -226,11 +266,11 @@ impl ParallelStoreMbt {
 
   fn snapshot(&self) -> ParallelStoreState {
     ParallelStoreState {
-      journal_read_blocked: self.journal_read_release.is_some(),
+      journal_read_blocked: self.held_journal_read.is_some(),
       journal_reads_completed: self.journal_reads_completed,
       journal_concurrent_ops_completed: self.journal_concurrent_ops_completed,
       journal_blocked_ops: self.journal_blocked_ops,
-      snapshot_call_blocked: self.snapshot_call_release.is_some(),
+      snapshot_call_blocked: self.held_snapshot_call.is_some(),
       snapshot_calls_completed: self.snapshot_calls_completed,
       snapshot_concurrent_calls_completed: self.snapshot_concurrent_calls_completed,
       snapshot_blocked_calls: self.snapshot_blocked_calls,
@@ -238,102 +278,100 @@ impl ParallelStoreMbt {
   }
 
   fn do_block_journal_read(&mut self) {
-    let (started_tx, started_rx) = mpsc::channel::<()>();
-    let (release_tx, release_rx) = mpsc::channel::<()>();
     let journal = Arc::clone(&self.journal);
-    let handle = thread::spawn(move || {
-      let timeout = dilated(Duration::from_secs(5));
-      let release = Mutex::new(Some((started_tx, release_rx)));
-      drive_port_future(
-        journal.replay_messages(
-          "pid-a",
-          1,
-          u64::MAX,
-          u64::MAX,
-          Box::new(move |_| {
-            if let Some((st, rel)) = release.lock().expect("lock").take() {
-              st.send(()).ok();
-              rel.recv().ok();
-            }
-            Ok(())
-          }),
-        ),
-        timeout,
-      )
-      .expect("driver")
-      .expect("replay pid-a");
-    });
-    started_rx.recv().expect("pid-a replay blocked inside FileJournal");
-    self.journal_read_release = Some((release_tx, handle));
+    self.held_journal_read = Some(HeldCall::start(move |held| {
+      let held = Mutex::new(Some(held));
+      let replay = journal.replay_messages(
+        "pid-a",
+        1,
+        u64::MAX,
+        u64::MAX,
+        Box::new(move |_| {
+          if let Some((started, release)) = held.lock().expect("lock").take() {
+            started.send(()).ok();
+            release.recv().ok();
+          }
+          Ok(())
+        }),
+      );
+      drive_port_future(replay, Duration::MAX).expect("no time limit").expect("replay pid-a");
+    }));
   }
 
   fn do_journal_op_while_read_blocked(&mut self) {
-    let hasty = dilated(Duration::from_millis(200));
     self.journal_seq_b += 1;
-    let next_seq = self.journal_seq_b;
-    let batch = JournalWriteBatch::new("pid-b".into(), vec![journal_record("pid-b", next_seq)]).expect("batch");
-    let write_ok = matches!(drive_port_future(self.journal.write_messages(vec![batch]), hasty), Some(Ok(_)));
-    let highest_ok = matches!(drive_port_future(self.journal.read_highest_sequence_nr("pid-b", 0), hasty), Some(Ok(h)) if h == next_seq);
-    let replay_ok = matches!(
-      drive_port_future(collect_replay(self.journal.as_ref(), "pid-b", 1, u64::MAX, u64::MAX), hasty),
-      Some(Ok(_))
-    );
-    let delete_ok =
-      matches!(drive_port_future(self.journal.delete_messages_to("pid-b", next_seq - 1), hasty), Some(Ok(())));
-    if write_ok && highest_ok && replay_ok && delete_ok {
+    if self.journal_op_completes(self.journal_seq_b).is_some() {
       self.journal_concurrent_ops_completed += 1;
     } else {
       self.journal_blocked_ops += 1;
     }
   }
 
+  /// Returns `None` when a call does not complete while the replay of `pid-a` is held.
+  ///
+  /// # Panics
+  ///
+  /// Panics when a call completes with a wrong answer, which is a fault of another kind.
+  fn journal_op_completes(&self, next_seq: u64) -> Option<()> {
+    let batch = JournalWriteBatch::new("pid-b".into(), vec![journal_record("pid-b", next_seq)]).expect("batch");
+    let written = drive_port_future(self.journal.write_messages(vec![batch]), self.call_limit)?;
+    assert_eq!(written, Ok(vec![Ok(())]), "write pid-b {next_seq}");
+    let highest = drive_port_future(self.journal.read_highest_sequence_nr("pid-b", 0), self.call_limit)?;
+    assert_eq!(highest, Ok(next_seq), "highest sequence number of pid-b");
+    let replay = collect_replay(self.journal.as_ref(), "pid-b", 1, u64::MAX, u64::MAX);
+    let events = drive_port_future(replay, self.call_limit)?.expect("replay pid-b");
+    let replayed: Vec<u64> = events.iter().map(|event| event.sequence_nr).collect();
+    assert_eq!(replayed, [next_seq - 1, next_seq], "events of pid-b");
+    let deleted = drive_port_future(self.journal.delete_messages_to("pid-b", next_seq - 1), self.call_limit)?;
+    assert_eq!(deleted, Ok(()), "delete pid-b to {}", next_seq - 1);
+    Some(())
+  }
+
   fn do_unblock_journal_read(&mut self) {
-    let (release_tx, handle) = self.journal_read_release.take().expect("blocked journal read");
-    release_tx.send(()).ok();
-    handle.join().expect("journal replay thread join");
+    self.held_journal_read.take().expect("blocked journal read").finish();
     self.journal_reads_completed += 1;
   }
 
   fn do_block_snapshot_call(&mut self) {
-    let (started_tx, started_rx) = mpsc::channel::<()>();
-    let (release_tx, release_rx) = mpsc::channel::<()>();
-    *self.snap_hook_gate.lock().expect("hook gate") = Some((started_tx, release_rx));
+    let gate = Arc::clone(&self.snap_hook_gate);
     let snapshots = Arc::clone(&self.snapshots);
-    let handle = thread::spawn(move || {
-      let timeout = dilated(Duration::from_secs(5));
-      let loaded = drive_port_future(snapshots.load_snapshot("pid-a", SnapshotSelection::latest()), timeout)
-        .expect("driver")
-        .expect("load pid-a")
-        .expect("fallback snapshot");
+    self.held_snapshot_call = Some(HeldCall::start(move |held| {
+      *gate.lock().expect("hook gate") = Some(held);
+      let load = snapshots.load_snapshot("pid-a", SnapshotSelection::latest());
+      let loaded =
+        drive_port_future(load, Duration::MAX).expect("no time limit").expect("load pid-a").expect("fallback snapshot");
       assert_eq!(loaded.sequence_nr, 1);
-    });
-    started_rx.recv().expect("pid-a load blocked inside LocalSnapshotStore");
-    self.snapshot_call_release = Some((release_tx, handle));
+    }));
   }
 
   fn do_snapshot_op_while_call_blocked(&mut self) {
-    let hasty = dilated(Duration::from_millis(200));
     let seq = self.snapshot_seq_c;
     self.snapshot_seq_c += 1;
-    let load_ok = matches!(
-      drive_port_future(self.snapshots.load_snapshot("pid-b", SnapshotSelection::latest()), hasty),
-      Some(Ok(Some(_)))
-    );
-    let save_ok =
-      matches!(drive_port_future(self.snapshots.save_snapshot(snapshot_record("pid-c", seq)), hasty), Some(Ok(())));
-    let delete_ok =
-      matches!(drive_port_future(self.snapshots.delete_snapshot("pid-c", seq, None), hasty), Some(Ok(())));
-    if load_ok && save_ok && delete_ok {
+    if self.snapshot_op_completes(seq).is_some() {
       self.snapshot_concurrent_calls_completed += 1;
     } else {
       self.snapshot_blocked_calls += 1;
     }
   }
 
+  /// Returns `None` when a call does not complete while the load of `pid-a` is held.
+  ///
+  /// # Panics
+  ///
+  /// Panics when a call completes with a wrong answer, which is a fault of another kind.
+  fn snapshot_op_completes(&self, seq: u64) -> Option<()> {
+    let load = self.snapshots.load_snapshot("pid-b", SnapshotSelection::latest());
+    let loaded = drive_port_future(load, self.call_limit)?;
+    assert_eq!(loaded, Ok(Some(snapshot_record("pid-b", 1))), "load pid-b");
+    let saved = drive_port_future(self.snapshots.save_snapshot(snapshot_record("pid-c", seq)), self.call_limit)?;
+    assert_eq!(saved, Ok(()), "save pid-c {seq}");
+    let deleted = drive_port_future(self.snapshots.delete_snapshot("pid-c", seq, None), self.call_limit)?;
+    assert_eq!(deleted, Ok(()), "delete pid-c {seq}");
+    Some(())
+  }
+
   fn do_unblock_snapshot_call(&mut self) {
-    let (release_tx, handle) = self.snapshot_call_release.take().expect("blocked snapshot call");
-    release_tx.send(()).ok();
-    handle.join().expect("snapshot load thread join");
+    self.held_snapshot_call.take().expect("blocked snapshot call").finish();
     self.snapshot_calls_completed += 1;
   }
 }
@@ -617,7 +655,8 @@ impl TaskExecutor for SlowDisk {
 #[test]
 fn slow_file_work_does_not_count_as_blocked() {
   let (journal_disk, snapshot_disk) = (SlowDisk::new(), SlowDisk::new());
-  let mut driver = ParallelStoreMbt::on(Arc::clone(&journal_disk) as _, Arc::clone(&snapshot_disk) as _);
+  let mut driver =
+    ParallelStoreMbt::on(Arc::clone(&journal_disk) as _, Arc::clone(&snapshot_disk) as _, dilated(CALL_LIMIT));
 
   driver.do_block_journal_read();
   journal_disk.stalls_next.store(true, Ordering::SeqCst);
@@ -637,6 +676,50 @@ fn slow_file_work_does_not_count_as_blocked() {
     snapshot_calls_completed: 1,
     snapshot_concurrent_calls_completed: 1,
     snapshot_blocked_calls: 0,
+  };
+  assert_eq!(driver.snapshot(), expected);
+}
+
+/// Runs file work one task at a time, as the stores did before #2479.
+struct OneThread(Sender<Box<dyn FnOnce() + Send>>);
+
+impl OneThread {
+  fn new() -> Arc<Self> {
+    let (tasks, queue) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
+    thread::spawn(move || queue.into_iter().for_each(|task| task()));
+    Arc::new(Self(tasks))
+  }
+}
+
+impl TaskExecutor for OneThread {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    self.0.send(task).expect("the thread runs");
+  }
+}
+
+/// The replay still sees a store whose calls wait for the held one. The limit may be short here, because
+/// these calls cannot complete before the held one is released.
+#[test]
+fn calls_behind_the_held_one_count_as_blocked() {
+  let limit = dilated(Duration::from_millis(100));
+  let mut driver = ParallelStoreMbt::on(OneThread::new(), OneThread::new(), limit);
+
+  driver.do_block_journal_read();
+  driver.do_journal_op_while_read_blocked();
+  driver.do_unblock_journal_read();
+  driver.do_block_snapshot_call();
+  driver.do_snapshot_op_while_call_blocked();
+  driver.do_unblock_snapshot_call();
+
+  let expected = ParallelStoreState {
+    journal_read_blocked: false,
+    journal_reads_completed: 1,
+    journal_concurrent_ops_completed: 0,
+    journal_blocked_ops: 1,
+    snapshot_call_blocked: false,
+    snapshot_calls_completed: 1,
+    snapshot_concurrent_calls_completed: 0,
+    snapshot_blocked_calls: 1,
   };
   assert_eq!(driver.snapshot(), expected);
 }
