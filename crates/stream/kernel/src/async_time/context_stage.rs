@@ -24,9 +24,9 @@ use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 use super::{protocol_failure, ContextOperator, ContextStep};
 use crate::kernel::{
   error::StreamError,
-  operators::{FlowStage, SharedCore, TypedFlowStage},
+  operators::{FlowStage, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
@@ -49,15 +49,9 @@ impl<F, I, T> ContextStage<F, I, T> {
 }
 
 struct ContextHandler<Op, I, T> {
-  core: SharedCore<Op>,
+  operator: Op,
   decider: SupervisionDecider,
   _elements: PhantomData<fn(I) -> T>,
-}
-
-impl<Op, I, T> Clone for ContextHandler<Op, I, T> {
-  fn clone(&self) -> Self {
-    Self { core: self.core.clone(), decider: self.decider.clone(), _elements: PhantomData }
-  }
 }
 
 /// Returns whether `error` lets the operator go on without the failed element
@@ -87,60 +81,54 @@ fn emit<I, T: Send + 'static>(
   Ok(())
 }
 
-impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InHandler for ContextHandler<Op, I, T> {
+impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> InOutHandler for ContextHandler<Op, I, T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element: I = cx.grab(IN)?;
-    self.core.run(|operator| {
-      let step = match operator.push(element) {
-        | Ok(step) => step,
-        | Err(error) if survives(operator, &self.decider, &error) => ContextStep::Skip,
-        | Err(error) => ContextStep::Fail(error),
-      };
-      match step {
-        | ContextStep::Emit(value) => emit(operator, cx, value)?,
-        | ContextStep::Skip if cx.is_closed_in(IN) => {},
-        | ContextStep::Skip => cx.pull(IN).map_err(protocol_failure)?,
-        | ContextStep::EmitAndFinish(value) => {
-          cx.push(OUT, value).map_err(protocol_failure)?;
-          cx.complete_stage();
-        },
-        | ContextStep::Finish => cx.complete_stage(),
-        | ContextStep::Fail(error) => cx.fail_stage(error),
-      }
-      Ok(())
-    })
+    let operator = &mut self.operator;
+    let step = match operator.push(element) {
+      | Ok(step) => step,
+      | Err(error) if survives(operator, &self.decider, &error) => ContextStep::Skip,
+      | Err(error) => ContextStep::Fail(error),
+    };
+    match step {
+      | ContextStep::Emit(value) => emit(operator, cx, value)?,
+      | ContextStep::Skip if cx.is_closed_in(IN) => {},
+      | ContextStep::Skip => cx.pull(IN).map_err(protocol_failure)?,
+      | ContextStep::EmitAndFinish(value) => {
+        cx.push(OUT, value).map_err(protocol_failure)?;
+        cx.complete_stage();
+      },
+      | ContextStep::Finish => cx.complete_stage(),
+      | ContextStep::Fail(error) => cx.fail_stage(error),
+    }
+    Ok(())
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|operator| {
-      if let Some(rest) = operator.finish() {
-        cx.push(OUT, rest).map_err(protocol_failure)?;
-      }
-      if !operator.has_next() {
-        cx.complete_stage();
-      }
-      Ok(())
-    })
+    if let Some(rest) = self.operator.finish() {
+      cx.push(OUT, rest).map_err(protocol_failure)?;
+    }
+    if !self.operator.has_next() {
+      cx.complete_stage();
+    }
+    Ok(())
   }
-}
 
-impl<Op: ContextOperator<I, T>, I: Send + 'static, T: Send + 'static> OutHandler for ContextHandler<Op, I, T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|operator| {
-      match operator.next() {
-        | Ok(Some(value)) => return emit(operator, cx, value),
-        | Err(error) if !survives(operator, &self.decider, &error) => {
-          cx.fail_stage(error);
-          return Ok(());
-        },
-        | Ok(None) | Err(_) => {},
-      }
-      if !operator.wants_input() || cx.is_closed_in(IN) {
-        cx.complete_stage();
+    let operator = &mut self.operator;
+    match operator.next() {
+      | Ok(Some(value)) => return emit(operator, cx, value),
+      | Err(error) if !survives(operator, &self.decider, &error) => {
+        cx.fail_stage(error);
         return Ok(());
-      }
-      cx.pull(IN).map_err(protocol_failure)
-    })
+      },
+      | Ok(None) | Err(_) => {},
+    }
+    if !operator.wants_input() || cx.is_closed_in(IN) {
+      cx.complete_stage();
+      return Ok(());
+    }
+    cx.pull(IN).map_err(protocol_failure)
   }
 }
 
@@ -160,17 +148,13 @@ where
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let decider = cx.inherited().supervision_decider();
-    let handler = ContextHandler::<Op, I, T> {
-      core: SharedCore::new((self.make)(), self.name),
-      decider: decider.clone(),
-      _elements: PhantomData,
-    };
+    let handler =
+      ContextHandler::<Op, I, T> { operator: (self.make)(), decider: decider.clone(), _elements: PhantomData };
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(self.name);
     logic.set_supervision_decider(decider);
     logic.set_attributes(cx.inherited());
-    logic.set_in_handler(IN.index(), Box::new(handler.clone()));
-    logic.set_out_handler(OUT.index(), Box::new(handler));
+    logic.set_in_out_handler(Box::new(handler));
     Ok((logic, NotUsed))
   }
 }

@@ -21,11 +21,11 @@ use core::{convert::Infallible, error::Error, marker::PhantomData};
 
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
-use super::{FlowStage, SharedCore, TypedFlowStage};
+use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
@@ -208,24 +208,15 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
     let finish: Arc<Finish<S, Out>> = Arc::from(Box::new(finish) as Box<Finish<S, Out>>);
     let install: Box<Install> = Box::new(move |logic, decider| {
       logic.set_label(label);
-      let shared = SharedCore::new(
-        Accumulator {
-          state: None,
-          seed: seed.clone(),
-          advance: advance.clone(),
-          finish: finish.clone(),
-          close_on_stop,
-          decider,
-          pending_failure: None,
-        },
-        label,
-      );
-      let start = shared.clone();
-      logic.set_pre_start(move |cx| start.run(|core| core.start(cx)));
-      let stop = shared.clone();
-      logic.set_post_stop_fallible(move || stop.run(|core| core.close().map(drop)));
-      logic.set_in_handler(0, Box::new(Handler(shared.clone())));
-      logic.set_out_handler(0, Box::new(Handler(shared)));
+      logic.set_in_out_handler(Box::new(Accumulator {
+        state: None,
+        seed: seed.clone(),
+        advance: advance.clone(),
+        finish: finish.clone(),
+        close_on_stop,
+        decider,
+        pending_failure: None,
+      }));
     });
     Self { install: Arc::from(install), elements: PhantomData }
   }
@@ -387,33 +378,35 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
   }
 }
 
-struct Handler<In, S, Out>(SharedCore<Accumulator<In, S, Out>>);
+impl<In: Send + 'static, S: Send, Out: Send + 'static> InOutHandler for Accumulator<In, S, Out> {
+  fn pre_start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.start(cx)
+  }
 
-impl<In: Send + 'static, S: Send, Out: Send + 'static> InHandler for Handler<In, S, Out> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let input = cx.grab::<In>(IN)?;
-    self.0.run(|core| core.push(cx, input))
+    self.push(cx, input)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|core| core.complete(cx))
+    self.complete(cx)
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.0.run(|core| core.fail(cx, error))
+    self.fail(cx, error)
   }
-}
 
-impl<In: Send, S: Send, Out: Send + 'static> OutHandler for Handler<In, S, Out> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|core| {
-      if let Some((tail, error)) = core.pending_failure.take() {
-        cx.push(OUT, tail).map_err(StreamError::from_protocol)?;
-        cx.fail_stage(error);
-        Ok(())
-      } else {
-        cx.pull(IN).map_err(StreamError::from_protocol)
-      }
-    })
+    if let Some((tail, error)) = self.pending_failure.take() {
+      cx.push(OUT, tail).map_err(StreamError::from_protocol)?;
+      cx.fail_stage(error);
+      Ok(())
+    } else {
+      cx.pull(IN).map_err(StreamError::from_protocol)
+    }
+  }
+
+  fn post_stop(&mut self) -> Result<(), StreamError> {
+    self.close().map(drop)
   }
 }

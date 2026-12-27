@@ -25,7 +25,7 @@ use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCo
 use super::{
   callback::{AsyncCallback, StageAsync},
   deferred_cancel::DeferredCancel,
-  AsyncBinding, CancellationStrategy, InHandler, OutHandler, StageContext,
+  AsyncBinding, CancellationStrategy, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler, StageContext,
 };
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute, NameAttribute},
@@ -66,6 +66,7 @@ pub struct StageLogic {
   out_connections: Vec<usize>,
   in_handlers: Vec<Option<Box<dyn InHandler>>>,
   out_handlers: Vec<Option<Box<dyn OutHandler>>>,
+  in_out_handler: Option<Box<dyn InOutHandler>>,
   emitting: Vec<EmittingLifecycleState>,
   emit_heads: Vec<Option<Box<dyn Any + Send>>>,
   emit_iters: Vec<VecDeque<EmitIter>>,
@@ -105,6 +106,7 @@ impl StageLogic {
       out_connections,
       in_handlers,
       out_handlers,
+      in_out_handler: None,
       emitting,
       emit_heads,
       emit_iters,
@@ -288,16 +290,26 @@ impl StageLogic {
     self.out_handlers[index] = Some(handler);
   }
 
+  /// Installs one handler for both ports of a stage with one inlet and one outlet
+  /// (`setHandlers(in, out, handler)`, `GraphStage.scala:694-697`).
+  ///
+  /// The stage owns `handler`, runs its `pre_start` and `post_stop`, and passes the events of both
+  /// ports to it. Such a stage installs no handler for a single port.
+  pub fn set_in_out_handler(&mut self, handler: Box<dyn InOutHandler>) {
+    debug_assert!(self.in_connections.len() == 1 && self.out_connections.len() == 1);
+    self.in_out_handler = Some(handler);
+  }
+
   /// Returns whether inlet `index` currently has an installed handler.
   #[must_use]
   pub fn has_in_handler(&self, index: usize) -> bool {
-    self.in_handlers.get(index).is_some_and(Option::is_some)
+    (index == 0 && self.in_out_handler.is_some()) || self.in_handlers.get(index).is_some_and(Option::is_some)
   }
 
   /// Returns whether outlet `index` currently has an installed handler.
   #[must_use]
   pub fn has_out_handler(&self, index: usize) -> bool {
-    self.out_handlers.get(index).is_some_and(Option::is_some)
+    (index == 0 && self.in_out_handler.is_some()) || self.out_handlers.get(index).is_some_and(Option::is_some)
   }
 
   /// Registers a `preStart` hook executed once when the interpreter initializes.
@@ -429,23 +441,53 @@ impl StageLogic {
     self.emit_heads[out_idx].is_some()
   }
 
-  pub(crate) fn take_in_handler(&mut self, index: usize) -> Option<Box<dyn InHandler>> {
-    self.in_handlers[index].take()
+  pub(crate) fn take_in_out_handler(&mut self) -> Option<Box<dyn InOutHandler>> {
+    self.in_out_handler.take()
   }
 
-  pub(crate) fn restore_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>) {
-    if self.in_handlers[index].is_none() {
-      self.in_handlers[index] = Some(handler);
+  pub(crate) fn restore_in_out_handler(&mut self, handler: Box<dyn InOutHandler>) {
+    if self.in_out_handler.is_none() {
+      self.in_out_handler = Some(handler);
     }
   }
 
-  pub(crate) fn take_out_handler(&mut self, index: usize) -> Option<Box<dyn OutHandler>> {
-    self.out_handlers[index].take()
+  pub(crate) fn take_in_handler(&mut self, index: usize) -> Option<InletHandler> {
+    if index == 0 {
+      if let Some(handler) = self.take_in_out_handler() {
+        return Some(InletHandler::Both(handler));
+      }
+    }
+    self.in_handlers[index].take().map(InletHandler::Own)
   }
 
-  pub(crate) fn restore_out_handler(&mut self, index: usize, handler: Box<dyn OutHandler>) {
-    if self.out_handlers[index].is_none() {
-      self.out_handlers[index] = Some(handler);
+  pub(crate) fn restore_in_handler(&mut self, index: usize, handler: InletHandler) {
+    match handler {
+      | InletHandler::Both(handler) => self.restore_in_out_handler(handler),
+      | InletHandler::Own(handler) => {
+        if self.in_handlers[index].is_none() {
+          self.in_handlers[index] = Some(handler);
+        }
+      },
+    }
+  }
+
+  pub(crate) fn take_out_handler(&mut self, index: usize) -> Option<OutletHandler> {
+    if index == 0 {
+      if let Some(handler) = self.take_in_out_handler() {
+        return Some(OutletHandler::Both(handler));
+      }
+    }
+    self.out_handlers[index].take().map(OutletHandler::Own)
+  }
+
+  pub(crate) fn restore_out_handler(&mut self, index: usize, handler: OutletHandler) {
+    match handler {
+      | OutletHandler::Both(handler) => self.restore_in_out_handler(handler),
+      | OutletHandler::Own(handler) => {
+        if self.out_handlers[index].is_none() {
+          self.out_handlers[index] = Some(handler);
+        }
+      },
     }
   }
 
@@ -491,7 +533,10 @@ impl StageLogic {
   fn run_post_stop_and_release(&mut self) -> Result<(), StreamError> {
     self.finalized = true;
     self.post_stop_count += 1;
-    let outcome = self.on_post_stop.take().map_or(Ok(()), |hook| StreamError::catching(hook).unwrap_or_else(Err));
+    let handler =
+      self.in_out_handler.as_mut().map_or(Ok(()), |h| StreamError::catching(|| h.post_stop()).unwrap_or_else(Err));
+    let hook = self.on_post_stop.take().map_or(Ok(()), |hook| StreamError::catching(hook).unwrap_or_else(Err));
+    let outcome = handler.and(hook);
     self.post_stop_error_seen = outcome.is_err();
     self.release_resources();
     outcome
@@ -502,7 +547,10 @@ impl StageLogic {
     self.on_post_stop = None;
     self.on_boundary_abort = None;
     self.on_input_abort = None;
-    self.supervision_decider = SupervisionDecider::stopping();
+    if !self.supervision_decider.is_stopping() {
+      self.supervision_decider = SupervisionDecider::stopping();
+    }
+    self.in_out_handler = None;
     for slot in &mut self.in_handlers {
       *slot = None;
     }
