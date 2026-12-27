@@ -24,6 +24,7 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   future::{ready, Future, Ready},
   mem,
+  panic::panic_any,
   pin::Pin,
   sync::{
     atomic::{AtomicU32, Ordering},
@@ -40,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::ActorSystem,
     error::IllegalStateException,
     setup::{ActorSystemSetup, ClockSetup},
-    supervision::{ActorError, Directive, SupervisorStrategy},
+    supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, PoisonPill, Props,
   },
   executor::ShardBoundary,
@@ -150,7 +151,24 @@ struct Stage {
   actors: BTreeMap<i64, ActorRef>,
   /// The actors that fail when they handle `RecoveryCompleted`.
   failing: BTreeSet<i64>,
+  /// The actors that panic in their next call of a callback.
+  panicking: BTreeSet<(i64, Callback)>,
+  /// The failures that the supervisor has decided on.
+  failures: i64,
 }
+
+/// A callback of a [`Member`] that can panic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Callback {
+  Event,
+  ReplaySuccess,
+  RecoveryCompleted,
+  RecoveryFailure,
+  PersistFailure,
+}
+
+/// The payload with which a [`Callback`] panics.
+struct CallbackPanic;
 
 #[derive(Clone, Default)]
 struct SharedStage(Arc<Mutex<Stage>>);
@@ -197,7 +215,8 @@ impl JournalPort for GatedJournal {
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    ready(Ok(batches.iter().map(|_| Ok(())).collect()))
+    drop(batches);
+    ready(Err(JournalError::IoFailure("gone".into())))
   }
 
   fn replay_messages<'a>(
@@ -228,12 +247,23 @@ impl JournalPort for GatedJournal {
 }
 
 struct Work;
+struct Save;
 struct Crash;
 
 struct Member {
   number: i64,
   persistence_id: String,
   stage: SharedStage,
+}
+
+impl Member {
+  /// Panics if the driver has asked for it. The lock of the stage is free by then.
+  fn called(&self, callback: Callback) {
+    let panics = self.stage.stage().panicking.remove(&(self.number, callback));
+    if panics {
+      panic_any(CallbackPanic);
+    }
+  }
 }
 
 impl PersistentActorBehavior for Member {
@@ -247,11 +277,32 @@ impl PersistentActorBehavior for Member {
         return Err(IllegalStateException::new("refuses RecoveryCompleted".into()).into());
       }
       self.stage.enter(self.number, "Running");
+      self.called(Callback::RecoveryCompleted);
+    } else {
+      self.called(Callback::Event);
     }
     Ok(())
   }
 
-  fn receive_command(&mut self, _: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+  fn on_replay_success(&mut self, _: &mut CommandContext<'_, '_, Self>) {
+    if self.stage.stage().panicking.contains(&(self.number, Callback::ReplaySuccess)) {
+      self.stage.enter(self.number, "Stranded");
+    }
+    self.called(Callback::ReplaySuccess);
+  }
+
+  fn on_recovery_failure(&mut self, _: &ActorError, _: Option<&Message>) {
+    self.called(Callback::RecoveryFailure);
+  }
+
+  fn on_persist_failure(&mut self, _: &ActorError, _: &Message, _: u64) {
+    self.called(Callback::PersistFailure);
+  }
+
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Save>() {
+      return ctx.persist(Message::new(self.number), |_, _, _| Ok(()));
+    }
     if message.is::<Crash>() {
       return Err(IllegalStateException::new("crash".into()).into());
     }
@@ -289,28 +340,35 @@ fn event_of(actor: i64) -> JournalRecord {
 
 struct StartMember(i64);
 
-/// Restarts a member whatever its failure is.
-struct Supervisor(SharedStage);
+/// Decides `directive` whatever the failure of a member is.
+struct Supervisor {
+  stage: SharedStage,
+  directive: Directive,
+}
 
 impl Actor for Supervisor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let number = message.downcast_ref::<StartMember>().expect("the number of a member").0;
-    let stage = self.0.clone();
+    let stage = self.stage.clone();
     let member = context.actor_of_anonymous(EventsourcedActor::props(move || Member {
       number,
       persistence_id: number.to_string(),
       stage: stage.clone(),
     }));
-    self.0.stage().actors.insert(number, member);
+    self.stage.stage().actors.insert(number, member);
     Ok(())
   }
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {
-    SupervisorStrategy::one_for_one(100).with_decider(|_, _| Directive::Restart)
+    let (stage, directive) = (self.stage.clone(), self.directive);
+    SupervisorStrategy::one_for_one(100).with_decider(move |_: &ActorRef, _: &FailureCause| {
+      stage.stage().failures += 1;
+      directive
+    })
   }
 }
 
-struct World {
+pub(crate) struct World {
   system: ActorSystem,
   supervisor: ActorRef,
   stage: SharedStage,
@@ -319,6 +377,11 @@ struct World {
 
 impl World {
   fn new() -> Self {
+    Self::with(MAX_CONCURRENT_RECOVERIES, Directive::Restart)
+  }
+
+  /// A world whose members recover `limit` at a time under a supervisor that decides `directive`.
+  pub(crate) fn with(limit: usize, directive: Directive) -> Self {
     let stage = SharedStage::default();
     for actor in 1..=4 {
       stage.enter(actor, "Idle");
@@ -328,7 +391,7 @@ impl World {
       .with_recovery_event_timeout(RECOVERY_TIMEOUT)
       .with_replay_filter(ReplayFilterSettings::new().with_mode(ReplayFilterMode::Off));
     let persistence = PersistenceSetup::new()
-      .with_max_concurrent_recoveries(MAX_CONCURRENT_RECOVERIES)
+      .with_max_concurrent_recoveries(limit)
       .with_plugin(
         JOURNAL,
         PluginSettings::new(move |_, _| {
@@ -343,12 +406,12 @@ impl World {
       ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(clock.clone())));
     let mut system = ActorSystem::with_setup("RecoveryLimit", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
     let members = stage.clone();
-    let supervisor = system.actor_of(Props::new(move || Supervisor(members.clone())));
+    let supervisor = system.actor_of(Props::new(move || Supervisor { stage: members.clone(), directive }));
     system.run_until_idle();
     Self { system, supervisor, stage, clock }
   }
 
-  fn start(&mut self, actor: i64) {
+  pub(crate) fn start(&mut self, actor: i64) {
     self.supervisor.tell(StartMember(actor), self.supervisor.no_sender());
     self.system.run_until_idle();
   }
@@ -358,6 +421,44 @@ impl World {
     let no_sender = member.no_sender();
     member.tell(message, no_sender);
     self.system.run_until_idle();
+  }
+
+  /// Lets the next call of `callback` by `actor` panic.
+  pub(crate) fn panic_in(&mut self, actor: i64, callback: Callback) {
+    self.stage.stage().panicking.insert((actor, callback));
+  }
+
+  pub(crate) fn complete_recovery(&mut self, actor: i64) {
+    self.answer_replay(actor, Ok(()));
+  }
+
+  pub(crate) fn fail_recovery(&mut self, actor: i64) {
+    self.answer_replay(actor, Err(JournalError::IoFailure("unreadable".into())));
+  }
+
+  /// Replays the stored event of `actor` and completes the replay.
+  pub(crate) fn replay_event(&mut self, actor: i64) {
+    // The callback runs outside the lock of the stage.
+    let mut replay = self.stage.stage().replays.remove(&actor).expect("an open replay");
+    (replay.callback)(event_of(actor)).expect("the journal takes the event");
+    self.stage.stage().replays.insert(actor, replay);
+    self.complete_recovery(actor);
+  }
+
+  /// Sends a command that persists an event, which the journal fails to write.
+  pub(crate) fn fail_write(&mut self, actor: i64) {
+    self.tell(actor, Save);
+  }
+
+  /// The callbacks that were asked to panic and have not been called.
+  pub(crate) fn uncalled(&self) -> Vec<(i64, Callback)> {
+    self.stage.stage().panicking.iter().copied().collect()
+  }
+
+  /// The phase of each actor, and the number of failures that the supervisor has seen.
+  pub(crate) fn phases_and_failures(&self) -> (BTreeMap<i64, String>, i64) {
+    let stage = self.stage.stage();
+    (stage.observed.phases.clone(), stage.failures)
   }
 
   fn answer_replay(&mut self, actor: i64, result: Result<(), JournalError>) {
@@ -414,8 +515,8 @@ impl ReplayDriver for LimitDriver {
     match step.action_taken() {
       | "Start" => world.start(actor),
       | "SendCommand" => world.tell(actor, Work),
-      | "CompleteRecovery" => world.answer_replay(actor, Ok(())),
-      | "FailRecovery" => world.answer_replay(actor, Err(JournalError::IoFailure("unreadable".into()))),
+      | "CompleteRecovery" => world.complete_recovery(actor),
+      | "FailRecovery" => world.fail_recovery(actor),
       | "TimeOutRecovery" => world.time_out(actor),
       | "RestartFromRecoveryCompleted" => {
         world.stage.stage().failing.insert(actor);
