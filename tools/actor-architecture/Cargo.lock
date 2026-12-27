@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "archunit",
+ "fraktor-actor-typed-domain",
  "fraktor-cluster-kernel-domain",
  "fraktor-cluster-sharding-kernel-domain",
  "fraktor-distributed-data-kernel-domain",
@@ -308,6 +309,10 @@ checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
+
+[[package]]
+name = "fraktor-actor-typed-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-cluster-kernel-domain"

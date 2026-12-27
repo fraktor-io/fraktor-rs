@@ -1,21 +1,23 @@
 {
   "spec": "crates/actor/typed/specs/interface/typed_event_subclass_links_contract.qnt",
-  "source": "crates/actor/typed-domain/tests/typed_event_subclass_links_mbt_test.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/typed_event_subclass_links_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-actor-typed-domain",
+  "target_files": [
+    "crates/actor/typed-domain/src/eventstream/subclass_links.rs",
+    "crates/actor/typed-domain/src/eventstream/subclass_route.rs"
+  ],
   "role": "positive",
-  "mode": "fixture",
-  "fixture": "crates/actor/typed-domain/tests/typed_event_subclass_links_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "negative_controls": [
     "typed-event-subclass-links-skips-above",
     "typed-event-subclass-links-skips-below",
     "typed-event-subclass-links-keeps-self-routes",
     "typed-event-subclass-links-drops-self-reaches"
   ],
-  "package": "fraktor-actor-typed-domain",
-  "target": "typed_event_subclass_links_mbt_test",
-  "test": "typed_event_subclass_links_replays_the_runs",
-  "job": "check",
-  "step": "cargo test"
+  "manifest": "tools/actor-architecture/Cargo.toml",
+  "target": "quint_replays",
+  "test": "typed_event_subclass_links_mbt::typed_event_subclass_links_follow_random_walks",
+  "job": "quint",
+  "step": "Cluster domain MBT"
 }
