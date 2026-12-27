@@ -96,6 +96,16 @@ impl EventAdapter {
     self.write.as_ref().map_or_else(|| Ok(event.clone()), |write| write.to_journal(event))
   }
 
+  /// Identity and write-only adapters can pass the deserialized payload straight through.
+  pub(crate) fn read_owned(&self, event: Message, manifest: &str) -> Result<impl Iterator<Item = Message>, ActorError> {
+    let (single, multiple) = match self.read.as_slice() {
+      | [None] => (Some(event), Vec::new()),
+      | [Some(adapter)] => (None, adapter.from_journal(&event, manifest)?),
+      | _ => (None, self.from_journal(&event, manifest)?),
+    };
+    Ok(single.into_iter().chain(multiple))
+  }
+
   /// Returns the events that the actor gets for the stored `event`.
   ///
   /// # Errors

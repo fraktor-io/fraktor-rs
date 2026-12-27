@@ -16,11 +16,12 @@
 
 //! Reads events from a journal plugin and sends them to who replays them.
 
-use alloc::{boxed::Box, string::String, string::ToString, vec::Vec};
+use alloc::{boxed::Box, string::String, string::ToString};
+use core::{iter::from_fn, mem};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError},
-  serialization::Serialization,
+  serialization::{Serialization, SerializerId},
   sync::Arc,
 };
 use fraktor_persistence_port::{
@@ -92,7 +93,7 @@ impl EventReader {
       if record.deleted {
         return Ok(());
       }
-      let events = reader.adapt(&record).map_err(|cause| {
+      let events = reader.adapt(record).map_err(|cause| {
         let stop = JournalError::Serialization(cause.to_string().into());
         seen.fail(cause);
         stop
@@ -112,12 +113,38 @@ impl EventReader {
   }
 
   /// Makes the events that the actor gets for `record`, turning panics into
-  /// failures (`WriteJournalBase.scala:36-40`, `AsyncWriteJournal.scala:328-340`).
-  fn adapt(&self, record: &JournalRecord) -> Result<Vec<PersistentRepr>, ActorError> {
+  /// failures (`WriteJournalBase.scala:35-38`, `AsyncWriteJournal.scala:358-363`).
+  fn adapt(&self, mut record: JournalRecord) -> Result<impl Iterator<Item = PersistentRepr>, ActorError> {
     catch_panic(|| {
-      let repr = PersistentRepr::from_journal_record(record, &self.serialization)?;
-      let payloads = self.adapters.for_event(&repr.payload).from_journal(&repr.payload, &repr.manifest)?;
-      Ok(payloads.into_iter().map(|payload| PersistentRepr { payload, ..repr.clone() }).collect())
+      let payload =
+        self.serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
+      let mut payloads = self.adapters.for_event(&payload).read_owned(payload, &record.adapter_manifest)?.peekable();
+      // Finish adaptation before sending any event. Build envelopes lazily so a single
+      // pass-through needs no temporary vector, and fan-out copies metadata only N-1 times.
+      Ok(from_fn(move || {
+        let payload = payloads.next()?;
+        let last = payloads.peek().is_none();
+        Some(PersistentRepr {
+          persistence_id: replay_field(&mut record.persistence_id, last),
+          sequence_nr: record.sequence_nr,
+          writer_uuid: replay_field(&mut record.writer_uuid, last),
+          timestamp_millis: record.timestamp_millis,
+          manifest: replay_field(&mut record.adapter_manifest, last),
+          tags: replay_field(&mut record.tags, last),
+          deleted: record.deleted,
+          payload,
+          sender: None,
+        })
+      }))
     })
+  }
+}
+
+/// Each envelope needs its own metadata. The last one takes the original allocation.
+fn replay_field<T: Clone + Default>(field: &mut T, last: bool) -> T {
+  if last {
+    mem::take(field)
+  } else {
+    field.clone()
   }
 }

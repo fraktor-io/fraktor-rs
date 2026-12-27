@@ -16,6 +16,7 @@
 
 //! Replays of the journal actor (#2587).
 
+mod event_reader_test;
 mod held_journal;
 mod journal_replays_mbt_test;
 mod journal_world;

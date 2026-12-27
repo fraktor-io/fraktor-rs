@@ -41,6 +41,8 @@ struct Shared {
   calls: Vec<Call>,
   events: Vec<JournalRecord>,
   holds_writes: bool,
+  replay_buffers: [usize; 4],
+  capture: bool,
 }
 
 /// Clones share the journal, so its calls go on when the actor makes a new one.
@@ -57,6 +59,14 @@ impl HeldJournal {
   /// reads of the highest sequence number, which are about 0.
   pub(super) fn holding_replays() -> Self {
     Self(Arc::default())
+  }
+
+  pub(super) fn capture_buffers(&self) {
+    self.with(|s| s.capture = true);
+  }
+
+  pub(super) fn replay_buffers(&self) -> [usize; 4] {
+    self.with(|s| s.replay_buffers)
   }
 
   /// What the calls until now were about.
@@ -128,7 +138,21 @@ impl JournalPort for HeldJournal {
       let range = from_sequence_nr..=to_sequence_nr;
       let limit = usize::try_from(max).unwrap_or(usize::MAX);
       let events = self.with(|shared| shared.events.clone()).into_iter();
-      events.filter(|event| range.contains(&event.sequence_nr)).take(limit).try_for_each(&mut recovery_callback)
+      events.filter(|event| range.contains(&event.sequence_nr)).take(limit).try_for_each(|mut event| {
+        if self.with(|s| s.capture) {
+          event.adapter_manifest = "read".into();
+          event.tags = vec!["tag".into()];
+          self.with(|s| {
+            s.replay_buffers = [
+              event.persistence_id.as_ptr() as usize,
+              event.writer_uuid.as_ptr() as usize,
+              event.adapter_manifest.as_ptr() as usize,
+              event.tags.as_ptr() as usize,
+            ]
+          });
+        }
+        recovery_callback(event)
+      })
     })
   }
 
