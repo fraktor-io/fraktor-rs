@@ -16,47 +16,39 @@
 
 //! The chunks of a message that a producer controller has not sent yet.
 
-use alloc::{sync::Arc, vec::Vec};
+use alloc::{collections::VecDeque, vec::Vec};
 
 use super::ChunkedMessage;
 
-/// Shares the chunks, because every command clones the state of the controller.
-#[derive(Clone)]
 pub(super) struct RemainingChunks {
-  chunks: Arc<[ChunkedMessage]>,
-  sent: usize,
+  chunks: VecDeque<ChunkedMessage>,
   /// The producer wants a reply once the message is confirmed.
   ack: bool,
 }
 
 impl RemainingChunks {
   pub(super) fn new(chunks: Vec<ChunkedMessage>, ack: bool) -> Self {
-    Self { chunks: chunks.into(), sent: 0, ack }
+    Self { chunks: chunks.into(), ack }
   }
 
-  pub(super) fn none() -> Self {
-    Self::new(Vec::new(), false)
+  pub(super) const fn none() -> Self {
+    Self { chunks: VecDeque::new(), ack: false }
   }
 
   pub(super) fn len(&self) -> usize {
-    self.chunks.len() - self.sent
+    self.chunks.len()
   }
 
   pub(super) fn is_empty(&self) -> bool {
-    self.len() == 0
+    self.chunks.is_empty()
   }
 
-  /// The next chunk, and whether it asks for an `Ack`. Only the last one does
+  /// Takes the next chunk, and whether it asks for an `Ack`. Only the last one does
   /// (`ProducerControllerImpl.scala:763`).
-  pub(super) fn next(&self) -> Option<(ChunkedMessage, bool)> {
-    self.chunks.get(self.sent).map(|chunk| (chunk.clone(), self.ack && chunk.last_chunk))
-  }
-
-  /// Leaves the next chunk out, and frees all of them after the last one.
-  pub(super) fn advance(&mut self) {
-    self.sent += 1;
-    if self.is_empty() {
-      *self = Self::none();
-    }
+  pub(super) fn pop_next(&mut self) -> Option<(ChunkedMessage, bool)> {
+    self.chunks.pop_front().map(|chunk| {
+      let ack = self.ack && chunk.last_chunk;
+      (chunk, ack)
+    })
   }
 }

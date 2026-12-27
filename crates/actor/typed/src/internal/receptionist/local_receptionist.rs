@@ -16,15 +16,14 @@
 
 //! The actor that owns registrations and subscriptions in one system.
 
-use alloc::{format, string::String, sync::Arc, vec::Vec};
+use alloc::{format, string::String, vec::Vec};
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::receptionist::Registry;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
+  behavior::{Behavior, Behaviors},
   context::ActorContext,
   receptionist::{
     erased::ServiceInstance, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKeyId,
@@ -38,7 +37,7 @@ use crate::{
 /// termination message, as `watchWith` registers it; an actor that takes
 /// the other role as well fails the receptionist, as Pekko's
 /// `checkWatchingSame` does.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct LocalReceptionist {
   registry: Registry<ServiceKeyId, ActorRef<Infallible>, ServiceInstance, ActorRef<Listing>>,
 }
@@ -48,12 +47,8 @@ impl LocalReceptionist {
   pub fn behavior() -> Behavior<ReceptionistCommand> {
     Behaviors::setup(|ctx| {
       ctx.set_logger_name("org.apache.pekko.actor.typed.internal.receptionist.LocalReceptionist");
-      Self::default().into_behavior()
+      Behaviors::receive_mut(Self::default(), Self::on_message)
     })
-  }
-
-  fn into_behavior(self) -> Behavior<ReceptionistCommand> {
-    Behavior::from_extensible(Arc::new(self))
   }
 
   fn listing(&self, key: &ServiceKeyId) -> Listing {
@@ -72,7 +67,7 @@ impl LocalReceptionist {
   }
 
   fn register(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<ReceptionistCommand>,
     registered: Registered,
     reply_to: Option<ActorRef<Registered>>,
@@ -80,27 +75,27 @@ impl LocalReceptionist {
     let instance = registered.instance();
     let actor = instance.actor().clone();
     ctx.log().debug(&format!("Actor was registered: {} {actor:?}", key_text(registered.key())));
-    let mut updated = self.clone();
-    if updated.registry.register(registered.key(), actor.clone(), instance.clone()) {
+    // A watch that conflicts fails the actor, and must leave the registry as it was.
+    if self.registry.services_of(&actor).is_empty() {
       ctx.watch_with_debug(&actor, ReceptionistCommand(CommandKind::RegisteredActorTerminated(actor.clone())));
     }
+    self.registry.register(registered.key(), actor, instance.clone());
     let key = registered.key().clone();
     if let Some(reply_to) = reply_to {
       reply_to.tell(registered);
     }
-    updated.publish(&key);
-    updated.into_behavior()
+    self.publish(&key);
+    Behavior::same()
   }
 
   fn deregister(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<ReceptionistCommand>,
     deregistered: Deregistered,
     reply_to: Option<ActorRef<Deregistered>>,
   ) -> Behavior<ReceptionistCommand> {
     let actor = deregistered.instance().actor();
-    let mut updated = self.clone();
-    let Some(unwatch) = updated.registry.deregister(deregistered.key(), actor) else {
+    let Some(unwatch) = self.registry.deregister(deregistered.key(), actor) else {
       return Behavior::same();
     };
     ctx.log().debug(&format!("Actor was deregistered: {} {actor:?}", key_text(deregistered.key())));
@@ -111,27 +106,28 @@ impl LocalReceptionist {
     if let Some(reply_to) = reply_to {
       reply_to.tell(deregistered);
     }
-    updated.publish(&key);
-    updated.into_behavior()
+    self.publish(&key);
+    Behavior::same()
   }
 
   fn subscribe(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<ReceptionistCommand>,
     key: &ServiceKeyId,
     subscriber: ActorRef<Listing>,
   ) -> Behavior<ReceptionistCommand> {
     let actor = subscriber.to_nothing();
-    let mut updated = self.clone();
-    if updated.registry.subscribe(key, actor.clone(), subscriber.clone()) {
+    // A watch that conflicts fails the actor, and must leave the registry as it was.
+    if self.registry.subscriptions_of(&actor).is_empty() {
       ctx.watch_with_debug(&actor, ReceptionistCommand(CommandKind::SubscriberTerminated(actor.clone())));
     }
-    subscriber.tell(updated.listing(key));
-    updated.into_behavior()
+    self.registry.subscribe(key, actor, subscriber.clone());
+    subscriber.tell(self.listing(key));
+    Behavior::same()
   }
 
   fn service_terminated(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<ReceptionistCommand>,
     actor: &ActorRef<Infallible>,
   ) -> Behavior<ReceptionistCommand> {
@@ -140,15 +136,14 @@ impl LocalReceptionist {
       return Behavior::same();
     }
     ctx.log().debug(&format!("Registered actor terminated: [{}] {actor:?}", keys_text(&keys)));
-    let mut updated = self.clone();
-    for key in updated.registry.service_terminated(actor) {
-      updated.publish(&key);
+    for key in self.registry.service_terminated(actor) {
+      self.publish(&key);
     }
-    updated.into_behavior()
+    Behavior::same()
   }
 
   fn subscriber_terminated(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<ReceptionistCommand>,
     actor: &ActorRef<Infallible>,
   ) -> Behavior<ReceptionistCommand> {
@@ -156,9 +151,26 @@ impl LocalReceptionist {
       "Subscribed actor terminated: [{}] {actor:?}",
       keys_text(&self.registry.subscriptions_of(actor))
     ));
-    let mut updated = self.clone();
-    updated.registry.subscriber_terminated(actor);
-    updated.into_behavior()
+    self.registry.subscriber_terminated(actor);
+    Behavior::same()
+  }
+
+  fn on_message(
+    &mut self,
+    ctx: &mut dyn ActorContext<ReceptionistCommand>,
+    command: ReceptionistCommand,
+  ) -> Behavior<ReceptionistCommand> {
+    match command.0 {
+      | CommandKind::Register(registered, reply_to) => self.register(ctx, registered, reply_to),
+      | CommandKind::Deregister(deregistered, reply_to) => self.deregister(ctx, deregistered, reply_to),
+      | CommandKind::Find(key, reply_to) => {
+        reply_to.tell(self.listing(&key));
+        Behavior::same()
+      },
+      | CommandKind::Subscribe(key, subscriber) => self.subscribe(ctx, &key, subscriber),
+      | CommandKind::RegisteredActorTerminated(actor) => self.service_terminated(ctx, &actor),
+      | CommandKind::SubscriberTerminated(actor) => self.subscriber_terminated(ctx, &actor),
+    }
   }
 }
 
@@ -170,32 +182,4 @@ fn key_text(key: &ServiceKeyId) -> String {
 /// Renders keys as Pekko's `keys.mkString(",")` does.
 fn keys_text(keys: &[ServiceKeyId]) -> String {
   keys.iter().map(key_text).collect::<Vec<_>>().join(",")
-}
-
-impl ExtensibleBehavior<ReceptionistCommand> for LocalReceptionist {
-  fn receive(
-    &self,
-    ctx: &mut dyn ActorContext<ReceptionistCommand>,
-    command: ReceptionistCommand,
-  ) -> Result<Behavior<ReceptionistCommand>, ActorError> {
-    Ok(match command.0 {
-      | CommandKind::Register(registered, reply_to) => self.register(ctx, registered, reply_to),
-      | CommandKind::Deregister(deregistered, reply_to) => self.deregister(ctx, deregistered, reply_to),
-      | CommandKind::Find(key, reply_to) => {
-        reply_to.tell(self.listing(&key));
-        Behavior::same()
-      },
-      | CommandKind::Subscribe(key, subscriber) => self.subscribe(ctx, &key, subscriber),
-      | CommandKind::RegisteredActorTerminated(actor) => self.service_terminated(ctx, &actor),
-      | CommandKind::SubscriberTerminated(actor) => self.subscriber_terminated(ctx, &actor),
-    })
-  }
-
-  fn receive_signal(
-    &self,
-    _ctx: &mut dyn ActorContext<ReceptionistCommand>,
-    _signal: &Signal,
-  ) -> Result<Behavior<ReceptionistCommand>, ActorError> {
-    Ok(Behavior::unhandled())
-  }
 }

@@ -21,6 +21,7 @@
 //! of the machine. The binary has a global allocator of its own.
 
 mod harness;
+mod in_place_state_test;
 mod lifecycle_test;
 mod message_test;
 mod repeating_task_test;
