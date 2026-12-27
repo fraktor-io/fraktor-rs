@@ -17,6 +17,8 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("quint-check-specs.sh").resolve()
+REPOSITORY = SCRIPT.parent.parent
+PROOF_PART = "Proof part module {}: run-free per proof_part_of; skipping quint test."
 RUN_OPTIONS = ["--invariant=invariant", "--max-steps=20", "--max-samples=10000", "--verbosity=2", "--n-threads=1"]
 SAMPLES = re.compile(r"--max-samples=([1-9][0-9]*)")
 PHASES = ("typecheck", "test", "run")
@@ -235,9 +237,9 @@ class QuintCheckSpecsTest(unittest.TestCase):
         fixture.write_text(f"// {mode}\n{MUTANTS.get(mode, MODEL)}" + "// pad\n" * padding)
         return str(path)
 
-    def check(self, jobs="4", preexec_fn=None, script=SCRIPT, **env):
+    def check(self, *specs, jobs="4", preexec_fn=None, script=SCRIPT, **env):
         result = subprocess.run(
-            ["bash", str(script)],
+            ["bash", str(script), *specs],
             cwd=self.root,
             capture_output=True,
             text=True,
@@ -685,98 +687,104 @@ class QuintCheckSpecsTest(unittest.TestCase):
         self.assertIn("run --main=system_message_list", ok_renamed.stdout)
         self.assertNotIn("--main=system_message_list_induction", ok_renamed.stdout)
 
-    def test_valid_proof_part_skips_quint_test_while_invalid_and_normal_runless_specs_fail(self):
+    def build_xtask(self):
+        """Builds what the script asks for the verdict on a proof part, outside the time limit of `check`."""
+        command = ["cargo", "build", "--quiet", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask"]
+        built = subprocess.run(command, cwd=REPOSITORY, capture_output=True, text=True, check=False)
+        self.assertEqual(built.returncode, 0, built.stderr)
+
+    def impl_spec(self, name, body="", mode=None, **registration):
+        """An `impl` spec without a `run` as quint parses it, unless `mode` says otherwise, and its registration."""
+        action = {"kind": "def", "name": "step", "qualifier": "action", "expr": {"kind": "bool"}}
+        path = f"crates/demo/specs/impl/{name}.qnt"
+        text = f"// {mode or 'declarations:' + json.dumps([action])}\n// spec-kind: impl\nmodule {name} {{\n{body}}}\n"
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+        if registration:
+            entry = self.root / "quint-verify" / f"{name}.json"
+            entry.parent.mkdir(exist_ok=True)
+            entry.write_text(json.dumps({"spec": path, "main": name, "max_steps": 1, **registration}), encoding="utf-8")
+        return path
+
+    def test_only_an_eligible_proof_part_may_have_no_run(self):
+        self.build_xtask()
         self.add_crate("crates/demo", pkg_name="fraktor-demo")
-        impl_dir = self.root / "crates" / "demo" / "specs" / "impl"
-        impl_dir.mkdir(parents=True, exist_ok=True)
-        reg_dir = self.root / "quint-verify"
-        reg_dir.mkdir(parents=True, exist_ok=True)
-
-        parent_spec = "crates/demo/specs/impl/parent_impl.qnt"
-        (self.root / parent_spec).write_text("// ok\n", encoding="utf-8")
-        (reg_dir / "parent_impl.json").write_text(
-            json.dumps({"spec": parent_spec, "main": "parent_impl", "max_steps": 5}),
-            encoding="utf-8",
-        )
-
-        # Action-only module (no `run`, not a pure library): fails normally, passes when registered as valid proof_part_of.
-        action_only = json.dumps([{"kind": "def", "name": "step", "qualifier": "action", "expr": {"kind": "bool"}}])
-
-        part_spec = "crates/demo/specs/impl/parent_part_impl.qnt"
-        (self.root / part_spec).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
-        (reg_dir / "parent_part_impl.json").write_text(
-            json.dumps({
-                "spec": part_spec,
-                "main": "parent_part_impl",
-                "proof_part_of": parent_spec,
-                "max_steps": 1,
-                "full_max_steps": 1,
-            }),
-            encoding="utf-8",
-        )
-
-        # Positive: valid proof_part_of skips `quint test` and still runs `quint typecheck` + `quint run`.
+        state = "  var x: int\n"
+        import_parent = '  import parent_impl as model from "./parent_impl"\n'
+        parent = self.impl_spec("parent_impl", state, mode="ok", max_steps=5)
+        part = self.impl_spec("part_impl", import_parent, proof_part_of=parent, full_max_steps=1)
         ok = self.check()
         self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
         groups = self.groups(ok.stdout)
-        self.assertIn("Proof part module parent_part_impl: run-free per proof_part_of; skipping quint test.", groups[part_spec])
-        self.assertNotIn(f"stdout test {part_spec}", groups[part_spec])
-        self.assertIn(f"stdout run {part_spec}", groups[part_spec])
-        self.assertEqual([name for name, _ in phase_times(groups[part_spec])], ["typecheck", "run"])
+        self.assertIn(PROOF_PART.format("part_impl"), groups[part])
+        self.assertNotIn(f"stdout test {part}", groups[part])
+        self.assertIn(f"stdout run {part}", groups[part])
+        self.assertEqual([name for name, _ in phase_times(groups[part])], ["typecheck", "run"])
+        self.assertIn(f"stdout test {parent}", groups[parent])
 
-        # Negative 1: a proof_part_of spec that defines a `run` is rejected.
-        bad_run_part = "crates/demo/specs/impl/bad_run_part_impl.qnt"
-        (self.root / bad_run_part).write_text("// ok\n", encoding="utf-8")
-        (reg_dir / "bad_run_part_impl.json").write_text(
-            json.dumps({
-                "spec": bad_run_part,
-                "main": "bad_run_part_impl",
-                "proof_part_of": parent_spec,
-                "max_steps": 1,
-            }),
-            encoding="utf-8",
-        )
+        # No verdict is no exemption.
+        no_verdict = self.check(part, CARGO="false")
+        self.assertEqual(no_verdict.returncode, 1, no_verdict.stdout + no_verdict.stderr)
+        self.assertIn("no valid proof part: ", no_verdict.stdout)
 
-        # Negative 2: a normal spec with no `run` still fails.
-        normal_runless = "crates/demo/specs/impl/normal_runless_impl.qnt"
-        (self.root / normal_runless).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
-
-        # Negative 3: invalid proof_part_of registrations (missing parent, max_steps != 1, chained) fail with `defines no run`.
-        invalid_cases = {
-            "missing_parent_part_impl": {
-                "spec": "crates/demo/specs/impl/missing_parent_part_impl.qnt",
-                "main": "missing_parent_part_impl",
-                "proof_part_of": "crates/demo/specs/impl/no_such_parent_impl.qnt",
-                "max_steps": 1,
-            },
-            "bad_steps_part_impl": {
-                "spec": "crates/demo/specs/impl/bad_steps_part_impl.qnt",
-                "main": "bad_steps_part_impl",
-                "proof_part_of": parent_spec,
-                "max_steps": 2,
-            },
-            "chained_part_impl": {
-                "spec": "crates/demo/specs/impl/chained_part_impl.qnt",
-                "main": "chained_part_impl",
-                "proof_part_of": part_spec,
-                "max_steps": 1,
-            },
+        null_parent = self.impl_spec("null_parent_impl", state, mode="ok", proof_part_of=None)
+        foreign = self.impl_spec("foreign_impl", state, mode="ok")
+        gone = "crates/demo/specs/impl/gone_impl.qnt"
+        import_foreign = '  import foreign_impl as other from "./foreign_impl"\n'
+        import_null_parent = '  import null_parent_impl as model from "./null_parent_impl"\n'
+        only_the_parent = "and only its parent may have a `var` or a `run`"
+        rejected = {
+            self.impl_spec("of_null_parent_impl", import_null_parent, proof_part_of=null_parent): (
+                f"its parent `{null_parent}` is a proof part itself"
+            ),
+            self.impl_spec("no_import_impl", proof_part_of=parent): f"it does not import its parent `{parent}`",
+            self.impl_spec("own_state_impl", import_parent + "  var own: int\n", proof_part_of=parent): (
+                f"it declares `var own`, {only_the_parent}"
+            ),
+            self.impl_spec("foreign_state_impl", import_parent + import_foreign, proof_part_of=parent): (
+                f"it imports `var x` of `{foreign}`, which its parent does not import"
+            ),
+            self.impl_spec("own_run_impl", import_parent + "  run aTest = init\n", mode="ok", proof_part_of=parent): (
+                f"it declares `run aTest`, {only_the_parent}"
+            ),
+            self.impl_spec("no_parent_impl", import_parent, proof_part_of=gone): f"its parent `{gone}` does not exist",
+            self.impl_spec("two_steps_impl", import_parent, proof_part_of=parent, max_steps=2): (
+                "`max_steps` has to be 1, not 2"
+            ),
+            self.impl_spec("chained_impl", import_parent, proof_part_of=part): (
+                f"its parent `{part}` is a proof part itself"
+            ),
         }
-        for stem, payload in invalid_cases.items():
-            (self.root / payload["spec"]).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
-            (reg_dir / f"{stem}.json").write_text(json.dumps(payload), encoding="utf-8")
+        # An ordinary spec needs a `run`, registered or not.
+        ordinary = [self.impl_spec("registered_impl", max_steps=1), self.impl_spec("unregistered_impl")]
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        groups = self.groups(result.stdout)
+        for spec, broken in rejected.items():
+            with self.subTest(spec=spec):
+                self.assertIn(f"[PROOF_PART] {spec}: {broken}", "\n".join(groups[spec]))
+                self.assertNotIn(PROOF_PART.format(Path(spec).stem), groups[spec])
+        for spec in ordinary:
+            with self.subTest(spec=spec):
+                self.assertIn("defines no run; every spec needs at least one", "\n".join(groups[spec]))
+        errors = [line for line in result.stdout.splitlines() if line.endswith(f"(see the group for {part} above)")]
+        self.assertEqual(errors, [])
 
-        neg = self.check()
-        self.assertEqual(neg.returncode, 1, neg.stdout + neg.stderr)
-        neg_groups = self.groups(neg.stdout)
-        self.assertIn("proof_part_of module bad_run_part_impl must define no run", "\n".join(neg_groups[bad_run_part]))
-        self.assertIn("defines no run; every spec needs at least one", "\n".join(neg_groups[normal_runless]))
-        for payload in invalid_cases.values():
-            with self.subTest(spec=payload["spec"]):
-                self.assertIn(
-                    "defines no run; every spec needs at least one",
-                    "\n".join(neg_groups[payload["spec"]]),
-                )
+    def test_every_registered_proof_part_and_its_parent_pass(self):
+        """The verdict on the specs of this repository. Quint itself is the stand-in here as well."""
+        self.build_xtask()
+        for directory in ("crates", "quint-verify"):
+            (self.root / directory).symlink_to(REPOSITORY / directory)
+        entries = [json.loads(path.read_text()) for path in sorted((REPOSITORY / "quint-verify").glob("*.json"))]
+        parents = {entry["spec"]: entry["proof_part_of"] for entry in entries if "proof_part_of" in entry}
+        self.assertTrue(parents)
+        result = self.check(*parents, *sorted(set(parents.values())))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        groups = self.groups(result.stdout)
+        for part, parent in parents.items():
+            with self.subTest(part=part):
+                self.assertIn(PROOF_PART.format(Path(part).stem), groups[part])
+                self.assertIn(f"stdout test {parent}", groups[parent])
 
     def wait_for(self, path):
         deadline = time.monotonic() + 10

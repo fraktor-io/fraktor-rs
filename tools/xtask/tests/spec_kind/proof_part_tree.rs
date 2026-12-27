@@ -10,7 +10,7 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::{tempdir, TempDir};
 
-use super::repository::{create, run_cli, write, LIST};
+use super::repository::{create, run_cli, spec_kind, write, LIST};
 
 pub(crate) const DOCUMENT: &str = include_str!("../../../../docs/design/spec-kind.md");
 pub(crate) const RULES: &str = "crates/actor/kernel/specs/boundary/task_slot_boundary.qnt";
@@ -111,6 +111,18 @@ impl Tree {
     assert_eq!(output.status.code(), Some(i32::from(!errors.is_empty())), "{stderr}");
     let of_part = |line: &&str| Some(line.strip_prefix('[')?.replacen(&format!("] {PART}: "), ": ", 1));
     errors.iter().filter(|line| line.contains(&format!("] {PART}: "))).filter_map(of_part).collect()
+  }
+
+  /// What `spec-kind --proof-part` prints for the part, or its `<code>: <detail>`.
+  pub(crate) fn verdict(&self) -> Result<String, String> {
+    let output = spec_kind(self.root()).arg("--proof-part").arg(PART).output().unwrap();
+    let (stdout, stderr) = (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
+    if output.status.success() {
+      return Ok(stdout.trim().to_owned());
+    }
+    assert_eq!((output.status.code(), stdout.as_str()), (Some(1), ""), "{stderr}");
+    let error = stderr.lines().find_map(|line| line.split_once(&format!("[PROOF_PART] {PART}: ")));
+    Err(error.unwrap_or_else(|| panic!("{stderr}")).1.to_owned())
   }
 }
 

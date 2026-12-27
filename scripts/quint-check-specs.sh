@@ -17,6 +17,7 @@ set -uo pipefail
 shopt -s nullglob
 
 quint=./node_modules/.bin/quint
+repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 
 fail() {
   echo "::error file=$1::$2"
@@ -47,30 +48,19 @@ main_module() {
       else empty end' "$ir"
 }
 
-# True when `quint-verify/<base>.json` registers `$spec` as a valid 1-step
-# `proof_part_of` spec whose parent exists, is distinct, is registered, and is
-# not itself a proof part (matching #3232 / #3236). Any malformed, missing,
-# chained, or non-1-step registration returns non-zero so the spec falls back
-# to the normal `run` requirement.
-is_proof_part() {
-  local spec=${1#./} base=$2 reg="quint-verify/$2.json" parent parent_base parent_reg
-  [ -f "$reg" ] || return 1
-  parent=$(jq -r --arg spec "$spec" '
-    if .spec == $spec
-      and (.proof_part_of | type == "string")
-      and (.proof_part_of | length > 0)
-      and .proof_part_of != $spec
-      and .max_steps == 1
-      and ((has("full_max_steps") | not) or .full_max_steps == 1)
-    then .proof_part_of else empty end' "$reg" 2>/dev/null) || return 1
-  [ -n "$parent" ] || return 1
-  [ -f "$parent" ] || return 1
-  parent_base=$(basename "$parent" .qnt)
-  parent_reg="quint-verify/$parent_base.json"
-  [ -f "$parent_reg" ] || return 1
-  jq -e --arg parent "$parent" '
-    .spec == $parent and ((has("proof_part_of") | not) or .proof_part_of == null)
-  ' "$parent_reg" >/dev/null 2>&1 || return 1
+# Prints `proof-part` or `ordinary` for a spec, and fails for one that is registered
+# as a proof part and breaks a rule. `spec_kind_domain::proof_part::judge_part`
+# decides (docs/design/spec-kind.md section 4.4), and xtask reads the facts for it.
+# A registration without the key declares no part, so it starts no cargo.
+proof_part_verdict() {
+  local spec=${1#./} root=$PWD
+  if ! grep -qs proof_part_of "quint-verify/$2.json"; then
+    echo ordinary
+    return 0
+  fi
+  # From the repository of this script, whose toolchain file cargo has to follow.
+  (cd "$repository" && "${CARGO:-cargo}" run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- \
+    spec-kind "$root" --proof-part "$spec")
 }
 
 # Runs quint with stdout in the regular file $1, then copies it to the log.
@@ -133,7 +123,7 @@ check_spec() {
 # The typecheck and the tests, which one shard runs for each spec. The typecheck
 # phase ends once the parsed run names pass their rules; the test phase follows.
 check_definitions() {
-  local spec=$1 dir=$2 base=$3 ir=$4 out=$5 module_count runs=() bad=() name passing
+  local spec=$1 dir=$2 base=$3 ir=$4 out=$5 module_count runs=() bad=() name passing verdict
 
   "$quint" typecheck "$spec" || return 1
   "$quint" parse --out="$ir" "$spec" >/dev/null || return 1
@@ -177,8 +167,8 @@ check_definitions() {
     runs+=("$name")
     case $name in *Test) ;; *) bad+=("$name") ;; esac
   done < <(jq -r --arg m "$main" '.modules[] | select(.name == $m) | .declarations[] | select(.qualifier == "run") | .name' "$ir")
-  if is_proof_part "$spec" "$base"; then
-    [ ${#runs[@]} -eq 0 ] || fail "$spec" "proof_part_of module $main must define no run (found: ${runs[*]})" || return 1
+  verdict=$(proof_part_verdict "$spec" "$base") || fail "$spec" "no valid proof part: xtask spec-kind --proof-part rejected it or did not run" || return 1
+  if [ "$verdict" = proof-part ]; then
     lap "$dir" typecheck
     echo "Proof part module $main: run-free per proof_part_of; skipping quint test."
     return 0
@@ -331,8 +321,8 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-export quint samples
-export -f check_job check_spec check_definitions fail is_proof_part lap main_module now_ms quint_to
+export quint repository samples
+export -f check_job check_spec check_definitions fail lap main_module now_ms proof_part_verdict quint_to
 
 # Give the pool and all its children one process group for signal cleanup.
 set -m
