@@ -21,8 +21,10 @@ import ToolsCheck
 #print axioms tools_check_domain.quint_pr_checks_fail_closed
 #print axioms tools_check_domain.path_requires_quint_pr_checks_iff
 #print axioms tools_check_domain.invalid_path_requires_quint_pr_checks
+#print axioms tools_check_domain.xtask_discovery_requires_quint_pr_checks
 #print axioms tools_check_domain.combine_quint_pr_path_absorbing
 #print axioms tools_check_domain.combine_quint_pr_path_requiring
 #print axioms tools_check_domain.combine_quint_pr_path_other
 #print axioms tools_check_domain.requiring_path_forces_quint_pr_checks
+#print axioms tools_check_domain.xtask_discovery_forces_quint_pr_checks
 #print axioms tools_check_domain.combine_quint_pr_path_monotone

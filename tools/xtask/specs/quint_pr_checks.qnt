@@ -15,14 +15,16 @@ module quint_pr_checks {
 
   pure val DIFFS = Set("unavailable", "empty", "no_quint_check_path", "has_quint_check_path")
 
+  // "xtask_discovery": the xtask modules that find the product crates for the job and for other
+  // commands (#3021).
   pure val REQUIRING_KINDS = Set(
     "invalid_path", "quint_spec", "quint_fixture", "quint_verify", "mbt_replay", "quint_tooling",
-    "trace_json", "scoped_json"
+    "xtask_discovery", "trace_json", "scoped_json"
   )
   pure val KINDS = REQUIRING_KINDS.union(Set("other"))
 
-  // A malformed path and a `.qnt` file never count as documentation.
-  pure val DOCUMENTATION_KINDS = KINDS.exclude(Set("invalid_path", "quint_spec"))
+  // A malformed path, a `.qnt` file, and an xtask discovery module never count as documentation.
+  pure val DOCUMENTATION_KINDS = KINDS.exclude(Set("invalid_path", "quint_spec", "xtask_discovery"))
 
   pure def pathRequiresQuintPrChecks(kind: str): bool = kind != "other"
 
@@ -202,6 +204,7 @@ module quint_pr_checks {
       .then(openDiff("pull_request", "listed")).then(foldPath("quint_verify", false)).expect(runs and safe)
       .then(openDiff("pull_request", "listed")).then(foldPath("mbt_replay", false)).expect(runs and safe)
       .then(openDiff("pull_request", "listed")).then(foldPath("quint_tooling", false)).expect(runs and safe)
+      .then(openDiff("pull_request", "listed")).then(foldPath("xtask_discovery", false)).expect(runs and safe)
       .then(openDiff("pull_request", "listed")).then(foldPath("trace_json", false)).expect(runs and safe)
       .then(openDiff("pull_request", "listed")).then(foldPath("scoped_json", false)).expect(runs and safe)
 
@@ -236,6 +239,10 @@ module quint_pr_checks {
   run ignoreInvalidPathMutantTest =
     init.then(foldPath("other", false))
       .then(recordFold("invalid_path", false, false, false)).expect(not(safe))
+
+  run ignoreXtaskDiscoveryMutantTest =
+    init.then(foldPath("other", false))
+      .then(recordFold("xtask_discovery", false, false, false)).expect(not(safe))
 
   run runMergeGroupMutantTest =
     init.then(recordOpen("merge_group", "listed", true)).expect(not(safe))

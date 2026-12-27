@@ -128,7 +128,7 @@ def check_gate_verdict
   else ok GateVerdict.Fail
 
 /-- [tools_check_domain::path_requires_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 284:0-296:1
+    Source: 'tools-check-domain/src/lib.rs', lines 286:0-299:1
     Visibility: public -/
 def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   match kind with
@@ -138,12 +138,13 @@ def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
   | QuintPrPathKind.QuintVerify => ok true
   | QuintPrPathKind.MbtReplay => ok true
   | QuintPrPathKind.QuintTooling => ok true
+  | QuintPrPathKind.XtaskDiscovery => ok true
   | QuintPrPathKind.TraceJson => ok true
   | QuintPrPathKind.ScopedJson => ok true
   | QuintPrPathKind.Other => ok false
 
 /-- [tools_check_domain::combine_quint_pr_path]:
-    Source: 'tools-check-domain/src/lib.rs', lines 299:0-311:1
+    Source: 'tools-check-domain/src/lib.rs', lines 302:0-314:1
     Visibility: public -/
 def combine_quint_pr_path
   (state : QuintPrDiffState) (kind : QuintPrPathKind) :
@@ -164,7 +165,7 @@ def combine_quint_pr_path
   | QuintPrDiffState.HasQuintCheckPath => ok QuintPrDiffState.HasQuintCheckPath
 
 /-- [tools_check_domain::should_run_quint_pr_checks]:
-    Source: 'tools-check-domain/src/lib.rs', lines 314:0-327:1
+    Source: 'tools-check-domain/src/lib.rs', lines 317:0-330:1
     Visibility: public -/
 def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
   match input.event with

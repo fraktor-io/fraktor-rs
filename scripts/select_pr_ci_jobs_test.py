@@ -983,11 +983,22 @@ class CiWorkflowWiringTests(unittest.TestCase):
         for tooling_path in (
             "tools/xtask/Cargo.lock",
             "tools/xtask/xtask/src/main.rs",
+            "tools/xtask/xtask/src/workspace_crates.rs",
+            "tools/xtask/src/lib.rs",
             "scripts/select_pr_ci_jobs.py",
         ):
             self.assertTrue(
                 mod.needs_quint_pr_checks("pull_request", [tooling_path], base_ref="main"),
                 tooling_path,
+            )
+        for unrelated_path in (
+            "tools/xtask/xtask/src/workspace_crates_test.rs",
+            "tools/xtask/xtask/src/lean_layout.rs",
+            "tools/xtask/tools-check-domain/src/lib.rs",
+        ):
+            self.assertFalse(
+                mod.needs_quint_pr_checks("pull_request", [unrelated_path], base_ref="main"),
+                unrelated_path,
             )
         self.assertFalse(
             mod.needs_quint_pr_checks("merge_group", ["quint-fixtures/stream_byte_reader_le.json"], base_ref="main")

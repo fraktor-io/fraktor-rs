@@ -48,6 +48,7 @@ QUINT_PR_CHECKS_PATTERNS: tuple[str, ...] = tuple(
     *.qnt quint-fixtures/* quint-verify/* quint-verify.json mbt-replays/* mbt-replays.json
     tools/xtask/Cargo.lock tools/xtask/src/bin/quint-pr-specs.rs tools/xtask/quint-pr-specs-domain/*
     tools/xtask/src/quint_content.rs tools/xtask/xtask/src/main.rs tools/xtask/xtask/src/quint_fixtures*
+    tools/xtask/xtask/src/workspace_crates.rs tools/xtask/src/lib.rs
     tools/xtask/quint-fixtures-domain/* scripts/quint-check-specs.sh scripts/select_pr_ci_jobs.py
     package.json package-lock.json patches/* .github/actions/quint-evaluator/* .github/workflows/ci.yml
     """.split()

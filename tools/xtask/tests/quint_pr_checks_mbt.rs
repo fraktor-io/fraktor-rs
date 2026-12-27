@@ -34,9 +34,11 @@ const SELECTOR: &str = r#"
 import json, sys
 sys.path.insert(0, "scripts")
 import select_pr_ci_jobs as jobs
-event, base_ref, paths = json.loads(sys.argv[1])
+event, base_ref, paths, folded = json.loads(sys.argv[1])
 print(json.dumps({
-    "pathRequires": bool(paths) and jobs._is_quint_pr_check_path(jobs._normalize_path(paths[-1])),
+    "pathRequires": bool(paths) and all(
+        jobs._is_quint_pr_check_path(jobs._normalize_path(path)) for path in paths[-folded:]
+    ),
     "docsOnly": jobs.docs_only(event, paths, base_ref=base_ref),
     "runs": jobs.needs_quint_pr_checks(event, paths, base_ref=base_ref),
 }))
@@ -109,6 +111,8 @@ struct Replay {
   ci_event: String,
   source:   String,
   paths:    Vec<&'static str>,
+  /// How many of `paths` the last fold added.
+  folded:   usize,
   diff:     QuintPrDiffState,
   view:     StateView,
   log:      Log,
@@ -134,25 +138,29 @@ fn diff_label(diff: QuintPrDiffState) -> &'static str {
   }
 }
 
-/// A path of the kind that the spec names, inside or outside the documentation.
-fn path_of(kind: &str, documentation: bool) -> (&'static str, QuintPrPathKind) {
+/// The shared xtask modules that find the product crates for `quint-pr-specs` (#3021).
+const XTASK_DISCOVERY_PATHS: [&str; 2] = ["tools/xtask/xtask/src/workspace_crates.rs", "tools/xtask/src/lib.rs"];
+
+/// The paths of the kind that the spec names, inside or outside the documentation.
+fn paths_of(kind: &str, documentation: bool) -> (&'static [&'static str], QuintPrPathKind) {
   match (kind, documentation) {
-    | ("invalid_path", false) => ("crates/../lib.rs", QuintPrPathKind::InvalidPath),
-    | ("quint_spec", false) => ("tools/xtask/specs/quint_pr_checks.qnt", QuintPrPathKind::QuintSpec),
-    | ("quint_fixture", false) => ("quint-fixtures/tools_check.json", QuintPrPathKind::QuintFixture),
-    | ("quint_fixture", true) => ("quint-fixtures/README.md", QuintPrPathKind::QuintFixture),
-    | ("quint_verify", false) => ("quint-verify/quint_pr_checks.json", QuintPrPathKind::QuintVerify),
-    | ("quint_verify", true) => ("quint-verify/README.md", QuintPrPathKind::QuintVerify),
-    | ("mbt_replay", false) => ("mbt-replays/quint-pr-checks.json", QuintPrPathKind::MbtReplay),
-    | ("mbt_replay", true) => ("mbt-replays/README.md", QuintPrPathKind::MbtReplay),
-    | ("quint_tooling", false) => ("scripts/select_pr_ci_jobs.py", QuintPrPathKind::QuintTooling),
-    | ("quint_tooling", true) => ("patches/README.md", QuintPrPathKind::QuintTooling),
-    | ("trace_json", false) => ("tools/xtask/tests/spec_kind_traces.json", QuintPrPathKind::TraceJson),
-    | ("trace_json", true) => ("website/a_traces.json", QuintPrPathKind::TraceJson),
-    | ("scoped_json", false) => ("tools/xtask/tests/workflows.json", QuintPrPathKind::ScopedJson),
-    | ("scoped_json", true) => ("tools/doc-semantic-verify/package.json", QuintPrPathKind::ScopedJson),
-    | ("other", false) => ("crates/actor/kernel/src/lib.rs", QuintPrPathKind::Other),
-    | ("other", true) => ("README.md", QuintPrPathKind::Other),
+    | ("invalid_path", false) => (&["crates/../lib.rs"], QuintPrPathKind::InvalidPath),
+    | ("quint_spec", false) => (&["tools/xtask/specs/quint_pr_checks.qnt"], QuintPrPathKind::QuintSpec),
+    | ("quint_fixture", false) => (&["quint-fixtures/tools_check.json"], QuintPrPathKind::QuintFixture),
+    | ("quint_fixture", true) => (&["quint-fixtures/README.md"], QuintPrPathKind::QuintFixture),
+    | ("quint_verify", false) => (&["quint-verify/quint_pr_checks.json"], QuintPrPathKind::QuintVerify),
+    | ("quint_verify", true) => (&["quint-verify/README.md"], QuintPrPathKind::QuintVerify),
+    | ("mbt_replay", false) => (&["mbt-replays/quint-pr-checks.json"], QuintPrPathKind::MbtReplay),
+    | ("mbt_replay", true) => (&["mbt-replays/README.md"], QuintPrPathKind::MbtReplay),
+    | ("quint_tooling", false) => (&["scripts/select_pr_ci_jobs.py"], QuintPrPathKind::QuintTooling),
+    | ("quint_tooling", true) => (&["patches/README.md"], QuintPrPathKind::QuintTooling),
+    | ("xtask_discovery", false) => (&XTASK_DISCOVERY_PATHS, QuintPrPathKind::XtaskDiscovery),
+    | ("trace_json", false) => (&["tools/xtask/tests/spec_kind_traces.json"], QuintPrPathKind::TraceJson),
+    | ("trace_json", true) => (&["website/a_traces.json"], QuintPrPathKind::TraceJson),
+    | ("scoped_json", false) => (&["tools/xtask/tests/workflows.json"], QuintPrPathKind::ScopedJson),
+    | ("scoped_json", true) => (&["tools/doc-semantic-verify/package.json"], QuintPrPathKind::ScopedJson),
+    | ("other", false) => (&["crates/actor/kernel/src/lib.rs"], QuintPrPathKind::Other),
+    | ("other", true) => (&["README.md"], QuintPrPathKind::Other),
     | unknown => panic!("the spec folds no path {unknown:?}"),
   }
 }
@@ -164,6 +172,7 @@ impl Replay {
       ci_event: String::new(),
       source:   String::new(),
       paths:    Vec::new(),
+      folded:   0,
       diff:     QuintPrDiffState::Empty,
       view:     StateView {
         docs_only:     false,
@@ -183,7 +192,7 @@ impl Replay {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("repository root");
     let output = Command::new("python3")
       .current_dir(root)
-      .args(["-B", "-c", SELECTOR, &json!([self.ci_event, base_ref, paths]).to_string()])
+      .args(["-B", "-c", SELECTOR, &json!([self.ci_event, base_ref, paths, self.folded]).to_string()])
       .output()
       .expect("start python3");
     assert!(output.status.success(), "select_pr_ci_jobs.py: {}", String::from_utf8_lossy(&output.stderr));
@@ -194,17 +203,21 @@ impl Replay {
     ci_event.clone_into(&mut self.ci_event);
     source.clone_into(&mut self.source);
     self.paths.clear();
+    self.folded = 0;
     self.diff = if source == "listed" { QuintPrDiffState::Empty } else { QuintPrDiffState::Unavailable };
     false
   }
 
   fn fold(&mut self, kind: &str, documentation: bool) -> bool {
-    let (path, expected) = path_of(kind, documentation);
-    let kind = classify_quint_pr_path(path);
-    assert_eq!(kind, expected, "{path}");
-    self.paths.push(path);
-    self.diff = combine_quint_pr_path(self.diff, kind);
-    path_requires_quint_pr_checks(kind)
+    let (paths, expected) = paths_of(kind, documentation);
+    for path in paths {
+      let classified = classify_quint_pr_path(path);
+      assert_eq!(classified, expected, "{path}");
+      self.paths.push(path);
+      self.diff = combine_quint_pr_path(self.diff, classified);
+    }
+    self.folded = paths.len();
+    path_requires_quint_pr_checks(expected)
   }
 
   /// Decides with both selectors and records the answer.
@@ -378,6 +391,20 @@ fn skip_failed_diff_diverges() {
 #[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn ignore_invalid_path_diverges() {
   assert_eq!(divergence("ignoreInvalidPathMutantTest"), Divergence {
+    step:   2,
+    event:  "FoldPath".into(),
+    fields: vec![
+      ("diff", "no_quint_check_path".into(), "has_quint_check_path".into()),
+      ("pathRequires", "false".into(), "true".into()),
+      ("runs", "false".into(), "true".into()),
+    ],
+  });
+}
+
+#[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
+fn ignore_xtask_discovery_diverges() {
+  assert_eq!(divergence("ignoreXtaskDiscoveryMutantTest"), Divergence {
     step:   2,
     event:  "FoldPath".into(),
     fields: vec![

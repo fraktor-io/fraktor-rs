@@ -129,6 +129,11 @@ theorem path_requires_quint_pr_checks_iff (k : QuintPrPathKind) :
 theorem invalid_path_requires_quint_pr_checks :
     path_requires_quint_pr_checks .InvalidPath = ok true := rfl
 
+/-- `exactlyRequiringKindsRequire` at `"xtask_discovery"`: a change to a shared xtask discovery module
+requires the job (#3021). -/
+theorem xtask_discovery_requires_quint_pr_checks :
+    path_requires_quint_pr_checks .XtaskDiscovery = ok true := rfl
+
 /-- `absorbingDiffs`: `Unavailable` and `HasQuintCheckPath` absorb every further path. -/
 theorem combine_quint_pr_path_absorbing (k : QuintPrPathKind) :
     combine_quint_pr_path .Unavailable k = ok .Unavailable ∧
@@ -155,6 +160,13 @@ theorem requiring_path_forces_quint_pr_checks (s : QuintPrDiffState) (k : QuintP
         should_run_quint_pr_checks ⟨.PullRequest, false, s'⟩) = ok true := by
   cases s <;> cases k <;>
     simp_all [combine_quint_pr_path, path_requires_quint_pr_checks, should_run_quint_pr_checks]
+
+/-- `requiringPathRuns` at `"xtask_discovery"`: from any diff state, a change to a shared xtask
+discovery module makes a non-documentation pull request run the job (#3021). -/
+theorem xtask_discovery_forces_quint_pr_checks (s : QuintPrDiffState) :
+    (do let s' ← combine_quint_pr_path s .XtaskDiscovery
+        should_run_quint_pr_checks ⟨.PullRequest, false, s'⟩) = ok true :=
+  requiring_path_forces_quint_pr_checks s .XtaskDiscovery (by simp)
 
 /-- `foldMonotoneFromNonEmpty`: once a non-empty diff requires the job, no further path cancels it. -/
 theorem combine_quint_pr_path_monotone (s : QuintPrDiffState) (k : QuintPrPathKind)

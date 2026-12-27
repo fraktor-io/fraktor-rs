@@ -251,6 +251,8 @@ pub enum QuintPrPathKind {
   MbtReplay,
   /// Scripts, checker sources, Node packages, and CI files that `quint-pr-checks` runs.
   QuintTooling,
+  /// `tools/xtask` modules that find the product crates for `quint-pr-specs` and other commands (#3021).
+  XtaskDiscovery,
   /// `*_traces.json`
   TraceJson,
   /// `{crates,tools,examples}/**/*.json`
@@ -290,6 +292,7 @@ pub fn path_requires_quint_pr_checks(kind: QuintPrPathKind) -> bool {
     | QuintPrPathKind::QuintVerify
     | QuintPrPathKind::MbtReplay
     | QuintPrPathKind::QuintTooling
+    | QuintPrPathKind::XtaskDiscovery
     | QuintPrPathKind::TraceJson
     | QuintPrPathKind::ScopedJson => true,
   }
@@ -346,6 +349,9 @@ pub fn classify_quint_pr_path(path: &str) -> QuintPrPathKind {
   }
   if is_quint_tooling_path(path) {
     return QuintPrPathKind::QuintTooling;
+  }
+  if matches!(path, "tools/xtask/xtask/src/workspace_crates.rs" | "tools/xtask/src/lib.rs") {
+    return QuintPrPathKind::XtaskDiscovery;
   }
   if path.ends_with("_traces.json") {
     return QuintPrPathKind::TraceJson;
@@ -488,13 +494,14 @@ mod tests {
     );
   }
 
-  const QUINT_PR_KINDS: [QuintPrPathKind; 9] = [
+  const QUINT_PR_KINDS: [QuintPrPathKind; 10] = [
     QuintPrPathKind::InvalidPath,
     QuintPrPathKind::QuintSpec,
     QuintPrPathKind::QuintFixture,
     QuintPrPathKind::QuintVerify,
     QuintPrPathKind::MbtReplay,
     QuintPrPathKind::QuintTooling,
+    QuintPrPathKind::XtaskDiscovery,
     QuintPrPathKind::TraceJson,
     QuintPrPathKind::ScopedJson,
     QuintPrPathKind::Other,
@@ -537,6 +544,8 @@ mod tests {
       ("patches/quint.patch", QuintPrPathKind::QuintTooling),
       (".github/actions/quint-evaluator/action.yml", QuintPrPathKind::QuintTooling),
       (".github/workflows/ci.yml", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/xtask/src/workspace_crates.rs", QuintPrPathKind::XtaskDiscovery),
+      ("tools/xtask/src/lib.rs", QuintPrPathKind::XtaskDiscovery),
       ("docs/a_traces.json", QuintPrPathKind::TraceJson),
       ("crates/actor/kernel/tests/a_traces.json", QuintPrPathKind::TraceJson),
       ("crates/actor/kernel/tests/a.json", QuintPrPathKind::ScopedJson),
@@ -550,6 +559,8 @@ mod tests {
       ("website/package.json", QuintPrPathKind::Other),
       (".github/workflows/lean-verify.yml", QuintPrPathKind::Other),
       ("a.qnt.md", QuintPrPathKind::Other),
+      ("tools/xtask/xtask/src/workspace_crates_test.rs", QuintPrPathKind::Other),
+      ("tools/xtask/tools-check-domain/src/lib.rs", QuintPrPathKind::Other),
     ];
     for (path, expected) in cases {
       assert_eq!(classify_quint_pr_path(path), expected, "{path}");

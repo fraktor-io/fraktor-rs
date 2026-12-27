@@ -18,6 +18,7 @@
     "quint-pr-checks-skip-empty-diff-negative",
     "quint-pr-checks-skip-failed-diff-negative",
     "quint-pr-checks-ignore-invalid-path-negative",
+    "quint-pr-checks-ignore-xtask-discovery-negative",
     "quint-pr-checks-run-merge-group-negative",
     "quint-pr-checks-run-docs-only-negative"
   ]
