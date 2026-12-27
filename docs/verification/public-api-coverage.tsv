@@ -403,6 +403,8 @@ pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_e
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
+pub const fn fraktor_actor_kernel_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
+pub const fn fraktor_actor_kernel_domain::executor::RunsBeforeYield::new(runs_per_yield: u32) -> Self	runs-before-yield
 pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
@@ -11367,6 +11369,7 @@ pub struct fraktor_actor_kernel_domain::event::StackTraceDecision	stack-trace-de
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
 pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain
+pub struct fraktor_actor_kernel_domain::executor::RunsBeforeYield	runs-before-yield
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order
 pub struct fraktor_actor_kernel_domain::fsm::FsmMachineState	fsm-transition

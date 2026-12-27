@@ -105,7 +105,8 @@ ALLOWED = {
     PORT: set(),
     ADAPTOR_EMBASSY: {PORT, KERNEL},
     ADAPTOR_STD: {PORT},
-    ADAPTOR_TOKIO: {PORT},
+    # The worker asks the kernel domain when it yields (#2298).
+    ADAPTOR_TOKIO: {PORT, KERNEL_DOMAIN},
     ADAPTOR_WASM: {PORT, KERNEL},
     KERNEL_DOMAIN: set(),
     KERNEL: {PORT, KERNEL_DOMAIN},
