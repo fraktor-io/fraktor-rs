@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Full command stashes in typed persistence (StashManagement.scala:54-72).
+
+use alloc::format;
+use core::{any::type_name, num::NonZeroU64};
+
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_typed::{context::ActorContext, stash::StashOverflowError};
+use fraktor_persistence_domain::effector::{
+  decide_typed_stash_overflow, TypedStashOverflowOutcome, TypedStashOverflowStrategy,
+};
+use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
+use spin::Mutex;
+
+use super::{DroppedCommand, Input};
+
+pub(crate) fn handle_typed_stash_overflow<M: Send + 'static>(
+  ctx: &mut dyn ActorContext<M>,
+  settings: &PersistenceConfig,
+  input: Input<M>,
+) -> Result<(), ActorError> {
+  let strategy = TypedStashOverflowStrategy::from_general_strategy(settings.stash_overflow_strategy);
+  match decide_typed_stash_overflow(strategy) {
+    | TypedStashOverflowOutcome::DropAndPublish => {
+      let name = match &input {
+        | Input::Command(_) => type_name::<M>(),
+        | Input::Erased(value) => {
+          value.downcast_ref::<Message>().map_or_else(type_name::<M>, Message::payload_type_name)
+        },
+        | Input::Stop(_) => return Ok(()),
+      };
+      ctx.log().warn(&format!("Stash buffer is full, dropping message [{name}]"));
+      drop_input(ctx, input, "Stash buffer is full");
+      Ok(())
+    },
+    | TypedStashOverflowOutcome::FailActor => {
+      let capacity = settings.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
+      Err(ActorError::from(StashOverflowError::new::<M>(capacity as usize)))
+    },
+  }
+}
+
+pub(crate) fn drop_input<M: Send + 'static>(ctx: &mut dyn ActorContext<M>, input: Input<M>, reason: &str) {
+  let message = match input {
+    | Input::Command(command) => Message::from_envelope(DroppedCommand::new(command)),
+    | Input::Erased(message) => Message::new(Mutex::new(message)),
+    | Input::Stop(_) => return,
+  };
+  ctx.publish_dropped(message, reason);
+}

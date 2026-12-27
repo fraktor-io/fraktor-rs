@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/typed/specs/interface/typed_stash_overflow_contract.qnt",
+  "source": "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-typed",
+  "target": "effector",
+  "job": "quint",
+  "step": "Persistence typed effector MBT",
+  "test": "typed_stash_overflow_mbt_test::rejects_silent_loss_and_ignored_failure"
+}

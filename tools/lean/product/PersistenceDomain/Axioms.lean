@@ -32,6 +32,10 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.command_gate_spec
 #print axioms PersistenceDomain.Proofs.command_with_backlog_gate_spec
 #print axioms PersistenceDomain.Proofs.command_with_backlog_unbounded_never_overflows
+#print axioms PersistenceDomain.Proofs.drop_strategy_never_fails_actor
+#print axioms PersistenceDomain.Proofs.fail_strategy_always_fails_actor
+#print axioms PersistenceDomain.Proofs.consistent_with_general_strategy
+#print axioms PersistenceDomain.Proofs.typed_stash_setting_round_trip
 #print axioms PersistenceDomain.Proofs.stash_overflow_strategy_spec
 #print axioms PersistenceDomain.Proofs.classic_stash_capacity_spec
 #print axioms PersistenceDomain.Proofs.response_deliver_spec

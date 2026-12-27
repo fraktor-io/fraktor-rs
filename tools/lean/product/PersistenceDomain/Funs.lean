@@ -550,6 +550,69 @@ def effector.eventsourced_mode.EventsourcedMode.internal_stash_decision
     then ok effector.command_decision.CommandDecision.Stash
     else ok effector.command_decision.CommandDecision.Overflow
 
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::stops_actor]:
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_strategy.rs', lines 71:2-73:3
+    Visibility: public -/
+def
+  effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.stops_actor
+  (self : effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy) :
+  Result Bool
+  := do
+  match self with
+  | effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Drop =>
+    ok false
+  | effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Fail =>
+    ok true
+
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_outcome::decide_typed_stash_overflow]:
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_outcome.rs', lines 32:0-38:1
+    Visibility: public -/
+def effector.typed_stash_overflow_outcome.decide_typed_stash_overflow
+  (strategy :
+  effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy) :
+  Result effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome
+  := do
+  let b ←
+    effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.stops_actor
+      strategy
+  if b
+  then
+    ok
+      effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome.FailActor
+  else
+    ok
+      effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome.DropAndPublish
+
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::from_general_strategy]:
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_strategy.rs', lines 53:2-58:3
+    Visibility: public -/
+def
+  effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.from_general_strategy
+  (strategy : effector.stash_overflow_strategy.StashOverflowStrategy) :
+  Result effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
+  := do
+  match strategy with
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Fail =>
+    ok effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Fail
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Discard =>
+    ok effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Drop
+  | effector.stash_overflow_strategy.StashOverflowStrategy.Reply =>
+    ok effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Drop
+
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_strategy::{fraktor_persistence_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy}::into_general_strategy]:
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_strategy.rs', lines 62:2-67:3
+    Visibility: public -/
+def
+  effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.into_general_strategy
+  (self : effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy) :
+  Result effector.stash_overflow_strategy.StashOverflowStrategy
+  := do
+  match self with
+  | effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Drop =>
+    ok effector.stash_overflow_strategy.StashOverflowStrategy.Discard
+  | effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy.Fail =>
+    ok effector.stash_overflow_strategy.StashOverflowStrategy.Fail
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::{fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria}::new]:
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 39:2-41:3
     Visibility: public -/

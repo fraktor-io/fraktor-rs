@@ -41,15 +41,15 @@ use fraktor_persistence_kernel::{
   },
 };
 use fraktor_persistence_port::snapshot::SnapshotSelection;
-use spin::Mutex;
 
 use crate::{
   internal::{
     ack_replay_batch, cancel_replay, delete_events, delete_snapshots, deliver_config_signal,
-    deliver_config_signal_logged, deliver_failed_write_signal, from_snapshot_selection, load_snapshot, recovery_bounds,
-    replay_events, return_recovery_permit, save_snapshot, start_recovery_timer, try_return_recovery_permit,
-    AdmitOutcome, ContinuationBehavior, DroppedCommand, EffectorCell, IncarnationReply, Input, PersistContinuation,
-    RecoveryTickEvent, SignalGuard, SnapshotAfterPersist, StoredContinuation,
+    deliver_config_signal_logged, deliver_failed_write_signal, drop_input, from_snapshot_selection,
+    handle_typed_stash_overflow, load_snapshot, recovery_bounds, replay_events, return_recovery_permit, save_snapshot,
+    start_recovery_timer, try_return_recovery_permit, AdmitOutcome, ContinuationBehavior, EffectorCell,
+    IncarnationReply, Input, PersistContinuation, RecoveryTickEvent, SignalGuard, SnapshotAfterPersist,
+    StoredContinuation,
   },
   signal::{DeletionTarget, EffectorSignal, EventSourcedSignal, SnapshotMetadata},
   EffectorError, EventRejectedError, EventSourcedEffector, JournalFailureError, RecoveryTimedOutError,
@@ -735,9 +735,18 @@ where
       },
       | AdmitOutcome::Stashed => Ok(Behaviors::same()),
       | AdmitOutcome::Overflow(input) => {
-        ctx.log().warn("Stash buffer is full, dropping message");
-        Self::drop_input(ctx, input, "Stash buffer is full");
-        Ok(Behaviors::same())
+        let settings = &self.cell.setup.config.persistence;
+        match handle_typed_stash_overflow(ctx, settings, input) {
+          | Ok(()) => Ok(Behaviors::same()),
+          | Err(error) => {
+            // PostStop cannot see that a replay was active after the phase ends.
+            if self.cell.is_replaying_events() {
+              cancel_replay(&self.cell);
+            }
+            try_return_recovery_permit(&self.cell);
+            self.fail(ctx, error, true)
+          },
+        }
       },
       | AdmitOutcome::Unhandled(input) => {
         match input {
@@ -905,17 +914,8 @@ where
   fn discard(ctx: &mut dyn ActorContext<M>, input: Input<M>) {
     match input {
       | Input::Command(command) => ctx.send_to_dead_letters(command),
-      | input => Self::drop_input(ctx, input, "The aggregate stopped"),
+      | input => drop_input(ctx, input, "The aggregate stopped"),
     }
-  }
-
-  fn drop_input(ctx: &mut dyn ActorContext<M>, input: Input<M>, reason: &str) {
-    let message = match input {
-      | Input::Command(command) => Message::from_envelope(DroppedCommand::new(command)),
-      | Input::Erased(message) => Message::new(Mutex::new(message)),
-      | Input::Stop(_) => return,
-    };
-    ctx.publish_dropped(message, reason);
   }
 
   /// Handles signals across all four phases (`RequestingRecoveryPermit.scala:69-75`,

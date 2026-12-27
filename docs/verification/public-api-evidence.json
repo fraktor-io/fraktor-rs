@@ -2587,6 +2587,26 @@
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
+  "persistence-typed-stash-overflow": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#drop_strategy_never_fails_actor",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#fail_strategy_always_fails_actor",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#consistent_with_general_strategy",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#typed_stash_setting_round_trip"
+    ],
+    "mbt": [
+      "persistence-typed-stash-overflow"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/effector/typed_stash_overflow_strategy_test.rs#typed_policy_defaults_to_drop_and_accepts_only_drop_or_fail",
+      "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#default_drop_names_the_rejected_command_and_preserves_the_first",
+      "crates/persistence/typed/tests/effector/typed_stash_overflow_mbt_test.rs#fail_returns_the_only_permit_without_dropping"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/interface/typed_stash_overflow_contract.qnt#invariant"
+    ],
+    "scope": "A full typed persistence stash reports the rejected command by type and publishes a dropped event by default. The fail policy raises a stash overflow error and releases the recovery permit."
+  },
   "persistence-write-coordination": {
     "pbt": [
       "crates/persistence/kernel/tests/persistence_kernel_test.rs#write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection"
