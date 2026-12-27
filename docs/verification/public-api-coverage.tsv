@@ -4477,7 +4477,9 @@ pub fn fraktor_actor_port::DispatcherExecutor::offer(&self, task: Runnable) -> R
 pub fn fraktor_actor_port::DispatcherExecutor::shutdown(&self)	runnable
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
+pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	pinned-dispatcher-life
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
+pub fn fraktor_actor_port::DispatcherExecutorFactory::makes_thread_pool(&self, settings: &ExecutorSettings) -> bool	pinned-dispatcher-life
 pub fn fraktor_actor_port::DispatcherExecutorFactory::numbered_by(&self, _numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>>	thread-names
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports

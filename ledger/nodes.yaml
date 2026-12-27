@@ -3118,6 +3118,12 @@ nodes:
     - test: a_rejected_suspend_and_restart_name_their_receiver_after_the_dispatcher
       kind: auxiliary
       reason: "#2398 で追加した、suspend と restart を断られたときの 2 つの報告を確かめる補助試験（Dispatch.scala:150-163）。原典のケースではない。"
+    - test: a_rejected_message_reports_why_the_executor_refused_its_mailbox
+      kind: auxiliary
+      reason: "#3051 で追加した、メッセージのための実行の登録を 2 回断られたとき、受け手の報告も 2 回目の断りの理由を原因に持つことを確かめる補助試験（Dispatcher.scala:159-165、actor/dungeon/Dispatch.scala:136-149）。原典のケースではない。"
+    - test: a_rejection_at_the_end_of_a_run_is_logged_with_the_reason_of_the_executor
+      kind: auxiliary
+      reason: "#3051 で追加した、run の終わりの再登録を 2 回断られたとき、未処理の例外の報告も 2 回目の断りの理由を原因に持つことを確かめる補助試験（Mailbox.scala:262-272、ActorSystem.scala:875-880）。原典のケースではない。"
     - test: a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread
       kind: auxiliary
       reason: "#2398 で追加した、run の終わりの再登録を断られたときに、1 つ目の報告のあとで系のログが未処理の例外としてスレッドの名前とともに出すことを確かめる補助試験（Mailbox.scala:262-272、ActorSystem.scala:875-880）。原典のケースではない。"

@@ -237,6 +237,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "router_resizer_start_mbt_test",
       "--test",
+      "pinned_dispatcher_life_mbt_test",
+      "--test",
       "thread_names_mbt_test",
       "--test",
       "scheduler_task_hand_over_mbt_test",

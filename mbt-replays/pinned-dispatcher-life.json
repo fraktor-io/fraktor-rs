@@ -1,0 +1,23 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+  "source": "crates/actor/bundle/tests/pinned_dispatcher_life_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
+    "crates/actor/kernel/src/kernel/dispatch/pool/pool_attachment.rs",
+    "crates/actor/kernel/src/kernel/executor/timing/actor_dispatcher.rs"
+  ],
+  "role": "positive",
+  "negative_controls": [
+    "pinned-dispatcher-life-mutants",
+    "pinned-dispatcher-life-stop-mutant",
+    "pinned-dispatcher-life-timeout-mutant"
+  ],
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "pinned_dispatcher_life_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "test": "a_pinned_dispatcher_lives_as_in_the_model"
+}

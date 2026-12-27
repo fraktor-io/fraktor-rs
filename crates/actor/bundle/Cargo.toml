@@ -472,6 +472,10 @@ name = "test_fsm_ref_decision_mbt_test"
 path = "tests/test_fsm_ref_decision_mbt_test.rs"
 
 [[test]]
+name = "pinned_dispatcher_life_mbt_test"
+path = "tests/pinned_dispatcher_life_mbt_test.rs"
+
+[[test]]
 name = "thread_names_mbt_test"
 path = "tests/thread_names_mbt_test.rs"
 

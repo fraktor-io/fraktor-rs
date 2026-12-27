@@ -2342,6 +2342,15 @@
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
+  "pinned-dispatcher-life": {
+    "mbt": [
+      "pinned-dispatcher-life"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt#invariant"
+    ],
+    "scope": "The executor of a pinned dispatcher (#3051). create_pinned_with_settings makes its one thread, with the section of the dispatcher when makes_thread_pool says that the factory makes a thread-pool-executor of it. The first work makes the executor, a shutdown action of the scheduler takes it away once neither the actor nor a task uses it, and later work makes a new one, also after the actor has stopped. The pinned-dispatcher-life MBT replays these steps on a real ActorSystem with the threads of ThreadPoolExecutorFactory. The tests check the keep-alive-time and the allow-core-timeout of the section, that its pool sizes do not count, and the warning for any other executor."
+  },
   "pool-drain": {
     "lean": [
       "tools/lean/product/PoolDrain/Proofs.lean#decide_refines",

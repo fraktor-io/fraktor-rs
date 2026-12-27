@@ -1,0 +1,18 @@
+{
+  "issue": 3051,
+  "behavior": "A task that somebody hands to the dispatcher of a stopped pinned actor runs on a thread of that dispatcher, which makes its executor again when its shutdown-timeout has taken the first one",
+  "spec": "crates/actor/kernel/specs/boundary/pinned_dispatcher_life_boundary.qnt",
+  "module": "pinned_dispatcher_life_boundary",
+  "run": "aLateTaskMakesTheThreadAgainTest",
+  "replay": "pinned-dispatcher-life",
+  "evidence": {
+    "operation": "Stop a pinned actor, let the shutdown action of its dispatcher run, and give a task to the dispatcher that its ActorContext handed out",
+    "observation": "The task runs on a new thread of the pinned dispatcher, and the next shutdown action takes that thread too",
+    "pending": {
+      "quint": "Locally, quint test passes aLateTaskMakesTheThreadAgainTest and the mutant runs. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, a_pinned_dispatcher_lives_as_in_the_model passes. The CI job URL is filled in after merge.",
+      "rust": "Locally, a_late_task_leaves_the_model_that_sends_it_elsewhere names the action and the thread of mutantTaskElsewhere. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix, a_late_task_of_a_stopped_pinned_actor_runs_on_a_new_thread_of_its_dispatcher finds the task on the default dispatcher."
+    }
+  }
+}
