@@ -29,9 +29,7 @@
 // ran it late (FSM.scala:147-149). The FSM accepts a mark as soon as the timer
 // fires, so the model has no mailbox.
 module fsm_timer_cadence {
-  // `FSM.TimerMode` (FSM.scala:110-130): `SingleMode` does not repeat,
-  // `FixedDelayMode` and `FixedRateMode` do.
-  type TimerMode = Single | FixedDelay | FixedRate
+  import fsm_timer_types.* from "./fsm_timing_contract"
 
   // The timer named "T". `active` says whether the machine's timer table
   // holds it (`isTimerActive`). `due` is when the scheduler next runs its
@@ -84,7 +82,11 @@ module fsm_timer_cadence {
     w' = { now: 0, timerGen: 0, timer: NO_TIMER, delivered: 0 }
   }
 
-  pure def repeats(mode: TimerMode): bool = mode != Single
+  pure def repeats(mode: TimerMode): bool = match mode {
+    | Single => false
+    | FixedDelay => true
+    | FixedRate => true
+  }
 
   // FSM.scala:596-605 (`startTimer`): the start cancels the timer of the same
   // name, takes the next generation, and schedules the first run one delay
