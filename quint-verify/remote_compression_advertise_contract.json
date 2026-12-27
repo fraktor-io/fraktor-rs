@@ -1,6 +1,6 @@
 {
   "spec": "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt",
-  "main": "remote_compression_advertise",
+  "main": "remote_compression_advertise_contract",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 48,

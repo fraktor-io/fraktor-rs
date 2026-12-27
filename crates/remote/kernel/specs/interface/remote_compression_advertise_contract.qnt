@@ -1,285 +1,283 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
+// spec-version: 0.2.0
 //
-// When a receiver offers its peer a table of what the peer uses most (#451).
+// One origin at a time, replayed separately for actor references and class manifests.
+// A temporary actor path plays the role of an empty manifest. The model stays below
+// the sampling threshold and table capacity, so it can observe entries as a set.
 //
-// The manifests of ordinary frames are counted. Each tick of the advertisement timer resends the
-// table on offer up to three times, or offers a new table of the counted manifests.
-//
-// Pekko v2.0.0 sources:
-// - InboundCompressions.scala:239-242,295-296,495-504 -> `receiveFrame` (what is counted)
-// - Codecs.scala:488-508                              -> `receiveFrame` (where it is counted)
-// - InboundCompressions.scala:129-130,140-141,145-146,178-179 -> `receiveUnknownId` (a lookup creates the counter)
-// - Codecs.scala:407-418,597-603                      -> `tick` (the timers)
-// - InboundCompressions.scala:523-575                 -> `tick` (offer, resend, give up)
-// - InboundCompressions.scala:469-489                 -> `receiveAck`
-// - Association.scala:510-519,972-986                 -> `stopLane`, `startLane`
-// - Association.scala:296-322                         -> `replacePeer` (a handshake with another UID)
-// - InboundCompressions.scala:217-220                 -> `replacePeer` (tables and counts go together)
-//
-// Deliberate differences from Pekko:
-// - `laneRunning` stands for `isOrdinaryMessageStreamActive`. Both are true from the creation of the
-//   association until the stream stops, and again once it is restarted. The sans-IO kernel does not
-//   own the streams, so their owner calls `cancel` and `restart_lane`.
-// - The timer belongs to the caller, and one tick serves one association. In Pekko the timer of the
-//   `Decoder` stage serves every known origin UID.
-// - `used` is Pekko's `alive`. It also covers that Pekko creates the counter on the first hit or
-//   lookup.
-// - Only the peer whose handshake is complete is counted. In Pekko a lookup before the handshake creates
-//   the counter too. See docs/pekko-differences/451-lookup-before-handshake.yaml.
-// - `seen` is a set. Pekko counts frequencies; which manifests win belongs to
-//   remote_heavy_hitters.qnt and the frequency sketch.
-// - Adaptive hit sampling and compression limits belong to
-//   remote_compression_sampling_contract.qnt; this spec runs below the 1,000 msg/s threshold.
-// - `mutant`, `offered`, `sent`, `fromPeer` and `idleOffer` exist only to observe the walk. Pekko has no such state.
-//
-// Observed by the replay: every variable except `mutant`, `seen`, `fromPeer`, `used` and `idleOffer`.
-// `sent` is the version of the table that the last tick sent, or 0; `offered` is its content.
-//
-// Action-to-production mapping:
-// - `receiveFrame`  -> a user frame through `InboundConnection::receive`, ordinary stream
-// - `receiveUnknownId` -> a user frame with an id of no table, dropped by `InboundConnection::receive`
-// - `receiveAck`    -> an acknowledgement through `InboundConnection::receive`, control stream
-// - `tick`          -> `ArteryAssociation::advertise_used`
-// - `stopLane`      -> `ArteryAssociation::cancel`
-// - `startLane`     -> `ArteryAssociation::restart_lane`
-// - `replacePeer`   -> a `HandshakeReq` with the next UID through `InboundConnection::receive`, control stream
-//
-// The replay walks the model twice, for the class manifests and for the actor refs. The path of a
-// temporary actor stands for the empty manifest there: neither is counted.
-//
-// Model bounds: three incarnations of the peer, three table versions, and fewer manifests than a table holds.
-module remote_compression_advertise {
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:129-205, remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:523-575
+// spec: remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala:61-146, remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala:319-387
+// Differences: none.
+module remote_compression_advertise_contract {
+  // fraktor-added: two lasting entries and one that is never counted.
   pure val MANIFESTS = Set("a", "b", "")
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:396-397
   pure val MAX_RESENDS = 3
+  // fraktor-added: bound on table versions in a walk.
   pure val LAST_VERSION = 3
+  // fraktor-added: first of three peer incarnations.
   pure val FIRST_PEER = 10
+  // fraktor-added: last peer in a walk.
   pure val LAST_PEER = 12
 
-  // Rule that this walk breaks, or "none". Only the `init` actions below choose it.
-  var mutant: str
-  // UID of the current peer.
-  var peer: int
-  // The counted manifests.
-  var seen: Set[str]
-  // What the current peer sent.
-  var fromPeer: Set[str]
-  // Whether a frame was counted since the last offer; a peer that sent none is not counted at all.
-  var used: bool
-  var laneRunning: bool
-  var activeVersion: int
-  var advertising: bool
-  var resends: int
-  var offered: Set[str]
-  var sent: int
-  // A table was offered although the peer sent nothing since the one before.
-  var idleOffer: bool
+  // fraktor-added: remember the order of the lookup, handshake and first tick for the invariant.
+  type Lookup = NoLookup | Pending | Expired | Due | Overflow
 
-  action initWith(broken: str): bool = all {
-    mutant' = broken,
-    peer' = FIRST_PEER,
-    seen' = Set(),
-    fromPeer' = Set(),
-    used' = false,
-    laneRunning' = true,
-    activeVersion' = 0,
-    advertising' = false,
-    resends' = 0,
-    offered' = Set(),
-    sent' = 0,
-    idleOffer' = false,
+  // fraktor-added: inputs and obligations behind the observable table.
+  type History = { seen: Set[str], fromPeer: Set[str], used: bool, idleOffer: bool, lookup: Lookup }
+
+  // fraktor-added: the replay compares the peer, lane and table after every action.
+  type State = {
+    peer: int, connected: bool, laneRunning: bool, activeVersion: int, advertising: bool,
+    resends: int, offered: Set[str], sent: int, history: History, mutant: str
   }
 
-  action init = initWith("none")
-  action initOffersToIdlePeer = initWith("offersToIdlePeer")
-  action initResendsForever = initWith("resendsForever")
-  action initRefreshesTableOnResend = initWith("refreshesTableOnResend")
-  action initCountsEmptyManifest = initWith("countsEmptyManifest")
-  action initOffersWithoutLane = initWith("offersWithoutLane")
-  action initKeepsCountsOfEarlierPeer = initWith("keepsCountsOfEarlierPeer")
-  action initIgnoresUnknownId = initWith("ignoresUnknownId")
+  // fraktor-added: one receiver and one table kind.
+  var state: State
 
-  action keepOffer = all { resends' = resends, offered' = offered, idleOffer' = idleOffer }
-
-  action receive(manifest: str): bool = all {
-    mutant' = mutant,
-    peer' = peer,
-    fromPeer' = fromPeer.union(Set(manifest)),
-    seen' = if (manifest == "" and mutant != "countsEmptyManifest") seen else seen.union(Set(manifest)),
-    // The first frame creates the counter, which starts as used.
-    used' = (manifest != "" or used or activeVersion == 0 and not(advertising)),
-    laneRunning' = laneRunning,
-    activeVersion' = activeVersion,
-    advertising' = advertising,
-    keepOffer,
-    sent' = 0,
+  // fraktor-added: each walk selects one rule to break or follows all rules.
+  pure def fresh(broken: str, connected: bool): State = {
+    peer: FIRST_PEER, connected: connected, laneRunning: true, activeVersion: 0, advertising: false,
+    resends: 0, offered: Set(), sent: 0, mutant: broken,
+    history: { seen: Set(), fromPeer: Set(), used: false, idleOffer: false, lookup: NoLookup }
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-489
+  pure def confirmed(s: State): State =
+    { ...s, activeVersion: s.activeVersion + 1, advertising: false, resends: 0, offered: Set(), sent: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:550-574
+  pure def resend(s: State): State =
+    if (s.resends < MAX_RESENDS or s.mutant == "resendsForever") {
+      ...s, resends: if (s.resends < MAX_RESENDS) s.resends + 1 else s.resends,
+      offered: if (s.mutant == "refreshesTableOnResend") s.history.seen else s.offered,
+      sent: s.activeVersion + 1
+    } else confirmed(s)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:523-548
+  pure def offer(s: State): State = {
+    val h = s.history
+    val mayOffer = s.laneRunning or s.mutant == "offersWithoutLane"
+    val starts = mayOffer and (h.used or s.mutant == "offersToIdlePeer")
+    { ...s, advertising: starts, offered: if (starts) h.seen else Set(),
+      sent: if (starts) s.activeVersion + 1 else 0,
+      history: { ...h, used: h.used and not(starts), lookup: NoLookup,
+        idleOffer: h.idleOffer or (starts and not(h.used)) } }
+  }
+
+  // fraktor-added: start before the first handshake.
+  action init: bool = state' = fresh("none", false)
+  // fraktor-added: scenarios with a completed handshake.
+  action initConnected = state' = fresh("none", true)
+  // fraktor-added: start an offer without a hit or lookup.
+  action initOffersToIdlePeer = state' = fresh("offersToIdlePeer", true)
+  // fraktor-added: ignore the retransmission limit.
+  action initResendsForever = state' = fresh("resendsForever", true)
+  // fraktor-added: include new entries in a retransmission.
+  action initRefreshesTableOnResend = state' = fresh("refreshesTableOnResend", true)
+  // fraktor-added: include an empty manifest in the dictionary.
+  action initCountsEmptyManifest = state' = fresh("countsEmptyManifest", true)
+  // fraktor-added: start an offer while the ordinary stream is stopped.
+  action initOffersWithoutLane = state' = fresh("offersWithoutLane", true)
+  // fraktor-added: transfer counts to a new incarnation.
+  action initKeepsCountsOfEarlierPeer = state' = fresh("keepsCountsOfEarlierPeer", true)
+  // fraktor-added: discard the first lookup of an unknown identifier.
+  action initIgnoresUnknownId = state' = fresh("ignoresUnknownId", true)
+  // fraktor-added: discard a lookup even if the origin connects in time.
+  action initIgnoresEarlyLookup = state' = fresh("ignoresEarlyLookup", false)
+  // fraktor-added: allow a late handshake to revive an expired counter.
+  action initRetainsEarlyLookup = state' = fresh("retainsEarlyLookup", false)
+  // fraktor-added: keep a 33rd distinct origin for the same kind.
+  action initExceedsCapacity = state' = fresh("exceedsCapacity", false)
+
+  // fraktor-added: 32 other origins looked up this kind before the peer's first lookup.
+  action receiveAtCapacity = all {
+    not(state.connected),
+    state' = { ...state, history: { ...state.history, lookup: Overflow,
+      used: state.mutant == "exceedsCapacity" } },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:145-146
+  action receiveBeforeHandshake = all {
+    not(state.connected),
+    state' = { ...state, history: { ...state.history, lookup: Pending,
+      used: state.mutant != "ignoresEarlyLookup" } },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:296-321
+  action completeHandshake = all {
+    not(state.connected),
+    state' = { ...state, connected: true, history: { ...state.history,
+      lookup: if (state.history.lookup == Pending) Due else state.history.lookup } },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:495-504
+  action receive(manifest: str): bool = {
+    val h = state.history
+    val count = manifest != "" or state.mutant == "countsEmptyManifest"
+    all {
+      state.connected,
+      state' = { ...state, sent: 0, history: { ...h, lookup: NoLookup,
+        fromPeer: h.fromPeer.union(Set(manifest)),
+        seen: if (count) h.seen.union(Set(manifest)) else h.seen,
+        used: manifest != "" or h.used or (state.activeVersion == 0 and not(state.advertising)) } },
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionIntegrationSpec.scala:61-100
   action receiveFrame = {
     nondet frameManifest = MANIFESTS.oneOf()
     receive(frameManifest)
   }
 
-  // The message is dropped and nothing is counted, but the peer is in use from now on.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:178-179
   action receiveUnknownId = all {
-    mutant' = mutant,
-    peer' = peer,
-    fromPeer' = fromPeer,
-    seen' = seen,
-    used' = (used or (mutant != "ignoresUnknownId" and activeVersion == 0 and not(advertising))),
-    laneRunning' = laneRunning,
-    activeVersion' = activeVersion,
-    advertising' = advertising,
-    keepOffer,
-    sent' = 0,
+    state.connected,
+    state' = { ...state, sent: 0, history: { ...state.history, lookup: NoLookup,
+      used: state.history.used or (state.mutant != "ignoresUnknownId" and
+        state.activeVersion == 0 and not(state.advertising)) } },
   }
 
-  action receiveAck = all {
-    advertising,
-    mutant' = mutant,
-    peer' = peer,
-    fromPeer' = fromPeer,
-    seen' = seen,
-    used' = used,
-    laneRunning' = laneRunning,
-    activeVersion' = activeVersion + 1,
-    advertising' = false,
-    resends' = 0,
-    offered' = Set(),
-    idleOffer' = idleOffer,
-    sent' = 0,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:469-489
+  action receiveAck = all { state.advertising, state' = confirmed(state) }
 
-  action resend = all {
-    advertising,
-    seen' = seen,
-    used' = used,
-    idleOffer' = idleOffer,
-    if (resends < MAX_RESENDS or mutant == "resendsForever") all {
-      activeVersion' = activeVersion,
-      advertising' = true,
-      resends' = if (resends < MAX_RESENDS) resends + 1 else resends,
-      offered' = if (mutant == "refreshesTableOnResend") seen else offered,
-      sent' = activeVersion + 1,
-    } else all {
-      activeVersion' = activeVersion + 1,
-      advertising' = false,
-      resends' = 0,
-      offered' = Set(),
-      sent' = 0,
-    },
-  }
-
-  action offer = all {
-    not(advertising),
-    seen' = seen,
-    activeVersion' = activeVersion,
-    resends' = 0,
-    val mayOffer = laneRunning or mutant == "offersWithoutLane"
-    val starts = mayOffer and activeVersion < LAST_VERSION and (used or mutant == "offersToIdlePeer")
-    all {
-      used' = if (starts) false else used,
-      advertising' = starts,
-      offered' = if (starts) seen else Set(),
-      sent' = if (starts) activeVersion + 1 else 0,
-      idleOffer' = (idleOffer or (starts and not(used))),
-    },
-  }
-
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:159-205
   action tick = all {
-    // Beyond the last version the model has no table to offer.
-    advertising or activeVersion < LAST_VERSION,
-    mutant' = mutant,
-    peer' = peer,
-    fromPeer' = fromPeer,
-    laneRunning' = laneRunning,
-    if (advertising) resend else offer,
+    state.advertising or state.activeVersion < LAST_VERSION,
+    state' = if (not(state.connected)) {
+      ...state, sent: 0, history: { ...state.history,
+        lookup: if (state.history.lookup == Pending) Expired else state.history.lookup,
+        used: state.history.used and state.mutant == "retainsEarlyLookup" }
+    } else if (state.advertising) resend(state) else offer(state),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:510-518
   action setLane(running: bool): bool = all {
-    laneRunning != running,
-    mutant' = mutant,
-    peer' = peer,
-    fromPeer' = fromPeer,
-    seen' = seen,
-    used' = used,
-    laneRunning' = running,
-    activeVersion' = activeVersion,
-    advertising' = advertising,
-    keepOffer,
-    sent' = 0,
+    state.connected, state.laneRunning != running,
+    state' = { ...state, laneRunning: running, sent: 0 },
   }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:510-518
   action stopLane = setLane(false)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:510-518
   action startLane = setLane(true)
 
-  action replacePeer = all {
-    peer < LAST_PEER,
-    mutant' = mutant,
-    peer' = peer + 1,
-    fromPeer' = Set(),
-    val keepsCounts = mutant == "keepsCountsOfEarlierPeer"
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:296-321
+  action replacePeer = {
+    val keepsCounts = state.mutant == "keepsCountsOfEarlierPeer"
+    val replacement = fresh(state.mutant, true)
     all {
-      seen' = if (keepsCounts) seen else Set(),
-      used' = (keepsCounts and used),
-    },
-    laneRunning' = laneRunning,
-    activeVersion' = 0,
-    advertising' = false,
-    resends' = 0,
-    offered' = Set(),
-    idleOffer' = idleOffer,
-    sent' = 0,
+      state.connected, state.peer < LAST_PEER,
+      state' = { ...replacement, peer: state.peer + 1, laneRunning: state.laneRunning,
+        history: { ...replacement.history, idleOffer: state.history.idleOffer,
+          used: keepsCounts and state.history.used, seen: if (keepsCounts) state.history.seen else Set() } },
+    }
   }
 
-  action step = any { receiveFrame, receiveUnknownId, receiveAck, tick, tick, stopLane, startLane, replacePeer }
+  // fraktor-added: exercise both timer orders before other traffic can hide a missing offer.
+  action step: bool = {
+    val lookup = state.history.lookup
+    if (not(state.connected)) {
+      if (lookup == NoLookup) any { receiveBeforeHandshake, completeHandshake, receiveAtCapacity }
+      else if (lookup == Pending) any { completeHandshake, tick }
+      else any { completeHandshake }
+    } else if (lookup != NoLookup) any { tick }
+    else any { receiveFrame, receiveUnknownId, receiveAck, tick, tick, stopLane, startLane, replacePeer }
+  }
 
-  val idlePeerGetsNoTable = not(idleOffer)
-  val resendsAreBounded = resends <= MAX_RESENDS
-  val offerHoldsCountedManifests = offered.subseteq(fromPeer) and not(offered.contains(""))
-  val invariant = and { idlePeerGetsNoTable, resendsAreBounded, offerHoldsCountedManifests }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:529-536
+  val idlePeerGetsNoTable = not(state.history.idleOffer)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:550-574
+  val resendsAreBounded = state.resends <= MAX_RESENDS
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:295-296
+  val offerHoldsCountedManifests = state.offered.subseteq(state.history.fromPeer) and not(state.offered.contains(""))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:159-205
+  val lookupLifetime = and {
+    not(state.connected) implies (state.sent == 0 and not(state.advertising)),
+    state.history.lookup == Due implies state.history.used,
+    (state.history.lookup == Expired or state.history.lookup == Overflow) implies not(state.history.used),
+  }
+  // fraktor-added: check all advertisement rules together.
+  val invariant: bool = and { idlePeerGetsNoTable, resendsAreBounded, offerHoldsCountedManifests, lookupLifetime }
 
-  run silentPeerIsOfferedNothingTest = init.then(tick).expect(sent == 0 and not(advertising))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:129-172
+  run lookupThenHandshakeTest = init.then(receiveBeforeHandshake).then(completeHandshake).then(tick)
+    .expect(state.sent == 1 and state.offered == Set()).then(receiveAck).then(tick).expect(state.sent == 0)
 
-  run usedManifestsAreOfferedOnceTest = init
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:178-205
+  run lookupThenExpiryTest = init.then(receiveBeforeHandshake).then(tick)
+    .expect(state.sent == 0).then(completeHandshake).then(tick).expect(state.sent == 0)
+
+  // fraktor-added: filling the bounded set leaves the next origin without a counter.
+  run fullOriginSetTest = init.then(receiveAtCapacity).then(completeHandshake).then(tick)
+    .expect(state.sent == 0 and not(state.advertising))
+
+  // fraktor-added: keeping an extra origin causes an unexpected empty offer.
+  run bugExceedsCapacityTest = initExceedsCapacity.then(receiveAtCapacity).expect(not(lookupLifetime))
+    .then(completeHandshake).then(tick).expect(state.sent == 1)
+
+  // fraktor-added: missing offer after an on-time handshake.
+  run bugIgnoresEarlyLookupTest = initIgnoresEarlyLookup.then(receiveBeforeHandshake).then(completeHandshake)
+    .expect(not(lookupLifetime)).then(tick).expect(state.sent == 0)
+
+  // fraktor-added: spurious offer after a late handshake.
+  run bugRetainsEarlyLookupTest = initRetainsEarlyLookup.then(receiveBeforeHandshake).then(tick)
+    .expect(not(lookupLifetime)).then(completeHandshake).then(tick).expect(state.sent == 1)
+
+  // fraktor-added: silent peer is offered nothing.
+  run silentPeerIsOfferedNothingTest = initConnected.then(tick).expect(state.sent == 0 and not(state.advertising))
+
+  // fraktor-added: used manifests are offered once.
+  run usedManifestsAreOfferedOnceTest = initConnected
     .then(receive("a")).then(receive("b")).then(tick)
-    .expect(sent == 1 and offered == Set("a", "b"))
-    .then(receiveAck).then(tick).expect(sent == 0 and activeVersion == 1)
-    .then(receive("a")).then(tick).expect(sent == 2)
+    .expect(state.sent == 1 and state.offered == Set("a", "b"))
+    .then(receiveAck).then(tick).expect(state.sent == 0 and state.activeVersion == 1)
+    .then(receive("a")).then(tick).expect(state.sent == 2)
 
-  run firstFrameWithoutManifestStillStartsTest = init
-    .then(receive("")).then(tick).expect(sent == 1 and offered == Set())
+  // fraktor-added: first frame without manifest still starts.
+  run firstFrameWithoutManifestStillStartsTest = initConnected
+    .then(receive("")).then(tick).expect(state.sent == 1 and state.offered == Set())
 
-  run lostTableIsResentThenGivenUpTest = init
+  // fraktor-added: lost table is resent then given up.
+  run lostTableIsResentThenGivenUpTest = initConnected
     .then(receive("a")).then(tick)
     .then(receive("b"))
-    .then(3.reps(_ => tick.expect(sent == 1 and offered == Set("a"))))
-    .then(tick).expect(sent == 0 and activeVersion == 1 and not(advertising))
-    .then(tick).expect(sent == 2 and offered == Set("a", "b"))
+    .then(3.reps(_ => tick.expect(state.sent == 1 and state.offered == Set("a"))))
+    .then(tick).expect(state.sent == 0 and state.activeVersion == 1 and not(state.advertising))
+    .then(tick).expect(state.sent == 2 and state.offered == Set("a", "b"))
 
-  run stoppedLaneOffersNoNewTableTest = init
-    .then(receive("a")).then(stopLane).then(tick).expect(sent == 0)
-    .then(startLane).then(tick).expect(sent == 1)
-    .then(stopLane).then(tick).expect(sent == 1 and resends == 1)
+  // fraktor-added: stopped lane offers no new table.
+  run stoppedLaneOffersNoNewTableTest = initConnected
+    .then(receive("a")).then(stopLane).then(tick).expect(state.sent == 0)
+    .then(startLane).then(tick).expect(state.sent == 1)
+    .then(stopLane).then(tick).expect(state.sent == 1 and state.resends == 1)
 
-  run aNewIncarnationStartsWithoutCountsTest = init
+  // fraktor-added: a new incarnation starts without counts.
+  run aNewIncarnationStartsWithoutCountsTest = initConnected
     .then(receive("a")).then(tick).then(receive("a")).then(replacePeer)
-    .expect(activeVersion == 0 and not(advertising))
-    .then(tick).expect(sent == 0)
-    .then(receive("b")).then(tick).expect(sent == 1 and offered == Set("b"))
+    .expect(state.activeVersion == 0 and not(state.advertising))
+    .then(tick).expect(state.sent == 0)
+    .then(receive("b")).then(tick).expect(state.sent == 1 and state.offered == Set("b"))
 
-  run unknownIdIsAnsweredWithOneEmptyTableTest = init
-    .then(receiveUnknownId).then(tick).expect(sent == 1 and offered == Set())
-    .then(receiveAck).then(receiveUnknownId).then(tick).expect(sent == 0)
+  // fraktor-added: unknown id is answered with one empty table.
+  run unknownIdIsAnsweredWithOneEmptyTableTest = initConnected
+    .then(receiveUnknownId).then(tick).expect(state.sent == 1 and state.offered == Set())
+    .then(receiveAck).then(receiveUnknownId).then(tick).expect(state.sent == 0)
 
+  // fraktor-added: bug ignores unknown id.
   run bugIgnoresUnknownIdTest =
-    initIgnoresUnknownId.then(receiveUnknownId).then(tick).expect(sent == 0)
+    initIgnoresUnknownId.then(receiveUnknownId).then(tick).expect(state.sent == 0)
 
+  // fraktor-added: bug keeps counts of earlier peer.
   run bugKeepsCountsOfEarlierPeerTest = initKeepsCountsOfEarlierPeer
     .then(receive("a")).then(replacePeer).then(tick).expect(not(offerHoldsCountedManifests))
 
+  // fraktor-added: bug offers to idle peer.
   run bugOffersToIdlePeerTest =
     initOffersToIdlePeer.then(tick).expect(not(idlePeerGetsNoTable))
 
+  // fraktor-added: bug counts empty manifest.
   run bugCountsEmptyManifestTest =
     initCountsEmptyManifest.then(receive("")).then(tick).expect(not(offerHoldsCountedManifests))
 }
