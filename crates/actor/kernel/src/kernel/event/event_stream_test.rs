@@ -71,6 +71,8 @@ mod event_stream_stdout_logger_mbt_test;
 mod event_stream_subscriptions_mbt_test;
 mod event_stream_unsubscribe_order_mbt_test;
 mod event_stream_unsubscriber_mbt_test;
+#[cfg(feature = "blocking-api")]
+mod logger_startup_wait_mbt_test;
 
 use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::supervision::ActorError;
