@@ -398,11 +398,11 @@ fn rejects_a_quint_connect_helper_whose_states_are_always_equal() {
 
 #[test]
 fn rejects_a_quint_connect_helper_that_does_not_check_the_divergence_of_a_mutant() {
-  const CHECK: &str = "assert_eq!(replay(replayed.path(), run, driver()), Err((*diverges).into()), \"{name}\");";
+  const CHECK: &str = "assert_eq!(replay(run, Trace::Live(&trace), driver()), Err((*diverges).into()), \"{name}\");";
   let weakened = [
-    "drop((replay(replayed.path(), run, driver()), diverges));",
-    "assert!(replay(replayed.path(), run, driver()).is_err(), \"{name}: {diverges}\");",
-    "assert_eq!(replay(replayed.path(), run, driver()).is_err(), !diverges.is_empty(), \"{name}\");",
+    "drop((replay(run, Trace::Live(&trace), driver()), diverges));",
+    "assert!(replay(run, Trace::Live(&trace), driver()).is_err(), \"{name}: {diverges}\");",
+    "assert_eq!(replay(run, Trace::Live(&trace), driver()).is_err(), !diverges.is_empty(), \"{name}\");",
     "assert_eq!(without_expects(diverges), *diverges, \"{name}\");",
     "assert_eq!(Err::<usize, _>(without_expects(diverges)), Err((*diverges).into()), \"{name}\");",
   ];
