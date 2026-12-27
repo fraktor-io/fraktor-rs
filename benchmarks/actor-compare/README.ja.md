@@ -185,6 +185,17 @@ Criterion は `0.5.1`、Tokio は `1.54.1`。使用した依存の全バージ�
 
 `uptime` の load average は開始時が `13.80, 14.85, 17.59`、終了時が `14.66, 14.89, 16.57`。実行前後に記録した 1 分平均は 12.51〜18.02。マシンを共有していたため、`heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` を 5 回実行し、偶数回は実装順を反転した。各ケースは 500 ms ウォームアップし、計測目標を 1 秒にした。Criterion は 15 サンプルに必要な時間が目標を超えるケースも計測した。
 
+## Linux でのプロファイル
+
+[`.github/workflows/profile-actor-compare.yml`](../../.github/workflows/profile-actor-compare.yml) は、`fraktor_classic_std` の単一送信（`tell_throughput`）と往復（`ping_pong`）を `ubuntu-latest` でプロファイルする。起動は手動（`workflow_dispatch`）だけ。中で動くスクリプトは、`perf` と `jq` のある Linux マシンならどこでも使える。
+
+```sh
+sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
+```
+
+スクリプトは、ベンチマークのコードを変えずに、フレームポインターを付けてビルドしたバイナリを実行する。そのため、1 操作あたりの時間は日次の表とわずかに違うことがある。1 操作あたりの CPU 時間とコンテキストスイッチの回数、CPU 時間を使う関数（`cpu-clock` のサンプル）、スレッドが待ちに入る関数（全コンテキストスイッチの記録）を報告する。出力ディレクトリには、フレームグラフのツールで読める折り畳んだスタック（`cpu.folded`、`blocked-count.folded`、`blocked-ns.folded`）も残る。仮想マシンにはハードウェアカウンターが無いことが多いので、使うのはソフトウェアイベントだけ。カーネルが割り込みを止めている間に時刻が来た `cpu-clock` のサンプルは、割り込みを再開した場所に数えられる。カーネル関数の値は目安として読む。
+
 ## 追加計測で見た制限要因
 
 往復・単一送信・4 送信者の各シナリオから 1 ケースを選び、上の集計とは別に `--profile-time 5` で実行した。macOS の `sample` で 3 秒間、1 ms 間隔でスタックを採取した。

@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Actor Compare Profile
+
+# Started by hand only: it must not take a runner from pull requests or the merge queue (#101).
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scenario of benchmarks/actor-compare to profile (fraktor_classic_std)
+        type: choice
+        options:
+          - both
+          - single_sender
+          - ping_pong
+        default: both
+      duration_secs:
+        description: Seconds of CPU sampling per scenario, 5 to 60
+        type: string
+        default: '15'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: profile-actor-compare-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    name: Profile fraktor_classic_std
+    # The runner of bench-actor-compare.yml, so that the profile explains its figures.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      # `linux-perf` does not depend on the kernel release, and `libc6-dbg` names the functions of
+      # the stripped C library.
+      - name: Install perf
+        uses: ./.github/actions/apt-install
+        with:
+          packages: linux-perf libc6-dbg
+      # The two settings let perf read kernel stacks without root.
+      - name: Let perf read kernel stacks
+        run: |
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      - name: Profile and show the hot functions
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+          DURATION_SECS: ${{ inputs.duration_secs }}
+        run: scripts/profile_actor_compare.sh "$SCENARIO" "$DURATION_SECS" "$RUNNER_TEMP/actor-compare-profile"
+      # A failed run keeps its logs and the scenario that was already profiled.
+      - name: Upload the profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: actor-compare-profile-results
+          path: ${{ runner.temp }}/actor-compare-profile
+          if-no-files-found: warn
+          retention-days: 30
