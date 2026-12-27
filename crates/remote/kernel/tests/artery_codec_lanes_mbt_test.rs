@@ -95,6 +95,8 @@ impl Harness {
       | other => panic!("unknown message {other}"),
     };
     self.frame = self.stream.encode(packet);
+    let failures = usize::from(tag == "EncodeError");
+    assert_eq!(self.stream.take_reports().len(), failures, "reported encoding failures of {tag}");
   }
   fn consume(&mut self) {
     let frame = self.frame.take().expect("frame from encoder");

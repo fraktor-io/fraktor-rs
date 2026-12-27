@@ -20,7 +20,7 @@
 #[path = "outbound_connection_test.rs"]
 mod tests;
 
-use super::EnvelopeEncoder;
+use super::{EncodeFailure, EnvelopeEncoder};
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
@@ -163,7 +163,7 @@ where
       message: RemoteMessage::User(envelope.message()),
       sender: envelope.sender(),
     };
-    self.send(&instrumented, |this, out| this.write_user_frame(envelope, &instrumented, tables, out));
+    self.send(&instrumented, |this, out| this.write_user_frame(envelope, &instrumented, tables, out).ok());
   }
 
   /// Sends a control message, which has neither a recipient nor a sender.
@@ -245,13 +245,13 @@ where
     instrumented: &InstrumentedMessage<'_, M>,
     tables: Option<&AssociationCompression>,
     frame: &mut Vec<u8>,
-  ) -> Option<()> {
+  ) -> Result<(), EncodeFailure<S::Error>> {
     let message = envelope.message();
     let limit = self.frame_limit();
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
     let encoder = EnvelopeEncoder { origin_uid: self.origin_uid, limit };
-    let serializer = self.serializer.identifier(message).ok()?;
-    let manifest = self.serializer.manifest(message).ok()?;
+    let serializer = self.serializer.identifier(message).map_err(EncodeFailure::Serializer)?;
+    let manifest = self.serializer.manifest(message).map_err(EncodeFailure::Manifest)?;
     let metadata = self.instruments.serialize(instrumented, Self::metadata_room(limit));
     let header = encoder.header(envelope, tables, serializer, &manifest, metadata)?;
     encoder.write(&header, &self.serializer, message, frame)

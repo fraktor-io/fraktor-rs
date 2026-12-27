@@ -16,8 +16,8 @@
 
 //! Compressed headers and bounded frame encoding (Codecs.scala:126-173).
 
-use super::outbound_connection::append_chunk;
-use crate::kernel::envelope::{EnvelopeHeader, HeaderRef, OutboundEnvelope};
+use super::{outbound_connection::append_chunk, EncodeFailure};
+use crate::kernel::envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope};
 use crate::kernel::{
   compression::{AssociationCompression, OutboundCompression},
   control::ControlCodec,
@@ -33,14 +33,14 @@ pub(crate) struct EnvelopeEncoder {
 }
 
 impl EnvelopeEncoder {
-  pub(crate) fn header<'a, M>(
+  pub(crate) fn header<'a, M, E>(
     &self,
     envelope: &'a OutboundEnvelope<M>,
     tables: Option<&AssociationCompression>,
     serializer: u32,
     manifest: &'a str,
     metadata: Option<Vec<u8>>,
-  ) -> Option<EnvelopeHeader<&'a str>> {
+  ) -> Result<EnvelopeHeader<&'a str>, EncodeFailure<E>> {
     let limit = self.limit;
     let actor_refs = tables.map(|tables| tables.actor_refs().outbound());
     let manifests = tables.map(|tables| tables.manifests().outbound());
@@ -57,37 +57,43 @@ impl EnvelopeEncoder {
       header.actor_ref_table_version = tables.actor_refs().outbound().table().version().value();
       header.manifest_table_version = tables.manifests().outbound().table().version().value();
     }
-    Some(header)
+    Ok(header)
   }
 
-  pub(crate) fn write<M>(
+  pub(crate) fn write<M, S: RemoteSerializerPort<M>>(
     &self,
     header: &EnvelopeHeader<&str>,
-    serializer: &impl RemoteSerializerPort<M>,
+    serializer: &S,
     message: &M,
     frame: &mut Vec<u8>,
-  ) -> Option<()> {
+  ) -> Result<(), EncodeFailure<S::Error>> {
     let limit = self.limit;
-    ControlCodec::write_frame(header, &[], frame).ok()?;
+    ControlCodec::write_frame(header, &[], frame).map_err(EncodeFailure::Header)?;
     let header_size = frame.len() - FrameLength::WIDTH;
-    let mut remaining = Some(FrameLimits::remaining_after(Some(limit), header_size)?);
-    serializer.serialize(message, &mut |bytes| remaining = append_chunk(frame, remaining, bytes)).ok()?;
-    let size = limit - remaining?;
+    let mut remaining = FrameLimits::remaining_after(Some(limit), header_size);
+    if remaining.is_none() {
+      return Err(EncodeFailure::Oversized);
+    }
+    let written = serializer.serialize(message, &mut |bytes| remaining = append_chunk(frame, remaining, bytes));
+    // In Pekko the full buffer throws while the serializer still writes, so this comes first.
+    let size = limit - remaining.ok_or(EncodeFailure::Oversized)?;
+    written.map_err(EncodeFailure::Payload)?;
     frame[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(size as u32));
-    Some(())
+    Ok(())
   }
 
-  /// The id of `text` in `table`, or its literal; `None` when the literal cannot fit the frame.
-  fn reference<'a>(
+  /// The id of `text` in `table`, or its literal when that can fit the frame.
+  fn reference<'a, E>(
     table: Option<&OutboundCompression<Arc<str>>>,
     text: &'a str,
     limit: usize,
-  ) -> Option<HeaderRef<&'a str>> {
+  ) -> Result<HeaderRef<&'a str>, EncodeFailure<E>> {
     let id = table.and_then(|table| table.compress(text).1);
     match id.and_then(|id| u16::try_from(id).ok()) {
-      | Some(id) => Some(HeaderRef::Compressed(id)),
-      | None if text.len() > limit.min(usize::from(u16::MAX)) => None,
-      | None => Some(HeaderRef::Literal(text)),
+      | Some(id) => Ok(HeaderRef::Compressed(id)),
+      | None if text.len() > usize::from(u16::MAX) => Err(EncodeFailure::Header(EnvelopeError::InvalidLiteral)),
+      | None if text.len() > limit => Err(EncodeFailure::Oversized),
+      | None => Ok(HeaderRef::Literal(text)),
     }
   }
 }

@@ -24,19 +24,24 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use alloc::boxed::Box;
+use super::encode_failure_log::EncodeFailureLog;
+use alloc::{boxed::Box, string::ToString};
+use core::fmt::Debug;
 use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, sync::Arc};
 use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
 use crate::kernel::{
-  connection::EnvelopeEncoder,
+  connection::{EncodeFailure, EnvelopeEncoder},
   envelope::{CodecAssociation, EnvelopeBufferPool, PooledFrame, ReusableOutboundEnvelope},
   instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
   serialization::{ArteryMessageSerializer, SerializerIdentities},
 };
 
 /// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
+///
+/// It logs to the event stream why a message got no frame, and also publishes an oversized one as
+/// `Dropped`. A system message without a frame fails the stage.
 pub struct EncoderStage<M, S> {
   system: WeakActorSystem,
   origin_uid: u64,
@@ -82,8 +87,8 @@ impl<M, S> EncoderStage<M, S> {
 
 impl<M, S> FlowStage for EncoderStage<M, S>
 where
-  M: Send + 'static,
-  S: RemoteSerializerPort<M> + Clone + Send + Sync + 'static,
+  M: Send + Sync + 'static,
+  S: RemoteSerializerPort<M, Error: Debug> + Clone + Send + Sync + 'static,
 {
   type Mat = NotUsed;
 
@@ -100,6 +105,7 @@ where
     let association = Arc::clone(&self.association);
     let serializer = self.serializer.clone();
     let mut instruments = (self.instruments)();
+    let failures = EncodeFailureLog(self.system.clone());
     Ok(stage("Artery.Encoder", input, output, cx, move |lease: ReusableOutboundEnvelope<M>, cx| {
       let env = lease.envelope();
       let mut frame = PooledFrame::new(Arc::clone(&pool), pool.acquire());
@@ -109,8 +115,8 @@ where
       let start = instruments.start_time();
       let mut system = false;
       let encoded = (|| {
-        let id = serializer.identifier(msg).ok()?;
-        let manifest = serializer.manifest(msg).ok()?;
+        let id = serializer.identifier(msg).map_err(EncodeFailure::Serializer)?;
+        let manifest = serializer.manifest(msg).map_err(EncodeFailure::Manifest)?;
         let control = id == serializers.artery();
         system = control && manifest == ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST;
         let metadata = instruments.serialize(&instrumented, encoder.limit.saturating_sub(FixedHeader::WIDTH + 4));
@@ -121,26 +127,27 @@ where
         }?;
         encoder.write(&header, &serializer, msg, frame.bytes_mut())
       })();
-      if encoded.is_none() && system {
-        return Err(StreamError::from_message("Failed to serialize system message"));
+      let Err(failure) = encoded.map_err(EncodeFailure::into_text) else {
+        let size = frame.bytes().len() - FrameLength::WIDTH;
+        instruments.message_sent(&instrumented, size, instruments.time_since(start));
+        return forward(cx, Some(frame));
+      };
+      drop(frame);
+      if system {
+        let error = StreamError::from_message(failure.to_string());
+        failures.system(msg, failure);
+        return Err(error);
       }
-      let output = encoded.map(|()| {
-        instruments.message_sent(
-          &instrumented,
-          frame.bytes().len() - FrameLength::WIDTH,
-          instruments.time_since(start),
-        );
-        frame
-      });
-      forward(cx, output)
+      failures.user(lease, failure, encoder.limit);
+      forward::<PooledFrame>(cx, None)
     }))
   }
 }
 
 impl<M, S> TypedFlowStage for EncoderStage<M, S>
 where
-  M: Send + 'static,
-  S: RemoteSerializerPort<M> + Clone + Send + Sync + 'static,
+  M: Send + Sync + 'static,
+  S: RemoteSerializerPort<M, Error: Debug> + Clone + Send + Sync + 'static,
 {
   type In = ReusableOutboundEnvelope<M>;
   type Out = PooledFrame;

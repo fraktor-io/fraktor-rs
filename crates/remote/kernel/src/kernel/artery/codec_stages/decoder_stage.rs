@@ -17,6 +17,7 @@
 //! Resolve the inbound header before partitioning (Codecs.scala:420-627).
 
 use alloc::boxed::Box;
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
@@ -35,13 +36,21 @@ use fraktor_stream_kernel::{
   },
 };
 
-use super::{encoder_stage as logic, remote_recipients::RemoteRecipients};
+use super::{
+  encoder_stage as logic,
+  remote_recipients::{RemoteRecipients, RETRY},
+};
 use crate::kernel::{
   compression::AssociationCompression,
   envelope::{CodecAssociation, EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, LaneEnvelope, PooledFrame},
   serialization::{ActorRefResolveCache, RemoteDaemonLookup, SerializerIdentities},
   sync::LockCell,
 };
+
+/// Adapts the sampling to the rate of the last second, also while no frame arrives
+/// (Codecs.scala:407-409,580-595).
+const SAMPLING: TimerKey = TimerKey::new(1);
+const SAMPLING_INTERVAL: Duration = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
 
 /// Decodes framed headers, resolves actor references and samples compression hits per peer.
 ///
@@ -113,10 +122,6 @@ struct Decoder {
 
 impl Decoder {
   fn samples(&mut self) -> bool {
-    let now = (self.clock)();
-    if now.saturating_sub(self.sampler.tick_timestamp_nanos()) >= HitSampler::NANOS_PER_SECOND {
-      self.sampler = self.sampler.on_tick(now);
-    }
     let (next, sample) = self.sampler.record_message(true);
     self.sampler = next;
     sample
@@ -162,7 +167,10 @@ impl Shared {
 }
 
 impl TimerHandler for Shared {
-  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError> {
+    if key != RETRY {
+      return self.advance(|decoder| decoder.sampler = decoder.sampler.on_tick((decoder.clock)()));
+    }
     match self.advance(|decoder| decoder.recipients.retry())? {
       | Some(envelope) => logic::forward(cx, Some(envelope)),
       | None => Ok(()),
@@ -208,6 +216,11 @@ impl FlowStage for DecoderStage {
         | Some(envelope) => logic::forward(cx, envelope),
         | None => logic::forward::<LaneEnvelope<PooledFrame>>(cx, None),
       }
+    });
+    let sampling = timers.clone();
+    stage.set_pre_start(move |_| {
+      sampling.schedule_with_fixed_delay(SAMPLING, SAMPLING_INTERVAL, SAMPLING_INTERVAL);
+      Ok(())
     });
     stage.set_post_stop(move || {
       drop(shared.0.with(Option::take));

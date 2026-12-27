@@ -34,7 +34,7 @@ use crate::kernel::{
   serialization::ActorRefResolveCache,
 };
 
-const RETRY: TimerKey = TimerKey::new(0);
+pub(super) const RETRY: TimerKey = TimerKey::new(0);
 
 /// The references of one decoder. It accepts no frame while an envelope waits.
 pub(super) struct RemoteRecipients {

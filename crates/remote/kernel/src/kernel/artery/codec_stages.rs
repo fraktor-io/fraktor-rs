@@ -20,7 +20,9 @@ mod decoder_stage;
 mod deserializer_stage;
 mod duplicate_flush_stage;
 mod duplicate_handshake_req_stage;
+mod encode_failure_log;
 mod encoder_stage;
+mod oversized_payload;
 mod remote_recipients;
 
 pub use decoder_stage::DecoderStage;
