@@ -1,6 +1,6 @@
 {
   "spec": "crates/stream/kernel/specs/interface/linear_transform_fold_contract.qnt",
-  "main": "linear_transform_fold",
+  "main": "linear_transform_fold_contract",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 48,

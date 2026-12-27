@@ -40,11 +40,11 @@ impl fmt::Display for Te {
 impl Error for Te {}
 
 fn conflate_with_seed() -> Arc<dyn FlowStage<Mat = NotUsed>> {
-  Arc::new(BatchStage::conflate_with_seed(|i: i32| i, |sum: &i32, i| sum + i))
+  Arc::new(BatchStage::conflate_with_seed(|i: i32| i, |sum: &mut i32, i| *sum += i))
 }
 
 fn conflate() -> Arc<dyn FlowStage<Mat = NotUsed>> {
-  Arc::new(BatchStage::<i32, i32>::conflate(|sum: &i32, i| sum + i))
+  Arc::new(BatchStage::<i32, i32>::conflate(|sum: &mut i32, i| *sum += i))
 }
 
 fn manual(operator: Arc<dyn FlowStage<Mat = NotUsed>>) -> LinearStreamProbe<i32, i32> {
@@ -146,7 +146,10 @@ fn work_with_a_buffer_and_fold() {
 fn restart_when_seed_throws_and_a_restarting_decider_is_used() {
   let conflate = BatchStage::try_conflate_with_seed(
     |i: i32| if i % 2 == 0 { Err(Te("I hate even seed numbers")) } else { Ok(i) },
-    |sum: &i32, i| Ok(sum + i),
+    |sum: &mut i32, i| {
+      *sum += i;
+      Ok(())
+    },
   )
   .with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
   let mut probe = manual(Arc::new(conflate));
@@ -164,11 +167,12 @@ fn restart_when_seed_throws_and_a_restarting_decider_is_used() {
 fn restart_when_aggregate_throws_and_a_restarting_decider_is_used() {
   let conflate = BatchStage::try_conflate_with_seed(
     |s: String| Ok(s),
-    |state: &String, elem: String| {
+    |state: &mut String, elem: String| {
       if elem == "two" {
         Err(Te("two is a three letter word"))
       } else {
-        Ok(format!("{state}{elem}"))
+        state.push_str(&elem);
+        Ok(())
       }
     },
   )
@@ -185,13 +189,12 @@ fn restart_when_aggregate_throws_and_a_restarting_decider_is_used() {
 fn resume_when_aggregate_throws_and_a_resuming_decider_is_used() {
   let conflate = BatchStage::try_conflate_with_seed(
     |i: i32| Ok(vec![i]),
-    |state: &Vec<i32>, elem| {
+    |state: &mut Vec<i32>, elem| {
       if elem == 2 {
         Err(Te("three is a four letter word"))
       } else {
-        let mut next = state.clone();
-        next.push(elem);
-        Ok(next)
+        state.push(elem);
+        Ok(())
       }
     },
   )
@@ -202,4 +205,25 @@ fn resume_when_aggregate_throws_and_a_resuming_decider_is_used() {
     probe.send_next(i);
   }
   probe.request(1).expect_next(vec![1, 3, 4]);
+}
+
+#[test]
+fn try_conflate_resumes_or_restarts_after_partial_mutation() {
+  for (strategy, expected) in [(SupervisionDecider::resuming(), 6), (SupervisionDecider::restarting(), 3)] {
+    let stage = BatchStage::try_conflate(|sum: &mut i32, i| {
+      *sum += i;
+      if i == 2 {
+        Err(Te("partial update"))
+      } else {
+        Ok(())
+      }
+    })
+    .with_attributes(Attributes::supervision_strategy(strategy));
+    let mut probe = manual(Arc::new(stage));
+    for i in 1..=3 {
+      probe.send_next(i);
+    }
+    probe.send_complete();
+    probe.request(1).expect_next(expected).expect_complete();
+  }
 }

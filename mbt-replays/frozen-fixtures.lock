@@ -730,8 +730,6 @@ mbt-replays/stream-kill-switch-mutants.json
 mbt-replays/stream-kill-switch.json
 mbt-replays/stream-lazy-future-unfold-mutants.json
 mbt-replays/stream-lazy-future-unfold.json
-mbt-replays/stream-linear-transform-fold-mutants.json
-mbt-replays/stream-linear-transform-fold.json
 mbt-replays/stream-log-extract-when-off.json
 mbt-replays/stream-log-marker-on-finish.json
 mbt-replays/stream-log.json
@@ -748,8 +746,6 @@ mbt-replays/stream-numeric-ack-rounding.json
 mbt-replays/stream-numeric-ack-values-nan-matches-nan.json
 mbt-replays/stream-numeric-ack-values-zeros-keep-their-sign.json
 mbt-replays/stream-numeric-ack-values.json
-mbt-replays/stream-rate-buffer-ops-mutants.json
-mbt-replays/stream-rate-buffer-ops.json
 mbt-replays/stream-ref-pairing-mutants.json
 mbt-replays/stream-ref-pairing.json
 mbt-replays/stream-ref-sink-stage-mutants.json

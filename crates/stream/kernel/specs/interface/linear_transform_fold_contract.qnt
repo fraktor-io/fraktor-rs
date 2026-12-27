@@ -1,379 +1,415 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of elementwise linear transforms and stateful folds:
-// Map, Filter, Collect, CollectFirst, CollectWhile, MapConcat, Scan, Fold, FoldWhile,
-// Reduce, StatefulMap, StatefulMapConcat
-// (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+// spec-version: 0.2.0
 //
-// Sources:
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147,219-278,407-467,590-659,2288-2352,2447-2625
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/MapConcat.scala:33-88
-module linear_transform_fold {
-  // Mode fixed at init: 0=MapFilterCollect, 1=CollectFirst, 2=CollectWhile, 3=Scan, 4=Fold/FoldWhile, 5=Reduce, 6=StatefulMap
-  var opMode: int
-  // Stage phase: 0=Running, 1=Completed, 2=Failed
-  var phase: int
-  // Counters and flags
-  var inCount: int
-  var outCount: int
-  var emittedZero: bool
-  var hasAcc: bool
-  var pullPending: bool
-  var statefulTailEmitted: bool
-  // Defect flags
-  var skippedPullOnMiss: bool
+// The receiver asks again after each output, starting with an explicit request for Scan's seed.
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:407-467, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-659, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352, stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2538
+// spec: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFoldSpec.scala:62-90, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala:38-79, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowReduceSpec.scala:61-92, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowStatefulMapSpec.scala:105-168, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectFirstSpec.scala:32-61, stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowCollectWhileSpec.scala:32-61
+// Differences: In-place accumulation and typed errors on hosts without the standard library.
+// CAUTION (2026-12-27, #3171): Resume keeps partial mutations because copying every accumulator
+// before calling user code would require Clone. Validate before mutating. Restart resets the
+// state. See docs/pekko-differences/3171-stream-mut-accumulator-resume.yaml.
+module linear_transform_fold_contract {
+  // fraktor-added: A short stream that can fail between two successful inputs.
+  pure val MAX_IN = 3
 
-  action start(mode: int): bool =
-    all {
-      opMode' = mode,
-      phase' = 0,
-      inCount' = 0,
-      outCount' = 0,
-      emittedZero' = false,
-      hasAcc' = false,
-      pullPending' = (mode != 3),
-      statefulTailEmitted' = false,
-      skippedPullOnMiss' = false,
-    }
+  // fraktor-added: A nonzero initial value distinguishes reset from an empty reduction.
+  pure val ZERO = 10
 
-  action init: bool =
-    nondet mode = oneOf(Set(0, 1, 2, 3, 4, 5, 6))
-    start(mode)
+  // fraktor-added: The normal operand.
+  pure val GOOD_IN = 2
 
-  // Ops.scala:60-147,231-278, MapConcat.scala:33-88 — match emits, miss re-pulls immediately.
-  action transformStep(matched: bool): bool = all {
-    opMode == 0 or (opMode == 1 and not(matched)) or (opMode == 2 and matched),
-    phase == 0,
-    inCount < 3,
-    all {
-      opMode' = opMode, phase' = 0,
-      inCount' = inCount + 1,
-      outCount' = if (matched) outCount + 1 else outCount,
-      emittedZero' = emittedZero, hasAcc' = hasAcc,
-      pullPending' = true,
-      statefulTailEmitted' = statefulTailEmitted,
-      skippedPullOnMiss' = false,
+  // fraktor-added: The operand that makes the fold predicate false.
+  pure val ALT_IN = 3
+
+  // fraktor-added: The operator families observed at the two ports.
+  type Operator = MapFilterCollect | CollectFirst | CollectWhile | Scan | Fold | FoldWhile | Reduce | StatefulMap
+
+  // fraktor-added: Terminal signals at the outlet.
+  type Phase = Running | Completed | Failed
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
+  type Strategy = Stop | Resume | Restart
+
+  // fraktor-added: The last live accumulator is retained for observation at termination.
+  type State = {
+    operator: Operator, strategy: Strategy, phase: Phase,
+    inCount: int, outCount: int, emittedZero: bool, hasAcc: bool,
+    accValue: int, closeCount: int, pullPending: bool, statefulTailEmitted: bool,
+  }
+
+  // fraktor-added: Failure records the pre-call values to check preservation and reset independently.
+  type Action =
+    | Start({ operator: Operator, strategy: Strategy })
+    | TransformStep({ matched: bool }) | CollectFirstMatch | CollectWhileMiss
+    | ScanEmitZero | ScanStep | FoldStep | FoldStop | FoldComplete | ReduceStep | ReduceComplete
+    | StatefulMapStep | StatefulMapComplete | SuperviseFail({ before: int, held: bool, outputs: int })
+    | Finish | Idle
+
+  // fraktor-added: The stream under observation.
+  var state: State
+
+  // fraktor-added: The most recent interaction.
+  var lastAction: Action
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:590-649
+  pure def seeded(op: Operator): bool = op == Scan or op == Fold or op == FoldWhile
+
+  // fraktor-added: The operators that can receive a failing update.
+  pure def accumulates(op: Operator): bool = seeded(op) or op == Reduce or op == StatefulMap
+
+  // fraktor-added: The sender has a request and another input is within the bound.
+  pure def ready(state: State, op: Operator): bool = state.operator == op and state.pullPending and state.inCount < MAX_IN
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2520
+  pure def closed(s: State): State =
+    if (s.operator != StatefulMap) s
+    else { ...s, closeCount: s.closeCount + 1, outCount: s.outCount + 1, statefulTailEmitted: true }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
+  pure def restarted(s: State): State = {
+    val reset = closed(s)
+    { ...reset, accValue: if (seeded(s.operator)) ZERO else 0, hasAcc: seeded(s.operator),
+      outCount: if (s.operator == Scan) s.outCount + 1 else reset.outCount }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:615-649
+  action start(op: Operator, strategy: Strategy): bool = all {
+    state' = {
+      operator: op, strategy: strategy, phase: Running, inCount: 0, outCount: 0,
+      emittedZero: false, hasAcc: seeded(op), accValue: if (seeded(op)) ZERO else 0,
+      closeCount: 0, pullPending: op != Scan, statefulTailEmitted: false,
     },
+    lastAction' = Start({ operator: op, strategy: strategy }),
   }
 
-  // CollectFirst.scala:35-79 — emits first matching element and completes immediately.
+  // fraktor-added: Only the accumulators vary their supervision strategy.
+  action init: bool = {
+    nondet op = oneOf(Set(MapFilterCollect, CollectFirst, CollectWhile, Scan, Fold, FoldWhile, Reduce, StatefulMap))
+    nondet strategy = oneOf(Set(Stop, Resume, Restart))
+    start(op, if (accumulates(op)) strategy else Stop)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  action transformStep(matched: bool): bool = all {
+    ready(state, MapFilterCollect) or (ready(state, CollectFirst) and not(matched)) or (ready(state, CollectWhile) and matched),
+    state' = { ...state, inCount: state.inCount + 1, outCount: state.outCount + (if (matched) 1 else 0),
+      pullPending: true },
+    lastAction' = TransformStep({ matched: matched }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
   action collectFirstMatch: bool = all {
-    opMode == 1,
-    phase == 0,
-    opMode' = opMode, phase' = 1,
-    inCount' = inCount + 1, outCount' = 1,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    ready(state, CollectFirst),
+    state' = { ...state, inCount: state.inCount + 1, outCount: 1, phase: Completed, pullPending: false },
+    lastAction' = CollectFirstMatch,
   }
 
-  // CollectWhile.scala:35-77 — completes immediately on first non-matching element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
   action collectWhileMiss: bool = all {
-    opMode == 2,
-    phase == 0,
-    opMode' = opMode, phase' = 1,
-    inCount' = inCount + 1, outCount' = outCount,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    ready(state, CollectWhile),
+    state' = { ...state, inCount: state.inCount + 1, phase: Completed, pullPending: false },
+    lastAction' = CollectWhileMiss,
   }
 
-  // Ops.scala:407-467 — Scan emits zero before any element is processed.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:439-445
   action scanEmitZero: bool = all {
-    opMode == 3,
-    phase == 0,
-    not(emittedZero),
-    opMode' = opMode, phase' = 0,
-    inCount' = 0, outCount' = 1,
-    emittedZero' = true, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    state.operator == Scan, not(state.emittedZero),
+    state' = { ...state, emittedZero: true, outCount: 1, pullPending: true },
+    lastAction' = ScanEmitZero,
   }
 
-  // Ops.scala:407-467 — Scan folds each upstream element after zero has been emitted.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:447-451
   action scanStep: bool = all {
-    opMode == 3,
-    phase == 0,
-    emittedZero,
-    inCount < 3,
-    opMode' = opMode, phase' = 0,
-    inCount' = inCount + 1, outCount' = outCount + 1,
-    emittedZero' = true, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    ready(state, Scan),
+    state' = { ...state, inCount: state.inCount + 1, outCount: state.outCount + 1,
+      accValue: state.accValue + GOOD_IN },
+    lastAction' = ScanStep,
   }
 
-  // Ops.scala:590-659 — Fold accumulates elements and emits once on completion (or early on FoldWhile).
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:615-632
   action foldStep: bool = all {
-    opMode == 4,
-    phase == 0,
-    inCount < 3,
-    opMode' = opMode, phase' = 0,
-    inCount' = inCount + 1, outCount' = 0,
-    emittedZero' = emittedZero, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    ready(state, Fold) or ready(state, FoldWhile),
+    state' = { ...state, inCount: state.inCount + 1, accValue: state.accValue + GOOD_IN },
+    lastAction' = FoldStep,
   }
 
-  // Ops.scala:590-659 — Fold/FoldWhile completes emitting exactly one accumulated result.
-  action foldComplete: bool = all {
-    opMode == 4,
-    phase == 0,
-    opMode' = opMode, phase' = 1,
-    inCount' = inCount, outCount' = 1,
-    emittedZero' = emittedZero, hasAcc' = true, pullPending' = false,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // Ops.scala:2288-2352 — Reduce captures first element as acc and combines subsequent elements.
-  action reduceStep: bool = all {
-    opMode == 5,
-    phase == 0,
-    inCount < 3,
-    opMode' = opMode, phase' = 0,
-    inCount' = inCount + 1, outCount' = 0,
-    emittedZero' = emittedZero, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // Ops.scala:2288-2352 — Reduce fails on empty upstream, emits 1 value when non-empty.
-  action reduceComplete: bool = all {
-    opMode == 5,
-    phase == 0,
-    opMode' = opMode,
-    phase' = if (hasAcc) 1 else 2,
-    inCount' = inCount,
-    outCount' = if (hasAcc) 1 else 0,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // Ops.scala:2447-2625 — StatefulMap processes elements and emits optional onComplete tail.
-  action statefulMapStep: bool = all {
-    opMode == 6,
-    phase == 0,
-    inCount < 3,
-    opMode' = opMode, phase' = 0,
-    inCount' = inCount + 1, outCount' = outCount + 1,
-    emittedZero' = emittedZero, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = false, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // Ops.scala:2495-2510 — StatefulMap invokes onComplete(state) and emits Some tail before completing.
-  action statefulMapComplete: bool = all {
-    opMode == 6,
-    phase == 0,
-    opMode' = opMode, phase' = 1,
-    inCount' = inCount, outCount' = outCount + 1,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
-    statefulTailEmitted' = true, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // An ordinary upstream finish cannot bypass the initial scan output.
-  action finish: bool = all {
-    phase == 0,
-    opMode < 3 or (opMode == 3 and emittedZero),
-    opMode' = opMode, phase' = 1, inCount' = inCount, outCount' = outCount,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = false,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
-  }
-
-  // FoldWhile checks its predicate against the updated accumulator.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:618-622
   action foldStop: bool = all {
-    opMode == 4, phase == 0, inCount < 3,
-    opMode' = opMode, phase' = 1, inCount' = inCount + 1, outCount' = 1,
-    emittedZero' = false, hasAcc' = true, pullPending' = false,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
+    ready(state, FoldWhile),
+    state' = { ...state, inCount: state.inCount + 1, accValue: state.accValue + ALT_IN,
+      outCount: 1, phase: Completed, pullPending: false },
+    lastAction' = FoldStop,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:644-649
+  action foldComplete: bool = all {
+    state.phase == Running, state.operator == Fold or state.operator == FoldWhile,
+    state' = { ...state, phase: Completed, pullPending: false, outCount: 1 },
+    lastAction' = FoldComplete,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2298-2334
+  action reduceStep: bool = all {
+    ready(state, Reduce),
+    state' = { ...state, inCount: state.inCount + 1, hasAcc: true, accValue: state.accValue + GOOD_IN },
+    lastAction' = ReduceStep,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2298-2341
+  action reduceComplete: bool = all {
+    state.operator == Reduce, state.phase == Running,
+    state' = { ...state, phase: if (state.hasAcc) Completed else Failed,
+      outCount: if (state.hasAcc) 1 else 0, pullPending: false },
+    lastAction' = ReduceComplete,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2472-2477
+  action statefulMapStep: bool = all {
+    ready(state, StatefulMap),
+    state' = { ...state, inCount: state.inCount + 1, outCount: state.outCount + 1,
+      hasAcc: true, accValue: state.accValue + GOOD_IN, statefulTailEmitted: false },
+    lastAction' = StatefulMapStep,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2507-2513
+  action statefulMapComplete: bool = all {
+    state.phase == Running, state.operator == StatefulMap,
+    state' = { ...state, phase: Completed, pullPending: false, outCount: state.outCount + 1,
+      closeCount: state.closeCount + 1, statefulTailEmitted: true },
+    lastAction' = StatefulMapComplete,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2472-2485
+  action superviseFail: bool = all {
+    accumulates(state.operator), ready(state, state.operator), state.operator != Reduce or state.hasAcc,
+    val s = { ...state, inCount: state.inCount + 1 }
+    state' = match s.strategy {
+      | Stop => closed({ ...s, phase: Failed, pullPending: false })
+      | Resume => s
+      | Restart => restarted(s)
+    },
+    lastAction' = SuperviseFail({ before: state.accValue, held: state.hasAcc, outputs: state.outCount }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:433-445
+  action finish: bool = all {
+    state.pullPending, not(accumulates(state.operator)) or state.operator == Scan,
+    state' = { ...state, phase: Completed, pullPending: false },
+    lastAction' = Finish,
+  }
+
+  // fraktor-added: A terminal stream has no more signals.
   action idle: bool = all {
-    phase != 0,
-    opMode' = opMode, phase' = phase, inCount' = inCount, outCount' = outCount,
-    emittedZero' = emittedZero, hasAcc' = hasAcc, pullPending' = pullPending,
-    statefulTailEmitted' = statefulTailEmitted, skippedPullOnMiss' = skippedPullOnMiss,
+    state.phase != Running, state' = state, lastAction' = Idle,
   }
 
-  action step = any {
-    transformStep(false),
-    transformStep(true),
-    collectFirstMatch,
-    collectWhileMiss,
-    scanEmitZero,
-    scanStep,
-    foldStep,
-    foldComplete,
-    reduceStep,
-    reduceComplete,
-    statefulMapStep,
-    statefulMapComplete,
-    foldStop,
-    finish,
-    idle,
+  // fraktor-added: All admitted sender and receiver actions.
+  action step: bool = any {
+    transformStep(true), transformStep(false), collectFirstMatch, collectWhileMiss,
+    scanEmitZero, scanStep, foldStep, foldStop, foldComplete, reduceStep, reduceComplete,
+    statefulMapStep, statefulMapComplete, superviseFail, finish, idle,
   }
 
-  // --- Leaf invariants ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  val filterMissAlwaysRepulls: bool = match lastAction {
+    | TransformStep(t) => t.matched or state.pullPending
+    | _ => true
+  }
 
-  val filterMissAlwaysRepulls: bool = not(skippedPullOnMiss)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectFirst.scala:35-79
+  val collectFirstAtMostOneOut: bool = state.operator == CollectFirst implies
+    (state.outCount <= 1 and (state.outCount == 1 implies state.phase == Completed))
 
-  val collectFirstAtMostOneOut: bool =
-    (opMode == 1) implies (outCount <= 1)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:439-450
+  val scanEmitsZeroBeforeElements: bool = (state.operator == Scan and state.inCount > 0) implies
+    (state.emittedZero and state.outCount > 0)
 
-  val scanEmitsZeroBeforeElements: bool =
-    (opMode == 3 and inCount > 0) implies emittedZero
-
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:644-649
   val foldEmitsExactlyOnceOnComplete: bool =
-    (opMode == 4 and phase == 1) implies (outCount == 1)
+    ((state.operator == Fold or state.operator == FoldWhile) and state.phase == Completed) implies state.outCount == 1
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2298-2314
   val reduceEmptyAlwaysFails: bool =
-    (opMode == 5 and inCount == 0 and phase != 0) implies (phase == 2)
+    (state.operator == Reduce and not(state.hasAcc) and state.phase != Running) implies state.phase == Failed
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2507-2513
   val statefulMapTailEmittedAtComplete: bool =
-    (opMode == 6 and phase == 1) implies statefulTailEmitted
+    (state.operator == StatefulMap and state.phase == Completed) implies state.statefulTailEmitted
 
-  val invariant = and {
-    filterMissAlwaysRepulls,
-    collectFirstAtMostOneOut,
-    scanEmitsZeroBeforeElements,
-    foldEmitsExactlyOnceOnComplete,
-    reduceEmptyAlwaysFails,
-    statefulMapTailEmittedAtComplete,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2480-2484
+  val resumePreservesState: bool = match lastAction {
+    | SuperviseFail(prior) => state.strategy == Resume implies
+        (state.hasAcc == prior.held and state.accValue == prior.before and state.closeCount == 0
+          and state.outCount == prior.outputs and state.pullPending)
+    | _ => true
   }
 
-  // --- Negative-control defect actions (not in step) ---
-
-  action bugFilterMissSkipsPull: bool = all {
-    opMode == 0,
-    opMode' = 0, phase' = 0, inCount' = 1, outCount' = 0,
-    emittedZero' = false, hasAcc' = false, pullPending' = false,
-    statefulTailEmitted' = false, skippedPullOnMiss' = true,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2324-2329
+  val restartClearsState: bool = match lastAction {
+    | SuperviseFail(prior) => state.strategy == Restart implies and {
+        state.hasAcc == seeded(state.operator),
+        state.accValue == (if (seeded(state.operator)) ZERO else 0),
+        state.outCount == prior.outputs + (if (state.operator == Scan or state.operator == StatefulMap) 1 else 0),
+      }
+    | _ => true
   }
 
-  action bugCollectFirstEmitsTwice: bool = all {
-    opMode == 1,
-    opMode' = 1, phase' = 0, inCount' = 2, outCount' = 2,
-    emittedZero' = false, hasAcc' = false, pullPending' = true,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2480-2484
+  val stopFailsImmediately: bool = match lastAction {
+    | SuperviseFail(_) => state.strategy == Stop implies state.phase == Failed
+    | _ => true
   }
 
-  action bugScanSkipsZero: bool = all {
-    opMode == 3,
-    opMode' = 3, phase' = 0, inCount' = 1, outCount' = 1,
-    emittedZero' = false, hasAcc' = true, pullPending' = true,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2507-2520
+  val statefulMapClosesOnTerminal: bool =
+    (state.operator == StatefulMap and state.phase != Running) implies state.closeCount >= 1
+
+  // fraktor-added: The observable requirements for each family.
+  val invariant: bool = and {
+    filterMissAlwaysRepulls, collectFirstAtMostOneOut, scanEmitsZeroBeforeElements,
+    foldEmitsExactlyOnceOnComplete, reduceEmptyAlwaysFails, statefulMapTailEmittedAtComplete,
+    resumePreservesState, restartClearsState, stopFailsImmediately, statefulMapClosesOnTerminal,
   }
 
-  action bugFoldCompletesWithoutOutput: bool = all {
-    opMode == 4,
-    opMode' = 4, phase' = 1, inCount' = 0, outCount' = 0,
-    emittedZero' = false, hasAcc' = false, pullPending' = false,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  run transformAndCollectTest = start(MapFilterCollect, Stop)
+    .then(transformStep(false)).then(transformStep(true)).then(finish)
+    .expect(state.outCount == 1 and invariant)
 
-  action bugReduceCompletesEmpty: bool = all {
-    opMode == 5,
-    opMode' = 5, phase' = 1, inCount' = 0, outCount' = 0,
-    emittedZero' = false, hasAcc' = false, pullPending' = false,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  run collectFirstAndWhileTest = start(CollectFirst, Stop)
+    .then(transformStep(false)).then(collectFirstMatch)
+    .expect(state.outCount == 1 and invariant)
 
-  action bugStatefulMapDropsOnCompleteTail: bool = all {
-    opMode == 6,
-    opMode' = 6, phase' = 1, inCount' = 1, outCount' = 1,
-    emittedZero' = false, hasAcc' = true, pullPending' = false,
-    statefulTailEmitted' = false, skippedPullOnMiss' = false,
-  }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
+  run collectWhileStopsOnMissTest = start(CollectWhile, Stop)
+    .then(transformStep(true)).then(collectWhileMiss)
+    .expect(state.phase == Completed and invariant)
 
-  // --- Witness runs ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:439-450
+  run scanEmitsZeroThenStepsTest = start(Scan, Stop)
+    .then(scanEmitZero).then(scanStep).then(scanStep).then(finish)
+    .expect(state.outCount == 3 and invariant)
 
-  run transformAndCollectTest =
-    start(0)
-      .then(transformStep(false))
-      .expect(inCount == 1 and pullPending and invariant)
-      .then(transformStep(true))
-      .then(finish)
-      .expect(outCount == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:615-649
+  run foldAndReduceTest = start(Fold, Stop)
+    .then(foldStep).then(foldStep).then(foldComplete)
+    .expect(state.accValue == 14 and invariant)
 
-  run collectFirstAndWhileTest =
-    start(1)
-      .then(transformStep(false))
-      .then(collectFirstMatch)
-      .then(idle)
-      .expect(phase == 1 and outCount == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2298-2341
+  run reduceNonEmptyAndEmptyTest = start(Reduce, Stop)
+    .then(reduceStep).then(reduceStep).then(reduceComplete)
+    .expect(state.accValue == 4 and invariant)
 
-  run collectWhileStopsOnMissTest =
-    start(2)
-      .then(transformStep(true))
-      .then(collectWhileMiss)
-      .then(idle)
-      .expect(phase == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2472-2513
+  run statefulMapLifecycleTest = start(StatefulMap, Stop)
+    .then(statefulMapStep).then(statefulMapComplete)
+    .expect(state.outCount == 2 and invariant)
 
-  run scanEmitsZeroThenStepsTest =
-    start(3)
-      .then(scanEmitZero)
-      .then(scanStep)
-      .expect(emittedZero and outCount == 2 and invariant)
-      .then(scanStep)
-      .then(finish)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2472-2513
+  run statefulMapTwoInputsTest = start(StatefulMap, Stop)
+    .then(statefulMapStep).then(statefulMapStep).then(statefulMapComplete)
+    .expect(state.outCount == 3 and invariant)
 
-  run foldAndReduceTest =
-    start(4)
-      .then(foldStep)
-      .then(foldStep)
-      .then(foldComplete)
-      .expect(phase == 1 and outCount == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2298-2314
+  run emptyReduceTest = start(Reduce, Stop)
+    .then(reduceComplete)
+    .expect(state.phase == Failed and invariant)
 
-  run reduceNonEmptyAndEmptyTest =
-    start(5)
-      .then(reduceStep)
-      .then(reduceStep)
-      .then(reduceComplete)
-      .expect(phase == 1 and outCount == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:644-649
+  run emptyFoldTest = start(Fold, Stop)
+    .then(foldComplete)
+    .expect(state.accValue == ZERO and invariant)
 
-  run statefulMapLifecycleTest =
-    start(6)
-      .then(statefulMapStep)
-      .then(statefulMapComplete)
-      .expect(phase == 1 and outCount == 2 and statefulTailEmitted and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:618-622
+  run foldWhileTest = start(FoldWhile, Stop)
+    .then(foldStep).then(foldStop).then(idle)
+    .expect(state.phase == Completed and invariant)
 
-  run statefulMapTwoInputsTest =
-    start(6)
-      .then(statefulMapStep)
-      .then(statefulMapStep)
-      .then(statefulMapComplete)
-      .expect(phase == 1 and outCount == 3 and statefulTailEmitted and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:433-445
+  run emptyScanTest = start(Scan, Stop)
+    .then(scanEmitZero).then(finish)
+    .expect(state.outCount == 1 and invariant)
 
-  run emptyReduceTest = start(5).then(reduceComplete).expect(phase == 2 and invariant)
-  run emptyFoldTest = start(4).then(foldComplete).expect(outCount == 1 and invariant)
-  run foldWhileTest = start(4).then(foldStep).then(foldStop).then(idle).expect(phase == 1 and invariant)
-  run emptyScanTest = start(3).then(scanEmitZero).then(finish).expect(outCount == 1 and invariant)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
+  run scanResumeKeepsAccTest = start(Scan, Resume)
+    .then(scanEmitZero).then(scanStep).then(superviseFail).then(scanStep)
+    .expect(state.accValue == 14 and invariant)
 
-  // --- Negative-control runs ---
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
+  run scanRestartReemitsZeroTest = start(Scan, Restart)
+    .then(scanEmitZero).then(scanStep).then(superviseFail)
+    .expect(state.outCount == 3 and state.accValue == ZERO and invariant)
 
-  run bugFilterMissSkipsPullTest =
-    start(0)
-      .then(bugFilterMissSkipsPull)
-      .expect(not(filterMissAlwaysRepulls))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
+  run scanStopFailsTest = start(Scan, Stop)
+    .then(scanEmitZero).then(superviseFail)
+    .expect(state.phase == Failed and invariant)
 
-  run bugCollectFirstEmitsTwiceTest =
-    start(1)
-      .then(bugCollectFirstEmitsTwice)
-      .expect(not(collectFirstAtMostOneOut))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldResumeKeepsAccTest = start(Fold, Resume)
+    .then(foldStep).then(superviseFail).then(foldComplete)
+    .expect(state.accValue == 12 and invariant)
 
-  run bugScanSkipsZeroTest =
-    start(3)
-      .then(bugScanSkipsZero)
-      .expect(not(scanEmitsZeroBeforeElements))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldRestartResetsToZeroTest = start(Fold, Restart)
+    .then(foldStep).then(superviseFail).then(foldComplete)
+    .expect(state.accValue == ZERO and invariant)
 
-  run bugFoldCompletesWithoutOutputTest =
-    start(4)
-      .then(bugFoldCompletesWithoutOutput)
-      .expect(not(foldEmitsExactlyOnceOnComplete))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldStopFailsTest = start(Fold, Stop)
+    .then(superviseFail)
+    .expect(state.phase == Failed and invariant)
 
-  run bugReduceCompletesEmptyTest =
-    start(5)
-      .then(bugReduceCompletesEmpty)
-      .expect(not(reduceEmptyAlwaysFails))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldWhileResumeTest = start(FoldWhile, Resume)
+    .then(foldStep).then(superviseFail).then(foldStop)
+    .expect(state.accValue == 15 and invariant)
 
-  run bugStatefulMapDropsOnCompleteTailTest =
-    start(6)
-      .then(statefulMapStep)
-      .then(bugStatefulMapDropsOnCompleteTail)
-      .expect(not(statefulMapTailEmittedAtComplete))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldWhileRestartTest = start(FoldWhile, Restart)
+    .then(foldStep).then(superviseFail).then(foldComplete)
+    .expect(state.accValue == ZERO and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
+  run foldWhileStopTest = start(FoldWhile, Stop)
+    .then(superviseFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
+  run reduceResumeKeepsAccTest = start(Reduce, Resume)
+    .then(reduceStep).then(superviseFail).then(reduceStep).then(reduceComplete)
+    .expect(state.accValue == 4 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
+  run reduceRestartEmptyFailsTest = start(Reduce, Restart)
+    .then(reduceStep).then(superviseFail).then(reduceComplete)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
+  run reduceRestartThenStepTest = start(Reduce, Restart)
+    .then(reduceStep).then(superviseFail).then(reduceStep).then(reduceComplete)
+    .expect(state.accValue == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
+  run reduceStopTest = start(Reduce, Stop)
+    .then(reduceStep).then(superviseFail)
+    .expect(state.phase == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2480-2484
+  run statefulMapResumeNoCloseTest = start(StatefulMap, Resume)
+    .then(statefulMapStep).then(superviseFail).then(statefulMapStep)
+    .expect(state.closeCount == 0 and state.accValue == 4 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2504
+  run statefulMapRestartClosesAndResetsTest = start(StatefulMap, Restart)
+    .then(statefulMapStep).then(superviseFail).then(statefulMapStep).then(statefulMapComplete)
+    .expect(state.closeCount == 2 and state.accValue == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2520
+  run statefulMapStopEmitsTailAndFailsTest = start(StatefulMap, Stop)
+    .then(statefulMapStep).then(superviseFail)
+    .expect(state.phase == Failed and state.outCount == 2 and invariant)
 }

@@ -1,0 +1,17 @@
+category: 'Rust ownership and in-place updates'
+topic: 'Partial updates under `Supervision::Resume` in `AccumulateStage` and `BatchStage`'
+pekko_source: '`Ops.scala:407-467` (`Scan`), `:590-659` (`Fold`), `:1057-1217` (`Batch`), `:2288-2352` (`Reduce`), `:2447-2538` (`StatefulMap`); `Flow.scala:1191,1996,2051,2078,2128,2428-2525`'
+current_behavior: >-
+  Pekko assigns the new accumulator only after a callback returns. If the callback throws,
+  an immutable value stays unchanged, but mutations to a shared object remain visible.
+  In Rust, the callback receives a mutable reference to the accumulator. Taking a snapshot
+  before every call would copy the state on each input and require `Clone` even for
+  reduction, stateful mapping, batching and conflation. With `Supervision::Resume`,
+  validate the input before mutating the state. An error or a caught panic leaves partial
+  updates in place. A failed batch update consumes no budget. `Supervision::Restart`
+  resets the state. The `try_*` constructors also support supervision of returned errors
+  on `no_std` hosts. See the CAUTION notes in `linear_transform_fold_contract.qnt` and
+  `rate_buffer_ops_contract.qnt`.
+issue: '#3171'
+resolution_plan: 'Keep the in-place callback contract approved by the owner (2026-12-27, #3171).'
+status: —

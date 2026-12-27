@@ -63,7 +63,7 @@ fn manual(operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> LinearStreamProb
 }
 
 fn summing(max: i64) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-  Arc::new(BatchStage::new(max, |i: i32| i, |sum: &i32, i| sum + i))
+  Arc::new(BatchStage::new(max, |i: i32| i, |sum: &mut i32, i| *sum += i))
 }
 
 /// `costFn` throws for element 3 (`i == 3`) and weighs others with `cost`.
@@ -98,15 +98,7 @@ fn pass_through_elements_unchanged_when_there_is_no_rate_difference() {
 
 #[test]
 fn aggregate_elements_while_downstream_is_silent() {
-  let batch = BatchStage::new(
-    i64::MAX,
-    |i: i32| vec![i],
-    |ints: &Vec<i32>, i| {
-      let mut next = vec![i];
-      next.extend(ints);
-      next
-    },
-  );
+  let batch = BatchStage::new(i64::MAX, |i: i32| vec![i], |ints: &mut Vec<i32>, i| ints.insert(0, i));
   let mut probe = LinearStreamProbe::<i32, Vec<i32>>::manual(vec![Arc::new(batch)], &Attributes::none());
   for i in 1..=10 {
     probe.send_next(i);
@@ -151,47 +143,27 @@ fn work_with_a_buffer_and_fold() {
 
 #[test]
 fn fail_stream_when_cost_fn_throws_and_supervision_is_stop() {
-  let batch = BatchStage::try_weighted(
-    10,
-    throwing_cost(i64::from),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(10, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
   let error = sum(vec![supervised(batch, SupervisionDecider::stopping())], (1..=5).collect()).unwrap_err();
   assert!(error.downcast_ref::<Boom>().is_some());
 }
 
 #[test]
 fn fail_stream_when_cost_fn_throws_and_supervision_defaults_to_stop() {
-  let batch = BatchStage::try_weighted(
-    10,
-    throwing_cost(i64::from),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(10, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
   let error = sum(vec![Arc::new(batch)], (1..=5).collect()).unwrap_err();
   assert!(error.downcast_ref::<Boom>().is_some());
 }
 
 #[test]
 fn resume_when_cost_fn_throws_and_supervision_is_resume() {
-  let batch = BatchStage::try_weighted(
-    i64::MAX,
-    throwing_cost(i64::from),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(i64::from), |i: i32| Ok::<i32, Boom>(i), add);
   assert_eq!(sum(vec![supervised(batch, SupervisionDecider::resuming())], (1..=5).collect()).unwrap(), 12);
 }
 
 #[test]
 fn keep_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_resume() {
-  let batch = BatchStage::try_weighted(
-    i64::MAX,
-    throwing_cost(|_| 1),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(|_| 1), |i: i32| Ok::<i32, Boom>(i), add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   for i in 1..=5 {
     probe.send_next(i);
@@ -203,12 +175,7 @@ fn keep_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_resume() {
 
 #[test]
 fn reset_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_restart() {
-  let batch = BatchStage::try_weighted(
-    i64::MAX,
-    throwing_cost(|_| 1),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(i64::MAX, throwing_cost(|_| 1), |i: i32| Ok::<i32, Boom>(i), add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   for i in 1..=5 {
     probe.send_next(i);
@@ -221,12 +188,7 @@ fn reset_the_accumulated_batch_when_cost_fn_throws_and_supervision_is_restart() 
 #[test]
 fn restart_and_continue_when_pending_element_cost_fn_throws_during_flush() {
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(
-    3,
-    second_three_throws(&calls, i64::from),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(3, second_three_throws(&calls, i64::from), |i: i32| Ok::<i32, Boom>(i), add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -242,12 +204,7 @@ fn restart_and_continue_when_pending_element_cost_fn_throws_during_flush() {
 #[test]
 fn resume_and_continue_when_pending_element_cost_fn_throws_during_flush() {
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(
-    2,
-    second_three_throws(&calls, |_| 1),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(2, second_three_throws(&calls, |_| 1), |i: i32| Ok::<i32, Boom>(i), add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -263,12 +220,7 @@ fn resume_and_continue_when_pending_element_cost_fn_throws_during_flush() {
 #[test]
 fn stop_with_the_original_exception_when_pending_element_cost_fn_throws_during_flush() {
   let calls = Arc::new(AtomicI32::new(0));
-  let batch = BatchStage::try_weighted(
-    2,
-    second_three_throws(&calls, |_| 1),
-    |i: i32| Ok::<i32, Boom>(i),
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch = BatchStage::try_weighted(2, second_three_throws(&calls, |_| 1), |i: i32| Ok::<i32, Boom>(i), add);
   let mut probe = manual(vec![Arc::new(batch)]);
   probe.send_next(1);
   probe.send_next(2);
@@ -281,12 +233,8 @@ fn stop_with_the_original_exception_when_pending_element_cost_fn_throws_during_f
 
 #[test]
 fn complete_when_pending_seed_throws_at_end_of_stream_and_supervision_is_restart() {
-  let batch = BatchStage::try_weighted(
-    1,
-    |_: &i32| Ok::<i64, Boom>(1),
-    |i: i32| if i == 2 { Err(Boom) } else { Ok(i) },
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
-  );
+  let batch =
+    BatchStage::try_weighted(1, |_: &i32| Ok::<i64, Boom>(1), |i: i32| if i == 2 { Err(Boom) } else { Ok(i) }, add);
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::restarting())]);
   probe.send_next(1);
   probe.send_next(2);
@@ -300,7 +248,7 @@ fn resume_when_seed_throws_in_on_push_and_supervision_is_resume() {
     i64::MAX,
     |i: &i32| Ok::<i64, Boom>(i64::from(*i)),
     |i: i32| if i == 1 { Err(Boom) } else { Ok(i) },
-    |sum: &i32, i: i32| Ok::<i32, Boom>(sum + i),
+    add,
   );
   assert_eq!(sum(vec![supervised(batch, SupervisionDecider::resuming())], (1..=5).collect()).unwrap(), 2 + 3 + 4 + 5);
 }
@@ -311,7 +259,7 @@ fn resume_when_aggregate_throws_in_on_push_and_supervision_is_resume() {
     10,
     |_: &i32| Ok::<i64, Boom>(1),
     |i: i32| Ok::<i32, Boom>(i),
-    |acc: &i32, i| if i == 3 { Err(Boom) } else { Ok(acc + i) },
+    |acc: &mut i32, i| if i == 3 { Err(Boom) } else { add(acc, i) },
   );
   let mut probe = manual(vec![supervised(batch, SupervisionDecider::resuming())]);
   for i in 1..=5 {
@@ -320,4 +268,37 @@ fn resume_when_aggregate_throws_in_on_push_and_supervision_is_resume() {
   probe.send_complete();
   probe.expect_no_message();
   probe.request(1).expect_next(1 + 2 + 4 + 5).expect_complete();
+}
+
+fn add(sum: &mut i32, i: i32) -> Result<(), Boom> {
+  *sum = sum.checked_add(i).ok_or(Boom)?;
+  Ok(())
+}
+
+#[test]
+fn non_clone_batch_restarts_without_the_partial_update() {
+  #[derive(Debug, PartialEq)]
+  struct Bag(Vec<i32>);
+  for (strategy, expected) in
+    [(SupervisionDecider::restarting(), vec![3, 4]), (SupervisionDecider::resuming(), vec![1, 2, 3, 4])]
+  {
+    let batch = BatchStage::try_new(
+      3,
+      |i| Ok(Bag(vec![i])),
+      |bag, i| {
+        bag.0.push(i);
+        if i == 2 {
+          Err(Boom)
+        } else {
+          Ok(())
+        }
+      },
+    );
+    let mut probe = LinearStreamProbe::<i32, Bag>::manual(vec![supervised(batch, strategy)], &Attributes::none());
+    for i in 1..=4 {
+      probe.send_next(i);
+    }
+    probe.send_complete();
+    probe.request(1).expect_next(Bag(expected)).expect_complete();
+  }
 }
