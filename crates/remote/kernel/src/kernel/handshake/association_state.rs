@@ -20,28 +20,31 @@ use alloc::collections::BTreeSet;
 
 use fraktor_remote_kernel_domain::handshake::HandshakeAcceptance;
 
-use super::RefusedOrigin;
+use super::{last_used::LastUsed, RefusedOrigin};
 
 /// The peer UID the handshake established, the UIDs quarantine retired, and when the
 /// association was last used.
+///
+/// A clone keeps its own peer and retired UIDs, but stands for the same association: a use that one
+/// clone records is seen by all of them (`ArteryTransport.scala:223-229`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AssociationState {
   peer_uid: Option<u64>,
   retired: BTreeSet<u64>,
-  last_used_nanos: u64,
+  last_used: LastUsed,
 }
 
 impl AssociationState {
   /// An association whose peer is not known yet.
   #[must_use]
-  pub const fn new() -> Self {
-    Self { peer_uid: None, retired: BTreeSet::new(), last_used_nanos: 0 }
+  pub fn new() -> Self {
+    Self::default()
   }
 
   /// An association that already knows its peer's UID (`uniqueRemoteAddress` completed).
   #[must_use]
-  pub const fn with_peer(uid: u64) -> Self {
-    Self { peer_uid: Some(uid), retired: BTreeSet::new(), last_used_nanos: 0 }
+  pub fn with_peer(uid: u64) -> Self {
+    Self { peer_uid: Some(uid), ..Self::default() }
   }
 
   /// The peer's UID, once a handshake completed.
@@ -56,15 +59,20 @@ impl AssociationState {
     &self.retired
   }
 
-  /// When the association was last used (`lastUsedTimestamp`).
+  /// When the association was last used (`lastUsedTimestamp`); `0` before the first use.
   #[must_use]
-  pub const fn last_used_nanos(&self) -> u64 {
-    self.last_used_nanos
+  pub fn last_used_nanos(&self) -> u64 {
+    self.last_used.get().unwrap_or(0)
   }
 
   /// Records a use at `now_nanos`.
-  pub const fn touch(&mut self, now_nanos: u64) {
-    self.last_used_nanos = now_nanos;
+  pub fn touch(&self, now_nanos: u64) {
+    self.last_used.set(now_nanos);
+  }
+
+  /// Gives an association without any use yet its creation time (`ArteryTransport.scala:111`).
+  pub(crate) fn touch_if_unused(&self, now_nanos: u64) {
+    self.last_used.set_if_unused(now_nanos);
   }
 
   /// Registers `uid` as the peer (`completeHandshake`, `Association.scala:289-330`).

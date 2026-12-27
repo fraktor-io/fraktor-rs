@@ -178,6 +178,21 @@ impl Replayed for Walk {
         self.streams.tick(3);
         self.event = "Probed";
       },
+      | "ordinaryUse" => {
+        self.streams.start_ordinary();
+        self.streams.tick(2);
+        self.streams.ordinary_data(24);
+        assert_eq!(self.streams.ordinary_probe.seen().requests, 2, "the ordinary lane injects a request");
+        self.event = "OrdinaryUsed";
+      },
+      | "skipProbe" | "mutantLaneLocalUse" => {
+        self.streams.tick(1);
+        self.event = "ProbeSkipped";
+      },
+      | "probeAfterUse" => {
+        self.streams.tick(3);
+        self.event = "Probed";
+      },
       | other => self.event = self.inbound(other, picks),
     }
   }
@@ -248,6 +263,9 @@ fn artery_handshake_stages_match_quint_spec() {
     "missing",
     "probe",
     "inject",
+    "ordinaryUse",
+    "skipProbe",
+    "probeAfterUse",
     "idle",
   ];
   assert_eq!(actions, all.map(str::to_owned).into());
@@ -257,11 +275,13 @@ fn artery_handshake_stages_match_quint_spec() {
 #[ignore = "requires the Quint command or cached traces"]
 fn artery_handshake_stages_reject_each_mutant() {
   for (step, action, field, steps, expected_value, actual_value) in [
-    ("mutantStepStale", "mutantDropLive", "forwarded", 5, false, true),
-    ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4, false, true),
-    ("mutantUnknown", "mutantUnknown", "forwarded", 1, true, false),
-    ("mutantOrdinary", "mutantOrdinary", "scheduled", 1, true, false),
-    ("mutantStepQuarantined", "mutantQuarantined", "forwarded", 3, true, false),
+    ("mutantStepStale", "mutantDropLive", "forwarded", 5, json!(false), json!(true)),
+    ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4, json!(false), json!(true)),
+    ("mutantUnknown", "mutantUnknown", "forwarded", 1, json!(true), json!(false)),
+    ("mutantOrdinary", "mutantOrdinary", "scheduled", 1, json!(true), json!(false)),
+    ("mutantStepQuarantined", "mutantQuarantined", "forwarded", 3, json!(true), json!(false)),
+    // With a timestamp of its own, the control lane probes a peer that the ordinary lane has just used.
+    ("mutantStepLaneLocalUse", "mutantLaneLocalUse", "requests", 4, json!(2), json!(1)),
   ] {
     let (driver, log) = drive(step, Walk::new());
     let id = format!("artery_handshake_stages_contract/{step}");
@@ -272,7 +292,7 @@ fn artery_handshake_stages_reject_each_mutant() {
     let (expected, actual) = log.mismatch.take().expect("the first divergent state");
     assert_eq!(
       (&expected["state"][field], &actual["state"][field]),
-      (&json!(expected_value), &json!(actual_value)),
+      (&expected_value, &actual_value),
       "{action}: {field} model and implementation"
     );
   }
@@ -282,11 +302,12 @@ fn artery_handshake_stages_reject_each_mutant() {
 fn hosted_interpreter_probes_an_idle_registered_peer() {
   let node = TestNode::threaded("handshakeProbes");
   let supervisor = StreamSupervisor::start(&node.system).unwrap();
-  let timers = StageTimerRegistry::new(supervisor.clock().unwrap());
+  let clock = supervisor.clock().unwrap();
+  let timers = StageTimerRegistry::new(clock.clone());
   let probe = Probe::default();
   let graph = outbound(
     &probe,
-    probe.peer(AssociationState::with_peer(remote().uid())),
+    probe.peer(AssociationState::with_peer(remote().uid()), clock),
     &timers,
     TestTime::dilated(Duration::from_millis(40)),
   );

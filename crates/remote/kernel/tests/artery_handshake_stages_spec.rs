@@ -194,10 +194,11 @@ fn shutdown_or_reincarnation_prevents_a_stale_quarantine() {
 fn actor_interpreter_retries_and_fails_on_its_own_threads() {
   let node = TestNode::threaded("handshakeTimers");
   let supervisor = StreamSupervisor::start(&node.system).unwrap();
-  let timers = StageTimerRegistry::new(supervisor.clock().unwrap());
+  let clock = supervisor.clock().unwrap();
+  let timers = StageTimerRegistry::new(clock.clone());
   let probe = Probe::default();
-  let graph =
-    outbound(&probe, probe.peer(AssociationState::new()), &timers, TestTime::dilated(Duration::from_millis(100)));
+  let peer = probe.peer(AssociationState::new(), clock);
+  let graph = outbound(&probe, peer, &timers, TestTime::dilated(Duration::from_millis(100)));
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
   materializer.materialize_interpreter(graph, Some(timers)).unwrap();
   let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(10));
@@ -243,7 +244,9 @@ fn delayed_handshake_cannot_displace_the_live_incarnation() {
       assert_eq!((seen.inbound, seen.unknown), (1, 0), "quarantine={quarantine:?}, request={request}");
       assert_eq!(seen.responses, 1 + usize::from(request));
       lane.tick(1);
-      assert_eq!(lane.probe.seen().requests, 2, "a stale frame must not refresh the live lane");
+      // Any response on the control stream counts as use, before its UID is looked at
+      // (Handshake.scala:255-259). A request does not.
+      assert_eq!(lane.probe.seen().requests, if request { 2 } else { 1 }, "request={request}");
     }
   }
 }
@@ -273,4 +276,70 @@ fn queued_completion_cannot_release_a_lane_for_a_replaced_peer() {
   lane.out.run_async_inputs(1, 100);
   lane.out.execute(100);
   assert!(lane.probe.seen().pulled, "the live callback releases the lane");
+}
+
+#[test]
+fn an_injected_handshake_on_the_ordinary_lane_defers_the_control_probe() {
+  let mut lane = known();
+  lane.start();
+  lane.start_ordinary();
+  lane.tick(2);
+  lane.ordinary_data(1);
+  let ordinary = lane.ordinary_probe.seen();
+  assert_eq!((ordinary.requests, ordinary.data), (2, vec![1]), "the second request was injected");
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().requests, 1, "the association was used one second ago");
+  lane.tick(3);
+  assert_eq!(lane.probe.seen().requests, 2, "the association has been idle for four seconds");
+  assert_eq!(lane.ordinary_probe.seen().requests, 2, "only the control lane probes");
+}
+
+#[test]
+fn a_control_response_counts_as_use_before_the_lane_hears_of_it() {
+  let mut lane = known();
+  lane.start();
+  lane.tick(2);
+  lane.receive(remote().uid(), Message::new(HandshakeRsp::new(remote())), true, false);
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().requests, 1);
+}
+
+#[test]
+fn a_late_completion_callback_is_no_use_of_the_association() {
+  let mut lane = known();
+  lane.start();
+  lane.receive(remote().uid(), Message::new(HandshakeRsp::new(remote())), true, false);
+  lane.tick(2);
+  lane.out.run_async_inputs(100, 100);
+  lane.out.execute(100);
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().requests, 2);
+}
+
+#[test]
+fn starting_a_lane_without_demand_is_no_use_of_the_association() {
+  let mut lane = known();
+  lane.start();
+  lane.tick(2);
+  lane.ordinary_out.init();
+  assert_eq!(lane.ordinary_probe.seen().requests, 0);
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().requests, 2);
+}
+
+#[test]
+fn a_new_incarnation_or_a_quarantine_renews_the_shared_timestamp() {
+  for quarantine in [false, true] {
+    let mut lane = known();
+    lane.start();
+    lane.tick(2);
+    if quarantine {
+      lane.peer.quarantine(&remote(), false);
+    } else {
+      let live = UniqueAddress::new(remote().address().clone(), 3);
+      lane.receive(live.uid(), Message::new(HandshakeReq::new(live, local().address().clone())), false, false);
+    }
+    lane.tick(1);
+    assert_eq!(lane.probe.seen().requests, 1, "quarantine={quarantine}");
+  }
 }

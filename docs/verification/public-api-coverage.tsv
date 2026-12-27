@@ -1086,13 +1086,9 @@ pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::phase(
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::state(&self) -> &AssociationState	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::timers(&self) -> &T	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_replaced_by(&self, uid: u64) -> bool	remote-handshake-runtime
-pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::last_used_nanos(&self) -> u64	stored-value
-pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::new() -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::peer_uid(&self) -> Option<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::register(&mut self, uid: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&mut self, now_nanos: u64)	remote-handshake-runtime
-pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_finished(&self) -> bool	remote-instruments
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
 pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::is_empty(&self) -> bool	remote-instrument-hooks
@@ -5989,7 +5985,7 @@ pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents:
 pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::missing_sender(&self, envelope: &HandshakeEnvelope)	remote-artery-handshake-stages
 pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::send_control(&self, message: Message)	remote-artery-handshake-stages
 pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakeEvents::unknown_origin(&self, envelope: &HandshakeEnvelope)	remote-artery-handshake-stages
-pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer::new(local: UniqueAddress, remote: Address, association: AssociationState, events: Arc<dyn HandshakeEvents>) -> Self	remote-artery-handshake-stages
+pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer::new(local: UniqueAddress, remote: Address, association: AssociationState, events: Arc<dyn HandshakeEvents>, clock: SharedClock) -> Self	remote-artery-handshake-stages
 pub fn fraktor_remote_kernel::kernel::artery::handshake_stages::HandshakePeer::quarantine(&self, from: &UniqueAddress, harmless: bool)	remote-artery-handshake-stages
 pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::large_message_dropped(&self)	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::restarts(&self, cause: &StreamError)	remote-inbound-transport
@@ -6248,7 +6244,11 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::stop_inbound
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::take_advertisement(&mut self) -> Option<CompressionMessage>	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::with_compression_settings(local: UniqueAddress, remote: Address, settings: HandshakeSettings, compression_settings: CompressionValues, state: AssociationState, outlet: O, timers: T, clock: C) -> Result<Self, InvalidArterySetting>	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::last_used_nanos(&self) -> u64	stored-value
+pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::new() -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&self, now_nanos: u64)	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_compression(&mut self, message: &CompressionMessage)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_control(&mut self, reply: HandshakeReply)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push(&mut self, item: OutboundItem<M>)	remote-handshake-runtime

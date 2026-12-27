@@ -189,15 +189,13 @@ impl<M: Send + 'static> FlowStage for OutboundHandshakeStage<M> {
     registry.attach(id, Box::new(handler()));
     let completed = handler();
     let owner = self.peer.clone();
-    let callback = logic.async_callback(move |cx, message| {
-      if !owner.is_current(&message) {
+    let callback = logic.async_callback(move |cx, uid| {
+      if !owner.is_current(uid) {
         return Ok(());
       }
       completed.advance(cx, |lane| {
-        if lane.receive_handshake(message, true) {
-          drop(lane.complete_handshake());
-          lane.finish_callback();
-        }
+        lane.publish_peer(uid);
+        lane.finish_callback();
         Ok(())
       })
     });
