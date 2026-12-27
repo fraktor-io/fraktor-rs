@@ -20,7 +20,7 @@ fn sample_metadata(root: &Path) -> Value {
 fn sample_meta() -> RunMeta {
   RunMeta {
     commit:        "0123456789abcdef".into(),
-    test_command:  "cargo test --locked --workspace --exclude fraktor-remote-port --tests".into(),
+    test_command:  "cargo test --locked --workspace --tests".into(),
     runner_label:  "ubuntu-24.04".into(),
     runner_os:     "linux".into(),
     runner_arch:   "x86_64".into(),
@@ -69,7 +69,7 @@ fn render_success_includes_per_crate_totals_uncovered_areas_scope_and_metadata()
   assert!(md.contains("**`no_std` scope**"));
   assert!(md.contains("EXCLUDE_REGEX"));
   assert!(md.contains("`fraktor-examples`:"));
-  assert!(md.contains("`fraktor-remote-port`:"));
+  assert!(md.contains("`fraktor-remote-port`: not instrumented in this run"));
   assert!(md.contains("**Missing instrumentation & failure handling**"));
 }
 
@@ -93,6 +93,11 @@ fn render_success_handles_100_percent_coverage_and_rejects_empty_or_unmapped() {
   let omitted = Coverage::from([("/workspace/examples/src/main.rs".into(), BTreeMap::from([(1, true)]))]);
   let omitted_err = render_success(&omitted, &metadata, root, &RunMeta::default(), 0, "EX").unwrap_err();
   assert!(omitted_err.to_string().contains("unmapped source file"));
+
+  let port_only =
+    Coverage::from([("/workspace/crates/remote/port/src/tls/tls_error.rs".into(), BTreeMap::from([(1, true)]))]);
+  let (_, port_md) = render_success(&port_only, &metadata, root, &RunMeta::default(), 0, "EX").unwrap();
+  assert!(port_md.contains("| `fraktor-remote-port` | 1 | 1 | 100.00% |"));
 
   let tools_only = Coverage::from([(
     "/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(),

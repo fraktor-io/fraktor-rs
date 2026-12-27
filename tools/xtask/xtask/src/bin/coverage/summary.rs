@@ -57,7 +57,7 @@ pub(super) fn load_run_meta() -> RunMeta {
   fs::read("diagnostics/run-meta.json").ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_else(
     || RunMeta {
       commit: env::var("GITHUB_SHA").unwrap_or_else(|_| "unknown".into()),
-      test_command: "cargo test --locked --workspace --exclude fraktor-remote-port --tests".into(),
+      test_command: format!("cargo {}", workspace::TEST.join(" ")),
       runner_label: env::var("ImageOS").unwrap_or_else(|_| "ubuntu-24.04".into()),
       runner_os: env::consts::OS.into(),
       runner_arch: env::consts::ARCH.into(),

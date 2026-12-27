@@ -158,7 +158,6 @@ mod replay {
       json!([
         {"name": "demo", "manifest_path": manifest},
         {"name": "fraktor-examples", "manifest_path": dir.join("examples/Cargo.toml")},
-        {"name": "fraktor-remote-port", "manifest_path": dir.join("crates/remote/port/Cargo.toml")},
       ])
     } else {
       json!([{"name": "demo", "manifest_path": manifest}])
@@ -303,7 +302,6 @@ mod replay {
           assert!(lines.contains("/tools/demo/src/library_extension.rs\n"));
           assert!(summary.contains("| `tools/demo/src/library_extension.rs` | 1 | 13 / 14 | 92.86% |"));
           assert!(summary.contains("`fraktor-examples`:"));
-          assert!(summary.contains("`fraktor-remote-port`:"));
         }
       } else {
         let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();

@@ -22,14 +22,9 @@ use serde_json::Value;
 use super::{checked, collect, log, summary, Path, PathBuf, Result};
 
 const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
-/// Bodiless traits and derives get no coverage mappings, so `llvm-cov`
-/// rejects this crate's test binary. Its source is outside the report anyway.
-const UNMAPPED: &str = "fraktor-remote-port";
-pub(super) const OMITTED_CRATES: [(&str, &str); 2] = [
-  ("fraktor-examples", "example binaries and demonstration sources, excluded from production line coverage"),
-  (UNMAPPED, "bodiless traits and derived types emit no LLVM coverage mappings (`--exclude fraktor-remote-port`)"),
-];
-const TEST: [&str; 6] = ["test", "--locked", "--workspace", "--exclude", UNMAPPED, "--tests"];
+pub(super) const OMITTED_CRATES: [(&str, &str); 1] =
+  [("fraktor-examples", "example binaries and demonstration sources, excluded from production line coverage")];
+pub(super) const TEST: [&str; 4] = ["test", "--locked", "--workspace", "--tests"];
 
 pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
   let status = Command::new(rustc)
@@ -106,9 +101,6 @@ fn plan(events: &str, metadata: &Value) -> Result<BTreeSet<PathBuf>> {
     return Err("incomplete Cargo build".into());
   }
   for package in metadata["packages"].as_array().ok_or("missing packages")? {
-    if package["name"] == UNMAPPED {
-      continue;
-    }
     let id = package["id"].to_string();
     for target in package["targets"].as_array().ok_or("missing targets")? {
       if target["test"] != true || target["kind"][0] == "custom-build" {

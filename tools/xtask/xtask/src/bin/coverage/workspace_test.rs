@@ -184,15 +184,15 @@ fn workspace_metadata(packages: &[&str]) -> Value {
 }
 
 #[test]
-fn plan_accepts_a_build_without_the_unmapped_port_crate() {
+fn plan_requires_the_test_target_of_the_remote_port_crate() {
   let root = temp_dir("plan-port");
   let demo = root.join("demo-bin");
   fs::write(&demo, "").unwrap();
   let events = build_events(&[("demo", &demo)]);
 
-  let expected = plan(&events, &workspace_metadata(&["demo", "fraktor-remote-port"])).expect("port crate is not built");
+  let error = plan(&events, &workspace_metadata(&["demo", "fraktor-remote-port"])).unwrap_err();
 
-  assert_eq!(expected, BTreeSet::from([demo.canonicalize().unwrap()]));
+  assert!(error.to_string().contains(r#"missing Cargo target "fraktor_remote_port""#), "{error}");
   fs::remove_dir_all(root).unwrap();
 }
 
@@ -266,6 +266,7 @@ fn verify_scope_accepts_tools_member_and_preserves_omitted_exclusions() {
   let mut lines = super::super::report::Coverage::new();
   lines.insert("/workspace/crates/actor/bundle/src/lib.rs".into(), BTreeMap::from([(1, true)]));
   lines.insert("/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(), BTreeMap::from([(1, true)]));
+  lines.insert("/workspace/crates/remote/port/src/tls/tls_error.rs".into(), BTreeMap::from([(1, true)]));
 
   verify_scope(&lines, &metadata).expect("crates/ and tools/ members should satisfy workspace scope");
 }
@@ -275,23 +276,28 @@ fn verify_scope_rejects_missing_tools_member_and_out_of_scope_sources() {
   let root = Path::new("/workspace");
   let metadata = scope_metadata(root);
 
-  let missing_pbt = super::super::report::Coverage::from([(
-    "/workspace/crates/actor/bundle/src/lib.rs".into(),
-    BTreeMap::from([(1, true)]),
-  )]);
-  let missing_err = verify_scope(&missing_pbt, &metadata).unwrap_err();
-  assert!(missing_err.to_string().contains("no instrumented lines for fraktor-testkit-pbt"), "{missing_err}");
+  let measured = super::super::report::Coverage::from([
+    ("/workspace/crates/actor/bundle/src/lib.rs".into(), BTreeMap::from([(1, true)])),
+    ("/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(), BTreeMap::from([(1, true)])),
+    ("/workspace/crates/remote/port/src/tls/tls_error.rs".into(), BTreeMap::from([(1, true)])),
+  ]);
+  for (file, name) in [
+    ("/workspace/tools/fraktor-testkit-pbt/src/lib.rs", "fraktor-testkit-pbt"),
+    ("/workspace/crates/remote/port/src/tls/tls_error.rs", "fraktor-remote-port"),
+  ] {
+    let mut missing = measured.clone();
+    missing.remove(file);
+    let missing_err = verify_scope(&missing, &metadata).unwrap_err();
+    assert!(missing_err.to_string().contains(&format!("no instrumented lines for {name}")), "{missing_err}");
+  }
 
   for bad in [
     "/workspace/tools/fraktor-testkit-pbt/tests/negative_control_test.rs",
     "/workspace/examples/src/main.rs",
-    "/workspace/crates/remote/port/src/lib.rs",
+    "/workspace/crates/remote/port/tests/tls_error.rs",
     "/outside/tools/fraktor-testkit-pbt/src/lib.rs",
   ] {
-    let mut lines = super::super::report::Coverage::from([
-      ("/workspace/crates/actor/bundle/src/lib.rs".into(), BTreeMap::from([(1, true)])),
-      ("/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(), BTreeMap::from([(1, true)])),
-    ]);
+    let mut lines = measured.clone();
     lines.insert(bad.into(), BTreeMap::from([(1, true)]));
     let err = verify_scope(&lines, &metadata).unwrap_err();
     assert!(err.to_string().contains("coverage outside the workspace inventory"), "{bad}: {err}");
