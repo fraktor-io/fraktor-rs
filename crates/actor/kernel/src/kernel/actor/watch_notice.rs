@@ -24,13 +24,15 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::message::Message;
 
-/// A termination message passed to `watch_with`, with an equality that
-/// compares it by type and value although the message is type-erased.
+/// A termination message passed to `watch_with` or `watch_with_any`, with the
+/// equality of its type although the message is type-erased.
 ///
 /// Pekko's `checkWatchingSame` compares the registered and the new message
 /// with `!=` (`DeathWatch.scala:126-131`). A [`Message`] hides its payload
 /// behind `dyn Any`, which has no equality, so the equality of the payload's
-/// own type travels with it from the call that still knows the type.
+/// own type travels with it from the call that still knows the type. A type
+/// without an equality of its own has that of a JVM class that does not define
+/// `equals`: an object is equal only to itself.
 pub(crate) struct WatchNotice {
   message: Message,
   same: fn(&Message, &Message) -> bool,
@@ -48,6 +50,12 @@ impl WatchNotice {
     Self { message: Message::with_display(message), same: same_payload::<M> }
   }
 
+  /// Wraps `message` of a type without an equality: it is the same message
+  /// only as itself.
+  pub(crate) fn by_identity<M: Any + Send + Sync>(message: M) -> Self {
+    Self { message: Message::new(message), same: Message::is_same_object }
+  }
+
   /// Returns the termination message to register.
   pub(crate) fn message(&self) -> Message {
     self.message.clone()
@@ -59,8 +67,7 @@ impl WatchNotice {
   ///
   /// # Errors
   ///
-  /// Returns [`WatchMessageMismatchError`] when the two differ in type or
-  /// value: one registration carries one message, and changing it needs an
+  /// Returns [`WatchMessageMismatchError`] when the two are not equal: one registration carries one message, and changing it needs an
   /// unwatch first.
   pub(crate) fn check_watching_same(
     watcher: &ActorRef,
@@ -80,7 +87,8 @@ impl WatchNotice {
   }
 
   /// Returns whether `requested` is the same termination message as the
-  /// registered `previous`, by type and value, as Pekko's `!=` compares.
+  /// registered `previous`, by the equality of its type, as Pekko's `!=`
+  /// compares.
   fn is_same(previous: Option<&Message>, requested: Option<&Self>) -> bool {
     match (previous, requested) {
       | (None, None) => true,

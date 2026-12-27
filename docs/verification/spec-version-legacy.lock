@@ -272,7 +272,6 @@ crates/actor/kernel/specs/interface/token_bucket_contract.qnt
 crates/actor/kernel/specs/interface/top_level_attach_contract.qnt
 crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt
 crates/actor/kernel/specs/interface/user_guardian_supervision_contract.qnt
-crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt
 crates/actor/kernel/specs/interface/watch_with_stash_contract.qnt
 crates/actor/kernel/specs/interface/wildcard_index_contract.qnt
 crates/actor/testkit-typed/specs/interface/behavior_test_kit_effects_contract.qnt
@@ -282,7 +281,6 @@ crates/actor/testkit-typed/specs/interface/logging_event_message_contract.qnt
 crates/actor/testkit-typed/specs/interface/logging_test_kit_contract.qnt
 crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt
 crates/actor/testkit-typed/specs/interface/typed_test_probe_fishing_contract.qnt
-crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt
 crates/actor/testkit/specs/boundary/descriptor_reads_boundary.qnt
 crates/actor/testkit/specs/boundary/test_actor_watch_boundary.qnt
 crates/actor/testkit/specs/interface/console_reporter_contract.qnt

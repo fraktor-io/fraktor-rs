@@ -289,6 +289,10 @@ impl ActorContext<Cmd> for ReplayContext {
     self.inner.watch_ref_with(other, message);
   }
 
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: Cmd) {
+    self.inner.watch_ref_with_any(other, message);
+  }
+
   fn set_receive_timeout(&mut self, timeout: Duration, message: Cmd)
   where
     Cmd: Clone + Send + Sync,

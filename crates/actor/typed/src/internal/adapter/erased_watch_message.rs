@@ -55,6 +55,12 @@ impl ErasedWatchMessage {
     Self { payload: CarriedMessage::new(payload), eq_fn, describe }
   }
 
+  /// The equality of a type that has none, as of a JVM class that does not
+  /// define `equals`: the messages of two envelopes are two objects.
+  pub(crate) fn never_equal(_: &(dyn Any + Send), _: &(dyn Any + Send)) -> bool {
+    false
+  }
+
   /// Renders a message of type `T` by the name of `T`.
   pub(crate) fn describe_type<T>(_: Option<&(dyn Any + Send)>, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(type_name::<T>())

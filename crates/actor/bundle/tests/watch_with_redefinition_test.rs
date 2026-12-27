@@ -20,12 +20,16 @@
 // case for a second watchWith, but the classic context runs the same
 // `checkWatchingSame` (actor/dungeon/DeathWatch.scala:53-62, :126-131): the
 // previous and the new termination message are compared with `!=`, so two
-// values of one type count as different messages (#1468).
+// values of one type count as different messages (#1468). A message whose type
+// has no equality is the same only as itself (#2604).
 //
 // The original throws `IllegalStateException` in the watcher; the port
 // panics there, and the watcher's supervisor sees a failure, as the default
 // strategy restarts it. A restart keeps the registration, so stopping the
 // watched actor afterwards shows which message stayed registered.
+
+use core::any::type_name;
+use std::io;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoisonPill, Props, Terminated};
@@ -41,7 +45,18 @@ const NOT_OVERWRITTEN: &str = "termination message was not overwritten";
 enum Command {
   StartWatching,
   StartWatchingWith(String),
+  StartWatchingWithAny(Message),
   Unwatch,
+}
+
+/// A termination message whose type has no `PartialEq`, because `io::Error` has
+/// none.
+struct DiskGone(io::Error);
+
+impl DiskGone {
+  fn new(text: &str) -> Self {
+    Self(io::Error::other(text.to_owned()))
+  }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,6 +84,9 @@ impl Actor for Watcher {
         | Command::StartWatchingWith(notice) => {
           context.watch_with(&self.target, notice.clone())?;
         },
+        | Command::StartWatchingWithAny(notice) => {
+          context.watch_with_any(&self.target, notice.clone())?;
+        },
         | Command::Unwatch => {
           context.unwatch(&self.target);
         },
@@ -78,6 +96,8 @@ impl Actor for Watcher {
     }
     let notice = if message.is::<Terminated>() {
       Notice::Terminated
+    } else if let Some(DiskGone(error)) = message.downcast_ref::<DiskGone>() {
+      Notice::Custom(error.to_string())
     } else {
       Notice::Custom(message.downcast_ref::<String>().cloned().expect("a custom termination message"))
     };
@@ -113,7 +133,23 @@ impl Setup {
   /// original's `IllegalStateException`. The failed command answers no
   /// `Done`.
   fn failing_command(&mut self, command: Command) {
-    let filter = EventFilter::error().pattern(NOT_OVERWRITTEN).with_occurrences(1);
+    self.failing_command_with(command, EventFilter::error().pattern(NOT_OVERWRITTEN));
+  }
+
+  /// Sends `command`, on which the watcher must fail with exactly the text of
+  /// `checkWatchingSame` (`DeathWatch.scala:126-132`) for `previous` and
+  /// `requested`.
+  fn not_overwritten(&mut self, command: Command, previous: &str, requested: &str) {
+    let text = format!(
+      "Watch({}, {}) {NOT_OVERWRITTEN} from [{previous}] to [{requested}]. If this was intended, unwatch first \
+       before using `watch` / `watchWith` with another message.",
+      self.watcher, self.target
+    );
+    self.failing_command_with(command, EventFilter::error().with_message(&text));
+  }
+
+  fn failing_command_with(&mut self, command: Command, filter: EventFilter) {
+    let filter = filter.with_occurrences(1);
     let watcher = self.watcher.clone();
     self.spec.intercept(&filter, |spec| watcher.tell(command, spec.test_actor()));
   }
@@ -188,5 +224,55 @@ fn fail_when_watch_with_is_used_after_watch_on_same_subject() {
   let mut setup = Setup::new();
   setup.command(Command::StartWatching);
   setup.failing_command(first());
+  setup.expect_notice_on_stop(Notice::Terminated);
+}
+
+/// Registers a new object of a type without `PartialEq`.
+fn disk_gone(text: &str) -> Command {
+  Command::StartWatchingWithAny(Message::new(DiskGone::new(text)))
+}
+
+fn some_disk_gone() -> String {
+  format!("Some({})", type_name::<DiskGone>())
+}
+
+// `watchWith(subject, msg: Any)` takes a message of any class
+// (`DeathWatch.scala:52-66`), so also one without an equality (#2604).
+#[test]
+fn get_notified_with_a_message_whose_type_has_no_equality() {
+  let mut setup = Setup::new();
+  setup.command(disk_gone("disk"));
+  setup.expect_notice_on_stop(Notice::Custom(String::from("disk")));
+}
+
+// An object of a class without `equals` is equal only to itself, so another
+// one fails the watcher although it holds the same (#2604).
+#[test]
+fn fail_when_watch_with_gets_another_object_whose_type_has_no_equality() {
+  let mut setup = Setup::new();
+  setup.command(disk_gone("disk"));
+  setup.not_overwritten(disk_gone("disk"), &some_disk_gone(), &some_disk_gone());
+  setup.expect_notice_on_stop(Notice::Custom(String::from("disk")));
+}
+
+// The same object is equal to itself (#2604).
+#[test]
+fn allow_idempotent_invocations_of_watch_with_with_one_object_whose_type_has_no_equality() {
+  let mut setup = Setup::new();
+  let same = disk_gone("disk");
+  setup.command(same.clone());
+  setup.command(same);
+  setup.expect_notice_on_stop(Notice::Custom(String::from("disk")));
+}
+
+#[test]
+fn fail_when_a_message_without_equality_meets_another_registration() {
+  let mut setup = Setup::new();
+  setup.command(disk_gone("disk"));
+  setup.not_overwritten(Command::StartWatching, &some_disk_gone(), "None");
+  setup.not_overwritten(second(), &some_disk_gone(), "Some(second)");
+  setup.command(Command::Unwatch);
+  setup.command(Command::StartWatching);
+  setup.not_overwritten(disk_gone("disk"), "None", &some_disk_gone());
   setup.expect_notice_on_stop(Notice::Terminated);
 }

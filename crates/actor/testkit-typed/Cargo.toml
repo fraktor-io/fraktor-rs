@@ -176,10 +176,6 @@ name = "typed_watch_lifecycle_mbt_test"
 path = "tests/typed_watch_lifecycle_mbt_test.rs"
 
 [[test]]
-name = "watch_with_failure_text_mbt_test"
-path = "tests/watch_with_failure_text_mbt_test.rs"
-
-[[test]]
 name = "actor_context_delegate_spec"
 path = "tests/actor_context_delegate_spec.rs"
 

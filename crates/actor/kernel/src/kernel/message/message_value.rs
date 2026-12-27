@@ -373,6 +373,12 @@ impl Message {
     self.payload.as_any().and_then(|any| any.downcast_ref::<T>())
   }
 
+  /// Returns whether both messages are handles of one object, as `eq` of the
+  /// JVM compares two references.
+  pub(crate) fn is_same_object(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.payload, &other.payload)
+  }
+
   /// Moves an unshared payload into a type-erased box, retaining its concrete type.
   ///
   /// # Errors

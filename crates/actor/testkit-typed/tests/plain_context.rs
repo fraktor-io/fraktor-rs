@@ -100,6 +100,10 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ActorContext<T> for PlainCont
     self.inner.watch_ref_with(other, message);
   }
 
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T) {
+    self.inner.watch_ref_with_any(other, message);
+  }
+
   fn set_receive_timeout(&mut self, timeout: Duration, message: T) {
     self.inner.set_receive_timeout(timeout, message);
   }

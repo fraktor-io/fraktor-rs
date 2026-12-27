@@ -1,173 +1,227 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
+// spec-version: 0.2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
-//
-//   https://www.apache.org/licenses/LICENSE-2.0
-//
-// This file is part of the Apache Pekko project, which was derived from Akka.
-//
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
 // How the failure of a second registration of a typed watcher renders the
-// registered and the requested termination message (#1574).
+// registered and the requested termination message (#1574, #2604).
 //
-// Correspondence with Apache Pekko v2.0.0:
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:118-121
+// spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:336-371
+// Differences: none.
 //
-// | Model action | Pekko v2.0.0 source                                         | fraktor-actor-typed                    |
-// |--------------|-------------------------------------------------------------|----------------------------------------|
-// | watchWith    | actor-typed/.../internal/adapter/ActorContextAdapter.scala  | ActorContext::watch_with /             |
-// |              | (watchWith), actor/dungeon/DeathWatch.scala:40-62           | watch_with_debug                       |
-// | (failure)    | actor/dungeon/DeathWatch.scala:126-131 (checkWatchingSame)  | WatchNotice::check_watching_same       |
+// `checkWatchingSame` throws an `IllegalStateException` that says "termination
+// message was not overwritten from [$previous] to [$newMessage]". Each side is
+// the `toString` of an `Option`: `None` for a plain watch, and `Some(message)`
+// for a `watchWith`. A class without a `toString` of its own is named there.
 //
-// checkWatchingSame throws IllegalStateException with "termination message
-// was not overwritten from [$previous] to [$newMessage]", where each side is
-// the `toString` of an Option: None for a plain watch, Some(message) for
-// watchWith. Rust asks nothing of a typed message to print it, so a message
-// of watch_with is rendered by the name of the actor's message type
-// ("Message" here), and a message of watch_with_debug by its Debug value
-// ("first" or "second" here). Neither side ever names the envelope the
-// typed adapter hands the kernel ("Envelope" here).
+// - `Values` is a watcher whose messages have `equals` and no `toString`.
+// - `PrintedValues` is one whose messages have both.
+// - `Objects` is one whose messages have neither, so that each request brings
+//   another object. Two of them are different messages.
 //
-// The three Rust-specific abnormal transitions do not reach the text: the
-// envelope is rendered while no one else holds it (the watcher is the only
-// actor that runs watch_with), it lends its message out of its lock so the
-// user's Debug runs as a callback with no lock held and puts the message
-// back on drop, even on a panic, and an envelope found empty (its message
-// still lent out) renders the name of the type, the default label. The
-// erased_watch_message_test unit tests cover these; the model has no empty
-// envelope.
-//
-// "plain" is a plain watch, which registers no message. The failure stops
-// the watcher (the typed default supervision), and the registration stays as
-// it was. Which requests fail is watch_with_registration.qnt's business; this
-// spec models only the text of the failure.
-module watch_with_failure_text {
-  pure val Requests = Set("plain", "first", "second")
+// No side names the envelope in which the typed adapter hands the kernel the
+// message. The envelope lends its message out while its text is made and gets
+// it back also after a panic; the unit tests in erased_watch_message_test.rs
+// cover that, and the one of an empty envelope. The registrations themselves
+// are in watch_with_registration_contract.qnt.
+module watch_with_failure_text_contract {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  type Messages = Values | PrintedValues | Objects
 
-  var started: bool
-  var debug: bool
-  var registered: str
-  var stopped: bool
-  var fromText: str
-  var toText: str
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:310-334
+  type Request = Plain | First | Second
 
-  /// The text a side of the failure renders `request` with.
-  pure def label(withDebug: bool, request: str): str =
-    if (request == "plain") "None" else if (withDebug) request else "Message"
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:310-334
+  type Watcher = NotStarted | Idle | Watching(Request) | Failed(Request)
 
-  /// The labels before #1574: the kernel rendered the envelope.
-  pure def bugLabel(withDebug: bool, request: str): str =
-    if (request == "plain") "None" else "Envelope"
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:128-131
+  type Side = NoText | NoneText | TypeName | FirstValue | SecondValue | Envelope
 
-  action init = all {
-    started' = false,
-    debug' = false,
-    registered' = "none",
-    stopped' = false,
-    fromText' = "",
-    toText' = "",
+  // fraktor-added: one record for what the log of the system shows.
+  type State = { messages: Messages, watcher: Watcher, fromText: Side, toText: Side }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // fraktor-added: the watcher that a walk has not started yet.
+  pure val initial: State = { messages: Values, watcher: NotStarted, fromText: NoText, toText: NoText }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:128-131
+  pure def label(messages: Messages, request: Request): Side =
+    match request {
+      | Plain => NoneText
+      | First => if (messages == PrintedValues) FirstValue else TypeName
+      | Second => if (messages == PrintedValues) SecondValue else TypeName
+    }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  pure def isSame(messages: Messages, registered: Request, request: Request): bool =
+    registered == request and (messages != Objects or request == Plain)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-66
+  pure def requested(s: State, request: Request, same: bool, fromText: Side, toText: Side): State =
+    match s.watcher {
+      | Idle => { ...s, watcher: Watching(request) }
+      | Watching(registered) =>
+          if (same) s else { ...s, watcher: Failed(registered), fromText: fromText, toText: toText }
+      | _ => s
+    }
+
+  // fraktor-added: the registered request, and the new one while there is none.
+  pure def registeredOr(s: State, request: Request): Request =
+    match s.watcher {
+      | Watching(registered) => registered
+      | _ => request
+    }
+
+  // fraktor-added: whether the watcher takes requests.
+  pure def isRunning(s: State): bool =
+    match s.watcher {
+      | NotStarted => false
+      | Failed(_) => false
+      | _ => true
+    }
+
+  // fraktor-added: the walk starts without a watcher.
+  action init: bool = state' = initial
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:310-334
+  action startWith(messages: Messages): bool = all {
+    state.watcher == NotStarted,
+    state' = { ...state, messages: messages, watcher: Idle },
   }
 
-  // A watcher starts, registering its messages with watch_with_debug or
-  // with watch_with.
-  action start(withDebug: bool): bool = all {
-    not(started),
-    started' = true,
-    debug' = withDebug,
-    registered' = registered,
-    stopped' = stopped,
-    fromText' = fromText,
-    toText' = toText,
+  // fraktor-added: picks the messages of the watcher.
+  action start: bool = {
+    nondet messages = Set(Values, PrintedValues, Objects).oneOf()
+    startWith(messages)
   }
 
-  action requestRendered(request: str, buggy: bool): bool = all {
-    started,
-    not(stopped),
-    debug' = debug,
-    started' = started,
-    if (registered == "none" or registered == request) all {
-      registered' = request,
-      stopped' = false,
-      fromText' = fromText,
-      toText' = toText,
-    } else all {
-      registered' = registered,
-      stopped' = true,
-      fromText' = if (buggy) bugLabel(debug, registered) else label(debug, registered),
-      toText' = if (buggy) bugLabel(debug, request) else label(debug, request),
-    },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:118-121
+  action requestOf(request: Request): bool = all {
+    isRunning(state),
+    val registered = registeredOr(state, request)
+    state' = requested(
+      state,
+      request,
+      isSame(state.messages, registered, request),
+      label(state.messages, registered),
+      label(state.messages, request)
+    ),
   }
 
-  // The watcher watches the target with `request`.
-  action watchWith(request: str): bool = requestRendered(request, false)
-
-  // Before #1574: the same request, rendered with the envelope's name.
-  action watchWithBugRendersEnvelope(request: str): bool = requestRendered(request, true)
-
-  action step = any {
-    nondet withDebug = Set(true, false).oneOf()
-    start(withDebug),
-    nondet request = Requests.oneOf()
-    watchWith(request),
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorContextAdapter.scala:118-121
+  action watchWith: bool = {
+    nondet request = Set(Plain, First, Second).oneOf()
+    requestOf(request)
   }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { start, watchWith }
+
+  // fraktor-added: negative control, the text from before #1574, which names the envelope of a message.
+  action mutantRendersEnvelope: bool = {
+    nondet request = Set(Plain, First, Second).oneOf()
+    all {
+      isRunning(state),
+      val registered = registeredOr(state, request)
+      state' = requested(
+        state,
+        request,
+        isSame(state.messages, registered, request),
+        if (registered == Plain) NoneText else Envelope,
+        if (request == Plain) NoneText else Envelope
+      ),
+    }
+  }
+
+  // fraktor-added: negative control, a watcher that takes another object for the registered one (#2604).
+  action mutantTakesAnotherObjectForTheSame: bool = {
+    nondet request = Set(First, Second).oneOf()
+    all {
+      isRunning(state),
+      state.messages == Objects,
+      val registered = registeredOr(state, request)
+      state' = requested(
+        state,
+        request,
+        registered != Plain,
+        label(state.messages, registered),
+        label(state.messages, request)
+      ),
+    }
+  }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepRendersEnvelope: bool = any { step, mutantRendersEnvelope }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepTakesAnotherObjectForTheSame: bool = any { step, mutantTakesAnotherObjectForTheSame }
 
   // No side of a failure names the envelope.
-  val noEnvelope = fromText != "Envelope" and toText != "Envelope"
-  // The registered side renders the registration the failure kept.
-  val fromIsRegistered = not(stopped) or fromText == label(debug, registered)
-  // A watcher of watch_with renders its messages by type, and a watcher of
-  // watch_with_debug by value.
-  val toAsTheWatcherSays =
-    not(stopped) or (if (debug) Set("None", "first", "second").contains(toText) else Set("None", "Message").contains(toText))
-  val invariant = noEnvelope and fromIsRegistered and toAsTheWatcherSays
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:128-131
+  val noEnvelope: bool = state.fromText != Envelope and state.toText != Envelope
 
-  // "fail when watchWitch is used after watchWith with different termination
-  // message": watch_with renders both sides by type.
-  run differentMessageTest =
-    init
-      .then(start(false))
-      .then(watchWith("first"))
-      .then(watchWith("second"))
-      .expect(stopped and fromText == "Message" and toText == "Message")
+  // The registered side renders the registration that the failure kept.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:127-131
+  val fromIsRegistered: bool =
+    match state.watcher {
+      | Failed(registered) => state.fromText == label(state.messages, registered)
+      | _ => state.fromText == NoText and state.toText == NoText
+    }
 
-  // "fail when watch is used after watchWith on same subject".
-  run plainAfterMessageTest =
-    init
-      .then(start(false))
-      .then(watchWith("first"))
-      .then(watchWith("plain"))
-      .expect(stopped and fromText == "Message" and toText == "None")
+  // A failure shows two texts, unless the texts are names of a type.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-131
+  val failsOnAnotherMessage: bool =
+    match state.watcher {
+      | Failed(_) => state.fromText != state.toText or state.fromText == TypeName
+      | _ => true
+    }
 
-  // "fail when watchWith is used after watch on same subject".
-  run messageAfterPlainTest =
-    init
-      .then(start(false))
-      .then(watchWith("plain"))
-      .then(watchWith("first"))
-      .expect(stopped and fromText == "None" and toText == "Message")
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  val invariant: bool = and { noEnvelope, fromIsRegistered, failsOnAnotherMessage }
 
-  // watch_with_debug renders both sides by value, and an equal request
-  // changes nothing.
-  run debugValuesTest =
-    init
-      .then(start(true))
-      .then(watchWith("first"))
-      .then(watchWith("first"))
-      .then(watchWith("second"))
-      .expect(stopped and fromText == "first" and toText == "second")
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:349-360
+  run differentMessageTest = init
+    .then(startWith(Values))
+    .then(requestOf(First))
+    .then(requestOf(Second))
+    .expect(state.watcher == Failed(First) and state.fromText == TypeName and state.toText == TypeName and invariant)
 
-  // #1574: the failure named the envelope on both sides.
-  run bugRendersEnvelopeTest =
-    init
-      .then(start(false))
-      .then(watchWithBugRendersEnvelope("first"))
-      .then(watchWithBugRendersEnvelope("second"))
-      .expect(fromText == "Envelope" and toText == "Envelope" and not(noEnvelope) and not(invariant))
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:336-347
+  run plainAfterMessageTest = init
+    .then(startWith(Values))
+    .then(requestOf(First))
+    .then(requestOf(Plain))
+    .expect(state.watcher == Failed(First) and state.fromText == TypeName and state.toText == NoneText and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:361-371
+  run messageAfterPlainTest = init
+    .then(startWith(Values))
+    .then(requestOf(Plain))
+    .then(requestOf(First))
+    .expect(state.watcher == Failed(Plain) and state.fromText == NoneText and state.toText == TypeName and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:241-250
+  run printedValuesTest = init
+    .then(startWith(PrintedValues))
+    .then(requestOf(First))
+    .then(requestOf(First)).expect(state.watcher == Watching(First) and invariant)
+    .then(requestOf(Second))
+    .expect(state.watcher == Failed(First) and state.fromText == FirstValue and state.toText == SecondValue and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  run anotherObjectTest = init
+    .then(startWith(Objects))
+    .then(requestOf(First))
+    .then(requestOf(First))
+    .expect(state.watcher == Failed(First) and state.fromText == TypeName and state.toText == TypeName and invariant)
+
+  // fraktor-added: the negative control of #1574 breaks the invariant.
+  run bugRendersEnvelopeTest = init
+    .then(startWith(Values))
+    .then(requestOf(First))
+    .then(state' = requested(state, Second, false, Envelope, Envelope))
+    .expect(not(noEnvelope) and not(invariant))
 }

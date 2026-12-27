@@ -3143,6 +3143,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unstash_all(&mut self)
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unwatch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch(&mut self, target: &ActorRef) -> Result<ActorRef, WatchMessageMismatchError>	actor-context-watch-registration
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with<M: Any + Send + Sync + PartialEq>(&mut self, target: &ActorRef, message: M) -> Result<ActorRef, WatchMessageMismatchError>	actor-context-watch-registration
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with_any<M: Any + Send + Sync>(&mut self, target: &ActorRef, message: M) -> Result<ActorRef, WatchMessageMismatchError>	actor-context-watch-registration
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::watch_with_display<M: Any + Send + Sync + PartialEq + fmt::Display>(&mut self, target: &ActorRef, message: M) -> Result<ActorRef, WatchMessageMismatchError>	kernel-watch-display
 pub fn fraktor_actor_kernel::kernel::actor::ActorIdentity::actor_ref(&self) -> Option<&ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorIdentity::correlation_id(&self) -> &Message	gap-actor-executor
@@ -5084,8 +5085,10 @@ pub fn fraktor_actor_typed::context::ActorContext::unwatch_ref(&mut self, other:
 pub fn fraktor_actor_typed::context::ActorContext::watch<U: 'static>(&mut self, other: &ActorRef<U>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	gap-typed-runtime
 pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T)	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::ActorContext::watch_ref_with_debug(&mut self, other: &ActorRef<Infallible>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::ActorContext::watch_with<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq	gap-typed-runtime
+pub fn fraktor_actor_typed::context::ActorContext::watch_with_any<U: 'static>(&mut self, other: &ActorRef<U>, message: T)	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::ActorContext::watch_with_debug<U: 'static>(&mut self, other: &ActorRef<U>, message: T) where T: PartialEq + fmt::Debug	typed-watch-failure-text
 pub fn fraktor_actor_typed::context::AskRequest::map_response(&self) -> &ErasedAskResponseMapper<T>	gap-typed-runtime
 pub fn fraktor_actor_typed::context::AskRequest::map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U>	gap-typed-runtime

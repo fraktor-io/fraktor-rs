@@ -276,6 +276,15 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
     );
   }
 
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: U) {
+    self.erased.watch_ref_with_described(
+      other,
+      Box::new(message),
+      ErasedWatchMessage::never_equal,
+      ErasedWatchMessage::describe_type::<U>,
+    );
+  }
+
   fn set_receive_timeout(&mut self, timeout: Duration, message: U)
   where
     U: Clone + Send + Sync,

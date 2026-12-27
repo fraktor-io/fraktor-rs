@@ -578,7 +578,11 @@ impl<T: Send + 'static> ActorContext<T> for StubbedActorContext<T> {
   where
     T: PartialEq,
   {
-    self.push_effect(Effect::WatchedWith(other.clone(), message));
+    self.record_watched_with(other, message);
+  }
+
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T) {
+    self.record_watched_with(other, message);
   }
 
   fn set_receive_timeout(&mut self, timeout: Duration, message: T)

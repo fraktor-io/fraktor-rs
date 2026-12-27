@@ -33,14 +33,18 @@
 //! names the registered and the new message by the type of the actor's
 //! messages, as `toString` names a case object (#1574).
 //!
-//! All twelve cases of `WatchSpec` are ported here.
+//! All twelve cases of `WatchSpec` are ported here. The last cases use a message
+//! type without `PartialEq`, as Pekko's `watchWith` takes any message (#2604).
 
 use core::{any::type_name, convert::Infallible};
-use std::{panic::panic_any, sync::Arc};
+use std::{io, panic::panic_any, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{setup::ActorSystemSetup, supervision::FailureDescriptions};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup, supervision::FailureDescriptions,
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
+  adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, ChildFailed, DeathPactError, Signal, SupervisorStrategy, Terminated},
 };
 use fraktor_testkit_typed::{
@@ -458,6 +462,25 @@ fn fail_when_watch_with_is_used_after_watch_with_with_different_termination_mess
   drop(setup.kit);
 }
 
+// `watch_with_debug` renders the values, as Pekko prints a message with a
+// `toString` of its own.
+#[test]
+fn watch_with_debug_renders_the_values_of_both_messages() {
+  let kit = ActorTestKit::new(SYSTEM_NAME);
+  let terminator = kit.spawn(terminator_behavior());
+  let stopped = kit.create_test_probe::<Done>();
+  let watchee = terminator;
+  let watcher = kit.spawn(Behaviors::receive(move |context, message: CustomTerminationMessage| {
+    context.watch_with_debug(&watchee, message);
+    Behaviors::same()
+  }));
+  watcher.tell(Custom1);
+  watcher.tell(Custom1);
+  let text = format!("{NOT_OVERWRITTEN} from [Some(CustomTerminationMessage)] to [Some(CustomTerminationMessage2)]");
+  LoggingTestKit::error(text).expect(kit.system(), || watcher.tell(Custom2));
+  stopped.expect_terminated(&watcher);
+}
+
 // "fail when watchWith is used after watch on same subject"
 #[test]
 fn fail_when_watch_with_is_used_after_watch_on_same_subject() {
@@ -469,4 +492,130 @@ fn fail_when_watch_with_is_used_after_watch_on_same_subject() {
   // supervisor should have stopped the actor
   setup.expect_stopped();
   drop(setup.kit);
+}
+
+/// The messages of an actor whose type has no `PartialEq`, because `io::Error`
+/// has none.
+enum DiskMessage {
+  Gone(io::Error),
+  StartWatching(ActorRef<Stop>),
+  StartWatchingWith(ActorRef<Stop>, &'static str),
+  Unwatch(ActorRef<Stop>),
+}
+
+/// Watches as the watcher of [`WatchWithSetup`] does, and tells the text of the
+/// error it gets.
+fn disk_watcher(signalled: ActorRef<String>) -> Behavior<DiskMessage> {
+  Behaviors::receive(move |context, message| match message {
+    | DiskMessage::StartWatchingWith(watchee, text) => {
+      context.watch_with_any(&watchee, DiskMessage::Gone(io::Error::other(text)));
+      Behaviors::same()
+    },
+    | DiskMessage::StartWatching(watchee) => {
+      context.watch(&watchee);
+      Behaviors::same()
+    },
+    | DiskMessage::Unwatch(watchee) => {
+      context.unwatch(&watchee);
+      Behaviors::same()
+    },
+    | DiskMessage::Gone(error) => {
+      signalled.tell(error.to_string());
+      Behaviors::stopped()
+    },
+  })
+}
+
+struct DiskSetup {
+  kit: ActorTestKit,
+  terminator: ActorRef<Stop>,
+  signalled: TestProbe<String>,
+  watcher: ActorRef<DiskMessage>,
+}
+
+impl DiskSetup {
+  fn new() -> Self {
+    let kit = ActorTestKit::new(SYSTEM_NAME);
+    let terminator = kit.spawn(terminator_behavior());
+    let signalled = kit.create_test_probe::<String>();
+    let watcher = kit.spawn(disk_watcher(signalled.actor_ref().clone()));
+    Self { kit, terminator, signalled, watcher }
+  }
+
+  /// Sends `message`, on which the watcher must stop with exactly the text of
+  /// `checkWatchingSame` (`DeathWatch.scala:126-132`).
+  fn fails_with(self, message: DiskMessage, from: &str, to: &str) {
+    let (watcher, target) = (classic(&self.watcher), classic(&self.terminator));
+    let expected = format!(
+      "Watch({watcher}, {target}) {NOT_OVERWRITTEN} from [{from}] to [{to}]. If this was intended, unwatch first \
+       before using `watch` / `watchWith` with another message."
+    );
+    LoggingTestKit::error(expected).expect(self.kit.system(), || self.watcher.tell(message));
+    self.signalled.expect_terminated(&self.watcher);
+  }
+}
+
+fn classic<T: 'static>(typed: &ActorRef<T>) -> ClassicActorRef {
+  typed.to_classic().expect("an actor of the test kit has a classic reference")
+}
+
+fn some_disk_message() -> String {
+  format!("Some({})", type_name::<DiskMessage>())
+}
+
+#[test]
+fn get_notified_with_a_message_whose_type_has_no_equality() {
+  let setup = DiskSetup::new();
+  setup.watcher.tell(DiskMessage::StartWatchingWith(setup.terminator.clone(), "disk"));
+  setup.terminator.tell(Stop);
+  assert_eq!(setup.signalled.receive_message(), "disk");
+}
+
+// An object of a class without `equals` is equal only to itself, so another
+// one fails the watcher although it holds the same.
+#[test]
+fn fail_when_watch_with_any_gets_another_message() {
+  let setup = DiskSetup::new();
+  setup.watcher.tell(DiskMessage::StartWatchingWith(setup.terminator.clone(), "disk"));
+  let again = DiskMessage::StartWatchingWith(setup.terminator.clone(), "disk");
+  setup.fails_with(again, &some_disk_message(), &some_disk_message());
+}
+
+#[test]
+fn fail_when_watch_is_used_after_watch_with_any() {
+  let setup = DiskSetup::new();
+  setup.watcher.tell(DiskMessage::StartWatchingWith(setup.terminator.clone(), "disk"));
+  let plain = DiskMessage::StartWatching(setup.terminator.clone());
+  setup.fails_with(plain, &some_disk_message(), "None");
+}
+
+#[test]
+fn allow_redefinition_of_a_message_whose_type_has_no_equality_using_unwatch() {
+  let setup = DiskSetup::new();
+  setup.watcher.tell(DiskMessage::StartWatchingWith(setup.terminator.clone(), "first"));
+  setup.watcher.tell(DiskMessage::Unwatch(setup.terminator.clone()));
+  setup.watcher.tell(DiskMessage::StartWatchingWith(setup.terminator.clone(), "second"));
+  setup.terminator.tell(Stop);
+  assert_eq!(setup.signalled.receive_message(), "second");
+}
+
+// The behavior of another message type hands the kernel the message of the
+// behavior inside it.
+#[test]
+fn watch_with_any_below_a_transformer_names_and_delivers_the_inner_message() {
+  let DiskSetup { kit, terminator, signalled, .. } = DiskSetup::new();
+  let below = || {
+    let inner = disk_watcher(signalled.actor_ref().clone());
+    kit.spawn(inner.transform_messages(|(message,): (DiskMessage,)| Some(message)))
+  };
+  let (failing, notified) = (below(), below());
+  failing.tell((DiskMessage::StartWatchingWith(terminator.clone(), "disk"),));
+  let text = format!("{NOT_OVERWRITTEN} from [{0}] to [{0}]", some_disk_message());
+  LoggingTestKit::error(text).expect(kit.system(), || {
+    failing.tell((DiskMessage::StartWatchingWith(terminator.clone(), "disk"),));
+  });
+  signalled.expect_terminated(&failing);
+  notified.tell((DiskMessage::StartWatchingWith(terminator.clone(), "disk"),));
+  terminator.tell(Stop);
+  assert_eq!(signalled.receive_message(), "disk");
 }

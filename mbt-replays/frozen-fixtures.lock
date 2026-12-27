@@ -1050,8 +1050,6 @@ mbt-replays/wasm32-check-native-c-dropped.json
 mbt-replays/wasm32-check-std-feature-only.json
 mbt-replays/wasm32-check-testkit-without-host.json
 mbt-replays/wasm32-check.json
-mbt-replays/watch-with-failure-text-renders-envelope.json
-mbt-replays/watch-with-failure-text.json
 mbt-replays/watcher-termination-mutants.json
 mbt-replays/watcher-termination.json
 mbt-replays/workflow-check-runner-negative.json

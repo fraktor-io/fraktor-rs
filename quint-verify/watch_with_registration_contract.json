@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt",
-  "main": "watch_with_registration",
+  "main": "watch_with_registration_contract",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 60,
