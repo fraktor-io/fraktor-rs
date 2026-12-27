@@ -197,11 +197,14 @@ fn script_runner_stops_a_live_stage_before_reporting_a_mismatch() {
 struct RequestLog(Mutex<Vec<i64>>);
 
 impl Subscription for RequestLog {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     self.0.lock().unwrap().push(n);
+    Ok(())
   }
 
-  fn cancel(&self) {}
+  fn cancel(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 /// ScriptedTest.scala:179-187 accepts a batch in RequestMore. The manual probe records

@@ -65,19 +65,25 @@ impl<T> BatchingActorInputBoundary<T> {
   /// (`ActorGraphInterpreter.scala:285-300`).
   pub fn receive_subscribe(&mut self, subscription: Arc<dyn Subscription>) {
     if self.downstream_cancelled || self.budget.upstream_completed || self.subscribed {
-      subscription.cancel();
+      drop(subscription.cancel());
       return;
     }
     let (next_budget, prefetch) = self.budget.on_subscribe();
     self.budget = next_budget;
     self.subscribed = true;
     self.total_requested += u64::from(prefetch);
-    subscription.request(i64::from(prefetch));
+    let requested = subscription.request(i64::from(prefetch));
     self.upstream = Some(subscription);
+    if requested.is_err() {
+      self.cancel();
+    }
   }
 
   /// Enqueues an incoming element; returns `Err` on buffer overrun
   /// (`ActorGraphInterpreter.scala:241-248`).
+  ///
+  /// # Errors
+  /// Returns a stream error if upstream exceeds the available buffer capacity.
   pub fn receive_next(&mut self, element: T) -> Result<(), StreamError> {
     if self.downstream_cancelled || self.budget.upstream_completed {
       return Ok(());
@@ -103,7 +109,9 @@ impl<T> BatchingActorInputBoundary<T> {
     if replenish > 0 {
       self.total_requested += u64::from(replenish);
       if let Some(sub) = &self.upstream {
-        sub.request(i64::from(replenish));
+        if sub.request(i64::from(replenish)).is_err() {
+          self.cancel();
+        }
       }
     }
     element
@@ -125,7 +133,7 @@ impl<T> BatchingActorInputBoundary<T> {
     self.buffer.clear();
     if let Some(sub) = self.upstream.take() {
       if !was_completed {
-        sub.cancel();
+        drop(sub.cancel());
       }
     }
   }

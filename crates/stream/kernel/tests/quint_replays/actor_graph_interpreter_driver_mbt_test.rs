@@ -350,18 +350,23 @@ impl TimerHandler for PushTimer {
 
 struct ProbeSub(mpsc::Sender<Arc<dyn Subscription>>, Arc<Metrics>, mpsc::Sender<Result<i32, StreamError>>);
 impl Subscriber<i32> for ProbeSub {
-  fn on_subscribe(&self, s: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, s: Arc<dyn Subscription>) -> Result<(), StreamError> {
     let _ = self.0.send(s);
+    Ok(())
   }
-  fn on_next(&self, e: i32) {
+  fn on_next(&self, e: i32) -> Result<(), StreamError> {
     self.1.delivered.fetch_add(1, SeqCst);
     let _ = self.2.send(Ok(e));
+    Ok(())
   }
-  fn on_error(&self, err: StreamError) {
+  fn on_error(&self, err: StreamError) -> Result<(), StreamError> {
     self.1.aborted.fetch_or(err.downcast_ref::<AbruptTerminationError>().is_some(), SeqCst);
     let _ = self.2.send(Err(err));
+    Ok(())
   }
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 type Sub = Arc<dyn Subscription>;
@@ -433,7 +438,7 @@ fn wire_graph(
   let mut gi = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
   gi.attach_output_boundary(bnd);
   let ((stx, srx), (tx, rx)) = (mpsc::channel(), mpsc::channel());
-  bnd.subscribe(Arc::new(ProbeSub(stx, m.clone(), tx)));
+  bnd.subscribe(Arc::new(ProbeSub(stx, m.clone(), tx))).expect("subscribe");
   (gi, cb, srx.recv().expect("subscribed"), rx)
 }
 
@@ -639,10 +644,10 @@ impl Harness {
       | Action::BoundaryRequest | Action::BoundaryCancel => {
         if let Some(l) = &mut self.live {
           if action == Action::BoundaryRequest {
-            l.5.request(1);
+            l.5.request(1).expect("request");
             self.run();
           } else {
-            l.5.cancel();
+            l.5.cancel().expect("cancel");
           }
         }
       },
@@ -927,7 +932,7 @@ fn cancellation_waits_for_earlier_source_work() {
       }
     }
     for _ in 0..2 {
-      sub.request(1);
+      sub.request(1).expect("request");
       while mailbox.step() {
         sys.run_until_idle();
       }
@@ -944,7 +949,7 @@ fn cancellation_waits_for_earlier_source_work() {
       (sources, pending, limit, resume, cancels, m.post_stop.load(SeqCst))
     };
     assert_eq!(step(), (1, 1, 0, false, (0, 0), 0), "the pull waits in a ResumeShell of its own");
-    sub.cancel();
+    sub.cancel().expect("cancel");
     assert!(m.cancel_posted.load(SeqCst));
     assert_eq!(m.pushes.load(SeqCst), 1);
     if due {
@@ -990,7 +995,7 @@ fn runtime_driver_progresses_automatically_without_tick() {
 
   for (name, limit, count) in [("RuntimeAsync", 16, 3), ("RuntimeSyncLimit", 2, 8)] {
     let (_sys, _sup, _mat, m, aref, cb, sub, rx, _bnd) = spawn(name, limit, None);
-    sub.request(i64::from(count) + 1);
+    sub.request(i64::from(count) + 1).expect("request");
     for v in 0..count {
       wait_until(|| m.pulls.load(SeqCst) > v as usize, "outlet pulled before async send");
       cb.invoke(Some(v));
@@ -1002,16 +1007,16 @@ fn runtime_driver_progresses_automatically_without_tick() {
 
   let (_sys, _sup, _mat, m, aref, _, sub, rx, bnd) = spawn("RuntimeBoundary", 16, Some(100));
   let weak = Arc::downgrade(&bnd);
-  sub.request(2);
+  sub.request(2).expect("request");
   assert_eq!((recv(&rx).unwrap(), recv(&rx).unwrap()), (100, 101));
-  sub.cancel();
+  sub.cancel().expect("cancel");
   drop((sub, bnd));
   wait_until(|| aref.is_terminated(), "cancel terminate");
   assert!(m.cancel_events.load(SeqCst) == 1 && weak.upgrade().is_none());
 
   for (name, via_sup) in [("RuntimeMatAbort", false), ("RuntimeSupAbort", true)] {
     let (_sys, sup, mat, m, aref, _, sub, rx, _bnd) = spawn(name, 16, None);
-    sub.request(1);
+    sub.request(1).expect("request");
     if via_sup {
       sup.actor_ref().tell(PoisonPill, sup.actor_ref().no_sender());
     } else {
@@ -1054,7 +1059,7 @@ fn spawn_failure_aborts_the_started_stages() {
   let (mut sys, _sup, mat) = dispatched_materializer("DriverSpawnFailure", MISSING_DISPATCHER);
   let (m, bnd) = (Arc::new(Metrics::default()), ActorOutputBoundary::<i32>::new());
   let (gi, _cb, sub, rx) = wire_graph(&bnd, None, None, &m);
-  sub.request(1);
+  sub.request(1).expect("request");
   assert!(mat.materialize_interpreter(gi, None).is_err());
   sys.run_until_idle();
   assert_eq!(m.post_stop.load(SeqCst), 1, "started stages must receive postStop");
@@ -1149,7 +1154,7 @@ fn async_input_wake_runs_an_inline_interpreter_without_deadlocking_the_producer(
   assert!(inline.0.load(SeqCst) > 0, "the interpreter starts");
   let (done_tx, done_rx) = mpsc::channel();
   thread::spawn(move || {
-    sub.request(1);
+    sub.request(1).expect("request");
     cb.invoke(Some(7));
     _ = done_tx.send(());
   });

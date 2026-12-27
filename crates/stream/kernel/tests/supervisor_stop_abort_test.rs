@@ -50,7 +50,9 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription},
   error::{AbruptTerminationError, StreamError},
+  fusing::GraphInterpreterShell,
   interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
   operators::{recover::RecoverStage, FlowStage, OverflowStrategy},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
@@ -184,20 +186,23 @@ struct CaptureSubscriber {
 }
 
 impl Subscriber<i32> for CaptureSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(4);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(4)
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.elements.lock().unwrap_or_else(|p| p.into_inner()).push(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.errors.lock().unwrap_or_else(|p| p.into_inner()).push(error);
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.completes.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 }
 
@@ -235,11 +240,13 @@ fn internal_stages_only_receive_post_stop_and_recover_cannot_swallow_abort() {
   let elements = Arc::new(Mutex::new(Vec::new()));
   let errors = Arc::new(Mutex::new(Vec::new()));
   let completes = Arc::new(AtomicUsize::new(0));
-  boundary.subscribe(Arc::new(CaptureSubscriber {
-    elements: elements.clone(),
-    errors: errors.clone(),
-    completes: completes.clone(),
-  }));
+  boundary
+    .subscribe(Arc::new(CaptureSubscriber {
+      elements: elements.clone(),
+      errors: errors.clone(),
+      completes: completes.clone(),
+    }))
+    .expect("subscribe");
 
   let mut sink = StageLogic::new(vec![1], vec![]);
   sink.set_in_handler(
@@ -289,11 +296,13 @@ fn graph_without_function_ref_or_stage_actor_aborts_on_supervisor_stop() {
 
   let boundary = ActorOutputBoundary::<i32>::new();
   let errors = Arc::new(Mutex::new(Vec::new()));
-  boundary.subscribe(Arc::new(CaptureSubscriber {
-    elements: Arc::new(Mutex::new(Vec::new())),
-    errors: errors.clone(),
-    completes: Arc::new(AtomicUsize::new(0)),
-  }));
+  boundary
+    .subscribe(Arc::new(CaptureSubscriber {
+      elements: Arc::new(Mutex::new(Vec::new())),
+      errors: errors.clone(),
+      completes: Arc::new(AtomicUsize::new(0)),
+    }))
+    .expect("subscribe");
 
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(
@@ -326,11 +335,13 @@ fn concurrent_supervisor_stop_races_cleanly_with_normal_completion() {
     let boundary = ActorOutputBoundary::<i32>::new();
     let errors = Arc::new(Mutex::new(Vec::new()));
     let completes = Arc::new(AtomicUsize::new(0));
-    boundary.subscribe(Arc::new(CaptureSubscriber {
-      elements: Arc::new(Mutex::new(Vec::new())),
-      errors: errors.clone(),
-      completes: completes.clone(),
-    }));
+    boundary
+      .subscribe(Arc::new(CaptureSubscriber {
+        elements: Arc::new(Mutex::new(Vec::new())),
+        errors: errors.clone(),
+        completes: completes.clone(),
+      }))
+      .expect("subscribe");
 
     let mut src = StageLogic::new(vec![], vec![0]);
     src.set_out_handler(0, Box::new(PlainOut));
@@ -392,6 +403,7 @@ fn no_arc_cycle_or_hook_leak_after_completion_abort_and_drop() {
     );
     sink.set_boundary_abort(move |_err| {
       let _keep = &payload;
+      Ok(())
     });
 
     let mut interpreter = GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
@@ -453,11 +465,13 @@ fn reentrant_drop_and_panicking_boundary_hook_do_not_deadlock_or_skip_siblings()
 
   let boundary = ActorOutputBoundary::<i32>::new();
   let errors = Arc::new(Mutex::new(Vec::new()));
-  boundary.subscribe(Arc::new(CaptureSubscriber {
-    elements: Arc::new(Mutex::new(Vec::new())),
-    errors: errors.clone(),
-    completes: Arc::new(AtomicUsize::new(0)),
-  }));
+  boundary
+    .subscribe(Arc::new(CaptureSubscriber {
+      elements: Arc::new(Mutex::new(Vec::new())),
+      errors: errors.clone(),
+      completes: Arc::new(AtomicUsize::new(0)),
+    }))
+    .expect("subscribe");
 
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(
@@ -522,4 +536,84 @@ fn an_abort_runs_the_waiting_events_up_to_a_limit() {
 
   assert_eq!(pushed.load(Ordering::SeqCst), 5 + 256, "512 events: a pull and a push for each element");
   assert!(interpreter.is_finished());
+}
+
+#[test]
+fn returned_abort_error_does_not_skip_later_boundaries() {
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let stages = (0..3)
+    .map(|index| {
+      let mut stage = StageLogic::new(vec![], vec![]);
+      let calls = calls.clone();
+      stage.set_boundary_abort(move |error| {
+        calls.lock().unwrap().push((index, error.to_string()));
+        if index == 0 {
+          return Err(StreamError::from_message("rejected abort"));
+        }
+        Ok(())
+      });
+      stage
+    })
+    .collect();
+  let interpreter = GraphInterpreter::new(stages, vec![]);
+  let mut shell = GraphInterpreterShell::with_interpreter(0, "rejected abort", interpreter);
+  shell.try_abort(StreamError::from_message("shutdown"));
+  shell.try_abort(StreamError::from_message("repeat"));
+  assert!(shell.is_completed());
+  assert_eq!(shell.aborted_with().unwrap().to_string(), "shutdown");
+  assert_eq!(*calls.lock().unwrap(), [(0, "shutdown".into()), (1, "shutdown".into()), (2, "shutdown".into())]);
+}
+
+struct RejectFailure {
+  panic: bool,
+  calls: Arc<AtomicUsize>,
+}
+
+impl Subscriber<i32> for RejectFailure {
+  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    self.calls.fetch_add(1, Ordering::SeqCst);
+    assert!(!self.panic, "subscriber rejected termination");
+    Err(StreamError::from_message("subscriber rejected termination"))
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    panic!("abrupt shutdown must not complete normally")
+  }
+}
+
+#[test]
+fn shutdown_notifies_later_subscribers_and_publishers_after_callback_failure() {
+  for panic in [false, true] {
+    let mat = StreamMaterializer::defaults();
+    let first = mat.create_fanout_publisher(&Attributes::none()).unwrap();
+    let second = mat.create_fanout_publisher(&Attributes::none()).unwrap();
+    let calls = Arc::new(AtomicUsize::new(0));
+    first.subscribe(Arc::new(RejectFailure { panic, calls: calls.clone() })).unwrap();
+    let errors = Arc::new(Mutex::new(Vec::new()));
+    for publisher in [&first, &second] {
+      publisher
+        .subscribe(Arc::new(CaptureSubscriber {
+          elements: Arc::default(),
+          errors: errors.clone(),
+          completes: Arc::default(),
+        }))
+        .unwrap();
+    }
+    mat.shutdown();
+    mat.shutdown();
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(mat.retained_count(), 0);
+    assert_eq!((first.subscriber_count(), second.subscriber_count()), (0, 0));
+    let errors = errors.lock().unwrap();
+    assert_eq!(errors.len(), 2);
+    assert!(errors.iter().all(|error| error.downcast_ref::<AbruptTerminationError>().is_some()));
+  }
 }

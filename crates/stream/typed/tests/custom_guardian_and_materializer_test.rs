@@ -53,17 +53,22 @@ struct AbruptNotifySubscriber {
 }
 
 impl Subscriber<String> for AbruptNotifySubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: String) {}
+  fn on_next(&self, _element: String) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.target.tell(error.downcast_ref::<AbruptTerminationError>().is_some());
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 // CustomGuardianAndMaterializerTest.java:42-46 — useSystemWideMaterialiser
@@ -111,17 +116,21 @@ fn custom_guardian_create_custom_actor_level_materializer() {
 struct PanickingOnErrorSubscriber;
 
 impl Subscriber<String> for PanickingOnErrorSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: String) {}
+  fn on_next(&self, _element: String) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, _error: StreamError) {
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
     panic!("subscriber on_error panic during shutdown");
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 // Regression for #387 / #497 / #512: `shutdown` enqueues `PoisonPill` to the lifecycle child before

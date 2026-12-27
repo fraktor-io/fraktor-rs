@@ -59,19 +59,23 @@ fn run_single_head(value: &'static str, mat: &StreamMaterializer) -> String {
 struct HeadTo(ActorRef<String>);
 
 impl Subscriber<String> for HeadTo {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, element: String) {
+  fn on_next(&self, element: String) -> Result<(), StreamError> {
     self.0.tell(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.0.tell(error.to_string());
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 type ErrorHook = Arc<dyn Fn(&StreamError) + Send + Sync>;
@@ -93,13 +97,15 @@ impl IgnoringSubscriber {
 }
 
 impl Subscriber<String> for IgnoringSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: String) {}
+  fn on_next(&self, _element: String) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.error_count.fetch_add(1, Ordering::AcqRel);
     if let Some(hook) = self.on_error_hook.as_ref() {
       hook(&error);
@@ -107,9 +113,12 @@ impl Subscriber<String> for IgnoringSubscriber {
     if let Some(tx) = self.on_error_tx.lock().expect("on_error_tx lock").take() {
       let _sent = tx.send(error);
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 // MaterializerForTypedSpec.scala:36-39 — "use system materializer by default"

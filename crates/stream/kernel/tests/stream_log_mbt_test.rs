@@ -78,20 +78,24 @@ struct Output {
 }
 
 impl Subscriber<i32> for Output {
-  fn on_subscribe(&self, sub: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, sub: Arc<dyn Subscription>) -> Result<(), StreamError> {
     *self.sub.lock().unwrap() = Some(sub);
+    Ok(())
   }
 
-  fn on_next(&self, item: i32) {
+  fn on_next(&self, item: i32) -> Result<(), StreamError> {
     self.items.lock().unwrap().push(item);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     *self.terminal.lock().unwrap() = Some(Err(error.to_string()));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     *self.terminal.lock().unwrap() = Some(Ok(()));
+    Ok(())
   }
 }
 
@@ -186,14 +190,14 @@ impl Harness {
   fn apply(&mut self, action: &str) {
     let sub = self.output.sub.lock().unwrap().clone().expect("on_subscribe");
     match action {
-      | "downstreamPull" => sub.request(1),
+      | "downstreamPull" => sub.request(1).expect("request"),
       | "upstreamPush" => {
         self.upstream.push(self.next);
         self.next += 1;
       },
       | "upstreamFinish" => self.upstream.complete(),
       | "upstreamFail" => self.upstream.fail(StreamError::from_message("boom")),
-      | "downstreamCancel" => sub.cancel(),
+      | "downstreamCancel" => sub.cancel().expect("cancel"),
       | other => panic!("unexpected action {other}"),
     }
   }

@@ -102,7 +102,7 @@ impl<T> FanoutBridgeState<T> {
 }
 
 enum FanoutDelivery<T> {
-  Next(Arc<dyn Subscriber<T>>, Arc<T>),
+  Next(u64, Arc<dyn Subscriber<T>>, Arc<T>),
   Complete(Arc<dyn Subscriber<T>>),
   Error(Arc<dyn Subscriber<T>>, StreamError),
 }
@@ -113,16 +113,18 @@ struct FanoutSubscription<T: Clone + Send + Sync + 'static> {
 }
 
 impl<T: Clone + Send + Sync + 'static> Subscription for FanoutSubscription<T> {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     if let Some(bridge) = self.bridge.upgrade() {
       bridge.request_from(self.sub_id, n);
     }
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     if let Some(bridge) = self.bridge.upgrade() {
       bridge.cancel_sub(self.sub_id);
     }
+    Ok(())
   }
 }
 
@@ -140,6 +142,9 @@ pub struct FanoutPublisherBridge<T: Clone + Send + Sync + 'static> {
 impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
   /// Creates a fanout publisher bridge with validated power-of-two ring buffer bounds
   /// and default 5000ms subscription timeout.
+  ///
+  /// # Errors
+  /// Returns a stream error if the buffer sizes are invalid.
   pub fn new(
     initial_size: u32,
     max_size: u32,
@@ -149,6 +154,9 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
   }
 
   /// Creates a fanout publisher bridge with explicit `timeout_millis`.
+  ///
+  /// # Errors
+  /// Returns a stream error if the buffer sizes are invalid.
   pub fn with_timeout(
     initial_size: u32,
     max_size: u32,
@@ -220,7 +228,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     });
     if already_cancelled {
       if let Some(h) = slot.take() {
-        h();
+        StreamError::run_cleanup(h);
       }
     } else {
       drop(slot);
@@ -243,6 +251,9 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
 
   /// Attempts to push an upstream element into the shared ring buffer, returning `Err(elem)`
   /// without dropping it if the buffer is full or the stage has terminated.
+  ///
+  /// # Errors
+  /// Returns the unconsumed element when the ring is full or the stage has ended.
   pub fn try_push_upstream(&self, elem: T) -> Result<(), T> {
     let mut pending = Some(Arc::new(elem));
     let (accepted, rejected) = self.state.with(|st| {
@@ -338,7 +349,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     drop(err_opt);
     drop(reclaimed);
     if let Some(h) = cancel_hook {
-      h();
+      StreamError::run_cleanup(h);
     }
     self.drain();
   }
@@ -371,7 +382,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     });
     drop(reclaimed);
     if let Some(h) = cancel_hook {
-      h();
+      StreamError::run_cleanup(h);
     }
     self.drain();
   }
@@ -443,7 +454,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     drop(dropped_sub);
     drop(reclaimed);
     if let Some(h) = cancel_hook {
-      h();
+      StreamError::run_cleanup(h);
     }
     let terminal = self.state.with(|st| st.stage_completed || (st.stage_failed.is_some() && st.subscribers.is_empty()));
     if terminal {
@@ -467,19 +478,19 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       let (delivery, reclaimed, cancel_hook) = self.next_delivery_step();
       drop(reclaimed);
       if let Some(h) = cancel_hook {
-        h();
+        StreamError::run_cleanup(h);
       }
       let Some(item) = delivery else {
         break;
       };
       match item {
-        | FanoutDelivery::Next(sub, elem_arc) => {
-          let cloned = (*elem_arc).clone();
-          drop(elem_arc);
-          sub.on_next(cloned);
+        | FanoutDelivery::Next(id, sub, elem_arc) => {
+          if StreamError::catching(|| sub.on_next((*elem_arc).clone())).flatten().is_err() {
+            self.cancel_sub(id);
+          }
         },
-        | FanoutDelivery::Complete(sub) => sub.on_complete(),
-        | FanoutDelivery::Error(sub, err) => sub.on_error(err),
+        | FanoutDelivery::Complete(sub) => StreamError::run_cleanup(|| sub.on_complete()),
+        | FanoutDelivery::Error(sub, err) => StreamError::run_cleanup(|| sub.on_error(err)),
       }
     }
     let terminal = self.state.with(|st| st.stage_completed || (st.stage_failed.is_some() && st.subscribers.is_empty()));
@@ -574,7 +585,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     if requeue {
       st.enqueue_ready(id);
     }
-    Some((FanoutDelivery::Next(sub, elem), reclaimed))
+    Some((FanoutDelivery::Next(id, sub, elem), reclaimed))
   }
 
   fn next_delivery_step(&self) -> DeliveryStep<T> {
@@ -611,7 +622,7 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> Publisher<T> for FanoutPublisherBridge<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let mut sub_opt = Some(subscriber.clone());
     let (outcome, prev_entry) = self.state.with(|st| {
       if let Some(err) = st.stage_failed.clone() {
@@ -646,7 +657,10 @@ impl<T: Clone + Send + Sync + 'static> Publisher<T> for FanoutPublisherBridge<T>
         let weak = self.self_ref.with(|slot| slot.clone());
         if let Some(bridge) = weak {
           let sub: Box<dyn Subscription> = Box::new(FanoutSubscription { bridge, sub_id });
-          subscriber.on_subscribe(Arc::from(sub));
+          if let Err(error) = StreamError::catching(|| subscriber.on_subscribe(Arc::from(sub))).flatten() {
+            self.cancel_sub(sub_id);
+            return Err(error);
+          }
         }
         self.state.with(|st| {
           if let Some(entry) = st.subscribers.get_mut(&sub_id) {
@@ -658,14 +672,15 @@ impl<T: Clone + Send + Sync + 'static> Publisher<T> for FanoutPublisherBridge<T>
       },
       | Err(Some(err)) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-        subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(err);
+        subscriber.on_subscribe(Arc::from(sub))?;
+        subscriber.on_error(err)?;
       },
       | Err(None) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-        subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_complete();
+        subscriber.on_subscribe(Arc::from(sub))?;
+        subscriber.on_complete()?;
       },
     }
+    Ok(())
   }
 }

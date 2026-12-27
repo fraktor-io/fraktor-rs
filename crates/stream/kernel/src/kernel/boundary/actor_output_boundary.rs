@@ -55,6 +55,16 @@ enum DrainItem<T> {
 }
 
 impl<T> OutputBoundaryState<T> {
+  fn take_delivery(&mut self) -> Option<(Arc<dyn Subscriber<T>>, DrainItem<T>)> {
+    let item = self.next_item();
+    if item.is_none() || self.terminal_sent {
+      self.draining = false;
+    }
+    let item = item?;
+    let subscriber = if self.terminal_sent { self.subscriber.take() } else { self.subscriber.clone() };
+    subscriber.map(|sub| (sub, item))
+  }
+
   fn next_item(&mut self) -> Option<DrainItem<T>> {
     if self.subscribing || self.terminal_sent || self.subscriber.is_none() {
       return None;
@@ -86,16 +96,18 @@ struct OutputBoundarySubscription<T> {
 }
 
 impl<T: Send + 'static> Subscription for OutputBoundarySubscription<T> {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     if let Some(boundary) = self.boundary.upgrade() {
       boundary.request_more(n);
     }
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     if let Some(boundary) = self.boundary.upgrade() {
       boundary.cancel_downstream();
     }
+    Ok(())
   }
 }
 
@@ -181,7 +193,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       }
     });
     drop(rejected);
-    self.drain();
+    drop(self.drain());
   }
 
   /// Signals upstream completion (`ActorGraphInterpreter.scala:517-525`).
@@ -191,7 +203,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
         st.upstream_completed = true;
       }
     });
-    self.drain();
+    drop(self.drain());
   }
 
   /// Signals immediate upstream failure without waiting for demand
@@ -211,7 +223,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     });
     drop(dropped_elements);
     drop(rejected_error);
-    self.drain();
+    drop(self.drain());
   }
 
   /// Abruptly terminates this boundary (e.g., on materializer shutdown), discarding any buffered
@@ -234,7 +246,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     drop(dropped_elements);
     drop(prev_error);
     drop(rejected_error);
-    self.drain();
+    drop(self.drain());
   }
 
   /// Signals upstream failure after all already-queued elements are delivered on demand.
@@ -249,7 +261,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       }
     });
     drop(rejected_error);
-    self.drain();
+    drop(self.drain());
   }
 
   /// Processes `Subscription::request(elements)` (`ActorGraphInterpreter.scala:584-594`).
@@ -278,9 +290,10 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     });
     drop(dropped_elements);
     drop(dropped_demand);
-    self.drain();
-    if let Some(hook) = demand_hook {
-      hook(elements);
+    if self.drain().is_ok() {
+      if let Some(hook) = demand_hook {
+        hook(elements);
+      }
     }
     if let Some(hook) = cancel_hook {
       hook();
@@ -344,7 +357,7 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     self.state.with(|st| st.failed)
   }
 
-  fn drain(&self) {
+  fn drain(&self) -> Result<(), StreamError> {
     let acquired = self.state.with(|st| {
       if st.draining || st.subscribing || st.terminal_sent {
         return false;
@@ -353,46 +366,39 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
       true
     });
     if !acquired {
-      return;
+      return Ok(());
     }
 
     loop {
-      let (sub, item) = self.state.with(|st| {
-        let item = st.next_item();
-        if item.is_none() {
-          st.draining = false;
-        }
-        let sub = if st.terminal_sent {
-          st.subscriber.take()
-        } else if item.is_some() {
-          st.subscriber.clone()
-        } else {
-          None
-        };
-        (sub, item)
-      });
-      let (Some(sub), Some(item)) = (sub, item) else {
+      let Some((sub, item)) = self.state.with(OutputBoundaryState::take_delivery) else {
         break;
       };
       match item {
-        | DrainItem::Next(elem) => sub.on_next(elem),
+        | DrainItem::Next(elem) => {
+          if let Err(error) = StreamError::catching(|| sub.on_next(elem)).flatten() {
+            self.cancel_downstream();
+            self.state.with(|st| st.draining = false);
+            return Err(error);
+          }
+        },
         | DrainItem::Complete => {
           let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
           drop(hooks);
-          sub.on_complete();
+          return StreamError::catching(|| sub.on_complete()).flatten();
         },
         | DrainItem::Error(err) => {
           let hooks = self.state.with(|st| (st.on_demand.take(), st.on_cancel.take()));
           drop(hooks);
-          sub.on_error(err);
+          return StreamError::catching(|| sub.on_error(err)).flatten();
         },
       }
     }
+    Ok(())
   }
 }
 
 impl<T: Send + 'static> Publisher<T> for ActorOutputBoundary<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let mut pending_sub = Some(subscriber.clone());
     let (accepted, prev_subscriber) = self.state.with(|st| {
       if st.subscriber.is_none() && !st.subscribing && !st.downstream_cancelled && !st.terminal_sent {
@@ -409,16 +415,20 @@ impl<T: Send + 'static> Publisher<T> for ActorOutputBoundary<T> {
       let weak = self.self_ref.with(|slot| slot.clone());
       if let Some(boundary) = weak {
         let sub: Box<dyn Subscription> = Box::new(OutputBoundarySubscription { boundary });
-        subscriber.on_subscribe(Arc::from(sub));
+        if let Err(error) = StreamError::catching(|| subscriber.on_subscribe(Arc::from(sub))).flatten() {
+          self.cancel_downstream();
+          return Err(error);
+        }
       }
       self.state.with(|st| {
         st.subscribing = false;
       });
-      self.drain();
+      self.drain()?;
     } else {
       let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-      subscriber.on_subscribe(Arc::from(sub));
-      subscriber.on_error(StreamError::from_error(AdditionalSubscriberError::new("ActorOutputBoundary")));
+      subscriber.on_subscribe(Arc::from(sub))?;
+      subscriber.on_error(StreamError::from_error(AdditionalSubscriberError::new("ActorOutputBoundary")))?;
     }
+    Ok(())
   }
 }

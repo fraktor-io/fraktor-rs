@@ -40,24 +40,26 @@ pub(crate) struct Input {
 }
 
 impl Publisher<ByteString> for Input {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<ByteString>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<ByteString>>) -> Result<(), StreamError> {
     self.upstream.0.lock().expect("input").subscriber = Some(Arc::clone(&subscriber));
-    subscriber.on_subscribe(Arc::new(self.clone()));
+    subscriber.on_subscribe(Arc::new(self.clone()))
   }
 }
 
 impl Subscription for Input {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     let (upstream, changed) = &*self.upstream;
     upstream.lock().expect("input").demand += n;
     changed.notify_all();
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     let (upstream, changed) = &*self.upstream;
     let mut upstream = upstream.lock().expect("input");
     (upstream.cancelled, upstream.subscriber) = (true, None);
     changed.notify_all();
+    Ok(())
   }
 }
 
@@ -73,14 +75,14 @@ impl Input {
     let subscriber = upstream.subscriber.clone();
     drop(upstream);
     if let Some(subscriber) = &subscriber {
-      subscriber.on_next(ByteString::from_array(bytes, 0, bytes.len()));
+      subscriber.on_next(ByteString::from_array(bytes, 0, bytes.len())).expect("input element");
     }
     subscriber.is_some()
   }
 
-  fn end(&self, signal: impl FnOnce(&dyn Subscriber<ByteString>)) {
+  fn end(&self, signal: impl FnOnce(&dyn Subscriber<ByteString>) -> Result<(), StreamError>) {
     let subscriber = self.upstream.0.lock().expect("input").subscriber.take();
-    signal(&*subscriber.expect("an input that runs"));
+    signal(&*subscriber.expect("an input that runs")).expect("terminal signal");
   }
 
   pub(crate) fn complete(&self) {
@@ -119,7 +121,7 @@ impl Output {
     let is_subscribed = || self.downstream.lock().expect("output").subscription.is_some();
     eventually("the output is not subscribed", is_subscribed);
     let subscription = self.downstream.lock().expect("output").subscription.take();
-    subscription.expect("a subscribed output").cancel();
+    subscription.expect("a subscribed output").cancel().expect("cancel output");
   }
 
   pub(crate) fn bytes(&self) -> Vec<u8> {
@@ -137,20 +139,23 @@ impl Output {
 }
 
 impl Subscriber<ByteString> for Output {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     self.downstream.lock().expect("output").subscription = Some(Arc::clone(&subscription));
-    subscription.request(i64::MAX);
+    subscription.request(i64::MAX)
   }
 
-  fn on_next(&self, element: ByteString) {
+  fn on_next(&self, element: ByteString) -> Result<(), StreamError> {
     self.downstream.lock().expect("output").bytes.extend(element.to_vec());
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.end_with(Err(error.to_string()));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.end_with(Ok(()));
+    Ok(())
   }
 }

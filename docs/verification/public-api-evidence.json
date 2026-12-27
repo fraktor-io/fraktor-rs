@@ -4194,6 +4194,17 @@
     ],
     "scope": "The replay creates the real ring buffer with its size bounds, a fixed-size and a bounded buffer through BufferFactory, and observes the refusal of size zero."
   },
+  "stream-boundary-signals": {
+    "mbt": [
+      "stream-boundary-demand",
+      "stream-fanout-ring-buffer",
+      "stream-supervisor-interpreter-abort"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/boundary_demand_contract.qnt#invariant"
+    ],
+    "scope": "The replays subscribe to real output boundaries and fanout publishers, request and cancel through their subscriptions, and observe delivered elements, completion, invalid demand and abrupt failure."
+  },
   "stream-buffer-selection": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_rejects_zero",

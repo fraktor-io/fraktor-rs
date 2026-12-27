@@ -6622,16 +6622,16 @@ pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::timeout_m
 pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::try_push_upstream(&self, elem: T) -> Result<(), T>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::warn_count(&self) -> u32	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::FanoutPublisherBridge::with_timeout(initial_size: u32, max_size: u32, timeout_mode: SubscriptionTimeoutMode, timeout_millis: u64) -> Result<Arc<Self>, StreamError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Publisher::subscribe(&self, subscriber: Arc<dyn Subscriber<T>>)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::boundary::Publisher::subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError>	stream-boundary-signals
 pub fn fraktor_stream_kernel::kernel::boundary::SendBox::is_present(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::SendBox::new(value: T) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::SendBox::take(&self) -> Option<T>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_complete(&self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_error(&self, error: StreamError)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_next(&self, element: T)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_subscribe(&self, subscription: Arc<dyn Subscription>)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscription::cancel(&self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::Subscription::request(&self, n: i64)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_complete(&self) -> Result<(), StreamError>	stream-boundary-signals
+pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_error(&self, error: StreamError) -> Result<(), StreamError>	stream-boundary-signals
+pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_next(&self, element: T) -> Result<(), StreamError>	stream-boundary-signals
+pub fn fraktor_stream_kernel::kernel::boundary::Subscriber::on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError>	stream-boundary-signals
+pub fn fraktor_stream_kernel::kernel::boundary::Subscription::cancel(&self) -> Result<(), StreamError>	stream-boundary-signals
+pub fn fraktor_stream_kernel::kernel::boundary::Subscription::request(&self, n: i64) -> Result<(), StreamError>	stream-boundary-signals
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::is_cancelling_subscribed(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::is_publisher_registered(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::new() -> Self	gap-stream-runtime
@@ -7259,7 +7259,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageLogic::new(in_connections: Vec
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::own_actor(&mut self, actor: ActorRef)	stream-typed-actor-source-sink
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::pending_cancellation_inlets(&self) -> Vec<InletId>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_attributes(&mut self, effective: &Attributes)	stream-stage-error-log
-pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static)	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) -> Result<(), StreamError> + Send + 'static)	stream-graph-interpreter-abort
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_in_handler(&mut self, index: usize, handler: Box<dyn InHandler>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_input_abort(&mut self, hook: impl FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send + 'static)	stream-graph-interpreter-abort
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::set_label(&mut self, label: impl Into<String>)	gap-stream-runtime

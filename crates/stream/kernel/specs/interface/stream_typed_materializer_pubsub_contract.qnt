@@ -15,11 +15,9 @@
 //   1) In-flight / deferred Topic.Subscribe registration before first publish (single-source model)
 //   2) Unexecuted Drop after enqueue (owning actor stop -> abrupt termination; PubSub cancel / overflow drop / fail)
 //   3) Re-entrant callback (stream completion triggering actor stop or PubSub publish loop)
-//   4) Panicking shutdown hook: RetainedRegistry::shutdown_all runs each stream's abort hook
-//      through the execution host's catch, so one panicking on_error does not keep the other
-//      streams from failing abruptly, and discards the panic as tryAbort does
-//      (ActorGraphInterpreter.scala:887-912,1063-1080). A no_std
-//      host catches nothing (docs/pekko-differences/497-512-no-std-shutdown-hook-panic.yaml)
+//   4) Shutdown isolates each boundary failure. Callbacks can return errors on every host,
+//      including no_std. Hosts with unwind support also isolate panics from on_error
+//      (ActorGraphInterpreter.scala:887-912,1063-1080).
 module stream_typed_materializer_pubsub {
   // Typed Materializer lifecycle
   var systemAlive: bool

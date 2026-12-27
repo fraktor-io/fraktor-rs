@@ -97,19 +97,24 @@ struct ZeroRequestSubscriber {
 }
 
 impl Subscriber<i32> for ZeroRequestSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(0);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(0)
   }
 
-  fn on_next(&self, _: i32) {}
+  fn on_next(&self, _: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, err: StreamError) {
+  fn on_error(&self, err: StreamError) -> Result<(), StreamError> {
     if err.downcast_ref::<SpecViolationError>().is_some() {
       self.errors.fetch_add(1, SeqCst);
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 struct PassiveSubscriber {
@@ -117,14 +122,21 @@ struct PassiveSubscriber {
 }
 
 impl Subscriber<i32> for PassiveSubscriber {
-  fn on_subscribe(&self, _: Arc<dyn Subscription>) {}
+  fn on_subscribe(&self, _: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_next(&self, _: i32) {}
+  fn on_next(&self, _: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, _: StreamError) {}
+  fn on_error(&self, _: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.completed.fetch_add(1, SeqCst);
+    Ok(())
   }
 }
 
@@ -132,7 +144,7 @@ impl Subscriber<i32> for PassiveSubscriber {
 fn set_signal_hooks_delivers_recorded_cancellation_after_invalid_zero_request_in_on_subscribe() {
   let boundary = ActorOutputBoundary::<i32>::new();
   let spec_errors = Arc::new(AtomicUsize::new(0));
-  boundary.subscribe(Arc::new(ZeroRequestSubscriber { errors: spec_errors.clone() }));
+  boundary.subscribe(Arc::new(ZeroRequestSubscriber { errors: spec_errors.clone() })).expect("subscribe");
   assert_eq!(spec_errors.load(SeqCst), 1, "invalid 0 request must fail downstream");
   assert!(boundary.is_downstream_cancelled(), "invalid 0 request must record downstream cancellation");
 
@@ -148,7 +160,7 @@ fn set_signal_hooks_delivers_recorded_cancellation_after_invalid_zero_request_in
   // Ordinary upstream completion must not trigger cancel_probe on late registration.
   let normal = ActorOutputBoundary::<i32>::new();
   let completed = Arc::new(AtomicUsize::new(0));
-  normal.subscribe(Arc::new(PassiveSubscriber { completed: completed.clone() }));
+  normal.subscribe(Arc::new(PassiveSubscriber { completed: completed.clone() })).expect("subscribe");
   normal.complete_upstream();
   assert_eq!(completed.load(SeqCst), 1);
 
@@ -492,7 +504,7 @@ fn replay_lifecycle(
     match action {
       | LifecycleAction::Init => shell.init(),
       | LifecycleAction::RequestZeroOnSubscribe => {
-        boundary.subscribe(Arc::new(ZeroRequestSubscriber { errors: errors.clone() }))
+        boundary.subscribe(Arc::new(ZeroRequestSubscriber { errors: errors.clone() })).expect("subscribe")
       },
       | LifecycleAction::InstallHooks => {
         let calls = notifications.clone();

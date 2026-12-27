@@ -127,13 +127,15 @@ struct CountingAbruptSubscriber {
 }
 
 impl Subscriber<String> for CountingAbruptSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: String) {}
+  fn on_next(&self, _element: String) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     if error.downcast_ref::<AbruptTerminationError>().is_some() {
       self.abrupt_count.fetch_add(1, Ordering::AcqRel);
       // Exercise re-entrant shutdown from inside the stream error callback.
@@ -144,9 +146,12 @@ impl Subscriber<String> for CountingAbruptSubscriber {
         panic!("subscriber on_error panic during shutdown");
       }
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 struct Harness {

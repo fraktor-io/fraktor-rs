@@ -52,20 +52,22 @@ struct Seen {
 }
 
 impl Subscriber<i32> for Seen {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(i64::MAX);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(i64::MAX)
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.items.lock().unwrap().push(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     panic!("the stream failed: {error}");
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     *self.completed.lock().unwrap() = true;
+    Ok(())
   }
 }
 

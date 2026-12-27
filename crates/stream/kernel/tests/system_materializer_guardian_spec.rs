@@ -190,17 +190,24 @@ struct AbruptErrorSubscriber {
 }
 
 impl Subscriber<u32> for AbruptErrorSubscriber {
-  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) {}
+  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_next(&self, _element: u32) {}
+  fn on_next(&self, _element: u32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     if error.downcast_ref::<AbruptTerminationError>().is_some() {
       self.abrupt_notified.store(true, Ordering::Release);
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 #[test]
@@ -213,7 +220,7 @@ fn unstarted_additional_supervisor_shuts_down_retained_boundaries_on_immediate_t
   let additional = sys_mat.create_additional_system_materializer().expect("additional materializer");
   let publisher = additional.create_fanout_publisher::<u32>(&Attributes::none()).expect("fanout publisher");
   let abrupt_notified = Arc::new(AtomicBool::new(false));
-  publisher.subscribe(Arc::new(AbruptErrorSubscriber { abrupt_notified: abrupt_notified.clone() }));
+  publisher.subscribe(Arc::new(AbruptErrorSubscriber { abrupt_notified: abrupt_notified.clone() })).expect("subscribe");
   assert_eq!(additional.retained_count(), 1);
   assert!(!additional.is_shutdown());
 

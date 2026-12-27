@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, string::String};
 use core::{
   any::{type_name, Any},
-  fmt,
+  fmt, mem,
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
@@ -102,6 +102,23 @@ impl StreamError {
       | (Ok(()), Some(value)) => Ok(value),
       | (Err(payload), _) => Err(Self::from_panic_payload(payload)),
       | (Ok(()), None) => Err(Self::from_message("user function did not run")),
+    }
+  }
+
+  /// Discards secondary failures while closing a stream. Keep both the result and any
+  /// panic payload inside the host's catch so a failing destructor cannot skip later hooks.
+  pub(crate) fn run_cleanup<R>(body: impl FnOnce() -> R) {
+    let mut body = Some(body);
+    let caught = execution_host().catch(&mut || {
+      if let Some(run) = body.take() {
+        drop(run());
+      }
+    });
+    if let Err(payload) = caught {
+      let mut payload = Some(payload);
+      if let Err(drop_failure) = execution_host().catch(&mut || drop(payload.take())) {
+        mem::forget(drop_failure);
+      }
     }
   }
 

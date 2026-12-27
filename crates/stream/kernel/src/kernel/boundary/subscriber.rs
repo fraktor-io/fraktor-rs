@@ -22,14 +22,26 @@ use crate::kernel::{error::StreamError, sync::Arc};
 /// Downstream consumer receiving signals from a [`Publisher`](super::Publisher).
 pub trait Subscriber<T>: Send + Sync {
   /// Called once when the subscription is established.
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>);
+  ///
+  /// # Errors
+  /// Returns a stream error if the subscriber cannot accept the subscription.
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError>;
 
   /// Called when the next element is emitted in response to demand.
-  fn on_next(&self, element: T);
+  ///
+  /// # Errors
+  /// Returns a stream error if the subscriber fails to process the element.
+  fn on_next(&self, element: T) -> Result<(), StreamError>;
 
   /// Called once on terminal stream failure.
-  fn on_error(&self, error: StreamError);
+  ///
+  /// # Errors
+  /// Returns a stream error if handling the failure itself fails.
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError>;
 
   /// Called once on normal stream completion.
-  fn on_complete(&self);
+  ///
+  /// # Errors
+  /// Returns a stream error if the subscriber fails to handle completion.
+  fn on_complete(&self) -> Result<(), StreamError>;
 }

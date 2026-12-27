@@ -74,10 +74,10 @@ impl PublisherOutputBoundary {
     let (event_state, abort_state, stop_state) = (state.clone(), state.clone(), state.clone());
     let to_island = logic.async_callback(move |cx, event| handle_event(&event_state, cx, event));
     logic.set_boundary_abort(move |reason| end(&abort_state, Some(reason)));
-    logic.set_post_stop(move || {
+    logic.set_post_stop_fallible(move || {
       // Does nothing after a regular end; a boundary that stops otherwise leaves no subscriber waiting.
       let reason = AbruptTerminationError::new("Upstream island terminated abruptly");
-      end(&stop_state, Some(StreamError::from_error(reason)));
+      end(&stop_state, Some(StreamError::from_error(reason)))
     });
     let publisher: Box<dyn Publisher<Box<dyn Any + Send>>> = Box::new(Self { state, to_island });
     (logic, Arc::from(publisher))
@@ -85,7 +85,7 @@ impl PublisherOutputBoundary {
 }
 
 impl Publisher<Box<dyn Any + Send>> for PublisherOutputBoundary {
-  fn subscribe(&self, subscriber: ErasedSubscriber) {
+  fn subscribe(&self, subscriber: ErasedSubscriber) -> Result<(), StreamError> {
     let refusal = self.state.with(|st| {
       if let Some(reason) = &st.ended {
         return Some(reason.clone());
@@ -97,19 +97,22 @@ impl Publisher<Box<dyn Any + Send>> for PublisherOutputBoundary {
       None
     });
     match refusal {
-      | Some(reason) => refuse(&subscriber, reason),
+      | Some(reason) => refuse(&subscriber, reason)?,
       | None => self.to_island.invoke_boundary(SubscriberBoundaryEvent::SubscribePending(self.to_island.clone())),
     }
+    Ok(())
   }
 }
 
 impl Subscription for BoundarySubscription {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     self.to_island.invoke_boundary(SubscriberBoundaryEvent::RequestMore(n));
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     self.to_island.invoke_boundary(SubscriberBoundaryEvent::Cancel);
+    Ok(())
   }
 }
 
@@ -126,19 +129,19 @@ impl InHandler for OutputInHandler {
       }
     });
     if let Some(subscriber) = subscriber {
-      subscriber.on_next(element);
+      subscriber.on_next(element)?;
     }
     pull_on_demand(&self.state, cx)
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    end(&self.state, None);
+    end(&self.state, None)?;
     cx.complete_stage();
     Ok(())
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    end(&self.state, Some(error));
+    end(&self.state, Some(error))?;
     cx.complete_stage();
     Ok(())
   }
@@ -161,7 +164,7 @@ fn handle_event(
       });
       if let Some(subscriber) = pending {
         let subscription: Box<dyn Subscription> = Box::new(BoundarySubscription { to_island });
-        subscriber.on_subscribe(Arc::from(subscription));
+        subscriber.on_subscribe(Arc::from(subscription))?;
       }
       Ok(())
     },
@@ -173,8 +176,7 @@ fn handle_event(
       | _ => {
         let violation = StreamError::from_error(SpecViolationError::non_positive_request());
         cx.cancel(IN, Some(violation.clone()));
-        end(state, Some(violation));
-        Ok(())
+        end(state, Some(violation))
       },
     },
     | SubscriberBoundaryEvent::Cancel => {
@@ -195,7 +197,7 @@ fn pull_on_demand(state: &Arc<LockCell<OutputState>>, cx: &mut StageContext<'_>)
 }
 
 /// Ends the output once; a subscriber that still waits gets its subscription first.
-fn end(state: &Arc<LockCell<OutputState>>, reason: Option<StreamError>) {
+fn end(state: &Arc<LockCell<OutputState>>, reason: Option<StreamError>) -> Result<(), StreamError> {
   let downstream = state.with(|st| {
     if st.ended.is_some() || matches!(st.downstream, Downstream::Cancelled) {
       return Downstream::Cancelled;
@@ -206,17 +208,17 @@ fn end(state: &Arc<LockCell<OutputState>>, reason: Option<StreamError>) {
   match downstream {
     | Downstream::Subscribed(subscriber) => finish(&subscriber, reason),
     | Downstream::Pending(subscriber) => refuse(&subscriber, reason),
-    | Downstream::Unsubscribed | Downstream::Cancelled => {},
+    | Downstream::Unsubscribed | Downstream::Cancelled => Ok(()),
   }
 }
 
-fn refuse(subscriber: &ErasedSubscriber, reason: Option<StreamError>) {
+fn refuse(subscriber: &ErasedSubscriber, reason: Option<StreamError>) -> Result<(), StreamError> {
   let cancelled: Box<dyn Subscription> = Box::new(NoopSubscription);
-  subscriber.on_subscribe(Arc::from(cancelled));
-  finish(subscriber, reason);
+  let subscribed = StreamError::catching(|| subscriber.on_subscribe(Arc::from(cancelled))).flatten();
+  subscribed.and(finish(subscriber, reason))
 }
 
-fn finish(subscriber: &ErasedSubscriber, reason: Option<StreamError>) {
+fn finish(subscriber: &ErasedSubscriber, reason: Option<StreamError>) -> Result<(), StreamError> {
   match reason {
     | Some(error) => subscriber.on_error(error),
     | None => subscriber.on_complete(),

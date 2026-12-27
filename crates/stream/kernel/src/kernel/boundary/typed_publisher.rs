@@ -48,10 +48,10 @@ impl<T: Send + 'static> TypedPublisher<T> {
 }
 
 impl<T: Send + 'static> Publisher<T> for TypedPublisher<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let unboxing: Box<dyn Subscriber<Box<dyn Any + Send>>> =
       Box::new(UnboxingSubscriber { inner: LockCell::new(Some(subscriber)), upstream: LockCell::new(None) });
-    self.inner.subscribe(Arc::from(unboxing));
+    self.inner.subscribe(Arc::from(unboxing))
   }
 }
 
@@ -62,46 +62,49 @@ impl<T> UnboxingSubscriber<T> {
 }
 
 impl<T: Send + 'static> Subscriber<Box<dyn Any + Send>> for UnboxingSubscriber<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     drop(self.upstream.with(|upstream| upstream.replace(subscription.clone())));
     if let Some(inner) = self.inner.with(|inner| inner.clone()) {
-      inner.on_subscribe(subscription);
+      inner.on_subscribe(subscription)?;
     }
+    Ok(())
   }
 
-  fn on_next(&self, element: Box<dyn Any + Send>) {
+  fn on_next(&self, element: Box<dyn Any + Send>) -> Result<(), StreamError> {
     match element.downcast::<T>() {
       | Ok(element) => {
         if let Some(inner) = self.inner.with(|inner| inner.clone()) {
-          inner.on_next(*element);
+          inner.on_next(*element)?;
         }
       },
       | Err(_) => {
         // A stage may push another type than the one it declares (`TypedFlowStage`).
         let (inner, upstream) = self.end();
-        if let Some(upstream) = upstream {
-          upstream.cancel();
-        }
+        let cancelled = upstream.map_or(Ok(()), |up| StreamError::catching(|| up.cancel()).flatten());
         if let Some(inner) = inner {
-          inner.on_error(StreamError::from_message("ClassCastException: a stage pushed an element of another type"));
+          inner.on_error(StreamError::from_message("ClassCastException: a stage pushed an element of another type"))?;
         }
+        cancelled?;
       },
     }
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     let (inner, upstream) = self.end();
     drop(upstream);
     if let Some(inner) = inner {
-      inner.on_error(error);
+      inner.on_error(error)?;
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let (inner, upstream) = self.end();
     drop(upstream);
     if let Some(inner) = inner {
-      inner.on_complete();
+      inner.on_complete()?;
     }
+    Ok(())
   }
 }

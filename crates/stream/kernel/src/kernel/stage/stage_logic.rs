@@ -38,7 +38,7 @@ use crate::kernel::{
 
 type PreStartHook = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 type PostStopHook = Box<dyn FnOnce() -> Result<(), StreamError> + Send>;
-pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) + Send>;
+pub(crate) type BoundaryAbortHook = Box<dyn FnOnce(StreamError) -> Result<(), StreamError> + Send>;
 pub(crate) type BoundaryFlushHook = Box<dyn Fn() + Send + Sync>;
 pub(crate) type InputAbortHook = Box<dyn FnOnce(&mut StageContext<'_>, StreamError) -> Result<(), StreamError> + Send>;
 pub(crate) type EmitIter = Box<dyn Iterator<Item = Box<dyn Any + Send>> + Send>;
@@ -326,7 +326,8 @@ impl StageLogic {
   ///
   /// Invoked directly when the interpreter aborts while this stage has not finalized, bypassing
   /// internal connections; dropped without running when the stage finalizes normally.
-  pub fn set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) + Send + 'static) {
+  /// Report callback failures through the result so the interpreter can abort the remaining boundaries.
+  pub fn set_boundary_abort(&mut self, hook: impl FnOnce(StreamError) -> Result<(), StreamError> + Send + 'static) {
     self.on_boundary_abort = Some(Box::new(hook));
   }
 

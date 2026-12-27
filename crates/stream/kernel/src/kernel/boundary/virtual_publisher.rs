@@ -113,7 +113,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
     });
     drop(pending_pub);
     if let RegisterAction::Attach { publisher, subscriber } = action {
-      publisher.subscribe(subscriber);
+      drop(publisher.subscribe(subscriber));
     }
   }
 
@@ -129,7 +129,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
         });
         if should_attach {
           let cancelling: Box<dyn Subscriber<T>> = Box::new(CancellingSubscriber::<T>::new());
-          self.subscribe_inner(Arc::from(cancelling), true);
+          drop(self.subscribe_inner(Arc::from(cancelling), true));
         }
       },
       | SubscriptionTimeoutMode::Warn => {
@@ -186,7 +186,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
     self.state.with(|st| st.warn_logged)
   }
 
-  fn subscribe_inner(&self, subscriber: Arc<dyn Subscriber<T>>, is_cancelling: bool) {
+  fn subscribe_inner(&self, subscriber: Arc<dyn Subscriber<T>>, is_cancelling: bool) -> Result<(), StreamError> {
     let action = self.state.with(|st| match mem::replace(&mut st.slot, VirtualPublisherSlot::Inert) {
       | VirtualPublisherSlot::Empty => {
         if is_cancelling {
@@ -220,13 +220,12 @@ impl<T: Send + 'static> VirtualPublisher<T> {
       },
     });
     match action {
-      | SubscribeAction::Stored => {},
+      | SubscribeAction::Stored => Ok(()),
       | SubscribeAction::Attach { publisher, subscriber } => publisher.subscribe(subscriber),
       | SubscribeAction::Reject(subscriber) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-        subscriber.on_subscribe(Arc::from(sub));
-        subscriber
-          .on_error(StreamError::from_error(AdditionalSubscriberError::new("Sink.asPublisher(fanout = false)")));
+        subscriber.on_subscribe(Arc::from(sub))?;
+        subscriber.on_error(StreamError::from_error(AdditionalSubscriberError::new("Sink.asPublisher(fanout = false)")))
       },
     }
   }
@@ -239,7 +238,7 @@ impl<T: Send + 'static> Default for VirtualPublisher<T> {
 }
 
 impl<T: Send + 'static> Publisher<T> for VirtualPublisher<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
-    self.subscribe_inner(subscriber, false);
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
+    self.subscribe_inner(subscriber, false)
   }
 }

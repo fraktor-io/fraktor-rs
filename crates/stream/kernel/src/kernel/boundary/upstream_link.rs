@@ -38,19 +38,21 @@ pub(crate) enum UpstreamLink {
 }
 
 impl UpstreamLink {
-  pub(crate) fn request_more(&self, n: u32) {
+  pub(crate) fn request_more(&self, n: u32) -> Result<(), StreamError> {
     match self {
       | Self::Island(callback) => callback.invoke_boundary(UpstreamBoundaryEvent::RequestMore(n)),
-      | Self::Subscription(subscription) => subscription.request(i64::from(n)),
+      | Self::Subscription(subscription) => subscription.request(i64::from(n))?,
       | Self::Publisher(..) => {},
     }
+    Ok(())
   }
 
-  pub(crate) fn cancel(&self, cause: Option<StreamError>) {
+  pub(crate) fn cancel(&self, cause: Option<StreamError>) -> Result<(), StreamError> {
     match self {
       | Self::Island(callback) => callback.invoke_boundary(UpstreamBoundaryEvent::Cancel(cause)),
-      | Self::Subscription(subscription) => subscription.cancel(),
+      | Self::Subscription(subscription) => subscription.cancel()?,
       | Self::Publisher(..) => {},
     }
+    Ok(())
   }
 }

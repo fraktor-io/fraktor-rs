@@ -17,13 +17,18 @@
 //! Inert subscription passed to rejected subscribers (`ReactiveStreamsCompliance.scala`).
 
 use super::Subscription;
+use crate::kernel::error::StreamError;
 
 /// No-op [`Subscription`] handed to rejected subscribers before `on_error` (Reactive Streams rule
 /// 1.9).
 pub struct NoopSubscription;
 
 impl Subscription for NoopSubscription {
-  fn request(&self, _n: i64) {}
+  fn request(&self, _n: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn cancel(&self) {}
+  fn cancel(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }

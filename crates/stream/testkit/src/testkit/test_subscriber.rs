@@ -103,14 +103,14 @@ impl<T: Send + 'static> TestSubscriber<T> {
   /// Ensures a subscription was obtained (waiting for `OnSubscribe` if needed) and calls `request(n)`.
   pub fn request(&self, n: i64) -> &Self {
     let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
-    sub.request(n);
+    sub.request(n).expect("request");
     self
   }
 
   /// Ensures a subscription was obtained and calls `cancel()`.
   pub fn cancel(&self) -> &Self {
     let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
-    sub.cancel();
+    sub.cancel().expect("cancel");
     self
   }
 
@@ -225,7 +225,7 @@ impl<T: Send + 'static> TestSubscriber<T> {
   {
     let deadline = Instant::now() + at_most;
     let sub = self.ensure_subscription(deadline.saturating_duration_since(Instant::now()));
-    sub.request(i64::MAX);
+    sub.request(i64::MAX).expect("request");
     let mut collected = Vec::new();
     loop {
       match self.expect_event_within(deadline.saturating_duration_since(Instant::now())) {
@@ -385,27 +385,31 @@ impl<T: Send + PartialEq + fmt::Debug + 'static> TestSubscriber<T> {
 }
 
 impl<T: Send + 'static> Subscriber<T> for TestSubscriber<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.events.push_back(SubscriberEvent::OnSubscribe(subscription));
     self.notify.notify_all();
+    Ok(())
   }
 
-  fn on_next(&self, element: T) {
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.events.push_back(SubscriberEvent::OnNext(element));
     self.notify.notify_all();
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.events.push_back(SubscriberEvent::OnError(error));
     self.notify.notify_all();
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     guard.events.push_back(SubscriberEvent::OnComplete);
     self.notify.notify_all();
+    Ok(())
   }
 }
