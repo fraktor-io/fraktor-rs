@@ -167,6 +167,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_subscriptions_mbt_test",
       "--test",
+      "remote_system_daemon_mbt_test",
+      "--test",
       "remote_system_message_mbt_test",
       "--test",
       "remote_timer_spec",

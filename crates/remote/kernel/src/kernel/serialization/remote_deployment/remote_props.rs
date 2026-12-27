@@ -29,19 +29,25 @@ use fraktor_actor_kernel::kernel::{
 #[derive(Clone)]
 pub struct RemoteProps {
   class_name: String,
+  canonical_name: String,
   args: Vec<Message>,
   props: Props,
 }
 
 impl RemoteProps {
-  pub(super) const fn new(class_name: String, args: Vec<Message>, props: Props) -> Self {
-    Self { class_name, args, props }
+  pub(super) const fn new(class_name: String, canonical_name: String, args: Vec<Message>, props: Props) -> Self {
+    Self { class_name, canonical_name, args, props }
   }
 
   /// The name under which the factory is registered.
   #[must_use]
   pub fn class_name(&self) -> &str {
     &self.class_name
+  }
+
+  /// The name under which the allow list knows the class.
+  pub(crate) fn canonical_name(&self) -> &str {
+    &self.canonical_name
   }
 
   /// The constructor arguments.

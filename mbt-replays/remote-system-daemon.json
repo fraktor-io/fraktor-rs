@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_system_daemon/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-system-daemon-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_system_daemon_mbt_test",
+  "test": "remote_system_daemon::replay::remote_system_daemon_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}
