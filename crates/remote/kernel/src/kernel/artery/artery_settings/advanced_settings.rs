@@ -16,7 +16,7 @@
 
 //! Validated `pekko.remote.artery.advanced` settings (`ArterySettings.scala:117-296`).
 
-use alloc::{string::ToString, vec::Vec};
+use alloc::{string::ToString, vec, vec::Vec};
 use core::time::Duration;
 
 use fraktor_remote_kernel_domain::{framing::TcpMagic, settings::SettingBound};
@@ -67,17 +67,13 @@ impl AdvancedSettings {
   /// removing duplicates while keeping the first occurrence (`ArterySettings.scala:122-143`).
   /// Every other setting has its default.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `values` is empty or when any entry has fewer than 4 UTF-8 bytes, as the
-  /// upstream `require` checks do (`ArterySettings.scala:124,130-131,139-140`).
-  #[must_use]
-  pub fn from_tcp_magic_strings(values: &[&str]) -> Self {
+  /// Returns an error when `values` is empty or when any entry has fewer than 4 UTF-8 bytes, as
+  /// the upstream `require` checks do (`ArterySettings.scala:124,130-131,139-140`).
+  pub fn from_tcp_magic_strings(values: &[&str]) -> Result<Self, InvalidArterySetting> {
     let tcp_magic = values.iter().map(ToString::to_string).collect();
-    match Self::new(AdvancedValues { tcp_magic, ..AdvancedValues::default() }) {
-      | Ok(settings) => settings,
-      | Err(refusal) => panic!("{refusal}"),
-    }
+    Self::new(AdvancedValues { tcp_magic, ..AdvancedValues::default() })
   }
 
   /// Checks the `aeron` section for the `aeron-udp` transport (`ArterySettings.scala:247-281`).
@@ -148,8 +144,9 @@ impl AdvancedSettings {
 }
 
 impl Default for AdvancedSettings {
+  /// The defaults of `reference.conf`, with `tcp-magic = ["PEKK", "AKKA"]` (`reference.conf:921`).
   fn default() -> Self {
-    Self::from_tcp_magic_strings(&["PEKK", "AKKA"])
+    Self { values: AdvancedValues::default(), tcp_magic_values: vec![TcpMagic::DEFAULT, TcpMagic::LEGACY] }
   }
 }
 

@@ -166,10 +166,10 @@ struct EnvelopeNode {
 }
 
 impl EnvelopeNode {
-  fn new(local_uri: &str, local_uid: u64, remote_uri: &str, clock: FakeClock) -> Self {
+  fn new(local_uri: &str, local_uid: u64, remote_uri: &str, clock: FakeClock) -> io::Result<Self> {
     let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
     let remote = AddressFromUriString::apply(remote_uri);
-    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]).map_err(io::Error::other)?;
     let transport = SharedTransport::new();
     let outbound =
       OutboundLane::new(transport.clone(), DomainSerializerRegistry, artery.advanced().tcp_magic(), local.uid());
@@ -185,7 +185,7 @@ impl EnvelopeNode {
     );
     let inbound =
       InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), DomainSerializerRegistry);
-    Self { association, sampling, transport, inbound, received: Vec::new(), dropped_inbound: Vec::new() }
+    Ok(Self { association, sampling, transport, inbound, received: Vec::new(), dropped_inbound: Vec::new() })
   }
 
   fn send(&mut self, message: DomainMessage) -> io::Result<()> {
@@ -274,8 +274,8 @@ fn loopback_envelope_round_trip(
   let frame = ControlCodec::frame(identifier, &manifest, origin_uid, &payload)
     .map_err(|err| io::Error::other(format!("frame encode failed: {err:?}")))?;
 
-  let settings = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
-  let bind_cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &settings);
+  let settings = ArterySettings::from_tcp_magic_strings(&["PEKK"]).map_err(io::Error::other)?;
+  let bind_cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &settings).map_err(io::Error::other)?;
   let recorder = RecordingFlightRecorder::new();
   let listener = StdRemoteBundle::bind(&bind_cfg, &recorder).map_err(|err| io::Error::other(format!("bind: {err}")))?;
   let listen_addr = listener.local_addr();
@@ -340,8 +340,8 @@ fn loopback_envelope_round_trip(
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let clock = FakeClock::new(0);
   let mut alpha =
-    EnvelopeNode::new("fraktor://shop@127.0.0.1:2561", 4101, "fraktor://shop@127.0.0.1:2562", clock.clone());
-  let mut beta = EnvelopeNode::new("fraktor://shop@127.0.0.1:2562", 4202, "fraktor://shop@127.0.0.1:2561", clock);
+    EnvelopeNode::new("fraktor://shop@127.0.0.1:2561", 4101, "fraktor://shop@127.0.0.1:2562", clock.clone())?;
+  let mut beta = EnvelopeNode::new("fraktor://shop@127.0.0.1:2562", 4202, "fraktor://shop@127.0.0.1:2561", clock)?;
 
   alpha.association.pull();
   pump(&mut alpha, &mut beta)?;

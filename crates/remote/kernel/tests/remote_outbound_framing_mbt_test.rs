@@ -136,7 +136,7 @@ impl Harness {
       connection: OutboundConnection::with_limits(
         Wire::default(),
         Chunks,
-        AdvancedSettings::from_tcp_magic_strings(&["TEST", "PEKK"]).tcp_magic(),
+        AdvancedSettings::from_tcp_magic_strings(&["TEST", "PEKK"]).expect("valid magics").tcp_magic(),
         lane,
         11,
         FrameLimits::new(37, 39),

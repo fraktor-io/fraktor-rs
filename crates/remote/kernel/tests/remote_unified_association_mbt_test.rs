@@ -477,7 +477,8 @@ fn actor_selection_lane_follows_the_selection_elements_and_not_the_recipient_uid
 
 #[test]
 fn timed_out_alias_does_not_hide_other_active_endpoint_association() {
-  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let dual =
+    ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]).expect("known protocols");
   let local = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2550), 100);
   let hs = HandshakeSettings {
     timeout: Duration::from_secs(5),

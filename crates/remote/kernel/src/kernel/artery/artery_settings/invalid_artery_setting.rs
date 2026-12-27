@@ -42,6 +42,11 @@ impl InvalidArterySetting {
     }
   }
 
+  /// Pekko allows `"pekko"` and `"akka"` only (`RemoteSettings.scala:223-227`).
+  pub(super) fn unsupported_protocol(name: &str) -> Self {
+    Self { reason: format!("unsupported actor protocol name [{name}]") }
+  }
+
   pub(super) fn unknown_transport(name: &str) -> Self {
     let name = name.to_lowercase();
     Self { reason: format!("Unknown transport [{name}], possible values: \"aeron-udp\", \"tcp\", or \"tls-tcp\"") }

@@ -138,10 +138,11 @@ impl Node {
     let (settings, recorder) = (settings(false, |_| {}), RecordingFlightRecorder::new());
     let listener = match adaptor {
       | Adaptor::Std => Listener::Std(
-        StdTcpListener::bind(&StdRemoteBundle::bind_config("127.0.0.1", 0, &settings), &recorder).expect("bind"),
+        StdTcpListener::bind(&StdRemoteBundle::bind_config("127.0.0.1", 0, &settings).expect("bind config"), &recorder)
+          .expect("bind"),
       ),
       | Adaptor::Tokio => {
-        let config = TokioRemoteBundle::bind_config("127.0.0.1", 0, &settings);
+        let config = TokioRemoteBundle::bind_config("127.0.0.1", 0, &settings).expect("bind config");
         Listener::Tokio(runtime.block_on(TokioTcpListener::bind(&config, &recorder)).expect("bind"))
       },
     };
@@ -191,13 +192,13 @@ impl Node {
     let (settings, recorder) = (settings(false, |_| {}), Arc::clone(recorder));
     match self.adaptor {
       | Adaptor::Std => {
-        let config = StdRemoteBundle::bind_config(HOST, 0, &settings);
+        let config = StdRemoteBundle::bind_config(HOST, 0, &settings).expect("bind config");
         let listener = StdTcpListener::bind(&config, &*recorder).expect("bind");
         let port = listener.bind_port();
         (Box::new(StdBoundListener::new(listener, recorder)), port)
       },
       | Adaptor::Tokio => {
-        let config = TokioRemoteBundle::bind_config(HOST, 0, &settings);
+        let config = TokioRemoteBundle::bind_config(HOST, 0, &settings).expect("bind config");
         let listener = self.handle.block_on(TokioTcpListener::bind(&config, &*recorder)).expect("bind");
         let port = listener.bind_port();
         (Box::new(TokioBoundListener::new(listener, recorder, self.handle.clone())), port)

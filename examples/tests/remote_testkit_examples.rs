@@ -121,7 +121,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     inject_interval: Duration::from_secs(60),
     liveness_probe_interval: None,
   };
-  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]).expect("valid magics");
   let addr_a = AddressFromUriString::apply("fraktor://test@127.0.0.1:2601");
   let addr_b = AddressFromUriString::apply("fraktor://test@127.0.0.1:2602");
   let tx_a = SharedTransport::new();
@@ -220,7 +220,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
 #[test]
 fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let clock = FakeClock::new(0);
-  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]).expect("valid magics");
   let addr_a = AddressFromUriString::apply("fraktor://ser@127.0.0.1:2611");
   let addr_b = AddressFromUriString::apply("fraktor://ser@127.0.0.1:2612");
   let tx_a = SharedTransport::new();

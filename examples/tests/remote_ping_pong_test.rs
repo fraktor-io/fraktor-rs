@@ -87,7 +87,7 @@ fn frame_wire(magic: [u8; 4], sid: u8, body: &[u8], header_sent: &mut bool) -> V
 #[test]
 fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default()).expect("bind config");
   let rec_a = RecordingFlightRecorder::new();
   let rec_b = RecordingFlightRecorder::new();
   let listener_a = StdRemoteBundle::bind(&cfg, &rec_a).expect("bind node-a");
@@ -113,7 +113,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   let (rx_a, reader_a) = spawn_reader(in_a, timeout);
   let (rx_b, reader_b) = spawn_reader(in_b, timeout);
 
-  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+  let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]).expect("valid magics");
   let magic = artery.advanced().tcp_magic();
   let magic_bytes = magic.bytes();
   let addr_a = AddressFromUriString::apply(&format!(

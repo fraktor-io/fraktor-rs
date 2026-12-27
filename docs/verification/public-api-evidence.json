@@ -2839,6 +2839,15 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
+  "remote-bind-config-refusal": {
+    "pbt": [
+      "crates/remote/adaptor-std/tests/std_remote_tcp_mbt_test.rs#every_short_list_of_accepted_magics_is_kept_or_refused",
+      "crates/remote/adaptor-std/tests/std_remote_tcp_mbt_test.rs#every_short_list_of_accepted_protocols_is_kept_in_order_or_refused",
+      "crates/remote/adaptor-tokio/tests/tokio_remote_tcp_mbt_test.rs#every_short_list_of_accepted_magics_is_kept_or_refused",
+      "crates/remote/adaptor-tokio/tests/tokio_remote_tcp_mbt_test.rs#every_short_list_of_accepted_protocols_is_kept_in_order_or_refused"
+    ],
+    "scope": "The TCP bind configurations keep the accepted protocol names in order without duplicates, and return a typed error for an empty list of magics, an empty list of names, and a blank name at any position."
+  },
   "remote-bundle": {
     "mbt": [
       "std-remote-tcp",

@@ -26,7 +26,6 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -95,7 +94,7 @@ fn artery_value(settings: &ArterySettings) -> Value {
     settings.accepts_protocol("pekko") == accepted.contains(&"pekko"),
     "accepts_protocol(pekko) must agree with accept_protocol_names"
   );
-  let from_strings = ArterySettings::default().with_accept_protocol_name_strings(&accepted);
+  let from_strings = ArterySettings::default().with_accept_protocol_name_strings(&accepted).expect("known protocols");
   assert_eq!(from_strings.accept_protocol_names(), settings.accept_protocol_names());
   assert_handshake_admission_matches(settings, &accepted);
   json!({
@@ -322,14 +321,10 @@ impl Harness {
       | "setArteryAccepted" | "setArteryAcceptedWith" => {
         let protocols = parse_protocol_list(args[0]);
         if let Some(settings) = self.artery.take() {
-          match catch_unwind(AssertUnwindSafe(move || settings.with_accept_protocol_names(&protocols))) {
+          match settings.with_accept_protocol_names(&protocols) {
             | Ok(updated) => self.artery = Some(updated),
-            | Err(payload) => {
-              let msg = payload
-                .downcast_ref::<String>()
-                .cloned()
-                .unwrap_or_else(|| (*payload.downcast_ref::<&str>().expect("panic str")).to_owned());
-              assert_eq!(msg, "accept-protocol-names must not be empty");
+            | Err(refusal) => {
+              assert_eq!(refusal.to_string(), "accept-protocol-names must not be empty");
               self.artery = None;
               self.active_exchange = None;
             },
@@ -452,11 +447,9 @@ fn default_protocol_is_fraktor_and_supports_pekko_override_and_dual_accept() {
   assert!(pekko.accepts_protocol("pekko"));
   assert!(!pekko.accepts_protocol("fraktor"));
 
-  let dual = ArterySettings::default().with_accept_protocol_names(&[
-    ActorProtocol::Fraktor,
-    ActorProtocol::Pekko,
-    ActorProtocol::Fraktor,
-  ]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko, ActorProtocol::Fraktor])
+    .expect("accepted protocols");
   assert_eq!(dual.protocol(), ActorProtocol::Fraktor);
   assert_eq!(dual.accept_protocol_names(), &[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
   assert!(dual.accepts_protocol("fraktor"));
@@ -469,15 +462,20 @@ fn default_protocol_is_fraktor_and_supports_pekko_override_and_dual_accept() {
 }
 
 #[test]
-#[should_panic(expected = "accept-protocol-names must not be empty")]
 fn reject_empty_accept_protocol_names() {
-  let _settings = ArterySettings::default().with_accept_protocol_names(&[]);
+  let from_values = ArterySettings::default().with_accept_protocol_names(&[]);
+  let from_strings = ArterySettings::default().with_accept_protocol_name_strings(&[]);
+  for refused in [from_values, from_strings] {
+    let refused = refused.map_err(|refusal| refusal.to_string());
+    assert!(matches!(&refused, Err(refusal) if refusal == "accept-protocol-names must not be empty"), "{refused:?}");
+  }
 }
 
 #[test]
-#[should_panic(expected = "unsupported actor protocol name [akka]")]
 fn reject_unsupported_accept_protocol_name_string() {
-  let _settings = ArterySettings::default().with_accept_protocol_name_strings(&["akka"]);
+  let refused = ArterySettings::default().with_accept_protocol_name_strings(&["pekko", "akka"]);
+  let refused = refused.map_err(|refusal| refusal.to_string());
+  assert!(matches!(&refused, Err(refusal) if refusal == "unsupported actor protocol name [akka]"), "{refused:?}");
 }
 
 #[test]
@@ -500,7 +498,8 @@ fn association_registry_enforces_default_pekko_only_and_dual_protocol_policies()
     HandshakeInboundOutcome::DeniedUnknownLocalAddress
   );
 
-  let pekko_only = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Pekko]);
+  let pekko_only =
+    ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Pekko]).expect("accepted protocols");
   let mut pekko_reg: AssociationRegistry<()> =
     AssociationRegistry::new(local.clone(), hs).with_artery_settings(&pekko_only);
   assert!(matches!(
@@ -516,7 +515,9 @@ fn association_registry_enforces_default_pekko_only_and_dual_protocol_policies()
     HandshakeInboundOutcome::DeniedUnknownLocalAddress
   );
 
-  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])
+    .expect("accepted protocols");
   let mut dual_reg: AssociationRegistry<()> = AssociationRegistry::new(local, hs).with_artery_settings(&dual);
   assert!(matches!(
     dual_reg.receive_handshake_req(&handshake_req("fraktor", "fraktor", 31), 0),
@@ -592,7 +593,9 @@ fn assert_complete_alias_exchange(
 
 #[test]
 fn dual_protocol_alias_handshake_flushes_queue_without_timeout_or_duplicate() {
-  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])
+    .expect("accepted protocols");
   let dual_pekko = dual.clone().with_protocol(ActorProtocol::Pekko);
   let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
   let pekko_a = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551), 102);
@@ -614,7 +617,9 @@ fn dual_protocol_alias_handshake_flushes_queue_without_timeout_or_duplicate() {
 #[test]
 fn alias_handshake_simultaneous_open_and_established_send_reuse_association() {
   let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
-  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])
+    .expect("accepted protocols");
   let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
   let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
   let pekko_b = Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552);
@@ -643,7 +648,9 @@ fn alias_handshake_simultaneous_open_and_established_send_reuse_association() {
 #[test]
 fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions() {
   let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
-  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])
+    .expect("accepted protocols");
   let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
   let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
   let mut reg: AssociationRegistry<&'static str> =
@@ -713,7 +720,9 @@ fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions(
 fn fraktor_only_initiator_reuses_established_and_pending_associations_for_outbound_alias() {
   let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
   let fraktor_only = ArterySettings::default();
-  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual = ArterySettings::default()
+    .with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko])
+    .expect("accepted protocols");
   let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
   let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
   let pekko_b = Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552);

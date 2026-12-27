@@ -20,11 +20,11 @@ use std::{net::SocketAddr, sync::Arc};
 
 use fraktor_remote_adaptor_tokio::{
   tcp::{stream::TokioTcpConnector, TokioTcpConnection, TokioTcpListener},
-  TokioBindConfig, TokioRemoteClock, TokioTransportError, TokioTransportKind,
+  TokioBindConfig, TokioBindConfigError, TokioRemoteClock, TokioTransportError, TokioTransportKind,
 };
 use fraktor_remote_kernel::kernel::{
   artery::{
-    artery_settings::{ArterySettings, ArteryTransport},
+    artery_settings::{ArterySettings, ArteryTransport, InvalidArterySetting},
     tcp::ConnectionFlows,
   },
   association::AssociationRegistry,
@@ -44,12 +44,14 @@ pub struct TokioRemoteBundle;
 impl TokioRemoteBundle {
   /// Builds a [`TokioBindConfig`] populated with the transport, the validated `tcp-magic` values and
   /// `accept-protocol-names` from `settings`.
-  #[must_use]
+  ///
+  /// # Errors
+  /// Returns [`TokioBindConfigError`] when the bind configuration refuses a value of `settings`.
   pub fn bind_config(
     canonical_host: impl Into<String>,
     canonical_port: u16,
     settings: &ArterySettings,
-  ) -> TokioBindConfig {
+  ) -> Result<TokioBindConfig, TokioBindConfigError> {
     let magics = settings.advanced().tcp_magic_values().iter().map(|m| m.bytes()).collect();
     let protocols = settings.accept_protocol_names().iter().map(|p| p.as_str().to_owned()).collect();
     let transport = match settings.values().transport {
@@ -59,24 +61,24 @@ impl TokioRemoteBundle {
     };
     TokioBindConfig::new(canonical_host, canonical_port)
       .with_transport(transport)
-      .with_accepted_magic(magics)
+      .with_accepted_magic(magics)?
       .with_accepted_protocols(protocols)
   }
 
   /// Builds an [`AssociationRegistry`] configured with the accepted inbound protocol names
   /// carried by `config`.
   ///
-  /// # Panics
-  /// Panics if `config.accepted_protocols()` is empty or contains an unsupported protocol name.
-  #[must_use]
+  /// # Errors
+  /// Returns [`InvalidArterySetting`] when `config.accepted_protocols()` contains an unsupported
+  /// protocol name.
   pub fn association_registry<M>(
     local: UniqueAddress,
     settings: HandshakeSettings,
     config: &TokioBindConfig,
-  ) -> AssociationRegistry<M> {
+  ) -> Result<AssociationRegistry<M>, InvalidArterySetting> {
     let protocol_names: Vec<&str> = config.accepted_protocols().iter().map(String::as_str).collect();
-    let artery = ArterySettings::default().with_accept_protocol_name_strings(&protocol_names);
-    AssociationRegistry::new(local, settings).with_artery_settings(&artery)
+    let artery = ArterySettings::default().with_accept_protocol_name_strings(&protocol_names)?;
+    Ok(AssociationRegistry::new(local, settings).with_artery_settings(&artery))
   }
   /// Binds a Tokio asynchronous Artery TCP listener using `config` and `recorder`.
   ///

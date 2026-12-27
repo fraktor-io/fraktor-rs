@@ -45,46 +45,47 @@ fn default_to_pekk_then_akka_in_configuration_order() {
   assert_eq!(defaults.advanced().tcp_magic_values(), &[magic("PEKK"), magic("AKKA")]);
   assert_eq!(defaults.advanced().tcp_magic(), magic("PEKK"));
   // `reference.conf:921` configures `tcp-magic = ["PEKK", "AKKA"]`.
-  assert_eq!(defaults, ArterySettings::from_tcp_magic_strings(&["PEKK", "AKKA"]));
+  assert_eq!(defaults, ArterySettings::from_tcp_magic_strings(&["PEKK", "AKKA"]).expect("valid magics"));
 }
 
 #[test]
 fn preserve_configuration_order() {
-  let settings = ArterySettings::from_tcp_magic_strings(&["AKKA", "PEKK"]);
+  let settings = ArterySettings::from_tcp_magic_strings(&["AKKA", "PEKK"]).expect("valid magics");
   assert_eq!(settings.advanced().tcp_magic_values(), &[magic("AKKA"), magic("PEKK")]);
 }
 
 #[test]
 fn use_the_first_configured_value_as_the_outbound_magic() {
-  let settings = ArterySettings::from_tcp_magic_strings(&["AKKA", "PEKK"]);
+  let settings = ArterySettings::from_tcp_magic_strings(&["AKKA", "PEKK"]).expect("valid magics");
   assert_eq!(settings.advanced().tcp_magic(), magic("AKKA"));
 }
 
 #[test]
 fn drop_duplicates_keeping_the_first_occurrence() {
-  let settings = ArterySettings::from_tcp_magic_strings(&["PEKK", "AKKA", "PEKK"]);
+  let settings = ArterySettings::from_tcp_magic_strings(&["PEKK", "AKKA", "PEKK"]).expect("valid magics");
   assert_eq!(settings.advanced().tcp_magic_values(), &[magic("PEKK"), magic("AKKA")]);
 }
 
 #[test]
 fn truncate_each_value_to_4_bytes_and_deduplicate_after_truncating() {
-  let single = ArterySettings::from_tcp_magic_strings(&["PEKKO"]);
+  let single = ArterySettings::from_tcp_magic_strings(&["PEKKO"]).expect("valid magics");
   assert_eq!(single.advanced().tcp_magic_values(), &[magic("PEKK")]);
 
-  let deduped = ArterySettings::from_tcp_magic_strings(&["PEKKO", "PEKK"]);
+  let deduped = ArterySettings::from_tcp_magic_strings(&["PEKKO", "PEKK"]).expect("valid magics");
   assert_eq!(deduped.advanced().tcp_magic_values(), &[magic("PEKK")]);
 }
 
 #[test]
-#[should_panic(expected = "tcp-magic value [PEK] must produce at least 4 UTF-8 bytes, but produced [3] bytes")]
 fn reject_a_value_shorter_than_4_utf8_bytes() {
-  let _settings = ArterySettings::from_tcp_magic_strings(&["PEK"]);
+  let refused = ArterySettings::from_tcp_magic_strings(&["PEK"]).map_err(|refusal| refusal.to_string());
+  let text = "tcp-magic value [PEK] must produce at least 4 UTF-8 bytes, but produced [3] bytes";
+  assert!(matches!(&refused, Err(refusal) if refusal == text), "{refused:?}");
 }
 
 #[test]
-#[should_panic(expected = "tcp-magic must not be empty")]
 fn reject_an_empty_list() {
-  let _settings = ArterySettings::from_tcp_magic_strings(&[]);
+  let refused = ArterySettings::from_tcp_magic_strings(&[]).map_err(|refusal| refusal.to_string());
+  assert!(matches!(&refused, Err(refusal) if refusal == "tcp-magic must not be empty"), "{refused:?}");
 }
 
 #[test]
