@@ -16,15 +16,12 @@
 
 //! Where the state of an aggregate goes in each persistence mode.
 
-use alloc::{
-  string::{String, ToString},
-  sync::Arc,
-};
+use alloc::{string::String, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::supervision::ActorError,
   message::Message,
-  serialization::{Serialization, SerializerId},
+  serialization::{Serialization, SerializerId, Serializers},
   sync::Arc as KernelArc,
 };
 use fraktor_persistence_domain::DurableStateRevision;
@@ -78,13 +75,14 @@ impl StateStore {
       | Self::Persisted { store, serialization } => {
         let serializer = serialization.find_serializer_for(&value).map_err(ActorError::from)?;
         let payload = serializer.to_binary(&value).map_err(ActorError::from)?;
-        let manifest = serializer.as_string_manifest().map(|named| named.manifest(&value).to_string());
+        let manifest =
+          Serializers::manifest_for(serializer.as_ref(), &value, serialization.types()).map_err(ActorError::from)?;
         let record = DurableStateRecord {
           persistence_id,
           revision: revision.value(),
           payload,
           serializer_id: serializer.identifier().value(),
-          manifest: manifest.unwrap_or_default(),
+          manifest: manifest.into_owned(),
           tag,
           timestamp_millis,
         };

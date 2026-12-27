@@ -31,6 +31,8 @@ mod state_sourced_effector {
   #[expect(dead_code, reason = "The replay suite uses the rest of the held store")]
   mod held_store;
   mod lifecycle_spec;
+  mod manifest_spec;
   mod pekko_spec;
   mod persistence_spec;
+  mod resume_spec;
 }
