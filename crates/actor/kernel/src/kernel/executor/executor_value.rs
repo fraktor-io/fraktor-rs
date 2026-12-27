@@ -401,12 +401,16 @@ pub(super) struct NonCellWatch {
 /// when the calling-thread run returns or unwinds (#1224, #2224).
 struct CtdLockGuard<'a> {
   mailbox: &'a Mailbox<ActorCell>,
-  context: usize,
+  /// The context to release for, or `None` when there is nothing to release:
+  /// the actor has no `ctdLock`, or an outer frame of this thread holds it.
+  context: Option<usize>,
 }
 
 impl Drop for CtdLockGuard<'_> {
   fn drop(&mut self) {
-    self.mailbox.ctd_lock.release(self.context);
+    if let Some(context) = self.context {
+      self.mailbox.ctd_lock.release(context);
+    }
   }
 }
 
@@ -1364,7 +1368,7 @@ impl SharedTables {
       match mailbox.ctd_lock.decision(context, pending_run.is_some()) {
         | CallingThreadLockDecision::AcquireAndProcess => {
           if mailbox.ctd_lock.try_acquire(context) {
-            let ctd_guard = CtdLockGuard { mailbox: &mailbox, context };
+            let ctd_guard = CtdLockGuard { mailbox: &mailbox, context: Some(context) };
             let slot = Cell::new(pending_run.take());
             Executor::lend(&executor, |executor| {
               if let Some(run) = slot.take() {
@@ -2335,6 +2339,31 @@ impl SharedTables {
     }
   }
 
+  /// Takes the `ctdLock` of `mailbox` for a caller that is about to take the
+  /// actor's cell without a reserved run, so that no run of another thread
+  /// meets the empty slot. Returns `None` while another thread holds the lock.
+  #[cfg(feature = "test-support")]
+  fn try_lock_calling_thread<'a>(&self, mailbox: &'a Mailbox<ActorCell>) -> Option<CtdLockGuard<'a>> {
+    let context = self.effective_context_key();
+    if !mailbox.runs_on_calling_thread() || mailbox.ctd_lock.is_held_by(context) {
+      return Some(CtdLockGuard { mailbox, context: None });
+    }
+    mailbox.ctd_lock.try_acquire(context).then(|| CtdLockGuard { mailbox, context: Some(context) })
+  }
+
+  /// Like [`try_lock_calling_thread`](Self::try_lock_calling_thread), but waits
+  /// for another thread's run to end, as a sender does
+  /// (`CallingThreadDispatcher.scala:310-336`).
+  #[cfg(feature = "test-support")]
+  fn lock_calling_thread<'a>(&self, mailbox: &'a Mailbox<ActorCell>) -> CtdLockGuard<'a> {
+    loop {
+      if let Some(guard) = self.try_lock_calling_thread(mailbox) {
+        return guard;
+      }
+      mailbox.ctd_lock.wait_for_release(self.effective_context_key());
+    }
+  }
+
   /// Runs `target`'s behaviour once with `message`, outside its mailbox.
   #[cfg(feature = "test-support")]
   pub(crate) fn receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
@@ -2347,54 +2376,57 @@ impl SharedTables {
   /// system to this call.
   #[cfg(feature = "test-support")]
   fn receive_directly_in_run(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
-    assert!(!self.is_actor_terminated(target), "underlying actor is terminated");
     let mailbox = self.mailbox_of(target);
-    let Some(AcquireCell::Acquired(cell)) = mailbox.as_ref().map(|mailbox| mailbox.acquire_cell_for_run()) else {
+    let ctd_guard = mailbox.as_ref().map(|mailbox| self.lock_calling_thread(mailbox));
+    // Read under the lock: the run waited for may have stopped the actor.
+    assert!(!self.is_actor_terminated(target), "underlying actor is terminated");
+    let (Some(mailbox), Some(ctd_guard)) = (&mailbox, ctd_guard) else {
       panic!("cannot receive directly while the actor cell is outside its mailbox");
     };
-    self.receive_taken(target, mailbox, cell, message, sender)
+    let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
+      panic!("cannot receive directly while the actor cell is outside its mailbox");
+    };
+    self.receive_taken(target, mailbox, ctd_guard, cell, message, sender)
   }
 
   /// Takes an existing instance while its mailbox is suspended. This includes
   /// a stop or restart waiting for children. The normal mailbox turn keeps
   /// ownership of a cell that cannot take a direct call.
   #[cfg(feature = "test-support")]
-  fn take_suspended_cell(&self, target: &ActorRef) -> Option<(Arc<Mailbox<ActorCell>>, Box<ActorCell>)> {
-    let mailbox = self.mailbox_of(target)?;
+  fn take_suspended_cell<'a>(&self, mailbox: &'a Mailbox<ActorCell>) -> Option<(CtdLockGuard<'a>, Box<ActorCell>)> {
     if !mailbox.is_suspended() || mailbox.cell_is_created() != Some(true) {
       return None;
     }
+    let ctd_guard = self.try_lock_calling_thread(mailbox)?;
     let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
       return None;
     };
     if mailbox.is_suspended() && cell.is_created() {
-      return Some((mailbox, cell));
+      return Some((ctd_guard, cell));
     }
     drop(mailbox.release_cell(cell));
     None
   }
 
-  /// Runs the behaviour of the taken `cell` once with `message` and puts
-  /// the cell back. A failure is returned instead of reaching the
-  /// supervisor.
+  /// Runs the behaviour of the taken `cell` once with `message`, puts the cell
+  /// back, and releases `ctd_guard`, under which the cell was taken. A failure
+  /// is returned instead of reaching the supervisor.
   #[cfg(feature = "test-support")]
   fn receive_taken(
     &self,
     target: &ActorRef,
-    mailbox: Option<Arc<Mailbox<ActorCell>>>,
+    mailbox: &Arc<Mailbox<ActorCell>>,
+    ctd_guard: CtdLockGuard<'_>,
     mut cell: Box<ActorCell>,
     message: Message,
     sender: ActorRef,
   ) -> RunOutcome {
     let fatal = FatalTerminateOnUnwind::new(self);
     if !cell.is_created() {
-      if let Some(mailbox) = &mailbox {
-        self.handle_create(&mut cell, mailbox, None);
-      }
+      self.handle_create(&mut cell, mailbox, None);
       if !cell.is_created() {
-        if let Some(mailbox) = &mailbox {
-          drop(mailbox.release_cell(cell));
-        }
+        drop(mailbox.release_cell(cell));
+        drop(ctd_guard);
         fatal.disarm();
         self.finish_run();
         return RunOutcome::Failed {
@@ -2414,20 +2446,19 @@ impl SharedTables {
       | Some((outcome, ..)) => outcome.into_run_outcome(),
       | None => RunOutcome::Completed,
     };
-    if let Some(mailbox) = &mailbox {
-      // A direct call on a suspended instance leaves supervision and
-      // child termination messages queued for the actor's mailbox turn.
-      let kind = cell.handle().and_then(ActorHandle::dispatcher_kind);
-      let run_calling_thread =
-        kind == Some(DispatcherKind::CallingThread) && !mailbox.is_suspended() && !self.is_waiting(target);
-      if run_calling_thread {
-        let mut env = self;
-        mailbox.process_all_system_messages(&mut cell, &mut env);
-      }
-      drop(mailbox.release_cell(cell));
-      if run_calling_thread {
-        Mailbox::schedule(mailbox);
-      }
+    // A direct call on a suspended instance leaves supervision and
+    // child termination messages queued for the actor's mailbox turn.
+    let kind = cell.handle().and_then(ActorHandle::dispatcher_kind);
+    let run_calling_thread =
+      kind == Some(DispatcherKind::CallingThread) && !mailbox.is_suspended() && !self.is_waiting(target);
+    if run_calling_thread {
+      let mut env = self;
+      mailbox.process_all_system_messages(&mut cell, &mut env);
+    }
+    drop(mailbox.release_cell(cell));
+    drop(ctd_guard);
+    if run_calling_thread {
+      Mailbox::schedule(mailbox);
     }
     fatal.disarm();
     self.finish_run();
@@ -2461,6 +2492,9 @@ impl SharedTables {
     if !own && !parent_held() {
       return false;
     }
+    let Some(_ctd_guard) = self.try_lock_calling_thread(&mailbox) else {
+      return false;
+    };
     // The gate is read again on the taken cell: a run may have handled
     // the decision between the two locks.
     let AcquireCell::Acquired(cell) = mailbox.acquire_cell_for_run() else {
@@ -2537,12 +2571,15 @@ impl SharedTables {
     if self.is_actor_terminated(target) {
       return Ok(Err(String::from("underlying actor is terminated")));
     }
-    let Some((mailbox, cell)) = self.take_suspended_cell(target) else {
+    let Some(mailbox) = self.mailbox_of(target) else {
+      return Err(message);
+    };
+    let Some((ctd_guard, cell)) = self.take_suspended_cell(&mailbox) else {
       return Err(message);
     };
     let sender = self.dead_letters();
     let sync_frame = self.enter_sync_frame(target.key());
-    let outcome = self.receive_taken(target, Some(mailbox), cell, message, sender);
+    let outcome = self.receive_taken(target, &mailbox, ctd_guard, cell, message, sender);
     Ok(self.settle_sync_set_state(target, sync_frame, outcome, &reply))
   }
 
@@ -3310,6 +3347,9 @@ impl SharedTables {
       if kind != Some(DispatcherKind::CallingThread) {
         continue;
       }
+      let Some(_ctd_guard) = self.try_lock_calling_thread(&mailbox) else {
+        continue;
+      };
       if let AcquireCell::Acquired(mut cell) = mailbox.acquire_cell_for_run() {
         mailbox.process_all_system_messages(&mut cell, &mut env);
         mailbox.put_back_cell(cell);

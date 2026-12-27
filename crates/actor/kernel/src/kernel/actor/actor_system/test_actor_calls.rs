@@ -68,7 +68,8 @@ impl WeakActorSystem {
   ///
   /// Mirrors `TestActorRef.receive`. A failure of the behaviour is
   /// returned as [`RunOutcome::Failed`] instead of reaching the
-  /// supervisor.
+  /// supervisor. While another thread runs an actor of the calling-thread
+  /// dispatcher, the call waits for that run to end.
   ///
   /// # Panics
   ///
