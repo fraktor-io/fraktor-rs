@@ -12,7 +12,9 @@ use alloc::{
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
-  resolve::{CycleVerdict, ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack},
+  resolve::{
+    CycleCut, CycleVerdict, ExpansionBudget, ExpansionError, FieldOutcome, ResolveVerdict, VisitError, VisitStack,
+  },
 };
 
 use crate::{
@@ -46,7 +48,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     id_paths: Vec::new(),
     memo: BTreeMap::new(),
     looking_back: Vec::new(),
-    cut_at: None,
+    cycle_cut: CycleCut::new(),
   };
   let mut prefix = Vec::new();
   resolver.resolve_entries(root, &mut prefix, true)
@@ -63,9 +65,9 @@ struct Resolver<'a> {
   /// The fields whose merge layers are being evaluated, with what stands below the current layer. A list or an
   /// object has `None` there: a reference inside it looks at the final value (`HOCON.md:680-688`).
   looking_back: Vec<(ConfigPath, Option<Vec<ConfigValue>>)>,
-  /// The lowest place of the visit stack whose field an optional reference read as omitted while that field was
-  /// being evaluated. A field above that place which is omitted for this reason is evaluated again later.
-  cut_at: Option<usize>,
+  /// The fields that an optional reference read as omitted while they were being evaluated. A field above one of
+  /// them which is omitted for this reason is evaluated again later.
+  cycle_cut: CycleCut,
 }
 
 impl Resolver<'_> {
@@ -580,19 +582,16 @@ impl Resolver<'_> {
   }
 
   fn cut(&mut self, node_id: u32) {
-    let place = self.visit_stack.as_slice().iter().position(|&id| id == node_id);
-    self.cut_at = self.cut_at.into_iter().chain(place).min();
+    if let Some(place) = self.visit_stack.as_slice().iter().position(|&id| id == node_id) {
+      self.cycle_cut.cut(place);
+    }
   }
 
   /// Ends the visit of a field. Returns whether an omission of it is final.
   fn pop_node(&mut self, node_id: u32) -> bool {
     let popped = self.visit_stack.pop();
     debug_assert_eq!(popped, Some(node_id));
-    let is_final = self.cut_at.is_none_or(|cut| cut >= self.visit_stack.as_slice().len());
-    if is_final {
-      self.cut_at = None;
-    }
-    is_final
+    self.cycle_cut.end_visit(self.visit_stack.len())
   }
 
   fn build_cycle_chain(&self, repeated: u32) -> Vec<String> {
@@ -643,10 +642,12 @@ fn decide_cycle(optional: bool, path: &ConfigPath, chain: &[String]) -> CycleVer
 }
 
 fn should_memoize(slot: &ResolvedSlot, is_final: bool) -> bool {
-  match slot {
-    | ResolvedSlot::Omitted => is_final,
-    | ResolvedSlot::Value(v) => v.is_resolved(),
-  }
+  let outcome = match slot {
+    | ResolvedSlot::Omitted => FieldOutcome::Omitted,
+    | ResolvedSlot::Value(v) if v.is_resolved() => FieldOutcome::Resolved,
+    | ResolvedSlot::Value(_) => FieldOutcome::Unresolved,
+  };
+  outcome.is_memoized(is_final)
 }
 
 fn estimate_bytes(value: &ConfigValue) -> u64 {

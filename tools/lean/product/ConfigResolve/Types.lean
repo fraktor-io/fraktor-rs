@@ -20,6 +20,12 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_cut::CycleCut]
+    Source: 'crates/config/domain/src/resolve/cycle_cut.rs', lines 10:0-12:1
+    Visibility: public -/
+structure resolve.cycle_cut.CycleCut where
+  lowest : Option Std.Usize
+
 /-- [fraktor_config_domain::resolve::cycle_verdict::CycleVerdict]
     Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 7:0-12:1
     Visibility: public -/
@@ -46,6 +52,15 @@ inductive resolve.expansion_error.ExpansionError where
 | BytesExceeded : resolve.expansion_error.ExpansionError
 | StepsExceeded : resolve.expansion_error.ExpansionError
 | Exhausted : resolve.expansion_error.ExpansionError
+
+/-- [fraktor_config_domain::resolve::field_outcome::FieldOutcome]
+    Source: 'crates/config/domain/src/resolve/field_outcome.rs', lines 7:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.field_outcome.FieldOutcome where
+| Resolved : resolve.field_outcome.FieldOutcome
+| Unresolved : resolve.field_outcome.FieldOutcome
+| Omitted : resolve.field_outcome.FieldOutcome
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
