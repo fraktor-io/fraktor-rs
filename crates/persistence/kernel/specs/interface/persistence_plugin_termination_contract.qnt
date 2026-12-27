@@ -15,13 +15,14 @@ module persistence_plugin_termination_contract {
   type SystemPhase = Running | StoppingUser | DrainingPlugins | Terminated
 
   // fraktor-added: observations at the mailbox, store entry and return.
-  type CallStatus = Idle | Queued | Started | Completed
+  type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed
 
   // fraktor-added: track the submitted prefix independently of the observed store entries.
   type State = { phase: SystemPhase, calls: int -> CallStatus, submittedOrder: List[int], startedOrder: List[int] }
 
   // fraktor-added: replay labels.
   type Action = Init | SubmitCall({ id: int }) | StartCall({ id: int }) | CompleteCall({ id: int })
+    | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
 
   // fraktor-added: the system and one plugin.
@@ -60,8 +61,28 @@ module persistence_plugin_termination_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:257-326
   action completeCall(i: int): bool = all {
-    state.calls.get(i) == Started, caughtUp(state), state.phase != StoppingUser,
+    state.calls.get(i).in(Set(Started, TimedOut)), caughtUp(state), state.phase != StoppingUser,
     state' = { ...state, calls: state.calls.set(i, Completed) }, lastAction' = CompleteCall({ id: i }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:82-99
+  // fraktor-added: one timed reply suffices to distinguish it from the storage return.
+  action responseTimeout = all {
+    state.phase == Running, state.calls.get(1) == Started, state.calls.get(2) == Idle,
+    state' = { ...state, calls: state.calls.set(1, TimedOut) }, lastAction' = ResponseTimeout,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:66-84
+  // fraktor-added: the delete continues the accepted save after admission has closed.
+  action failSave = all {
+    state.phase == DrainingPlugins, state.calls.get(1) == Started, state.calls.get(2) == Idle,
+    state' = { ...state, calls: state.calls.set(1, Cleaning) }, lastAction' = FailSave,
+  }
+
+  // fraktor-added: only the return of the cleanup delete releases the failed save.
+  action finishCleanup = all {
+    state.calls.get(1) == Cleaning,
+    state' = { ...state, calls: state.calls.set(1, Completed) }, lastAction' = FinishCleanup,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-352
@@ -91,7 +112,7 @@ module persistence_plugin_termination_contract {
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
     any { submitCall(i), startCall(i), completeCall(i), rejectLateCall(i) },
-    requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
+    responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
     all { state.phase == Terminated, state' = state, lastAction' = Rest },
   }
 
@@ -122,6 +143,28 @@ module persistence_plugin_termination_contract {
   run closedAdmissionTest = init.then(submitCall(1)).then(startCall(1)).then(requestSystemTerminate)
     .then(beginPluginDrain).then(rejectLateCall(2)).then(completeCall(1)).then(finishSystemTerminate)
     .expect(invariant and state.calls.get(2) == Idle)
+
+  // fraktor-added: the response expires while the storage operation is still live.
+  run timeoutDrainTest = init.then(submitCall(1)).then(startCall(1)).then(responseTimeout)
+    .then(requestSystemTerminate).then(beginPluginDrain).expect(invariant and not(drained(state)))
+    .then(completeCall(1)).then(finishSystemTerminate).expect(invariant)
+
+  // fraktor-added: keep the system alive for the cleanup of a failed save.
+  run failedSaveDrainTest = init.then(submitCall(1)).then(startCall(1)).then(requestSystemTerminate)
+    .then(beginPluginDrain).then(failSave).expect(invariant and not(drained(state)))
+    .then(finishCleanup).then(finishSystemTerminate).expect(invariant)
+
+  // fraktor-added: a timed reply incorrectly releases the hook before the store returns.
+  run releasedOnTimeoutTest = init.then(submitCall(1)).then(startCall(1)).then(responseTimeout)
+    .then(requestSystemTerminate)
+    .then(all { state' = { ...state, phase: Terminated }, lastAction' = BeginPluginDrain })
+    .expect(not(terminationLosesNoAcceptedCall))
+
+  // fraktor-added: the failed save incorrectly ends without its cleanup.
+  run skippedCleanupTest = init.then(submitCall(1)).then(startCall(1)).then(requestSystemTerminate)
+    .then(beginPluginDrain)
+    .then(all { state' = { ...state, calls: state.calls.set(1, Completed) }, lastAction' = FailSave })
+    .expect(drained(state))
 
   // fraktor-added: negative control for a hook that acknowledges the outstanding call.
   run earlyShutdownTest = init.then(submitCall(1)).then(startCall(1)).then(requestSystemTerminate)

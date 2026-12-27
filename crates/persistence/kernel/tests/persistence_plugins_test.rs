@@ -24,10 +24,10 @@
 mod quint_replays {
   mod gated_store;
 
-  pub(super) use gated_store::{submit, GatedStore};
+  pub(super) use gated_store::{submit, submit_to, GatedStore, CLEANUP};
 }
 
-use quint_replays::{submit, GatedStore};
+use quint_replays::{submit, submit_to, GatedStore, CLEANUP};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -53,6 +53,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
+  routing::TimeoutException,
 };
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_persistence_kernel::{
@@ -60,6 +61,8 @@ use fraktor_persistence_kernel::{
   extension::{
     Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings,
   },
+  journal::protocol::WriteResponse,
+  snapshot::protocol::SaveSnapshotFailure,
 };
 use fraktor_testkit::{
   event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe, test_kit_extension::TestTimeFactor,
@@ -405,6 +408,7 @@ fn panicking_store_does_not_strand_the_hook() {
     assert_eq!(arrives(&entries, "call"), 1);
     let term = system.terminate();
     store.release(1, false);
+    store.release(CLEANUP, true);
     term.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
   }
 }
@@ -425,7 +429,7 @@ fn termination_does_not_start_unused_plugins() {
 
 #[test]
 fn stopping_the_plugin_cannot_release_its_open_call() {
-  for snapshot in [false, true] {
+  for (snapshot, fail) in [(false, false), (true, false), (true, true)] {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let store = GatedStore::new(started, finished);
@@ -442,8 +446,89 @@ fn stopping_the_plugin_cannot_release_its_open_call() {
     assert_eq!(watcher.expect_msg_terminated_within(wait).target(), &plugin);
     let term = system.terminate();
     assert!(term.try_await_result(TestTimeFactor::from_env().dilated(Duration::from_millis(150))).is_err());
-    store.release(1, true);
+    if fail {
+      store.fail_save(1);
+    } else {
+      store.release(1, true);
+    }
     assert_eq!(arrives(&returns, "storage return"), 1);
     term.await_result(wait);
+    assert!(entries.try_recv().is_err(), "a stopped store cannot start cleanup");
+  }
+}
+
+#[test]
+fn journal_timeout_does_not_finish_the_storage_call() {
+  let factor = TestTimeFactor::from_env();
+  for id in [1, 2] {
+    let (started, entries) = channel();
+    let (finished, returns) = channel();
+    let store = GatedStore::new(started, finished);
+    let setup = store.setup_with_timeout(factor.dilated(Duration::from_millis(100)));
+    let mut system = system(2, Dispatchers::with_defaults(), setup);
+    let journal = persistence(&system).journal_for("journal").expect("journal");
+    let mut probe = TestProbe::new(&mut system);
+    submit_to(&journal, id, false, probe.ref_handle());
+    assert_eq!(arrives(&entries, "write"), id);
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesFailed { .. }));
+    let WriteResponse::WriteMessageFailure { cause, .. } = probe.expect_msg_type() else {
+      panic!("expected a timed out write");
+    };
+    assert!(cause.is::<TimeoutException>(), "{cause}");
+    let term = system.terminate();
+    let early = term.try_await_result(factor.dilated(Duration::from_millis(100))).is_ok();
+    store.release(id, true);
+    assert!(!early, "write {id} was still open after timeout");
+    assert_eq!(arrives(&returns, "late write"), id);
+    term.await_result(factor.dilated(Duration::from_secs(5)));
+  }
+}
+
+#[test]
+fn failed_save_transfers_its_admission_to_cleanup_during_shutdown() {
+  let factor = TestTimeFactor::from_env();
+  let (started, entries) = channel();
+  let (finished, returns) = channel();
+  let store = GatedStore::new(started, finished);
+  let system = system(2, Dispatchers::with_defaults(), store.setup());
+  let snapshots = persistence(&system).snapshot_store_for("snapshots").expect("snapshots");
+  submit(&snapshots, 1, true);
+  assert_eq!(arrives(&entries, "save"), 1);
+  let term = system.terminate();
+  let pause = factor.dilated(Duration::from_millis(150));
+  assert!(term.try_await_result(pause).is_err());
+  store.fail_save(1);
+  assert_eq!(arrives(&returns, "failed save"), 1);
+  assert!(term.try_await_result(pause).is_err(), "cleanup was skipped");
+  assert_eq!(arrives(&entries, "cleanup"), CLEANUP);
+  store.release(CLEANUP, true);
+  assert_eq!(arrives(&returns, "cleanup completed"), CLEANUP);
+  term.await_result(factor.dilated(Duration::from_secs(5)));
+}
+
+#[test]
+fn snapshot_timeout_keeps_both_storage_futures_until_the_last_return() {
+  let factor = TestTimeFactor::from_env();
+  for order in [[1, CLEANUP], [CLEANUP, 1]] {
+    let (started, entries) = channel();
+    let (finished, returns) = channel();
+    let store = GatedStore::new(started, finished);
+    let setup = store.setup_with_timeout(factor.dilated(Duration::from_millis(100)));
+    let mut system = system(2, Dispatchers::with_defaults(), setup);
+    let snapshots = persistence(&system).snapshot_store_for("snapshots").expect("snapshots");
+    let mut probe = TestProbe::new(&mut system);
+    submit_to(&snapshots, 1, true, probe.ref_handle());
+    assert_eq!(arrives(&entries, "save"), 1);
+    let failure = probe.expect_msg_type::<SaveSnapshotFailure>();
+    assert!(failure.cause.is::<TimeoutException>(), "{}", failure.cause);
+    assert_eq!(arrives(&entries, "cleanup"), CLEANUP);
+    let term = system.terminate();
+    for id in order {
+      let early = term.try_await_result(factor.dilated(Duration::from_millis(200))).is_ok();
+      store.release(id, true);
+      assert!(!early, "terminated before storage operation {id} returned");
+      assert_eq!(arrives(&returns, "late operation"), id);
+    }
+    term.await_result(factor.dilated(Duration::from_secs(5)));
   }
 }

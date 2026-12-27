@@ -49,22 +49,25 @@ use plugin_call::PluginCall;
 type Outcome<T> = Result<T, ActorError>;
 
 /// Starts `call` in the turn of the caller. It ends also when nobody waits for it
-/// any more, as the `Future` of a Pekko plugin does.
+/// any more, as the `Future` of a Pekko plugin does. The detached storage
+/// future owns the admission because the timed response can end first.
 pub(super) fn start<T: Send + 'static>(
+  guard: Arc<AcceptedCallGuard>,
   call: impl PortFuture<Output = Outcome<T>> + 'static,
   dispatcher: Arc<dyn TaskExecutor>,
 ) -> impl Future<Output = Outcome<T>> + Send + 'static {
-  let started = DetachedFuture::start(PluginCall::new(call), dispatcher);
+  let started = DetachedFuture::start(PluginCall::new(guard, call), dispatcher);
   async move { started.await? }
 }
 
 /// Runs `call` through `breaker`. A breaker that is open does not start it.
 pub(crate) fn protected<T: Send + 'static>(
+  guard: Arc<AcceptedCallGuard>,
   breaker: &CircuitBreaker,
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl PortFuture<Output = Outcome<T>> + 'static,
 ) -> impl Future<Output = Outcome<T>> + Send + 'static {
-  let protected = breaker.call_with_circuit_breaker(|| Ok(start(call, dispatcher)));
+  let protected = breaker.call_with_circuit_breaker(|| Ok(start(guard, call, dispatcher)));
   async move {
     protected.await.map_err(|error| match error {
       | CircuitBreakerError::Failed(cause) | CircuitBreakerError::Panicked(cause) => cause,
@@ -79,12 +82,13 @@ pub(crate) fn protected<T: Send + 'static>(
 /// without an end does not hold back the responses to later ones
 /// (`AsyncWriteJournal.scala:80-99`). A call that ends at once has no timer.
 pub(super) fn unprotected<T: Send + 'static>(
+  guard: Arc<AcceptedCallGuard>,
   limit: Duration,
   scheduler: Arc<dyn Scheduler>,
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl PortFuture<Output = Outcome<T>> + 'static,
 ) -> impl Future<Output = Outcome<T>> + Send + 'static {
-  let started = start(call, Arc::clone(&dispatcher));
+  let started = start(guard, call, Arc::clone(&dispatcher));
   async move {
     let mut started = pin!(started);
     let mut timer = None;
@@ -112,7 +116,6 @@ pub(super) fn unprotected<T: Send + 'static>(
 /// `complete` with its outcome, also when it is there at once. In Pekko
 /// `onComplete` hands its callback to `context.dispatcher` in the same way.
 pub(crate) fn complete_on<T: Send + 'static>(
-  guard: AcceptedCallGuard,
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl Future<Output = Outcome<T>> + Send + 'static,
   complete: impl FnOnce(Outcome<T>) + Send + 'static,
@@ -125,7 +128,6 @@ pub(crate) fn complete_on<T: Send + 'static>(
       | Poll::Ready(outcome) => outcome,
       | Poll::Pending => call.await,
     });
-    drop(guard);
   };
   drop(DetachedFuture::start(completion, dispatcher));
 }

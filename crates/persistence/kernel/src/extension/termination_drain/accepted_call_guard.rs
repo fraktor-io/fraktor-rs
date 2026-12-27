@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Release an admission even if polling or the completion callback unwinds.
+//! One admission, shared by the storage calls and continuations that belong to it.
+//! Only the last owner releases the plugin, including on cancellation or unwind.
 
 use super::CallDrainTracker;
 

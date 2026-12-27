@@ -21,19 +21,22 @@ use std::{
   pin::Pin,
   sync::{mpsc::Sender, Arc, Mutex},
   task::{Poll, Waker},
+  time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::actor_ref::ActorRef, message::Message, pattern::circuit_breaker::CircuitBreakerSettings,
+};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   extension::{PersistenceSetup, PluginSettings},
   journal::{
     protocol::{AtomicWrite, PersistentEnvelope, WriteMessages},
-    AsyncWriteJournal,
+    AsyncWriteJournal, JournalSettings,
   },
   snapshot::{
     protocol::{SaveSnapshot, SnapshotMetadata},
-    SnapshotStore,
+    SnapshotStore, SnapshotStoreSettings,
   },
 };
 use fraktor_persistence_port::{
@@ -41,17 +44,25 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 
+pub(crate) const CLEANUP: u64 = 4;
+
 type Call<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+enum Outcome {
+  Success,
+  FailedSave,
+  Panic,
+}
 
 #[derive(Default)]
 struct Gate {
-  resume: Option<bool>,
+  resume: Option<Outcome>,
   waker: Option<Waker>,
 }
 
 #[derive(Clone)]
 pub(crate) struct GatedStore {
-  gates: Arc<[Mutex<Gate>; 3]>,
+  gates: Arc<[Mutex<Gate>; 4]>,
   started: Sender<u64>,
   finished: Sender<u64>,
 }
@@ -62,6 +73,11 @@ impl GatedStore {
   }
 
   pub(crate) fn setup(&self) -> PersistenceSetup {
+    self.setup_with_timeout(Duration::from_secs(10))
+  }
+
+  pub(crate) fn setup_with_timeout(&self, timeout: Duration) -> PersistenceSetup {
+    let settings = CircuitBreakerSettings::new(10, timeout, Duration::from_secs(30));
     let journal = self.clone();
     let snapshots = self.clone();
     PersistenceSetup::new()
@@ -70,20 +86,30 @@ impl GatedStore {
         PluginSettings::new(move |_, _| {
           let journal = journal.clone();
           Ok(AsyncWriteJournal::props(move || journal.clone()))
-        }),
+        })
+        .with_journal(JournalSettings::new().with_circuit_breaker(settings)),
       )
       .with_plugin(
         "snapshots",
         PluginSettings::new(move |_, _| {
           let snapshots = snapshots.clone();
           Ok(SnapshotStore::props(move || snapshots.clone()))
-        }),
+        })
+        .with_snapshot_store(SnapshotStoreSettings::new().with_circuit_breaker(settings)),
       )
   }
 
   pub(crate) fn release(&self, id: u64, success: bool) {
+    self.end(id, if success { Outcome::Success } else { Outcome::Panic });
+  }
+
+  pub(crate) fn fail_save(&self, id: u64) {
+    self.end(id, Outcome::FailedSave);
+  }
+
+  fn end(&self, id: u64, result: Outcome) {
     let mut gate = self.gates[id as usize - 1].lock().expect("gate");
-    gate.resume = Some(success);
+    gate.resume = Some(result);
     let wake = gate.waker.take();
     drop(gate);
     if let Some(wake) = wake {
@@ -91,10 +117,10 @@ impl GatedStore {
     }
   }
 
-  async fn enter(&self, id: u64) {
-    let success = poll_fn(|cx| {
+  async fn enter(&self, id: u64) -> Result<(), SnapshotError> {
+    let result = poll_fn(|cx| {
       let mut gate = self.gates[id as usize - 1].lock().expect("gate");
-      if let Some(result) = gate.resume {
+      if let Some(result) = gate.resume.take() {
         return Poll::Ready(result);
       }
       if gate.waker.is_none() {
@@ -104,8 +130,13 @@ impl GatedStore {
       Poll::Pending
     })
     .await;
-    assert!(success, "storage panic");
+    let response = match result {
+      | Outcome::Success => Ok(()),
+      | Outcome::FailedSave => Err(SnapshotError::Unavailable("failed save".into())),
+      | Outcome::Panic => panic!("storage panic"),
+    };
     self.finished.send(id).expect("record return");
+    response
   }
 }
 
@@ -117,7 +148,7 @@ impl JournalPort for GatedStore {
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     Box::pin(async move {
-      self.enter(batches[0].records()[0].sequence_nr).await;
+      self.enter(batches[0].records()[0].sequence_nr).await.expect("write");
       Ok(Vec::new())
     })
   }
@@ -138,7 +169,7 @@ impl JournalPort for GatedStore {
 impl SnapshotStorePort for GatedStore {
   type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
   type SaveFuture<'a> = Call<'a, Result<(), SnapshotError>>;
-  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteFuture<'a> = Call<'a, Result<(), SnapshotError>>;
   type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
 
   fn load_snapshot<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::LoadFuture<'a> {
@@ -146,14 +177,11 @@ impl SnapshotStorePort for GatedStore {
   }
 
   fn save_snapshot(&self, record: SnapshotRecord) -> Self::SaveFuture<'_> {
-    Box::pin(async move {
-      self.enter(record.sequence_nr).await;
-      Ok(())
-    })
+    Box::pin(self.enter(record.sequence_nr))
   }
 
   fn delete_snapshot<'a>(&'a self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
-    ready(Ok(()))
+    Box::pin(self.enter(CLEANUP))
   }
 
   fn delete_snapshots<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
@@ -162,11 +190,15 @@ impl SnapshotStorePort for GatedStore {
 }
 
 pub(crate) fn submit(actor: &ActorRef, id: u64, snapshot: bool) {
+  submit_to(actor, id, snapshot, actor.no_sender());
+}
+
+pub(crate) fn submit_to(actor: &ActorRef, id: u64, snapshot: bool, reply: ActorRef) {
   let persistence_id = "entity".to_owned();
   let payload = Message::new(format!("value-{id}"));
   if snapshot {
     let metadata = SnapshotMetadata { persistence_id, sequence_nr: id, timestamp_millis: 1 };
-    actor.tell(SaveSnapshot { metadata, snapshot: payload }, actor.no_sender());
+    actor.tell(SaveSnapshot { metadata, snapshot: payload }, reply);
   } else {
     let event = PersistentRepr {
       persistence_id: persistence_id.into(),
@@ -180,8 +212,8 @@ pub(crate) fn submit(actor: &ActorRef, id: u64, snapshot: bool) {
       sender: None,
     };
     let write = AtomicWrite::new(vec![Arc::new(event)]).expect("event");
-    let mut request = WriteMessages::new(vec![PersistentEnvelope::Atomic(write)], actor.no_sender(), 1);
+    let mut request = WriteMessages::new(vec![PersistentEnvelope::Atomic(write)], reply.clone(), 1);
     request.bypass_circuit_breaker = id == 2;
-    actor.tell(request, actor.no_sender());
+    actor.tell(request, reply);
   }
 }
