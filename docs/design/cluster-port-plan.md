@@ -2,8 +2,8 @@
 
 English | [日本語](cluster-port-plan.ja.md)
 
-- Status: Design approved on 2026-12-23. On 2026-12-27 the owner approved the start of the implementation for the parts that do not need the remote layer (lane A in section 9). The kernel slices wait for #2804 and for the approval of the design in sections 9.3 to 9.8.
-- Source: the text of #884. Sections 1 to 9 have the same numbers here and there. The design was revised on 2026-12-24 so that the execution model also follows Pekko: sections 3.1 and 3.2 and the conditions for a phase design in section 9 are new, and sections 2, 4, 5.1 and 6.4 to 6.6 changed with them. The same day the owner approved Pekko HTTP as a reference (D7) and LMDB as a dependency (D8), and a review corrected sections 2, 3.1, 3.2, 4, 6.4 and 9. On 2026-12-27 section 9 was rewritten around three milestones and got the design tables for the first one, the owner made three decisions (Q1 to Q3), and sections 2, 3, 4, 6.1, 8 and 10 were brought up to date.
+- Status: Design approved on 2026-12-23. On 2026-12-27 the owner approved the start of the implementation for the parts that do not need the remote layer (lane A in section 9). The same day the owner approved all seven items of section 9.8. The kernel slices wait for #2804 and for the approval of the design in sections 9.3 to 9.7.
+- Source: the text of #884. Sections 1 to 9 have the same numbers here and there. The design was revised on 2026-12-24 so that the execution model also follows Pekko: sections 3.1 and 3.2 and the conditions for a phase design in section 9 are new, and sections 2, 4, 5.1 and 6.4 to 6.6 changed with them. The same day the owner approved Pekko HTTP as a reference (D7) and LMDB as a dependency (D8), and a review corrected sections 2, 3.1, 3.2, 4, 6.4 and 9. On 2026-12-27 section 9 was rewritten around three milestones and got the design tables for the first one, the owner made four decisions (Q1 to Q4), and sections 2, 3, 4, 6.1, 8 and 10 were brought up to date.
 - Related: #886 (Persistence). Pekko's `cluster-sharding` module depends on `persistence`.
 - Evidence: statements about the behavior of Pekko and Pekko Management come from reading the code. None of them has been run.
 
@@ -557,7 +557,7 @@ The order follows Pekko's module dependencies, but takes only what the next mile
 The implementation starts in two lanes (Q1):
 
 - **Lane A** does not need the remote layer: `fraktor-coordination` and the domain crates of cluster, distributed data and sharding (C0 to C3, S2, S4). It starts now.
-- **Lane B** is everything in a kernel, from C4 on. It waits for #2804 and for the approval of sections 9.3 to 9.8 by the project owner.
+- **Lane B** is everything in a kernel, from C4 on. It waits for #2804 and for the approval of sections 9.3 to 9.7 by the project owner. The items of section 9.8 are approved (Q4).
 
 ### 9.1 Prerequisites
 
@@ -609,7 +609,7 @@ flowchart TD
   I2501["#2501 deploy scope"]
   I455["#455 remote deployment"]
   A["Lane A: C0 to C3, S2, S4"]
-  OK["Owner approves 9.3 to 9.8"]
+  OK["Owner approves 9.3 to 9.7"]
   B["Lane B: C4 to C9"]
   M1["M1 cluster"]
   M2["M2 classic sharding"]
@@ -931,11 +931,11 @@ What the MBean offers:
 | `isSingleton`, `isAvailable` | In Pekko these are internal members of the read view. fraktor derives both from `Cluster::state`. No new public API |
 | `join`, `leave`, `down` | The methods of `Cluster` with the same names, from M1 on. HTTP as above |
 
-### 9.8 M1: items for the project owner
+### 9.8 M1: items for the project owner (approved)
 
-These cannot be built exactly as in Pekko, or differ for a time. **None of them is approved yet.** Lane B starts only after the project owner has decided each of them. The third column gives the reason, and the last one is a recommendation, not a decision.
+These cannot be built exactly as in Pekko, or differ for a time. **The project owner approved all seven on 2026-12-27, each as in the last column** (Q4 in section 10). The third column gives the reason.
 
-| # | What Pekko does | Why it cannot be the same | Recommendation |
+| # | What Pekko does | Why it cannot be the same | Decision |
 |---|---|---|---|
 | 1 | The seen digest of a gossip is SHA-1 (`Gossip.scala:299-302`) | The kernel has no SHA-1, and the standard library has none. D4 frees the value, not the algorithm that replaces it | A 128-bit hash written in `fraktor-cluster-domain`. The digest only saves a full gossip, and a collision delays convergence until the next change of `seen` |
 | 2 | `Welcome` and gossip are compressed with gzip (`protobuf/ClusterMessageSerializer.scala:100`, `:129-138`) | The kernel has no gzip. The one in `fraktor-stream-adaptor-deflate` is an adaptor, on which a kernel must not depend | Send them uncompressed in M1. The format is free (D4). Measure the size with C10 and add compression behind a port if it is needed |
@@ -949,7 +949,7 @@ There is nothing else for M1 that is known to differ. The scheduler of the exten
 
 ## 10. Decisions
 
-D1, D2, D4, D6, D7 and D8 are decided. D3 and D5 do not apply to this work. The owner approved the design as a whole on 2026-12-23, D7 and D8 on 2026-12-24, and Q1 to Q3 on 2026-12-27.
+D1, D2, D4, D6, D7 and D8 are decided. D3 and D5 do not apply to this work. The owner approved the design as a whole on 2026-12-23, D7 and D8 on 2026-12-24, and Q1 to Q4 on 2026-12-27.
 
 ### D1. How virtual actors relate to sharding (decided)
 
@@ -1049,7 +1049,7 @@ The timing follows Q2: the durable store comes with remembered entities, right a
 **Decision**: the parts that do not need the remote layer start now. The owner approved this on 2026-12-27.
 
 - **Start now (lane A).** C0 to C3, S2 and S4: `fraktor-coordination`, `fraktor-cluster-domain`, `fraktor-distributed-data-domain` and `fraktor-cluster-sharding-domain`.
-- **Wait (lane B).** Every slice of a kernel, from C4 on, waits for #2804 and for a new approval by the owner of sections 9.3 to 9.8.
+- **Wait (lane B).** Every slice of a kernel, from C4 on, waits for #2804 and for a new approval by the owner of sections 9.3 to 9.7. The items of section 9.8 are approved (Q4).
 - **Reason.** These parts are pure decisions and need the most proofs. A change in the remote layer hardly touches them.
 
 ### Q2. Remembered entities (decided)
@@ -1066,6 +1066,13 @@ The timing follows Q2: the durable store comes with remembered entities, right a
 
 - **Scope.** This one edge, as a normal dependency. A dev or build dependency, another config crate, another kernel, and every domain or port crate are still rejected ([config-hocon-architecture.md](config-hocon-architecture.md), section 2.2).
 - **Reason.** Nodes send each other the compared part of their `Config` at a join (`protobuf/ClusterMessageSerializer.scala:267-281`). A checker that the user writes gets two `Config` values (`JoinConfigCompatChecker.scala:40`), and values are compared as the parser reads them (`:84`).
+
+### Q4. Differences from Pekko in M1 (decided)
+
+**Decision**: all seven items of section 9.8 are approved as recommended there. The owner approved this on 2026-12-27.
+
+- **Records.** The slice that builds an item adds its entry in `docs/pekko-differences/` and, where a contract shows the difference, the `CAUTION` note. Items 3 and 7 are temporary and need an open issue.
+- **Item 5 comes first.** `fraktor-coordination` (C1) finds a lease implementation by its registered name and takes typed settings. The record is [884-lease-registered-name.yaml](../pekko-differences/884-lease-registered-name.yaml).
 
 ## 11. Out of scope
 
