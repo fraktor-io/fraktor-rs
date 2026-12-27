@@ -22,6 +22,7 @@
 //! live in `fraktor-remote-kernel-domain` (`docs/design/remote-port-plan.md` §1-§2).
 
 #![cfg_attr(not(feature = "std"), no_std)]
+#![deny(missing_docs, clippy::missing_safety_doc)]
 
 extern crate alloc;
 

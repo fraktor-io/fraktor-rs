@@ -90,7 +90,7 @@ impl TerminationSlot {
 ///
 /// [`result`](Self::result) reads the outcome without waiting. The `Future`
 /// implementation lets a caller await it. A build on the standard library
-/// also offers a blocking wait, [`await_result`](Self::await_result).
+/// also offers a blocking wait, `await_result`.
 ///
 /// It also keeps the contexts whose blocking waits may drive the system
 /// (`ActorSystem::attach_wait_driver`), since every wait on the system can

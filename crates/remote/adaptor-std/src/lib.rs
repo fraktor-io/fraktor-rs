@@ -16,7 +16,13 @@
 
 //! Standard-library adaptors for the Artery remote port traits (#447).
 
-#![deny(missing_docs, clippy::missing_errors_doc, clippy::doc_markdown)]
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown
+)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 mod recording_flight_recorder;

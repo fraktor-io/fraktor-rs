@@ -17,7 +17,13 @@
 //! User-facing remote bundle wiring std and Tokio adaptors with the remote kernel (#447).
 
 #![cfg_attr(not(feature = "std"), no_std)]
-#![deny(missing_docs, clippy::missing_errors_doc, clippy::doc_markdown)]
+#![deny(
+  missing_docs,
+  clippy::missing_safety_doc,
+  clippy::missing_errors_doc,
+  clippy::missing_panics_doc,
+  clippy::doc_markdown
+)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 #[cfg(feature = "config")]

@@ -18,6 +18,7 @@
 //!
 //! Mirrors Pekko's actor-testkit-typed module.
 
+#![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 pub mod actor_test_kit;
