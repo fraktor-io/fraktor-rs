@@ -7,7 +7,7 @@
   "package": "fraktor-remote-kernel",
   "target": "fraktor_remote_kernel",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Remote kernel MBT",
   "role": "positive",
   "negative_controls": [
     "tcp-framing-buffers-mutants"

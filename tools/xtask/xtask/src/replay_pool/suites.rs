@@ -101,6 +101,7 @@ pub(super) const SUITES: &[Suite] = &[
     args:   &[
       "-p",
       "fraktor-remote-kernel",
+      "--lib",
       "--test",
       "daemon_msg_create_serializer_spec",
       "--test",
