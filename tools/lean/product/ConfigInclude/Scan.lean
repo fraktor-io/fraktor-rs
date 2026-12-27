@@ -99,35 +99,78 @@ theorem find_spec (input : Slice Std.U8) (last : Std.Usize) (byte : Std.U8) (idx
 termination_by last.val - idx.val
 decreasing_by scalar_decr_tac
 
+/-- Parts with one end are equal only when they start at the same index. -/
+theorem part_inj (input : Slice Std.U8) (first1 first2 last : Nat) (h1 : first1 ≤ last)
+    (h2 : first2 ≤ last) (hl : last ≤ input.val.length) :
+    part input first1 last = part input first2 last ↔ first1 = first2 := by
+  constructor
+  · intro heq
+    have := congrArg List.length heq
+    rw [part_length input _ _ hl, part_length input _ _ hl] at this
+    scalar_tac
+  · rintro rfl
+    rfl
+
+/-- A search that takes everything in front of a byte ends early exactly when that byte occurs. -/
+theorem found_iff (input : Slice Std.U8) (first last stop byte : Nat) (h1 : first ≤ stop)
+    (h2 : stop ≤ last) (hl : last ≤ input.val.length)
+    (h : (part input first last).takeWhile (· ≠ byte) = part input first stop) :
+    stop < last ↔ byte ∈ part input first last := by
+  constructor
+  · intro hlt
+    by_contra hn
+    rw [List.takeWhile_eq_self_iff.mpr (fun x hx => by
+      simp only [ne_eq, decide_not, Bool.not_eq_eq_eq_not, Bool.not_true, decide_eq_false_iff_not]
+      rintro rfl; exact hn hx)] at h
+    have := congrArg List.length h
+    rw [part_length input _ _ hl, part_length input _ _ (Nat.le_trans h2 hl)] at this
+    scalar_tac
+  · intro hm
+    by_contra hn
+    have : stop = last := by scalar_tac
+    rw [this, List.takeWhile_eq_self_iff] at h
+    simpa using h byte hm
+
 @[step]
-theorem after_last_spec (input : Slice Std.U8) (first : Std.Usize) (byte : Std.U8) (idx : Std.Usize)
-    (h : first.val ≤ idx.val) (hl : idx.val ≤ input.val.length) :
-    ByteScan.after_last_loop input first byte idx ⦃ r => first.val ≤ r.val ∧ r.val ≤ idx.val ∧
-      UrlSpec.afterLast byte.val (part input first.val idx.val) = part input r.val idx.val ⦄ := by
-  unfold ByteScan.after_last_loop
+theorem is_plain_loop_spec (input : Slice Std.U8) (last idx : Std.Usize)
+    (h : idx.val ≤ last.val) (hl : last.val ≤ input.val.length) :
+    ByteScan.is_plain_loop input last idx ⦃ r =>
+      (r = last ↔ ∀ byte ∈ part input idx.val last.val, UrlSpec.Plain byte) ⦄ := by
+  unfold ByteScan.is_plain_loop
   split
-  · have hc := part_snoc input first.val idx.val (by scalar_tac) hl
-    step as ⟨i, hi⟩
-    step with byte_spec as ⟨i1, hi1⟩
-    have hi' : i.val = idx.val - 1 := by scalar_tac
-    rw [hi'] at hi1
-    rw [← hi1] at hc
+  · have hc := part_cons input idx.val last.val (by scalar_tac) hl
+    have hne : idx ≠ last := by scalar_tac
+    step with byte_spec as ⟨i, hi⟩
+    rw [← hi] at hc
+    rw [hc]
+    simp only [List.mem_cons, forall_eq_or_imp, UrlSpec.Plain]
     split
-    · rename_i heq
-      simp only [WP.spec_ok]
-      refine ⟨by scalar_tac, by scalar_tac, ?_⟩
-      rw [hc, UrlSpec.afterLast, List.rtakeWhile_concat_neg _ _ _ (by simp [heq]), part_self]
-    · rename_i hne
-      have hv : i1.val ≠ byte.val := by scalar_tac
-      step as ⟨r, h2, h3, h4⟩
-      refine ⟨by scalar_tac, by scalar_tac, ?_⟩
-      rw [hi'] at h4
-      rw [hc, UrlSpec.afterLast, List.rtakeWhile_concat_pos _ _ _ (by simpa using hv),
-        part_snoc input r.val idx.val (by scalar_tac) hl, ← hi1, ← h4, UrlSpec.afterLast]
-  · have : first.val = idx.val := by scalar_tac
-    simp [this, part_self, UrlSpec.afterLast]
-termination_by idx.val
+    · simp only [WP.spec_ok]
+      exact iff_of_false hne (by rintro ⟨⟨h1, -⟩, -⟩; scalar_tac)
+    · split
+      · simp only [WP.spec_ok]
+        exact iff_of_false hne (by rintro ⟨⟨-, h1, -⟩, -⟩; scalar_tac)
+      · split
+        · simp only [WP.spec_ok]
+          exact iff_of_false hne (by rintro ⟨⟨-, -, h1⟩, -⟩; scalar_tac)
+        · have hv : 32 ≤ i.val ∧ i.val ≠ 127 ∧ i.val ≠ 92 := by scalar_tac
+          step as ⟨idx1, h1⟩
+          step as ⟨r, h2⟩
+          rw [h2, h1]
+          simp only [hv, true_and, ne_eq, not_false_eq_true, UrlSpec.Plain]
+  · have hv : idx = last := by scalar_tac
+    simp [hv, part_self]
+termination_by last.val - idx.val
 decreasing_by scalar_decr_tac
+
+@[step]
+theorem is_plain_spec (input : Slice Std.U8) (first last : Std.Usize)
+    (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
+    ByteScan.is_plain input first last ⦃ r =>
+      (r = true ↔ ∀ byte ∈ part input first.val last.val, UrlSpec.Plain byte) ⦄ := by
+  unfold ByteScan.is_plain
+  step as ⟨r, hr⟩
+  simpa using hr
 
 @[step]
 theorem trim_start_spec (input : Slice Std.U8) (last idx : Std.Usize)

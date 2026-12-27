@@ -110,7 +110,8 @@ fn an_include_of_an_invalid_url_is_refused() {
     "http://h:-01/",
     "http://h:0000000000080/",
     "http://h:2147483647/",
-    "http://a:b@c:d@h:80/",
+    "http://a:b@c:d@h:bad/",
+    "http://a@b@[zz/",
     "http://@/",
     "http://h/@:x",
     "http://u:p@h/",
@@ -122,18 +123,19 @@ fn an_include_of_an_invalid_url_is_refused() {
     "http://[::1%a%b]/",
     "http://[::1]:/",
     "http://[::1]:-1/",
-    "http://u:[@[::ffff:1.2.3.4]:80/",
+    "http://u:p@[::ffff:1.2.3.4]:80/",
     "mailto:x",
     "jar:file:/x!/y",
     "jar:file:/x!/y!/z",
-    "url:JAR:url:jar:file:/x!/y!/z",
+    "JAR:url:file:/x!/y#z!/w",
+    "url:jar:#x",
+    " jar:#x",
     "jar:http://h:80!/x",
     "jrt:/x",
     "jmod:/x",
   ] {
     assert_eq!(parse(&format!(r#"include url("{url}")"#)), Ok("{}".into()), "{url}");
   }
-  let nested = "jar:".repeat(100_000);
   for url in [
     "",
     "foo.conf",
@@ -169,7 +171,14 @@ fn an_include_of_an_invalid_url_is_refused() {
     "jar:http://h:bad/!/x",
     "jrt://h:bad/",
     "mailto:",
-    &nested,
+    "mailto:#x",
+    "jar:jar:file:/x!/y!/z",
+    "jar:file:/x#y!/z",
+    " jar:file:/x!/y",
+    "url:jar:file:/x!/y",
+    "http://u[@h/",
+    "http://u:[@[::1]/",
+    "http://a@b@h\\\\x/",
   ] {
     assert_malformed(&format!(r#"include url("{url}")"#), "invalid URL");
     assert_malformed(&format!(r#"include required(url("{url}"))"#), "invalid URL");

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The host and the port of a URL, as `java.net.URL` takes them.
+//! The user information, the host, and the port of a URL, as `java.net.URL` takes them.
 
 use crate::include::{byte_scan::ByteScan, UrlVerdict};
 
@@ -9,23 +9,46 @@ pub(super) struct AuthorityRule;
 impl AuthorityRule {
   const MAX_PORT: u32 = 2_147_483_647;
 
-  /// Judges `start..end`, which is what follows the protocol and its colon.
+  /// Judges `start..end`, which is what follows the protocol and its colon. An authority with several `@` has
+  /// no host that could be wrong.
   pub(super) fn judge(input: &[u8], start: usize, end: usize) -> UrlVerdict {
     if end - start < 2 || input[start] != b'/' || input[start + 1] != b'/' {
       return UrlVerdict::Accepted;
     }
     let authority = start + 2;
     let authority_end = Self::authority_end(input, authority, end);
-    let host = ByteScan::after_last(input, authority, authority_end, b'@');
-    if host < authority_end && input[host] == b'[' {
-      Self::judge_bracketed(input, host + 1, authority_end)
-    } else {
-      let colon = ByteScan::find(input, host, authority_end, b':');
-      if colon == authority_end || Self::is_port(input, colon + 1, authority_end) {
+    let at = ByteScan::find(input, authority, authority_end, b'@');
+    if at == authority_end {
+      return Self::judge_host(input, authority, authority_end);
+    }
+    let host = at + 1;
+    if ByteScan::find(input, host, authority_end, b'@') < authority_end {
+      return if ByteScan::is_plain(input, authority, authority_end) {
         UrlVerdict::Accepted
       } else {
         UrlVerdict::Refused
-      }
+      };
+    }
+    if ByteScan::is_plain(input, authority, at)
+      && ByteScan::find(input, authority, at, b'[') == at
+      && ByteScan::find(input, authority, at, b']') == at
+    {
+      Self::judge_host(input, host, authority_end)
+    } else {
+      UrlVerdict::Refused
+    }
+  }
+
+  /// Judges the host and the port, which follow the user information.
+  fn judge_host(input: &[u8], start: usize, end: usize) -> UrlVerdict {
+    if start < end && input[start] == b'[' {
+      return Self::judge_bracketed(input, start + 1, end);
+    }
+    let colon = ByteScan::find(input, start, end, b':');
+    if colon == end || Self::is_port(input, colon + 1, end) {
+      UrlVerdict::Accepted
+    } else {
+      UrlVerdict::Refused
     }
   }
 

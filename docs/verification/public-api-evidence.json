@@ -599,7 +599,7 @@
       "tools/lean/product/ConfigInclude/Proofs.lean#url_judge_meets_spec",
       "tools/lean/product/ConfigInclude/Proofs.lean#port_taken_iff"
     ],
-    "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, host brackets, and port (#3101)."
+    "scope": "The URL texts that `include url()` takes: protocol, `jar:` archive, fragment, user information, host brackets, and port (#3101, #3160)."
   },
   "config-kernel-json": {
     "lean": [
