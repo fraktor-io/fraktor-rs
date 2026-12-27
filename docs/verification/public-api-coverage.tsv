@@ -7917,6 +7917,7 @@ pub fn fraktor_stream_kernel::kernel::operators::LogWithMarkerStage::with_extrac
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::new(f: impl Fn(&StreamError) -> Option<StreamError> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapErrorStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::MapStage::new_optional(f: impl Fn(In) -> Option<Out> + Send + Sync + 'static) -> Self	stream-supervision-recovery
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::try_new<E>(f: impl Fn(In) -> Result<Out, E> + Send + Sync + 'static) -> Self where E: Error + Send + Sync + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::MapStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::all() -> Self	gap-stream-runtime

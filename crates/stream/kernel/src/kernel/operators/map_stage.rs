@@ -94,6 +94,17 @@ impl<In: Send + 'static, Out: Send + 'static> MapStage<In, Out> {
     Self { f: MapKind::Fallible(Arc::from(boxed)), attributes: Attributes::none() }
   }
 
+  /// Creates a reusable `map` operator whose function may return `None`.
+  ///
+  /// `None` stands for Pekko's `null` element: `push` rejects it (`GraphStage.scala:879-887`) and the
+  /// stage supervises the failure like one of the function (`Ops.scala:72-81`).
+  #[must_use]
+  pub fn new_optional(f: impl Fn(In) -> Option<Out> + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync> =
+      Box::new(move |elem| f(elem).ok_or_else(StreamError::element_must_not_be_null));
+    Self { f: MapKind::Fallible(Arc::from(boxed)), attributes: Attributes::none() }
+  }
+
   /// Adds `attributes` (for example a supervision strategy) to this operator.
   #[must_use]
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {

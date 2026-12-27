@@ -354,6 +354,18 @@ fn supervision_recovery_try_map_shares_the_decider_path() {
   resumed_err.send(-1);
   resumed_err.send(3);
   assert_eq!(resumed_err.signals(), vec![Signal::Next(3)]);
+
+  // Pekko's `null` element (`GraphStage.scala:879-887`) takes the same path.
+  let optional = MapStage::new_optional(|x: i32| (x >= 0).then_some(x));
+  let mut stopped_null = Pipeline::new(vec![Box::new(optional.clone())], CancellationStrategy::default());
+  stopped_null.send(-1);
+  assert_eq!(stopped_null.signals(), vec![Signal::Error(String::from("Element must not be null, rule 2.13"))]);
+
+  let resuming = optional.with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  let mut resumed_null = Pipeline::new(vec![Box::new(resuming)], CancellationStrategy::default());
+  resumed_null.send(-1);
+  resumed_null.send(3);
+  assert_eq!(resumed_null.signals(), vec![Signal::Next(3)]);
 }
 
 #[derive(Deserialize)]
