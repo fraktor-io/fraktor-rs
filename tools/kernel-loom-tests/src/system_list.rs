@@ -11,7 +11,6 @@
 //! The first three models have the list alone, with a number behind each node
 //! that loom watches. The others have the kernel's own mailbox.
 
-use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -208,7 +207,7 @@ fn mailbox(executor: Weak<ManualExecutor<Recorder>>, deferred: bool) -> Arc<Mail
     Arc::new(|_refused: Envelope| {}),
   )
   .with_deferred_start(deferred);
-  mailbox.put_back_cell(Box::new(Recorder::default()));
+  mailbox.install_cell(Recorder::default());
   assert!(!mailbox.is_closed() && mailbox.is_started() != deferred);
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
   Arc::new(mailbox)

@@ -17,5 +17,7 @@
 //! The queue behind one mailbox, by who may take envelopes from it.
 
 mod mailbox_queue;
+mod seat;
 
 pub(crate) use mailbox_queue::MailboxQueue;
+pub(crate) use seat::Seat;

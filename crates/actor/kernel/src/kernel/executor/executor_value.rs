@@ -142,6 +142,8 @@ use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
 use crate::kernel::dispatch::calling_thread::Turn;
 #[cfg(feature = "test-support")]
+use crate::kernel::dispatch::mailbox::own_queue::Seat;
+#[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::CloseDrain;
 use crate::kernel::dispatch::mailbox::HandledRun;
@@ -2400,7 +2402,10 @@ impl SharedTables {
   /// a stop or restart waiting for children. The normal mailbox turn keeps
   /// ownership of a cell that cannot take a direct call.
   #[cfg(feature = "test-support")]
-  fn take_suspended_cell<'a>(&self, mailbox: &'a Mailbox<ActorCell>) -> Option<(CtdLockGuard<'a>, Box<ActorCell>)> {
+  fn take_suspended_cell<'a>(
+    &self,
+    mailbox: &'a Mailbox<ActorCell>,
+  ) -> Option<(CtdLockGuard<'a>, Box<Seat<ActorCell>>)> {
     if !mailbox.is_suspended() || mailbox.cell_is_created() != Some(true) {
       return None;
     }
@@ -2424,7 +2429,7 @@ impl SharedTables {
     target: &ActorRef,
     mailbox: &Arc<Mailbox<ActorCell>>,
     ctd_guard: CtdLockGuard<'_>,
-    mut cell: Box<ActorCell>,
+    mut cell: Box<Seat<ActorCell>>,
     message: Message,
     sender: ActorRef,
   ) -> RunOutcome {

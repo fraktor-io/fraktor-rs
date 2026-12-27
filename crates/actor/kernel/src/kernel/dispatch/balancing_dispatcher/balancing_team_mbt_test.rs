@@ -338,7 +338,7 @@ impl TeamDriver {
     .with_team(Some(Arc::clone(team)))
     .with_pool_slot(Some(0));
     let worker = Worker { events: answers.clone(), finishes: finished, created: Arc::clone(&created) };
-    mailbox.put_back_cell(Box::new(worker));
+    mailbox.install_cell(worker);
     Member { mailbox: Arc::new(mailbox), created, events, answers, finishes, runs: Vec::new(), holds: 0 }
   }
 

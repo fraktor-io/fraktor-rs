@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
+use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Envelope;
 
@@ -27,7 +28,7 @@ use crate::kernel::message::Envelope;
 pub(crate) struct CloseDrain<C> {
   pub(crate) messages: Vec<Envelope>,
   pub(crate) system: Vec<SystemMessage>,
-  pub(crate) cell: Option<Box<C>>,
+  pub(crate) cell: Option<Box<Seat<C>>>,
 }
 
 impl<C> CloseDrain<C> {

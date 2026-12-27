@@ -35,16 +35,22 @@ use crate::kernel::executor::ActorCell;
 // leave the slot are handed back to the caller, which drops them after the
 // borrow ends.
 impl Mailbox<ActorCell> {
+  /// Runs `change` on the actor in the slot. When the mailbox closes meanwhile,
+  /// the actor is dropped once the borrow has ended.
+  fn with_cell_in_slot<R>(&self, change: impl FnOnce(&mut ActorCell) -> R) -> Option<R> {
+    self.cell.with_cell_mut(|seat| change(seat), drop)
+  }
+
   /// Whether the actor in the slot has been created.
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_is_created(&self) -> Option<bool> {
-    self.cell.with_cell_mut(|cell| cell.is_created())
+    self.with_cell_in_slot(|cell| cell.is_created())
   }
 
   /// The supervisor strategy of the actor in the slot.
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_strategy(&self) -> Option<SupervisorStrategy> {
-    self.cell.with_cell_mut(|cell| cell.strategy().clone())
+    self.with_cell_in_slot(|cell| cell.strategy().clone())
   }
 
   /// Attaches `handle` to the actor in the slot, or hands it back when the
@@ -52,7 +58,7 @@ impl Mailbox<ActorCell> {
   #[cfg(feature = "test-support")]
   pub(crate) fn attach_handle(&self, handle: ActorHandle) -> Option<ActorHandle> {
     let mut handle = Some(handle);
-    self.cell.with_cell_mut(|cell| {
+    self.with_cell_in_slot(|cell| {
       if let Some(attached) = handle.take() {
         cell.set_handle(attached);
       }
@@ -63,7 +69,7 @@ impl Mailbox<ActorCell> {
   /// The dispatcher kind of the handle attached to the actor in the slot.
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_dispatcher_kind(&self) -> Option<DispatcherKind> {
-    self.cell.with_cell_mut(|cell| cell.handle().and_then(ActorHandle::dispatcher_kind))?
+    self.with_cell_in_slot(|cell| cell.handle().and_then(ActorHandle::dispatcher_kind))?
   }
 
   /// Whether `cell`, whose mailbox this is, has failed and holds its instance
@@ -82,14 +88,14 @@ impl Mailbox<ActorCell> {
   /// `awaits_failure_decision` tells, and its parent.
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_failure_decision(&self) -> Option<(bool, Option<ActorRef>)> {
-    self.cell.with_cell_mut(|cell| (self.awaits_failure_decision(cell), cell.parent()))
+    self.with_cell_in_slot(|cell| (self.awaits_failure_decision(cell), cell.parent()))
   }
 
   /// Gives the actor in the slot what its queue threw, for its first
   /// `Create` to raise, or hands it back when the actor is out or closed.
   pub(crate) fn fail_cell_creation(&self, payload: PanicPayload) -> Option<PanicPayload> {
     let mut payload = Some(payload);
-    self.cell.with_cell_mut(|cell| {
+    self.with_cell_in_slot(|cell| {
       if let Some(thrown) = payload.take() {
         cell.fail_creation(thrown);
       }

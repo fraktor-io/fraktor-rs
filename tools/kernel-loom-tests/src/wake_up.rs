@@ -17,7 +17,6 @@
 //! of the mailbox, the fronts of the lists its senders push onto, its gate, the
 //! queue's lock, and the count.
 
-use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use loom::thread;
@@ -188,7 +187,7 @@ fn new_mailbox() -> Mailbox<Recorder> {
     Arc::new(|_refused: Envelope| {}),
   )
   .with_plain_queue(true);
-  mailbox.put_back_cell(Box::new(Recorder::default()));
+  mailbox.install_cell(Recorder::default());
   assert!(!mailbox.is_closed());
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");
   mailbox

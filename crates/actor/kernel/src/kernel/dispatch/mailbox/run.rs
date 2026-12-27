@@ -24,6 +24,7 @@ use fraktor_actor_port::Runnable;
 
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::mailbox::own_queue::Seat;
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::HandledRun;
 use crate::kernel::dispatch::mailbox::Mailbox;
@@ -354,7 +355,7 @@ impl<C: MailboxCell> Drop for EndSystemOnUnwind<C> {
 // one did.
 struct RunGuard<'a, C: MailboxCell> {
   mailbox: &'a Arc<Mailbox<C>>,
-  cell: ManuallyDrop<Box<C>>,
+  cell: ManuallyDrop<Box<Seat<C>>>,
   finished: bool,
 }
 

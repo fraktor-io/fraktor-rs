@@ -128,7 +128,7 @@ impl Bench {
     )
     .with_team(Some(Arc::clone(&self.team)))
     .with_pool_slot(Some(0));
-    mailbox.put_back_cell(Box::new(Worker::default()));
+    mailbox.install_cell(Worker::default());
     mailbox
   }
 

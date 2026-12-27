@@ -96,7 +96,7 @@ fn a_queue_stops_its_own_actor_from_every_method() {
     Arc::downgrade(&manual),
     Mailbox::<Keeper>::recording_refused_route(),
   ));
-  mailbox.put_back_cell(Box::new(Keeper::default()));
+  mailbox.install_cell(Keeper::default());
   slot.set(Arc::downgrade(&mailbox)).expect("set once");
   mailbox.mark_routing_head();
 

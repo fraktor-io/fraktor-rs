@@ -53,7 +53,7 @@ use serde::Deserialize;
 
 use super::queue_stops_test::{mismatch, stop, At, Stopping};
 use super::{envelope, number, Mailbox};
-use crate::kernel::dispatch::mailbox::{MailboxCell, MailboxRun, Next, RunOutcome};
+use crate::kernel::dispatch::mailbox::{own_queue::Seat, MailboxCell, MailboxRun, Next, RunOutcome};
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue, UnstartedQueue};
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
 use crate::kernel::message::Envelope;
@@ -227,7 +227,7 @@ struct World {
   /// The run that keeps the scheduled bit, as messages are left.
   run: Option<MailboxRun<Receiver>>,
   /// The actor, once its mailbox has closed.
-  closed: Option<Box<Receiver>>,
+  closed: Option<Box<Seat<Receiver>>>,
   host: Host,
   start_locks: SectionLocks,
   run_asked_the_start: bool,
@@ -410,7 +410,7 @@ impl World {
       real: if has_failed { vec![0; look.waiting] } else { held },
       system: self.mailbox.queued_system_messages().len(),
       sender: self.sender.as_ref().map_or(Sender::Nobody, |(message, _)| Sender::AtTheLock(*message)),
-      handled: self.closed.as_deref().map(handled).or_else(|| self.mailbox.with_cell(handled)).unwrap_or_default(),
+      handled: self.closed.as_deref().map(|seat| handled(seat)).or_else(|| self.mailbox.with_cell(handled)).unwrap_or_default(),
       dead: self.dead.lock().unwrap().clone(),
       look,
     }

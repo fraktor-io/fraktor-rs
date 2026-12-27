@@ -37,7 +37,7 @@ use super::*;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::{
-  mailbox::{AcquireCell, Mailbox, MailboxRun},
+  mailbox::{own_queue::Seat, AcquireCell, Mailbox, MailboxRun},
   Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use crate::kernel::event::{EventClass, EventStream};
@@ -84,7 +84,7 @@ type Outcomes = Arc<Mutex<BTreeMap<i64, Vec<&'static str>>>>;
 struct HeldDelivery {
   envelope_id: i64,
   mailbox: Arc<Mailbox<ActorCell>>,
-  cell: Box<ActorCell>,
+  cell: Box<Seat<ActorCell>>,
   waiting_run: Option<MailboxRun<ActorCell>>,
 }
 

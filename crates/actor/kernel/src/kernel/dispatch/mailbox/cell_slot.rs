@@ -90,7 +90,7 @@ unsafe fn from_raw<C>(ptr: *mut C) -> Box<C> {
 /// - `CLOSED_MARK`: permanently closed; no cell may be acquired or reinserted.
 /// - `BORROWED_MARK`: temporarily borrowed for a short non-reentrant read or
 ///   pre-start write; a concurrent [`close`](Self::close) moves it straight to
-///   `CLOSED_MARK` without waiting, and the borrower drops the cell when done.
+///   `CLOSED_MARK` without waiting, and the borrower gets the cell when done.
 /// - any other pointer: open and holding the boxed cell (or `ZST_PRESENT_MARK`
 ///   for a zero-sized `C`).
 pub(crate) struct CellSlot<C> {
@@ -175,22 +175,28 @@ impl<C> CellSlot<C> {
   /// Runs `change` on the parked cell while holding a brief exclusive borrow,
   /// or returns `None` when the slot is empty or closed.
   ///
-  /// If another thread closes the slot during `change`, or if `change` unwinds,
-  /// the drop guard either returns the cell or drops it cleanly.
-  pub(crate) fn with_cell_mut<R>(&self, change: impl FnOnce(&mut C) -> R) -> Option<R> {
-    struct ReturnBorrowed<'a, C> {
+  /// If another thread closes the slot during `change`, nobody but this
+  /// borrower has the cell, and `orphaned` gets it once the borrow has ended. An
+  /// unwind of `change` gives the cell back in the same two ways.
+  pub(crate) fn with_cell_mut<R>(
+    &self,
+    change: impl FnOnce(&mut C) -> R,
+    mut orphaned: impl FnMut(Box<C>),
+  ) -> Option<R> {
+    struct ReturnBorrowed<'a, C, F: FnMut(Box<C>)> {
       slot: &'a AtomicPtr<C>,
       cell: ManuallyDrop<Box<C>>,
+      orphaned: &'a mut F,
     }
-    impl<C> Drop for ReturnBorrowed<'_, C> {
+    impl<C, F: FnMut(Box<C>)> Drop for ReturnBorrowed<'_, C, F> {
       fn drop(&mut self) {
         // SAFETY: `drop` runs once and `self.cell` is never read again.
         let cell = unsafe { ManuallyDrop::take(&mut self.cell) };
         let raw = into_raw(cell);
         if self.slot.compare_exchange(borrowed_ptr(), raw, Ordering::Release, Ordering::Relaxed).is_err() {
-          // The slot was closed concurrently; drop the cell here.
+          // The slot was closed concurrently, so the closer did not get the cell.
           // SAFETY: `raw` was not stored back into `self.slot`.
-          drop(unsafe { from_raw(raw) });
+          (self.orphaned)(unsafe { from_raw(raw) });
         }
       }
     }
@@ -205,7 +211,8 @@ impl<C> CellSlot<C> {
       }
       if self.slot.compare_exchange_weak(current, borrowed_ptr(), Ordering::AcqRel, Ordering::Acquire).is_ok() {
         // SAFETY: `current` was a present cell pointer taken exclusively by this CAS.
-        let mut guard = ReturnBorrowed { slot: &self.slot, cell: ManuallyDrop::new(unsafe { from_raw(current) }) };
+        let cell = ManuallyDrop::new(unsafe { from_raw(current) });
+        let mut guard = ReturnBorrowed { slot: &self.slot, cell, orphaned: &mut orphaned };
         return Some(change(&mut guard.cell));
       }
     }

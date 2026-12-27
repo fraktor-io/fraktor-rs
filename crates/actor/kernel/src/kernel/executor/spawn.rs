@@ -553,7 +553,7 @@ impl SharedTables {
       child_names_after,
     ));
     mailbox.attach_node(Arc::clone(&node));
-    mailbox.put_back_cell(Box::new(cell));
+    mailbox.install_cell(cell);
     mailbox.attach_observer(self_ref);
     (mailbox, node)
   }

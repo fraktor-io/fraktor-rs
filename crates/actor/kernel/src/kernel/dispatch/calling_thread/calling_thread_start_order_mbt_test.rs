@@ -232,7 +232,7 @@ impl RealStart {
       Mailbox::for_actor(queue, RunLimits::calling_thread(), Arc::downgrade(&executor), Arc::new(|_| {}))
         .with_deferred_start(true),
     );
-    mailbox.put_back_cell(Box::new(RecordingCell { handled: AllocArc::clone(&handled) }));
+    mailbox.install_cell(RecordingCell { handled: AllocArc::clone(&handled) });
     let root = RootActorPath::new(Address::new("fraktor", "ctd-start-mbt"));
     let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
 

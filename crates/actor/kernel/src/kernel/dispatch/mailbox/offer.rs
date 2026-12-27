@@ -24,7 +24,7 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{Mailbox, MailboxCell, MailboxQueue, Refused},
+    mailbox::{own_queue::MailboxQueue, Mailbox, MailboxCell, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
     pool::SecondRefusal,
   },

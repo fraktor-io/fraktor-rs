@@ -76,7 +76,7 @@ fn mailbox_on(queue: Arc<dyn MessageQueue>) -> (Mailbox<Recorder>, StdArc<Mutex<
   let handled = StdArc::default();
   let limits = RunLimits::new(Throughput::new(5));
   let mailbox = Mailbox::for_actor(queue, limits, Weak::new(), Arc::new(|_refused: Envelope| {}));
-  mailbox.put_back_cell(Box::new(Recorder(StdArc::clone(&handled))));
+  mailbox.install_cell(Recorder(StdArc::clone(&handled)));
   (mailbox, handled)
 }
 
