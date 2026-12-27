@@ -2,3 +2,5 @@ import DeploySetting.Spec
 import DeploySetting.Proofs
 import DeploySetting.ShadowingSpec
 import DeploySetting.ShadowingProofs
+import DeploySetting.MergeSpec
+import DeploySetting.MergeProofs

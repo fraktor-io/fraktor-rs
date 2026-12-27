@@ -4,6 +4,7 @@
   ],
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/deploy_setting.rs",
+    "crates/actor/kernel-domain/src/actor/merge_shape.rs",
     "crates/actor/kernel-domain/src/actor/setting_shadowing.rs",
     "crates/actor/kernel-domain/src/actor/setting_shape.rs"
   ],

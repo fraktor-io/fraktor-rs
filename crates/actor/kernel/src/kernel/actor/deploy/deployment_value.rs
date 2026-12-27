@@ -18,6 +18,8 @@
 
 use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
 
+use fraktor_actor_kernel_domain::actor::MergeShape;
+
 use super::deployment_value_error::DeploymentValueError;
 
 /// The value of a key in [`DeploymentSection::settings`](super::DeploymentSection::settings), with the type
@@ -67,11 +69,11 @@ impl DeploymentValue {
   /// This value over `fallback`, where at least one of them may wait for a substitution. A resolved value that is
   /// no object hides everything below it.
   pub(super) fn over(self, fallback: Self) -> Self {
-    let hides = match &self {
-      | Self::DelayedMerge(layers) => layers.first().is_some_and(Self::ends_a_merge),
-      | value => value.ends_a_merge(),
+    let lowest = match &self {
+      | Self::DelayedMerge(layers) => layers.first().map(Self::merge_shape),
+      | _ => None,
     };
-    if hides {
+    if self.merge_shape().hides_fallback(lowest) {
       return self;
     }
     let mut layers = fallback.into_layers();
@@ -79,8 +81,13 @@ impl DeploymentValue {
     Self::DelayedMerge(layers)
   }
 
-  const fn ends_a_merge(&self) -> bool {
-    !matches!(self, Self::Object(_) | Self::Substitution(_) | Self::DelayedMerge(_))
+  const fn merge_shape(&self) -> MergeShape {
+    match self {
+      | Self::Null | Self::Boolean(_) | Self::Number(_) | Self::Text(_) | Self::List(_) => MergeShape::Scalar,
+      | Self::Object(_) => MergeShape::Object,
+      | Self::Substitution(_) => MergeShape::Substitution,
+      | Self::DelayedMerge(_) => MergeShape::DelayedMerge,
+    }
   }
 
   pub(super) const fn is_unresolved(&self) -> bool {

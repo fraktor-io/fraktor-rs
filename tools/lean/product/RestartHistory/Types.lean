@@ -167,6 +167,16 @@ inductive actor.deploy_setting.DeploySetting (T : Type _) where
 | NotGiven : actor.deploy_setting.DeploySetting T
 | Given : T → actor.deploy_setting.DeploySetting T
 
+/-- [fraktor_actor_kernel_domain::actor::merge_shape::MergeShape]
+    Source: 'crates/actor/kernel-domain/src/actor/merge_shape.rs', lines 29:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.merge_shape.MergeShape where
+| Scalar : actor.merge_shape.MergeShape
+| Object : actor.merge_shape.MergeShape
+| Substitution : actor.merge_shape.MergeShape
+| DelayedMerge : actor.merge_shape.MergeShape
+
 /-- [fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor]
     Source: 'crates/actor/kernel-domain/src/actor/selection_anchor.rs', lines 28:0-35:1
     Visibility: public -/

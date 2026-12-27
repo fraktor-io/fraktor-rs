@@ -908,6 +908,14 @@
     ],
     "scope": "\u4e0e\u3048\u305f\u8a2d\u5b9a\u304c\u52dd\u3061\u3001\u672a\u6307\u5b9a\u306f\u4e0b\u306b\u843d\u3061\u308b\u3053\u3068\u3001\u4e21\u65b9\u672a\u6307\u5b9a\u30fb\u7d50\u5408\u5247\u30fb\u7a7a\u306e\u540d\u524d\u306e\u672a\u6307\u5b9a\u5316\u30fbobject \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
+  "deploy-delayed-merge": {
+    "lean": [
+      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_total",
+      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_iff",
+      "tools/lean/product/DeploySetting/MergeProofs.lean#over_keeps_stacks"
+    ],
+    "scope": "Whether a setting that waits for a substitution hides the fallback below it (Deployer.scala:112): proves for every shape and every lowest layer that the answer is true exactly when no resolution of the substitutions lets a fallback through."
+  },
   "deploy-setting-shadowing": {
     "lean": [
       "tools/lean/product/DeploySetting/ShadowingProofs.lean#on_path_refines",
