@@ -1,0 +1,8 @@
+{
+  "issue": 2836,
+  "behavior": "When a parent retries a refused pool under the same name in the same turn, the next pool has all of its routees, because a cell keeps the names of its own children only, and the routees of the refused pool go on (Children.scala:39, 313-337; RoutedActorCell.scala:114-130)",
+  "spec": "crates/actor/kernel/specs/interface/router_resizer_start_contract.qnt",
+  "module": "router_resizer_start_contract",
+  "run": "retriedPoolHasAllItsRouteesTest",
+  "replay": "router-resizer-start"
+}
