@@ -4391,6 +4391,7 @@ pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule_refu
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
+pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::is_no_stack_trace(cause: &[u8]) -> bool	stack-trace-decision
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order
@@ -11109,6 +11110,7 @@ pub struct fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy	setup-d
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
+pub struct fraktor_actor_kernel_domain::event::StackTraceDecision	stack-trace-decision
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
 pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain

@@ -3819,6 +3819,13 @@
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
   },
+  "stack-trace-decision": {
+    "lean": [
+      "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#class_of_a_path"
+    ],
+    "scope": "For every byte slice the decision is whether the class that the text names, the last segment of its leading path, is Error.NoCause, ActorKilledException (or the Rust name of its value), DeathPactException, or AskTimeoutException, the NoStackTrace causes of Pekko that a log event can carry. The class depends neither on the module before it nor on the text after it."
+  },
   "std-out-logger-format": {
     "pbt": [
       "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",

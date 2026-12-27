@@ -502,6 +502,12 @@ inductive event.notification_sequence.NotificationSequence where
 | InOrder : event.notification_sequence.NotificationSequence
 | Blocked : event.notification_sequence.NotificationSequence
 
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision]
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 27:0-27:30
+    Visibility: public -/
+@[reducible]
+def event.stack_trace_decision.StackTraceDecision := Unit
+
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay]
     Source: 'crates/actor/kernel-domain/src/event/utc_time_of_day.rs', lines 34:0-39:1
     Visibility: public -/

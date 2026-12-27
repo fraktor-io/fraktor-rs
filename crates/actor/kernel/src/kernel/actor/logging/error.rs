@@ -22,6 +22,7 @@ use alloc::string::ToString;
 use core::any::{Any, TypeId};
 use core::fmt;
 
+use fraktor_actor_kernel_domain::event::StackTraceDecision;
 use fraktor_actor_port::execution_host;
 
 use crate::kernel::actor::logging::empty_mdc;
@@ -405,21 +406,8 @@ impl LogEvent for Error {
 /// for a cause whose class is a `NoStackTrace` in Pekko, and on a host that
 /// cannot walk its stack.
 fn stack_trace_of(cause: &str) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
-  if is_no_stack_trace(cause) {
+  if StackTraceDecision::is_no_stack_trace(cause.as_bytes()) {
     return None;
   }
   execution_host().capture_stack_trace().map(Arc::from)
-}
-
-/// Returns whether `cause`, the type name of a cause or its `Debug` text,
-/// names a cause that is a `NoStackTrace` in Pekko: `ActorKilledException`
-/// (`Actor.scala:177`), `DeathPactException` (`Actor.scala:281-284`) and
-/// `AskTimeoutException` (`AskSupport.scala:39`).
-fn is_no_stack_trace(cause: &str) -> bool {
-  let path = cause.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).next().unwrap_or_default();
-  let class = path.trim_end_matches(':').rsplit("::").next().unwrap_or_default();
-  matches!(
-    class,
-    Error::NO_CAUSE_NAME | "ActorKilledException" | "ActorKilledError" | "DeathPactException" | "AskTimeoutException"
-  )
 }
