@@ -270,6 +270,8 @@ fn queued_completion_cannot_release_a_lane_for_a_replaced_peer() {
   let live = UniqueAddress::new(remote().address().clone(), 3);
   lane.receive(remote().uid(), Message::new(HandshakeRsp::new(remote())), true, false);
   lane.receive(live.uid(), Message::new(HandshakeRsp::new(live)), true, false);
+  lane.receive(remote().uid(), Message::new(42), false, false);
+  assert_eq!(lane.probe.seen().inbound, 1, "admission of the replaced peer is a separate matter");
   lane.out.run_async_inputs(1, 100);
   lane.out.execute(100);
   assert!(!lane.probe.seen().pulled, "the first callback has been superseded");
@@ -341,5 +343,33 @@ fn a_new_incarnation_or_a_quarantine_renews_the_shared_timestamp() {
     }
     lane.tick(1);
     assert_eq!(lane.probe.seen().requests, 1, "quarantine={quarantine}");
+  }
+}
+
+#[test]
+fn a_replaced_incarnation_stays_admitted_unless_it_was_quarantined() {
+  for quarantine in [None, Some(false), Some(true)] {
+    let mut lane = fresh();
+    let first = remote();
+    let live = UniqueAddress::new(remote().address().clone(), 3);
+    lane.send(Message::new(HandshakeRsp::new(first.clone())), true, false);
+    if let Some(harmless) = quarantine {
+      lane.peer.quarantine(&first, harmless);
+    }
+    lane.send_from(live.uid(), Message::new(HandshakeReq::new(live.clone(), local().address().clone())), false, false);
+    for control in [false, true] {
+      lane.send_from(first.uid(), Message::new(1), control, false);
+    }
+    let seen = lane.probe.seen();
+    let (inbound, notices) = match quarantine {
+      | None => (2, 0),
+      | Some(false) => (0, 2),
+      | Some(true) => (0, 0),
+    };
+    assert_eq!((seen.inbound, seen.notices, seen.unknown), (inbound, notices, 0), "quarantine={quarantine:?}");
+    lane.send_from(live.uid(), Message::new(2), false, false);
+    lane.send_from(4, Message::new(3), false, false);
+    let seen = lane.probe.seen();
+    assert_eq!((seen.inbound, seen.unknown), (inbound + 1, 1), "an origin without a handshake stays unknown");
   }
 }

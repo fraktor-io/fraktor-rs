@@ -67,8 +67,7 @@ impl Walk {
     let seen = self.streams.probe.seen();
     seen.responses + seen.notices + seen.flush.len() + seen.hints
   }
-  fn restart(&mut self, picks: &Picks<'_>) -> &'static str {
-    let retire = picks.get::<bool>("retireFirst");
+  fn restart(&mut self, retire: bool) -> &'static str {
     if retire {
       self.streams.peer.quarantine(&remote(), false);
     }
@@ -92,7 +91,16 @@ impl Walk {
         s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
         "Replied"
       },
-      | "restartPeer" => self.restart(picks),
+      | "restartPeer" => self.restart(picks.get("retireFirst")),
+      | "mutantReplacePeer" => self.restart(false),
+      | "earlierPayload" | "mutantDropEarlier" => {
+        s.send(Message::new(21), false, false);
+        "EarlierDelivery"
+      },
+      | "retiredPayload" => {
+        s.send(Message::new(22), false, false);
+        "Refused"
+      },
       | "lateHandshake" => {
         if picks.get::<bool>("isRequest") {
           s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
@@ -240,7 +248,19 @@ fn artery_handshake_stages_match_quint_spec() {
   } else {
     run_test(driver, config("step", 5, 180))
   };
-  let actions = log.assert_followed(outcome);
+  let mut actions = log.assert_followed(outcome);
+  // Few random walks of `step` get past the replacement of a peer.
+  let (driver, log) = drive("restartStep", Walk::new());
+  let outcome = if is_cache_mode() {
+    replay_cached(driver, "artery_handshake_stages_contract/restartStep")
+  } else {
+    run_test(driver, config("restartStep", 5, 40))
+  };
+  let restarted = log.assert_followed(outcome);
+  for action in ["lateHandshake", "livePayload", "earlierPayload", "retiredPayload"] {
+    assert!(restarted.contains(action), "no walk of restartStep takes {action}");
+  }
+  actions.extend(restarted);
   let all = [
     "init",
     "pull",
@@ -253,6 +273,8 @@ fn artery_handshake_stages_match_quint_spec() {
     "restartPeer",
     "lateHandshake",
     "livePayload",
+    "earlierPayload",
+    "retiredPayload",
     "quarantined",
     "heartbeat",
     "flush",
@@ -276,6 +298,8 @@ fn artery_handshake_stages_match_quint_spec() {
 fn artery_handshake_stages_reject_each_mutant() {
   for (step, action, field, steps, expected_value, actual_value) in [
     ("mutantStepStale", "mutantDropLive", "forwarded", 5, json!(false), json!(true)),
+    // Admission that knows the current incarnation only loses what the replaced one still has in flight.
+    ("mutantStepDropEarlier", "mutantDropEarlier", "forwarded", 4, json!(false), json!(true)),
     ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4, json!(false), json!(true)),
     ("mutantUnknown", "mutantUnknown", "forwarded", 1, json!(true), json!(false)),
     ("mutantOrdinary", "mutantOrdinary", "scheduled", 1, json!(true), json!(false)),
