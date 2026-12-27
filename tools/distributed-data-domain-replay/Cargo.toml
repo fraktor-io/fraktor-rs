@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "distributed-data-domain-replay"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Replays the API contracts of fraktor-distributed-data-domain on the crate, which may not have dependencies of its own (#884)."
+
+[dev-dependencies]
+anyhow = "1.0"
+fraktor-distributed-data-domain = { path = "../../crates/distributed-data/domain" }
+fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
+
+[workspace]
+
+[profile.dev]
+debug = 0

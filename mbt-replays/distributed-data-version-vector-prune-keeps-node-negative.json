@@ -1,0 +1,21 @@
+{
+  "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+  "source": "tools/distributed-data-domain-replay/tests/quint_replays/version_vector_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-distributed-data-domain",
+  "target_files": [
+    "crates/distributed-data/domain/src/join_map.rs",
+    "crates/distributed-data/domain/src/version_vector.rs",
+    "crates/distributed-data/domain/src/version_vector/version.rs",
+    "crates/distributed-data/domain/src/version_vector/version_counter.rs",
+    "crates/distributed-data/domain/src/version_vector/version_ordering.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "version_vector_mbt::a_pruned_vector_that_keeps_the_removed_node_diverges",
+  "job": "quint",
+  "step": "Distributed data domain MBT"
+}

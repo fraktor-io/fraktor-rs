@@ -1,0 +1,22 @@
+{
+  "spec": "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt",
+  "source": "tools/distributed-data-domain-replay/tests/quint_replays/majority_size_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-distributed-data-domain",
+  "target_files": [
+    "crates/distributed-data/domain/src/majority.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "distributed-data-majority-size-half-is-enough-negative",
+    "distributed-data-majority-size-cap-exceeds-nodes-negative",
+    "distributed-data-majority-size-additional-is-lost-negative",
+    "distributed-data-majority-size-sum-is-clamped-negative"
+  ],
+  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "majority_size_mbt::majorities_follow_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Distributed data domain MBT"
+}
