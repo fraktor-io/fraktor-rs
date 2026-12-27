@@ -109,9 +109,13 @@ impl<S> InboundConnection<S> {
         return Ok(());
       };
       let stream = frame.stream;
-      let buffer: Vec<u8> = frame.bytes.to_vec();
+      let buffer = self.framing.lend_body();
       let sampled = stream == StreamId::Ordinary && sampling.count_frame(association.compression_settings().enabled());
-      if let Err(error) = self.dispatch(buffer, stream, sampled, association, &mut reply, &mut events) {
+      let handled = self.dispatch(buffer, stream, sampled, association, &mut reply, &mut events);
+      if let Some(buffer) = self.envelopes.finish_delivery() {
+        self.framing.return_body(buffer);
+      }
+      if let Err(error) = handled {
         events(InboundEvent::Dropped(error));
       }
       self.framing.consume_frame().map_err(ConnectionError::Framing)?;
@@ -126,6 +130,7 @@ impl<S> InboundConnection<S> {
     self.framing.end_of_input().map_err(ConnectionError::Framing)
   }
 
+  /// Decodes and handles one frame. The caller then ends the delivery, which gives the buffer back.
   fn dispatch<M, U, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
@@ -145,14 +150,12 @@ impl<S> InboundConnection<S> {
       | Ok(()) => self.envelopes.decode(),
       | Err(_) => Err(EnvelopeError::NothingToDecode),
     };
-    let handled = decoded.and_then(|envelope| {
+    decoded.and_then(|envelope| {
       let serializer = &self.serializer;
       Self::handle(envelope, stream, sampled, association, reply, events, |user, manifest| {
         user.deserialize(serializer, manifest)
       })
-    });
-    self.envelopes.finish_delivery();
-    handled
+    })
   }
 
   fn handle<M, U, O, T, C>(

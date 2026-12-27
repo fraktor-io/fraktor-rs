@@ -16,12 +16,17 @@
 
 //! The sans-IO TCP framing stage (`TcpFraming.scala:73-131`).
 
-use alloc::{collections::VecDeque, vec::Vec};
+use alloc::vec::Vec;
+use core::mem;
 
 use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort};
 
 use super::{ChunkOutcome, FrameProgress, FramingError, FramingPhase, InboundFrame};
+
+#[cfg(test)]
+#[path = "tcp_framing_decoder_test.rs"]
+mod tests;
 
 /// Cuts the frames of one inbound connection from its byte chunks.
 ///
@@ -41,7 +46,12 @@ pub struct TcpFramingDecoder {
   prefix_len: usize,
   frame: Option<FrameProgress>,
   body: Option<Vec<u8>>,
-  queued: VecDeque<u8>,
+  /// The empty buffer of the last released frame; the next frame is read into it.
+  spare: Vec<u8>,
+  /// The input behind a complete frame. It is empty while the stage reads.
+  queued: Vec<u8>,
+  /// How much of `queued` has been parsed.
+  queued_read: usize,
   input_ended: bool,
 }
 
@@ -61,7 +71,9 @@ impl TcpFramingDecoder {
       prefix_len: 0,
       frame: None,
       body: None,
-      queued: VecDeque::new(),
+      spare: Vec::new(),
+      queued: Vec::new(),
+      queued_read: 0,
       input_ended: false,
     }
   }
@@ -86,8 +98,8 @@ impl TcpFramingDecoder {
       | FramingPhase::Ready | FramingPhase::Emitting => Ok(ChunkOutcome::Deferred),
       | FramingPhase::Closed | FramingPhase::Failed => Ok(ChunkOutcome::Accepted),
       | FramingPhase::Magic | FramingPhase::StreamId | FramingPhase::Length | FramingPhase::Body => {
-        self.queued.extend(chunk.iter().copied());
-        self.parse()?;
+        let read = self.parse(chunk)?;
+        self.queued.extend_from_slice(&chunk[read..]);
         Ok(ChunkOutcome::Accepted)
       },
     }
@@ -123,14 +135,27 @@ impl TcpFramingDecoder {
     }
     self.phase = FramingPhase::Length;
     self.frame = None;
-    self.body = None;
-    self.parse()?;
+    self.spare = self.body.take().unwrap_or_default();
+    self.spare.clear();
+    self.parse_queued()?;
     // ByteStringParser.scala:84-102: once the input ended, the bytes left behind the delivered
     // frame either complete the connection or fail it as truncated.
     if self.input_ended && self.phase != FramingPhase::Ready {
       return self.end_of_input();
     }
     Ok(())
+  }
+
+  /// Moves the bytes of the emitted frame out, so that their reader copies nothing.
+  pub(crate) fn lend_body(&mut self) -> Vec<u8> {
+    self.body.as_mut().map(mem::take).unwrap_or_default()
+  }
+
+  /// Takes back the buffer of [`Self::lend_body`] for the frames that follow.
+  pub(crate) fn return_body(&mut self, buffer: Vec<u8>) {
+    if self.phase == FramingPhase::Emitting {
+      self.body = Some(buffer);
+    }
   }
 
   /// Emits every complete frame to `sink`.
@@ -224,18 +249,30 @@ impl TcpFramingDecoder {
     self.body.is_some()
   }
 
-  fn parse(&mut self) -> Result<(), FramingError> {
-    while self.is_reading() {
-      let Some(byte) = self.queued.pop_front() else {
-        break;
+  /// Reads `input` up to the end of the next frame, and returns how much that was.
+  fn parse(&mut self, input: &[u8]) -> Result<usize, FramingError> {
+    let mut rest = input;
+    while self.is_reading() && !rest.is_empty() {
+      let read = match self.phase {
+        | FramingPhase::Magic => self.read_magic(rest)?,
+        | FramingPhase::StreamId => self.read_stream(rest[0]),
+        | FramingPhase::Length => self.read_length(rest)?,
+        | _ => self.read_body(rest),
       };
-      match self.phase {
-        | FramingPhase::Magic => self.read_magic(byte)?,
-        | FramingPhase::StreamId => self.read_stream(byte),
-        | FramingPhase::Length => self.read_length(byte)?,
-        | _ => self.read_body(byte),
-      }
+      rest = &rest[read..];
     }
+    Ok(input.len() - rest.len())
+  }
+
+  fn parse_queued(&mut self) -> Result<(), FramingError> {
+    let mut queued = mem::take(&mut self.queued);
+    // A failure drops the input with the other buffers.
+    self.queued_read += self.parse(&queued[self.queued_read..])?;
+    if self.queued_read == queued.len() {
+      queued.clear();
+      self.queued_read = 0;
+    }
+    self.queued = queued;
     Ok(())
   }
 
@@ -243,11 +280,18 @@ impl TcpFramingDecoder {
     matches!(self.phase, FramingPhase::Magic | FramingPhase::StreamId | FramingPhase::Length | FramingPhase::Body)
   }
 
-  fn read_magic(&mut self, byte: u8) -> Result<(), FramingError> {
-    self.magic[self.magic_len] = byte;
-    self.magic_len += 1;
+  /// Fills `field` from its byte `filled` on, and returns how many bytes of `input` that took.
+  fn fill(field: &mut [u8; 4], filled: &mut usize, input: &[u8]) -> usize {
+    let read = input.len().min(field.len() - *filled);
+    field[*filled..*filled + read].copy_from_slice(&input[..read]);
+    *filled += read;
+    read
+  }
+
+  fn read_magic(&mut self, input: &[u8]) -> Result<usize, FramingError> {
+    let read = Self::fill(&mut self.magic, &mut self.magic_len, input);
     if self.magic_len < TcpMagic::LENGTH {
-      return Ok(());
+      return Ok(read);
     }
     let received = TcpMagic::new(self.magic);
     self.magic_len = 0;
@@ -256,19 +300,19 @@ impl TcpFramingDecoder {
     }
     self.matched_magic = Some(received);
     self.phase = FramingPhase::StreamId;
-    Ok(())
+    Ok(read)
   }
 
-  fn read_stream(&mut self, byte: u8) {
+  const fn read_stream(&mut self, byte: u8) -> usize {
     self.stream = Some(byte);
     self.phase = FramingPhase::Length;
+    1
   }
 
-  fn read_length(&mut self, byte: u8) -> Result<(), FramingError> {
-    self.prefix[self.prefix_len] = byte;
-    self.prefix_len += 1;
+  fn read_length(&mut self, input: &[u8]) -> Result<usize, FramingError> {
+    let read = Self::fill(&mut self.prefix, &mut self.prefix_len, input);
     if self.prefix_len < FrameLength::WIDTH {
-      return Ok(());
+      return Ok(read);
     }
     self.prefix_len = 0;
     let Some(stream) = self.stream else {
@@ -280,22 +324,32 @@ impl TcpFramingDecoder {
         let declared = length.value();
         self.frame = Some(FrameProgress { stream, declared, received: 0 });
         // The body grows with the bytes that arrive; the declared length alone allocates nothing.
-        self.body = Some(Vec::new());
+        self.body = Some(mem::take(&mut self.spare));
         self.phase = if declared == 0 { FramingPhase::Ready } else { FramingPhase::Body };
-        Ok(())
+        Ok(read)
       },
       | Err(error) => self.fail(FramingError::FrameLength(error)),
     }
   }
 
-  fn read_body(&mut self, byte: u8) {
-    if let (Some(frame), Some(body)) = (self.frame.as_mut(), self.body.as_mut()) {
-      body.push(byte);
-      frame.received += 1;
-      if frame.received == frame.declared {
-        self.phase = FramingPhase::Ready;
-      }
+  fn read_body(&mut self, input: &[u8]) -> usize {
+    let (Some(frame), Some(body)) = (self.frame.as_mut(), self.body.as_mut()) else {
+      return input.len();
+    };
+    let declared = frame.declared as usize;
+    let read = input.len().min(declared - body.len());
+    let received = body.len() + read;
+    if received > body.capacity() {
+      // The buffer at most doubles, and never grows beyond the frame.
+      let capacity = received.max(body.capacity().saturating_mul(2)).min(declared);
+      body.reserve_exact(capacity - body.len());
     }
+    body.extend_from_slice(&input[..read]);
+    frame.received += read as u32;
+    if received == declared {
+      self.phase = FramingPhase::Ready;
+    }
+    read
   }
 
   fn fail<T>(&mut self, error: FramingError) -> Result<T, FramingError> {
@@ -309,7 +363,9 @@ impl TcpFramingDecoder {
     self.prefix_len = 0;
     self.frame = None;
     self.body = None;
-    self.queued.clear();
+    self.spare = Vec::new();
+    self.queued = Vec::new();
+    self.queued_read = 0;
   }
 }
 

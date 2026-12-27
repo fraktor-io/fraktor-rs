@@ -54,14 +54,18 @@ impl<T: AsRef<str>> EnvelopeHeader<T> {
   /// [`EnvelopeError::InvalidLiteral`] for a literal longer than 65535 bytes.
   pub fn encode(&self, out: &mut Vec<u8>) -> Result<(), EnvelopeError> {
     let start = out.len();
-    let mut literals = Vec::new();
     let mut section = FixedHeader::WIDTH;
     if let Some(metadata) = &self.metadata {
       section += 4 + metadata.len();
     }
-    let sender_tag = Self::tag(self.sender.as_ref(), &mut literals, &mut section)?;
-    let recipient_tag = Self::tag(self.recipient.as_ref(), &mut literals, &mut section)?;
-    let manifest_tag = Self::tag(Some(&self.manifest), &mut literals, &mut section)?;
+    // The tags stand before the literals, so the literals are checked and laid out first.
+    let references = [self.sender.as_ref(), self.recipient.as_ref(), Some(&self.manifest)];
+    let [sender_tag, recipient_tag, manifest_tag] = [
+      Self::tag(references[0], &mut section)?,
+      Self::tag(references[1], &mut section)?,
+      Self::tag(references[2], &mut section)?,
+    ];
+    out.reserve(section);
     let fixed = FixedHeader {
       version: self.version,
       flags: if self.metadata.is_some() { FixedHeader::METADATA_PRESENT_FLAG } else { 0 },
@@ -79,25 +83,34 @@ impl<T: AsRef<str>> EnvelopeHeader<T> {
       out.extend_from_slice(&LeWord::encode(width));
       out.extend_from_slice(metadata);
     }
-    out.extend_from_slice(&literals);
+    for text in references.into_iter().filter_map(Self::literal) {
+      // `tag` has checked that the length fits.
+      out.extend_from_slice(&(text.len() as u16).to_le_bytes());
+      out.extend_from_slice(text.as_bytes());
+    }
     debug_assert_eq!(out.len() - start, section);
     Ok(())
   }
 
-  /// The tag of `reference`; no reference is written as the empty literal.
-  fn tag(reference: Option<&HeaderRef<T>>, literals: &mut Vec<u8>, section: &mut usize) -> Result<u32, EnvelopeError> {
-    let text = match reference {
-      | Some(HeaderRef::Compressed(index)) => return Ok(HeaderTag::compressed(*index)),
-      | Some(HeaderRef::Literal(text)) => text.as_ref(),
-      | None => "",
-    };
-    let length = u16::try_from(text.len()).map_err(|_| EnvelopeError::InvalidLiteral)?;
-    if !text.is_ascii() {
+  /// The text that is written for `reference`: none for an id, and the empty literal for no reference.
+  fn literal(reference: Option<&HeaderRef<T>>) -> Option<&str> {
+    match reference {
+      | Some(HeaderRef::Compressed(_)) => None,
+      | Some(HeaderRef::Literal(text)) => Some(text.as_ref()),
+      | None => Some(""),
+    }
+  }
+
+  /// The tag of `reference`. A literal takes its place at the end of `section`.
+  fn tag(reference: Option<&HeaderRef<T>>, section: &mut usize) -> Result<u32, EnvelopeError> {
+    if let Some(HeaderRef::Compressed(index)) = reference {
+      return Ok(HeaderTag::compressed(*index));
+    }
+    let text = Self::literal(reference).unwrap_or_default();
+    if u16::try_from(text.len()).is_err() || !text.is_ascii() {
       return Err(EnvelopeError::InvalidLiteral);
     }
     let offset = u32::try_from(*section).map_err(|_| EnvelopeError::InvalidLiteral)?;
-    literals.extend_from_slice(&length.to_le_bytes());
-    literals.extend_from_slice(text.as_bytes());
     *section += 2 + text.len();
     Ok(offset)
   }

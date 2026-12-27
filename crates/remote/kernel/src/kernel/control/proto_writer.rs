@@ -20,6 +20,10 @@ use alloc::vec::Vec;
 
 use fraktor_remote_kernel_domain::envelope_header::{ProtoKey, Varint, WireType};
 
+#[cfg(test)]
+#[path = "proto_writer_test.rs"]
+mod tests;
+
 /// Appends Protobuf fields to a buffer.
 #[derive(Debug, Default)]
 pub struct ProtoWriter {
@@ -56,6 +60,24 @@ impl ProtoWriter {
     self.raw_varint(key.raw());
     self.raw_varint(value.len() as u64);
     self.bytes.extend_from_slice(value);
+  }
+
+  /// Appends a length-delimited field whose content `write` appends to this buffer, so that a nested
+  /// message needs no buffer of its own. The bytes are the ones that [`Self::bytes`] writes.
+  pub(crate) fn nested<const FIELD: u32>(&mut self, write: impl FnOnce(&mut Self)) {
+    let key = const { Self::key(FIELD, WireType::LengthDelimited) };
+    self.raw_varint(key.raw());
+    // The length precedes the content. Most lengths take one byte; a wider one moves the content.
+    let at = self.bytes.len();
+    self.bytes.push(0);
+    write(self);
+    let start = at + 1;
+    let end = self.bytes.len();
+    let mut length = [0_u8; Varint::MAX_WIDTH];
+    let width = Varint::encode((end - start) as u64, &mut length);
+    self.bytes.resize(end + width - 1, 0);
+    self.bytes.copy_within(start..end, at + width);
+    self.bytes[at..at + width].copy_from_slice(&length[..width]);
   }
 
   /// Appends a `double` field, eight bytes in little-endian order. The field number is checked at

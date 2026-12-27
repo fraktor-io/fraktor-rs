@@ -47,6 +47,8 @@ pub struct StdTcpConnection {
   tls: Option<Box<dyn TlsRecordProcessor>>,
   /// Plaintext that has been decrypted, and not been read.
   plaintext: Vec<u8>,
+  /// Where the record processor puts its records. It is empty between two writes.
+  ciphertext: Vec<u8>,
 }
 
 impl StdTcpConnection {
@@ -80,7 +82,7 @@ impl StdTcpConnection {
 
   pub(crate) fn from_stream(stream: TcpStream, config: &TcpBindConfig) -> Result<Self, TcpTransportError> {
     stream.set_nodelay(true).map_err(|e| TcpTransportError::Io(e.to_string()))?;
-    Ok(Self { stream: Some(stream), config: config.clone(), tls: None, plaintext: Vec::new() })
+    Ok(Self { stream: Some(stream), config: config.clone(), tls: None, plaintext: Vec::new(), ciphertext: Vec::new() })
   }
 
   pub(crate) fn from_tls(
@@ -183,7 +185,7 @@ impl StdTcpConnection {
       let Some(processor) = &mut self.tls else { return Ok(Some(Cow::Borrowed(&buf[..count]))) };
       let received = processor.receive(&buf[..count], &mut self.plaintext);
       // The answer of the record processor: an alert, or the reply to a key update.
-      let answered = write_ciphertext(processor.as_mut(), stream);
+      let answered = write_ciphertext(processor.as_mut(), stream, &mut self.ciphertext);
       received.map_err(TcpTransportError::Tls)?;
       answered?;
     }
@@ -192,6 +194,7 @@ impl StdTcpConnection {
   /// Closes the socket without a word to the peer.
   fn abort(&mut self) {
     self.plaintext.clear();
+    self.ciphertext = Vec::new();
     if let Some(s) = self.stream.take() {
       drop(s.shutdown(Shutdown::Both));
     }
@@ -200,6 +203,7 @@ impl StdTcpConnection {
   /// Resets the connection: the peer gets an error instead of an end after half a record.
   fn reset(&mut self) {
     self.plaintext.clear();
+    self.ciphertext = Vec::new();
     if let Some(stream) = self.stream.take() {
       // Without `shutdown`, which would end the stream in the ordinary way. A socket that refuses the
       // option has failed already.
@@ -232,10 +236,18 @@ fn write_available(stream: &mut TcpStream, bytes: &[u8]) -> usize {
   written
 }
 
-fn write_ciphertext(processor: &mut dyn TlsRecordProcessor, stream: &mut TcpStream) -> Result<(), TcpTransportError> {
-  let mut ciphertext = Vec::new();
-  processor.take_ciphertext(&mut ciphertext).map_err(TcpTransportError::Tls)?;
-  stream.write_all(&ciphertext).map_err(|e| TcpTransportError::Io(e.to_string()))
+/// Writes the records that `processor` has ready. `ciphertext` is empty afterwards, whatever the outcome.
+fn write_ciphertext(
+  processor: &mut dyn TlsRecordProcessor,
+  stream: &mut TcpStream,
+  ciphertext: &mut Vec<u8>,
+) -> Result<(), TcpTransportError> {
+  let written = processor
+    .take_ciphertext(ciphertext)
+    .map_err(TcpTransportError::Tls)
+    .and_then(|()| stream.write_all(ciphertext).map_err(|e| TcpTransportError::Io(e.to_string())));
+  ciphertext.clear();
+  written
 }
 
 const fn map_decode_error(err: FrameDecodeError) -> TcpTransportError {
@@ -255,7 +267,7 @@ impl RemoteTransportPort for StdTcpConnection {
       | Some(processor) => processor
         .send(bytes)
         .map_err(TcpTransportError::Tls)
-        .and_then(|()| write_ciphertext(processor.as_mut(), stream)),
+        .and_then(|()| write_ciphertext(processor.as_mut(), stream, &mut self.ciphertext)),
       | None => stream.write_all(bytes).map_err(|e| TcpTransportError::Io(e.to_string())),
     };
     if written.is_err() {
