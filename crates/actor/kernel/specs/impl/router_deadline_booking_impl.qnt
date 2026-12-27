@@ -35,7 +35,7 @@
 // | `reply` | `cancel_scatter_gather_timeout` |
 // | `otherRun` | `fire_due_timers` in `run_ticket` |
 // | `drive` | `ActorSystem::run_until_idle` of a system without threads |
-// | `refuse` | a `DispatcherExecutor` that returns `RejectedExecution` |
+// | `refuse` | a `DispatcherExecutor` that returns `ExecutionFailure::Rejected` |
 //
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): the in-flight states are a
 // thread in `Noted` and in `Placed`, and the queued `jobs`. An expiry that sets a deadline is the reentrant
@@ -47,6 +47,12 @@
 // The wheel and the rows are maps with one place for each request, because a request has at most one
 // deadline, and a reply waits until no thread is about to schedule a task. `onlyCurrentTasks` checks that
 // no second task needs a place. Sets of tasks took `quint verify` beyond its time limit.
+//
+// `init` is any state that keeps the invariant, so `quint verify` proves it by induction with one step, for
+// walks of any length. Times, delays and ids have no bound there. `anywhere` fixes only what `inductive` says,
+// so it leaves out no state that keeps the invariant. `step` holds back the next ask of request 1 while
+// `MAX_JOBS` jobs wait, so that `anywhere` can name every list of jobs. A replay walks from `begin` with
+// `replayStep`, which has no such bound.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:615-630, actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:727-745, actor/src/main/scala/org/apache/pekko/routing/TailChopping.scala:91-112, actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:87-91, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:223-240, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:285-413
@@ -76,6 +82,9 @@ module router_deadline_booking_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/TailChopping.scala:91
   pure val INTERVAL = 2 * TICK
+
+  // fraktor-added: bound of the jobs that wait, with the one that a deadline still brings.
+  pure val MAX_JOBS = 2
 
   // fraktor-added: no deadline and no task.
   pure val NONE = -1
@@ -115,6 +124,14 @@ module router_deadline_booking_impl {
     // Whether time passed while a thread was between the lock and the scheduler.
     delayed: bool,
     seen: contract::Contract,
+  }
+
+  // fraktor-added: the free choices that `anywhere` makes. `waits` has the requests with a deadline, and `booked` those
+  // with a task. `noted` and `placed` say where a thread is, and `held` has the id of the task it placed.
+  type Choices = {
+    byHand: bool, now: int, nextId: int, ids: int -> int, deadlines: int -> int, dues: int -> int, waits: Set[int],
+    booked: Set[int], noted: Set[int], placed: Set[int], requests: int -> int, delays: int -> int, held: int -> int,
+    count: int, first: int, second: int, interval: bool, refuses: bool, delayed: bool, expired: int -> int,
   }
 
   // fraktor-added: the one state variable.
@@ -225,14 +242,189 @@ module router_deadline_booking_impl {
   // fraktor-added: the rest of a step the real system makes in one go, up to the point where the replay holds the thread that set a deadline.
   pure def isSettled(s: State): bool = not(THREADS.exists(t => isNoted(s, t))) and not(taskIsDue(s))
 
+  // fraktor-added: the contract and the rows agree on the deadlines that wait.
+  pure def contractIsCurrent(s: State): bool = contract::REQUESTS.forall(r => s.seen.waiting.get(r) == pending(s, r))
+
+  // fraktor-added: a deadline is never left without a task that comes, a job, or a thread that is about to schedule one.
+  pure def everyDeadlineHasATask(s: State): bool = contract::REQUESTS.forall(r => {
+    val id = s.rows.get(r).id
+    or {
+      id == NONE,
+      s.wheel.get(r).id == id,
+      s.jobs.indices().exists(i => s.jobs[i] == id),
+      THREADS.exists(thread => match s.phases.get(thread) {
+        | Noted(note) => note.id == id
+        | _ => false
+      }),
+    }
+  })
+
+  // fraktor-added: the wheel holds no task of a deadline that has ended, so one place for each request is enough.
+  pure def onlyCurrentTasks(s: State): bool = contract::REQUESTS.forall(r =>
+    s.wheel.get(r).id == NONE or s.wheel.get(r).id == s.rows.get(r).id)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:285-305
+  pure def onTime(s: State): bool = or {
+    s.delayed,
+    contract::REQUESTS.forall(r =>
+      s.wheel.get(r).id == NONE or s.wheel.get(r).due == boundary(s.rows.get(r).deadline)),
+  }
+
+  // fraktor-added: a row and a place on the wheel are empty as a whole, and an id is given once.
+  pure def rowsAreShaped(s: State): bool = and {
+    s.nextId >= 0,
+    contract::REQUESTS.forall(r => {
+      val row = s.rows.get(r)
+      val task = s.wheel.get(r)
+      and {
+        if (row.id == NONE) row.deadline == NONE else 0 <= row.id and row.id < s.nextId,
+        task.id == NONE implies task.due == NONE,
+      }
+    }),
+    s.rows.get(0).id == NONE or s.rows.get(0).id != s.rows.get(1).id,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:285-305
+  pure def noTaskIsEarly(s: State): bool = contract::REQUESTS.forall(r =>
+    s.wheel.get(r).id == NONE or s.rows.get(r).deadline <= s.wheel.get(r).due)
+
+  // fraktor-added: a thread that is about to schedule a task has the only trace of a deadline that waits.
+  pure def notesAreCurrent(s: State): bool = and {
+    THREADS.forall(thread => match s.phases.get(thread) {
+      | Noted(note) => and {
+        contract::REQUESTS.contains(note.request),
+        note.id != NONE,
+        note.id == s.rows.get(note.request).id,
+        s.wheel.get(note.request).id == NONE,
+        s.jobs.indices().forall(i => s.jobs[i] != note.id),
+        s.rows.get(note.request).deadline <= s.now + note.delay,
+        s.delayed or s.rows.get(note.request).deadline == s.now + note.delay,
+      }
+      | Placed(held) => contract::REQUESTS.contains(held.request)
+      | Idle => true
+    }),
+    match s.phases.get(ASKER) {
+      | Noted(one) => match s.phases.get(POOL) {
+        | Noted(other) => one.request != other.request
+        | _ => true
+      }
+      | _ => true
+    },
+  }
+
+  // fraktor-added: a job has an old id, or that of a deadline of request 1 whose task came in time.
+  pure def jobsAreShaped(s: State): bool = s.jobs.indices().forall(i => {
+    val id = s.jobs[i]
+    and {
+      0 <= id and id < s.nextId,
+      id != s.rows.get(0).id,
+      id == s.rows.get(1).id implies s.wheel.get(1).id == NONE and s.rows.get(1).deadline <= s.now,
+    }
+  })
+
+  // fraktor-added: the jobs that wait, and one more that a deadline of request 1 still brings.
+  pure def jobsToCome(s: State): int =
+    s.jobs.length() + (if (pending(s, 1) and s.jobs.indices().forall(i => s.jobs[i] != s.rows.get(1).id)) 1 else 0)
+
+  // fraktor-added: the scheduler's thread sets no deadline, and a system driven by hand has no threads.
+  pure def threadsAreShaped(s: State): bool = and {
+    isIdle(s, SCHEDULER),
+    s.byHand implies isIdle(s, ASKER) and isIdle(s, POOL) and s.jobs.length() == 0,
+  }
+
+  // fraktor-added: what every step keeps, beside the contract.
+  pure def inductive(s: State): bool = and {
+    contractIsCurrent(s),
+    everyDeadlineHasATask(s),
+    onlyCurrentTasks(s),
+    onTime(s),
+    rowsAreShaped(s),
+    noTaskIsEarly(s),
+    notesAreCurrent(s),
+    jobsAreShaped(s),
+    jobsToCome(s) <= MAX_JOBS,
+    threadsAreShaped(s),
+  }
+
+  // fraktor-added: the state of these choices.
+  pure def composed(c: Choices): State = {
+    val rows = contract::REQUESTS.mapBy(r =>
+      if (c.waits.contains(r)) { id: c.ids.get(r), deadline: c.deadlines.get(r) } else { id: NONE, deadline: NONE })
+    {
+      byHand: c.byHand,
+      now: c.now,
+      rows: rows,
+      wheel: contract::REQUESTS.mapBy(r =>
+        if (c.booked.contains(r)) { id: rows.get(r).id, due: c.dues.get(r) } else { id: NONE, due: NONE }),
+      interval: c.interval,
+      nextId: c.nextId,
+      phases: THREADS.mapBy(t =>
+        if (t == SCHEDULER) Idle
+        else if (c.noted.contains(t))
+          Noted({ request: c.requests.get(t), id: rows.get(c.requests.get(t)).id, delay: c.delays.get(t) })
+        else if (c.placed.contains(t)) Placed({ request: c.requests.get(t), id: c.held.get(t) })
+        else Idle),
+      jobs: if (c.count == 0) [] else if (c.count == 1) [c.first] else [c.first, c.second],
+      refuses: c.refuses,
+      delayed: c.delayed,
+      seen: {
+        waiting: contract::REQUESTS.mapBy(r => rows.get(r).id != NONE),
+        expired: c.expired,
+        twice: false, early: false, elsewhere: false, dropped: false,
+      },
+    }
+  }
+
   // fraktor-added: a system of either kind starts.
   action start(byHand: bool): bool = all {
     state' = fresh(byHand),
     lastAction' = Init({ byHand: byHand }),
   }
 
-  // fraktor-added: the first step of the model.
-  action init: bool = any { start(false), start(true) }
+  // fraktor-added: the start of a replay.
+  action begin: bool = any { start(false), start(true) }
+
+  // fraktor-added: any state that keeps the invariant, reachable or not. The integers are chosen without a bound. A
+  // simulation tries an integer once, and every value of a finite set until the rest holds. So `turn` makes it give this
+  // up at once and walk from `begin`.
+  action anywhere: bool = {
+    nondet turn = Int.oneOf()
+    all {
+      turn == 0,
+      {
+        nondet byHand = Bool.oneOf()
+        nondet now = Int.oneOf()
+        nondet nextId = Int.oneOf()
+        nondet ids = contract::REQUESTS.setOfMaps(Int).oneOf()
+        nondet deadlines = contract::REQUESTS.setOfMaps(Int).oneOf()
+        nondet dues = contract::REQUESTS.setOfMaps(Int).oneOf()
+        nondet waits = contract::REQUESTS.powerset().oneOf()
+        nondet booked = contract::REQUESTS.powerset().oneOf()
+        nondet noted = Set(ASKER, POOL).powerset().oneOf()
+        nondet placed = Set(ASKER, POOL).powerset().oneOf()
+        nondet requests = Set(ASKER, POOL).setOfMaps(contract::REQUESTS).oneOf()
+        nondet delays = Set(ASKER, POOL).setOfMaps(Int).oneOf()
+        nondet held = Set(ASKER, POOL).setOfMaps(Int).oneOf()
+        nondet count = 0.to(MAX_JOBS).oneOf()
+        nondet first = Int.oneOf()
+        nondet second = Int.oneOf()
+        nondet interval = Bool.oneOf()
+        nondet refuses = Bool.oneOf()
+        nondet delayed = Bool.oneOf()
+        nondet expired = contract::REQUESTS.setOfMaps(Int).oneOf()
+        val s = composed({
+          byHand: byHand, now: now, nextId: nextId, ids: ids, deadlines: deadlines, dues: dues, waits: waits,
+          booked: booked, noted: noted, placed: placed, requests: requests, delays: delays, held: held,
+          count: count, first: first, second: second, interval: interval, refuses: refuses, delayed: delayed,
+          expired: expired,
+        })
+        all { inductive(s), state' = s, lastAction' = Init({ byHand: byHand }) }
+      },
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from. A simulation walks from `begin`.
+  action init: bool = any { begin, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:727-728
   action arm(request: int, delay: int): bool = all {
@@ -333,7 +525,7 @@ module router_deadline_booking_impl {
   action step: bool = any {
     { nondet request = contract::REQUESTS.oneOf()
       nondet delay = Set(1, 2, 5).oneOf()
-      arm(request, delay) },
+      all { request == 0 or state.jobs.length() < MAX_JOBS, arm(request, delay) } },
     { nondet request = contract::REQUESTS.oneOf()
       reply(request) },
     // The scheduler's thread sets no deadline, because only tail chopping has an interval.
@@ -402,42 +594,12 @@ module router_deadline_booking_impl {
   action tick: bool =
     advance(1).then(settle).then(settle).then(settle).then(advance(1)).then(settle).then(settle).then(settle)
 
-  // fraktor-added: the contract and the rows agree on the deadlines that wait.
-  val contractIsCurrent: bool = contract::REQUESTS.forall(r => state.seen.waiting.get(r) == pending(state, r))
-
-  // fraktor-added: a deadline is never left without a task that comes, a job, or a thread that is about to schedule one.
-  val everyDeadlineHasATask: bool = contract::REQUESTS.forall(r => {
-    val id = state.rows.get(r).id
-    or {
-      id == NONE,
-      state.wheel.get(r).id == id,
-      state.jobs.indices().exists(i => state.jobs[i] == id),
-      THREADS.exists(thread => match state.phases.get(thread) {
-        | Noted(note) => note.id == id
-        | _ => false
-      }),
-    }
-  })
-
-  // fraktor-added: the wheel holds no task of a deadline that has ended, so one place for each request is enough.
-  val onlyCurrentTasks: bool = contract::REQUESTS.forall(r =>
-    state.wheel.get(r).id == NONE or state.wheel.get(r).id == state.rows.get(r).id)
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:285-305
-  val onTime: bool = or {
-    state.delayed,
-    contract::REQUESTS.forall(r =>
-      state.wheel.get(r).id == NONE or state.wheel.get(r).due == boundary(state.rows.get(r).deadline)),
-  }
-
   // fraktor-added: the contract holds, and no deadline is forgotten.
-  val invariant: bool = and {
-    contract::contractHolds(state.seen),
-    contractIsCurrent,
-    everyDeadlineHasATask,
-    onlyCurrentTasks,
-    onTime,
-  }
+  val invariant: bool = and { contract::contractHolds(state.seen), inductive(state) }
+
+  // fraktor-added: the induction starts from both kinds of system too, so it holds for every walk from them.
+  run bothSystemsKeepTheInvariantTest =
+    start(false).expect(not(state.byHand) and invariant).then(start(true)).expect(state.byHand and invariant)
 
   // The deadline of a scatter-gather ask comes while no actor runs, and expires
   // on the scheduler's thread.
