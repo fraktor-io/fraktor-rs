@@ -970,8 +970,7 @@ impl ByteString {
   ///
   /// Corresponds to Pekko's `asByteBuffersUnsafe`.
   pub fn as_non_empty_byte_slices(&self) -> impl Iterator<Item = &[u8]> {
-    let slices: Vec<&[u8]> = self.chunks.iter().map(|chunk| chunk.as_slice()).collect();
-    slices.into_iter()
+    self.chunks.iter().map(ByteChunk::as_slice)
   }
 }
 

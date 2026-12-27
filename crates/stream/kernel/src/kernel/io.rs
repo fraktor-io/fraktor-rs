@@ -20,6 +20,7 @@
 
 mod byte_reader;
 mod byte_string_parser_stage;
+mod contiguous_bytes;
 mod file_sink_stage;
 mod file_source_stage;
 mod illegal_argument_error;
@@ -43,6 +44,7 @@ mod truncation;
 
 pub use byte_reader::ByteReader;
 pub use byte_string_parser_stage::ByteStringParserStage;
+pub(super) use contiguous_bytes::contiguous_bytes;
 pub use file_sink_stage::FileSinkStage;
 pub use file_source_stage::FileSourceStage;
 pub use illegal_argument_error::IllegalArgumentError;

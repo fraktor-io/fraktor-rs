@@ -24,6 +24,7 @@ use fraktor_stream_port::{DeflateCodecFactoryPort, DeflateFlush, DeflaterPort};
 use crate::kernel::{
   compression::{codec_call, Compressor},
   error::StreamError,
+  io::contiguous_bytes,
 };
 
 /// `Deflater.BEST_COMPRESSION`, the level of `Compression.deflate` and `Compression.gzip`.
@@ -53,7 +54,7 @@ impl DeflateCompressor {
   }
 
   fn compress_input(&mut self, input: &ByteString) -> Result<ByteString, StreamError> {
-    self.deflate(&input.to_vec(), DeflateFlush::None)
+    self.deflate(&contiguous_bytes(input), DeflateFlush::None)
   }
 
   fn finish_stream(&mut self) -> Result<ByteString, StreamError> {

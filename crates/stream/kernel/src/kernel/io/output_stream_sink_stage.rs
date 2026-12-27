@@ -26,7 +26,7 @@ use crate::kernel::{
   dsl::Sink,
   error::StreamError,
   graph_ops::{GraphFragment, GraphStage},
-  io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
+  io::{close_port, contiguous_bytes, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
   shape::{Inlet, InletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
@@ -92,7 +92,7 @@ impl OutputStreamSinkState {
 
   fn write(&mut self, bytes: &ByteString) -> Result<(), StreamError> {
     let Some(stream) = self.stream.as_mut() else { return Ok(()) };
-    port_call(|| stream.write_all(&bytes.to_vec()))?;
+    port_call(|| stream.write_all(&contiguous_bytes(bytes)))?;
     if self.auto_flush {
       port_call(|| stream.flush())?;
     }
