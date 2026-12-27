@@ -27,7 +27,9 @@
 //!
 //! After each step the driver reads who holds the lock, how often, and who
 //! stands in line from the cell itself, and compares them, and where each
-//! thread stopped, with the model.
+//! thread stopped, with the model. It reads the live borrows from the cell as
+//! well (#2871). A thread borrows from the first level that it took, which
+//! outlives every other one, and the refusals are the panics of the cell.
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -36,7 +38,8 @@ use alloc::rc::Rc;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
-use core::mem;
+use core::marker::PhantomData;
+use core::mem::{self, ManuallyDrop};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
@@ -47,18 +50,20 @@ use std::thread;
 use std::thread_local;
 
 use fraktor_actor_port::{sync::LockFactory, ExecutionHost, WakeSignal};
-use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
+use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::{go_unnamed, stage_waits, StagedHost, Waits};
+use super::{go_unnamed, stage_waits, Borrowed, BorrowedRef, StagedHost, Waits};
 use crate::kernel::sync::{Arc, Entered, ReentrantCell, Suspended};
 use crate::kernel::tests::{
-  assert_rejects_mutants, dilated, pick_bool, pick_value, run_mbt, CondvarSignal, StdLockFactory, TraceMutant,
+  assert_rejects_cached_mutants, assert_rejects_mutants, dilated, pick_bool, pick_value, replay_mbt, replay_mbt_in,
+  resolve_seed, CondvarSignal, StdLockFactory, TraceMutant,
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt";
-const SEED: &str = "0x2535";
+/// Its walks take every step that `matches_the_model` counts.
+const SEED: &str = "0x17";
 const SAMPLES: usize = 200;
 const STEPS: usize = 30;
 /// The contexts, and whether the host names them.
@@ -89,6 +94,8 @@ struct Lock {
   raised: BTreeSet<String>,
   raising: BTreeMap<String, String>,
   answer: BTreeMap<String, String>,
+  readers: usize,
+  writer: bool,
 }
 
 /// What a thread does next.
@@ -100,6 +107,10 @@ enum Order {
   Unwind,
   Suspend,
   Resume,
+  BorrowShared,
+  BorrowExclusive,
+  ReturnShared,
+  ReturnExclusive,
   /// The thread goes on from where it stopped inside a call, after the end of
   /// its limit when `time_is_over`.
   GoOn {
@@ -226,8 +237,29 @@ fn unless_it_unwinds<R>(call: impl FnOnce() -> R) -> Option<R> {
   }
 }
 
+/// Runs `call`, and returns `None` when the cell refuses it with one of
+/// `refusals`.
+fn unless_refused<R>(refusals: &[&str], call: impl FnOnce() -> R) -> Option<R> {
+  match panic::catch_unwind(AssertUnwindSafe(call)) {
+    | Ok(value) => Some(value),
+    | Err(payload) if payload.downcast_ref::<&str>().is_some_and(|text| refusals.contains(text)) => None,
+    | Err(payload) => panic::resume_unwind(payload),
+  }
+}
+
+const READ_REFUSED: &str = "re-entrant read from inside a mutable borrow of the same cell";
+const WRITE_REFUSED: &str = "re-entrant use from inside a borrow of the same cell";
+const SUSPEND_REFUSED: &str = "cannot suspend a re-entrant cell while a borrow is still active";
+
 /// The life of one thread: it makes the calls that it is told to make.
 fn play(cell: &ReentrantCell<()>, stage: &Stage) {
+  // The first level of the thread, to borrow from: it never drops, so it takes
+  // and gives back nothing. The model lets the thread borrow only while it holds
+  // a level, and keeps its first one while a borrow lives.
+  let first =
+    ManuallyDrop::new(Entered { cell, context: StagedHost.context_id(), on_this_thread: PhantomData::<*const ()> });
+  let mut readers: Vec<BorrowedRef<'_, ()>> = Vec::new();
+  let mut writer: Option<Borrowed<'_, ()>> = None;
   let mut levels: Vec<Entered<'_, ()>> = Vec::new();
   let mut suspended: Option<Suspended<'_, ()>> = None;
   while let Some(order) = stage.stop(At::Out) {
@@ -250,26 +282,48 @@ fn play(cell: &ReentrantCell<()>, stage: &Stage) {
       },
       | Order::Unwind => {
         let held = mem::take(&mut levels);
+        let borrows = (mem::take(&mut readers), writer.take());
         stage.levels.set(0);
         unless_it_unwinds(move || {
           let _held = held;
+          // The borrows drop before the levels, as they do in a call.
+          let _borrows = borrows;
           panic::resume_unwind(Box::new(Unwinding));
         });
       },
       | Order::Suspend => {
+        let level = levels.pop().expect("the thread holds a level");
+        // Where the call stops, it has given every level back.
         stage.levels.set(0);
-        stage.suspended.set(levels.len());
-        suspended = levels.pop().map(Entered::suspend);
+        stage.suspended.set(levels.len() + 1);
+        suspended = unless_refused(&[SUSPEND_REFUSED], || level.suspend());
+        if suspended.is_none() {
+          stage.answer.set("suspend refused");
+        }
       },
       | Order::Resume => {
         levels.extend(suspended.take().map(Suspended::resume));
         stage.answer.set("entered");
       },
+      | Order::BorrowShared => {
+        let borrow = unless_refused(&[READ_REFUSED], || first.borrow_ref());
+        stage.answer.set(if borrow.is_some() { "borrowed" } else { "borrow refused" });
+        readers.extend(borrow);
+      },
+      | Order::BorrowExclusive => {
+        let borrow = unless_refused(&[WRITE_REFUSED], || first.borrow());
+        stage.answer.set(if borrow.is_some() { "borrowed" } else { "borrow refused" });
+        writer = borrow.or(writer);
+      },
+      | Order::ReturnShared => drop(readers.pop()),
+      | Order::ReturnExclusive => writer = None,
       | Order::GoOn { .. } | Order::BreakOff => panic!("the thread is not inside a call"),
     }
     stage.suspended.set(suspended.as_ref().map_or(0, |suspended| suspended.levels));
     stage.levels.set(if suspended.is_some() { 0 } else { levels.len() });
   }
+  // The borrows end before the levels do.
+  drop((readers, writer));
   // This takes the enclosing levels back, before `levels` gives them back.
   drop(suspended);
 }
@@ -326,6 +380,11 @@ struct Reached {
   raises_passed_on: AtomicUsize,
   raises_by_an_unwinding_holder: AtomicUsize,
   locks_taken_back_twice: AtomicUsize,
+  readers_together: AtomicUsize,
+  reads_refused: AtomicUsize,
+  writes_refused: AtomicUsize,
+  suspensions_refused: AtomicUsize,
+  borrows_ended_by_an_unwind: AtomicUsize,
 }
 
 struct ReentrantLockDriver {
@@ -390,6 +449,12 @@ impl ReentrantLockDriver {
     counter(&self.reached).fetch_add(usize::from(reached), Ordering::Relaxed);
   }
 
+  /// How many shared borrows live, and whether an exclusive one does.
+  fn borrows(&self) -> (usize, bool) {
+    let borrows = self.cell.borrows.load(Ordering::SeqCst);
+    (usize::try_from(borrows).unwrap_or(0), borrows < 0)
+  }
+
   /// Counts what the step that `c` just made was good for.
   fn count_step(&self, action: &str, c: &str) -> Result {
     let told = self.told(c)?;
@@ -401,6 +466,11 @@ impl ReentrantLockDriver {
     self.count(|reached| &reached.raises_passed_on, action == "breakOff" && is_raising);
     self.count(|reached| &reached.raises_by_an_unwinding_holder, action == "unwind" && is_raising);
     self.count(|reached| &reached.locks_taken_back_twice, action == "wake" && entered && told.levels == 2);
+    self.count(|reached| &reached.readers_together, self.borrows().0 > 1);
+    let is_refused = told.answer == "borrow refused";
+    self.count(|reached| &reached.reads_refused, action == "borrowShared" && is_refused);
+    self.count(|reached| &reached.writes_refused, action == "borrowExclusive" && is_refused);
+    self.count(|reached| &reached.suspensions_refused, action == "suspend" && told.answer == "suspend refused");
     let late = |worker: &Worker| matches!(worker.told.at, At::Raising(address) if self.sleeper(address) == LATE);
     self.count(|reached| &reached.late_raises, self.workers.values().any(late));
     Ok(())
@@ -422,6 +492,7 @@ impl State<ReentrantLockDriver> for ReentrantLockState {
     };
     let of_each = |told: fn(&Told) -> usize| driver.workers.iter().map(|(c, w)| (c.clone(), told(&w.told))).collect();
     let place = driver.places();
+    let (readers, writer) = driver.borrows();
     let is_raised = |(c, worker): &(&String, &Worker)| {
       place.get(*c).is_some_and(|place| *place > 0) && worker.bed.raised.load(Ordering::SeqCst)
     };
@@ -443,6 +514,8 @@ impl State<ReentrantLockDriver> for ReentrantLockState {
           .collect(),
         answer: driver.workers.iter().map(|(c, worker)| (c.clone(), worker.told.answer.to_string())).collect(),
         place,
+        readers,
+        writer,
       },
     })
   }
@@ -468,6 +541,7 @@ impl ReplayDriver for ReentrantLockDriver {
       return Ok(());
     }
     let c = pick_value::<String>(step, "c")?;
+    let was_borrowed = self.borrows() != (0, false);
     match action {
       | "enter" => self.tell(&c, Order::Enter { within: pick_bool(step, "within")? })?,
       | "stand" => self.go_on(&c, pick_bool(step, "timeIsOver")?)?,
@@ -478,8 +552,13 @@ impl ReplayDriver for ReentrantLockDriver {
       | "unwind" => self.tell(&c, Order::Unwind)?,
       | "suspend" => self.tell(&c, Order::Suspend)?,
       | "resume" => self.tell(&c, Order::Resume)?,
+      | "borrowShared" => self.tell(&c, Order::BorrowShared)?,
+      | "borrowExclusive" => self.tell(&c, Order::BorrowExclusive)?,
+      | "returnShared" => self.tell(&c, Order::ReturnShared)?,
+      | "returnExclusive" => self.tell(&c, Order::ReturnExclusive)?,
       | action => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
+    self.count(|reached| &reached.borrows_ended_by_an_unwind, action == "unwind" && was_borrowed);
     self.count_step(action, &c)
   }
 
@@ -496,12 +575,10 @@ impl Driver for ReentrantLockDriver {
   }
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn reentrant_lock_mbt() {
+fn matches_the_model(replay: impl FnOnce(ReentrantLockDriver) -> Result) {
   let driver = ReentrantLockDriver::default();
   let reached = Arc::clone(&driver.reached);
-  run_mbt("reentrant_lock_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
+  replay(driver).unwrap_or_else(|error| panic!("{error:#}"));
   for (step, count) in [
     ("took the lock after a raise", &reached.waits_ended_by_a_raise),
     ("took the lock at a look that nobody asked for", &reached.looks_without_a_raise),
@@ -510,91 +587,149 @@ fn reentrant_lock_mbt() {
     ("passed a raise on from a wait that unwound", &reached.raises_passed_on),
     ("raised the first in line from a holder that unwound", &reached.raises_by_an_unwinding_holder),
     ("took the lock back at two levels", &reached.locks_taken_back_twice),
+    ("had two shared borrows at a time", &reached.readers_together),
+    ("was refused a shared borrow beside an exclusive one", &reached.reads_refused),
+    ("was refused an exclusive borrow beside another one", &reached.writes_refused),
+    ("was refused a suspension beside a borrow", &reached.suspensions_refused),
+    ("ended a borrow with an unwind", &reached.borrows_ended_by_an_unwind),
   ] {
     assert!(count.load(Ordering::Relaxed) > 0, "no trace {step}");
   }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn reentrant_lock_mbt() {
+  matches_the_model(|driver| replay_mbt("reentrant_lock_mbt", SPEC, None, &resolve_seed(SEED), SAMPLES, STEPS, driver));
+}
+
+#[test]
+fn reentrant_lock_matches_cached_walks() {
+  let bounds = (SEED, SAMPLES, STEPS);
+  matches_the_model(|driver| replay_mbt_in(ReplayMode::Cache, "reentrant_lock_mbt", SPEC, None, bounds, driver));
 }
 
 type Mutant = TraceMutant<'static, ReentrantLockState>;
 
 // Negative controls: each mutant is a lock that breaks one of its promises,
 // and the real cell rejects its traces at the first state that differs.
+fn mutants() -> [Mutant; 14] {
+  [
+    // Whoever frees the lock raises nobody.
+    Mutant {
+      name: "leave-without-a-raise",
+      from: "val first = if (st.holder == NOBODY) firstInLine(st) else NOBODY",
+      to: "val first = NOBODY",
+      differs: |model, rust| model.s.doing != rust.s.doing,
+    },
+    // A context whose time is over goes away without a look at the lock,
+    // which may be free by then.
+    Mutant {
+      name: "give-up-without-a-look",
+      from: "    if (letsIn(st, c)) entered(st, c)\n    else if (timeIsOver) goneAway(st, c)\n",
+      to: "    if (timeIsOver) goneAway(st, c)\n    else if (letsIn(st, c)) entered(st, c)\n",
+      differs: |model, rust| model.s.answer != rust.s.answer,
+    },
+    // A context whose time is over goes away, and stays in line.
+    Mutant {
+      name: "give-up-in-line",
+      from: "    else if (timeIsOver) goneAway(st, c)\n",
+      to: "    else if (timeIsOver) { ...goneAway(st, c), place: st.place }\n",
+      differs: |model, rust| model.s.place != rust.s.place,
+    },
+    // A context whose time is over takes the lock that is free by then, and
+    // tells that it gave up.
+    Mutant {
+      name: "give-up-with-the-lock",
+      from: "    if (letsIn(st, c)) entered(st, c)\n    else if (timeIsOver) goneAway(st, c)\n",
+      to: "    if (letsIn(st, c)) { ...entered(st, c), answer: st.answer.set(c, if (timeIsOver) \"gave up\" else \"entered\") }\n    else if (timeIsOver) goneAway(st, c)\n",
+      differs: |model, rust| model.s.answer != rust.s.answer,
+    },
+    // The holder is taken for another context when it comes again.
+    Mutant {
+      name: "enter-again-as-another",
+      from: "st.holder == NOBODY or (st.holder == c and not(UNNAMED.contains(c)))",
+      to: "st.holder == NOBODY",
+      differs: |model, rust| model.s.doing != rust.s.doing,
+    },
+    // A context without a name is taken for the holder that has none either.
+    Mutant {
+      name: "take-one-unnamed-for-another",
+      from: "(st.holder == c and not(UNNAMED.contains(c)))",
+      to: "(if (UNNAMED.contains(c)) UNNAMED.contains(st.holder) else st.holder == c)",
+      differs: |model, rust| model.s.levels != rust.s.levels,
+    },
+    // The first look and the place in line are two sections, and the holder
+    // leaves between them.
+    Mutant {
+      name: "stand-without-a-look",
+      from: "s' = looked(s, c, timeIsOver),",
+      to: "s' = { ...s, place: s.place.set(c, lineLength(s) + 1), doing: s.doing.set(c, \"asleep\") },",
+      differs: |model, rust| model.s.place != rust.s.place,
+    },
+    // The first level that the holder gives back frees the lock.
+    Mutant {
+      name: "leave-frees-every-level",
+      from: "holder: if (st.depth == levels) NOBODY else st.holder,",
+      to: "holder: NOBODY,",
+      differs: |model, rust| model.s.holder != rust.s.holder,
+    },
+    // A wait that unwinds keeps the raise that it got.
+    Mutant {
+      name: "break-off-without-a-raise",
+      from: "s' = passedOn({ ...steppedOut(s, c), answer: s.answer.set(c, \"broke off\") }, c),",
+      to: "s' = { ...steppedOut(s, c), doing: s.doing.set(c, \"out\"), answer: s.answer.set(c, \"broke off\") },",
+      differs: |model, rust| model.s.doing != rust.s.doing,
+    },
+    // A reader gets in beside the writer.
+    Mutant {
+      name: "read-beside-a-writer",
+      from: "if (st.writer) answered(st, c, \"borrow refused\")",
+      to: "if (false) st",
+      differs: |model, rust| (model.s.readers, rust.s.readers) == (1, 0) && rust.s.writer,
+    },
+    // A writer gets in beside the readers.
+    Mutant {
+      name: "write-beside-a-reader",
+      from: "if (st.writer or st.readers > 0) answered(st, c, \"borrow refused\")",
+      to: "if (st.writer) answered(st, c, \"borrow refused\")",
+      differs: |model, rust| model.s.writer && !rust.s.writer && rust.s.readers > 0,
+    },
+    // The first reader that returns its borrow ends those of the others.
+    Mutant {
+      name: "return-ends-every-reader",
+      from: "readers: s.readers - 1",
+      to: "readers: 0",
+      differs: |model, rust| (model.s.readers, rust.s.readers) == (0, 1),
+    },
+    // The holder frees the lock while a borrow lives.
+    Mutant {
+      name: "suspend-beside-a-borrow",
+      from: "if (isBorrowed(st)) answered(givenBack(st, c, 1), c, \"suspend refused\")",
+      to: "if (false) st",
+      differs: |model, rust| model.s.holder == NOBODY && rust.s.holder != NOBODY && model.s.suspended != rust.s.suspended,
+    },
+    // A holder that unwinds leaves its borrows behind.
+    Mutant {
+      name: "unwind-keeps-the-borrows",
+      from: "s' = passedOn({ ...givenBack(s, c, s.levels.get(c)), readers: 0, writer: false }, c),",
+      to: "s' = passedOn(givenBack(s, c, s.levels.get(c)), c),",
+      differs: |model, rust| {
+        (model.s.readers > 0 || model.s.writer) && (rust.s.readers, rust.s.writer) == (0, false)
+      },
+    },
+  ]
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn reentrant_lock_mbt_rejects_each_mutant() {
-  assert_rejects_mutants(
-    "reentrant_lock_mbt",
-    SPEC,
-    None,
-    (SEED, SAMPLES, STEPS),
-    &[
-      // Whoever frees the lock raises nobody.
-      Mutant {
-        name: "leave-without-a-raise",
-        from: "val first = if (st.holder == NOBODY) firstInLine(st) else NOBODY",
-        to: "val first = NOBODY",
-        differs: |model, rust| model.s.doing != rust.s.doing,
-      },
-      // A context whose time is over goes away without a look at the lock,
-      // which may be free by then.
-      Mutant {
-        name: "give-up-without-a-look",
-        from: "    if (letsIn(st, c)) entered(st, c)\n    else if (timeIsOver) goneAway(st, c)\n",
-        to: "    if (timeIsOver) goneAway(st, c)\n    else if (letsIn(st, c)) entered(st, c)\n",
-        differs: |model, rust| model.s.answer != rust.s.answer,
-      },
-      // A context whose time is over goes away, and stays in line.
-      Mutant {
-        name: "give-up-in-line",
-        from: "    else if (timeIsOver) goneAway(st, c)\n",
-        to: "    else if (timeIsOver) { ...goneAway(st, c), place: st.place }\n",
-        differs: |model, rust| model.s.place != rust.s.place,
-      },
-      // A context whose time is over takes the lock that is free by then, and
-      // tells that it gave up.
-      Mutant {
-        name: "give-up-with-the-lock",
-        from: "    if (letsIn(st, c)) entered(st, c)\n    else if (timeIsOver) goneAway(st, c)\n",
-        to: "    if (letsIn(st, c)) { ...entered(st, c), answer: st.answer.set(c, if (timeIsOver) \"gave up\" else \"entered\") }\n    else if (timeIsOver) goneAway(st, c)\n",
-        differs: |model, rust| model.s.answer != rust.s.answer,
-      },
-      // The holder is taken for another context when it comes again.
-      Mutant {
-        name: "enter-again-as-another",
-        from: "st.holder == NOBODY or (st.holder == c and not(UNNAMED.contains(c)))",
-        to: "st.holder == NOBODY",
-        differs: |model, rust| model.s.doing != rust.s.doing,
-      },
-      // A context without a name is taken for the holder that has none either.
-      Mutant {
-        name: "take-one-unnamed-for-another",
-        from: "(st.holder == c and not(UNNAMED.contains(c)))",
-        to: "(if (UNNAMED.contains(c)) UNNAMED.contains(st.holder) else st.holder == c)",
-        differs: |model, rust| model.s.levels != rust.s.levels,
-      },
-      // The first look and the place in line are two sections, and the holder
-      // leaves between them.
-      Mutant {
-        name: "stand-without-a-look",
-        from: "s' = looked(s, c, timeIsOver),",
-        to: "s' = { ...s, place: s.place.set(c, lineLength(s) + 1), doing: s.doing.set(c, \"asleep\") },",
-        differs: |model, rust| model.s.place != rust.s.place,
-      },
-      // The first level that the holder gives back frees the lock.
-      Mutant {
-        name: "leave-frees-every-level",
-        from: "holder: if (st.depth == levels) NOBODY else st.holder,",
-        to: "holder: NOBODY,",
-        differs: |model, rust| model.s.holder != rust.s.holder,
-      },
-      // A wait that unwinds keeps the raise that it got.
-      Mutant {
-        name: "break-off-without-a-raise",
-        from: "s' = passedOn({ ...steppedOut(s, c), answer: s.answer.set(c, \"broke off\") }, c),",
-        to: "s' = { ...steppedOut(s, c), doing: s.doing.set(c, \"out\"), answer: s.answer.set(c, \"broke off\") },",
-        differs: |model, rust| model.s.doing != rust.s.doing,
-      },
-    ],
-    ReentrantLockDriver::default,
-  );
+  let bounds = (SEED, SAMPLES, STEPS);
+  assert_rejects_mutants("reentrant_lock_mbt", SPEC, None, bounds, &mutants(), ReentrantLockDriver::default);
+}
+
+#[test]
+fn reentrant_lock_rejects_each_cached_mutant() {
+  let bounds = (SEED, SAMPLES, STEPS);
+  assert_rejects_cached_mutants("reentrant_lock_mbt", SPEC, None, bounds, &mutants(), ReentrantLockDriver::default);
 }

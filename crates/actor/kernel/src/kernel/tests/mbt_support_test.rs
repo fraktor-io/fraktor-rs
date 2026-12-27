@@ -201,6 +201,29 @@ pub(crate) fn replay_mbt<D>(
 where
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
+  replay_mbt_in(
+    ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"),
+    test_name,
+    spec,
+    main,
+    (seed, max_samples, max_steps),
+    driver,
+  )
+}
+
+/// [`replay_mbt`] in `mode`, whatever `FRAKTOR_MBT_MODE` names. A test that
+/// needs no quint CLI takes the traces of the ITF cache this way.
+pub(crate) fn replay_mbt_in<D>(
+  mode: ReplayMode,
+  test_name: &str,
+  spec: &str,
+  main: Option<&str>,
+  (seed, max_samples, max_steps): (&str, usize, usize),
+  driver: D,
+) -> Result
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   let config = Config {
     test_name: test_name.to_string(),
     gen_config: RunConfig {
@@ -213,7 +236,7 @@ where
       seed: seed.to_string(),
     },
   };
-  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+  if mode == ReplayMode::Cache {
     ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, driver)
   } else {
     run_test(driver, config)
@@ -380,6 +403,7 @@ pub(crate) struct TraceMutant<'a, S> {
 /// and the replay must stop at the first state where the model and the
 /// implementation differ, on the difference the mutant names (#739, #979).
 struct MutantTarget<'a> {
+  mode: ReplayMode,
   test_name: &'a str,
   spec: &'a str,
   main: Option<&'a str>,
@@ -397,7 +421,30 @@ pub(crate) fn assert_rejects_mutants<D>(
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
   let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
-  let target = MutantTarget { test_name, spec, main, bounds: (seed, max_samples, max_steps) };
+  let target = MutantTarget {
+    mode: ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"),
+    test_name,
+    spec,
+    main,
+    bounds: (seed, max_samples, max_steps),
+  };
+  reject_each_mutant(&target, &unfixed, default_trace_start, driver);
+}
+
+/// [`assert_rejects_mutants`] on the traces of the ITF cache, whatever
+/// `FRAKTOR_MBT_MODE` names, for a test that needs no quint CLI.
+pub(crate) fn assert_rejects_cached_mutants<D>(
+  test_name: &str,
+  spec: &str,
+  main: Option<&str>,
+  bounds: (&str, usize, usize),
+  mutants: &[TraceMutant<'_, <D as Driver>::State>],
+  driver: impl Fn() -> D,
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
+  let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
+  let target = MutantTarget { mode: ReplayMode::Cache, test_name, spec, main, bounds };
   reject_each_mutant(&target, &unfixed, default_trace_start, driver);
 }
 
@@ -429,7 +476,8 @@ pub(crate) fn assert_rejects_mutants_with_main_and_start<D>(
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
   let unfixed: Vec<_> = mutants.iter().map(|mutant| (mutant, None)).collect();
-  let target = MutantTarget { test_name, spec, main, bounds };
+  let target =
+    MutantTarget { mode: ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"), test_name, spec, main, bounds };
   reject_each_mutant(&target, &unfixed, is_trace_start, driver);
 }
 
@@ -447,7 +495,8 @@ pub(crate) fn assert_rejects_mutants_at<D>(
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
   let fixed: Vec<_> = mutants.iter().map(|(mutant, at)| (mutant, Some(*at))).collect();
-  let target = MutantTarget { test_name, spec, main, bounds };
+  let target =
+    MutantTarget { mode: ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"), test_name, spec, main, bounds };
   reject_each_mutant(&target, &fixed, default_trace_start, driver);
 }
 
@@ -463,7 +512,8 @@ pub(crate) fn assert_rejects_mutants_at_with_start<D>(
   D: Driver + ReplayDriver<State = <D as Driver>::State>,
 {
   let fixed: Vec<_> = mutants.iter().map(|(mutant, at)| (mutant, Some(*at))).collect();
-  let target = MutantTarget { test_name, spec, main: None, bounds };
+  let target =
+    MutantTarget { mode: ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"), test_name, spec, main: None, bounds };
   reject_each_mutant(&target, &fixed, is_trace_start, driver);
 }
 
@@ -479,7 +529,7 @@ fn reject_each_mutant<D>(
   let source = fs::read_to_string(target.spec).expect("read the spec");
   let spec_dir = Path::new(target.spec).parent().expect("a spec directory");
   let file = Path::new(target.spec).file_name().expect("a spec file").to_owned();
-  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
+  let cache_mode = target.mode == ReplayMode::Cache;
   assert_all_rejected(mutants.iter().map(|&(&TraceMutant { name, from, to, differs }, at)| {
     assert_eq!(source.matches(from).count(), 1, "the {name} mutation names one place in {}", target.spec);
     let dir = TempDir::new(&format!("fraktor-actor-mutant-{name}"));
@@ -516,7 +566,7 @@ fn reject_each_mutant<D>(
     };
     let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
     rejected_with_expectation(&label, driver(), expectation, |observed| {
-      replay_mbt(&label, path, target.main, seed, max_samples, max_steps, observed)
+      replay_mbt_in(target.mode, &label, path, target.main, target.bounds, observed)
     })
   }));
 }

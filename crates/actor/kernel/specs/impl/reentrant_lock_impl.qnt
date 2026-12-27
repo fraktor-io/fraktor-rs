@@ -38,6 +38,14 @@
 // two parts of the last kind belong together: a raise that comes between them
 // stays, and only makes the context look once more.
 //
+// The holder reaches the value behind the lock by a borrow: many shared ones at a
+// time, or one exclusive one (#2871). Scala has no borrows. Pekko's callers read and
+// change the queue directly while they hold the lock (BoundedBlockingQueue.scala:56-57,
+// :72-73), and `notFull.await()` (:60) gives the lock up at every level. A borrow that
+// would alias another one, and a suspension beside a live borrow, are refused with a
+// panic. A borrow keeps the level that it came from, as the borrow checker sees to, so
+// no context leaves or suspends its last level beside a borrow.
+//
 // (c) Correspondence with the production code:
 //
 //   State variable | Production state
@@ -52,7 +60,10 @@
 //   limited        | The call is `enter_within`, not `enter`
 //   raised         | Whose signals in the line are raised and not lowered yet
 //   raising        | Whose signal a context is about to raise
-//   answer         | What the last call that takes the lock told
+//   answer         | What the last call that takes the lock, borrows or suspends told
+//   readers        | `ReentrantCell.borrows` while it is above 0, else 0
+//   writer         | `ReentrantCell.borrows` is -1
+//   seen           | What a user of the cell sees: the state of `reentrant_lock_rules`
 //
 //   Action               | Production code step
 //   ---------------------+-----------------------------------------------------
@@ -63,12 +74,16 @@
 //   lookUnasked          | longest sleep, and `Place::look` follows
 //   breakOff             | `WakeSignal::wait` unwinds: `Place` drops
 //   leave, unwind        | `Entered` drops: at the end of a section, or while it unwinds
-//   suspend              | `Entered::suspend`
+//   suspend              | `Entered::suspend`, which unwinds beside a live borrow
+//   borrowShared         | `Entered::borrow_ref`, with or without its panic
+//   borrowExclusive      | `Entered::borrow`, with or without its panic
+//   returnShared         | `BorrowedRef` drops
+//   returnExclusive      | `Borrowed` drops
 //   raise                | `WakeSignal::notify`
 //
 // (a) Negative controls: each `bug...` action is a mistake that breaks a part of
 //     `invariant`, as the `...IsFoundTest` run named after it shows. Every part
-//     is broken by one of them.
+//     is broken by one of them. The model keeps the contract `reentrant_lock_rules`.
 // (b) Reachability: the `saw...` values, for `quint run --witnesses`.
 //
 // `quint verify` checks `reentrant_lock_induction`, at the end of this file. It
@@ -82,6 +97,7 @@
 //     that went away. Such a raise (`LATE`) changes neither the lock nor the line.
 //   - A context without a name does not come again while it holds the lock: it
 //     would wait for itself, and the trace would end there.
+//   - Up to 2 shared borrows live together. The panic at `isize::MAX` is out of reach.
 //   - Between `suspend` and `resume` a context does nothing with the cell. A unit
 //     test drops the `Suspended` in an unwind.
 //   - Pekko's queue lets an interrupt end the wait for its lock
@@ -94,6 +110,8 @@
 //   - Which value a borrow sees belongs to the memory orders, which a model does
 //     not have. loom checks them (tools/kernel-loom-tests/src/reentrant_wait.rs).
 module reentrant_lock {
+  import reentrant_lock_rules as contract from "../boundary/reentrant_lock_rules"
+
   type Context = str
 
   pure val CONTEXTS = Set("A", "B", "C")
@@ -103,8 +121,11 @@ module reentrant_lock {
   // Where a raise goes whose signal nobody sleeps on any more.
   pure val LATE = "late"
   pure val MAX_LEVELS = 2
+  pure val MAX_READERS = 2
   pure val DOINGS = Set("out", "refused", "asleep", "raising")
-  pure val ANSWERS = Set("", "entered", "gave up", "broke off")
+  // The answers of a call that ended without the lock, or of none.
+  pure val WITHOUT_THE_LOCK = Set("", "gave up", "broke off")
+  pure val ANSWERS = WITHOUT_THE_LOCK.union(Set("entered", "borrowed", "borrow refused", "suspend refused"))
 
   type State = {
     holder: Context,
@@ -117,11 +138,14 @@ module reentrant_lock {
     raised: Set[Context],
     raising: Context -> Context,
     answer: Context -> str,
+    readers: int,
+    writer: bool,
   }
 
   var s: State
+  var seen: contract::Contract
 
-  action init = s' = {
+  pure val fresh: State = {
     holder: NOBODY,
     depth: 0,
     place: CONTEXTS.mapBy(_ => 0),
@@ -132,7 +156,11 @@ module reentrant_lock {
     raised: Set(),
     raising: CONTEXTS.mapBy(_ => NOBODY),
     answer: CONTEXTS.mapBy(_ => ""),
+    readers: 0,
+    writer: false,
   }
+
+  action init = all { s' = fresh, seen' = contract::fresh(CONTEXTS) }
 
   pure def isInLine(st: State, c: Context): bool = st.place.get(c) > 0
   pure def lineLength(st: State): int = CONTEXTS.filter(c => isInLine(st, c)).size()
@@ -218,6 +246,31 @@ module reentrant_lock {
   pure def woken(st: State, c: Context, timeIsOver: bool): State =
     looked({ ...st, raised: st.raised.exclude(Set(c)) }, c, timeIsOver)
 
+  // What `c` shows the user of the cell when it tries to take the lock.
+  pure def shownByATry(shown: contract::Contract, st: State, c: Context): contract::Contract =
+    if (letsIn(st, c)) contract::enter(shown, c, wanted(st, c)) else shown
+
+  pure def isBorrowed(st: State): bool = st.writer or st.readers > 0
+
+  // A borrow keeps the level it came from, which may be the first one of `c`.
+  pure def mayGiveUpALevel(st: State, c: Context): bool = st.levels.get(c) > (if (isBorrowed(st)) 1 else 0)
+
+  pure def answered(st: State, c: Context, answer: str): State = { ...st, answer: st.answer.set(c, answer) }
+
+  pure def readBy(st: State, c: Context): State =
+    if (st.writer) answered(st, c, "borrow refused")
+    else answered({ ...st, readers: st.readers + 1 }, c, "borrowed")
+
+  pure def writtenBy(st: State, c: Context): State =
+    if (st.writer or st.readers > 0) answered(st, c, "borrow refused")
+    else answered({ ...st, writer: true }, c, "borrowed")
+
+  // `c` frees the lock at every level. Beside a borrow the call unwinds instead, and
+  // the unwind gives back the one level that it was called on.
+  pure def suspendedBy(st: State, c: Context): State =
+    if (isBorrowed(st)) answered(givenBack(st, c, 1), c, "suspend refused")
+    else { ...givenBack(st, c, st.levels.get(c)), suspended: st.suspended.set(c, st.levels.get(c)) }
+
   def isOut(c: Context): bool = s.doing.get(c) == "out"
   def isAsleep(c: Context): bool = s.doing.get(c) == "asleep"
   def hasRoom(c: Context): bool = s.suspended.get(c) == 0 and s.levels.get(c) < roomOf(c)
@@ -226,18 +279,21 @@ module reentrant_lock {
     isOut(c),
     hasRoom(c),
     s' = tried(s, c, within),
+    seen' = shownByATry(seen, s, c),
   }
 
   action stand(c: Context, timeIsOver: bool): bool = all {
     s.doing.get(c) == "refused",
     timeIsOver implies s.limited.contains(c),
     s' = looked(s, c, timeIsOver),
+    seen' = shownByATry(seen, s, c),
   }
 
   action wake(c: Context): bool = all {
     isAsleep(c),
     s.raised.contains(c),
     s' = woken(s, c, false),
+    seen' = shownByATry(seen, s, c),
   }
 
   // The end of the limit may come together with a raise.
@@ -245,42 +301,80 @@ module reentrant_lock {
     isAsleep(c),
     s.limited.contains(c),
     s' = woken(s, c, true),
+    seen' = shownByATry(seen, s, c),
   }
 
   action lookUnasked(c: Context): bool = all {
     isAsleep(c),
     not(s.raised.contains(c)),
     s' = woken(s, c, false),
+    seen' = shownByATry(seen, s, c),
   }
 
   action breakOff(c: Context): bool = all {
     isAsleep(c),
     s.suspended.get(c) == 0,
     s' = passedOn({ ...steppedOut(s, c), answer: s.answer.set(c, "broke off") }, c),
+    seen' = seen,
   }
 
   action leave(c: Context): bool = all {
     isOut(c),
-    s.levels.get(c) > 0,
+    mayGiveUpALevel(s, c),
     s' = passedOn(givenBack(s, c, 1), c),
+    seen' = contract::leave(seen, c, 1),
   }
 
   action unwind(c: Context): bool = all {
     isOut(c),
     s.levels.get(c) > 0,
-    s' = passedOn(givenBack(s, c, s.levels.get(c)), c),
+    s' = passedOn({ ...givenBack(s, c, s.levels.get(c)), readers: 0, writer: false }, c),
+    seen' = contract::leave(contract::returnAll(seen), c, s.levels.get(c)),
   }
 
   action suspend(c: Context): bool = all {
     isOut(c),
-    s.levels.get(c) > 0,
-    s' = passedOn({ ...givenBack(s, c, s.levels.get(c)), suspended: s.suspended.set(c, s.levels.get(c)) }, c),
+    mayGiveUpALevel(s, c),
+    s' = passedOn(suspendedBy(s, c), c),
+    seen' = contract::leave(seen, c, if (isBorrowed(s)) 1 else s.levels.get(c)),
   }
 
   action resume(c: Context): bool = all {
     isOut(c),
     s.suspended.get(c) > 0,
     s' = tried(s, c, false),
+    seen' = shownByATry(seen, s, c),
+  }
+
+  action borrowShared(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    s.readers < MAX_READERS,
+    s' = readBy(s, c),
+    seen' = if (s.writer) seen else contract::read(seen),
+  }
+
+  action borrowExclusive(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    s' = writtenBy(s, c),
+    seen' = if (isBorrowed(s)) seen else contract::write(seen),
+  }
+
+  action returnShared(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    s.readers > 0,
+    s' = { ...s, readers: s.readers - 1 },
+    seen' = contract::returnRead(seen),
+  }
+
+  action returnExclusive(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    s.writer,
+    s' = { ...s, writer: false },
+    seen' = contract::returnWrite(seen),
   }
 
   action raise(c: Context): bool = all {
@@ -291,6 +385,16 @@ module reentrant_lock {
       raising: s.raising.set(c, NOBODY),
       doing: s.doing.set(c, "out"),
     },
+    seen' = seen,
+  }
+
+  // One choice of `step`, so that a random walk still does more with the lock than
+  // with the value behind it.
+  action stepWithABorrow(c: Context): bool = any {
+    borrowShared(c),
+    borrowExclusive(c),
+    returnShared(c),
+    returnExclusive(c),
   }
 
   action step = {
@@ -309,6 +413,7 @@ module reentrant_lock {
       suspend(c),
       resume(c),
       raise(c),
+      stepWithABorrow(c),
     }
   }
 
@@ -343,7 +448,13 @@ module reentrant_lock {
 
   // A context whose last call ended without the lock does not hold it.
   pure def whoGaveUpHoldsNothing(st: State): bool =
-    CONTEXTS.forall(c => st.answer.get(c) != "entered" implies st.holder != c)
+    CONTEXTS.forall(c => WITHOUT_THE_LOCK.contains(st.answer.get(c)) implies st.holder != c)
+
+  // Many read or one writes, and only while somebody holds the lock.
+  pure def borrowsDoNotAlias(st: State): bool = and {
+    st.writer implies st.readers == 0,
+    isBorrowed(st) implies st.holder != NOBODY,
+  }
 
   pure def keepsItsPromises(st: State): bool = and {
     oneHolder(st),
@@ -351,9 +462,16 @@ module reentrant_lock {
     nobodyWaitsForItself(st),
     theLineIsWhoSleeps(st),
     whoGaveUpHoldsNothing(st),
+    borrowsDoNotAlias(st),
   }
 
-  val invariant = keepsItsPromises(s)
+  // What the user of the cell has seen by the state `st`, if no promise is broken.
+  pure def shownBy(st: State): contract::Contract =
+    { inside: st.levels, readers: st.readers, writing: st.writer, isBroken: false }
+
+  invariant contractKept = contract::contractHolds(seen)
+
+  val invariant = and { keepsItsPromises(s), contractKept }
 
   // (b) Reachability.
   val sawAThirdContextWait = lineLength(s) == 2
@@ -362,6 +480,7 @@ module reentrant_lock {
   val sawARaisedContextBesideAHeldLock = s.holder != NOBODY and s.raised.size() > 0
   val sawAWaitThatGaveUpBesideOneThatGoesOn = CONTEXTS.exists(c => s.answer.get(c) == "gave up") and lineLength(s) > 0
   val sawALockTakenBackAtBothLevels = CONTEXTS.exists(c => s.suspended.get(c) == 2 and s.doing.get(c) == "asleep")
+  val sawTwoReadersBesideAWaitingContext = s.readers == 2 and lineLength(s) > 0
 
   // `c` finds the lock held, and sleeps.
   action waits(c: Context, within: bool): bool = enter(c, within).then(stand(c, false))
@@ -424,6 +543,32 @@ module reentrant_lock {
     .then(raise("B")).then(wake("C"))
     .expect(s.holder == "C" and invariant)
 
+  run sharedBorrowsLiveTogetherTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(enter("A", false)).then(borrowShared("A"))
+    .expect(s.readers == 2 and s.answer.get("A") == "borrowed" and invariant)
+    .then(borrowExclusive("A"))
+    .expect(s.answer.get("A") == "borrow refused" and s.readers == 2 and not(s.writer) and invariant)
+    .then(returnShared("A")).then(returnShared("A")).then(borrowExclusive("A"))
+    .expect(s.writer and s.readers == 0 and invariant)
+
+  run anExclusiveBorrowKeepsTheOthersOutTest = init
+    .then(enter("B", false)).then(borrowExclusive("B")).then(borrowShared("B"))
+    .expect(s.answer.get("B") == "borrow refused" and s.writer and s.readers == 0 and invariant)
+    .then(returnExclusive("B")).then(borrowShared("B"))
+    .expect(s.readers == 1 and not(s.writer) and invariant)
+
+  // The refused call gives back its own level, and the borrow of the outer one goes on.
+  run aSuspensionBesideABorrowIsRefusedTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(enter("A", false)).then(suspend("A"))
+    .expect(s.answer.get("A") == "suspend refused" and s.holder == "A" and s.depth == 1 and s.readers == 1)
+    .then(returnShared("A")).then(suspend("A"))
+    .expect(s.holder == NOBODY and s.suspended.get("A") == 1 and invariant)
+
+  run anUnwindGivesTheBorrowsBackTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(borrowShared("A")).then(waits("B", false))
+    .then(unwind("A")).then(raise("A")).then(wake("B")).then(borrowExclusive("B"))
+    .expect(s.holder == "B" and s.writer and s.answer.get("B") == "borrowed" and invariant)
+
   // (a) The mistakes.
 
   // The lock is free, and nobody raises the first in line.
@@ -431,6 +576,7 @@ module reentrant_lock {
     isOut(c),
     s.levels.get(c) > 0,
     s' = givenBack(s, c, 1),
+    seen' = seen,
   }
 
   run bugLeaveWithoutARaiseIsFoundTest = init
@@ -443,6 +589,7 @@ module reentrant_lock {
     isAsleep(c),
     s.limited.contains(c),
     s' = goneAway(s, c),
+    seen' = seen,
   }
 
   run bugGiveUpWithoutALookIsFoundTest = init
@@ -456,6 +603,7 @@ module reentrant_lock {
     s.limited.contains(c),
     not(letsIn(s, c)),
     s' = { ...goneAway(s, c), place: s.place },
+    seen' = seen,
   }
 
   run bugGiveUpInLineIsFoundTest = init
@@ -469,6 +617,7 @@ module reentrant_lock {
     s.limited.contains(c),
     letsIn(s, c),
     s' = { ...entered(s, c), answer: s.answer.set(c, "gave up") },
+    seen' = seen,
   }
 
   run bugGiveUpWithTheLockIsFoundTest = init
@@ -480,6 +629,7 @@ module reentrant_lock {
     isOut(c),
     s.holder == c,
     s' = { ...s, doing: s.doing.set(c, "refused") },
+    seen' = seen,
   }
 
   run bugEnterAgainAsAnotherIsFoundTest = init
@@ -491,6 +641,7 @@ module reentrant_lock {
   action bugStandWithoutALook(c: Context): bool = all {
     s.doing.get(c) == "refused",
     s' = { ...s, place: s.place.set(c, lineLength(s) + 1), doing: s.doing.set(c, "asleep") },
+    seen' = seen,
   }
 
   run bugStandWithoutALookIsFoundTest = init
@@ -502,6 +653,7 @@ module reentrant_lock {
     isOut(c),
     s.levels.get(c) > 0,
     s' = passedOn({ ...givenBack(s, c, 1), holder: NOBODY, depth: 0 }, c),
+    seen' = seen,
   }
 
   run bugLeaveFreesEveryLevelIsFoundTest = init
@@ -514,6 +666,7 @@ module reentrant_lock {
     hasRoom(c),
     UNNAMED.contains(c) and UNNAMED.contains(s.holder),
     s' = entered(s, c),
+    seen' = seen,
   }
 
   run bugTakeOneUnnamedForAnotherIsFoundTest = init
@@ -525,12 +678,50 @@ module reentrant_lock {
     isAsleep(c),
     s.suspended.get(c) == 0,
     s' = { ...steppedOut(s, c), doing: s.doing.set(c, "out"), answer: s.answer.set(c, "broke off") },
+    seen' = seen,
   }
 
   run bugBreakOffWithoutARaiseIsFoundTest = init
     .then(enter("A", false)).then(waits("B", false)).then(waits("C", false))
     .then(leave("A")).then(raise("A")).then(bugBreakOffWithoutARaise("B"))
     .expect(not(nobodySleepsBesideAFreeLock(s)))
+
+  // A reader gets in beside the writer.
+  action bugReadBesideAWriter(c: Context): bool = all {
+    s.levels.get(c) > 0,
+    s.writer,
+    s' = { ...s, readers: s.readers + 1 },
+    seen' = contract::read(seen),
+  }
+
+  run bugReadBesideAWriterIsFoundTest = init
+    .then(enter("A", false)).then(borrowExclusive("A")).then(bugReadBesideAWriter("A"))
+    .expect(not(borrowsDoNotAlias(s)) and not(contractKept))
+
+  // The lock is free while a borrow lives.
+  action bugSuspendBesideABorrow(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    isBorrowed(s),
+    s' = passedOn({ ...givenBack(s, c, s.levels.get(c)), suspended: s.suspended.set(c, s.levels.get(c)) }, c),
+    seen' = contract::leave(seen, c, s.levels.get(c)),
+  }
+
+  run bugSuspendBesideABorrowIsFoundTest = init
+    .then(enter("A", false)).then(borrowShared("A")).then(enter("A", false)).then(bugSuspendBesideABorrow("A"))
+    .expect(not(borrowsDoNotAlias(s)) and not(contractKept))
+
+  // A holder that unwinds leaves its borrow behind.
+  action bugUnwindKeepsTheBorrows(c: Context): bool = all {
+    isOut(c),
+    s.levels.get(c) > 0,
+    s' = passedOn(givenBack(s, c, s.levels.get(c)), c),
+    seen' = contract::leave(seen, c, s.levels.get(c)),
+  }
+
+  run bugUnwindKeepsTheBorrowsIsFoundTest = init
+    .then(enter("A", false)).then(borrowExclusive("A")).then(bugUnwindKeepsTheBorrows("A"))
+    .expect(not(borrowsDoNotAlias(s)) and not(contractKept))
 
   // The proof by induction. What the records of a state look like, besides the
   // promises: the raises that are on their way go to the line, and every record
@@ -545,6 +736,7 @@ module reentrant_lock {
     st.suspended.get(c) > 0 implies st.levels.get(c) == 0,
     DOINGS.contains(st.doing.get(c)),
     ANSWERS.contains(st.answer.get(c)),
+    st.readers.in(0.to(MAX_READERS)),
     st.raised.contains(c) implies isInLine(st, c),
     (st.raising.get(c) == NOBODY) iff (st.doing.get(c) != "raising"),
     or {
@@ -566,6 +758,8 @@ module reentrant_lock {
     nondet raised = CONTEXTS.powerset().oneOf()
     nondet raising = CONTEXTS.setOfMaps(CONTEXTS.union(Set(NOBODY, LATE))).oneOf()
     nondet answer = CONTEXTS.setOfMaps(ANSWERS).oneOf()
+    nondet readers = 0.to(MAX_READERS).oneOf()
+    nondet writer = Set(true, false).oneOf()
     val st = {
       holder: holder,
       depth: depth,
@@ -577,10 +771,13 @@ module reentrant_lock {
       raised: raised,
       raising: raising,
       answer: answer,
+      readers: readers,
+      writer: writer,
     }
     all {
       isGood(st),
       s' = st,
+      seen' = shownBy(st),
     }
   }
 
@@ -592,5 +789,9 @@ module reentrant_lock_induction {
 
   action init = lock::anyGoodState
   action step = lock::step
-  val invariant = lock::isGood(lock::s)
+  val invariant = and {
+    lock::isGood(lock::s),
+    lock::seen == lock::shownBy(lock::s),
+    lock::contractKept,
+  }
 }

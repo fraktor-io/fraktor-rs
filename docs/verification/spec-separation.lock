@@ -65,7 +65,6 @@ crates/actor/kernel/specs/impl/pool_drain_idle_impl.qnt  # moved from crates/act
 crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt  # moved from crates/actor/bundle/specs/post_restart_supervision.qnt
 crates/actor/kernel/specs/impl/receive_timeout_booking_impl.qnt  # moved from crates/actor/bundle/specs/receive_timeout_booking.qnt
 crates/actor/kernel/specs/impl/receive_timeout_impl.qnt  # moved from crates/actor/bundle/specs/receive_timeout.qnt
-crates/actor/kernel/specs/impl/reentrant_lock_impl.qnt  # moved from crates/actor/bundle/specs/reentrant_lock.qnt
 crates/actor/kernel/specs/impl/restart_pending_child_impl.qnt  # moved from crates/actor/bundle/specs/restart_pending_child.qnt
 crates/actor/kernel/specs/impl/routed_startup_impl.qnt  # moved from crates/actor/bundle/specs/routed_startup.qnt
 crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt  # moved from crates/actor/bundle/specs/router_select_reentry.qnt
