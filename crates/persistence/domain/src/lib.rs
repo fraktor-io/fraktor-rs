@@ -30,6 +30,7 @@ pub mod journal;
 pub mod journal_failure;
 mod persistence_mode;
 pub mod slice;
+pub mod state_effector;
 
 pub use durable_state_revision::DurableStateRevision;
 pub use persistence_mode::PersistenceMode;

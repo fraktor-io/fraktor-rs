@@ -59,6 +59,11 @@ impl<M: 'static> SharedStash<M> {
     Ok(())
   }
 
+  /// Returns how many commands wait, and how many may.
+  pub(crate) fn usage(&self) -> (u64, u64) {
+    (self.inner.lock().stashed_commands, self.capacity)
+  }
+
   /// Appends a non-command stop request that never overflows the stash.
   pub(crate) fn push_stop(&self, stop: Input<M>) {
     self.inner.lock().waiting.push_back(stop);

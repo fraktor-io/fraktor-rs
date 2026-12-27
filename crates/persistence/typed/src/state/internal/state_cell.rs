@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What the host of a state-sourced aggregate shares with its handles.
+
+use alloc::{collections::VecDeque, sync::Arc, vec::Vec};
+use core::{mem, time::Duration};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, scheduler::Cancellable, supervision::ActorError},
+  serialization::SerializationExtension,
+  sync::Arc as KernelArc,
+};
+use fraktor_actor_typed::{
+  adapter::typed::{TypedActorContextOps, TypedActorRefOps},
+  behavior::Behavior,
+  context::ActorContext,
+  stash::EffectorUnstash,
+};
+use fraktor_persistence_domain::{
+  state_effector::{
+    StateCommandAdmit, StateEffectorEvent, StateEffectorMachine, StateEffectorPhase, StateEffectorStep,
+  },
+  PersistenceMode,
+};
+use fraktor_persistence_kernel::extension::Persistence;
+use spin::Mutex;
+
+use super::{
+  ephemeral_states::EphemeralStates, ephemeral_states_id::EphemeralStatesId, state_store::StateStore, PendingWrite,
+};
+use crate::{
+  internal::{AdmitOutcome, Input, SharedStash, WriterIdentity},
+  state::StateSourcedEffectorConfig,
+  EffectorError,
+};
+
+struct CellMeta<M: 'static> {
+  machine: StateEffectorMachine,
+  /// The behavior that handles commands, from the end of the recovery on.
+  current: Option<Behavior<M>>,
+  unstashes: Vec<EffectorUnstash>,
+  recovery_timer: Option<KernelArc<dyn Cancellable>>,
+}
+
+/// One incarnation of a state-sourced aggregate (`BehaviorSetup.scala:40-66`).
+///
+/// The host owns the cell, and the handles only refer to it. User code never runs under one of the
+/// locks: [`lend`](Self::lend) takes the state out for as long as a callback reads it.
+pub(crate) struct StateCell<S, M: 'static> {
+  config: Arc<StateSourcedEffectorConfig<S>>,
+  stash: Arc<SharedStash<M>>,
+  store: StateStore,
+  self_classic: ClassicActorRef,
+  recovery_permitter: ClassicActorRef,
+  recovery_timeout: Duration,
+  instance_id: i32,
+  /// The state that user code sees, or `None` while a callback reads it.
+  visible: Mutex<Option<S>>,
+  pending: Mutex<Option<PendingWrite<S, M>>>,
+  meta: Mutex<CellMeta<M>>,
+}
+
+/// Puts a lent state back, also when the reader panics.
+struct Lent<'a, S> {
+  slot: &'a Mutex<Option<S>>,
+  state: Option<S>,
+}
+
+impl<S> Drop for Lent<'_, S> {
+  fn drop(&mut self) {
+    let state = self.state.take();
+    let mut slot = self.slot.lock();
+    if slot.is_none() {
+      *slot = state;
+    }
+  }
+}
+
+impl<S: Send + 'static, M: 'static> StateCell<S, M> {
+  /// Finds the recovery permitter, the settings and the store of a new incarnation.
+  pub(crate) fn resolve(
+    ctx: &mut dyn ActorContext<M>,
+    config: Arc<StateSourcedEffectorConfig<S>>,
+    stash: Arc<SharedStash<M>>,
+  ) -> Result<Self, ActorError> {
+    let initial_state = (config.initial_state)();
+    let actor_uid = ctx.self_ref().uid();
+    let (self_classic, recovery_permitter, recovery_timeout, store, system_uid) = ctx
+      .to_classic(|classic| {
+        let system = classic.system();
+        let persistence = Persistence::get(&system)?;
+        let store = match config.mode {
+          | PersistenceMode::Persisted => StateStore::Persisted {
+            store: Arc::clone(&config.store),
+            serialization: system.extension(&SerializationExtension)?,
+          },
+          | PersistenceMode::Ephemeral => StateStore::Ephemeral(
+            system.register_extension_with(&EphemeralStatesId, |_| Ok(EphemeralStates::default()))?,
+          ),
+          | PersistenceMode::Deferred => StateStore::Deferred,
+        };
+        let timeout = config.recovery_timeout.unwrap_or_else(|| persistence.settings().state_recovery_timeout());
+        Ok::<_, ActorError>((classic.self_ref(), persistence.recovery_permitter(), timeout, store, system.uid()))
+      })
+      .ok_or_else(|| ActorError::message("StateSourcedEffector requires a running actor system"))??;
+    let instance_id = WriterIdentity::new(&config.persistence.persistence_id, system_uid, actor_uid).instance_id;
+    Ok(Self {
+      config,
+      stash,
+      store,
+      self_classic,
+      recovery_permitter,
+      recovery_timeout,
+      instance_id,
+      visible: Mutex::new(Some(initial_state)),
+      pending: Mutex::new(None),
+      meta: Mutex::new(CellMeta {
+        machine: StateEffectorMachine::new(),
+        current: None,
+        unstashes: Vec::new(),
+        recovery_timer: None,
+      }),
+    })
+  }
+}
+
+impl<S, M: 'static> StateCell<S, M> {
+  pub(crate) fn config(&self) -> &StateSourcedEffectorConfig<S> {
+    &self.config
+  }
+
+  pub(super) fn persistence_id(&self) -> &str {
+    &self.config.persistence.persistence_id
+  }
+
+  pub(super) fn store(&self) -> StateStore {
+    self.store.clone()
+  }
+
+  pub(super) const fn self_classic(&self) -> &ClassicActorRef {
+    &self.self_classic
+  }
+
+  pub(super) const fn recovery_permitter(&self) -> &ClassicActorRef {
+    &self.recovery_permitter
+  }
+
+  pub(super) const fn recovery_timeout(&self) -> Duration {
+    self.recovery_timeout
+  }
+
+  pub(super) const fn instance_id(&self) -> i32 {
+    self.instance_id
+  }
+
+  /// Returns whether `ctx` is the context of this aggregate.
+  pub(crate) fn belongs_to(&self, ctx: &dyn ActorContext<M>) -> bool {
+    ctx.self_ref().to_classic().is_some_and(|classic| classic == self.self_classic)
+  }
+
+  /// Lends the visible state to `read`, or returns `None` when somebody reads it already.
+  pub(crate) fn lend<R>(&self, read: impl FnOnce(&S) -> R) -> Option<R> {
+    let state = self.visible.lock().take()?;
+    let lent = Lent { slot: &self.visible, state: Some(state) };
+    lent.state.as_ref().map(read)
+  }
+
+  /// Replaces the visible state. The old one is dropped without a lock.
+  pub(super) fn show(&self, state: S) {
+    let previous = self.visible.lock().replace(state);
+    drop(previous);
+  }
+
+  pub(super) fn hold_write(&self, write: PendingWrite<S, M>) {
+    let previous = self.pending.lock().replace(write);
+    drop(previous);
+  }
+
+  pub(super) fn take_write(&self) -> Option<PendingWrite<S, M>> {
+    self.pending.lock().take()
+  }
+
+  /// Moves the machine on.
+  pub(super) fn step(&self, event: StateEffectorEvent) -> StateEffectorStep {
+    let mut meta = self.meta.lock();
+    let (next, step) = meta.machine.step(event);
+    meta.machine = next;
+    step
+  }
+
+  pub(super) fn phase(&self) -> StateEffectorPhase {
+    self.meta.lock().machine.phase()
+  }
+
+  pub(crate) fn last_revision(&self) -> u64 {
+    self.meta.lock().machine.current_revision().value()
+  }
+
+  /// Returns whether the aggregate handles commands and has no open write.
+  pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
+    let meta = self.meta.lock();
+    if meta.machine.phase() == StateEffectorPhase::Running && meta.current.is_some() {
+      Ok(())
+    } else {
+      Err(EffectorError::NotReady)
+    }
+  }
+
+  pub(super) fn current(&self) -> Option<Behavior<M>> {
+    self.meta.lock().current.clone()
+  }
+
+  pub(super) fn set_current(&self, behavior: Behavior<M>) {
+    let previous = self.meta.lock().current.replace(behavior);
+    drop(previous);
+  }
+
+  pub(super) fn set_recovery_timer(&self, timer: KernelArc<dyn Cancellable>) {
+    let previous = self.meta.lock().recovery_timer.replace(timer);
+    if let Some(previous) = previous {
+      previous.cancel();
+    }
+  }
+
+  pub(super) fn cancel_recovery_timer(&self) {
+    let timer = self.meta.lock().recovery_timer.take();
+    if let Some(timer) = timer {
+      timer.cancel();
+    }
+  }
+
+  /// Handles, stashes or refuses `input` (`Running.scala:310-317`, `StashManagement.scala:54-72`).
+  ///
+  /// When the handler of `RecoveryCompleted` failed and a supervisor resumed, no behavior handles
+  /// commands. They wait then, as they do in Pekko's `Recovering`.
+  pub(super) fn admit(&self, input: Input<M>) -> AdmitOutcome<M> {
+    let (stashed, capacity) = self.stash.usage();
+    let (verdict, poisoned, current) = {
+      let meta = self.meta.lock();
+      let verdict = meta.machine.admit_command(stashed, capacity);
+      (verdict, meta.machine.is_poisoned(), meta.current.clone())
+    };
+    match (verdict, current) {
+      | (StateCommandAdmit::HandleNow, Some(current)) => AdmitOutcome::Handle(input, current),
+      | (StateCommandAdmit::Stopped, _) => AdmitOutcome::Discard(input),
+      | (StateCommandAdmit::Unhandled, _) => AdmitOutcome::Unhandled(input),
+      | _ if poisoned || self.stash.awaits_stop() => AdmitOutcome::Unhandled(input),
+      | (StateCommandAdmit::Overflow, _) => AdmitOutcome::Overflow(input),
+      | (StateCommandAdmit::Stash | StateCommandAdmit::HandleNow, _) => match self.stash.stash(input) {
+        | Ok(()) => AdmitOutcome::Stashed,
+        | Err(input) => AdmitOutcome::Overflow(input),
+      },
+    }
+  }
+
+  /// Takes the oldest waiting input when the aggregate can handle one.
+  pub(super) fn next_ready(&self) -> Option<Input<M>> {
+    if self.phase() == StateEffectorPhase::Running {
+      self.stash.pop_front()
+    } else {
+      None
+    }
+  }
+
+  /// Stops after the open write and the waiting commands.
+  pub(super) fn stop_after_waiting(&self, stopped: Behavior<M>) {
+    self.stash.push_stop(Input::Stop(stopped));
+  }
+
+  /// Puts the unstashes that the aggregate just asked for before the older ones.
+  pub(super) fn add_unstashes(&self, requests: Vec<EffectorUnstash>) {
+    if requests.is_empty() {
+      return;
+    }
+    let mut unstashes = self.take_unstashes();
+    for (position, request) in requests.into_iter().enumerate() {
+      unstashes.insert(position, request.clone());
+      request.limit(&mut unstashes);
+    }
+    self.meta.lock().unstashes = unstashes;
+  }
+
+  /// Takes the unstash whose next message the aggregate may handle now.
+  pub(super) fn next_unstash(&self) -> Option<EffectorUnstash> {
+    loop {
+      let mut unstash = {
+        let mut meta = self.meta.lock();
+        if meta.machine.phase() != StateEffectorPhase::Running || meta.unstashes.is_empty() {
+          return None;
+        }
+        meta.unstashes.remove(0)
+      };
+      if unstash.begin_turn() {
+        self.meta.lock().unstashes.insert(0, unstash.clone());
+        return Some(unstash);
+      }
+    }
+  }
+
+  pub(super) fn take_unstashes(&self) -> Vec<EffectorUnstash> {
+    mem::take(&mut self.meta.lock().unstashes)
+  }
+
+  /// Returns whether no command waits in either stash (`Running.scala:125-128,379-382`).
+  pub(super) fn is_idle(&self) -> bool {
+    let unstashes = self.meta.lock().unstashes.clone();
+    self.stash.is_empty() && !unstashes.into_iter().any(|mut unstash| unstash.begin_turn())
+  }
+
+  pub(super) fn take_waiting(&self) -> VecDeque<Input<M>> {
+    self.stash.take_all()
+  }
+}
