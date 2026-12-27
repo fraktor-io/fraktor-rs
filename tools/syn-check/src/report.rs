@@ -5,13 +5,9 @@ use serde_json::{Value, json};
 use crate::{
   layout::Layout,
   parse_failure::ParseFailure,
-  rules::{exception_type_name, function_complexity, type_per_file::TYPE_FILE_NAME_ID},
+  rules::{function_complexity, type_per_file::TYPE_FILE_NAME_ID},
   violation::Violation,
 };
-
-/// The warn-first rules, and what their count means.
-const DEBT: [(&str, &str); 1] =
-  [(exception_type_name::ID, "type definitions under crates/ still end in `Exception` (#3038)")];
 
 /// The result of one run.
 #[derive(Debug)]
@@ -94,40 +90,6 @@ impl Report {
     );
     text
   }
-
-  /// The debt of the warn-first rules for stderr: a count per rule, then one line per finding (#3038).
-  /// `annotate` adds GitHub Actions annotations. Empty when there is no debt.
-  ///
-  /// All counts come first because GitHub shows only the first ten warning annotations of a step.
-  pub fn debt(&self, annotate: bool) -> String {
-    let mut text = String::new();
-    for (id, what) in DEBT {
-      let count = self.warnings.iter().filter(|warning| warning.rule == id).count();
-      if count > 0 {
-        text.push_str(&format!("warning[{id}]: {count} {what}\n"));
-        if annotate {
-          text.push_str(&format!("::warning title={id}::{count} {what}\n"));
-        }
-      }
-    }
-    for (id, _) in DEBT {
-      for warning in self.warnings.iter().filter(|warning| warning.rule == id) {
-        let path = warning.path.strip_prefix(".").unwrap_or(&warning.path).display();
-        let (line, message) = (warning.position.line, &warning.message);
-        text.push_str(&format!("warning[{id}]: {path}:{line}: {message}\n"));
-        if annotate {
-          let file = annotation_property(&path.to_string());
-          text.push_str(&format!("::warning file={file},line={line},title={id}::{message}\n"));
-        }
-      }
-    }
-    text
-  }
-}
-
-/// Escapes a property value of a GitHub Actions workflow command. `%` goes first, so no escape is escaped again.
-fn annotation_property(value: &str) -> String {
-  value.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A").replace(':', "%3A").replace(',', "%2C")
 }
 
 fn counts_by_rule(findings: &[Violation]) -> BTreeMap<&str, usize> {

@@ -9,6 +9,7 @@ It checks files with a `src` directory below `crates/`. It skips test files (`te
 
 - String literals that start with `IllegalArgumentException` or `IllegalStateException`, such as `ExtensionError::new("IllegalArgumentException", ...)` and `StreamError::from_message("IllegalStateException: ...")`.
 - Constructors: `IllegalStateException::new(...)`, any other associated function such as `IllegalStateException::terminating()`, a path passed as a function such as `map_err(IllegalStateException::new)`, and `IllegalStateException { ... }`. A qualified path counts in the same way.
+- Constructors of `IllegalStateError`, the Rust name of the second type in `fraktor-actor-kernel` (#3038), outside `crates/stream/`. The stream crates have an `IllegalStateError` of their own, the typed error of the IO stages.
 - The same string literals and `<Name>::<function>` in the body of a macro, such as `panic!` and `format!`. The rule reads the tokens and does not expand the macro.
 
 ## Exemption
@@ -17,9 +18,9 @@ The string literals of `crates/actor/testkit/src/event_filter/cause_hierarchy.rs
 
 ## What it does not flag
 
-- Types in signatures, fields, generic arguments, and imports, and the definitions of the two types.
+- Types in signatures, fields, generic arguments, and imports, and the definition of `IllegalStateError`.
 - Doc comments and other attributes.
-- `Self { ... }` in the `impl` of the two types, and a type that an import renames. The rule resolves no names (#1982).
+- `Self(...)` in the `impl` of the type, and a type that an import renames. The rule resolves no names (#1982).
 - `IllegalStateException { ... }` in the body of a macro, where the tokens do not show whether it is a pattern.
 
 ## Output

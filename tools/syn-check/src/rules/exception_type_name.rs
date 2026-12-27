@@ -12,7 +12,7 @@ use crate::{
 
 pub(crate) const ID: &str = "exception-type-name";
 
-/// Warns on each production `struct`, `enum`, and `type` under `crates/` whose name ends in `Exception` (#3038).
+/// Rejects each production `struct`, `enum`, and `type` under `crates/` whose name ends in `Exception` (#3038).
 pub(crate) struct ExceptionTypeName;
 
 impl Rule for ExceptionTypeName {
@@ -22,11 +22,6 @@ impl Rule for ExceptionTypeName {
 
   fn help(&self) -> &'static str {
     "Rename the type to `<Stem>Error`, migrate every caller in the same change, and leave no type alias under the old name."
-  }
-
-  /// The existing names are reported on every run but do not block a change until they are all renamed.
-  fn warn_only(&self) -> bool {
-    true
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {

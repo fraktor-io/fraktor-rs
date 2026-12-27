@@ -209,9 +209,8 @@ pub fn run_with_ledger(
       let mut sink = Sink::new();
       rule.check(&file, &cx, &mut sink);
       let default_help = Remediation::from_non_empty(rule.help());
-      let findings = if rule.warn_only() { &mut report.warnings } else { &mut report.violations };
       for (position, message, help) in sink.into_findings() {
-        findings.push(Violation {
+        report.violations.push(Violation {
           rule: rule.id().to_string(),
           path: path.clone(),
           position,

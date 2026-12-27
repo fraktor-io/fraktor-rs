@@ -125,8 +125,9 @@ Choose the Rust form by the cause of the failure and the place where it is raise
   - Source: Owner (2026-12-05, feedback on `kernel/actor/Logging/`).
 - **Error type names**: End the name of every Rust error type with `Error`. Do not define a new type with a Scala-style `*Exception` name.
   - When porting a Pekko exception, replace the suffix: `DeathPactException` becomes `DeathPactError`.
-  - Rename the remaining `*Exception` types to `*Error` and migrate all callers in the same PR. Leave no compatibility shim or type alias under the old name (#3038).
-  - `syn-check` `exception-type-name` prints one warning per remaining definition in `crates/*/src/**` on every run. The warnings do not fail the check yet. The rule becomes an error when the count reaches 0.
+  - Leave no compatibility shim or type alias under a `*Exception` name (#3038).
+  - `syn-check` `exception-type-name` rejects every such definition in `crates/*/src/**`.
+  - Keep Pekko's class name in the texts and names that users or the wire see: published cause names, serialization manifests, and messages such as the one that names `AskTimeoutException`.
   - Source: Owner (2026-12-26, #3038).
 - **One type per file, re-exports, and `syn-check`**:
   - See [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping) and [syn-check definitions](../../tools/syn-check/README.md) for structural checks.

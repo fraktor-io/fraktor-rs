@@ -105,6 +105,21 @@ fn constructors_are_found_in_every_spelling() {
 }
 
 #[test]
+fn constructors_of_the_renamed_state_error_are_found_outside_the_stream_crates() {
+  let source = "fn f() {
+  IllegalStateError::new(a);
+  vec![error::IllegalStateError::new(a)];
+}
+";
+  let expected = [site(2, "IllegalStateError::new"), site(3, "IllegalStateError::new")];
+  assert_eq!(sites("crates/actor/kernel/src/a.rs", source), expected);
+  assert_eq!(sites("crates/x/src/stream/a.rs", source), expected);
+  assert_eq!(sites("crates/stream/kernel/src/a.rs", source), []);
+  let exception = "fn f() { IllegalStateException::new(a); }\n";
+  assert_eq!(sites("crates/stream/kernel/src/a.rs", exception), [site(1, "IllegalStateException::new")]);
+}
+
+#[test]
 fn macro_bodies_are_searched() {
   let source = "fn f() {
   panic!(\"IllegalStateException: a\");
