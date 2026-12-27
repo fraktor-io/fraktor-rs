@@ -14,6 +14,8 @@ use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TO
 
 #[path = "workflows/docs_deploy.rs"]
 mod docs_deploy;
+#[path = "workflows/release_notes.rs"]
+mod release_notes;
 #[path = "workflows/replay_pool.rs"]
 mod replay_pool;
 

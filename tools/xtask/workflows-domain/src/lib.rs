@@ -7,6 +7,7 @@ pub mod contract;
 pub mod heavy;
 mod mbt_gate;
 pub mod publisher_queue;
+pub mod release_tags;
 mod routing;
 pub mod short_checks;
 pub mod syn_scan;

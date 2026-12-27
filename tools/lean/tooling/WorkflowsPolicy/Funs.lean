@@ -780,7 +780,7 @@ def heavy.interval_elapsed (minutes : Std.U64) : Result Bool := do
   ok (minutes >= i)
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 48:0-57:1
+    Source: 'workflows-domain/src/lib.rs', lines 49:0-58:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -841,7 +841,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 85:0-90:1
+    Source: 'workflows-domain/src/lib.rs', lines 86:0-91:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -853,7 +853,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 93:0-95:1
+    Source: 'workflows-domain/src/lib.rs', lines 94:0-96:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -870,7 +870,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 121:0-133:1
+    Source: 'workflows-domain/src/lib.rs', lines 122:0-134:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -888,7 +888,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 156:0-166:1
+    Source: 'workflows-domain/src/lib.rs', lines 157:0-167:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -903,7 +903,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 179:0-189:1
+    Source: 'workflows-domain/src/lib.rs', lines 180:0-190:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -919,7 +919,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 202:0-210:1
+    Source: 'workflows-domain/src/lib.rs', lines 203:0-211:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :
@@ -933,7 +933,7 @@ def base_syn_fault
   else ok (some BaseSynFault.ScheduleUnpinned)
 
 /-- [workflows_domain::job_with_continue_on_error]: loop 0:
-    Source: 'workflows-domain/src/lib.rs', lines 215:2-223:1
+    Source: 'workflows-domain/src/lib.rs', lines 216:2-224:1
     Visibility: public -/
 @[rust_loop]
 def job_with_continue_on_error_loop
@@ -953,7 +953,7 @@ def job_with_continue_on_error_loop
 partial_fixpoint
 
 /-- [workflows_domain::job_with_continue_on_error]:
-    Source: 'workflows-domain/src/lib.rs', lines 213:0-223:1
+    Source: 'workflows-domain/src/lib.rs', lines 214:0-224:1
     Visibility: public -/
 @[reducible]
 def job_with_continue_on_error
@@ -1049,6 +1049,739 @@ def publisher_queue.publisher_queue_fault
       else ok (some publisher_queue.PublisherQueueFault.CancelsActive)
     else ok (some publisher_queue.PublisherQueueFault.ReplacesOwnRun)
   else ok (some publisher_queue.PublisherQueueFault.SplitQueue)
+
+/-- [workflows_domain::release_tags::is_digit]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 35:0-37:1 -/
+def release_tags.is_digit (byte : Std.U8) : Result Bool := do
+  if byte >= 48#u8
+  then ok (byte <= 57#u8)
+  else ok false
+
+/-- [workflows_domain::release_tags::is_date]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 40:0-49:1 -/
+def release_tags.is_date
+  (text : Slice Std.U8) (start : Std.Usize) : Result Bool := do
+  let i ← Slice.index_usize text start
+  let b ← release_tags.is_digit i
+  if b
+  then
+    let i1 ← start + 1#usize
+    let i2 ← Slice.index_usize text i1
+    let b1 ← release_tags.is_digit i2
+    if b1
+    then
+      let i3 ← start + 2#usize
+      let i4 ← Slice.index_usize text i3
+      let b2 ← release_tags.is_digit i4
+      if b2
+      then
+        let i5 ← start + 3#usize
+        let i6 ← Slice.index_usize text i5
+        let b3 ← release_tags.is_digit i6
+        if b3
+        then
+          let i7 ← start + 4#usize
+          let i8 ← Slice.index_usize text i7
+          let b4 ← release_tags.is_digit i8
+          if b4
+          then
+            let i9 ← start + 5#usize
+            let i10 ← Slice.index_usize text i9
+            let b5 ← release_tags.is_digit i10
+            if b5
+            then
+              let i11 ← start + 6#usize
+              let i12 ← Slice.index_usize text i11
+              let b6 ← release_tags.is_digit i12
+              if b6
+              then
+                let i13 ← start + 7#usize
+                let i14 ← Slice.index_usize text i13
+                release_tags.is_digit i14
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [workflows_domain::release_tags::starts_nightly]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 52:0-61:1 -/
+def release_tags.starts_nightly (text : Slice Std.U8) : Result Bool := do
+  let i ← Slice.index_usize text 0#usize
+  if i = 110#u8
+  then
+    let i1 ← Slice.index_usize text 1#usize
+    if i1 = 105#u8
+    then
+      let i2 ← Slice.index_usize text 2#usize
+      if i2 = 103#u8
+      then
+        let i3 ← Slice.index_usize text 3#usize
+        if i3 = 104#u8
+        then
+          let i4 ← Slice.index_usize text 4#usize
+          if i4 = 116#u8
+          then
+            let i5 ← Slice.index_usize text 5#usize
+            if i5 = 108#u8
+            then
+              let i6 ← Slice.index_usize text 6#usize
+              if i6 = 121#u8
+              then let i7 ← Slice.index_usize text 7#usize
+                   ok (i7 = 46#u8)
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- [workflows_domain::release_tags::kind_of_tag]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 65:0-84:1
+    Visibility: public -/
+def release_tags.kind_of_tag
+  (prerelease : Slice Std.U8) (build : Bool) :
+  Result (Option release_tags.TagKind)
+  := do
+  if build
+  then ok none
+  else
+    let i := Slice.len prerelease
+    if i = 0#usize
+    then ok (some release_tags.TagKind.Milestone)
+    else
+      let i1 := Slice.len prerelease
+      if i1 != 19#usize
+      then ok none
+      else
+        let b ← release_tags.starts_nightly prerelease
+        if b
+        then
+          let b1 ← release_tags.is_date prerelease 8#usize
+          if b1
+          then
+            let i2 ← Slice.index_usize prerelease 16#usize
+            if i2 = 45#u8
+            then
+              let i3 ← Slice.index_usize prerelease 17#usize
+              let b2 ← release_tags.is_digit i3
+              if b2
+              then
+                let i4 ← Slice.index_usize prerelease 18#usize
+                let b3 ← release_tags.is_digit i4
+                if b3
+                then ok (some release_tags.TagKind.Nightly)
+                else ok none
+              else ok none
+            else ok none
+          else ok none
+        else ok none
+
+/-- [workflows_domain::release_tags::nightly_prerelease]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 89:0-122:1
+    Visibility: public -/
+def release_tags.nightly_prerelease
+  («at» : Slice Std.U8) (scheduled : Bool) :
+  Result (Option (Array Std.U8 19#usize))
+  := do
+  let i := Slice.len «at»
+  if i != 10#usize
+  then ok none
+  else
+    let b ← release_tags.is_date «at» 0#usize
+    if b
+    then
+      let i1 ← Slice.index_usize «at» 8#usize
+      let b1 ← release_tags.is_digit i1
+      if b1
+      then
+        let i2 ← Slice.index_usize «at» 9#usize
+        let b2 ← release_tags.is_digit i2
+        if b2
+        then
+          let i3 ← i1 - 48#u8
+          let i4 ← i3 * 10#u8
+          let i5 ← i2 - 48#u8
+          let started ← i4 + i5
+          if started >= 24#u8
+          then ok none
+          else
+            let hour ←
+              if scheduled
+              then do
+                   let i6 ← started / 12#u8
+                   i6 * 12#u8
+              else ok started
+            let i6 ← Slice.index_usize «at» 0#usize
+            let i7 ← Slice.index_usize «at» 1#usize
+            let i8 ← Slice.index_usize «at» 2#usize
+            let i9 ← Slice.index_usize «at» 3#usize
+            let i10 ← Slice.index_usize «at» 4#usize
+            let i11 ← Slice.index_usize «at» 5#usize
+            let i12 ← Slice.index_usize «at» 6#usize
+            let i13 ← Slice.index_usize «at» 7#usize
+            let i14 ← hour / 10#u8
+            let i15 ← 48#u8 + i14
+            let i16 ← hour % 10#u8
+            let i17 ← 48#u8 + i16
+            ok (some
+              (Array.make 19#usize [
+                110#u8, 105#u8, 103#u8, 104#u8, 116#u8, 108#u8, 121#u8, 46#u8,
+                i6, i7, i8, i9, i10, i11, i12, i13, 45#u8, i15, i17
+                ]))
+        else ok none
+      else ok none
+    else ok none
+
+/-- [workflows_domain::release_tags::shorter]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 151:0-157:1 -/
+def release_tags.shorter
+  (known : Option Std.Usize) (child : Option Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match child with
+  | none => ok known
+  | some child1 =>
+    match known with
+    | none => let i ← child1 + 1#usize
+              ok (some i)
+    | some known1 =>
+      if known1 <= child1
+      then ok known
+      else let i ← child1 + 1#usize
+           ok (some i)
+
+/-- [workflows_domain::release_tags::measure_depths]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 141:2-147:3
+    Visibility: public -/
+@[rust_loop]
+def release_tags.measure_depths_loop
+  (depths : Slice (Option Std.Usize)) (links : Slice release_tags.ParentLink)
+  (index : Std.Usize) :
+  Result (Slice (Option Std.Usize))
+  := do
+  let i := Slice.len links
+  if index < i
+  then
+    let link ← Slice.index_usize links index
+    let i1 := Slice.len depths
+    let depths1 ←
+      if link.child < i1
+      then
+        let i2 := Slice.len depths
+        if link.parent < i2
+        then
+          do
+          let o ← Slice.index_usize depths link.parent
+          let o1 ← Slice.index_usize depths link.child
+          let o2 ← release_tags.shorter o o1
+          Slice.update depths link.parent o2
+        else ok depths
+      else ok depths
+    let index1 ← index + 1#usize
+    release_tags.measure_depths_loop depths1 links index1
+  else ok depths
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::measure_depths]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 135:0-148:1
+    Visibility: public -/
+def release_tags.measure_depths
+  (depths : Slice (Option Std.Usize)) (links : Slice release_tags.ParentLink) :
+  Result (Slice (Option Std.Usize))
+  := do
+  let i := Slice.len depths
+  if i = 0#usize
+  then ok depths
+  else
+    let s ← Slice.update depths 0#usize (some 0#usize)
+    release_tags.measure_depths_loop s links 0#usize
+
+/-- [workflows_domain::release_tags::accepted_depth]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 160:0-165:1 -/
+def release_tags.accepted_depth
+  (release : release_tags.TagKind) (site : release_tags.TagSite) :
+  Result (Option Std.Usize)
+  := do
+  match site.kind with
+  | none => ok none
+  | some tk =>
+    match release with
+    | release_tags.TagKind.Milestone =>
+      match tk with
+      | release_tags.TagKind.Milestone => ok site.depth
+      | release_tags.TagKind.Nightly => ok none
+    | release_tags.TagKind.Nightly => ok site.depth
+
+/-- [workflows_domain::release_tags::nearer]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 167:0-179:1 -/
+def release_tags.nearer
+  (best : Option (Std.Usize × Std.Usize)) (index : Std.Usize)
+  (depth : Option Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  match depth with
+  | none => ok best
+  | some depth1 =>
+    match best with
+    | none => ok (some (index, depth1))
+    | some p =>
+      let (_, nearest) := p
+      if depth1 <= nearest
+      then ok (some (index, depth1))
+      else ok best
+
+/-- [workflows_domain::release_tags::previous_tag_index]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 187:2-190:3
+    Visibility: public -/
+@[rust_loop]
+def release_tags.previous_tag_index_loop
+  (sites : Slice release_tags.TagSite) (release : release_tags.TagKind)
+  (best : Option (Std.Usize × Std.Usize)) (index : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  let i := Slice.len sites
+  if index < i
+  then
+    let ts ← Slice.index_usize sites index
+    let o ← release_tags.accepted_depth release ts
+    let best1 ← release_tags.nearer best index o
+    let index1 ← index + 1#usize
+    release_tags.previous_tag_index_loop sites release best1 index1
+  else ok best
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::previous_tag_index]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 184:0-195:1
+    Visibility: public -/
+def release_tags.previous_tag_index
+  (sites : Slice release_tags.TagSite) (release : release_tags.TagKind) :
+  Result (Option Std.Usize)
+  := do
+  let best ← release_tags.previous_tag_index_loop sites release none 0#usize
+  match best with
+  | none => ok none
+  | some p => let (index, _) := p
+              ok (some index)
+
+/-- [workflows_domain::release_tags::has_at]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 200:2-207:1 -/
+@[rust_loop]
+def release_tags.has_at_loop
+  (text : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8)
+  (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len word
+  if index < i
+  then
+    let i1 ← start + index
+    let i2 := Slice.len text
+    if i1 >= i2
+    then ok false
+    else
+      let i3 ← Slice.index_usize text i1
+      let i4 ← Slice.index_usize word index
+      if i3 != i4
+      then ok false
+      else
+        let index1 ← index + 1#usize
+        release_tags.has_at_loop text start word index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::has_at]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 198:0-207:1 -/
+@[reducible]
+def release_tags.has_at
+  (text : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8) :
+  Result Bool
+  := do
+  release_tags.has_at_loop text start word 0#usize
+
+/-- [workflows_domain::release_tags::is_upper]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 210:0-212:1 -/
+def release_tags.is_upper (byte : Std.U8) : Result Bool := do
+  if byte >= 65#u8
+  then ok (byte <= 90#u8)
+  else ok false
+
+/-- [workflows_domain::release_tags::is_letter]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 215:0-217:1 -/
+def release_tags.is_letter (byte : Std.U8) : Result Bool := do
+  let b ← release_tags.is_upper byte
+  if b
+  then ok true
+  else if byte >= 97#u8
+       then ok (byte <= 122#u8)
+       else ok false
+
+/-- [workflows_domain::release_tags::lower]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 219:0-225:1 -/
+def release_tags.lower (byte : Std.U8) : Result Std.U8 := do
+  let b ← release_tags.is_upper byte
+  if b
+  then byte + 32#u8
+  else ok byte
+
+/-- [workflows_domain::release_tags::is_type]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 233:2-240:1 -/
+@[rust_loop]
+def release_tags.is_type_loop
+  (subject : Slice Std.U8) («name» : Slice Std.U8) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len «name»
+  if index < i
+  then
+    let i1 ← Slice.index_usize subject index
+    let i2 ← release_tags.lower i1
+    let i3 ← Slice.index_usize «name» index
+    if i2 != i3
+    then ok false
+    else
+      let index1 ← index + 1#usize
+      release_tags.is_type_loop subject «name» index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::is_type]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 228:0-240:1 -/
+def release_tags.is_type
+  (subject : Slice Std.U8) («end» : Std.Usize) («name» : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len «name»
+  if «end» != i
+  then ok false
+  else
+    let i1 := Slice.len subject
+    if «end» > i1
+    then ok false
+    else release_tags.is_type_loop subject «name» 0#usize
+
+/-- [workflows_domain::release_tags::category_of]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 243:0-257:1 -/
+def release_tags.category_of
+  (subject : Slice Std.U8) («end» : Std.Usize) (breaking : Bool) :
+  Result release_tags.ReleaseCategory
+  := do
+  if breaking
+  then ok release_tags.ReleaseCategory.Breaking
+  else
+    let s ←
+      lift (Array.to_slice
+        (Array.make 4#usize [ 102#u8, 101#u8, 97#u8, 116#u8 ]))
+    let b ← release_tags.is_type subject «end» s
+    if b
+    then ok release_tags.ReleaseCategory.Features
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 4#usize [ 112#u8, 101#u8, 114#u8, 102#u8 ]))
+      let b1 ← release_tags.is_type subject «end» s1
+      if b1
+      then ok release_tags.ReleaseCategory.Performance
+      else
+        let s2 ←
+          lift (Array.to_slice (Array.make 3#usize [ 102#u8, 105#u8, 120#u8 ]))
+        let b2 ← release_tags.is_type subject «end» s2
+        if b2
+        then ok release_tags.ReleaseCategory.BugFixes
+        else
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 8#usize [
+                114#u8, 101#u8, 102#u8, 97#u8, 99#u8, 116#u8, 111#u8, 114#u8
+                ]))
+          let b3 ← release_tags.is_type subject «end» s3
+          if b3
+          then ok release_tags.ReleaseCategory.Refactors
+          else ok release_tags.ReleaseCategory.Other
+
+/-- [workflows_domain::release_tags::letters_end]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 283:2-285:3 -/
+@[rust_loop]
+def release_tags.letters_end_loop
+  (subject : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len subject
+  if index < i
+  then
+    let i1 ← Slice.index_usize subject index
+    let b ← release_tags.is_letter i1
+    if b
+    then
+      let index1 ← index + 1#usize
+      release_tags.letters_end_loop subject index1
+    else ok index
+  else ok index
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::letters_end]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 281:0-287:1 -/
+@[reducible]
+def release_tags.letters_end (subject : Slice Std.U8) : Result Std.Usize := do
+  release_tags.letters_end_loop subject 0#usize
+
+/-- [workflows_domain::release_tags::scope_close]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 292:2-294:3 -/
+@[rust_loop]
+def release_tags.scope_close_loop
+  (subject : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len subject
+  if index < i
+  then
+    let i1 ← Slice.index_usize subject index
+    if i1 != 41#u8
+    then
+      let index1 ← index + 1#usize
+      release_tags.scope_close_loop subject index1
+    else ok index
+  else ok index
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::scope_close]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 290:0-296:1 -/
+@[reducible]
+def release_tags.scope_close
+  (subject : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  release_tags.scope_close_loop subject start
+
+/-- [workflows_domain::release_tags::header_after]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 299:0-307:1 -/
+def release_tags.header_after
+  (subject : Slice Std.U8) (type_end : Std.Usize)
+  (scope_end : Option Std.Usize) (after : Std.Usize) :
+  Result (Option release_tags.Header)
+  := do
+  let s ← lift (Array.to_slice (Array.make 1#usize [ 33#u8 ]))
+  let breaking ← release_tags.has_at subject after s
+  let colon ← if breaking
+                then after + 1#usize
+                else ok after
+  let s1 ← lift (Array.to_slice (Array.make 2#usize [ 58#u8, 32#u8 ]))
+  let b ← release_tags.has_at subject colon s1
+  if b
+  then
+    let i ← colon + 2#usize
+    let i1 := Slice.len subject
+    if i < i1
+    then ok (some { type_end, scope_end, breaking, description := i })
+    else ok none
+  else ok none
+
+/-- [workflows_domain::release_tags::header_of]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 309:0-322:1 -/
+def release_tags.header_of
+  (subject : Slice Std.U8) : Result (Option release_tags.Header) := do
+  let type_end ← release_tags.letters_end subject
+  if type_end = 0#usize
+  then ok none
+  else
+    let s ← lift (Array.to_slice (Array.make 1#usize [ 40#u8 ]))
+    let b ← release_tags.has_at subject type_end s
+    if b
+    then
+      let i ← type_end + 1#usize
+      let close ← release_tags.scope_close subject i
+      let i1 := Slice.len subject
+      if close >= i1
+      then ok none
+      else
+        let i2 ← close + 1#usize
+        release_tags.header_after subject type_end (some close) i2
+    else release_tags.header_after subject type_end none type_end
+
+/-- [workflows_domain::release_tags::is_blank]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 338:2-345:1 -/
+@[rust_loop]
+def release_tags.is_blank_loop
+  (line : Slice Std.U8) (index : Std.Usize) : Result Bool := do
+  let i := Slice.len line
+  if index < i
+  then
+    let i1 ← Slice.index_usize line index
+    if i1 != 32#u8
+    then
+      if i1 != 9#u8
+      then
+        if i1 != 13#u8
+        then ok false
+        else
+          let index1 ← index + 1#usize
+          release_tags.is_blank_loop line index1
+      else
+        let index1 ← index + 1#usize
+        release_tags.is_blank_loop line index1
+    else let index1 ← index + 1#usize
+         release_tags.is_blank_loop line index1
+  else ok true
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::is_blank]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 336:0-345:1 -/
+@[reducible]
+def release_tags.is_blank (line : Slice Std.U8) : Result Bool := do
+  release_tags.is_blank_loop line 0#usize
+
+/-- [workflows_domain::release_tags::token_end]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 350:2-352:3 -/
+@[rust_loop]
+def release_tags.token_end_loop
+  (line : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
+  let i := Slice.len line
+  if index < i
+  then
+    let i1 ← Slice.index_usize line index
+    let b ← release_tags.is_letter i1
+    if b
+    then let index1 ← index + 1#usize
+         release_tags.token_end_loop line index1
+    else
+      let b1 ← release_tags.is_digit i1
+      if b1
+      then
+        let index1 ← index + 1#usize
+        release_tags.token_end_loop line index1
+      else
+        if i1 = 45#u8
+        then
+          let index1 ← index + 1#usize
+          release_tags.token_end_loop line index1
+        else ok index
+  else ok index
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::token_end]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 348:0-354:1 -/
+@[reducible]
+def release_tags.token_end (line : Slice Std.U8) : Result Std.Usize := do
+  release_tags.token_end_loop line 0#usize
+
+/-- [workflows_domain::release_tags::body_line]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 356:0-368:1
+    Visibility: public -/
+def release_tags.body_line
+  (line : Slice Std.U8) : Result release_tags.BodyLine := do
+  let b ← release_tags.is_blank line
+  if b
+  then ok release_tags.BodyLine.Blank
+  else
+    let s ←
+      lift (Array.to_slice
+        (Array.make 16#usize [
+          66#u8, 82#u8, 69#u8, 65#u8, 75#u8, 73#u8, 78#u8, 71#u8, 32#u8, 67#u8,
+          72#u8, 65#u8, 78#u8, 71#u8, 69#u8, 58#u8
+          ]))
+    let b1 ← release_tags.has_at line 0#usize s
+    if b1
+    then ok release_tags.BodyLine.Breaking
+    else
+      let s1 ←
+        lift (Array.to_slice
+          (Array.make 16#usize [
+            66#u8, 82#u8, 69#u8, 65#u8, 75#u8, 73#u8, 78#u8, 71#u8, 45#u8,
+            67#u8, 72#u8, 65#u8, 78#u8, 71#u8, 69#u8, 58#u8
+            ]))
+      let b2 ← release_tags.has_at line 0#usize s1
+      if b2
+      then ok release_tags.BodyLine.Breaking
+      else
+        let «end» ← release_tags.token_end line
+        if «end» > 0#usize
+        then
+          let s2 ←
+            lift (Array.to_slice (Array.make 2#usize [ 58#u8, 32#u8 ]))
+          let b3 ← release_tags.has_at line «end» s2
+          if b3
+          then ok release_tags.BodyLine.Footer
+          else
+            let s3 ←
+              lift (Array.to_slice (Array.make 2#usize [ 32#u8, 35#u8 ]))
+            let b4 ← release_tags.has_at line «end» s3
+            if b4
+            then ok release_tags.BodyLine.Footer
+            else ok release_tags.BodyLine.Text
+        else ok release_tags.BodyLine.Text
+
+/-- [workflows_domain::release_tags::read_line]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 381:0-395:1 -/
+def release_tags.read_line
+  (last : release_tags.Paragraph) (line : release_tags.BodyLine) :
+  Result release_tags.Paragraph
+  := do
+  match line with
+  | release_tags.BodyLine.Blank => ok { last with ended := true }
+  | release_tags.BodyLine.Breaking =>
+    if last.ended
+    then ok { ended := false, footers := true, breaking := true }
+    else ok { last with breaking := last.footers }
+  | release_tags.BodyLine.Footer =>
+    let b ← if last.ended
+              then ok true
+              else ok last.footers
+    if last.breaking
+    then ok { ended := false, footers := b, breaking := (¬ last.ended) }
+    else ok { ended := false, footers := b, breaking := false }
+  | release_tags.BodyLine.Text =>
+    let b ← if last.footers
+              then ok (¬ last.ended)
+              else ok false
+    if last.breaking
+    then ok { ended := false, footers := b, breaking := (¬ last.ended) }
+    else ok { ended := false, footers := b, breaking := false }
+
+/-- [workflows_domain::release_tags::has_breaking_footer]: loop 0:
+    Source: 'workflows-domain/src/release_tags.rs', lines 402:2-405:3 -/
+@[rust_loop]
+def release_tags.has_breaking_footer_loop
+  (body : Slice release_tags.BodyLine) (last : release_tags.Paragraph)
+  (index : Std.Usize) :
+  Result release_tags.Paragraph
+  := do
+  let i := Slice.len body
+  if index < i
+  then
+    let bl ← Slice.index_usize body index
+    let last1 ← release_tags.read_line last bl
+    let index1 ← index + 1#usize
+    release_tags.has_breaking_footer_loop body last1 index1
+  else ok last
+partial_fixpoint
+
+/-- [workflows_domain::release_tags::has_breaking_footer]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 399:0-407:1 -/
+def release_tags.has_breaking_footer
+  (body : Slice release_tags.BodyLine) : Result Bool := do
+  let last ←
+    release_tags.has_breaking_footer_loop body
+      { ended := false, footers := false, breaking := false } 0#usize
+  ok last.breaking
+
+/-- [workflows_domain::release_tags::classify_commit]:
+    Source: 'workflows-domain/src/release_tags.rs', lines 411:0-421:1
+    Visibility: public -/
+def release_tags.classify_commit
+  (subject : Slice Std.U8) (body : Slice release_tags.BodyLine) :
+  Result release_tags.Commit
+  := do
+  let footer ← release_tags.has_breaking_footer body
+  let o ← release_tags.header_of subject
+  match o with
+  | none =>
+    if footer
+    then
+      ok { header := none, category := release_tags.ReleaseCategory.Breaking }
+    else ok { header := none, category := release_tags.ReleaseCategory.Other }
+  | some header =>
+    let footer1 ← if header.breaking
+                    then ok true
+                    else ok footer
+    let rc ← release_tags.category_of subject header.type_end footer1
+    ok { header := o, category := rc }
 
 /-- [workflows_domain::routing::route]:
     Source: 'workflows-domain/src/routing.rs', lines 157:0-216:1
