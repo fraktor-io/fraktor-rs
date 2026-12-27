@@ -135,7 +135,15 @@ fn counter(starts: Arc<AtomicU32>, events: ActorRef<Event>) -> Behavior<Command>
     Cell::new(0),
     move |count, ctx, command| {
       match command {
-        | Command::Share => events.tell(Event::Instance(ctx.current_behavior())),
+        | Command::Share => {
+          // The interpreter starts setup after the owner's mutable borrow ends.
+          // A second dispatcher thread can use the instance as soon as it arrives.
+          let events = events.clone();
+          return Ok(Behaviors::setup(move |ctx| {
+            events.tell(Event::Instance(ctx.current_behavior()));
+            Behaviors::same()
+          }));
+        },
         | Command::Read => events.tell(Event::Reading(generation, count.get())),
         | Command::Increment => count.set(count.get() + 1),
         | Command::Decline => {
