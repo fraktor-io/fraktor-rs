@@ -1,0 +1,27 @@
+{
+  "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
+  "source": "tools/distributed-data-domain-replay/tests/quint_replays/version_vector_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-distributed-data-domain",
+  "target_files": [
+    "crates/distributed-data/domain/src/join_map.rs",
+    "crates/distributed-data/domain/src/version_vector.rs",
+    "crates/distributed-data/domain/src/version_vector/version.rs",
+    "crates/distributed-data/domain/src/version_vector/version_counter.rs",
+    "crates/distributed-data/domain/src/version_vector/version_ordering.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "distributed-data-version-vector-lower-version-wins-negative",
+    "distributed-data-version-vector-missing-node-is-same-negative",
+    "distributed-data-version-vector-prune-keeps-node-negative",
+    "distributed-data-version-vector-prune-forgets-write-negative",
+    "distributed-data-version-vector-zero-is-kept-negative"
+  ],
+  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "version_vector_mbt::vectors_follow_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Distributed data domain MBT"
+}

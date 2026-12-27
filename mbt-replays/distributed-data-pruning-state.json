@@ -1,0 +1,28 @@
+{
+  "spec": "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt",
+  "source": "tools/distributed-data-domain-replay/tests/quint_replays/pruning_state_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-distributed-data-domain",
+  "target_files": [
+    "crates/distributed-data/domain/src/join_map.rs",
+    "crates/distributed-data/domain/src/pruning_state.rs",
+    "crates/distributed-data/domain/src/pruning_state/pruning_initialized.rs",
+    "crates/distributed-data/domain/src/pruning_state/pruning_performed.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "distributed-data-pruning-state-initialized-wins-negative",
+    "distributed-data-pruning-state-earlier-time-wins-negative",
+    "distributed-data-pruning-state-higher-address-wins-negative",
+    "distributed-data-pruning-state-uid-decides-negative",
+    "distributed-data-pruning-state-seen-is-not-joined-negative",
+    "distributed-data-pruning-state-owner-is-seen-negative",
+    "distributed-data-pruning-state-obsolete-only-later-negative"
+  ],
+  "manifest": "tools/distributed-data-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "pruning_state_mbt::prunings_follow_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Distributed data domain MBT"
+}

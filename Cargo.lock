@@ -486,6 +486,10 @@ name = "fraktor-coordination-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-distributed-data-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-edge"
 version = "0.0.0"
 dependencies = [

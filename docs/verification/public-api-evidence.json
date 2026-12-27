@@ -1010,6 +1010,172 @@
     ],
     "scope": "HOCON 1.0 duration and memory-size unit lookup, exact decimal arithmetic with truncation toward zero, and u64 narrowing (#1010)."
   },
+  "ddata-lww-clock": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#default_clock_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#reverse_clock_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_new_takes_clock",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_with_value_takes_clock"
+    ],
+    "mbt": [
+      "distributed-data-lww-register"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt#invariant"
+    ],
+    "scope": "Which timestamp a write gets: the clock is asked once, with 0 for a new register and with the present timestamp otherwise. The default clock rises and the reverse clock falls, except where the 64-bit number wraps, as upstream. The proof covers every timestamp and wall clock."
+  },
+  "ddata-lww-merge": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_merge_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_merge_idempotent",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_merge_associative",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#lww_merge_commutative_iff"
+    ],
+    "mbt": [
+      "distributed-data-lww-register"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/lww_register_contract.qnt#invariant"
+    ],
+    "scope": "Which of two registers a merge keeps, and whether the register changed. The proof states exactly when the order of two registers does not matter: always, unless one node wrote two values at one timestamp."
+  },
+  "ddata-majority-size": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#majority_size_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#majority_size_bounds",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#majority_size_is_majority",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#majority_size_is_least",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#majority_size_wrapped"
+    ],
+    "mbt": [
+      "distributed-data-majority-size"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/majority_size_contract.qnt#invariant"
+    ],
+    "scope": "How many replicas a majority needs, with the 32-bit wraparound of upstream. The proof covers every triple of numbers."
+  },
+  "ddata-pruning-merge": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_merge_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_merge_idempotent",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_merge_commutative_iff",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_merge_associative_iff"
+    ],
+    "mbt": [
+      "distributed-data-pruning-state"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
+    ],
+    "scope": "Which of two pruning states a merge keeps, who has seen it, and whether the state changed. The proof states exactly when the order and the grouping of states do not matter."
+  },
+  "ddata-pruning-obsolete": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_is_obsolete_refines"
+    ],
+    "mbt": [
+      "distributed-data-pruning-state"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
+    ],
+    "scope": "From which time on a finished pruning can be dropped."
+  },
+  "ddata-pruning-seen": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_add_seen_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_is_seen_by_refines",
+      "tools/lean/product/DistributedDataDomain/Decisions.lean#pruning_new_refines"
+    ],
+    "mbt": [
+      "distributed-data-pruning-state"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/pruning_state_contract.qnt#invariant"
+    ],
+    "scope": "Who has seen a pruning that is not finished. The owner never counts. The replay reads the seen addresses through both accessors after every step."
+  },
+  "ddata-version-counter": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_counter_counts",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_counter_rises",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_new_get"
+    ],
+    "mbt": [
+      "distributed-data-version-vector"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
+    ],
+    "scope": "The versions that a process hands out: 1 first, then each one higher until the 64-bit number wraps, as upstream. The replay takes the version of every write from a real counter. crates/distributed-data/domain/src/version_vector/version_counter_test.rs checks the wrap."
+  },
+  "ddata-version-vector-compare": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_refines",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_same_iff",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_before_iff",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_after_iff",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_swaps",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_before_transitive",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#compare_same_iff_equal",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#questions_refine"
+    ],
+    "mbt": [
+      "distributed-data-version-vector"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
+    ],
+    "scope": "How two histories relate, and the four questions about it. The replay asks all of them for every comparison."
+  },
+  "ddata-version-vector-merge": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_refines",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_idempotent",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_commutative_iff",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_counted",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_commutative",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_merge_associative"
+    ],
+    "mbt": [
+      "distributed-data-version-vector"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
+    ],
+    "scope": "Which version of every node a merge keeps, and whether the vector changed. The proof covers every version. With versions from a counter a merge is commutative and associative; for versions of 0 and less it states exactly when the order does not matter, as upstream."
+  },
+  "ddata-version-vector-read": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_vector_new_is_empty",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#version_at_refines",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#contains_refines"
+    ],
+    "mbt": [
+      "distributed-data-version-vector"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
+    ],
+    "scope": "What a vector says about its nodes. The replay reads both vectors through the iterator, the length, contains and version_at after every step. crates/distributed-data/domain/tests/ddata_specs/version_vector_spec.rs checks the order of the nodes and the empty vector. The length and the iterators are not proved in Lean."
+  },
+  "ddata-version-vector-write": {
+    "lean": [
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#increment_refines",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#increment_is_after_iff",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#prune_refines",
+      "tools/lean/product/DistributedDataDomain/Proofs.lean#pruning_cleanup_refines"
+    ],
+    "mbt": [
+      "distributed-data-version-vector"
+    ],
+    "quint": [
+      "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt#invariant"
+    ],
+    "scope": "What a write, a pruning and a cleanup leave in a vector. The proof covers every node and version."
+  },
   "consistent-hash-ring": {
     "pbt": [
       "crates/actor/bundle/tests/consistent_hash_property_test.rs#the_real_ring_keeps_every_property",

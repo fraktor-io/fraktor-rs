@@ -680,6 +680,25 @@ pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_in
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_lease_operation_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
+pub const fn fraktor_distributed_data_domain::lww_register::DefaultClock::at(now_millis: i64) -> Self	ddata-lww-clock
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::from_parts(node: N, value: A, timestamp: i64) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::timestamp(&self) -> i64	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::updated_by(&self) -> &N	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::LwwRegister::value(&self) -> &A	stored-value
+pub const fn fraktor_distributed_data_domain::lww_register::ReverseClock::at(now_millis: i64) -> Self	ddata-lww-clock
+pub const fn fraktor_distributed_data_domain::majority_size(node_count: i32, min_cap: i32, additional: i32) -> i32	ddata-majority-size
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::new(owner: N) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::owner(&self) -> &N	stored-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::is_obsolete(self, now: i64) -> bool	ddata-pruning-obsolete
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::new(obsolete_time: i64) -> Self	data-value
+pub const fn fraktor_distributed_data_domain::pruning_state::PruningPerformed::obsolete_time(self) -> i64	stored-value
+pub const fn fraktor_distributed_data_domain::version_vector::Version::get(self) -> i64	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::Version::new(value: i64) -> Self	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionCounter::new() -> Self	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionCounter::take(&mut self) -> Version	ddata-version-counter
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::is_empty(&self) -> bool	ddata-version-vector-read
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::len(&self) -> usize	ddata-version-vector-read
+pub const fn fraktor_distributed_data_domain::version_vector::VersionVector::new() -> Self	ddata-version-vector-read
 pub const fn fraktor_edge::EdgeConfig::client_bridge(&self) -> EdgeClientBridge	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::constrained() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::gateway_proxy(&self) -> EdgeGatewayProxy	edge-bundle
@@ -2688,6 +2707,8 @@ pub enum fraktor_coordination::lease::LeaseError	data-value
 pub enum fraktor_coordination::lease::TimeoutSettingsError	data-value
 pub enum fraktor_coordination::lease::config::HeartbeatInterval	data-value
 pub enum fraktor_coordination::lease::provider::LeaseProviderError	data-value
+pub enum fraktor_distributed_data_domain::pruning_state::PruningState<N: AddressedNode>	data-value
+pub enum fraktor_distributed_data_domain::version_vector::VersionOrdering	data-value
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent	edge-tokio-hub
 pub enum fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy	edge-tokio-hub
 pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
@@ -5659,6 +5680,29 @@ pub fn fraktor_coordination::lease::config::LeaseConfig::with_lease_class(mut se
 pub fn fraktor_coordination::lease::config::LeaseConfig::with_property(mut self, key: &str, value: &str) -> Self	data-value
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	coordination-lease
 pub fn fraktor_coordination::lease::provider::LeaseProvider::get_lease(&self, lease_name: &str, config_path: &str, owner_name: &str) -> Result<Arc<dyn Lease>, LeaseProviderError>	coordination-lease
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::merge(&mut self, that: Self) -> bool	ddata-lww-merge
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::new(node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegister::with_value(self, node: N, value: A, clock: &impl LwwRegisterClock<A>) -> Self	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::lww_register::LwwRegisterClock::next_timestamp(&self, current: i64, value: &A) -> i64	ddata-lww-clock
+pub fn fraktor_distributed_data_domain::pruning_state::AddressedNode::address(&self) -> &Self::Address	data-value
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::is_seen_by(&self, address: &N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningInitialized::seen(&self) -> impl Iterator<Item = & N::Address>	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningState::add_seen(&mut self, address: N::Address) -> bool	ddata-pruning-seen
+pub fn fraktor_distributed_data_domain::pruning_state::PruningState::merge(&mut self, that: Self) -> bool	ddata-pruning-merge
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::compare(&self, that: &Self) -> VersionOrdering	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::contains(&self, node: &N) -> bool	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::increment(&mut self, node: N, version: Version)	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_after(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_before(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_concurrent(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::is_same(&self, that: &Self) -> bool	ddata-version-vector-compare
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::iter(&self) -> impl Iterator<Item = (&N, Version)>	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::merge(&mut self, that: &Self) -> bool	ddata-version-vector-merge
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::modified_by_nodes(&self) -> impl Iterator<Item = & N>	ddata-version-vector-read
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::prune(&mut self, removed_node: &N, collapse_into: N, version: Version)	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::pruning_cleanup(&mut self, removed_node: &N) -> bool	ddata-version-vector-write
+pub fn fraktor_distributed_data_domain::version_vector::VersionVector::version_at(&self, node: &N) -> Option<Version>	ddata-version-vector-read
 pub fn fraktor_edge::EdgeConfig::tokio_gateway(&self, listener: TcpListener, executor: Handle, receiver: ActorRef) -> TokioEdgeGateway	edge-bundle
 pub fn fraktor_edge::EdgeConfig::tokio_gateway_hub(&self, executor: Handle, receiver: ActorRef) -> TokioEdgeHub	edge-bundle
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
@@ -9660,6 +9704,12 @@ pub fraktor_coordination::lease::provider::LeaseProviderError::Extension(Extensi
 pub fraktor_coordination::lease::provider::LeaseProviderError::InvalidTimeouts(TimeoutSettingsError)	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::RecursiveLookup	coordination-lease
 pub fraktor_coordination::lease::provider::LeaseProviderError::UnknownLeaseClass { lease_class: String }	coordination-lease
+pub fraktor_distributed_data_domain::pruning_state::PruningState::Initialized(PruningInitialized<N>)	data-value
+pub fraktor_distributed_data_domain::pruning_state::PruningState::Performed(PruningPerformed)	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::After	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Before	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Concurrent	data-value
+pub fraktor_distributed_data_domain::version_vector::VersionOrdering::Same	data-value
 pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Connected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Disconnected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
 pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::KeepProxy	edge-tokio-hub
@@ -11531,6 +11581,9 @@ pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_coordination::lease	namespace
 pub mod fraktor_coordination::lease::config	namespace
 pub mod fraktor_coordination::lease::provider	namespace
+pub mod fraktor_distributed_data_domain::lww_register	namespace
+pub mod fraktor_distributed_data_domain::pruning_state	namespace
+pub mod fraktor_distributed_data_domain::version_vector	namespace
 pub mod fraktor_edge_adaptor_tokio::hub	edge-tokio-hub
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
@@ -12309,6 +12362,14 @@ pub struct fraktor_coordination::lease::config::CoordinationSetup	data-value
 pub struct fraktor_coordination::lease::config::LeaseConfig	data-value
 pub struct fraktor_coordination::lease::provider::LeaseProvider	coordination-lease
 pub struct fraktor_coordination::lease::provider::LeaseProviderExtension	coordination-lease
+pub struct fraktor_distributed_data_domain::lww_register::DefaultClock	data-value
+pub struct fraktor_distributed_data_domain::lww_register::LwwRegister<N, A>	data-value
+pub struct fraktor_distributed_data_domain::lww_register::ReverseClock	data-value
+pub struct fraktor_distributed_data_domain::pruning_state::PruningInitialized<N: AddressedNode>	data-value
+pub struct fraktor_distributed_data_domain::pruning_state::PruningPerformed	data-value
+pub struct fraktor_distributed_data_domain::version_vector::Version	data-value
+pub struct fraktor_distributed_data_domain::version_vector::VersionCounter	data-value
+pub struct fraktor_distributed_data_domain::version_vector::VersionVector<N>	data-value
 pub struct fraktor_edge::EdgeConfig	edge-bundle
 pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway
 pub struct fraktor_edge_adaptor_tokio::hub::EdgeDeviceId	edge-tokio-hub
@@ -13296,6 +13357,8 @@ pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enab
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
 pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
+pub trait fraktor_distributed_data_domain::lww_register::LwwRegisterClock<A>	data-value
+pub trait fraktor_distributed_data_domain::pruning_state::AddressedNode	data-value
 pub trait fraktor_edge_port::EdgeClockPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeCodecPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeLinkPort	edge-port-dto
@@ -13410,6 +13473,7 @@ pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
 pub type fraktor_coordination::lease::LeaseFuture = Pin<Box<dyn Future<Output = Result<bool, LeaseError>> + Send>>	data-value
 pub type fraktor_coordination::lease::LeaseLostCallback = Arc<dyn Fn(Option<LeaseError>) + Send + Sync>	data-value
+pub type fraktor_distributed_data_domain::pruning_state::AddressedNode::Address	data-value
 pub type fraktor_persistence_kernel::replay::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-port-future
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::DeleteFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::durable_state::DurableStateStorePort::GetFuture<'a>	persistence-durable-state-port

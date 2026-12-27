@@ -586,6 +586,20 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Distributed data domain MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/distributed-data-domain-replay/Cargo.toml",
+      "-p",
+      "distributed-data-domain-replay",
+      "--test",
+      "quint_replays",
+    ],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(4),
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
