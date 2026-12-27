@@ -6,8 +6,8 @@
 /// The role of a package, read from the words of its name after `fraktor-`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-  /// A kernel, port, domain or typed layer: `<family>-kernel`, `<family>-port`, `<family>-domain`,
-  /// `<family>-typed`, `<family>-kernel-domain`, `<family>-typed-domain`.
+  /// A kernel, port, domain, typed or query layer: `<family>-kernel`, `<family>-port`, `<family>-domain`,
+  /// `<family>-typed`, `<family>-query`, `<family>-kernel-domain`, `<family>-typed-domain`.
   Layer,
   /// An adaptor that no host runtime backs, such as a codec: `<family>-adaptor-<name>`.
   Adaptor,
@@ -145,7 +145,7 @@ pub fn role(name: &str) -> Option<Role> {
   match &words[..count] {
     | [_, "adaptor", "std" | "tokio"] => Some(Role::HostAdaptor),
     | [_, "adaptor", _] => Some(Role::Adaptor),
-    | [_, "kernel" | "port" | "domain" | "typed"] | [_, "kernel" | "typed", "domain"] => Some(Role::Layer),
+    | [_, "kernel" | "port" | "domain" | "typed" | "query"] | [_, "kernel" | "typed", "domain"] => Some(Role::Layer),
     | [_] => Some(Role::Bundle),
     | _ => None,
   }
