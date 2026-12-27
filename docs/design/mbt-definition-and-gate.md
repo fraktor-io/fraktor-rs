@@ -32,7 +32,7 @@ A test qualifies as MBT in this repository only if it satisfies all five princip
 4. **Mandatory negative controls.**
    - Every positive replay (`role: "positive"`) must link at least one negative-control replay (`role: "negative"`) in `negative_controls` that rejects a broken implementation or mutant model, registered against the same `spec` and selected by CI (violations: `MISSING_NEGATIVE_CONTROL`, `INVALID_NEGATIVE_CONTROL_REF`).
 5. **1:1 linkage and zero dead entries.**
-   - Every executable `.qnt` lives under `crates/*/specs/*.qnt` or `tools/*/specs/*.qnt` (stray files under `docs/` are forbidden: `STRAY_QNT_LOCATION`) and is registered in both `mbt-replays/*.json` and `quint-verify/*.json` (`UNREGISTERED_QNT`).
+   - Every executable `.qnt` lives under `crates/*/specs/*.qnt` or `tools/*/specs/*.qnt` (stray files under `docs/` are forbidden: `STRAY_QNT_LOCATION`) and is registered in both `mbt-replays/*.json` and `quint-verify/*.json` (`UNREGISTERED_QNT`). A proof part (Section 4.3) needs only its `quint-verify` entry.
    - Every real MBT or replay test file (`*_mbt_test.rs`, `*_replay_test.rs`, and similar) is registered in `mbt-replays/*.json` (`UNREGISTERED_MBT_FILE`).
    - Dead registrations (missing `.qnt`, `source`, `fixture`, `generator`, test function name, or `run` in `ledger/mbt-targets/*.json`) and duplicate registrations of the same test function are forbidden (`DEAD_REGISTRATION`, `DUPLICATE_REPLAY_TEST`).
 
@@ -118,6 +118,34 @@ Files containing none of the listed primitives (module wiring and re-exports, er
 - **No tool-input exemption.**
   - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
 
+### 4.3 Proof parts of a 1-step induction (`proof_part_of`)
+
+A 1-step induction that is too large for one `quint verify` run can be split into parts. Each part is a `.qnt` file that starts from some of the arrangements that keep the parent's rules and takes one step of some of the parent's actions. It adds no behavior, so there is nothing of its own to replay. Its `quint-verify/<stem>.json` entry names the replayed model:
+
+```json
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/example_push_impl.qnt",
+  "main": "example_push_impl",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 120,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120,
+  "proof_part_of": "crates/actor/adaptor-std/specs/impl/example_impl.qnt"
+}
+```
+
+`scripts/check_mbt_gate_proof_parts.py` lets such a spec go without an `mbt-replays/*.json` registration only when all of these hold:
+
+1. `proof_part_of` is the path of another existing `.qnt` file, `max_steps` is `1`, and `full_max_steps`, if present, is `1`.
+2. The part imports the parent directly.
+3. The parent is in `quint-verify/`, is no proof part itself, and has a valid positive `quint-connect` replay with negative controls. A `fixture` replay does not count.
+4. The part declares no `var` and no `run`, and imports no state variables that the parent does not import. The state is the parent's.
+
+If any rule fails, the gate reports its code (21 to 29 in Section 5), and `UNREGISTERED_QNT` as well, because the part is no longer exempt. Both modes apply the same rules. `--io-adaptor` reports the parts under the two adaptor crates only. The gate does not check that the parts together cover every action and every arrangement of the parent. Review does.
+
+`mbt_registry.py quint-manifest` passes `proof_part_of` through, as it does `veil`. The verify action reads only the keys it knows.
+
 ## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
 
 The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation codes below (Section 7 lists the trace-loading rules). On any violation, it prints `[<CODE>] <path>: <detail>` to stderr and exits with code `1`.
@@ -144,6 +172,15 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 18 | `REPLAY_COMPARATOR_NOT_REACHED` | A selected `fidelity` registration or linked negative control does not reach a declared comparator |
 | 19 | `REPLAY_COMPARISON_MISSING` | A declared comparator does not compare observed values and diverge on a difference |
 | 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | A linked negative control does not assert a concrete divergence through the declared calls and comparators |
+| 21 | `PROOF_PART_INVALID_PARENT` | `proof_part_of` is not a string, is empty, is not a normalized repository-relative `.qnt` path (absolute, `..`), or names a missing file |
+| 22 | `PROOF_PART_SELF_REFERENCE` | `proof_part_of` names the spec itself |
+| 23 | `PROOF_PART_NOT_ONE_STEP` | `max_steps` is missing or not the integer `1`, or `full_max_steps` is present and not `1` |
+| 24 | `PROOF_PART_PARENT_NOT_IMPORTED` | The part does not import its parent directly |
+| 25 | `PROOF_PART_PARENT_NOT_REGISTERED` | The parent has no `quint-verify` entry |
+| 26 | `PROOF_PART_CHAINED` | The parent declares `proof_part_of` itself |
+| 27 | `PROOF_PART_PARENT_WITHOUT_REPLAY` | The parent has no `role: "positive"`, `mode: "quint-connect"` registration that passes the schema, layer, file, and `negative_controls` rules |
+| 28 | `PROOF_PART_DECLARES_STATE` | The part declares a `var`, or imports a `.qnt` with a `var` that its parent does not import, directly or through others |
+| 29 | `PROOF_PART_DECLARES_RUN` | The part declares a `run` |
 
 The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. For a `quint-connect` registration it also follows the replay helper `mbt_support_test.rs` beside the source: a call of `run_test` reaches the driver's `step`, `from_driver` and `eq`, through which the library drives the code and compares, and a `Mutant` passed to `assert_rejects_mutants` asserts the divergence that its `diverges` names, provided that the helper asserts that the function calling `run_test` returns `Err` with it. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
 

@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bug_pr_mbt_routes import rust_test_path  # noqa: E402
 from check_mbt_gate_io import check_io_adaptor_coverage, io_adaptor_prefixes, select_io_adaptor_replays  # noqa: E402
 from check_mbt_gate_negative import check_negative_replays  # noqa: E402
+from check_mbt_gate_proof_parts import replay_exempt_proof_parts  # noqa: E402
 from check_mbt_gate_scan import (  # noqa: E402
     ReplayEntry,
     Violation,
@@ -205,18 +206,30 @@ def check_required_schema(entry: ReplayEntry, violations: list[Violation]) -> No
         fail(violations, "INVALID_SCHEMA", entry.path, "exactly one non-empty `package` or `manifest` is required")
 
 
+def check_replay(
+    entry: ReplayEntry, replays: dict[str, ReplayEntry], crates: set[str], root: Path, violations: list[Violation]
+) -> None:
+    """Validate one registration: schema, layer, referenced files, and negative controls."""
+    check_required_schema(entry, violations)
+    check_layer_crate(entry, crates, violations)
+    check_replay_files_exist(entry, root, violations)
+    check_negative_controls(entry, replays, violations)
+
+
+def is_valid_replay(entry: ReplayEntry, replays: dict[str, ReplayEntry], crates: set[str], root: Path) -> bool:
+    found: list[Violation] = []
+    check_replay(entry, replays, crates, root, found)
+    return not found
+
+
 def check_replays(
     replays: dict[str, ReplayEntry], crates: set[str], root: Path, violations: list[Violation], scope: set[str] | None
 ) -> None:
     """Validate selected rows and compare their test identities against the whole registry."""
     seen_tests: dict[tuple[str, str, str], ReplayEntry] = {}
     for rid, entry in replays.items():
-        selected = scope is None or rid in scope
-        if selected:
-            check_required_schema(entry, violations)
-            check_layer_crate(entry, crates, violations)
-            check_replay_files_exist(entry, root, violations)
-            check_negative_controls(entry, replays, violations)
+        if scope is None or rid in scope:
+            check_replay(entry, replays, crates, root, violations)
         unit = entry.data.get("package") or entry.data.get("manifest") or ""
         target, test = entry.data.get("target") or "", entry.data.get("test") or ""
         if unit and target and test:
@@ -287,6 +300,7 @@ def check_specs_have_positive_replays(
 
 def check_quint_and_targets(
     root: Path,
+    quint_entries: Iterable[tuple[str, dict]],
     replays: dict[str, ReplayEntry],
     violations: list[Violation],
     scope: set[str] | None,
@@ -295,7 +309,7 @@ def check_quint_and_targets(
     """Validate `quint-verify/*.json` and `ledger/mbt-targets/*.json`, returning registered quint-verify specs."""
     io_specs = replay_paths(replays[rid] for rid in scope) if scope is not None else set()
     quint_specs: set[str] = set()
-    for rel, data in load_json_entries(root / "quint-verify", root, violations).values():
+    for rel, data in quint_entries:
         spec = data.get("spec")
         if isinstance(spec, str) and spec and (root / spec).is_file():
             quint_specs.add(spec)
@@ -358,12 +372,15 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
     scope = set(replays) if io_adaptor_only else None
     check_replays(all_replays, crates, root, violations, scope)
     check_specs_have_positive_replays(replays, violations, io_adaptor_only=io_adaptor_only)
-    quint_specs = check_quint_and_targets(root, all_replays, violations, scope, io_prefixes)
+    quint_entries = load_json_entries(root / "quint-verify", root, violations).values()
+    quint_specs = check_quint_and_targets(root, quint_entries, all_replays, violations, scope, io_prefixes)
     replay_specs = replay_paths(replays.values())
     registered_sources = replay_paths(replays.values(), "source")
     qnt_scope = (replay_specs, io_prefixes) if io_adaptor_only else None
     only_prefixes = io_prefixes if io_adaptor_only else ()
-    check_qnt_files(root, replay_specs, quint_specs, violations, scope=qnt_scope, crate_dirs=crate_dir_set)
+    valid_replays = [entry for entry in all_replays.values() if is_valid_replay(entry, all_replays, crates, root)]
+    covered = replay_specs | replay_exempt_proof_parts(root, quint_entries, valid_replays, violations, only_prefixes)
+    check_qnt_files(root, covered, quint_specs, violations, scope=qnt_scope, crate_dirs=crate_dir_set)
     check_unregistered_mbt_files(root, registered_sources, violations, only_prefixes=only_prefixes)
     check_mbt_source_quality(root, replays, violations, crate_dirs=crate_dirs)
     check_negative_replays(root, replays, violations)
