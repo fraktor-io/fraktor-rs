@@ -46,25 +46,16 @@ struct Target {
 
 fn advisory_profile(package: &str) -> DocAdvisory {
   match package {
-    | "fraktor-actor"
     | "fraktor-actor-adaptor-std"
-    | "fraktor-actor-adaptor-tokio"
     | "fraktor-actor-kernel"
-    | "fraktor-actor-kernel-domain"
     | "fraktor-actor-port"
     | "fraktor-actor-typed"
     | "fraktor-examples"
-    | "fraktor-persistence-domain"
     | "fraktor-remote-kernel"
-    | "fraktor-remote-kernel-domain"
-    | "fraktor-stream"
     | "fraktor-stream-kernel"
     | "fraktor-stream-kernel-domain"
-    | "fraktor-stream-typed"
     | "fraktor-testkit"
     | "fraktor-testkit-typed" => DocAdvisory::All,
-    | "fraktor-remote" | "fraktor-remote-adaptor-std" | "fraktor-remote-adaptor-tokio" => DocAdvisory::PanicsAndSafety,
-    | "fraktor-persistence-kernel" => DocAdvisory::Safety,
     | _ => DocAdvisory::Strict,
   }
 }

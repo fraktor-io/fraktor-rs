@@ -13,6 +13,23 @@ const ERRORS: &str = "clippy::missing_errors_doc";
 const PANICS: &str = "clippy::missing_panics_doc";
 const SAFETY: &str = "clippy::missing_safety_doc";
 
+// A library whose missing documentation stays at warning level.
+const ADVISORY_CRATE: &str = "fraktor-actor-kernel";
+// Libraries without a public documentation warning, whose `#![deny(...)]` the wrapper must not downgrade.
+const PROMOTED_CRATES: &[&str] = &[
+  "fraktor-actor",
+  "fraktor-actor-adaptor-tokio",
+  "fraktor-actor-kernel-domain",
+  "fraktor-persistence-domain",
+  "fraktor-persistence-kernel",
+  "fraktor-remote",
+  "fraktor-remote-adaptor-std",
+  "fraktor-remote-adaptor-tokio",
+  "fraktor-remote-kernel-domain",
+  "fraktor-stream",
+  "fraktor-stream-typed",
+];
+
 const PUBLIC_FUNCTIONS: &str = "
 pub fn value() -> u8 { 1 }
 
@@ -109,7 +126,7 @@ fn diagnostics(output: &Output) -> BTreeSet<(String, String, String, u64)> {
 #[test]
 fn public_library_warnings_repeat_and_disappear_when_documented() {
   let root = tempfile::tempdir().unwrap();
-  write_library(root.path(), "fraktor-actor", PUBLIC_FUNCTIONS);
+  write_library(root.path(), ADVISORY_CRATE, PUBLIC_FUNCTIONS);
   let first = clippy(root.path(), &[]);
   let second = clippy(root.path(), &[]);
   assert!(first.status.success(), "{first:?}");
@@ -131,7 +148,7 @@ fn public_library_warnings_repeat_and_disappear_when_documented() {
     .replace("pub fn parse", "///\n/// # Errors\n/// Returns the parse error for invalid input.\npub fn parse")
     .replace("pub fn require", "///\n/// # Panics\n/// Panics when the value is absent.\npub fn require")
     .replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY);
-  write_library(root.path(), "fraktor-actor", &documented);
+  write_library(root.path(), ADVISORY_CRATE, &documented);
   let cleaned = clippy(root.path(), &[]);
   assert!(cleaned.status.success(), "{cleaned:?}");
   assert!(diagnostics(&cleaned).is_empty(), "{cleaned:?}");
@@ -161,6 +178,33 @@ fn a_library_that_denies_missing_sections_still_errors() {
 }
 
 #[test]
+fn promoted_libraries_error_on_every_missing_section() {
+  let root = tempfile::tempdir().unwrap();
+  let manifest = format!("[workspace]\nresolver = \"2\"\nmembers = {PROMOTED_CRATES:?}\n");
+  fs::write(root.path().join("Cargo.toml"), manifest).unwrap();
+  let source = format!(
+    "#![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::missing_safety_doc)]\n{PUBLIC_FUNCTIONS}"
+  );
+  for name in PROMOTED_CRATES {
+    write_library(&root.path().join(name), name, &source);
+  }
+  let result = run_clippy(root.path(), &["--workspace", "--lib", "--keep-going"]);
+  assert_eq!(result.status.code(), Some(101), "{result:?}");
+  let found = diagnostics(&result)
+    .into_iter()
+    .map(|(code, level, file, _)| (file.replace('\\', "/"), code, level))
+    .collect::<BTreeSet<_>>();
+  let expected = PROMOTED_CRATES
+    .iter()
+    .flat_map(|name| {
+      ["missing_docs", ERRORS, PANICS, SAFETY]
+        .map(|code| (format!("{name}/src/lib.rs"), code.to_string(), "error".to_string()))
+    })
+    .collect::<BTreeSet<_>>();
+  assert_eq!(found, expected);
+}
+
+#[test]
 fn a_strict_library_without_a_deny_attribute_errors_on_the_workspace_lints() {
   let root = tempfile::tempdir().unwrap();
   write_library(root.path(), "fraktor-stream-port", PUBLIC_FUNCTIONS);
@@ -177,20 +221,16 @@ fn a_strict_library_without_a_deny_attribute_errors_on_the_workspace_lints() {
 fn a_scoped_check_does_not_replay_warnings_for_workspace_dependencies() {
   let root = tempfile::tempdir().unwrap();
   let library = root.path().join("library");
-  write_library(
-    &library,
-    "fraktor-actor",
-    &PUBLIC_FUNCTIONS.replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY),
-  );
+  write_library(&library, ADVISORY_CRATE, &PUBLIC_FUNCTIONS.replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY));
   let consumer = root.path().join("consumer");
   write_library(
     &consumer,
     "fraktor-stream-port",
-    "/// Reads the value.\npub fn read() -> u8 { fraktor_actor::value() }",
+    "/// Reads the value.\npub fn read() -> u8 { fraktor_actor_kernel::value() }",
   );
   let manifest = consumer.join("Cargo.toml");
   let manifest_text = fs::read_to_string(&manifest).unwrap();
-  fs::write(&manifest, format!("{manifest_text}\n[dependencies]\nfraktor-actor = {{ path = \"../library\" }}\n"))
+  fs::write(&manifest, format!("{manifest_text}\n[dependencies]\n{ADVISORY_CRATE} = {{ path = \"../library\" }}\n"))
     .unwrap();
   fs::write(root.path().join("Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"library\", \"consumer\"]\n")
     .unwrap();
@@ -230,16 +270,16 @@ fn observe(case: &str) -> Output {
   let path = root.path();
   match case {
     | "public-library" => {
-      write_library(path, "fraktor-actor", PUBLIC_FUNCTIONS);
+      write_library(path, ADVISORY_CRATE, PUBLIC_FUNCTIONS);
       run_clippy(path, &["--lib"])
     },
     | "library-test-harness" => {
-      write_library(path, "fraktor-actor", PUBLIC_FUNCTIONS);
+      write_library(path, ADVISORY_CRATE, PUBLIC_FUNCTIONS);
       run_clippy(path, &["--tests"])
     },
     | "integration-test" => {
       let source = documented_panics().replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY);
-      write_library(path, "fraktor-actor", &source);
+      write_library(path, ADVISORY_CRATE, &source);
       fs::create_dir(path.join("tests")).unwrap();
       fs::write(path.join("tests/integration.rs"), INTEGRATION_TEST).unwrap();
       run_clippy(path, &["--test", "integration"])
@@ -249,24 +289,27 @@ fn observe(case: &str) -> Output {
       let consumer = path.join("consumer");
       write_library(
         &library,
-        "fraktor-actor",
+        ADVISORY_CRATE,
         &PUBLIC_FUNCTIONS.replace("pub unsafe fn read_unchecked", DOCUMENTED_SAFETY),
       );
       write_library(
         &consumer,
         "fraktor-stream-port",
-        "/// Reads the value.\npub fn read() -> u8 { fraktor_actor::value() }",
+        "/// Reads the value.\npub fn read() -> u8 { fraktor_actor_kernel::value() }",
       );
       let manifest = consumer.join("Cargo.toml");
       let text = fs::read_to_string(&manifest).unwrap();
-      fs::write(&manifest, format!("{text}\n[dependencies]\nfraktor-actor = {{ path = \"../library\" }}\n")).unwrap();
+      fs::write(&manifest, format!("{text}\n[dependencies]\n{ADVISORY_CRATE} = {{ path = \"../library\" }}\n"))
+        .unwrap();
       fs::write(path.join("Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [\"library\", \"consumer\"]\n")
         .unwrap();
       run_clippy(path, &["-p", "fraktor-stream-port", "--lib"])
     },
+    // No crate has the Panics and Safety profile or the Safety profile, so these two cases compile an advisory crate
+    // whose source documents the other sections. `replay` checks the profile itself through `doc_advisory`.
     | "documented-errors" => {
       let source = format!("#![deny(missing_docs, clippy::missing_errors_doc)]\n{}", documented_errors());
-      write_library(path, "fraktor-remote", &source);
+      write_library(path, ADVISORY_CRATE, &source);
       run_clippy(path, &["--lib"])
     },
     | "documented-errors-and-panics" => {
@@ -274,7 +317,7 @@ fn observe(case: &str) -> Output {
         "#![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc)]\n{}",
         documented_panics()
       );
-      write_library(path, "fraktor-persistence-kernel", &source);
+      write_library(path, ADVISORY_CRATE, &source);
       run_clippy(path, &["--lib"])
     },
     | "explicit-deny" => {
