@@ -368,9 +368,7 @@ impl World {
       },
       | Path::Caller => {
         let parent = supervisor.actor_ref().clone();
-        let reference = caller
-          .try_add_function_ref(&parent, "caller", |_, _| {})
-          .ok_or_else(|| StreamError::from_message("the supervisor refused the caller's registration"))?;
+        let reference = caller.try_add_function_ref(&parent, "caller", |_, _| {}).map_err(StreamError::from_error)?;
         let actor = reference.as_actor_ref();
         let stage = CallerStage { caller: caller.clone(), parent, reference };
         let mut logic = StageLogic::new(Vec::new(), vec![outlet]);

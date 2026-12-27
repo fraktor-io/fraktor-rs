@@ -1,8 +1,8 @@
 {
   "issue": 2721,
-  "behavior": "An actor whose parent stops before it supervises the actor never starts, and ends with all of its function references: each lets go of what it watches and tells who watches it, and the system can end",
-  "spec": "crates/actor/kernel/specs/impl/function_ref_end_impl.qnt",
-  "module": "function_ref_end",
-  "run": "ownerThatNeverStartsEndsItsReferenceTest",
-  "replay": "function-ref-end"
+  "behavior": "An actor whose parent stops before it supervises the actor never starts. Since #2773 it takes no function reference, so it leaves none behind, and the system can end",
+  "spec": "crates/actor/kernel/specs/interface/function_ref_cell_contract.qnt",
+  "module": "function_ref_cell_contract",
+  "run": "neverStartedOwnsNoReferenceTest",
+  "replay": "function-ref-cell"
 }

@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The promise a caller of the materializer guardian blocks on (`SystemMaterializer.scala:52,106-113`).
+//! The promise a caller blocks on until an actor has answered (`SystemMaterializer.scala:52,106-113`,
+//! `GraphStage.scala:322-324`).
 
 use alloc::boxed::Box;
 use core::time::Duration;
@@ -29,13 +30,13 @@ type Started = Result<StreamMaterializer, SystemMaterializerError>;
 /// The longest single sleep; a signal on a clock with a range cannot take any limit.
 const LONGEST_SLEEP: Duration = Duration::from_secs(1);
 
-/// Completed once with a started materializer, and awaited by one thread.
-pub(crate) struct MaterializerPromise {
-  started: LockCell<Option<Started>>,
+/// Completed once, with a started materializer unless `T` says otherwise, and awaited by one thread.
+pub(crate) struct MaterializerPromise<T = Started> {
+  started: LockCell<Option<T>>,
   completed: Box<dyn WakeSignal>,
 }
 
-impl MaterializerPromise {
+impl<T> MaterializerPromise<T> {
   /// Returns a promise, or `None` on a host that cannot block and time a caller.
   pub(crate) fn new() -> Option<Arc<Self>> {
     let host = execution_host();
@@ -44,14 +45,14 @@ impl MaterializerPromise {
   }
 
   /// Completes the promise and wakes the caller that awaits it.
-  pub(crate) fn complete(&self, started: Started) {
+  pub(crate) fn complete(&self, started: T) {
     let replaced = self.started.with(|slot| slot.replace(started));
     drop(replaced);
     self.completed.notify();
   }
 
   /// Blocks until the promise is completed, or returns `None` after `max`.
-  pub(crate) fn await_started(&self, max: Duration) -> Option<Started> {
+  pub(crate) fn await_started(&self, max: Duration) -> Option<T> {
     let host = execution_host();
     let begun = host.wait_time()?;
     loop {

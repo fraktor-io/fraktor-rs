@@ -18,12 +18,14 @@
 //! `ActorMaterializerImpl.scala:73-81,196-251`).
 
 use alloc::{format, string::String};
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deploy, Scope};
-use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, FunctionRefError};
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
@@ -32,20 +34,25 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
+use fraktor_actor_kernel::kernel::actor::Identify;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::sync::SharedU64;
+use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
+use fraktor_actor_port::execution_host;
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::{AbortHook, IgnoredControl, SupervisorAborts, UnstartedInterpreterSlot, UnstartedSupervisorGuard};
+use super::{
+  AbortHook, IgnoredControl, StageActorError, SupervisorAborts, UnstartedInterpreterSlot, UnstartedSupervisorGuard,
+};
 use crate::{
   async_time::SharedClock,
   kernel::{
     attributes::{Attributes, DispatcherAttribute},
     error::{MaterializerError, StreamError},
     fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
-    materializer::{MaterializerSettings, RetainedRegistry},
+    materializer::{MaterializerPromise, MaterializerSettings, RetainedRegistry},
     sync::{Arc, LockCell},
   },
 };
@@ -56,6 +63,9 @@ mod tests;
 
 /// `pekko.stream.materializer.stage-actor-drain-batch` (`reference.conf:91`).
 const DEFAULT_DRAIN_BATCH: usize = 16;
+
+/// How long a caller that waits for the supervisor's answer sleeps before it looks at the cell itself.
+const CELL_POLL: Duration = Duration::from_millis(1);
 
 static SUPERVISOR_COUNTER: SharedU64 = SharedU64::new(0);
 
@@ -341,13 +351,61 @@ impl StreamSupervisor {
     self.drain_batch
   }
 
-  /// Registers the stage reference while the supervisor's cell admits new references.
+  /// Waits until the supervisor has its cell (`StageActor.localCell`, `GraphStage.scala:315-336`).
+  ///
+  /// Where only the caller can run what starts the supervisor, it does so here (#2773). Otherwise it
+  /// asks the supervisor to identify itself, and blocks up to the creation timeout of the actor system.
+  fn await_cell(&self) -> Result<(), StreamError> {
+    if self.system.drive_until_started(&self.actor) {
+      return Ok(());
+    }
+    let Some(answered) = MaterializerPromise::new() else {
+      return Err(self.without_cell());
+    };
+    let timeout = self
+      .system
+      .read_setup(|setup| setup.get::<ExtensionCreationTimeout>().copied())
+      .flatten()
+      .unwrap_or_default()
+      .duration();
+    let host = execution_host();
+    let begun = host.wait_time().unwrap_or_default();
+    let answer = Arc::clone(&answered);
+    let question = Identify::new(Option::<()>::None);
+    self.actor.ask_with_timeout(question, Timeout::new(timeout)).into_on_complete(move |_| answer.complete(()));
+    loop {
+      let has_answer = answered.await_started(timeout.min(CELL_POLL)).is_some();
+      // Another caller may drive the system by hand, and nobody then runs the answer.
+      if self.system.drive_until_started(&self.actor) {
+        return Ok(());
+      }
+      if host.wait_time().unwrap_or(Duration::MAX).saturating_sub(begun) >= timeout {
+        return Err(StreamError::from_error(StageActorError::SupervisorTimedOut(timeout)));
+      }
+      if has_answer {
+        return Err(self.without_cell());
+      }
+    }
+  }
+
+  /// Why a supervisor without a cell hosts no stage: it has ended before it started, or it waits.
+  fn without_cell(&self) -> StreamError {
+    if self.actor.is_terminated() {
+      StreamError::from_error(MaterializerError::ShutDown)
+    } else {
+      StreamError::from_error(StageActorError::SupervisorNotStarted)
+    }
+  }
+
+  /// Registers the stage reference on the supervisor's cell, once it has one and while that cell
+  /// admits new references.
   pub(crate) fn try_register_function_ref(
     &self,
     kind: &'static str,
     name: &str,
     deliver: impl Fn(ActorRef, Message) + Send + Sync + 'static,
   ) -> Result<FunctionRef, StreamError> {
+    self.await_cell()?;
     let event_stream = self.event_stream.clone();
     let dead_letters = self.actor.provider_dead_letters().unwrap_or_else(|| self.actor.no_sender());
     let path = Arc::new(LockCell::new(String::new()));
@@ -361,10 +419,11 @@ impl StreamSupervisor {
       let sender = sender.cloned().unwrap_or_else(|| dead_letters.clone());
       deliver(sender, message);
     };
-    let function_ref = self
-      .system
-      .try_add_function_ref(&self.actor, name, handler)
-      .ok_or_else(|| StreamError::from_error(MaterializerError::ShutDown))?;
+    let function_ref =
+      self.system.try_add_function_ref(&self.actor, name, handler).map_err(|refused| match refused {
+        | FunctionRefError::Ended { .. } => StreamError::from_error(MaterializerError::ShutDown),
+        | FunctionRefError::NoCell { .. } | FunctionRefError::NotAnActor { .. } => self.without_cell(),
+      })?;
     let text = format!("{}", function_ref.path());
     path.with(|slot| *slot = text);
     Ok(function_ref)

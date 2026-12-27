@@ -109,6 +109,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::actor(&self) -> Option<&ActorRef>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::cause(&self) -> Option<&ActorError>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::new(message: String) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::duration(self) -> Duration	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::new() -> Self	extension-linked-startup
@@ -2329,6 +2330,7 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantic
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorCreationError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorSpawnError	data-value
+pub enum fraktor_actor_kernel::kernel::actor::error::FunctionRefError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
@@ -3158,6 +3160,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::defau
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationError>	dispatcher-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dispatcher_has_executor(&self, id: &str) -> bool	stream-system-materializer-guardian
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::drive_until_started(&self, actor: &ActorRef) -> bool	actor-function-ref-cell
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver
@@ -3189,7 +3192,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::system_actor_of<'name>(&self, props: Props, name: impl ActorNameArg<'name>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::terminate(&self) -> TerminationFuture	actor-termination-state
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	thread-names
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_add_function_ref<H>(&self, parent: &ActorRef, name: &str, handler: H) -> Option<FunctionRef> where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	stream-stage-actor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_add_function_ref<H>(&self, parent: &ActorRef, name: &str, handler: H) -> Result<FunctionRef, FunctionRefError> where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	actor-function-ref-cell
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_run_one(&self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_test_actor(&self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
@@ -8328,6 +8331,9 @@ pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Spawn(ActorS
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::NotAnActor { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::Terminating	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::Ended { parent: ActorPath }	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NoCell { parent: ActorPath }	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NotAnActor { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value
@@ -10074,6 +10080,8 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-st
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::NoInterpreter	data-value
 pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::NoSupervisor	data-value
+pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::SupervisorNotStarted	data-value
+pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::SupervisorTimedOut(Duration)	data-value
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::GetChildren	stream-stage-actor
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::GetChildrenSnapshots(Duration)	stream-snapshot-collection
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::Materialize { props: Box<Props>, name: String }	stream-stage-actor

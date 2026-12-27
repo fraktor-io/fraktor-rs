@@ -30,6 +30,8 @@ use std::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -51,7 +53,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
-use fraktor_testkit::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
+use fraktor_testkit::{
+  test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID},
+  test_kit_extension::TestTimeFactor,
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -180,6 +185,15 @@ impl Actor for GuardedRejectedActor {
   }
 }
 
+/// `/user` runs on a thread and starts `actor` there. Only then `actor` takes a function reference.
+fn wait_for_the_cell(system: &ActorSystem, actor: &ActorRef) {
+  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(3));
+  while !system.downgrade().drive_until_started(actor) {
+    assert!(Instant::now() < deadline, "/user has not started {}", actor.path());
+    thread::yield_now();
+  }
+}
+
 struct NonActorSupervisorDriver {
   system: Option<ActorSystem>,
   owner: Option<ActorRef>,
@@ -260,6 +274,7 @@ impl NonActorSupervisorDriver {
     assert!(system.event_stream().subscribe(Some(log_watcher), EventClass::of::<LogError>()));
     let owner = system.actor_of(Props::empty());
     system.run_until_idle();
+    wait_for_the_cell(&system, &owner);
 
     self.system = Some(system);
     self.owner = Some(owner);
@@ -322,7 +337,7 @@ impl NonActorSupervisorDriver {
           }
         },
       )
-      .ok_or_else(|| io::Error::other("failed to register function ref"))?;
+      .map_err(io::Error::other)?;
     let sup_ref = func_ref.as_actor_ref();
     self.func_supervisor = Some(func_ref);
     self.supervisor_kind = if panic_first { "panickingFunctionRef" } else { "functionRef" };

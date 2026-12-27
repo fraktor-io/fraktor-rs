@@ -16,14 +16,18 @@
 
 extern crate std;
 
-use fraktor_actor_kernel::kernel::actor::deploy::Scope;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem, deploy::Scope, supervision::SupervisorStrategy, Props,
+};
 use portable_atomic::AtomicBool;
 
 use super::{StreamSupervisor, SupervisorAborts};
 use crate::kernel::{
   attributes::{Attributes, DispatcherAttribute},
+  error::MaterializerError,
   materializer::RetainedRegistry,
   sync::{Arc, LockCell},
+  tests::QueueBoundary,
 };
 
 #[test]
@@ -48,4 +52,24 @@ fn supervisor_props_sets_local_deploy_dispatcher_and_stream_mailbox() {
   assert_eq!(custom_props.deploy().scope, Scope::Local.into());
   assert_eq!(custom_props.dispatcher(), Some("custom-stream-dispatcher"));
   assert_eq!(custom_props.mailbox(), Some(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME));
+}
+
+// GraphStage.scala:315-336, Children.scala:81-95
+#[test]
+fn a_supervisor_that_never_starts_takes_no_stage_reference() {
+  let mut system = ActorSystem::new("StageOfNoSupervisor", std::sync::Arc::new(QueueBoundary::new()));
+  let grandparent = system.actor_of(Props::empty());
+  let weak = system.downgrade();
+  let strategy = SupervisorStrategy::default_strategy();
+  let parent = weak.try_spawn_child(&grandparent, Props::empty(), Some("parent"), strategy).expect("parent");
+  system.run_until_idle();
+
+  // The stop of a nested actor is queued directly, so it is ahead of `Supervise`.
+  system.stop(&parent);
+  let supervisor = StreamSupervisor::start_under_guardian(&weak, &parent, &Attributes::defaults()).expect("supervisor");
+
+  let refused = supervisor.try_register_function_ref("stage", "stage", |_, _| {}).err().expect("there is no cell");
+  assert_eq!(refused.downcast_ref(), Some(&MaterializerError::ShutDown));
+  assert!(supervisor.actor_ref().is_terminated());
+  assert!(system.terminate_and_run().is_completed(), "no reference holds up the end of the system");
 }
