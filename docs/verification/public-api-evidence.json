@@ -107,9 +107,18 @@
     ],
     "scope": "Resolve default fraktor:// and explicit pekko:// URI schemes across BootstrapSetup, ActorSystem, and ArterySettings accept-protocol-names."
   },
+  "actor-ref-provider-lifecycle": {
+    "mbt": [
+      "actor-ref-provider-lifecycle"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/actor_ref_provider_lifecycle_boundary.qnt#invariant"
+    ],
+    "scope": "The start of a system selects its provider and calls the factory beside the running scheduler. A selection without a factory, a factory that fails and one that panics end the start and close the scheduler, and no other provider steps in. The parent of a new actor asks the provider while the name is reserved, and the name is free again after a refusal or a panic of the provider. The actor-ref-provider-lifecycle replay takes these steps on real actor systems (#2500)."
+  },
   "actor-ref-provider-seam": {
     "exclude": "pending-issue:#2500",
-    "reason": "The provider seam and the local provider are checked by actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."
+    "reason": "The addresses of a provider and its path resolution are checked by provider_trait_test, local_actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."
   },
   "actor-system-name": {
     "lean": [

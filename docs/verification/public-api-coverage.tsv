@@ -3139,12 +3139,12 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + S
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest::path(&self) -> &ActorPath	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::actor_of(&self, request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError>	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::actor_of(&self, request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError>	actor-ref-provider-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::default_address(&self) -> &Address	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::external_address_for(&self, address: &Address) -> Option<Address>	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	actor-ref-provider-seam
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider::root_path(&self) -> &ActorPath	actor-ref-provider-seam
-pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory::create(&self, local: LocalActorRefProvider) -> Result<Arc<dyn ActorRefProvider>, ConfigurationError>	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory::create(&self, local: LocalActorRefProvider) -> Result<Arc<dyn ActorRefProvider>, ConfigurationError>	actor-ref-provider-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorNotFound::path(&self) -> &ActorPath	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_reply_to<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout) -> AskFuture	explicit-ask-selection
@@ -3668,8 +3668,8 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::get<T: Setu
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<T: Setup>(mut self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
-pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_actor_ref_provider(mut self, selection: ProviderSelection) -> Self	actor-ref-provider-seam
-pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_actor_ref_provider_factory(mut self, selection: ProviderSelection, factory: Arc<dyn ActorRefProviderFactory>) -> Self	actor-ref-provider-seam
+pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_actor_ref_provider(mut self, selection: ProviderSelection) -> Self	actor-ref-provider-lifecycle
+pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_actor_ref_provider_factory(mut self, selection: ProviderSelection, factory: Arc<dyn ActorRefProviderFactory>) -> Self	actor-ref-provider-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::clock(&self) -> Arc<dyn Clock>	ask-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dyn Clock>) -> Self	ask-lifecycle
@@ -11367,8 +11367,8 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_path::ActorPath	gap-actor-
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::RootActorPath	gap-actor-config
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest<'a>	actor-ref-provider-seam
-pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider	actor-ref-provider-seam
+pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorOfRequest<'a>	actor-ref-provider-lifecycle
+pub struct fraktor_actor_kernel::kernel::actor::actor_ref_provider::LocalActorRefProvider	actor-ref-provider-lifecycle
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorNotFound	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection	classic-actor-selection-delivery
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage	data-value
@@ -12654,8 +12654,8 @@ pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging: Actor	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::Receive: Any + Send	gap-actor-executor
-pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider: Send + Sync	actor-ref-provider-seam
-pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory: Send + Sync	actor-ref-provider-seam
+pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProvider: Send + Sync	actor-ref-provider-lifecycle
+pub trait fraktor_actor_kernel::kernel::actor::actor_ref_provider::ActorRefProviderFactory: Send + Sync	actor-ref-provider-lifecycle
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg<'name>: ActorNameArgSeal	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Reason: Any + Send + Sync + Debug	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression	dead-letter-routing

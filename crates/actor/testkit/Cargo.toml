@@ -20,6 +20,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "actor_ref_provider_lifecycle_mbt_test"
+path = "tests/actor_ref_provider_lifecycle_mbt_test.rs"
+
+[[test]]
 name = "console_reporter_mbt_test"
 path = "tests/console_reporter_mbt_test.rs"
 
