@@ -157,7 +157,7 @@ impl BubbleWalker {
       Some(&text),
     );
     let event = match failure.logged_value() {
-      | Some(cause) => event.with_captured_cause(cause),
+      | Some(cause) => event.with_captured_cause_of(failure.kind.to_domain(), cause),
       | None => event,
     };
     event.with_nested_cause(SharedTables::nested_cause(failure))

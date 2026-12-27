@@ -219,14 +219,9 @@ impl FailureCause {
   /// Returns which of the kernel's own exceptions the value of this cause is, or
   /// the recorded type where the value itself was not kept.
   fn payload(&self) -> CausePayload {
-    if self.is::<ActorKilledError>() {
-      CausePayload::ActorKilled
-    } else if self.is::<DeathPactException>() {
-      CausePayload::DeathPact
-    } else if self.is::<AskTimeoutException>() {
-      CausePayload::AskTimeout
-    } else {
-      self.cause_type().map_or(CausePayload::Other, Self::payload_of_type)
+    match self.value().map_or(CausePayload::Other, ErrorCause::payload) {
+      | CausePayload::Other => self.cause_type().map_or(CausePayload::Other, Self::payload_of_type),
+      | payload => payload,
     }
   }
 

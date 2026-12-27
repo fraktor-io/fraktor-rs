@@ -32,7 +32,7 @@ use std::{
   any,
   cell::RefCell,
   collections::BTreeMap,
-  fmt,
+  fmt, panic,
   sync::{Arc, Mutex},
 };
 
@@ -41,6 +41,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    error::ActorKilledError,
     logging::{
       std_out::StdOutLogger, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue,
       Warning,
@@ -531,17 +532,32 @@ enum Hook {
   Receive,
 }
 
-/// An actor whose `receive` fails, and whose `hook` fails around another failure.
+/// How an actor of [`FailingHook`] fails in its hook.
+#[derive(Clone, Copy)]
+enum Raise {
+  /// Returns an error that has a cause of its own.
+  Nested,
+  /// Panics with an [`ActorKilledError`], whose type `FailureDescriptions` does not know.
+  Killed,
+}
+
+/// An actor whose `receive` fails, and whose `hook` fails as `raise` tells.
 struct FailingHook {
   hook: Hook,
+  raise: Raise,
 }
 
 impl FailingHook {
   fn run(&self, hook: Hook) -> Result<(), ActorError> {
-    if self.hook == hook {
-      return Err(ActorError::custom("hook failed").with_cause(ActorError::custom(String::from("root cause"))));
+    if self.hook != hook {
+      return Ok(());
     }
-    Ok(())
+    match self.raise {
+      | Raise::Nested => {
+        Err(ActorError::custom("hook failed").with_cause(ActorError::custom(String::from("root cause"))))
+      },
+      | Raise::Killed => panic::panic_any(ActorKilledError::new("killed")),
+    }
   }
 }
 
@@ -569,8 +585,9 @@ impl Actor for FailingHook {
   }
 }
 
-/// Returns the first error event named `cause_name` of an actor that fails in `hook`.
-fn event_of_a_failing_hook(hook: Hook, cause_name: &str) -> Error {
+/// Returns the first error event named `cause_name` of an actor that fails in
+/// `hook` as `raise` tells.
+fn event_of_a_failing_hook(hook: Hook, raise: Raise, cause_name: &str) -> Error {
   let mut system = ActorSystem::new("NestedCauses", Arc::new(ChannelBoundary::new()));
   let seen: Arc<Mutex<Vec<Error>>> = Arc::default();
   let sink = Arc::clone(&seen);
@@ -580,7 +597,7 @@ fn event_of_a_failing_hook(hook: Hook, cause_name: &str) -> Error {
     }
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
-  let actor = system.actor_of(Props::new(move || FailingHook { hook }));
+  let actor = system.actor_of(Props::new(move || FailingHook { hook, raise }));
   actor.tell("fail", system.dead_letters());
   system.run_until_idle();
   let seen = seen.lock().unwrap();
@@ -598,7 +615,7 @@ fn std_out_logger_prints_the_failure_that_a_wrapper_was_raised_around() {
     (Hook::PreRestart, "PreRestartException"),
     (Hook::PostRestart, "PostRestartException"),
   ] {
-    let (printed, causes) = print_with_causes(&event_of_a_failing_hook(hook, wrapper));
+    let (printed, causes) = print_with_causes(&event_of_a_failing_hook(hook, Raise::Nested, wrapper));
     assert_eq!(
       causes,
       ["Caused by: &str: hook failed", "Caused by: alloc::string::String: root cause"],
@@ -610,8 +627,37 @@ fn std_out_logger_prints_the_failure_that_a_wrapper_was_raised_around() {
 // A failure of `receive` is logged as it is, so only what is below it is a cause.
 #[test]
 fn std_out_logger_does_not_print_an_unwrapped_failure_as_its_own_cause() {
-  let (printed, causes) = print_with_causes(&event_of_a_failing_hook(Hook::Receive, "&str"));
+  let (printed, causes) = print_with_causes(&event_of_a_failing_hook(Hook::Receive, Raise::Nested, "&str"));
   assert_eq!(causes, ["Caused by: alloc::string::String: root cause"], "{printed}");
+}
+
+// `ActorKilledException` is a `NoStackTrace` (Actor.scala:177), and
+// `stackTraceFor` tests the class of the cause (Logging.scala:1165-1174). The
+// runtime names a panic with an unregistered type only as a boxed `Any`, so the
+// value has to tell the class.
+#[test]
+fn std_out_logger_prints_no_stack_trace_for_a_panic_with_an_unregistered_no_stack_trace_value() {
+  let event = event_of_a_failing_hook(Hook::Receive, Raise::Killed, any::type_name::<Box<dyn any::Any + Send>>());
+  let (printed, _) = print_with_causes(&event);
+  assert!(event.is_cause::<ActorKilledError>());
+  assert!(event.cause_stack_trace().is_none(), "{printed}");
+  assert_eq!(printed.lines().count(), 1, "{printed}");
+}
+
+// The wrappers are no `NoStackTrace`, whatever they were raised around
+// (Actor.scala:198-199, 233-241, 247-251).
+#[test]
+fn std_out_logger_prints_the_stack_trace_of_a_wrapper_around_a_no_stack_trace_value() {
+  for (hook, wrapper) in [
+    (Hook::PreStart, "ActorInitializationException"),
+    (Hook::PreRestart, "PreRestartException"),
+    (Hook::PostRestart, "PostRestartException"),
+  ] {
+    let event = event_of_a_failing_hook(hook, Raise::Killed, wrapper);
+    let (printed, _) = print_with_causes(&event);
+    assert!(event.is_cause::<ActorKilledError>(), "{wrapper}");
+    assert!(event.cause_stack_trace().is_some(), "{wrapper}: {printed}");
+  }
 }
 
 /// What a child of [`Family`] does with the message that it gets.

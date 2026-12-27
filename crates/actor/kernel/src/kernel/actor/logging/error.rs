@@ -258,7 +258,23 @@ impl Error {
   /// and the value itself is kept so a subscriber can read it and its
   /// `TypeId`. The failure below the value becomes the nested cause.
   #[must_use]
-  pub(crate) fn with_captured_cause(mut self, cause: ErrorCause) -> Self {
+  pub(crate) fn with_captured_cause(self, cause: ErrorCause) -> Self {
+    self.with_captured_cause_of(SupervisionFailureKind::MessageHandling, cause)
+  }
+
+  /// Returns this event carrying `cause` as the concrete value that a failure
+  /// of `kind` kept.
+  ///
+  /// The executor reports a panic with an unregistered type as a boxed `Any`,
+  /// so the value itself decides here whether the event has a stack trace, as
+  /// `Logging.stackTraceFor` tests the class of the `Throwable`
+  /// (Logging.scala:1165-1174). A `kind` that Pekko raises as a wrapper decides
+  /// before the value that the wrapper was raised around.
+  #[must_use]
+  pub(crate) fn with_captured_cause_of(mut self, kind: SupervisionFailureKind, cause: ErrorCause) -> Self {
+    if StackTraceDecision::leaves_out(kind, cause.payload()) {
+      self.cause_stack_trace = None;
+    }
     self.nested_cause = cause.below().cloned();
     self.cause_value = Some(cause);
     self
