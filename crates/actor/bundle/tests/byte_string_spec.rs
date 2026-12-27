@@ -80,12 +80,13 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_actor_kernel::kernel::bytes::byte_string::{ByteString, IndexOutOfBoundsError};
 
 // ---------------------------------------------------------------------------
 // Inputs
 
 use std::any::Any;
+use std::num::NonZeroUsize;
 const MIN_SUCCESSFUL: usize = 1000;
 const MAX_SIZE: usize = 100;
 
@@ -422,10 +423,10 @@ impl Gen {
   }
 
   // Original: `arbitraryByteStringGrouped` (L73-L80).
-  fn byte_string_grouped(&mut self) -> (Sample, usize) {
+  fn byte_string_grouped(&mut self) -> (Sample, NonZeroUsize) {
     let xs = self.byte_string();
     let size = self.choose(1, 1.max(xs.len()));
-    (xs, size)
+    (xs, positive(size))
   }
 
   // A byte string of exactly `len` bytes in several fragments.
@@ -529,6 +530,10 @@ impl Gen {
       _arrays: vec![array],
     }
   }
+}
+
+fn positive(size: usize) -> NonZeroUsize {
+  NonZeroUsize::new(size).expect("a positive size")
 }
 
 fn seed_of(name: &str) -> u64 {
@@ -1348,7 +1353,7 @@ mod a_byte_string {
       check("behave like a Vector when calling grouped", |input| {
         let (bs, size) = input.byte_string_grouped();
         let groups: Vec<Vec<u8>> = bs.value.grouped(size).map(|group| content(&group)).collect();
-        let seq_groups: Vec<Vec<u8>> = bs.bytes().chunks(size).map(<[u8]>::to_vec).collect();
+        let seq_groups: Vec<Vec<u8>> = bs.bytes().chunks(size.get()).map(<[u8]>::to_vec).collect();
         assert_eq!(groups, seq_groups, "size={size}");
       });
     }
@@ -1380,6 +1385,7 @@ mod a_byte_string {
 
 mod group1_properties {
   use super::*;
+  use fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder;
 
   // The generator draws each of the five shapes often enough.
   #[test]
@@ -1492,6 +1498,51 @@ mod group1_properties {
     });
   }
 
+  // Pekko's `checkReadBounds` (ByteString.scala L2938-L2942): a read at any offset
+  // gives the bytes of the flat array, or the error when too few bytes start there.
+  #[test]
+  fn numeric_reads_match_the_flat_model_at_any_offset() {
+    fn window<const N: usize>(bytes: &[u8], offset: usize) -> Result<[u8; N], IndexOutOfBoundsError> {
+      bytes.get(offset..).and_then(<[u8]>::first_chunk::<N>).copied().ok_or(IndexOutOfBoundsError)
+    }
+    check("numeric reads match the flat model at any offset", |input| {
+      let a = input.byte_string();
+      let offset = input.index(a.len());
+      let (value, bytes) = (&a.value, a.bytes());
+      assert_eq!(value.read_short_be(offset), window(bytes, offset).map(i16::from_be_bytes), "offset={offset}");
+      assert_eq!(value.read_short_le(offset), window(bytes, offset).map(i16::from_le_bytes), "offset={offset}");
+      assert_eq!(value.read_int_be(offset), window(bytes, offset).map(i32::from_be_bytes), "offset={offset}");
+      assert_eq!(value.read_int_le(offset), window(bytes, offset).map(i32::from_le_bytes), "offset={offset}");
+      assert_eq!(value.read_long_be(offset), window(bytes, offset).map(i64::from_be_bytes), "offset={offset}");
+      assert_eq!(value.read_long_le(offset), window(bytes, offset).map(i64::from_le_bytes), "offset={offset}");
+    });
+  }
+
+  // The negative control of the properties for `grouped`, the numeric reads and
+  // `put_long_part`: on the same generators, each broken model below differs from
+  // the byte string under test.
+  #[test]
+  fn broken_models_of_the_bounded_operations_are_told_apart() {
+    let (mut short_group, mut loose_bound, mut cut_part) = (0, 0, 0);
+    check("broken models of the bounded operations are told apart", |input| {
+      let (bs, size) = input.byte_string_grouped();
+      // Drops a last group that is shorter than `size`.
+      short_group += usize::from(bs.value.grouped(size).count() != bs.bytes().chunks_exact(size.get()).len());
+      // Accepts a read that passes the end by one byte.
+      let offset = input.index(bs.len());
+      let accepts = offset.checked_add(3).is_some_and(|end| end <= bs.len());
+      loose_bound += usize::from(bs.value.read_int_be(offset).is_ok() != accepts);
+      // Writes at most the eight bytes of the number once.
+      let n = input.random.next_u64() as u8;
+      let mut builder = ByteString::new_builder();
+      builder.put_long_part(1, n, ByteOrder::BigEndian);
+      cut_part += usize::from(builder.len() != usize::from(n.min(8)));
+    });
+    assert!(short_group > 0, "no input tells a dropped short group apart");
+    assert!(loose_bound > 0, "no input tells a bound that is one byte too loose apart");
+    assert!(cut_part > 0, "no input tells a long part cut at eight bytes apart");
+  }
+
   // Properties 1, 3 and 4: `grouped` gives the chunks of the flat array, each
   // sharing the arrays, for every positive size, `usize::MAX` included.
   #[test]
@@ -1499,7 +1550,7 @@ mod group1_properties {
     check("grouped matches chunks and shares the arrays", |input| {
       let a = input.byte_string();
       let size = input.index(a.len()).max(1);
-      let groups: Vec<ByteString> = a.value.grouped(size).collect();
+      let groups: Vec<ByteString> = a.value.grouped(positive(size)).collect();
       let expected_count = a.len().div_ceil(size);
       assert_eq!(groups.len(), expected_count, "size={size}");
       for (index, group) in groups.iter().enumerate() {
@@ -3250,19 +3301,10 @@ mod fixed_cases {
   }
 
   // "A ByteString" must (L2140): reading numbers at an offset. Pekko's
-  // `IndexOutOfBoundsException` is a panic; the offset `-1` is `usize::MAX`.
+  // `IndexOutOfBoundsException` is `Err(IndexOutOfBoundsError)`; the offset `-1` is `usize::MAX`.
   mod read_primitive_values {
-    use std::panic::{self, AssertUnwindSafe};
-
-    use super::super::expect_byte_string2;
+    use super::super::{expect_byte_string2, IndexOutOfBoundsError};
     use super::{join, shared, sliced, whole, ByteString};
-
-    // Original: `an[IndexOutOfBoundsException] should be thrownBy ...`. Each read
-    // runs on its own, so one case checks every call.
-    fn assert_panics<T>(read: impl FnOnce() -> T, input: &ByteString, offset: usize) {
-      let result = panic::catch_unwind(AssertUnwindSafe(read));
-      assert!(result.is_err(), "{input} at {offset}: did not panic");
-    }
 
     fn bs1(bytes: &[u8], offset: usize, len: usize) -> ByteString {
       ByteString::from_shared_range(shared(bytes), offset, len)
@@ -3272,20 +3314,20 @@ mod fixed_cases {
     #[test]
     fn reads_short_values() {
       let byte_string1c = whole(&[1, 2, 3, 4]);
-      assert_eq!(byte_string1c.read_short_be(0), 0x0102);
-      assert_eq!(byte_string1c.read_short_le(0), 0x0201);
-      assert_eq!(byte_string1c.read_short_be(2), 0x0304);
-      assert_eq!(byte_string1c.read_short_le(2), 0x0403);
+      assert_eq!(byte_string1c.read_short_be(0), Ok(0x0102));
+      assert_eq!(byte_string1c.read_short_le(0), Ok(0x0201));
+      assert_eq!(byte_string1c.read_short_be(2), Ok(0x0304));
+      assert_eq!(byte_string1c.read_short_le(2), Ok(0x0403));
       let byte_string1 = bs1(&[0, 1, 2, 3, 4, 5], 2, 4);
-      assert_eq!(byte_string1.read_short_be(0), 0x0203);
-      assert_eq!(byte_string1.read_short_le(0), 0x0302);
-      assert_eq!(byte_string1.read_short_be(2), 0x0405);
-      assert_eq!(byte_string1.read_short_le(2), 0x0504);
+      assert_eq!(byte_string1.read_short_be(0), Ok(0x0203));
+      assert_eq!(byte_string1.read_short_le(0), Ok(0x0302));
+      assert_eq!(byte_string1.read_short_be(2), Ok(0x0405));
+      assert_eq!(byte_string1.read_short_le(2), Ok(0x0504));
       let byte_strings = join([sliced(b"ab"), sliced(b"cd")]);
-      assert_eq!(byte_strings.read_short_be(0), 0x6162);
-      assert_eq!(byte_strings.read_short_le(0), 0x6261);
-      assert_eq!(byte_strings.read_short_be(2), 0x6364);
-      assert_eq!(byte_strings.read_short_le(2), 0x6463);
+      assert_eq!(byte_strings.read_short_be(0), Ok(0x6162));
+      assert_eq!(byte_strings.read_short_le(0), Ok(0x6261));
+      assert_eq!(byte_strings.read_short_be(2), Ok(0x6364));
+      assert_eq!(byte_strings.read_short_le(2), Ok(0x6463));
     }
 
     // "read int values" (L2563)
@@ -3295,10 +3337,10 @@ mod fixed_cases {
       let byte_string1 = bs1(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 1, 8);
       let byte_strings = join([bs1(&[1, 2], 0, 2), bs1(&[3, 4, 5, 6, 7, 8], 0, 6)]);
       for input in [&byte_string1c, &byte_string1, &byte_strings] {
-        assert_eq!(input.read_int_be(0), 0x01020304, "{input}");
-        assert_eq!(input.read_int_le(0), 0x04030201, "{input}");
-        assert_eq!(input.read_int_be(4), 0x05060708, "{input}");
-        assert_eq!(input.read_int_le(4), 0x08070605, "{input}");
+        assert_eq!(input.read_int_be(0), Ok(0x01020304), "{input}");
+        assert_eq!(input.read_int_le(0), Ok(0x04030201), "{input}");
+        assert_eq!(input.read_int_be(4), Ok(0x05060708), "{input}");
+        assert_eq!(input.read_int_le(4), Ok(0x08070605), "{input}");
       }
     }
 
@@ -3311,10 +3353,10 @@ mod fixed_cases {
       let byte_string1 = bs1(&arr, 1, 16);
       let byte_strings = join([bs1(&[1, 2, 3, 4], 0, 4), bs1(&(5..=16).collect::<Vec<u8>>(), 0, 12)]);
       for input in [&byte_string1c, &byte_string1, &byte_strings] {
-        assert_eq!(input.read_long_be(0), 0x0102030405060708, "{input}");
-        assert_eq!(input.read_long_le(0), 0x0807060504030201, "{input}");
-        assert_eq!(input.read_long_be(8), 0x090A0B0C0D0E0F10, "{input}");
-        assert_eq!(input.read_long_le(8), 0x100F0E0D0C0B0A09, "{input}");
+        assert_eq!(input.read_long_be(0), Ok(0x0102030405060708), "{input}");
+        assert_eq!(input.read_long_le(0), Ok(0x0807060504030201), "{input}");
+        assert_eq!(input.read_long_be(8), Ok(0x090A0B0C0D0E0F10), "{input}");
+        assert_eq!(input.read_long_le(8), Ok(0x100F0E0D0C0B0A09), "{input}");
       }
     }
 
@@ -3323,12 +3365,12 @@ mod fixed_cases {
     fn reads_primitive_values_across_byte_string2_fragment_boundaries() {
       let byte_string2 = whole(&[1, 2, 3]).concat(&whole(&[4, 5, 6, 7, 8]));
       expect_byte_string2(&byte_string2);
-      assert_eq!(byte_string2.read_short_be(2), 0x0304);
-      assert_eq!(byte_string2.read_short_le(2), 0x0403);
-      assert_eq!(byte_string2.read_int_be(1), 0x02030405);
-      assert_eq!(byte_string2.read_int_le(1), 0x05040302);
-      assert_eq!(byte_string2.read_long_be(0), 0x0102030405060708);
-      assert_eq!(byte_string2.read_long_le(0), 0x0807060504030201);
+      assert_eq!(byte_string2.read_short_be(2), Ok(0x0304));
+      assert_eq!(byte_string2.read_short_le(2), Ok(0x0403));
+      assert_eq!(byte_string2.read_int_be(1), Ok(0x02030405));
+      assert_eq!(byte_string2.read_int_le(1), Ok(0x05040302));
+      assert_eq!(byte_string2.read_long_be(0), Ok(0x0102030405060708));
+      assert_eq!(byte_string2.read_long_le(0), Ok(0x0807060504030201));
     }
 
     // "throw IndexOutOfBoundsException for readShortBE/LE with insufficient data" (L2623)
@@ -3339,8 +3381,8 @@ mod fixed_cases {
       let bss = join([sliced(b"a"), sliced(b"b")]);
       for (input, offset) in [(&bs1c, 0), (&bs1_, 0), (&bss, 1)] {
         for offset in [offset, usize::MAX] {
-          assert_panics(|| input.read_short_be(offset), input, offset);
-          assert_panics(|| input.read_short_le(offset), input, offset);
+          assert_eq!(input.read_short_be(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
+          assert_eq!(input.read_short_le(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
         }
       }
     }
@@ -3353,8 +3395,8 @@ mod fixed_cases {
       let bss = join([sliced(b"abc"), sliced(b"d")]);
       for (input, offset) in [(&bs1c, 0), (&bs1_, 0), (&bss, 1)] {
         for offset in [offset, usize::MAX] {
-          assert_panics(|| input.read_int_be(offset), input, offset);
-          assert_panics(|| input.read_int_le(offset), input, offset);
+          assert_eq!(input.read_int_be(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
+          assert_eq!(input.read_int_le(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
         }
       }
     }
@@ -3367,8 +3409,8 @@ mod fixed_cases {
       let bss = join([sliced(b"abcdef"), sliced(b"g")]);
       for input in [&bs1c, &bs1_, &bss] {
         for offset in [0, usize::MAX] {
-          assert_panics(|| input.read_long_be(offset), input, offset);
-          assert_panics(|| input.read_long_le(offset), input, offset);
+          assert_eq!(input.read_long_be(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
+          assert_eq!(input.read_long_le(offset), Err(IndexOutOfBoundsError), "{input} at {offset}");
         }
       }
     }
@@ -3540,7 +3582,7 @@ mod fixed_cases {
 
   // "A ByteString" must (L2140), the fixed cases after the properties.
   mod a_byte_string_boundaries {
-    use super::super::{assert_same_instance, non_empty_slices};
+    use super::super::{assert_same_instance, non_empty_slices, positive};
     use super::{join, ranged, shared, sliced, whole, ByteString};
 
     fn ab_cd() -> ByteString {
@@ -3602,10 +3644,10 @@ mod fixed_cases {
     #[test]
     fn handles_grouped_with_size_larger_than_length() {
       let bs = sliced(b"abc");
-      assert_eq!(bs.grouped(10).collect::<Vec<_>>(), vec![ByteString::from_string("abc")]);
-      assert_eq!(bs.grouped(3).collect::<Vec<_>>(), vec![ByteString::from_string("abc")]);
-      assert_eq!(ByteString::empty().grouped(5).collect::<Vec<_>>(), Vec::<ByteString>::new());
-      assert_eq!(ab_cd().grouped(100).collect::<Vec<_>>(), vec![ByteString::from_string("abcd")]);
+      assert_eq!(bs.grouped(positive(10)).collect::<Vec<_>>(), vec![ByteString::from_string("abc")]);
+      assert_eq!(bs.grouped(positive(3)).collect::<Vec<_>>(), vec![ByteString::from_string("abc")]);
+      assert_eq!(ByteString::empty().grouped(positive(5)).collect::<Vec<_>>(), Vec::<ByteString>::new());
+      assert_eq!(ab_cd().grouped(positive(100)).collect::<Vec<_>>(), vec![ByteString::from_string("abcd")]);
     }
 
     // "foreach visits each byte in order on each concrete type" (L2773).
@@ -4503,6 +4545,7 @@ mod a_byte_string_builder {
       let (data, from, until) = array_slice(input, |g: &mut Gen| g.random.next_u64() as i64);
       let data = &data[from..until];
       let n_bytes = input.choose(0, 8);
+      let n = u8::try_from(n_bytes).expect("at most 8 bytes");
       let reference: Vec<u8> = data
         .iter()
         .flat_map(|v| {
@@ -4515,7 +4558,7 @@ mod a_byte_string_builder {
         .collect();
       let mut builder = ByteString::new_builder();
       for &v in data {
-        builder.put_long_part(v, n_bytes, order);
+        builder.put_long_part(v, n, order);
       }
       assert_eq!(builder.result().to_vec(), reference);
     }
@@ -4533,6 +4576,60 @@ mod a_byte_string_builder {
     fn encoding_long_part_in_little_endian() {
       check("ByteStringBuilder encode data correctly when encoding LongPart in little-endian", |input| {
         check_long_part_encoding(input, ByteOrder::LittleEndian);
+      });
+    }
+
+    // Not a case of the original spec: `putLongPart` (ByteString.scala L3402-L3415)
+    // checks no upper bound on `n`. The JVM takes a `Long` shift distance modulo
+    // 64, so past 8 bytes the bytes of `x` repeat. The expected bytes are those of
+    // Pekko 2.0.0's own `putLongPart`.
+    #[test]
+    fn long_part_of_more_than_eight_bytes_repeats_the_bytes() {
+      let x = 0x0102_0304_0506_0708;
+      check_put(
+        |b| {
+          b.put_long_part(x, 9, ByteOrder::BigEndian);
+        },
+        &[8, 1, 2, 3, 4, 5, 6, 7, 8],
+      );
+      check_put(
+        |b| {
+          b.put_long_part(x, 9, ByteOrder::LittleEndian);
+        },
+        &[8, 7, 6, 5, 4, 3, 2, 1, 8],
+      );
+      check_put(
+        |b| {
+          b.put_long_part(x, 10, ByteOrder::BigEndian);
+        },
+        &[7, 8, 1, 2, 3, 4, 5, 6, 7, 8],
+      );
+      check_put(
+        |b| {
+          b.put_long_part(x, 10, ByteOrder::LittleEndian);
+        },
+        &[8, 7, 6, 5, 4, 3, 2, 1, 8, 7],
+      );
+    }
+
+    // The same for every length, after bytes already added. The model is the
+    // shift arithmetic of the original.
+    #[test]
+    fn long_part_of_any_length_matches_the_shifts_of_pekko() {
+      check("putLongPart of any length matches the shifts of Pekko", |input| {
+        let x = input.random.next_u64() as i64;
+        let n = input.random.next_u64() as u8;
+        let len = u32::from(n);
+        for order in [ByteOrder::BigEndian, ByteOrder::LittleEndian] {
+          let shifts = (0..len).map(|i| match order {
+            | ByteOrder::BigEndian => len * 8 - 8 - 8 * i,
+            | ByteOrder::LittleEndian => 8 * i,
+          });
+          let expected: Vec<u8> = [0xAA].into_iter().chain(shifts.map(|shift| x.wrapping_shr(shift) as u8)).collect();
+          let mut builder = ByteString::new_builder();
+          builder.put_byte(0xAA).put_long_part(x, n, order);
+          assert_eq!(builder.result().to_vec(), expected, "x={x:#x} n={n} order={order:?}");
+        }
       });
     }
 

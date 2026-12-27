@@ -22,6 +22,8 @@ use alloc::{
   vec::Vec,
 };
 
+use core::num::NonZeroUsize;
+
 use super::ByteString;
 use crate::kernel::sync::Arc;
 
@@ -293,23 +295,11 @@ fn take_of_the_whole_length_and_slice_of_everything_share_the_value() {
 }
 
 #[test]
-#[should_panic(expected = "size=0 must be positive")]
-fn grouped_of_zero_panics_on_an_empty_value_before_it_is_iterated() {
-  let _groups = ByteString::empty().grouped(0);
-}
-
-#[test]
-#[should_panic(expected = "size=0 must be positive")]
-fn grouped_of_zero_panics_on_a_non_empty_value_before_it_is_iterated() {
-  let _groups = ByteString::from_string("abc").grouped(0);
-}
-
-#[test]
 fn grouped_of_the_largest_size_gives_one_group() {
   let string = ByteString::from_string("abc");
-  let groups: Vec<ByteString> = string.grouped(usize::MAX).collect();
+  let groups: Vec<ByteString> = string.grouped(NonZeroUsize::MAX).collect();
   assert_eq!(groups, vec![string]);
-  assert_eq!(ByteString::empty().grouped(usize::MAX).count(), 0);
+  assert_eq!(ByteString::empty().grouped(NonZeroUsize::MAX).count(), 0);
 }
 
 #[test]

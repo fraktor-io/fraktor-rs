@@ -21,8 +21,9 @@ use alloc::{string::String, vec::Vec};
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::iter;
+use core::num::NonZeroUsize;
 
-use super::{ByteStringBuilder, ByteStringInputStream};
+use super::{ByteStringBuilder, ByteStringInputStream, IndexOutOfBoundsError};
 use crate::kernel::bytes::byte_iterator::ByteIterator;
 use crate::kernel::sync::Arc;
 
@@ -678,90 +679,82 @@ impl ByteString {
   ///
   /// Corresponds to Pekko's `readShortBE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 2 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_short_be(&self, offset: usize) -> i16 {
-    i16::from_be_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 2 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_short_be(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i16::from_be_bytes)
   }
 
   /// Reads the 2 bytes from `offset` on as a little-endian `i16`.
   ///
   /// Corresponds to Pekko's `readShortLE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 2 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_short_le(&self, offset: usize) -> i16 {
-    i16::from_le_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 2 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_short_le(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i16::from_le_bytes)
   }
 
   /// Reads the 4 bytes from `offset` on as a big-endian `i32`.
   ///
   /// Corresponds to Pekko's `readIntBE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 4 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_int_be(&self, offset: usize) -> i32 {
-    i32::from_be_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 4 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_int_be(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i32::from_be_bytes)
   }
 
   /// Reads the 4 bytes from `offset` on as a little-endian `i32`.
   ///
   /// Corresponds to Pekko's `readIntLE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 4 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_int_le(&self, offset: usize) -> i32 {
-    i32::from_le_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 4 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_int_le(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i32::from_le_bytes)
   }
 
   /// Reads the 8 bytes from `offset` on as a big-endian `i64`.
   ///
   /// Corresponds to Pekko's `readLongBE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 8 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_long_be(&self, offset: usize) -> i64 {
-    i64::from_be_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 8 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_long_be(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i64::from_be_bytes)
   }
 
   /// Reads the 8 bytes from `offset` on as a little-endian `i64`.
   ///
   /// Corresponds to Pekko's `readLongLE(offset)`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when fewer than 8 bytes start at `offset`, where Pekko throws an
-  /// `IndexOutOfBoundsException`.
-  #[must_use]
-  pub fn read_long_le(&self, offset: usize) -> i64 {
-    i64::from_le_bytes(self.read_array(offset))
+  /// Returns [`IndexOutOfBoundsError`] when fewer than 8 bytes start at
+  /// `offset`, where Pekko throws an `IndexOutOfBoundsException`.
+  pub fn read_long_le(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError> {
+    self.read_array(offset).map(i64::from_le_bytes)
   }
 
-  // The `N` bytes from `offset` on; panics when fewer are left.
-  fn read_array<const N: usize>(&self, offset: usize) -> [u8; N] {
+  // The `N` bytes from `offset` on.
+  fn read_array<const N: usize>(&self, offset: usize) -> Result<[u8; N], IndexOutOfBoundsError> {
     let mut bytes = [0_u8; N];
-    let copied = self.copy_to_array_from(offset, &mut bytes, 0, N);
-    assert!(
-      copied == N,
-      "index out of bounds: reading {N} bytes at {offset} of a byte string of length {}",
-      self.len()
-    );
-    bytes
+    if self.copy_to_array_from(offset, &mut bytes, 0, N) == N {
+      Ok(bytes)
+    } else {
+      Err(IndexOutOfBoundsError)
+    }
   }
 
   /// Copies as many bytes as fit into `buffer`, from the start of both, and
@@ -787,12 +780,24 @@ impl ByteString {
   ///
   /// Corresponds to Pekko's `grouped(size)`.
   ///
-  /// # Panics
+  /// Pekko throws an `IllegalArgumentException` when `size` is not positive.
+  /// Here `size` is a [`NonZeroUsize`], so such a call does not compile:
   ///
-  /// Panics when `size` is zero, where Pekko throws an
-  /// `IllegalArgumentException`.
-  pub fn grouped(&self, size: usize) -> impl Iterator<Item = ByteString> {
-    assert!(size > 0, "size={size} must be positive");
+  /// ```compile_fail
+  /// use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+  ///
+  /// let _groups = ByteString::from_string("abc").grouped(0);
+  /// ```
+  ///
+  /// ```
+  /// use core::num::NonZeroUsize;
+  /// use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+  ///
+  /// let size = NonZeroUsize::MIN;
+  /// assert_eq!(ByteString::from_string("abc").grouped(size).count(), 3);
+  /// ```
+  pub fn grouped(&self, size: NonZeroUsize) -> impl Iterator<Item = ByteString> {
+    let size = size.get();
     let source = self.clone();
     let mut offset = 0_usize;
     iter::from_fn(move || {
