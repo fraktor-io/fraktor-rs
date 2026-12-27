@@ -288,6 +288,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "calling_thread_sender_panic_mbt_test",
       "--test",
+      "calling_thread_direct_receive_mbt_test",
+      "--test",
       "coordinated_shutdown_dispatcher_mbt_test",
       "--test",
       "user_boundary_end_mbt_test",

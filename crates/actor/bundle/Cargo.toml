@@ -199,6 +199,10 @@ name = "bounded_blocking_queue_mbt_test"
 path = "tests/bounded_blocking_queue_mbt_test.rs"
 
 [[test]]
+name = "calling_thread_direct_receive_mbt_test"
+path = "tests/calling_thread_direct_receive_mbt_test.rs"
+
+[[test]]
 name = "calling_thread_dispatch_mbt_test"
 path = "tests/calling_thread_dispatch_mbt_test.rs"
 

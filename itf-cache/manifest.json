@@ -4576,6 +4576,34 @@
       "qnt_closure_hash": "0ff090d8876b3a8474d83d3c1dd99cc4a124a506205523643a6b8343dca12dd5",
       "itf_json_hash": "15af6ac5a63955518605baa63c4bc4cbd7a9fa568ad96be0a042626340dd824f"
     },
+    "calling_thread_dispatch_impl/stepDirectReceive": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_dispatch_impl/stepDirectReceive.itf.json",
+      "kind": "run",
+      "main": "calling_thread_dispatch",
+      "init": "init",
+      "step": "stepDirectReceive",
+      "seed": "0x3283",
+      "max_samples": 40,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "3dbf7c4fcda23beeb73526b25d0fcc46c32402fde3b04fd5d52268157d8caf5c",
+      "itf_json_hash": "aec4302cd4a518a27f34dd97f2bf5e4801fcfadda3da502ec07f2d85539bb601"
+    },
+    "calling_thread_dispatch_impl/stepMutantDirectReceivePanics": {
+      "spec": "crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt",
+      "trace": "itf-cache/traces/calling_thread_dispatch_impl/stepMutantDirectReceivePanics.itf.json",
+      "kind": "run",
+      "main": "calling_thread_dispatch",
+      "init": "init",
+      "step": "stepMutantDirectReceivePanics",
+      "seed": "0x3283",
+      "max_samples": 40,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "3dbf7c4fcda23beeb73526b25d0fcc46c32402fde3b04fd5d52268157d8caf5c",
+      "itf_json_hash": "a09c0e0bd81f148ca03a27acc32ecbb69cf2754dd07be46828803161687f9b62"
+    },
     "calling_thread_sender_panic_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/calling_thread_sender_panic_contract.qnt",
       "trace": "itf-cache/traces/calling_thread_sender_panic_contract/init.itf.json",

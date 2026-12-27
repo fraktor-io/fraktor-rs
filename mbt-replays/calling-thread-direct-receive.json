@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt",
+  "source": "crates/actor/bundle/tests/calling_thread_direct_receive_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "calling_thread_direct_receive_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "calling-thread-direct-receive-panic-mutant"
+  ],
+  "test": "direct_receive_waits_as_the_quint_spec_does"
+}
