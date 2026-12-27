@@ -105,24 +105,13 @@ def review_scan(source=None):
             pages = []
 
 
-def release_path():
-    states = run("release_path", "partialFailureIdempotentResumeTest")
-    events = []
-    for before, after in zip(states, states[1:]):
-        previous = dict(before["s"]["status"]["#map"])
-        for name, status in after["s"]["status"]["#map"]:
-            if previous[name] != status:
-                events.append([name, status["tag"]])
-        if before["s"]["runActive"] and not after["s"]["runActive"]:
-            crash_after = len(events)
-    return {"inputs": crash_after, "expected": events}
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    traces = {"release_path": release_path()}
+    # Nothing replays `release_path` from here any more (`release_path_mbt.rs`). The entry stays as it is,
+    # because the replays of the other entries are frozen on this file until they move to quint-connect.
+    traces = {"release_path": json.loads(FIXTURE.read_text())["release_path"]}
     projectors = {
         "merge_line": (merge_line, "boundariesTest"),
         "review_gate": (review_gate, "boundaryTest"),

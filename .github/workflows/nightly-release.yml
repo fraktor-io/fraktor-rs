@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Nightly Release
+
+# Tags the newest commit of main twice a day as a GitHub pre-release, v<workspace version>-nightly.<YYYYMMDD>-<HH> (UTC).
+# It builds no .crate archive and publishes no crate. lib-release.yml ignores these tags.
+# A manual run is a dry run on any branch by default: gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
+on:
+  schedule:
+    - cron: '0 0,12 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run plan and notes generation without creating a tag or GitHub Release'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  # A dry run gets its own group: a waiting run is dropped when a newer one joins its group.
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run != false
+    && format('nightly-release-dry-run-{0}', github.run_id) || 'nightly-release' }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs repository code without write access and hands over only a tag name and the notes.
+  plan:
+    name: Plan nightly tag and notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+
+      - name: Find the commits since the newest tag
+        id: plan
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          args=(nightly "$GITHUB_SHA" --at "$(date -u +%Y%m%d%H)")
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            args+=(--scheduled)
+          fi
+          tag=$(cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- \
+            release-notes "${args[@]}" --notes-file "$RUNNER_TEMP/release-notes.md")
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Planned tag: ${tag:-none (nothing to release)}"
+          printf "## Nightly Release\n\nTag: \`%s\`\n" "${tag:-none (nothing to release)}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload release notes
+        if: steps.plan.outputs.tag != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create nightly pre-release
+    needs: [plan]
+    # `inputs.dry_run` is null in a scheduled run, so the event decides first.
+    if: >-
+      ${{ needs.plan.outputs.tag != '' && github.ref == 'refs/heads/main'
+      && !(github.event_name == 'workflow_dispatch' && inputs.dry_run != false) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: nightly-release-notes
+          path: ${{ runner.temp }}/notes
+
+      - name: Create the tag and its GitHub pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}-[0-9]{2}$ ]]; then
+            echo "::error::Not a nightly tag: $TAG" >&2
+            exit 1
+          fi
+          # A rerun of this job finds the release that the first attempt made.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "GitHub pre-release $TAG already exists; nothing to do."
+            exit 0
+          fi
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --prerelease \
+            --notes-file "$RUNNER_TEMP/notes/release-notes.md"

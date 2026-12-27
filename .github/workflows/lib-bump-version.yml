@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Lib Bump Version
 
-# Hardcoded kill switch: keep 'false' until R5 cutover so no live release tag is pushed.
+# Hardcoded switch for pushing vX.Y.Z tags. It never uploads crates: PUBLISH_CRATES_IO in lib-release.yml decides that.
 env:
-  PUSH_RELEASE_TAG: 'false'
+  PUSH_RELEASE_TAG: 'true'
 
 on:
   push:
@@ -137,7 +137,7 @@ jobs:
             printf "Lockstep workspace version bump to \`v%s\`.\n\n" "$TARGET_VERSION"
             printf -- "- Branch: \`%s\`\n" "$branch"
             printf -- "- PR mode: %s\n" "$mode_label"
-            printf -- "- \`PUSH_RELEASE_TAG\` kill switch: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
+            printf -- "- \`PUSH_RELEASE_TAG\` switch: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
             printf "\nVerify \`Cargo.toml\` and \`Cargo.lock\` contain only lockstep version updates before squash-merging.\n"
           } > "$body_file"
 
@@ -180,7 +180,7 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             {
               printf "## Lib Bump Version (tag-release)\n\n"
-              printf "Tag creation skipped: \`PUSH_RELEASE_TAG\` is \`%s\` (disabled until R5 cutover).\n" "${PUSH_RELEASE_TAG:-false}"
+              printf "Tag creation skipped: \`PUSH_RELEASE_TAG\` is \`%s\`.\n" "${PUSH_RELEASE_TAG:-false}"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi

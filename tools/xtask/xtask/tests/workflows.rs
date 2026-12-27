@@ -357,13 +357,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   };
   // A step that does not read as a plain script runs nothing, so all of its targets are named.
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
-  let root_step = || {
-    [step(), vec![
-      unrun("workflow-verify", "lib", "workflow_verify"),
-      unrun("workflow-verify", "test", "workflows_mbt"),
-    ]]
-    .concat()
-  };
+  let root_step = || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify")]].concat();
   let clippy = "          cargo clippy --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";

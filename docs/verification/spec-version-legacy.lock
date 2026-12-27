@@ -620,7 +620,6 @@ tools/xtask/specs/quint_pr_specs.qnt
 tools/xtask/specs/quint_shards_balance.qnt
 tools/xtask/specs/recovery.qnt
 tools/xtask/specs/release.qnt
-tools/xtask/specs/release_path.qnt
 tools/xtask/specs/retry_backoff.qnt
 tools/xtask/specs/review_gate.qnt
 tools/xtask/specs/review_scan.qnt
