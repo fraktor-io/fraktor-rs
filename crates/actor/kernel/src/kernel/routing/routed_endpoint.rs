@@ -352,7 +352,6 @@ impl RoutedEndpoint {
   /// (`RoutedActorCell.scala:145-150`).
   pub(crate) fn route_message(&self, message: Message, sender: ActorRef) {
     let sender = sender.or_dead_letters(|| self.dead_letters.clone());
-    let (target, unwrapped, forward_empty_to_dead_letters) = self.current().select_delivery(message);
-    Router::deliver(target, unwrapped, sender, &self.dead_letters, forward_empty_to_dead_letters);
+    self.current().route(message, sender, &self.dead_letters);
   }
 }

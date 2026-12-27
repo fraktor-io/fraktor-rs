@@ -45,7 +45,7 @@ static SHUFFLED: DrawCount = DrawCount::new();
 /// Mirrors `org.apache.pekko.routing.TailChoppingRoutees`
 /// (`routing/TailChopping.scala:537-576`).
 pub(crate) struct TailChoppingRoutees {
-  routees: Vec<Routee>,
+  routees: Arc<[Routee]>,
   within: Duration,
   interval: Duration,
   context: Option<Arc<dyn TaskExecutor>>,
@@ -56,12 +56,12 @@ impl TailChoppingRoutees {
   /// the execution context of the original does; `None` stands for the default
   /// one.
   pub(crate) fn new(
-    routees: Vec<Routee>,
+    routees: &[Routee],
     within: Duration,
     interval: Duration,
     context: Option<Arc<dyn TaskExecutor>>,
   ) -> Self {
-    Self { routees, within, interval, context }
+    Self { routees: Arc::from(routees), within, interval, context }
   }
 
   fn system(&self) -> Option<Arc<SharedTables>> {
@@ -72,14 +72,16 @@ impl TailChoppingRoutees {
     })
   }
 
-  fn shuffled_routees(&self) -> Vec<Routee> {
-    let mut routees = self.routees.clone();
+  /// Returns the order in which one delivery asks the routees, as their
+  /// positions.
+  fn shuffled_order(&self) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..self.routees.len()).collect();
     let mut seed = SHUFFLED.next_state(INITIAL_SHUFFLE_SEED);
-    for idx in (1..routees.len()).rev() {
+    for idx in (1..order.len()).rev() {
       let swap_with = (draw(&mut seed) as usize) % (idx + 1);
-      routees.swap(idx, swap_with);
+      order.swap(idx, swap_with);
     }
-    routees
+    order
   }
 
   /// Refuses an interval that the scheduler would not take, before anyone is
@@ -108,7 +110,7 @@ impl TailChoppingRoutees {
       sender.tell(Status::failure(RouterDeliveryError::NoActorSystem), dead_letters.clone());
       return;
     };
-    let shuffled = Arc::new(self.shuffled_routees());
+    let order = Arc::new(self.shuffled_order());
     let sender_label = format!("{sender}");
     let context = self.context.clone().unwrap_or_else(|| {
       if system.runs_on_threads() {
@@ -118,7 +120,7 @@ impl TailChoppingRoutees {
       }
     });
     let request = Arc::new(TailChoppingRequest::new(
-      shuffled.len(),
+      order.len(),
       sender,
       dead_letters.clone(),
       Arc::downgrade(&system),
@@ -140,7 +142,15 @@ impl TailChoppingRoutees {
     };
     request.set_within_key(within_key);
     let interval = self.interval;
-    let rounds = Rounds { system: Arc::downgrade(&system), request, shuffled, message, interval, context };
+    let rounds = Rounds {
+      system: Arc::downgrade(&system),
+      request,
+      routees: Arc::clone(&self.routees),
+      order,
+      message,
+      interval,
+      context,
+    };
     rounds.start(&system);
   }
 }
@@ -150,7 +160,8 @@ impl TailChoppingRoutees {
 struct Rounds {
   system: Weak<SharedTables>,
   request: Arc<TailChoppingRequest>,
-  shuffled: Arc<Vec<Routee>>,
+  routees: Arc<[Routee]>,
+  order: Arc<Vec<usize>>,
   message: Message,
   interval: Duration,
   context: Arc<dyn TaskExecutor>,
@@ -182,7 +193,9 @@ impl Rounds {
     let TailChoppingStep::SendTo(index) = step else {
       return;
     };
-    if let Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))) = self.shuffled.get(index) {
+    if let Some(routee @ (Routee::ActorRef(_) | Routee::ActorSelection(_))) =
+      self.order.get(index).and_then(|&position| self.routees.get(position))
+    {
       let reply = TailChoppingReply::start(&system, &self.request);
       routee.send(self.message.clone(), reply);
     }

@@ -16,7 +16,7 @@
 
 //! Routing logic that selects a routee by consistent hashing of a message key.
 
-use alloc::vec::Vec;
+use alloc::{borrow::Cow, vec::Vec};
 
 use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
 use fraktor_actor_port::sync::LockFactory;
@@ -79,14 +79,14 @@ impl ConsistentHashingRoutingLogic {
     Self::new(self.virtual_nodes_factor, hash_mapping)
   }
 
-  fn extract_key(&self, message: &Message) -> Option<ConsistentHashKey> {
+  fn extract_key<'m>(&self, message: &'m Message) -> Option<Cow<'m, ConsistentHashKey>> {
     if let Some(key) = self.hash_mapping.map(message) {
-      return Some(key);
+      return Some(Cow::Owned(key));
     }
     if let Some(envelope) = message.downcast_ref::<ConsistentHashableEnvelope>() {
-      return Some(envelope.hash_key().clone());
+      return Some(Cow::Borrowed(envelope.hash_key()));
     }
-    message.consistent_hash_key()
+    message.consistent_hash_key().map(Cow::Owned)
   }
 
   fn ring_for(&self, routees: &[Routee]) -> Arc<RingCache> {

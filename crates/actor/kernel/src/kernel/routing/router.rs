@@ -77,43 +77,26 @@ impl Router {
   /// Routes `message` from `sender` according to this router's logic.
   ///
   /// Mirrors `Router.route`: a [`Broadcast`] envelope unwraps its payload and
-  /// delivers to `Routee::Several(routees)` directly (which silently drops when
-  /// `routees` is empty), whereas any other message is selected via `logic` and
-  /// forwarded to `dead_letters` when selection yields [`Routee::NoRoutee`].
+  /// delivers to every routee in order, as Pekko's `SeveralRoutees(routees)`
+  /// does (which silently drops when `routees` is empty), whereas any other
+  /// message is selected via `logic` and forwarded to `dead_letters` when
+  /// selection yields [`Routee::NoRoutee`].
   pub fn route(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
-    let (target, unwrapped, forward_empty_to_dead_letters) = self.select_delivery(message);
-    Self::deliver(target, unwrapped, sender, dead_letters, forward_empty_to_dead_letters);
-  }
-
-  /// Selects the target [`Routee`] and unwraps router envelopes without
-  /// performing any send, so callers holding a lock can release it first.
-  pub(crate) fn select_delivery(&self, message: Message) -> (Routee, Message, bool) {
     if let Some(broadcast) = message.downcast_ref::<Broadcast>() {
-      return (Routee::Several(self.routees.clone()), broadcast.message().clone(), false);
+      let payload = broadcast.message().clone();
+      drop(message);
+      Routee::send_to_all(&self.routees, &payload, &sender, dead_letters);
+      return;
     }
     let target = self.logic.select(&message, &self.routees);
     let unwrapped = Self::unwrap(message);
-    (target, unwrapped, true)
-  }
-
-  /// Delivers a selection after the caller releases the router lock.
-  pub(crate) fn deliver(
-    target: Routee,
-    message: Message,
-    sender: ActorRef,
-    dead_letters: &ActorRef,
-    report_empty: bool,
-  ) {
     match target {
-      | Routee::NoRoutee if report_empty => dead_letters.send_message(message, sender),
-      | routee => routee.send_with_dead_letters(message, sender, dead_letters),
+      | Routee::NoRoutee => dead_letters.send_message(unwrapped, sender),
+      | routee => routee.send_with_dead_letters(unwrapped, sender, dead_letters),
     }
   }
 
   fn unwrap(message: Message) -> Message {
-    if let Some(broadcast) = message.downcast_ref::<Broadcast>() {
-      return broadcast.message().clone();
-    }
     if let Some(envelope) = message.downcast_ref::<ConsistentHashableEnvelope>() {
       return envelope.message().clone();
     }

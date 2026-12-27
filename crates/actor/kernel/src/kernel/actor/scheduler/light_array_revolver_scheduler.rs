@@ -38,7 +38,7 @@ use super::{
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
+use crate::kernel::sync::{arc_dyn, Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
@@ -571,7 +571,31 @@ impl SchedulerInner {
   }
 }
 
+/// The task of a repeating reservation, which each round books again, as
+/// Pekko's `swap(schedule(executor, this, …))` does
+/// (`LightArrayRevolverScheduler.scala:157`).
+///
+/// It is weak, because the task holds it. The holder of the round that runs, or
+/// waits, keeps the task.
+struct OwnTask(SetOnce<Weak<dyn SchedulerTask>>);
+
+impl OwnTask {
+  /// Makes the task with `make`, and lets it find itself.
+  fn reserve<T: SchedulerTask + 'static>(make: impl FnOnce(Arc<Self>) -> T) -> Arc<dyn SchedulerTask> {
+    let own = Arc::new(Self(SetOnce::new()));
+    let task: Arc<dyn SchedulerTask> = arc_dyn(make(Arc::clone(&own)), |task| task);
+    drop(own.0.set(Box::new(Arc::downgrade(&task))));
+    task
+  }
+
+  /// Returns the task, which is there as long as one of its rounds runs.
+  fn get(&self) -> Option<Arc<dyn SchedulerTask>> {
+    self.0.get().and_then(Weak::upgrade)
+  }
+}
+
 struct FixedDelayTask {
+  own: Arc<OwnTask>,
   scheduler: Weak<SchedulerInner>,
   delay: Duration,
   task: Arc<dyn SchedulerTask>,
@@ -580,26 +604,12 @@ struct FixedDelayTask {
   handle: Arc<AtomicCancellable>,
 }
 
-impl Clone for FixedDelayTask {
-  fn clone(&self) -> Self {
-    Self {
-      scheduler: self.scheduler.clone(),
-      delay: self.delay,
-      task: Arc::clone(&self.task),
-      executor: Arc::clone(&self.executor),
-      failure_catcher: self.failure_catcher.clone(),
-      handle: Arc::clone(&self.handle),
-    }
-  }
-}
-
 impl SchedulerTask for FixedDelayTask {
   fn run(&self) {
     let control = SchedulerInner::run_round_with_catcher(self.failure_catcher.as_ref(), &self.task, &self.executor);
     if control == RepeatControl::Continue && !self.handle.is_cancelled() {
-      if let Some(scheduler) = self.scheduler.upgrade() {
+      if let (Some(scheduler), Some(next_task)) = (self.scheduler.upgrade(), self.own.get()) {
         let next_delay = round_up(self.delay, scheduler.tick_duration);
-        let next_task: Arc<dyn SchedulerTask> = Arc::from(Box::new(self.clone()) as Box<dyn SchedulerTask>);
         if let Ok(next_cancellable) = scheduler.schedule_raw(next_delay, next_task, Arc::clone(&self.executor)) {
           self.handle.swap(next_cancellable);
         }
@@ -617,27 +627,14 @@ impl SchedulerTask for FixedDelayTask {
 }
 
 struct FixedRateTask {
+  own: Arc<OwnTask>,
   scheduler: Weak<SchedulerInner>,
   interval_nanos: i64,
-  next_run_nanos: Arc<AtomicI64>,
+  next_run_nanos: AtomicI64,
   task: Arc<dyn SchedulerTask>,
   executor: Arc<dyn TaskExecutor>,
   failure_catcher: Option<Arc<dyn FailureCatcher>>,
   handle: Arc<AtomicCancellable>,
-}
-
-impl Clone for FixedRateTask {
-  fn clone(&self) -> Self {
-    Self {
-      scheduler: self.scheduler.clone(),
-      interval_nanos: self.interval_nanos,
-      next_run_nanos: Arc::clone(&self.next_run_nanos),
-      task: Arc::clone(&self.task),
-      executor: Arc::clone(&self.executor),
-      failure_catcher: self.failure_catcher.clone(),
-      handle: Arc::clone(&self.handle),
-    }
-  }
 }
 
 impl SchedulerTask for FixedRateTask {
@@ -645,10 +642,9 @@ impl SchedulerTask for FixedRateTask {
     let control = SchedulerInner::run_round_with_catcher(self.failure_catcher.as_ref(), &self.task, &self.executor);
     let prev_expected = self.next_run_nanos.fetch_add(self.interval_nanos, Ordering::AcqRel);
     if control == RepeatControl::Continue && !self.handle.is_cancelled() {
-      if let Some(scheduler) = self.scheduler.upgrade() {
+      if let (Some(scheduler), Some(next_task)) = (self.scheduler.upgrade(), self.own.get()) {
         let drift_nanos = scheduler.fixed_rate_clock_nanos().wrapping_sub(prev_expected);
         let next_delay_nanos = self.interval_nanos.saturating_sub(drift_nanos).max(1) as u64;
-        let next_task: Arc<dyn SchedulerTask> = Arc::from(Box::new(self.clone()) as Box<dyn SchedulerTask>);
         if let Ok(next_cancellable) =
           scheduler.schedule_raw(Duration::from_nanos(next_delay_nanos), next_task, Arc::clone(&self.executor))
         {
@@ -986,14 +982,15 @@ impl Scheduler for LightArrayRevolverScheduler {
     check_max_delay(self.inner.tick_duration, rounded_delay).map_err(ScheduleError::DelayTooLong)?;
 
     let handle = Arc::new(AtomicCancellable::new(Arc::from(Box::new(NotCancellable::new()) as Box<dyn Cancellable>)));
-    let repeating = Arc::from(Box::new(FixedDelayTask {
+    let repeating = OwnTask::reserve(|own| FixedDelayTask {
+      own,
       scheduler: Arc::downgrade(&self.inner),
       delay,
       task,
       executor: Arc::clone(&executor),
       failure_catcher: self.inner.failure_catcher(),
       handle: Arc::clone(&handle),
-    }) as Box<dyn SchedulerTask>);
+    });
     let rounded_initial = round_up(initial_delay, self.inner.tick_duration);
     let first = self.inner.schedule_raw(rounded_initial, repeating, executor)?;
     handle.swap_if_unswapped(first);
@@ -1013,10 +1010,11 @@ impl Scheduler for LightArrayRevolverScheduler {
 
     let interval_nanos = i64::try_from(interval.as_nanos()).unwrap_or(i64::MAX);
     let initial_run_nanos = self.inner.fixed_rate_clock_nanos().wrapping_add(initial_delay.as_nanos() as i64);
-    let next_run_nanos = Arc::new(AtomicI64::new(initial_run_nanos));
+    let next_run_nanos = AtomicI64::new(initial_run_nanos);
 
     let handle = Arc::new(AtomicCancellable::new(Arc::from(Box::new(NotCancellable::new()) as Box<dyn Cancellable>)));
-    let repeating = Arc::from(Box::new(FixedRateTask {
+    let repeating = OwnTask::reserve(|own| FixedRateTask {
+      own,
       scheduler: Arc::downgrade(&self.inner),
       interval_nanos,
       next_run_nanos,
@@ -1024,7 +1022,7 @@ impl Scheduler for LightArrayRevolverScheduler {
       executor: Arc::clone(&executor),
       failure_catcher: self.inner.failure_catcher(),
       handle: Arc::clone(&handle),
-    }) as Box<dyn SchedulerTask>);
+    });
     let rounded_initial = round_up(initial_delay, self.inner.tick_duration);
     let first = self.inner.schedule_raw(rounded_initial, repeating, executor)?;
     handle.swap_if_unswapped(first);
