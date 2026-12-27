@@ -241,7 +241,7 @@ impl Rig {
               | ChildHandle::Classic(r) => {
                 let target = r.clone();
                 ctx.to_classic(|classic| {
-                  classic.watch(&target);
+                  classic.watch(&target).expect("a first watch is accepted");
                 });
               },
             },
@@ -289,7 +289,7 @@ impl Rig {
     kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
       let target = child.clone();
       ctx.to_classic(|classic| {
-        classic.watch(&target);
+        classic.watch(&target).expect("a first watch is accepted");
       });
       watching.send(()).expect("the rig waits for the watcher");
       let answer = answer.clone();

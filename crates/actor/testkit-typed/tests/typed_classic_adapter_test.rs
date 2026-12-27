@@ -284,7 +284,10 @@ fn a_classic_child_watched_through_the_classic_context_is_signalled_with_child_f
     |context, _: ()| {
       let props = ClassicProps::new(|| -> FailsToStart { panic_any(TestError::new("no start")) });
       let child = context.actor_of(props).expect("a kernel actor runs the behavior");
-      context.to_classic(|classic| classic.watch(&child)).expect("a kernel actor runs the behavior");
+      context
+        .to_classic(|classic| classic.watch(&child))
+        .expect("a kernel actor runs the behavior")
+        .expect("a first watch is accepted");
       Behaviors::same()
     },
     move |_context, signal| {
@@ -417,7 +420,7 @@ fn a_watch_made_before_a_panicking_classic_callback_is_still_recorded() {
       let child = context.actor_of(props).expect("a kernel actor runs the behavior");
       let unwound = catch_unwind(AssertUnwindSafe(|| {
         context.to_classic(|classic| {
-          classic.watch(&child);
+          classic.watch(&child).expect("a first watch is accepted");
           panic_any(TestError::new("callback fails after watching"));
         })
       }));
