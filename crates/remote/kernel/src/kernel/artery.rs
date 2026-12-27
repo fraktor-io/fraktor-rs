@@ -18,6 +18,7 @@
 
 pub mod artery_settings;
 mod immutable_long_map;
+pub mod inbound;
 pub mod lru_bounded_cache;
 pub mod outbound;
 mod restart_counter;
