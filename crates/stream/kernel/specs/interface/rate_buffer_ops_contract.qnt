@@ -36,18 +36,19 @@ module rate_buffer_ops_contract {
   type State = {
     operator: Operator, overflow: Overflow, strategy: Strategy, phase: Phase,
     bufLen: int, outAvailable: bool, inPulled: bool, upstreamDone: bool,
-    batchLeft: int, hasAgg: bool, hasPending: bool, pendingCost: int,
+    batchLeft: int, hasAgg: bool, aggMutated: bool, hasPending: bool, pendingCost: int,
     expandIterRem: int, expanded: bool,
   }
 
-  // fraktor-added: Record pre-call budgets and deferred costs for independent postconditions.
+  // fraktor-added: Record pre-call budgets, mutation flags and deferred costs for independent postconditions.
   type Action =
     | Start({ operator: Operator, overflow: Overflow, strategy: Strategy })
     | BufPushDirect | BufEnqueue | BufPull | BufUpstreamComplete
     | BatchPushAggregate({ cost: int }) | BatchPushDeferPending({ cost: int }) | BatchPullFlush({ cost: int })
-    | BatchPushCostFail({ left: int, held: bool }) | BatchPushSeedFail
-    | BatchPushAggregateFail({ left: int, held: bool }) | BatchPullPendingFail
-    | ConflatePush | ConflatePull | ConflatePushSeedFail | ConflatePushAggregateFail
+    | BatchPushCostFail({ left: int, held: bool, wasMutated: bool }) | BatchPushSeedFail
+    | BatchPushAggregateFail({ left: int, held: bool, wasMutated: bool, mutated: bool }) | BatchPullPendingFail
+    | ConflatePush | ConflatePull | ConflatePushSeedFail
+    | ConflatePushAggregateFail({ wasMutated: bool, mutated: bool })
     | ExpandPush | ExpandPullFromIter | ExpandUpstreamComplete | Idle
 
   // fraktor-added: The operator and its ports.
@@ -61,7 +62,7 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1105
   pure def emptyBatch(s: State): State = {
-    ...s, hasAgg: false, hasPending: false, pendingCost: 0,
+    ...s, hasAgg: false, aggMutated: false, hasPending: false, pendingCost: 0,
     batchLeft: if (s.operator == Conflate) 1 else BATCH_MAX,
   }
 
@@ -77,7 +78,7 @@ module rate_buffer_ops_contract {
     state' = {
       operator: op, overflow: overflow, strategy: strategy, phase: Running,
       bufLen: 0, outAvailable: false, inPulled: true, upstreamDone: false,
-      batchLeft: if (op == Conflate) 1 else BATCH_MAX, hasAgg: false, hasPending: false,
+      batchLeft: if (op == Conflate) 1 else BATCH_MAX, hasAgg: false, aggMutated: false, hasPending: false,
       pendingCost: 0, expandIterRem: 0, expanded: false,
     },
     lastAction' = Start({ operator: op, overflow: overflow, strategy: strategy }),
@@ -158,7 +159,7 @@ module rate_buffer_ops_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1172-1202
   action conflatePull: bool = all {
     state.operator == Conflate, state.phase == Running, state.hasAgg,
-    state' = { ...state, hasAgg: false, outAvailable: false },
+    state' = { ...state, aggMutated: false, hasAgg: false, outAvailable: false },
     lastAction' = ConflatePull,
   }
 
@@ -166,7 +167,7 @@ module rate_buffer_ops_contract {
   action batchPushCostFail: bool = all {
     accepting(state, Batch),
     state' = failed(state),
-    lastAction' = BatchPushCostFail({ left: state.batchLeft, held: state.hasAgg }),
+    lastAction' = BatchPushCostFail({ left: state.batchLeft, held: state.hasAgg, wasMutated: state.aggMutated }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1130-1144
@@ -177,10 +178,12 @@ module rate_buffer_ops_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
-  action batchPushAggregateFail: bool = all {
+  action batchPushAggregateFail(mutated: bool): bool = all {
     accepting(state, Batch), state.hasAgg, state.batchLeft >= 1,
-    state' = failed(state),
-    lastAction' = BatchPushAggregateFail({ left: state.batchLeft, held: state.hasAgg }),
+    val updated = if (mutated) { ...state, aggMutated: true } else state
+    state' = failed(updated),
+    lastAction' = BatchPushAggregateFail({ left: state.batchLeft, held: state.hasAgg,
+      wasMutated: state.aggMutated, mutated: mutated }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
@@ -198,10 +201,11 @@ module rate_buffer_ops_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
-  action conflatePushAggregateFail: bool = all {
+  action conflatePushAggregateFail(mutated: bool): bool = all {
     accepting(state, Conflate), state.hasAgg,
-    state' = failed(state),
-    lastAction' = ConflatePushAggregateFail,
+    val updated = if (mutated) { ...state, aggMutated: true } else state
+    state' = failed(updated),
+    lastAction' = ConflatePushAggregateFail({ wasMutated: state.aggMutated, mutated: mutated }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1254-1261
@@ -238,8 +242,10 @@ module rate_buffer_ops_contract {
     any {
       bufPushDirect, bufEnqueue, bufPull, bufUpstreamComplete,
       batchPushAggregate(cost), batchPushDeferPending(cost), batchPullFlush,
-      batchPushCostFail, batchPushSeedFail, batchPushAggregateFail, batchPullPendingFail,
-      conflatePush, conflatePull, conflatePushSeedFail, conflatePushAggregateFail,
+      batchPushCostFail, batchPushSeedFail,
+      batchPushAggregateFail(false), batchPushAggregateFail(true), batchPullPendingFail,
+      conflatePush, conflatePull, conflatePushSeedFail,
+      conflatePushAggregateFail(false), conflatePushAggregateFail(true),
       expandPush, expandPullFromIter, expandUpstreamComplete, idle,
     }
   }
@@ -277,9 +283,13 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   val resumeKeepsBatch: bool = state.strategy == Resume implies (match lastAction {
-    | BatchPushAggregateFail(p) => state.batchLeft == p.left and state.hasAgg == p.held
-    | BatchPushCostFail(p) => state.batchLeft == p.left and state.hasAgg == p.held
-    | ConflatePushAggregateFail => state.hasAgg
+    | BatchPushAggregateFail(p) =>
+        state.batchLeft == p.left and state.hasAgg == p.held
+          and state.aggMutated == (p.wasMutated or p.mutated)
+    | BatchPushCostFail(p) =>
+        state.batchLeft == p.left and state.hasAgg == p.held and state.aggMutated == p.wasMutated
+    | ConflatePushAggregateFail(p) =>
+        state.hasAgg and state.aggMutated == (p.wasMutated or p.mutated)
     | _ => true
   })
 
@@ -290,7 +300,7 @@ module rate_buffer_ops_contract {
       | BatchPushCostFail(_) => true
       | BatchPushSeedFail => true
       | BatchPullPendingFail => true
-      | ConflatePushAggregateFail => true
+      | ConflatePushAggregateFail(_) => true
       | ConflatePushSeedFail => true
       | _ => false
     }
@@ -298,7 +308,8 @@ module rate_buffer_ops_contract {
       (state.strategy == Stop) iff state.phase == Failed,
       state.strategy != Stop implies state.inPulled,
       (state.strategy == Restart or lastAction == BatchPullPendingFail) implies
-        (not(state.hasAgg) and not(state.hasPending) and state.batchLeft == (if (state.operator == Conflate) 1 else BATCH_MAX)),
+        (not(state.hasAgg) and not(state.aggMutated) and not(state.hasPending)
+          and state.batchLeft == (if (state.operator == Conflate) 1 else BATCH_MAX)),
     }
   }
 
@@ -366,32 +377,32 @@ module rate_buffer_ops_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run batchAggregateResumePreservesBudgetTest = start(Batch, DropHead, Resume)
-    .then(batchPushAggregate(1)).then(batchPushAggregateFail).then(batchPushAggregate(1))
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(false)).then(batchPushAggregate(1))
     .expect(state.batchLeft == 0 and state.inPulled and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run batchAggregateRestartDropsAggTest = start(Batch, DropHead, Restart)
-    .then(batchPushAggregate(1)).then(batchPushAggregateFail)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(false))
     .expect(not(state.hasAgg) and state.batchLeft == BATCH_MAX and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run batchAggregateStopFailsTest = start(Batch, DropHead, Stop)
-    .then(batchPushAggregate(1)).then(batchPushAggregateFail)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run conflateAggregateResumeKeepsAggTest = start(Conflate, DropHead, Resume)
-    .then(conflatePush).then(conflatePushAggregateFail).then(conflatePush).then(conflatePull)
+    .then(conflatePush).then(conflatePushAggregateFail(false)).then(conflatePush).then(conflatePull)
     .expect(not(state.hasAgg) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run conflateAggregateRestartResetsAggTest = start(Conflate, DropHead, Restart)
-    .then(conflatePush).then(conflatePushAggregateFail)
+    .then(conflatePush).then(conflatePushAggregateFail(false))
     .expect(not(state.hasAgg) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1148-1161
   run conflateAggregateStopTest = start(Conflate, DropHead, Stop)
-    .then(conflatePush).then(conflatePushAggregateFail)
+    .then(conflatePush).then(conflatePushAggregateFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1079-1101
@@ -453,4 +464,34 @@ module rate_buffer_ops_contract {
   run conflateSeedRestartTest = start(Conflate, DropHead, Restart)
     .then(conflatePushSeedFail)
     .expect(state.inPulled and not(state.hasAgg) and invariant)
+
+  // fraktor-added: Batch Resume retains a partial aggregate mutation while consuming no budget.
+  run batchAggregateResumeKeepsPartialMutationTest = start(Batch, DropHead, Resume)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(true)).then(batchPushAggregate(1)).then(batchPullFlush)
+    .expect(not(state.hasAgg) and not(state.aggMutated) and state.batchLeft == BATCH_MAX and invariant)
+
+  // fraktor-added: Batch Restart discards a partial aggregate mutation and restores the full budget.
+  run batchAggregateRestartDropsPartialMutationTest = start(Batch, DropHead, Restart)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(true)).then(batchPushAggregate(1)).then(batchPullFlush)
+    .expect(not(state.hasAgg) and not(state.aggMutated) and state.batchLeft == BATCH_MAX and invariant)
+
+  // fraktor-added: Batch Stop fails immediately after a partial aggregate mutation.
+  run batchAggregateStopKeepsPartialMutationTest = start(Batch, DropHead, Stop)
+    .then(batchPushAggregate(1)).then(batchPushAggregateFail(true))
+    .expect(state.phase == Failed and state.aggMutated and invariant)
+
+  // fraktor-added: Conflate Resume retains a partial aggregate mutation until flush.
+  run conflateAggregateResumeKeepsPartialMutationTest = start(Conflate, DropHead, Resume)
+    .then(conflatePush).then(conflatePushAggregateFail(true)).then(conflatePush).then(conflatePull)
+    .expect(not(state.hasAgg) and not(state.aggMutated) and invariant)
+
+  // fraktor-added: Conflate Restart discards a partial aggregate mutation and resets the aggregate.
+  run conflateAggregateRestartDropsPartialMutationTest = start(Conflate, DropHead, Restart)
+    .then(conflatePush).then(conflatePushAggregateFail(true)).then(conflatePush).then(conflatePull)
+    .expect(not(state.hasAgg) and not(state.aggMutated) and invariant)
+
+  // fraktor-added: Conflate Stop fails immediately after a partial aggregate mutation.
+  run conflateAggregateStopKeepsPartialMutationTest = start(Conflate, DropHead, Stop)
+    .then(conflatePush).then(conflatePushAggregateFail(true))
+    .expect(state.phase == Failed and state.aggMutated and invariant)
 }

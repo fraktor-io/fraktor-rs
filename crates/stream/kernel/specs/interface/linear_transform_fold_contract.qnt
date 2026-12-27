@@ -23,6 +23,9 @@ module linear_transform_fold_contract {
   // fraktor-added: The operand that makes the fold predicate false.
   pure val ALT_IN = 3
 
+  // fraktor-added: An even update applied before a callback fails, separating retention from rollback.
+  pure val PARTIAL_IN = 4
+
   // fraktor-added: The operator families observed at the two ports.
   type Operator = MapFilterCollect | CollectFirst | CollectWhile | Scan | Fold | FoldWhile | Reduce | StatefulMap
 
@@ -39,12 +42,13 @@ module linear_transform_fold_contract {
     accValue: int, closeCount: int, pullPending: bool, statefulTailEmitted: bool,
   }
 
-  // fraktor-added: Failure records the pre-call values to check preservation and reset independently.
+  // fraktor-added: Failure records pre-call values and whether partial mutation occurred before error.
   type Action =
     | Start({ operator: Operator, strategy: Strategy })
     | TransformStep({ matched: bool }) | CollectFirstMatch | CollectWhileMiss
     | ScanEmitZero | ScanStep | FoldStep | FoldStop | FoldComplete | ReduceStep | ReduceComplete
-    | StatefulMapStep | StatefulMapComplete | SuperviseFail({ before: int, held: bool, outputs: int })
+    | StatefulMapStep | StatefulMapComplete
+    | SuperviseFail({ before: int, mutated: bool, held: bool, outputs: int })
     | Finish | Idle
 
   // fraktor-added: The stream under observation.
@@ -182,15 +186,17 @@ module linear_transform_fold_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2472-2485
-  action superviseFail: bool = all {
+  action superviseFail(mutated: bool): bool = all {
     accumulates(state.operator), ready(state, state.operator), state.operator != Reduce or state.hasAcc,
-    val s = { ...state, inCount: state.inCount + 1 }
+    val updated = if (mutated) { ...state, hasAcc: true, accValue: state.accValue + PARTIAL_IN } else state
+    val s = { ...updated, inCount: state.inCount + 1 }
     state' = match s.strategy {
       | Stop => closed({ ...s, phase: Failed, pullPending: false })
       | Resume => s
       | Restart => restarted(s)
     },
-    lastAction' = SuperviseFail({ before: state.accValue, held: state.hasAcc, outputs: state.outCount }),
+    lastAction' = SuperviseFail({ before: state.accValue, mutated: mutated, held: state.hasAcc,
+      outputs: state.outCount }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:433-445
@@ -209,7 +215,7 @@ module linear_transform_fold_contract {
   action step: bool = any {
     transformStep(true), transformStep(false), collectFirstMatch, collectWhileMiss,
     scanEmitZero, scanStep, foldStep, foldStop, foldComplete, reduceStep, reduceComplete,
-    statefulMapStep, statefulMapComplete, superviseFail, finish, idle,
+    statefulMapStep, statefulMapComplete, superviseFail(false), superviseFail(true), finish, idle,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:60-147
@@ -241,8 +247,11 @@ module linear_transform_fold_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2480-2484
   val resumePreservesState: bool = match lastAction {
     | SuperviseFail(prior) => state.strategy == Resume implies
-        (state.hasAcc == prior.held and state.accValue == prior.before and state.closeCount == 0
-          and state.outCount == prior.outputs and state.pullPending)
+        (state.hasAcc == (prior.held or prior.mutated)
+          and state.accValue == prior.before + (if (prior.mutated) PARTIAL_IN else 0)
+          and state.closeCount == 0
+          and state.outCount == prior.outputs
+          and state.pullPending)
     | _ => true
   }
 
@@ -335,81 +344,121 @@ module linear_transform_fold_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
   run scanResumeKeepsAccTest = start(Scan, Resume)
-    .then(scanEmitZero).then(scanStep).then(superviseFail).then(scanStep)
+    .then(scanEmitZero).then(scanStep).then(superviseFail(false)).then(scanStep)
     .expect(state.accValue == 14 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
   run scanRestartReemitsZeroTest = start(Scan, Restart)
-    .then(scanEmitZero).then(scanStep).then(superviseFail)
+    .then(scanEmitZero).then(scanStep).then(superviseFail(false))
     .expect(state.outCount == 3 and state.accValue == ZERO and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:451-459
   run scanStopFailsTest = start(Scan, Stop)
-    .then(scanEmitZero).then(superviseFail)
+    .then(scanEmitZero).then(superviseFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldResumeKeepsAccTest = start(Fold, Resume)
-    .then(foldStep).then(superviseFail).then(foldComplete)
+    .then(foldStep).then(superviseFail(false)).then(foldComplete)
     .expect(state.accValue == 12 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldRestartResetsToZeroTest = start(Fold, Restart)
-    .then(foldStep).then(superviseFail).then(foldComplete)
+    .then(foldStep).then(superviseFail(false)).then(foldComplete)
     .expect(state.accValue == ZERO and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldStopFailsTest = start(Fold, Stop)
-    .then(superviseFail)
+    .then(superviseFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldWhileResumeTest = start(FoldWhile, Resume)
-    .then(foldStep).then(superviseFail).then(foldStop)
+    .then(foldStep).then(superviseFail(false)).then(foldStop)
     .expect(state.accValue == 15 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldWhileRestartTest = start(FoldWhile, Restart)
-    .then(foldStep).then(superviseFail).then(foldComplete)
+    .then(foldStep).then(superviseFail(false)).then(foldComplete)
     .expect(state.accValue == ZERO and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:625-629
   run foldWhileStopTest = start(FoldWhile, Stop)
-    .then(superviseFail)
+    .then(superviseFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
   run reduceResumeKeepsAccTest = start(Reduce, Resume)
-    .then(reduceStep).then(superviseFail).then(reduceStep).then(reduceComplete)
+    .then(reduceStep).then(superviseFail(false)).then(reduceStep).then(reduceComplete)
     .expect(state.accValue == 4 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
   run reduceRestartEmptyFailsTest = start(Reduce, Restart)
-    .then(reduceStep).then(superviseFail).then(reduceComplete)
+    .then(reduceStep).then(superviseFail(false)).then(reduceComplete)
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
   run reduceRestartThenStepTest = start(Reduce, Restart)
-    .then(reduceStep).then(superviseFail).then(reduceStep).then(reduceComplete)
+    .then(reduceStep).then(superviseFail(false)).then(reduceStep).then(reduceComplete)
     .expect(state.accValue == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2323-2329
   run reduceStopTest = start(Reduce, Stop)
-    .then(reduceStep).then(superviseFail)
+    .then(reduceStep).then(superviseFail(false))
     .expect(state.phase == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2480-2484
   run statefulMapResumeNoCloseTest = start(StatefulMap, Resume)
-    .then(statefulMapStep).then(superviseFail).then(statefulMapStep)
+    .then(statefulMapStep).then(superviseFail(false)).then(statefulMapStep)
     .expect(state.closeCount == 0 and state.accValue == 4 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2497-2504
   run statefulMapRestartClosesAndResetsTest = start(StatefulMap, Restart)
-    .then(statefulMapStep).then(superviseFail).then(statefulMapStep).then(statefulMapComplete)
+    .then(statefulMapStep).then(superviseFail(false)).then(statefulMapStep).then(statefulMapComplete)
     .expect(state.closeCount == 2 and state.accValue == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2515-2520
   run statefulMapStopEmitsTailAndFailsTest = start(StatefulMap, Stop)
-    .then(statefulMapStep).then(superviseFail)
+    .then(statefulMapStep).then(superviseFail(false))
     .expect(state.phase == Failed and state.outCount == 2 and invariant)
+
+  // fraktor-added: Fold Resume retains a partial accumulator mutation made before an error.
+  run foldResumeKeepsPartialMutationTest = start(Fold, Resume)
+    .then(foldStep).then(superviseFail(true)).then(foldStep).then(foldComplete)
+    .expect(state.accValue == 18 and invariant)
+
+  // fraktor-added: Fold Restart discards a partial accumulator mutation and resets to zero.
+  run foldRestartDiscardsPartialMutationTest = start(Fold, Restart)
+    .then(foldStep).then(superviseFail(true)).then(foldStep).then(foldComplete)
+    .expect(state.accValue == 12 and invariant)
+
+  // fraktor-added: FoldWhile Resume retains a partial mutation before continuing to early stop.
+  run foldWhileResumeKeepsPartialMutationTest = start(FoldWhile, Resume)
+    .then(foldStep).then(superviseFail(true)).then(foldStop)
+    .expect(state.accValue == 19 and state.phase == Completed and invariant)
+
+  // fraktor-added: Scan Resume retains a partial mutation without emitting on the failing step.
+  run scanResumeKeepsPartialMutationTest = start(Scan, Resume)
+    .then(scanEmitZero).then(scanStep).then(superviseFail(true)).then(scanStep)
+    .expect(state.outCount == 3 and state.accValue == 18 and invariant)
+
+  // fraktor-added: Reduce Resume retains a partial accumulator mutation made before an error.
+  run reduceResumeKeepsPartialMutationTest = start(Reduce, Resume)
+    .then(reduceStep).then(superviseFail(true)).then(reduceStep).then(reduceComplete)
+    .expect(state.accValue == 8 and invariant)
+
+  // fraktor-added: StatefulMap Resume retains a partial state mutation without closing.
+  run statefulMapResumeKeepsPartialMutationTest = start(StatefulMap, Resume)
+    .then(statefulMapStep).then(superviseFail(true)).then(statefulMapStep).then(statefulMapComplete)
+    .expect(state.closeCount == 1 and state.accValue == 8 and invariant)
+
+  // fraktor-added: StatefulMap Restart closes the mutated state and starts fresh.
+  run statefulMapRestartDiscardsPartialMutationTest = start(StatefulMap, Restart)
+    .then(statefulMapStep).then(superviseFail(true)).then(statefulMapStep).then(statefulMapComplete)
+    .expect(state.closeCount == 2 and state.accValue == 2 and invariant)
+
+  // fraktor-added: StatefulMap Stop closes the partially mutated state before failing.
+  run statefulMapStopClosesPartialMutationTest = start(StatefulMap, Stop)
+    .then(statefulMapStep).then(superviseFail(true))
+    .expect(state.phase == Failed and state.accValue == 6 and state.outCount == 2 and invariant)
 }

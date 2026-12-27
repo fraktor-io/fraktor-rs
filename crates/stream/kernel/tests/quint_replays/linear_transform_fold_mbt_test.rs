@@ -36,6 +36,14 @@ use std::sync::{
 
 const SPEC: &str = "specs/interface/linear_transform_fold_contract.qnt";
 const RUNS: &[(&str, usize)] = &[
+  ("foldResumeKeepsPartialMutationTest", 5),
+  ("foldRestartDiscardsPartialMutationTest", 5),
+  ("foldWhileResumeKeepsPartialMutationTest", 4),
+  ("scanResumeKeepsPartialMutationTest", 5),
+  ("reduceResumeKeepsPartialMutationTest", 5),
+  ("statefulMapResumeKeepsPartialMutationTest", 5),
+  ("statefulMapRestartDiscardsPartialMutationTest", 5),
+  ("statefulMapStopClosesPartialMutationTest", 3),
   ("transformAndCollectTest", 4),
   ("collectFirstAndWhileTest", 3),
   ("collectWhileStopsOnMissTest", 3),
@@ -67,6 +75,20 @@ const RUNS: &[(&str, usize)] = &[
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
+  Mutant {
+    name: "BugResumeRollsBackPartialMutation",
+    run: "foldResumeKeepsPartialMutationTest",
+    edits: &[("| Resume => s", "| Resume => { ...s, hasAcc: state.hasAcc, accValue: state.accValue }")],
+    violates: ("resumePreservesState", "superviseFail"),
+    diverges: "foldResumeKeepsPartialMutationTest step 2 SuperviseFail.accValue: expected 12, got 16",
+  },
+  Mutant {
+    name: "BugFoldRestartKeepsPartialMutation",
+    run: "foldRestartDiscardsPartialMutationTest",
+    edits: &[("| Restart => restarted(s)", "| Restart => if (mutated and s.operator == Fold) s else restarted(s)")],
+    violates: ("restartClearsState", "superviseFail"),
+    diverges: "foldRestartDiscardsPartialMutationTest step 2 SuperviseFail.accValue: expected 16, got 10",
+  },
   Mutant {
     name: "BugFilterMissSkipsPull",
     run: "transformAndCollectTest",
@@ -189,6 +211,7 @@ enum Phase {
 const ZERO: i32 = 10;
 const GOOD: i32 = 2;
 const STOP_FOLD: i32 = 3;
+const PARTIAL_FAIL: i32 = 4;
 const BAD: i32 = -1;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -225,6 +248,9 @@ fn update(sum: &mut i32, n: i32) -> Result<(), io::Error> {
     return Err(io::Error::other("bad input"));
   }
   *sum += n;
+  if n == PARTIAL_FAIL {
+    return Err(io::Error::other("failed after partial mutation"));
+  }
   Ok(())
 }
 
@@ -292,7 +318,14 @@ impl Bench {
           },
           | "CollectFirstMatch" | "ScanStep" | "FoldStep" | "ReduceStep" | "StatefulMapStep" => GOOD,
           | "FoldStop" => STOP_FOLD,
-          | "CollectWhileMiss" | "SuperviseFail" => BAD,
+          | "CollectWhileMiss" => BAD,
+          | "SuperviseFail" => {
+            if pick(step, "mutated") {
+              PARTIAL_FAIL
+            } else {
+              BAD
+            }
+          },
           | _ => panic!("unknown action {name}"),
         };
         self.probe.push(n);
@@ -303,18 +336,21 @@ impl Bench {
   }
 
   // Complete a second materialization to read a retained value through its output
-  // or closing callback. Stop cancels the stream, so inspect the preceding prefix.
-  fn final_value(&self, phase: Phase, output: Option<i32>) -> Option<i32> {
-    if phase == Phase::Completed {
-      return output;
-    }
-    let mut probe = Probe::new(&operator_flow(self.operator, self.strategy, Arc::default()), true);
+  // or closing callback. Under Stop, replay with Resume so a final failing input
+  // still reveals whether the callback mutated the accumulator before failing.
+  fn final_value(&self, phase: Phase) -> Option<i32> {
+    let strategy =
+      if phase == Phase::Failed && self.strategy == Strategy::Stop { Strategy::Resume } else { self.strategy };
+    let mut probe = Probe::new(&operator_flow(self.operator, strategy, Arc::default()), true);
     probe.request();
-    let stopped = phase == Phase::Failed && self.strategy == Strategy::Stop && self.inputs.last() == Some(&BAD);
-    for &n in &self.inputs[..self.inputs.len() - usize::from(stopped)] {
+    for &n in &self.inputs {
       probe.push(n);
     }
-    probe.finish();
+    if self.operator == Operator::Scan {
+      probe.push(0);
+    } else {
+      probe.finish();
+    }
     let signals = probe.signals.lock().unwrap();
     if let Some(error) = &signals.error {
       assert!(error.contains("reduce over empty stream"), "{error}");
@@ -334,13 +370,24 @@ impl Bench {
     let last = signals.values.last().copied();
     let tail = self.operator == Operator::StatefulMap && last.is_some_and(|n| n < 0);
     let acc = match self.operator {
-      | Operator::Fold | Operator::FoldWhile | Operator::Reduce => self.final_value(phase, last),
-      | Operator::Scan => Some(last.unwrap_or(ZERO)),
-      | Operator::StatefulMap if tail && phase == Phase::Running => {
-        self.final_value(phase, last).map(|n| -n - 1).filter(|n| *n != 0)
+      | Operator::Fold | Operator::FoldWhile | Operator::Reduce => {
+        if phase == Phase::Completed {
+          last
+        } else {
+          self.final_value(phase)
+        }
       },
-      | Operator::StatefulMap if tail => last.map(|n| -n - 1).filter(|n| *n != 0),
-      | Operator::StatefulMap => last,
+      | Operator::Scan => {
+        if self.inputs.is_empty() {
+          Some(ZERO)
+        } else {
+          self.final_value(phase)
+        }
+      },
+      | Operator::StatefulMap => {
+        let encoded = if phase == Phase::Running { self.final_value(phase) } else { last };
+        encoded.map(|n| -n - 1).filter(|n| *n != 0)
+      },
       | _ => None,
     };
     Seen {

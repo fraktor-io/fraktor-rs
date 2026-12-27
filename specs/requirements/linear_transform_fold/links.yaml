@@ -53,6 +53,11 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/CollectWhile.scala:35-77
   SCN-SLT-002:
     quint_runs:
+    - foldResumeKeepsPartialMutationTest
+    - foldRestartDiscardsPartialMutationTest
+    - foldWhileResumeKeepsPartialMutationTest
+    - scanResumeKeepsPartialMutationTest
+    - reduceResumeKeepsPartialMutationTest
     - scanResumeKeepsAccTest
     - scanRestartReemitsZeroTest
     - scanStopFailsTest
@@ -108,6 +113,9 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2288-2352
   SCN-SLT-003:
     quint_runs:
+    - statefulMapResumeKeepsPartialMutationTest
+    - statefulMapRestartDiscardsPartialMutationTest
+    - statefulMapStopClosesPartialMutationTest
     - statefulMapResumeNoCloseTest
     - statefulMapRestartClosesAndResetsTest
     - statefulMapStopEmitsTailAndFailsTest
@@ -137,6 +145,14 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2447-2625
 negative_control_runs:
+  foldResumeKeepsPartialMutationTest:
+    ears_ids: [EARS-SLT-004]
+    breaks: [resumePreservesState]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
+  foldRestartDiscardsPartialMutationTest:
+    ears_ids: [EARS-SLT-004]
+    breaks: [restartClearsState]
+    mbt_replays: [mbt-replays/stream-linear-transform-fold-mutants.json]
   transformAndCollectTest:
     ears_ids: [EARS-SLT-001]
     breaks: [filterMissAlwaysRepulls]
