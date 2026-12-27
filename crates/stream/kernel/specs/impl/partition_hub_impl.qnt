@@ -43,6 +43,15 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 
+// What the models of the hubs share. broadcast_hub_internals_impl.qnt imports it too.
+module stream_hub_impl_types {
+  // The last step, so that a replay can repeat it. `init` has a variant of its own, because Apalache
+  // cannot type a sum type of one variant.
+  type LastAction =
+      Began({ name: str, who: int, count: int })
+    | Taken({ name: str, who: int, count: int })
+}
+
 // The messages and the state of the model. They are a module of their own because of the order in which
 // Quint 0.35.0 flattens modules: by the depth of their imports. The module that names the rules `contract`
 // has to come after `partition_hub_contract`, which imports the same rules without a name. At the same
@@ -108,18 +117,13 @@ module partition_hub_impl_defs {
     forHub: int, for0: int, for1: int, for2: int,
     got0: List[int], got1: List[int], got2: List[int], end0: str, end1: str, end2: str,
   }
-
-  // The last step, so that a replay can repeat it. `init` has a variant of its own, because Apalache
-  // cannot type a sum type of one variant.
-  type LastAction =
-      Began({ name: str, who: int, count: int })
-    | Taken({ name: str, who: int, count: int })
 }
 
 module partition_hub_impl {
   import stream_hub_types.* from "../interface/partition_hub_contract"
   import partition_hub_rules as contract from "../interface/partition_hub_contract"
   import partition_hub_impl_defs.*
+  import stream_hub_impl_types.*
 
   var lastAction: LastAction
   var system: System
