@@ -227,6 +227,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | 振る舞いスタックの入れ替え | `typed_fsm_buncher` |
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | 停止したワーカーを補充するプール | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | 独自のストリームステージ | なし |
+| [`stream_graph_dsl`](examples/stream/classic/stream_graph_dsl.rs) | ストリームのグラフ DSL | なし |
+| [`stream_kill_switch_hub`](examples/stream/classic/stream_kill_switch_hub.rs) | ストリームのキルスイッチとハブ | なし |
 | [`stream_linear_operators_cookbook`](examples/stream/classic/stream_linear_operators_cookbook.rs) | ストリームの線形オペレーターとシンク | なし |
 | [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | ストリームのマテリアライザと属性 | なし |
 | [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | ストリーム入門 | なし |
@@ -341,6 +343,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 84 | `coordination_lease_lifecycle` | `CoordinationSetup`・`LeaseProvider::get_lease`・メモリ上の `Lease` 実装によるリースの一巡（取得、2 つの所有者の相互排他、`check_lease`、解放、別の所有者への引き継ぎ、リース喪失の通知） | 基本 | coordination | `docs/src/test/scala/docs/coordination/LeaseDocSpec.scala`（`#lease-example`, `#lease-usage`, `#lost-callback`） |
 | 85 | `stream_linear_operators_cookbook` | 線形オペレーター（`map`・`filter`・`fold`・`grouped`・`scan`・`mapConcat`・`take`）と値を返すシンク（`Sink.fold`・`Sink.seq`・`Sink.foreach`）をアクターシステム上で実行 | 初級 | stream | `docs/src/test/scala/docs/stream/operators/Map.scala`（`#map`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Filter.scala`（`#filter`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Fold.scala`（`#histogram`, `#fold`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Grouped.scala`（`#grouped`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Scan.scala`（`#scan`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/MapConcat.scala`（`#map-concat`）, `docs/src/test/scala/docs/stream/operators/sourceorflow/Take.scala`（`#take`）, `docs/src/test/scala/docs/stream/operators/sink/Fold.scala`（`#fold`）, `docs/src/test/scala/docs/stream/operators/sink/Collection.scala`（`#collection`） |
 | 86 | `stream_supervision_error_handling` | ストリームの失敗処理：既定の停止、グラフ全体または一部の区間への `SupervisionDecider` による `Resume`・`Restart`、`recover`、`recoverWithRetries` | 中級 | stream | `docs/src/test/scala/docs/stream/FlowErrorDocSpec.scala`（`#stop`, `#resume`, `#resume-section`, `#restart-section`, `#recover`, `#recoverWithRetries`） |
+| 87 | `stream_graph_dsl` | `GraphDsl` による分岐（`Broadcast`）と合流（`Merge`）・同じ Flow の再利用と 2 つの materialized value・未接続ポートのエラー | 初級 | stream | `docs/src/test/scala/docs/stream/GraphDSLDocSpec.scala`（`#simple-graph-dsl`, `#graph-dsl-reusing-a-flow`, `#simple-graph`） |
+| 88 | `stream_kill_switch_hub` | `KillSwitches::single` / `KillSwitches::shared` の `shutdown` と `abort`・実行中の消費側へ生産側をつなぐ `MergeHub`・実行中の生産側へ消費側をつなぐ `BroadcastHub`・両者をつないだ publish-subscribe チャネル | 中級 | stream | `docs/src/test/scala/docs/stream/KillSwitchDocSpec.scala`（`#unique-shutdown`, `#unique-abort`, `#shared-shutdown`, `#shared-abort`）, `docs/src/test/scala/docs/stream/HubsDocSpec.scala`（`#merge-hub`, `#broadcast-hub`, `#pub-sub-1`, `#pub-sub-2`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -386,6 +390,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `coordination_lease_mbt_test` は Quint モデル `crates/coordination/domain/specs/impl/coordination_lease_example_impl.qnt` の実行列を例のリースと調停役で再生し、規則を 1 つずつ破ったモデルとは、破った規則の所で食い違うことも確かめる（`FRAKTOR_MBT_MODE=cache cargo test -p fraktor-examples --test coordination_lease_mbt_test -- --ignored`）。
 - `stream_linear_operators_cookbook_test` は実行例と同じグラフを実際の `ActorSystem` 上で動かし、各オペレーターとシンクが届ける要素、別のフィルター条件・グループの大きさ・`take` の件数での結果、2 回目の実行でも新しい結果が得られることを確かめる（`cargo test -p fraktor-examples --test integration stream_linear_operators_cookbook_test`）。
 - `stream_supervision_error_handling_test` は実行例と同じグラフを実際の `ActorSystem` 上で動かし、各戦略の結果を確かめる。負の対照として、合わない判定関数、一致しない `recover` の関数、試行回数 0 でも動かす（`cargo test -p fraktor-examples --test integration stream_supervision_error_handling_test`）。
+- `stream_graph_dsl_test` は実行例と同じグラフを動かし、両方の分岐が `Merge` に届くこと、要求した数だけ配送されること、2 つの Sink の materialized value が残ること、下流のない `Zip` が拒否されることを確かめる（`cargo test -p fraktor-examples --test integration stream_graph_dsl_test`）。
+- `stream_kill_switch_hub_test` は実行例と同じグラフを動かし、`shutdown` と `abort` がそのスイッチのストリームだけを完了・失敗させること、使用済みの `SharedKillSwitch` が後から始めたストリームも終わらせること、`MergeHub` が生産側の失敗後も動き続けること、`BroadcastHub` がバッファの範囲内で全要素を各消費側へ届け、完了と失敗を後から来た消費側にも伝えること、publish-subscribe チャネルに購読側が出入りできること、不正なバッファサイズが拒否されることを確かめる（`cargo test -p fraktor-examples --test integration stream_kill_switch_hub_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

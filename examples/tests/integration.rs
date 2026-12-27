@@ -29,6 +29,8 @@ mod remote_actor_selection_test;
 mod remote_association_lifecycle_test;
 mod remote_ping_pong_test;
 mod remote_testkit_examples;
+mod stream_graph_dsl_test;
+mod stream_kill_switch_hub_test;
 mod stream_linear_operators_cookbook_test;
 mod stream_supervision_error_handling_test;
 mod typed_actor_ask_test;
