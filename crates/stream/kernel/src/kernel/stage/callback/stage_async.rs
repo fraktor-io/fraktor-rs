@@ -41,36 +41,59 @@ pub(crate) trait SubstreamPort: Send {
   fn close_with_stage(&self, failure: Option<&StreamError>);
 }
 
-/// Owns the async callbacks of one stage: starts them when the stage starts and stops them when
-/// it stops or is dropped. The handles the stage gives out hold the callbacks only weakly.
-pub(crate) struct StageAsync {
-  binding: Option<AsyncBinding>,
+/// What every stage of one interpreter reaches its materializers by (`GraphInterpreter.materializer`
+/// and `subFusingMaterializer`, `GraphInterpreter.scala:232,282-285`).
+pub(crate) struct StageSharedEnv {
+  supervisor: Option<StreamSupervisor>,
+  sub_fusing_materializer: Option<SubFusingActorMaterializer>,
+}
+
+impl StageSharedEnv {
+  pub(crate) const fn new(
+    supervisor: Option<StreamSupervisor>,
+    sub_fusing_materializer: Option<SubFusingActorMaterializer>,
+  ) -> Self {
+    Self { supervisor, sub_fusing_materializer }
+  }
+}
+
+/// The async parts that most stages never use.
+#[derive(Default)]
+struct StageAsyncRare {
   callbacks: Vec<Box<dyn AsyncCallbackLifecycle>>,
   stage_actor: Option<StageActor>,
   stage_actor_name: String,
-  supervisor: Option<StreamSupervisor>,
-  sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   owned_refs: Vec<(StreamSupervisor, FunctionRef)>,
   owned_actors: Vec<ActorRef>,
   /// The open substream ports, each with the callback that its source or sink invokes.
   substreams: Vec<(Box<dyn SubstreamPort>, Box<dyn AsyncCallbackLifecycle>)>,
+}
+
+impl StageAsyncRare {
+  /// Every callback in the order of its creation, those of the substream ports last.
+  fn lifecycles(&self) -> impl DoubleEndedIterator<Item = &dyn AsyncCallbackLifecycle> {
+    let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
+    self.callbacks.iter().chain(of_substreams).map(|callback| &**callback)
+  }
+}
+
+/// Owns the async callbacks of one stage: starts them when the stage starts and stops them when
+/// it stops or is dropped. The handles the stage gives out hold the callbacks only weakly.
+pub(crate) struct StageAsync {
+  binding: Option<AsyncBinding>,
+  shared_env: Option<Arc<StageSharedEnv>>,
+  /// `None` until the stage creates a callback, a substream port or an actor.
+  rare: Option<Box<StageAsyncRare>>,
   closed: bool,
 }
 
 impl StageAsync {
   pub(crate) const fn new() -> Self {
-    Self {
-      binding: None,
-      callbacks: Vec::new(),
-      stage_actor: None,
-      stage_actor_name: String::new(),
-      supervisor: None,
-      sub_fusing_materializer: None,
-      owned_refs: Vec::new(),
-      owned_actors: Vec::new(),
-      substreams: Vec::new(),
-      closed: false,
-    }
+    Self { binding: None, shared_env: None, rare: None, closed: false }
+  }
+
+  fn rare_mut(&mut self) -> &mut StageAsyncRare {
+    self.rare.get_or_insert_default()
   }
 
   /// Creates an async callback of this stage (`getAsyncCallback`). A callback created after the
@@ -78,7 +101,7 @@ impl StageAsync {
   /// stopped.
   pub(crate) fn callback<T: Send + 'static>(&mut self, handler: CallbackHandler<T>) -> AsyncCallback<T> {
     let (callback, owned) = self.create_callback(handler);
-    self.callbacks.push(owned);
+    self.rare_mut().callbacks.push(owned);
     callback
   }
 
@@ -99,23 +122,16 @@ impl StageAsync {
   /// Starts every callback of the started stage (`beforePreStart`, `GraphStage.scala:1647-1650`).
   /// Pekko prepends each new callback to `callbacksWaitingForInterpreter` (`:1436`), so the
   /// latest one starts, and hands its early events to the interpreter, first.
-  pub(crate) fn bind(
-    &mut self,
-    binding: AsyncBinding,
-    supervisor: Option<StreamSupervisor>,
-    sub_fusing_materializer: Option<SubFusingActorMaterializer>,
-  ) {
-    let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
-    for callback in self.callbacks.iter().chain(of_substreams).rev() {
-      callback.start(&binding);
+  pub(crate) fn bind(&mut self, binding: AsyncBinding, shared_env: Option<Arc<StageSharedEnv>>) {
+    if let Some(rare) = &self.rare {
+      rare.lifecycles().rev().for_each(|callback| callback.start(&binding));
     }
     self.binding = Some(binding);
-    self.supervisor = supervisor;
-    self.sub_fusing_materializer = sub_fusing_materializer;
+    self.shared_env = shared_env;
   }
 
-  pub(crate) const fn sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer> {
-    self.sub_fusing_materializer.as_ref()
+  pub(crate) fn sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer> {
+    self.shared_env.as_ref()?.sub_fusing_materializer.as_ref()
   }
 
   /// Stops every callback and releases them (`afterPostStop`, `GraphStage.scala:1654-1667`): the
@@ -126,17 +142,18 @@ impl StageAsync {
       return;
     }
     self.closed = true;
-    self.sub_fusing_materializer = None;
-    let of_substreams = self.substreams.iter().map(|(_, callback)| callback);
-    let leftovers: Vec<StopLeftovers> =
-      self.callbacks.iter().chain(of_substreams).map(|callback| callback.close()).collect();
-    let released = mem::take(&mut self.callbacks);
+    self.shared_env = None;
+    let Some(rare) = &mut self.rare else {
+      return;
+    };
+    let leftovers: Vec<StopLeftovers> = rare.lifecycles().map(AsyncCallbackLifecycle::close).collect();
+    let released = mem::take(&mut rare.callbacks);
     StopLeftovers::release(leftovers, || {
-      for (supervisor, function_ref) in mem::take(&mut self.owned_refs) {
+      for (supervisor, function_ref) in mem::take(&mut rare.owned_refs) {
         supervisor.remove_function_ref(&function_ref);
       }
-      mem::take(&mut self.owned_actors).iter().for_each(Self::poison);
-      if let Some(actor) = &mut self.stage_actor {
+      mem::take(&mut rare.owned_actors).iter().for_each(Self::poison);
+      if let Some(actor) = &mut rare.stage_actor {
         actor.stop();
       }
       drop(released);
@@ -158,7 +175,7 @@ impl StageAsync {
     if self.closed {
       port.close_with_stage(None);
     } else {
-      self.substreams.push((Box::new(port.clone()), owned));
+      self.rare_mut().substreams.push((Box::new(port.clone()), owned));
     }
     port
   }
@@ -167,8 +184,11 @@ impl StageAsync {
   /// `GraphStage.scala:1560-1570`), so that a stage which opens substreams again and again does
   /// not keep all of them. Pekko leaves the callback to the garbage collector.
   pub(crate) fn release_closed_substreams(&mut self) {
-    let (closed, open) = mem::take(&mut self.substreams).into_iter().partition(|(port, _)| port.is_closed());
-    self.substreams = open;
+    let Some(rare) = &mut self.rare else {
+      return;
+    };
+    let (closed, open) = mem::take(&mut rare.substreams).into_iter().partition(|(port, _)| port.is_closed());
+    rare.substreams = open;
     Self::release_substreams(closed);
   }
 
@@ -180,7 +200,10 @@ impl StageAsync {
   /// Closes every open substream port, failing it with `failure` if any
   /// (`cleanUpSubstreams`, `GraphStage.scala:977-999,1666`).
   pub(crate) fn clean_up_substreams(&mut self, failure: Option<&StreamError>) {
-    let ports = mem::take(&mut self.substreams);
+    let Some(rare) = &mut self.rare else {
+      return;
+    };
+    let ports = mem::take(&mut rare.substreams);
     for (port, _) in &ports {
       if !port.is_closed() {
         port.close_with_stage(failure);
@@ -195,7 +218,7 @@ impl StageAsync {
     if self.closed {
       supervisor.remove_function_ref(&function_ref);
     } else {
-      self.owned_refs.push((supervisor.clone(), function_ref));
+      self.rare_mut().owned_refs.push((supervisor.clone(), function_ref));
     }
   }
 
@@ -205,7 +228,7 @@ impl StageAsync {
     if self.closed {
       Self::poison(&actor);
     } else {
-      self.owned_actors.push(actor);
+      self.rare_mut().owned_actors.push(actor);
     }
   }
 
@@ -214,19 +237,19 @@ impl StageAsync {
   }
 
   pub(crate) fn set_stage_actor_name(&mut self, name: String) {
-    self.stage_actor_name = name;
+    self.rare_mut().stage_actor_name = name;
   }
 
-  pub(crate) const fn supervisor(&self) -> Option<&StreamSupervisor> {
-    self.supervisor.as_ref()
+  pub(crate) fn supervisor(&self) -> Option<&StreamSupervisor> {
+    self.shared_env.as_ref()?.supervisor.as_ref()
   }
 
   pub(crate) fn stage_actor(&self) -> Option<&StageActor> {
-    self.stage_actor.as_ref()
+    self.rare.as_ref()?.stage_actor.as_ref()
   }
 
   pub(crate) fn stage_actor_mut(&mut self) -> Option<&mut StageActor> {
-    self.stage_actor.as_mut()
+    self.rare.as_mut()?.stage_actor.as_mut()
   }
 
   /// `getStageActor` / `getEagerStageActor`: creates the stage actor once, and replaces its
@@ -238,14 +261,14 @@ impl StageAsync {
     receive: StageActorReceive,
     eager: bool,
   ) -> Result<ActorRef, StreamError> {
-    if let Some(actor) = self.stage_actor.as_mut() {
+    if let Some(actor) = self.stage_actor_mut() {
       actor.become_receive(receive);
       return Ok(actor.actor_ref());
     }
-    let Some(supervisor) = supervisor.or(self.supervisor.as_ref()).cloned() else {
+    let Some(supervisor) = supervisor.or(self.supervisor()).cloned() else {
       return Err(StreamError::from_error(StageActorError::NoSupervisor));
     };
-    let name = self.stage_actor_name.clone();
+    let name = self.rare_mut().stage_actor_name.clone();
     let mut actor = if eager {
       let callback = self.callback(Box::new(|cx, input| cx.receive_stage_actor_message(input)));
       StageActor::eager(&supervisor, &name, callback, receive)?
@@ -259,7 +282,7 @@ impl StageAsync {
     if self.closed {
       actor.stop();
     }
-    self.stage_actor = Some(actor);
+    self.rare_mut().stage_actor = Some(actor);
     Ok(reference)
   }
 }

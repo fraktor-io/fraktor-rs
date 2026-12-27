@@ -16,24 +16,25 @@
 
 //! Type-erased stage logic owned by `GraphInterpreter` (`GraphStageLogic`).
 
-use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, logging::LogLevel, FunctionRef};
 use fraktor_stream_kernel_domain::lifecycle::{EmittingLifecycleState, ShutdownCounter};
 
 use super::{
-  callback::{AsyncCallback, StageAsync},
+  callback::{AsyncCallback, StageAsync, StageSharedEnv},
   deferred_cancel::DeferredCancel,
-  AsyncBinding, CancellationStrategy, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler, StageContext,
+  AsyncBinding, CancellationStrategy, InHandler, InOutHandler, InletHandler, OutHandler, OutletHandler, PortSlots,
+  StageContext,
 };
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute, NameAttribute},
   error::StreamError,
-  materializer::SubFusingActorMaterializer,
   shape::InletId,
   stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
   supervision::SupervisionDecider,
+  sync::Arc,
 };
 
 type PreStartHook = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
@@ -56,20 +57,20 @@ pub(crate) type StagePartsMut<'a> = (
 
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
-  label: Option<String>,
+  label: Option<Cow<'static, str>>,
   /// Whether `set_attributes` was called on this stage.
   has_attributes: bool,
   /// The `onFailure` level of the stage's `LogLevels` attribute, or `None` when none was set.
   on_failure_level: Option<LogLevel>,
   attribute_name: Option<String>,
-  in_connections: Vec<usize>,
-  out_connections: Vec<usize>,
-  in_handlers: Vec<Option<Box<dyn InHandler>>>,
-  out_handlers: Vec<Option<Box<dyn OutHandler>>>,
+  in_connections: PortSlots<usize>,
+  out_connections: PortSlots<usize>,
+  in_handlers: PortSlots<Option<Box<dyn InHandler>>>,
+  out_handlers: PortSlots<Option<Box<dyn OutHandler>>>,
   in_out_handler: Option<Box<dyn InOutHandler>>,
-  emitting: Vec<EmittingLifecycleState>,
-  emit_heads: Vec<Option<Box<dyn Any + Send>>>,
-  emit_iters: Vec<VecDeque<EmitIter>>,
+  emitting: PortSlots<EmittingLifecycleState>,
+  emit_heads: PortSlots<Option<Box<dyn Any + Send>>>,
+  emit_iters: PortSlots<VecDeque<EmitIter>>,
   shutdown: ShutdownCounter,
   supervision_decider: SupervisionDecider,
   cancellation_strategy: CancellationStrategy,
@@ -91,25 +92,21 @@ impl StageLogic {
   /// Creates a stage logic with `in_connections` and `out_connections`.
   #[must_use]
   pub fn new(in_connections: Vec<usize>, out_connections: Vec<usize>) -> Self {
-    let total_ports = (in_connections.len() + out_connections.len()) as u32;
-    let in_handlers = (0..in_connections.len()).map(|_| None).collect();
-    let out_handlers = (0..out_connections.len()).map(|_| None).collect();
-    let emitting = (0..out_connections.len()).map(|_| EmittingLifecycleState::new()).collect();
-    let emit_heads = (0..out_connections.len()).map(|_| None).collect();
-    let emit_iters = (0..out_connections.len()).map(|_| VecDeque::new()).collect();
+    let (inlets, outlets) = (in_connections.len(), out_connections.len());
+    let total_ports = (inlets + outlets) as u32;
     Self {
       label: None,
       has_attributes: false,
       on_failure_level: None,
       attribute_name: None,
-      in_connections,
-      out_connections,
-      in_handlers,
-      out_handlers,
+      in_connections: PortSlots::from_vec(in_connections),
+      out_connections: PortSlots::from_vec(out_connections),
+      in_handlers: PortSlots::from_fn(inlets, |_| None),
+      out_handlers: PortSlots::from_fn(outlets, |_| None),
       in_out_handler: None,
-      emitting,
-      emit_heads,
-      emit_iters,
+      emitting: PortSlots::from_fn(outlets, |_| EmittingLifecycleState::new()),
+      emit_heads: PortSlots::from_fn(outlets, |_| None),
+      emit_iters: PortSlots::from_fn(outlets, |_| VecDeque::new()),
       shutdown: ShutdownCounter::new(total_ports),
       supervision_decider: SupervisionDecider::stopping(),
       cancellation_strategy: CancellationStrategy::PropagateFailure,
@@ -179,18 +176,18 @@ impl StageLogic {
     self.async_parts.stage_actor()
   }
 
-  pub(crate) fn bind_async(
-    &mut self,
-    binding: AsyncBinding,
-    supervisor: Option<StreamSupervisor>,
-    sub_fusing_materializer: Option<SubFusingActorMaterializer>,
-  ) {
-    self.async_parts.bind(binding, supervisor, sub_fusing_materializer);
+  pub(crate) fn bind_async(&mut self, binding: AsyncBinding, shared_env: Option<Arc<StageSharedEnv>>) {
+    self.async_parts.bind(binding, shared_env);
   }
 
   /// Sets a diagnostic label for snapshots and logs (`GraphInterpreter.scala:948`).
   pub fn set_label(&mut self, label: impl Into<String>) {
-    self.label = Some(label.into());
+    self.label = Some(Cow::Owned(label.into()));
+  }
+
+  /// Like [`set_label`](Self::set_label), for a label that needs no copy.
+  pub(crate) fn set_static_label(&mut self, label: &'static str) {
+    self.label = Some(Cow::Borrowed(label));
   }
 
   /// Sets the effective attributes of this stage: the inherited ones and the stage's own
@@ -211,12 +208,12 @@ impl StageLogic {
 
   /// Fills in what a stage of type `stage_type` left unset when it was created with `inherited`.
   /// The innermost wrapper of a stage comes first and has the most specific attributes.
-  pub(crate) fn complete_with(&mut self, stage_type: &str, inherited: &Attributes) {
+  pub(crate) fn complete_with(&mut self, stage_type: &'static str, inherited: &Attributes) {
     if !self.has_attributes {
       self.set_attributes(inherited);
     }
     if self.label.is_none() {
-      self.set_label(stage_type);
+      self.set_static_label(stage_type);
     }
   }
 
@@ -551,16 +548,16 @@ impl StageLogic {
       self.supervision_decider = SupervisionDecider::stopping();
     }
     self.in_out_handler = None;
-    for slot in &mut self.in_handlers {
+    for slot in self.in_handlers.iter_mut() {
       *slot = None;
     }
-    for slot in &mut self.out_handlers {
+    for slot in self.out_handlers.iter_mut() {
       *slot = None;
     }
-    for head in &mut self.emit_heads {
+    for head in self.emit_heads.iter_mut() {
       *head = None;
     }
-    for iters in &mut self.emit_iters {
+    for iters in self.emit_iters.iter_mut() {
       iters.clear();
     }
     self.deferred_cancels.clear();
