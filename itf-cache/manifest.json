@@ -31553,6 +31553,158 @@
       "qnt_closure_hash": "c1e296ac11357823b8e1ccb752080527206b00f24a8bf65e59f4717eb0ff730e",
       "itf_json_hash": "b3d9d4b33e007225d95c6bd86497145e004a367aae7a699f3e9df9ccff324338"
     },
+    "stream_lock_cell_impl/aFreeLockIsTakenAndReleasedTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/aFreeLockIsTakenAndReleasedTest.itf.json",
+      "kind": "test",
+      "test": "aFreeLockIsTakenAndReleasedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "586d1632534ed90e6ddb52d3e45f4b0409d040e8428cd4777422e1e6d2611e3f"
+    },
+    "stream_lock_cell_impl/aFreeLockWithSectionsOnlyIsNotWaitedForTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/aFreeLockWithSectionsOnlyIsNotWaitedForTest.itf.json",
+      "kind": "test",
+      "test": "aFreeLockWithSectionsOnlyIsNotWaitedForTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "6104c593848087716f65d3b9d0195e31c649b454762a24a8015cac19ec8bf06d"
+    },
+    "stream_lock_cell_impl/aHeldLockIsWaitedForTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/aHeldLockIsWaitedForTest.itf.json",
+      "kind": "test",
+      "test": "aHeldLockIsWaitedForTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "b63e62b62a7c2098117d81d42c22b28ad7c26a6d9bf7c71b125a2f6778bd65b2"
+    },
+    "stream_lock_cell_impl/aHeldLockWithSectionsOnlyIsWaitedForTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/aHeldLockWithSectionsOnlyIsWaitedForTest.itf.json",
+      "kind": "test",
+      "test": "aHeldLockWithSectionsOnlyIsWaitedForTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "166e8916d9bcc8ab807d6bad2762f624eed2deee65940555065e769349781ae7"
+    },
+    "stream_lock_cell_impl/anUnwindLetsTheWaitingCallerInTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/anUnwindLetsTheWaitingCallerInTest.itf.json",
+      "kind": "test",
+      "test": "anUnwindLetsTheWaitingCallerInTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "dd8a9a2f406509020c48e3061d95f2d4cf9eda0dbf6ea1f10f6241cd98fc0c24"
+    },
+    "stream_lock_cell_impl/anUnwindReleasesTheLockTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/anUnwindReleasesTheLockTest.itf.json",
+      "kind": "test",
+      "test": "anUnwindReleasesTheLockTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "a3f1aca5bda81c48806eb94d9dd8d05fbd5effe11c3745b3ac3f5892e1129057"
+    },
+    "stream_lock_cell_impl/anUnwindWithSectionsOnlyReleasesTheLockTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/anUnwindWithSectionsOnlyReleasesTheLockTest.itf.json",
+      "kind": "test",
+      "test": "anUnwindWithSectionsOnlyReleasesTheLockTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "65e95b848316c3ff488ca8250e9af6e59bfdc33437929921c4a5b8f326afb993"
+    },
+    "stream_lock_cell_impl/init": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "2e112e3d074f4731394be381496e976c9ae977ba2aceb697e2dd3e348d486866"
+    },
+    "stream_lock_cell_impl/mutantFreeLockIsWaitedForTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantFreeLockIsWaitedForTest.itf.json",
+      "kind": "test",
+      "test": "mutantFreeLockIsWaitedForTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "51ff00a02050b8bb09c89264698930475f48f61af31958f8bc133c06f9e023c1"
+    },
+    "stream_lock_cell_impl/mutantHeldLockIsEnteredTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantHeldLockIsEnteredTest.itf.json",
+      "kind": "test",
+      "test": "mutantHeldLockIsEnteredTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "57f44ef35c7b792fedfee29eeabad7394f639223a31d52b5d4f37b2e68237685"
+    },
+    "stream_lock_cell_impl/mutantHeldLockIsNotAskedTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantHeldLockIsNotAskedTest.itf.json",
+      "kind": "test",
+      "test": "mutantHeldLockIsNotAskedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "d105c3aa9718747c609e07f08f8f0d9cf37940189f80bfcb4884e55214d8b98a"
+    },
+    "stream_lock_cell_impl/mutantReturnKeepsTheLockTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantReturnKeepsTheLockTest.itf.json",
+      "kind": "test",
+      "test": "mutantReturnKeepsTheLockTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "83a305bb84f344a8031f1fa0973bc7115a55adc46d8d265a9571da47d392c942"
+    },
+    "stream_lock_cell_impl/mutantTwoCallsAreNotUsedTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantTwoCallsAreNotUsedTest.itf.json",
+      "kind": "test",
+      "test": "mutantTwoCallsAreNotUsedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "e3ee21f3d2777cc045990cb78c2d23ee9bff6a90b2ba79fe99ce1a103b273ddf"
+    },
+    "stream_lock_cell_impl/mutantUnwindKeepsTheLockTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantUnwindKeepsTheLockTest.itf.json",
+      "kind": "test",
+      "test": "mutantUnwindKeepsTheLockTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "d761fbda73c3e6c725300260d4b1788673f1559afa4087aa3cd999d6e0d8d0a9"
+    },
+    "stream_lock_cell_impl/mutantUnwindStrandsTheWaitingCallerTest": {
+      "spec": "crates/stream/kernel/specs/impl/stream_lock_cell_impl.qnt",
+      "trace": "itf-cache/traces/stream_lock_cell_impl/mutantUnwindStrandsTheWaitingCallerTest.itf.json",
+      "kind": "test",
+      "test": "mutantUnwindStrandsTheWaitingCallerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4a8d07d1a9e1c81f4e18a264cdb95959a1a89821d74799c7d3343e3e3998fee6",
+      "itf_json_hash": "eecec1e7bca9c62379cf07e37228714c419c77d9208911fe31a2fc7aaa793660"
+    },
     "stream_snapshot_collection_contract/collectorIsNotAskedTest": {
       "spec": "crates/stream/kernel/specs/interface/stream_snapshot_collection_contract.qnt",
       "trace": "itf-cache/traces/stream_snapshot_collection_contract/collectorIsNotAskedTest.itf.json",
