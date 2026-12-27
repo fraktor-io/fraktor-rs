@@ -1,0 +1,25 @@
+category: Environment (Rust has no garbage collector that clears a weak reference after its thread has gone; approved by the owner on 2026-12-27)
+topic: How a calling-thread mailbox learns that a sending thread has ended
+pekko_source: >-
+  testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala:80-92,101-106,356-362
+current_behavior: >-
+  Pekko holds the queue of a sending thread in a ThreadLocal and registers it by a weak reference. The
+  garbage collector clears the reference after the thread has gone, and gc() then drops the entry. In
+  fraktor, the mailbox asks ExecutionHost::is_context_live, and forgets the drained queue of a context that
+  has departed.
+  (1) StdExecutionHost keeps the names of the threads that have not ended in one set for the whole process,
+  LIVE_THREADS, behind one lock. A thread enters it with its name, and a thread-local value takes the name
+  out when it drops. A sweep of a calling-thread mailbox reads the set once for each registered queue. The
+  lock is held for one operation on the set, and nothing else is locked or called under it. Pekko has no
+  such set and no such lock.
+  (2) A host that does not track the end of a context answers None, and the mailbox then keeps every queue,
+  as it did before #2882. These are the hosts without thread-locals (`no_std`, Embassy, Wasm) and a custom
+  host that does not implement the method. The queues grow with the number of different contexts that have
+  sent.
+  (3) The unread messages of an ended thread wait until somebody takes them. In Pekko the garbage collector
+  may take them together with the queue.
+issue: '#2882'
+resolution_plan: >-
+  None for the set: it goes only if the standard library tells other threads that a thread has ended. A host
+  under (2) leaves the difference as soon as it implements ExecutionHost::is_context_live.
+status: —

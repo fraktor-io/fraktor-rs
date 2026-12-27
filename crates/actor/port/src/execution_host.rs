@@ -60,6 +60,24 @@ pub trait ExecutionHost: Send + Sync {
   /// cannot tell contexts apart.
   fn context_id(&self) -> Option<usize>;
 
+  /// Returns `Some(true)` if the execution context `context_id` is still alive,
+  /// `Some(false)` if it has departed, or `None` if this host does not track
+  /// context departure.
+  ///
+  /// A departed context never becomes live again. It may still run for a last
+  /// moment: a host may learn of a thread's end from one of its destructors, and
+  /// another destructor of the thread may still call into the actor system.
+  ///
+  /// `context_id` is an answer of [`context_id`](Self::context_id). `None` also
+  /// stands for a number that this host has given to no context.
+  ///
+  /// The calling-thread mailbox forgets the queue of a departed context by it, as
+  /// Pekko's `CallingThreadDispatcherQueues.gc` forgets a queue once its thread is
+  /// gone (`testkit/CallingThreadDispatcher.scala:80-92`).
+  fn is_context_live(&self, _context_id: usize) -> Option<bool> {
+    None
+  }
+
   /// Reads a clock that runs in real time, never stops, and never goes back.
   /// The kernel measures a blocking wait's limit with it, and nothing else:
   /// a clock that a test advances by hand, or one a boundary reads, cannot

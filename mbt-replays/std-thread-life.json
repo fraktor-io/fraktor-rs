@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/std_thread_life_impl.qnt",
+  "source": "crates/actor/adaptor-std/tests/std_thread_life_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "target_files": [
+    "crates/actor/adaptor-std/src/std_execution_host.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "std-thread-life-mutants"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "std_thread_life_mbt_test",
+  "job": "quint",
+  "step": "Std adaptor MBT",
+  "test": "std_thread_life_matches_quint_spec"
+}

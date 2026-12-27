@@ -168,6 +168,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "std_fork_join_executor_mbt_test",
       "--test",
+      "std_thread_life_mbt_test",
+      "--test",
       "std_thread_pool_mbt_test",
       "--test",
       "std_thread_pool_factory_mbt_test",
