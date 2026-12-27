@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_persistence_kernel::{
-  adapter::PersistentRepr,
+  adapter::{EventAdapterSettings, PersistentRepr},
   extension::{Persistence, PersistenceSetup, PluginSettings},
   journal::{
     protocol::{AtomicWrite, PersistentEnvelope},
@@ -75,6 +75,10 @@ pub(super) struct JournalWorld {
 
 impl JournalWorld {
   pub(super) fn new(held: HeldJournal, settings: JournalSettings) -> Self {
+    Self::with_adapters(held, settings, EventAdapterSettings::new())
+  }
+
+  pub(super) fn with_adapters(held: HeldJournal, settings: JournalSettings, adapters: EventAdapterSettings) -> Self {
     let created = held.clone();
     let plugin = PluginSettings::new(move |_, _| {
       let created = created.clone();
@@ -88,7 +92,8 @@ impl JournalWorld {
         },
       ))
     });
-    let setup = PersistenceSetup::new().with_plugin(JOURNAL, plugin.with_journal(settings));
+    let setup =
+      PersistenceSetup::new().with_plugin(JOURNAL, plugin.with_journal(settings).with_event_adapters(adapters));
     let setup = ActorSystemSetup::empty().with_setup(setup);
     let clock = HandClock::default();
     let mut system = ActorSystem::with_setup(
