@@ -1,6 +1,7 @@
 import DeploySetting.Proofs
 import DeploySetting.ShadowingProofs
 import DeploySetting.MergeProofs
+import DeploySetting.RetentionProofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines
 #print axioms DeploySetting.Proofs.given_setting_wins
@@ -30,3 +31,9 @@ import DeploySetting.MergeProofs
 #print axioms DeploySetting.MergeProofs.hides_fallback_iff
 #print axioms DeploySetting.MergeProofs.over_keeps_stacks
 #print axioms DeploySetting.MergeProofs.refutes_mutant_object_hides
+#print axioms DeploySetting.RetentionProofs.decide_total
+#print axioms DeploySetting.RetentionProofs.kept_iff
+#print axioms DeploySetting.RetentionProofs.adopt_enters
+#print axioms DeploySetting.RetentionProofs.enters_unique
+#print axioms DeploySetting.RetentionProofs.refutes_mutant_always_kept
+#print axioms DeploySetting.RetentionProofs.refutes_mutant_always_replaced

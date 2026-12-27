@@ -25,7 +25,7 @@ use alloc::{
 };
 use core::str::Chars;
 
-use fraktor_actor_kernel_domain::actor::{DeploySetting, SettingShadowing, SettingShape};
+use fraktor_actor_kernel_domain::actor::{DeploySetting, MergeShape, SettingRetention, SettingShadowing, SettingShape};
 
 use super::{deployment_value::DeploymentValue, typed_setting::TypedSetting};
 
@@ -61,9 +61,16 @@ impl Node {
     }
   }
 
-  fn stands_for(&self, field: &dyn TypedSetting) -> bool {
+  const fn merge_shape(&self) -> MergeShape {
     match self {
-      | Self::Value(_, value) => value.is_unresolved() || field.reads_from(value),
+      | Self::Value(_, value) => value.merge_shape(),
+      | Self::Object(_) => MergeShape::Object,
+    }
+  }
+
+  fn reads_as(&self, field: &dyn TypedSetting) -> bool {
+    match self {
+      | Self::Value(_, value) => field.reads_from(value),
       | Self::Object(_) => field.reads_from(&DeploymentValue::Object(BTreeMap::new())),
     }
   }
@@ -184,11 +191,15 @@ impl SettingTree {
   /// Takes the value of a field. What the tree has at `path` stays when the field was read from it, since it is
   /// the same value as it was written, or when it waits for a substitution. The field was set later otherwise.
   pub(super) fn adopt(&mut self, path: &[&str], field: &dyn TypedSetting) {
-    if self.at(path).is_some_and(|node| node.stands_for(field)) {
-      return;
+    let written = self.at(path);
+    let reads_as_field = written.is_some_and(|node| node.reads_as(field));
+    match SettingRetention::decide(written.map(Node::merge_shape), reads_as_field) {
+      | SettingRetention::Kept => {},
+      | SettingRetention::Replaced => {
+        let parts: Vec<String> = path.iter().copied().map(String::from).collect();
+        self.insert(&parts, path.join("."), field.setting());
+      },
     }
-    let parts: Vec<String> = path.iter().copied().map(String::from).collect();
-    self.insert(&parts, path.join("."), field.setting());
   }
 
   fn at(&self, path: &[&str]) -> Option<&Node> {

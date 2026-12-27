@@ -186,6 +186,14 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 32:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.setting_retention.SettingRetention where
+| Kept : actor.setting_retention.SettingRetention
+| Replaced : actor.setting_retention.SettingRetention
+
 /-- [fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing]
     Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 32:0-39:1
     Visibility: public -/

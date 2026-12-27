@@ -157,7 +157,7 @@ impl DeploymentValue {
     Self::DelayedMerge(layers)
   }
 
-  const fn merge_shape(&self) -> MergeShape {
+  pub(super) const fn merge_shape(&self) -> MergeShape {
     match self {
       | Self::Null | Self::Boolean(_) | Self::Number(_) | Self::Text(_) | Self::List(_) => MergeShape::Scalar,
       | Self::Object(_) => MergeShape::Object,

@@ -922,6 +922,13 @@
     ],
     "scope": "Whether a setting that waits for a substitution hides the fallback below it (Deployer.scala:112): proves for every shape and every lowest layer that the answer is true exactly when no resolution of the substitutions lets a fallback through."
   },
+  "deploy-setting-retention": {
+    "lean": [
+      "tools/lean/product/DeploySetting/RetentionProofs.lean#kept_iff",
+      "tools/lean/product/DeploySetting/RetentionProofs.lean#adopt_enters"
+    ],
+    "scope": "Which value of a field enters a merge that waits for a substitution (Deployer.scala:112): proves for every setting, and for none, that the setting stays exactly when it waits itself or reads as the value of the field, and that the value of the field enters otherwise."
+  },
   "deploy-setting-shadowing": {
     "lean": [
       "tools/lean/product/DeploySetting/ShadowingProofs.lean#on_path_refines",
