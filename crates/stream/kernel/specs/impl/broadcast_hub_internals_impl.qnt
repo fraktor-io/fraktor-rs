@@ -54,6 +54,7 @@
 module broadcast_hub_internals {
   import stream_hub_types.* from "../interface/partition_hub_contract"
   import broadcast_hub_rules.* from "../interface/broadcast_hub_contract"
+  import stream_hub_impl_types.* from "./partition_hub_impl"
 
   pure val Names = Set(0, 1, 2)
   pure val MaxElements = 4
@@ -105,12 +106,6 @@ module broadcast_hub_internals {
     asked: bool, forHub: int, for0: int, for1: int, for2: int,
     got0: List[int], got1: List[int], got2: List[int], end0: str, end1: str, end2: str,
   }
-
-  // The last step, so that a replay can repeat it. `init` has a variant of its own, because Apalache
-  // cannot type a sum type of one variant.
-  type LastAction =
-      Began({ name: str, who: int, count: int })
-    | Taken({ name: str, who: int, count: int })
 
   var lastAction: LastAction
   var system: System
