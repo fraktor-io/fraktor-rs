@@ -45,6 +45,7 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::Props;
+use crate::kernel::event::EventLogLevel;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -129,7 +130,7 @@ fn standard_out_logger_entry_keeps_stdout_subscribed_without_spawning_actor() {
   let resolved = system.resolve_actor_ref(&system.system_guardian().path().with_child("log1-DefaultLogger"));
   assert!(resolved.is_terminated(), "StandardOutLogger entry must not spawn /system/log1-DefaultLogger");
   assert!(
-    system.event_stream().unsubscribe(Some(StandardOutLogger::actor_ref()), LogLevel::Warning.event_class()),
+    system.event_stream().unsubscribe(Some(StandardOutLogger::actor_ref()), EventLogLevel::Warning.event_class()),
     "StandardOutLogger must remain subscribed when explicitly configured",
   );
 }
@@ -278,7 +279,7 @@ fn start_default_loggers_unsubscribes_replaced_loggers_and_keeps_retained_ones()
     .start_default_loggers(&[logger_b, logger_c], LogLevel::Info)
     .expect("replacing loggers must succeed");
   assert!(
-    !system.event_stream().unsubscribe(Some(logger_a), LogLevel::Info.event_class()),
+    !system.event_stream().unsubscribe(Some(logger_a), EventLogLevel::Info.event_class()),
     "replaced logger Alpha must already be unsubscribed",
   );
 
@@ -308,7 +309,7 @@ fn start_default_loggers_unsubscribes_auto_started_default_logger() {
     .expect("replacing auto-started DefaultLogger must succeed");
 
   assert!(
-    !system.event_stream().unsubscribe(Some(default_logger), LogLevel::Info.event_class()),
+    !system.event_stream().unsubscribe(Some(default_logger), EventLogLevel::Info.event_class()),
     "auto-started DefaultLogger must be unsubscribed when replaced by start_default_loggers",
   );
 }

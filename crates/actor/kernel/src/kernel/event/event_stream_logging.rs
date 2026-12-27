@@ -55,7 +55,7 @@ use crate::kernel::{
     },
     supervision::ErrorCause,
   },
-  event::EventClass,
+  event::{EventClass, EventLogLevel},
   execution_host,
   executor::ShardBoundary,
   message::Message,
@@ -216,7 +216,7 @@ impl EventStream {
   /// unsubscribes it from every less severe level.
   fn apply_logger_level(&self, logger: &ActorRef, level: LogLevel) {
     for candidate in LOG_LEVELS {
-      if candidate <= level {
+      if LogLevel::from(candidate) <= level {
         self.subscribe(Some(logger.clone()), candidate.event_class());
       } else {
         self.unsubscribe(Some(logger.clone()), candidate.event_class());
@@ -274,7 +274,7 @@ impl EventStream {
   ) {
     for candidate in LOG_LEVELS {
       let class = candidate.event_class();
-      if candidate <= level {
+      if LogLevel::from(candidate) <= level {
         if self.bus.subscribe(Some(logger.clone()), class) {
           added.push(logger.clone());
           self.note_subscribed(notes, logger, class);
@@ -462,7 +462,7 @@ impl EventStream {
   fn set_up_stdout_logger(&self, level: LogLevel) {
     let stdout = StandardOutLogger::actor_ref();
     for candidate in LOG_LEVELS {
-      if candidate <= level {
+      if LogLevel::from(candidate) <= level {
         self.subscribe(Some(stdout.clone()), candidate.event_class());
       }
     }
@@ -541,7 +541,7 @@ impl EventStream {
 
   /// Subscribes each of `loggers` to the channel of `level`, or unsubscribes
   /// it when `subscribe` is `false`.
-  pub(super) fn change_logger_subscriptions(&self, loggers: &[ActorRef], level: LogLevel, subscribe: bool) {
+  pub(super) fn change_logger_subscriptions(&self, loggers: &[ActorRef], level: EventLogLevel, subscribe: bool) {
     let class = level.event_class();
     for logger in loggers {
       if subscribe {
@@ -559,19 +559,26 @@ impl EventStream {
 }
 
 /// The levels of a log event, from the most severe to the least.
-const LOG_LEVELS: [LogLevel; 4] = [LogLevel::Error, LogLevel::Warning, LogLevel::Info, LogLevel::Debug];
+const LOG_LEVELS: [EventLogLevel; 4] =
+  [EventLogLevel::Error, EventLogLevel::Warning, EventLogLevel::Info, EventLogLevel::Debug];
 
 /// The subscriptions that moving the loggers from `previous` to `level`
 /// changes, in the order `LoggingBus.setLogLevel` makes them: first every
 /// level to subscribe (`true`), then every level to unsubscribe (`false`).
-pub(super) fn level_changes(previous: Option<LogLevel>, level: LogLevel) -> Vec<(LogLevel, bool)> {
+pub(super) fn level_changes(previous: Option<LogLevel>, level: LogLevel) -> Vec<(EventLogLevel, bool)> {
   let added = LOG_LEVELS
     .into_iter()
-    .filter(|candidate| previous.is_none_or(|old| *candidate > old) && *candidate <= level)
+    .filter(|candidate| {
+      let candidate = LogLevel::from(*candidate);
+      previous.is_none_or(|old| candidate > old) && candidate <= level
+    })
     .map(|candidate| (candidate, true));
   let dropped = LOG_LEVELS
     .into_iter()
-    .filter(|candidate| previous.is_some_and(|old| *candidate <= old) && *candidate > level)
+    .filter(|candidate| {
+      let candidate = LogLevel::from(*candidate);
+      previous.is_some_and(|old| candidate <= old) && candidate > level
+    })
     .map(|candidate| (candidate, false));
   added.chain(dropped).collect()
 }

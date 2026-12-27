@@ -61,6 +61,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::UnhandledMessage;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::event::EventClass;
+use crate::kernel::event::EventLogLevel;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
@@ -458,7 +459,7 @@ fn the_unsubscriber_keeps_the_standard_out_logger_set_up_while_the_loggers_stop(
   system.run_until_idle();
 
   assert!(
-    stream.bus.recipients(LogLevel::Warning.event_class()).contains(&StandardOutLogger::actor_ref()),
+    stream.bus.recipients(EventLogLevel::Warning.event_class()).contains(&StandardOutLogger::actor_ref()),
     "the unsubscriber took the standard out logger off as if it had stopped"
   );
 }
@@ -649,7 +650,7 @@ impl LoggerStartWorld {
           .ok();
       }
     });
-    stream.subscribe(Some(recorder), LogLevel::Warning.event_class());
+    stream.subscribe(Some(recorder), EventLogLevel::Warning.event_class());
     system.run_until_idle();
     Self { system, stream, warnings }
   }
@@ -663,7 +664,7 @@ impl LoggerStartWorld {
     self.warnings.try_iter().collect()
   }
 
-  fn subscribed(&self, logger: &ActorRef, level: LogLevel) -> bool {
+  fn subscribed(&self, logger: &ActorRef, level: EventLogLevel) -> bool {
     self.stream.bus.recipients(level.event_class()).contains(logger)
   }
 
@@ -688,7 +689,7 @@ fn not_started(name: &str, response: &str) -> String {
 fn start_default_loggers_fails_on_a_logger_that_does_not_answer() {
   let mut world = LoggerStartWorld::new("SilentLoggerStart");
   let silent = world.logger(None);
-  let stdout_before = world.subscribed(&StandardOutLogger::actor_ref(), LogLevel::Warning);
+  let stdout_before = world.subscribed(&StandardOutLogger::actor_ref(), EventLogLevel::Warning);
   let level_before = world.stream.log_level();
   let loggers_before = world.stream.setup.with(|setup| setup.loggers.clone());
   let name = String::from(silent.path().name());
@@ -706,8 +707,8 @@ fn start_default_loggers_fails_on_a_logger_that_does_not_answer() {
   );
   assert_eq!(world.stream.log_level(), level_before, "the level is kept");
   assert_eq!(world.stream.setup.with(|setup| setup.loggers.clone()), loggers_before, "the loggers are kept");
-  assert!(!world.subscribed(&silent, LogLevel::Info), "the logger is not subscribed");
-  assert_eq!(world.subscribed(&StandardOutLogger::actor_ref(), LogLevel::Warning), stdout_before);
+  assert!(!world.subscribed(&silent, EventLogLevel::Info), "the logger is not subscribed");
+  assert_eq!(world.subscribed(&StandardOutLogger::actor_ref(), EventLogLevel::Warning), stdout_before);
 }
 
 /// A logger that answers something else fails the start at once, with no
@@ -723,7 +724,7 @@ fn start_default_loggers_fails_on_a_logger_that_answers_something_else() {
 
   assert_eq!(failure.to_string(), not_started(&name, "hello"));
   assert_eq!(world.warnings(), vec![]);
-  assert!(!world.subscribed(&wrong, LogLevel::Info));
+  assert!(!world.subscribed(&wrong, EventLogLevel::Info));
 }
 
 /// `startDefaultLoggers` starts its loggers one after another, so a logger
@@ -740,8 +741,8 @@ fn start_default_loggers_keeps_the_loggers_started_before_the_failing_one() {
   let started = world.stream.start_default_loggers(&[answering.clone(), silent.clone()], LogLevel::Info);
 
   assert!(started.is_err());
-  assert!(world.subscribed(&answering, LogLevel::Info), "the logger started first stays subscribed");
-  assert!(!world.subscribed(&silent, LogLevel::Info));
+  assert!(world.subscribed(&answering, EventLogLevel::Info), "the logger started first stays subscribed");
+  assert!(!world.subscribed(&silent, EventLogLevel::Info));
   assert_eq!(world.stream.setup.with(|setup| setup.loggers.clone()), loggers_before);
   assert_eq!(world.stream.log_level(), level_before);
 }
@@ -754,7 +755,7 @@ fn start_default_loggers_starts_a_logger_that_answers() {
 
   world.stream.start_default_loggers(slice::from_ref(&answering), LogLevel::Info).expect("the logger starts");
 
-  assert!(world.subscribed(&answering, LogLevel::Info));
+  assert!(world.subscribed(&answering, EventLogLevel::Info));
   assert_eq!(world.stream.log_level(), Some(LogLevel::Info));
   assert_eq!(world.warnings(), vec![]);
 }
@@ -828,7 +829,7 @@ fn start_default_loggers_publishes_logger_started_and_default_loggers_started_de
         .ok();
     }
   });
-  world.stream.subscribe(Some(recorder), LogLevel::Debug.event_class());
+  world.stream.subscribe(Some(recorder), EventLogLevel::Debug.event_class());
   let answering = world.logger(Some("LoggerInitialized"));
   let name = String::from(answering.path().name());
 
@@ -863,7 +864,7 @@ fn start_default_loggers_does_not_publish_default_loggers_started_on_failure() {
         .ok();
     }
   });
-  world.stream.subscribe(Some(recorder), LogLevel::Debug.event_class());
+  world.stream.subscribe(Some(recorder), EventLogLevel::Debug.event_class());
   let answering = world.logger(Some("LoggerInitialized"));
   let wrong = world.logger(Some("bad"));
   let first_name = String::from(answering.path().name());
@@ -905,10 +906,10 @@ fn start_default_loggers_reconciles_subscriptions_when_set_log_level_runs_during
   world.stream.start_default_loggers(&[first.clone(), second.clone()], LogLevel::Debug).expect("both start");
 
   assert_eq!(world.stream.log_level(), Some(LogLevel::Debug));
-  assert!(world.subscribed(&first, LogLevel::Debug), "first keeps Debug subscription");
-  assert!(world.subscribed(&first, LogLevel::Info), "first keeps Info subscription");
-  assert!(world.subscribed(&second, LogLevel::Debug), "second has Debug subscription");
-  assert!(world.subscribed(&second, LogLevel::Info), "second has Info subscription");
+  assert!(world.subscribed(&first, EventLogLevel::Debug), "first keeps Debug subscription");
+  assert!(world.subscribed(&first, EventLogLevel::Info), "first keeps Info subscription");
+  assert!(world.subscribed(&second, EventLogLevel::Debug), "second has Debug subscription");
+  assert!(world.subscribed(&second, EventLogLevel::Info), "second has Info subscription");
 }
 
 /// A self-sending actor cannot prevent `start_default_loggers` from reaching
@@ -964,7 +965,7 @@ fn start_default_loggers_accepts_status_success_logger_initialized() {
 
   world.stream.start_default_loggers(slice::from_ref(&logger), LogLevel::Info).expect("the logger starts");
 
-  assert!(world.subscribed(&logger, LogLevel::Info));
+  assert!(world.subscribed(&logger, EventLogLevel::Info));
   assert_eq!(world.stream.log_level(), Some(LogLevel::Info));
   assert_eq!(world.warnings(), vec![]);
 }
@@ -990,7 +991,7 @@ fn start_default_loggers_fails_on_status_failure_without_warning() {
 
   assert!(failure.to_string().contains("boom"), "expected cause in failure: {failure}");
   assert_eq!(world.warnings(), vec![]);
-  assert!(!world.subscribed(&logger, LogLevel::Info));
+  assert!(!world.subscribed(&logger, EventLogLevel::Info));
 }
 
 /// A logger whose `InitializeLogger` handler exceeds `logger-startup-timeout`
@@ -1026,7 +1027,7 @@ fn start_default_loggers_rejects_a_reply_that_arrives_after_the_timeout() {
       format!("Logger {name} did not respond within Timeout(20 milliseconds) to InitializeLogger(bus)")
     )]
   );
-  assert!(!world.subscribed(&slow, LogLevel::Info));
+  assert!(!world.subscribed(&slow, EventLogLevel::Info));
 }
 
 /// With `debug = true`, a function-ref subscriber to `Debug` that calls
@@ -1057,17 +1058,17 @@ fn start_default_loggers_keeps_subscriptions_consistent_when_debug_callback_reen
       }
     }
   });
-  stream.subscribe(Some(watcher), LogLevel::Debug.event_class());
+  stream.subscribe(Some(watcher), EventLogLevel::Debug.event_class());
 
   stream.start_default_loggers(&[first.clone(), second.clone()], LogLevel::Debug).expect("both start");
 
   assert!(*fired.lock(), "reentrant set_log_level callback must have fired");
   let saved = stream.log_level().expect("log level is saved");
   for logger in [&first, &second] {
-    for candidate in [LogLevel::Error, LogLevel::Warning, LogLevel::Info, LogLevel::Debug] {
+    for candidate in [EventLogLevel::Error, EventLogLevel::Warning, EventLogLevel::Info, EventLogLevel::Debug] {
       assert_eq!(
         stream.bus.recipients(candidate.event_class()).contains(logger),
-        candidate <= saved,
+        LogLevel::from(candidate) <= saved,
         "logger {} subscription for {:?} must match saved level {:?}",
         logger.path(),
         candidate,

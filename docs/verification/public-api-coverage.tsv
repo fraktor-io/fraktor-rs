@@ -2358,6 +2358,7 @@ pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Queu
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	wildcard-index
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
 pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
+pub enum fraktor_actor_kernel::kernel::event::EventLogLevel	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError	data-value
@@ -3470,7 +3471,6 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::message(&self) ->
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::nested_cause(&self) -> Option<&FailureCause>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::thread_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::timestamp(&self) -> Option<i64>	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::LogLevel::event_class(&self) -> EventClass	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::name(&self) -> &str	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::new(name: &str) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogMarker::security() -> Self	gap-actor-event
@@ -3499,9 +3499,9 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LoggersSetup::loggers_dispa
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggersSetup::with_loggers(mut self, loggers: Vec<LoggerSpec>) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggersSetup::with_loggers_dispatcher(mut self, dispatcher: impl Into<String>) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::apply(context: &ActorContext<'_>, receive: Box<dyn Receive>) -> Box<dyn Receive>	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::apply_with_level(context: &ActorContext<'_>, log_level: LogLevel, receive: Box<dyn Receive>) -> Box<dyn Receive>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::apply_with_level(context: &ActorContext<'_>, log_level: EventLogLevel, receive: Box<dyn Receive>) -> Box<dyn Receive>	logging-receive-line
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::new(source: Option<String>, receive: Box<dyn Receive>) -> Self	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::with_label(context: &ActorContext<'_>, label: Option<&str>, log_level: LogLevel, receive: Box<dyn Receive>) -> Box<dyn Receive>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LoggingReceive::with_label(context: &ActorContext<'_>, label: Option<&str>, log_level: EventLogLevel, receive: Box<dyn Receive>) -> Box<dyn Receive>	logging-receive-line
 pub fn fraktor_actor_kernel::kernel::actor::logging::MdcValue::downcast_ref<T: Any>(&self) -> Option<&T>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::MdcValue::is<T: Any>(&self) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::MdcValue::new<T: Any + PartialEq + fmt::Debug + Send + Sync>(value: T) -> Self	gap-actor-event
@@ -4061,6 +4061,7 @@ pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::new(settings: De
 pub fn fraktor_actor_kernel::kernel::event::DeadLetterListener::on_event(&mut self, event: &AnyDeadLetter<'_>, now: Duration, is_suppressed: &dyn Fn(&Message) -> bool) -> Option<String>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventClass::any() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventClass::of<T: ?Sized + 'static>() -> Self	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::event::EventLogLevel::event_class(self) -> EventClass	logging-receive-line
 pub fn fraktor_actor_kernel::kernel::event::EventStream::declare_subclass<Child: 'static, Parent: ?Sized + 'static>(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::init_unsubscriber(&self, unsubscriber: ActorRef) -> bool	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::logging_filter(&self) -> Arc<dyn LoggingFilter>	gap-actor-event
@@ -8430,6 +8431,10 @@ pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Suspend	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Terminate	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Unwatch { watchee: ActorRef, watcher: ActorRef }	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Watch { watchee: ActorRef, watcher: ActorRef }	data-value
+pub fraktor_actor_kernel::kernel::event::EventLogLevel::Debug	data-value
+pub fraktor_actor_kernel::kernel::event::EventLogLevel::Error	data-value
+pub fraktor_actor_kernel::kernel::event::EventLogLevel::Info	data-value
+pub fraktor_actor_kernel::kernel::event::EventLogLevel::Warning	data-value
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NameTooLong	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NegativeTtl(i32)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::ReservedLabelType(u8)	gap-host-sync

@@ -37,6 +37,7 @@ use crate::kernel::{
     logging::{std_out::StandardOutLogger, LogLevel, LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
   },
+  event::EventLogLevel,
   sync::Arc,
   tests::ChannelBoundary,
 };
@@ -69,8 +70,8 @@ fn runs(fixture: &str) -> Vec<(&'static str, Vec<Row>)> {
   .collect()
 }
 
-const LEVELS: [(i64, LogLevel); 4] =
-  [(1, LogLevel::Error), (2, LogLevel::Warning), (3, LogLevel::Info), (4, LogLevel::Debug)];
+const LEVELS: [(i64, EventLogLevel); 4] =
+  [(1, EventLogLevel::Error), (2, EventLogLevel::Warning), (3, EventLogLevel::Info), (4, EventLogLevel::Debug)];
 
 fn observe(stream: &EventStream, action: &str) -> Row {
   let stdout = StandardOutLogger::actor_ref();
@@ -79,8 +80,10 @@ fn observe(stream: &EventStream, action: &str) -> Row {
     .filter(|(_, level)| stream.bus.recipients(level.event_class()).contains(&stdout))
     .map(|(id, _)| *id)
     .collect();
-  let level =
-    stream.log_level().and_then(|saved| LEVELS.iter().find(|(_, level)| *level == saved)).map_or(0, |(id, _)| *id);
+  let level = stream
+    .log_level()
+    .and_then(|saved| LEVELS.iter().find(|(_, level)| LogLevel::from(*level) == saved))
+    .map_or(0, |(id, _)| *id);
   Row { action: action.to_string(), subs, level }
 }
 
