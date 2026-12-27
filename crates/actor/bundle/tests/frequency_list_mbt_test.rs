@@ -20,10 +20,7 @@ use core::{
   sync::atomic::{AtomicU64, Ordering},
   time::Duration,
 };
-use std::{
-  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
-  sync::Arc,
-};
+use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::collections::frequency_list::{FrequencyList, FrequencyListError};
 use fraktor_actor_port::Clock;
@@ -83,14 +80,13 @@ impl Clock for TestClock {
 struct Driver {
   list: FrequencyList<Key>,
   clock: Arc<TestClock>,
-  track_recency: bool,
 }
 
 impl Driver {
   fn new(aging: bool, track_recency: bool) -> Self {
     let clock = Arc::new(TestClock::default());
     let list = if track_recency { FrequencyList::new(aging, Some(clock.clone())) } else { FrequencyList::empty(aging) };
-    Self { list, clock, track_recency }
+    Self { list, clock }
   }
 
   fn contains(&self, key: Key) -> bool {
