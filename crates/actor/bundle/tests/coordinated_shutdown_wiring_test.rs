@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
   ClusterDowningReason, CoordinatedShutdownConfig, CoordinatedShutdownId, CoordinatedShutdownSettings, Reason,
   ShutdownPhaseConfig, ShutdownReasonOverride, UnknownReason,
 };
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
@@ -517,9 +517,111 @@ fn coordinated_shutdown_task_calling_terminate_does_not_spin_on_itself() {
   assert!(system.when_terminated().is_completed());
 }
 
-// #1229 / #1224: On a pooled system, an actor calling `ActorSystem::terminate()`
-// inside `receive` must not deadlock with an active pool shutdown task calling
-// back into the system.
+/// Threads for the internal dispatcher that can keep back the runs of the
+/// guardians, from [`keep_back`](Self::keep_back) to
+/// [`let_through`](Self::let_through).
+#[derive(Clone)]
+struct LateGuardians {
+  threads: ThreadPoolExecutorFactory,
+  runs: Arc<Mutex<InternalRuns>>,
+}
+
+#[derive(Default)]
+struct InternalRuns {
+  /// Runs that the threads have taken and not finished.
+  busy: usize,
+  kept: Option<Vec<Runnable>>,
+}
+
+impl LateGuardians {
+  fn new(threads: usize) -> Self {
+    let threads = ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(threads).unwrap());
+    Self { threads, runs: Arc::default() }
+  }
+
+  /// Waits until the threads rest, and keeps back every later run. A guardian at
+  /// rest needs a new run for its next message, so none escapes.
+  fn keep_back(&self) {
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    loop {
+      let mut runs = self.runs.lock().unwrap();
+      if runs.busy == 0 {
+        runs.kept = Some(Vec::new());
+        return;
+      }
+      drop(runs);
+      assert!(Instant::now() < deadline, "the internal dispatcher did not come to rest");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
+    }
+  }
+
+  /// Gives later runs to the threads, and returns the runs kept back.
+  fn let_through(&self) -> Vec<Runnable> {
+    let kept = self.runs.lock().unwrap().kept.take().expect("runs are kept back");
+    assert!(!kept.is_empty(), "the guardian's run was kept back");
+    kept
+  }
+}
+
+impl DispatcherExecutorFactory for LateGuardians {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(LateGuardiansExecutor { threads: self.threads.create(name), runs: Arc::clone(&self.runs) })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+struct LateGuardiansExecutor {
+  threads: Box<dyn DispatcherExecutor>,
+  runs: Arc<Mutex<InternalRuns>>,
+}
+
+impl DispatcherExecutor for LateGuardiansExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    {
+      let mut runs = self.runs.lock().unwrap();
+      if let Some(kept) = runs.kept.as_mut() {
+        kept.push(task);
+        return Ok(());
+      }
+      runs.busy += 1;
+    }
+    let runs = Arc::clone(&self.runs);
+    let taken = self.threads.execute(Runnable::new(move || {
+      task.run();
+      runs.lock().unwrap().busy -= 1;
+    }));
+    // Without a thread the pool keeps the run, which still counts.
+    if matches!(taken, Err(ExecutionFailure::Rejected(_))) {
+      self.runs.lock().unwrap().busy -= 1;
+    }
+    taken
+  }
+
+  fn shutdown(&self) {
+    self.threads.shutdown();
+  }
+}
+
+/// Drives the system until `is_done`. One drive is not enough where the
+/// guardians have threads and the user actors have none: a guardian can start an
+/// actor after the drive has returned, and only a later drive runs it (#3260).
+fn drive_until(system: &WeakActorSystem, what: &str, is_done: impl Fn() -> bool) {
+  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  while !is_done() {
+    assert!(Instant::now() < deadline, "{what}");
+    system.run_until_idle();
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
+  }
+}
+
+// #1229 / #1224: An actor calling `ActorSystem::terminate()` inside `receive`
+// must not deadlock with an active shutdown task on a thread of the internal
+// dispatcher that calls back into the system. The default dispatcher has no
+// threads here, so the actor runs in the drives of this test. The guardian
+// starts it only after the first drive, which once happened by chance (#3260).
 #[test]
 fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_task() {
   struct TerminateInReceiveActor {
@@ -550,8 +652,9 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
 
   let (done_tx, done_rx) = mpsc::channel();
   let worker = thread::spawn(move || {
-    let pool = Arc::new(ThreadPoolExecutorFactory::new(num::NonZeroUsize::new(2).unwrap()));
-    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, pool, Throughput::new(5));
+    let guardians = LateGuardians::new(2);
+    let internal = Arc::new(guardians.clone());
+    let dispatchers = Dispatchers::with_defaults().with_executor(INTERNAL_DISPATCHER_ID, internal, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers);
@@ -572,6 +675,7 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
     let actor_proceed = Mutex::new(Some(proceed_tx));
     let actor_stopped_rx = Mutex::new(Some(task_stopped_rx));
     let actor_done = Mutex::new(Some(receive_done_tx));
+    guardians.keep_back();
     let caller = system.actor_of(Props::new(move || TerminateInReceiveActor {
       slot: Arc::clone(&actor_slot),
       proceed_tx: actor_proceed.lock().unwrap().take(),
@@ -594,6 +698,7 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
 
     *slot.lock().unwrap() = Some(system);
 
+    let late_start = guardians.let_through();
     let result = co.run(UnknownReason);
     task_started_rx
       .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
@@ -601,17 +706,12 @@ fn coordinated_shutdown_terminate_in_receive_does_not_deadlock_with_active_pool_
 
     caller.tell("trigger-terminate", caller.clone());
     weak.run_until_idle();
+    late_start.into_iter().for_each(Runnable::run);
 
-    receive_done_rx
-      .recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5)))
-      .expect("calling terminate() inside receive deadlocked with active pool task");
-
-    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-    while !result.is_completed() || !when_terminated.is_completed() {
-      assert!(std::time::Instant::now() < deadline, "CoordinatedShutdown did not finish after receive returned");
-      weak.run_until_idle();
-      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
-    }
+    drive_until(&weak, "receive did not return from terminate()", || receive_done_rx.try_recv().is_ok());
+    drive_until(&weak, "CoordinatedShutdown did not finish after receive returned", || {
+      result.is_completed() && when_terminated.is_completed()
+    });
     let system = slot.lock().unwrap().take().expect("system returned to slot");
     assert!(matches!(result.result(), Some(Ok(()))), "the run succeeds: {result:?}");
     assert!(system.when_terminated().is_completed());
