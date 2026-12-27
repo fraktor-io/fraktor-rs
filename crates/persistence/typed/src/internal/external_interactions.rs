@@ -36,6 +36,7 @@ use fraktor_persistence_kernel::{
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use crate::internal::{EffectorCell, PredicateState, RecoveryTickEvent, SnapshotAfterPersist};
+use crate::EffectorError;
 
 /// Converts domain [`SnapshotSelectionCriteria`] to port [`SnapshotSelection`].
 pub(crate) const fn to_snapshot_selection(criteria: SnapshotSelectionCriteria) -> SnapshotSelection {
@@ -124,7 +125,7 @@ pub(crate) fn ack_replay_batch<S, E, M: 'static>(cell: &EffectorCell<S, E, M>, r
 /// Sends `SaveSnapshot` for the current state to `/system/<snapshotStore>`, which stamps it
 /// (`ExternalInteractions.scala:202-218`).
 pub(crate) fn save_snapshot<S: 'static, E, M: 'static>(cell: &EffectorCell<S, E, M>) -> Result<(), ActorError> {
-  let state = cell.state();
+  let state = cell.state().ok_or(EffectorError::NotReady)?;
   let mut snapshot = None;
   let caught = execution_host().catch(&mut || {
     snapshot = Some(cell.setup.config.snapshot_adapter.adapt_to_journal(&state));
@@ -209,9 +210,10 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   cell: &EffectorCell<S, E, M>,
   events: &[E],
   snapshot_sees: PredicateState,
-) -> (S, u64, SnapshotAfterPersist, Vec<PersistentRepr>) {
+) -> Result<(S, u64, SnapshotAfterPersist, Vec<PersistentRepr>), EffectorError> {
   let config = &cell.setup.config;
-  let mut state = S::clone(&cell.state());
+  let committed = cell.state().ok_or(EffectorError::NotReady)?;
+  let mut state = S::clone(&committed);
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
@@ -244,5 +246,5 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
       sender: None,
     });
   }
-  (state, seq_nr, should_snapshot, reprs)
+  Ok((state, seq_nr, should_snapshot, reprs))
 }

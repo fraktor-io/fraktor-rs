@@ -1,0 +1,17 @@
+category: Unavoidable (Rust/no_std constraint)
+# api_visible: true is the default. Only hidden differences set this field.
+topic: State observed by typed recovery signals after an event handler panics
+pekko_source: >-
+  `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:122-129,163-198,268-291`.
+  Pekko retains the previous state reference when the event handler throws.
+current_behavior: >-
+  Rust passes state by value to apply_event. Unwinding drops that state, so RecoveryFailed
+  and subsequent signals including PostStop or PreRestart see a freshly constructed initial
+  state, even after a snapshot or successful events. If construction also panics, default
+  logging replaces user signal delivery and the original recovery failure still propagates.
+  See `crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt`.
+issue: '#3166'
+resolution_plan: >-
+  Approved by the owner on 2026-12-27 (#3166). Remove when a borrowing handler or
+  persistent shared state can retain the previous value without copying it on every event.
+status: accepted

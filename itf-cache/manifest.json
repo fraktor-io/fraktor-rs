@@ -21154,6 +21154,72 @@
       "qnt_closure_hash": "8c8ed3d267804bf42c0c0874a2bd225e766f6918c388113b7843e239dcd6a78a",
       "itf_json_hash": "56e3ecafd149b2045152d39a2390074c05fced0da97d7ab533f12256732d3209"
     },
+    "persistence_typed_recovery_state_contract/happyPathMultiEventReplayTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/happyPathMultiEventReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "happyPathMultiEventReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "472b882e8df4a325cd88af806287841d5ec96f155c999e5cad968c85ae6b48ff"
+    },
+    "persistence_typed_recovery_state_contract/midRecoverySignalThenReplayTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/midRecoverySignalThenReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "midRecoverySignalThenReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "17337dbd56daf393ef716869587366515faf24c85789b9205b4ec638f24ea1f8"
+    },
+    "persistence_typed_recovery_state_contract/panicOnSecondEventStopsWithSignalsTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicOnSecondEventStopsWithSignalsTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicOnSecondEventStopsWithSignalsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "0ed6123645c826aa00a9c41823bff7f64b3eb7898a7513656855d6c5f9ba8904"
+    },
+    "persistence_typed_recovery_state_contract/panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicUnderOuterResumeDiscardsAndStopsOnPoisonPillTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "15024b1f3ff3eaee4ea9ecb6f58f21418372a81ed322119bf33a510e286a63bd"
+    },
+    "persistence_typed_recovery_state_contract/panicWithBackoffRestartRecoversCleanlyTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/panicWithBackoffRestartRecoversCleanlyTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "panicWithBackoffRestartRecoversCleanlyTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "eb0282d5c507861ee5c71f415cd696c5bcfb6d0792dfebc1cd855baac25c96bc"
+    },
+    "persistence_typed_recovery_state_contract/snapshotPlusEventsReplayTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_recovery_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_recovery_state_contract/snapshotPlusEventsReplayTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_recovery_state_contract",
+      "test": "snapshotPlusEventsReplayTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "4bda9a9fcd99f1e5b77d385a7cddaab8b381e3b73cf8b8f425e1b064574ec9c1",
+      "itf_json_hash": "7f0dcb0752a1deb15b03faa5062a0295322e32cb4d8355d0e8991bc8a27d2b39"
+    },
     "persistence_typed_effector_stash_contract/failedWriteOfUnstashTest": {
       "spec": "crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt",
       "trace": "itf-cache/traces/persistence_typed_effector_stash_contract/failedWriteOfUnstashTest.itf.json",
