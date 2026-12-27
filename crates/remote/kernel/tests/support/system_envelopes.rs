@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An encoder that gets a system message envelope its serializer refuses.
+//! Encoders that get the messages of Artery itself.
 
 use super::{
   codec_pipeline::{record_reports, Pipe},
+  flush_serializer::FlushSerializer,
   serializing_system,
 };
 use fraktor_actor_kernel::kernel::message::Message;
@@ -29,7 +30,14 @@ use fraktor_remote_kernel::kernel::{
   serialization::{artery::SystemMessageDeliveryEnvelope, ArteryMessageSerializer},
 };
 use fraktor_remote_port::RemoteSerializerPort;
-use std::{borrow::Cow, mem, sync::Arc};
+use std::{
+  borrow::Cow,
+  mem,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+};
 
 /// What goes wrong for the envelope.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,6 +76,39 @@ impl RemoteSerializerPort<Message> for Refusing {
   fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
     None
   }
+}
+
+#[derive(Clone)]
+struct OwnBinding;
+
+impl RemoteSerializerPort<Message> for OwnBinding {
+  type Error = &'static str;
+  fn identifier(&self, _: &Message) -> Result<u32, &'static str> {
+    Ok(FlushSerializer::ID)
+  }
+  fn manifest<'a>(&'a self, _: &'a Message) -> Result<Cow<'a, str>, &'static str> {
+    Ok(FlushSerializer::MANIFEST.into())
+  }
+  fn serialize(&self, _: &Message, _: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
+    Ok(())
+  }
+  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Message> {
+    None
+  }
+}
+
+/// Returns whether the encoder asks for the compression tables of the peer to write `message`.
+pub fn compresses(message: Message) -> bool {
+  let system = serializing_system::start_system();
+  let asked = Arc::new(AtomicBool::new(false));
+  let seen = asked.clone();
+  let encoder = EncoderStage::new(system.downgrade(), 4, Arc::new(EnvelopeBufferPool::new(512, 1)), OwnBinding);
+  let mut encoder = Pipe::new(encoder.with_association(move || {
+    seen.store(true, Ordering::Relaxed);
+    None
+  }));
+  encoder.push(Arc::new(OutboundEnvelopePool::new(1)).acquire(OutboundEnvelope::new(message)));
+  asked.load(Ordering::Relaxed)
 }
 
 /// Returns whether the stage failed, and what the event stream carried.

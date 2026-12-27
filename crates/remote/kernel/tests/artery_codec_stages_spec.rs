@@ -20,14 +20,16 @@ extern crate fraktor_remote_testkit;
 
 mod support {
   mod codec_pipeline;
-  pub(super) use codec_pipeline::{Packet, Pipeline};
+  pub(super) use codec_pipeline::{Binding, Packet, Pipeline};
+  mod flush_serializer;
   mod serializing_system;
   mod system_envelopes;
-  pub(super) use system_envelopes::{encode_system_envelope, FailedStep};
+  pub(super) use system_envelopes::{compresses, encode_system_envelope, FailedStep};
 }
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_remote_kernel::kernel::{
   envelope::{EnvelopeHeader, HeaderRef},
-  serialization::artery::SystemMessageDeliveryEnvelope,
+  serialization::artery::{Flush, SystemMessageDeliveryEnvelope},
 };
 use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
 use std::{
@@ -35,7 +37,7 @@ use std::{
   panic::{catch_unwind, AssertUnwindSafe},
   time::Duration,
 };
-use support::{encode_system_envelope, FailedStep, Packet, Pipeline};
+use support::{compresses, encode_system_envelope, Binding, FailedStep, Packet, Pipeline};
 
 #[test]
 fn initial_handshake_and_flush_repeat_in_lane_order() {
@@ -114,7 +116,7 @@ fn sampled_headers_compress_and_resolve_before_lane_deserialization() {
 
 #[test]
 fn markers_reach_every_lane_under_a_configured_serializer_identifier() {
-  let mut stream = Pipeline::new(3, Some(42));
+  let mut stream = Pipeline::new(3, Some(Binding::Artery(42)));
   let frame = stream.encode(Packet::Flush).unwrap();
   assert_eq!(EnvelopeHeader::decode(&frame.bytes()[4..]).unwrap().0.serializer, 42);
   drop(frame);
@@ -258,5 +260,38 @@ fn every_encoding_failure_of_a_system_message_fails_the_stage() {
     let (failed, reports) = encode_system_envelope(step);
     assert_eq!(reports, [format!("Failed to serialize system message [{name}]. {reason}")]);
     assert!(failed, "the stage goes on after {reason}");
+  }
+}
+
+#[test]
+fn a_flush_with_its_own_serializer_reaches_every_lane() {
+  let mut stream = Pipeline::new(3, Some(Binding::OwnFlush));
+  for marker in [Packet::Handshake, Packet::Flush] {
+    assert_eq!(stream.send(marker), [(0, marker), (1, marker), (2, marker)]);
+  }
+  stream.associate();
+  assert_eq!(stream.send(Packet::Handshake), [(0, Packet::Handshake)]);
+  assert_eq!(stream.send(Packet::Flush).len(), 3);
+  assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+  stream.assert_returned();
+}
+
+#[test]
+fn a_control_message_is_never_compressed_whatever_serializer_it_has() {
+  assert!(!compresses(Message::new(Flush)));
+  assert!(compresses(Message::new(String::from("user"))));
+}
+
+#[test]
+fn a_rejected_payload_is_reported_before_the_next_frame() {
+  let mut stream = Pipeline::new(2, None);
+  for from in ["unknown", "pekko://peer@remote:2500"] {
+    assert!(stream.send(Packet::BadPayload).is_empty());
+    stream.assert_returned();
+    let report = format!("Failed to deserialize message from [{from}] with serializer id [71] and manifest [data]. ");
+    assert_eq!(stream.take_reports(), [report]);
+    assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+    assert!(stream.take_reports().is_empty());
+    stream.associate();
   }
 }

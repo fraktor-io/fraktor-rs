@@ -28,20 +28,24 @@ use super::encoder_stage as logic;
 use crate::kernel::{
   envelope::{LaneEnvelope, PooledFrame},
   flush::{DuplicateFlushStage as Router, FlushItem},
-  serialization::ArteryMessageSerializer,
+  serialization::{artery::Flush, MarkerIdentity},
 };
 use alloc::vec::Vec;
+use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message};
 
 /// Copies flush markers for every lane, draining copies before pulling another input.
 pub struct DuplicateFlushStage {
   inner: Router,
+  system: WeakActorSystem,
 }
 
 impl DuplicateFlushStage {
   /// Creates a fanout stage with at least one lane.
+  ///
+  /// The serialization of `system` says how a flush looks.
   #[must_use]
-  pub fn new(lanes: usize) -> Self {
-    Self { inner: Router::new(duplication_count(lanes, false, true)) }
+  pub fn new(lanes: usize, system: WeakActorSystem) -> Self {
+    Self { inner: Router::new(duplication_count(lanes, false, true)), system }
   }
 }
 
@@ -55,8 +59,9 @@ impl FlowStage for DuplicateFlushStage {
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let mut stage = self.inner.clone();
+    let marker = MarkerIdentity::of(&self.system, &Message::new(Flush))?;
     Ok(logic::stage("Artery.DuplicateFlush", input, output, cx, move |env: LaneEnvelope<PooledFrame>, cx| {
-      if env.is_marker(ArteryMessageSerializer::FLUSH_MANIFEST) {
+      if marker.matches(&env.header) {
         stage.push(FlushItem::Flush { lane: env.lane });
         let mut copies = Vec::new();
         while let Some(FlushItem::Flush { lane }) = stage.pull() {

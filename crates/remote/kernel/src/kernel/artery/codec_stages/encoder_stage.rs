@@ -35,7 +35,7 @@ use crate::kernel::{
   connection::{EncodeFailure, EnvelopeEncoder},
   envelope::{CodecAssociation, EnvelopeBufferPool, PooledFrame, ReusableOutboundEnvelope},
   instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
-  serialization::{artery::SystemMessageDeliveryEnvelope, SerializerIdentities},
+  serialization::{artery::SystemMessageDeliveryEnvelope, ArteryMessageSerializer, SerializerIdentities},
 };
 
 /// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
@@ -114,11 +114,13 @@ where
         InstrumentedMessage { recipient: env.recipient(), sender: env.sender(), message: RemoteMessage::User(msg) };
       let start = instruments.start_time();
       // Known before the serializer runs, so that each of its failures counts (Codecs.scala:176-184).
-      let system = is_system_envelope(msg);
+      let system = carries(msg, Message::is::<SystemMessageDeliveryEnvelope>);
+      let artery = carries(msg, ArteryMessageSerializer::is_artery_message);
       let encoded = (|| {
         let id = serializer.identifier(msg).map_err(EncodeFailure::Serializer)?;
         let manifest = serializer.manifest(msg).map_err(EncodeFailure::Manifest)?;
-        let control = id == serializers.artery();
+        // The identifier covers a message type that does not show what it carries (Codecs.scala:131-133).
+        let control = artery || id == serializers.artery();
         let metadata = instruments.serialize(&instrumented, encoder.limit.saturating_sub(FixedHeader::WIDTH + 4));
         let peer = if control { None } else { association() };
         let header = match peer {
@@ -153,8 +155,8 @@ where
   type Out = PooledFrame;
 }
 
-fn is_system_envelope<M: Any>(message: &M) -> bool {
-  (message as &dyn Any).downcast_ref::<Message>().is_some_and(Message::is::<SystemMessageDeliveryEnvelope>)
+fn carries<M: Any>(message: &M, check: impl FnOnce(&Message) -> bool) -> bool {
+  (message as &dyn Any).downcast_ref::<Message>().is_some_and(check)
 }
 
 const IN: InletId = InletId::new(0);

@@ -6154,10 +6154,10 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, address: Option<Address>, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
-pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(serializer: S) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(system: WeakActorSystem, serializer: S) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
-pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateFlushStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
-pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateHandshakeReqStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateFlushStage::new(lanes: usize, system: WeakActorSystem) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateHandshakeReqStage::new(lanes: usize, system: WeakActorSystem) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::new(system: WeakActorSystem, origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_association(mut self, association: impl Fn() -> Option<CodecAssociation> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
