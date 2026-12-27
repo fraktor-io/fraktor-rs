@@ -40,8 +40,12 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     actor_system::ActorSystem,
-    logging::{Error, LogEvent},
+    logging::{
+      filter::{LoggingFilter, LoggingFilterSetup},
+      ActorLogClass, Error, LogEvent,
+    },
     setup::ActorSystemSetup,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
@@ -258,47 +262,106 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
   drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
 }
 
-/// `LocalSnapshotStore.scala:108-127`: the store logs each snapshot that it cannot read as an error of
-/// the actor system, tries the next older one, and keeps nothing of a system that has ended.
+const SNAPSHOT_PLUGIN: &str = "std.local-snapshot";
+
+/// A system whose snapshot store has loaded the older of two snapshots, because the newer one is damaged.
+struct DamagedSnapshot {
+  system: ActorSystem,
+  snapshots: ActorRef,
+  /// Subscribed to the errors of the system since before the load.
+  errors: TestProbe,
+}
+
+impl DamagedSnapshot {
+  fn load(name: &str, snapshot_dir: &Path, setup: ActorSystemSetup) -> Self {
+    let persistence_setup =
+      PersistenceSetup::new().with_plugin(SNAPSHOT_PLUGIN, LocalSnapshotStore::plugin_settings(snapshot_dir));
+    let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+    let setup = setup
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+      .with_setup(persistence_setup);
+    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+    let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+    let snapshots = persistence.snapshot_store_for(SNAPSHOT_PLUGIN).expect("local snapshot store actor");
+    let mut probe = TestProbe::new(&mut system);
+    let errors = TestProbe::new(&mut system);
+    assert!(system.event_stream().subscribe(Some(errors.ref_handle()), EventClass::of::<Error>()));
+
+    for sequence_nr in 1..=2 {
+      let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr, timestamp_millis: 0 };
+      let snapshot = Message::new(format!("state-{sequence_nr}"));
+      snapshots.tell(SaveSnapshot { metadata, snapshot }, probe.ref_handle());
+      assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, sequence_nr);
+    }
+    let newest = fs::read_dir(snapshot_dir)
+      .expect("snapshot directory")
+      .map(|entry| entry.expect("entry").path())
+      .filter(|path| path.extension().is_some_and(|extension| extension == "snap"))
+      .max()
+      .expect("the newest snapshot");
+    fs::write(newest, b"not a snapshot").expect("damage the newest snapshot");
+
+    let criteria = SnapshotSelection::latest();
+    let load = LoadSnapshot { persistence_id: "p1".into(), criteria, to_sequence_nr: u64::MAX };
+    snapshots.tell(load, probe.ref_handle());
+    let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
+    assert_eq!(loaded.snapshot.expect("the older snapshot").metadata.sequence_nr, 1);
+    Self { system, snapshots, errors }
+  }
+}
+
+/// Turns down the errors of the local snapshot store alone, and notes the sources of those.
+struct WithoutSnapshotStore(Arc<Mutex<Vec<String>>>);
+
+impl LoggingFilter for WithoutSnapshotStore {
+  fn is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool {
+    let turned_down = log_class == Some(ActorLogClass::of::<LocalSnapshotStore>());
+    if turned_down {
+      self.0.lock().expect("turned down").push(log_source.to_owned());
+    }
+    !turned_down
+  }
+
+  fn is_warning_enabled(&self, _: Option<ActorLogClass>, _: &str) -> bool {
+    true
+  }
+
+  fn is_info_enabled(&self, _: Option<ActorLogClass>, _: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _: Option<ActorLogClass>, _: &str) -> bool {
+    false
+  }
+}
+
+/// The `log` of an actor asks the filter of its system (`Logging.scala:583-586`, `Actor.scala:342-350`).
+#[test]
+fn the_logging_filter_of_the_system_turns_down_a_snapshot_that_cannot_be_read() {
+  let root = TempDir::new("load-failure-filter");
+  let turned_down = Arc::new(Mutex::new(Vec::new()));
+  let noted = Arc::clone(&turned_down);
+  let filter = LoggingFilterSetup::new(move |_| Arc::new(WithoutSnapshotStore(Arc::clone(&noted))));
+  let DamagedSnapshot { system, snapshots, mut errors } =
+    DamagedSnapshot::load("LoadFailureFilter", root.path(), ActorSystemSetup::empty().with_setup(filter));
+
+  // The store reports a failure before it answers the load, so an error of the store would be the first.
+  system.event_stream().publish(Error::new("test".to_owned(), 0, "after the load"));
+  assert_eq!(errors.expect_msg_type::<Error>().message(), Some("after the load"));
+  assert_eq!(*turned_down.lock().expect("turned down"), [snapshots.path().to_string()]);
+  drive_port_future(system.terminate(), dilated(Duration::from_secs(5))).expect("system terminated");
+}
+
+/// `LocalSnapshotStore.scala:40,108-127`: the store logs each snapshot that it cannot read as an error of
+/// the plugin actor, tries the next older one, and keeps nothing of a system that has ended.
 #[test]
 fn a_snapshot_that_cannot_be_read_is_an_error_in_the_log_of_the_system() {
   let root = TempDir::new("load-failure-log");
   let snapshot_dir = root.path().join("snapshots");
   let timeout = dilated(Duration::from_secs(5));
-  let persistence_setup = PersistenceSetup::new()
-    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(&snapshot_dir))
-    .with_default_snapshot_store("std.local-snapshot");
-  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
-  let setup = ActorSystemSetup::empty()
-    .with_setup(std_dispatcher_prerequisites())
-    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
-    .with_setup(persistence_setup);
-  let mut system = ActorSystem::with_setup("LoadFailureLog", Arc::new(ChannelBoundary::new()), setup);
-  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
-  let snapshots = persistence.snapshot_store_for("").expect("local snapshot store actor");
-  let mut probe = TestProbe::new(&mut system);
-  let mut errors = TestProbe::new(&mut system);
-  assert!(system.event_stream().subscribe(Some(errors.ref_handle()), EventClass::of::<Error>()));
-
-  for sequence_nr in 1..=2 {
-    let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr, timestamp_millis: 0 };
-    let snapshot = Message::new(format!("state-{sequence_nr}"));
-    snapshots.tell(SaveSnapshot { metadata, snapshot }, probe.ref_handle());
-    assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, sequence_nr);
-  }
-  let newest = fs::read_dir(&snapshot_dir)
-    .expect("snapshot directory")
-    .map(|entry| entry.expect("entry").path())
-    .filter(|path| path.extension().is_some_and(|extension| extension == "snap"))
-    .max()
-    .expect("the newest snapshot");
-  fs::write(newest, b"not a snapshot").expect("corrupt the newest snapshot");
-
-  let criteria = SnapshotSelection::latest();
-  let load = LoadSnapshot { persistence_id: "p1".into(), criteria, to_sequence_nr: u64::MAX };
-  snapshots.tell(load, probe.ref_handle());
-  let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
-  assert_eq!(loaded.snapshot.expect("the older snapshot").metadata.sequence_nr, 1);
+  let DamagedSnapshot { system, snapshots, mut errors } =
+    DamagedSnapshot::load("LoadFailureLog", &snapshot_dir, ActorSystemSetup::empty());
   let error = errors.expect_msg_type::<Error>();
   let message = error.message().expect("a message");
   assert!(message.starts_with("Error loading snapshot [p1, 2, "), "{message}");
@@ -306,9 +369,11 @@ fn a_snapshot_that_cannot_be_read_is_an_error_in_the_log_of_the_system() {
   assert!(error.cause_message().is_some_and(|cause| !cause.is_empty()), "the error carries why the read failed");
   assert!(error.is_cause::<io::Error>());
   assert_eq!(error.log_source(), snapshots.path().to_string());
+  assert_eq!(error.log_class(), 3, "the class of the log of an actor");
+  assert_eq!(error.actor_log_class(), Some(ActorLogClass::of::<LocalSnapshotStore>()));
 
   let weak = system.downgrade();
-  drop((persistence, snapshots, probe, errors, error));
+  drop((snapshots, errors, error));
   drive_port_future(system.terminate(), timeout).expect("system terminated");
   drop(system);
   let deadline = Instant::now() + timeout;

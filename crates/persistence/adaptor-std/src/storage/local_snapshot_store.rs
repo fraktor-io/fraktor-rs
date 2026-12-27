@@ -31,8 +31,9 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::{
   actor_system::WeakActorSystem,
   extension::ExtensionError,
-  logging::{LogClass, LogPublisher},
+  logging::{empty_mdc, ActorLogClass, Error},
   scheduler::TaskExecutor,
+  supervision::{ActorError, FailureCause},
 };
 use fraktor_persistence_kernel::{
   extension::{PersistenceDispatchers, PluginSettings},
@@ -56,6 +57,8 @@ use crate::{
 mod tests;
 
 const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
+/// The numeric class of the events that an actor logs.
+const ACTOR_LOG_CLASS: i32 = 3;
 
 /// Receives each snapshot that a load could not read.
 type LoadFailureReceiver = Box<dyn Fn(&SnapshotLoadFailure<'_>) + Send + Sync>;
@@ -363,19 +366,23 @@ impl SnapshotStorePort for LocalSnapshotStore {
   }
 }
 
-/// Logs each failure with the path of the plugin actor as its source, as the `log` of Pekko's
-/// `ActorLogging` does (`LocalSnapshotStore.scala:40,121`).
+/// Logs each failure as the `log` of the plugin actor, which Pekko's store gets from `ActorLogging`
+/// (`LocalSnapshotStore.scala:40,121`). The event has the path of that actor and the type of the store,
+/// and the logging filter of the system can turn it down (`Logging.scala:583-586`).
 ///
 /// The system owns the plugin actor, and that one the store, so the store must not own the system. A
 /// load that still runs when the system is gone writes to standard error.
 fn write_to_log(system: &WeakActorSystem, config_path: &str) -> impl Fn(&SnapshotLoadFailure<'_>) + use<> {
   let source = format!("{}system/{config_path}", system.dead_letters().path().root());
+  let log_class = Some(ActorLogClass::of::<LocalSnapshotStore>());
   let system = system.clone();
   move |failure| match system.event_stream() {
-    | Some(stream) => {
-      let log = LogPublisher::new(&stream, &source, LogClass::new(0));
-      log.error(Arc::new(failure.owned_error()), "{}", &[failure.summary()]);
+    | Some(stream) if stream.logging_filter().is_error_enabled(log_class, &source) => {
+      let cause = FailureCause::from_actor_error(ActorError::custom(failure.owned_error()));
+      let error = Error::with_failure_cause(&cause, source.clone(), ACTOR_LOG_CLASS, &failure.summary());
+      stream.publish(error.with_diagnostics(empty_mdc(), log_class));
     },
+    | Some(_) => {},
     | None => write_to_standard_error(failure),
   }
 }
