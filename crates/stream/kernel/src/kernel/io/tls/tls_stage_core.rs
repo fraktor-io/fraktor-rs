@@ -39,6 +39,10 @@ use crate::kernel::{
   sync::Arc,
 };
 
+#[cfg(test)]
+#[path = "tls_stage_core_test.rs"]
+mod tests;
+
 pub(super) const PLAIN_IN: InletId = InletId::new(0);
 pub(super) const CIPHER_IN: InletId = InletId::new(1);
 pub(super) const CIPHER_OUT: OutletId = OutletId::new(0);
@@ -75,11 +79,18 @@ pub(super) struct TlsStageCore {
   codec: Option<Box<dyn TlsEnginePort>>,
   verify_session: Arc<VerifySession>,
   outbound_closed: bool,
+  /// The transport bytes of the last push behind what an earlier push left over.
   unread: Vec<u8>,
+  /// Where the held bytes start in `unread`. The bytes before it are read, and leave with the next push.
+  unread_start: usize,
   /// The held bytes are the start of a record whose rest is missing.
   unread_incomplete: bool,
   /// Plaintext that waits for the verdict on the session.
   unverified: Vec<u8>,
+  /// Destination of the unwraps, empty between two of them.
+  plaintext: Vec<u8>,
+  /// Destination of the wraps, empty between two of them.
+  cipher: Vec<u8>,
   turn: Option<AsyncCallback<()>>,
   turn_scheduled: bool,
   stopped: bool,
@@ -101,8 +112,11 @@ impl TlsStageCore {
       verify_session,
       outbound_closed: false,
       unread: Vec::new(),
+      unread_start: 0,
       unread_incomplete: false,
       unverified: Vec::new(),
+      plaintext: Vec::new(),
+      cipher: Vec::new(),
       turn: None,
       turn_scheduled: false,
       stopped: false,
@@ -169,7 +183,10 @@ impl TlsStageCore {
 
   pub(super) fn on_transport_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let bytes = cx.grab::<ByteString>(CIPHER_IN)?;
-    self.unread.extend_from_slice(&bytes.to_vec());
+    self.unread.drain(..take(&mut self.unread_start));
+    for slice in bytes.as_non_empty_byte_slices() {
+      self.unread.extend_from_slice(slice);
+    }
     self.unread_incomplete = false;
     self.pump_inbound(cx)
   }
@@ -178,7 +195,7 @@ impl TlsStageCore {
   /// `TlsGraphStage.scala:498-558`), and asks for more once no complete record is held
   /// (`pullInputs`, `TlsGraphStage.scala:336-339`).
   pub(super) fn pump_inbound(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    while !self.stopped && !self.unread.is_empty() && self.inbound_ready(cx) && self.unwrap_once(cx) {}
+    while !self.stopped && !self.held().is_empty() && self.inbound_ready(cx) && self.unwrap_once(cx) {}
     let wants_bytes = !self.stopped && self.inbound_ready(cx) && self.transport_input(cx).needs_bytes();
     if wants_bytes && !cx.is_closed_in(CIPHER_IN) && !cx.has_been_pulled(CIPHER_IN) {
       cx.pull(CIPHER_IN).map_err(StreamError::from_protocol)?;
@@ -187,6 +204,11 @@ impl TlsStageCore {
       self.end_depleted_inbound(cx);
     }
     Ok(())
+  }
+
+  /// The transport bytes that no unwrap has consumed.
+  fn held(&self) -> &[u8] {
+    self.unread.get(self.unread_start..).unwrap_or_default()
   }
 
   /// Whether the phase and the demand of both outputs let the stage read records.
@@ -207,7 +229,7 @@ impl TlsStageCore {
   fn transport_input(&self, cx: &StageContext<'_>) -> TlsTransportInput {
     TlsTransportInput {
       ended: cx.is_closed_in(CIPHER_IN),
-      holds_bytes: !self.unread.is_empty(),
+      holds_bytes: !self.held().is_empty(),
       incomplete: self.unread_incomplete,
     }
   }
@@ -360,7 +382,7 @@ impl TlsStageCore {
       | Ok(()) => {
         self.session_established = true;
         let plaintext = take(&mut self.unverified);
-        self.flush_to_user(cx, plaintext);
+        self.flush_to_user(cx, &plaintext);
         !self.stopped
       },
       | Err(error) => {
@@ -375,8 +397,11 @@ impl TlsStageCore {
     self.stopped = true;
     self.accepted.clear();
     self.unread = Vec::new();
+    self.unread_start = 0;
     self.unread_incomplete = false;
     self.unverified = Vec::new();
+    self.plaintext = Vec::new();
+    self.cipher = Vec::new();
     drop(self.codec.take());
   }
 
@@ -452,12 +477,13 @@ impl TlsStageCore {
   /// Wraps the oldest accepted plaintext and keeps the part the codec did not consume.
   fn wrap_accepted(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if let Some(bytes) = self.accepted.pop_front() {
-      let plaintext = bytes.to_vec();
-      let consumed = self.wrap_into_transport(cx, &plaintext).map_or(plaintext.len(), |result| result.bytes_consumed);
+      let bytes = in_one_slice(bytes);
+      let plaintext = bytes.as_non_empty_byte_slices().next().unwrap_or_default();
+      let consumed = self.wrap_into_transport(cx, plaintext).map_or(plaintext.len(), |result| result.bytes_consumed);
       if consumed == 0 {
         self.fail(cx, StreamError::from_message("TLS wrap consumed no accepted plaintext"));
-      } else if let Some(rest) = plaintext.get(consumed..).filter(|rest| !rest.is_empty()) {
-        self.accepted.push_front(ByteString::from_array(rest, 0, rest.len()));
+      } else if consumed < plaintext.len() {
+        self.accepted.push_front(bytes.drop(consumed));
       }
     }
     self.pull_user_input(cx)
@@ -582,18 +608,29 @@ impl TlsStageCore {
     let Some(codec) = self.codec.as_mut() else {
       return false;
     };
-    let source = take(&mut self.unread);
-    let mut plaintext = Vec::new();
-    let result = match port_call(|| codec.unwrap(&source, &mut plaintext)) {
-      | Ok(result) => result,
+    let source = self.unread.get(self.unread_start..).unwrap_or_default();
+    let mut plaintext = take(&mut self.plaintext);
+    let more = match port_call(|| codec.unwrap(source, &mut plaintext)) {
+      | Ok(result) => {
+        self.unread_start = self.unread_start.saturating_add(result.bytes_consumed).min(self.unread.len());
+        self.on_unwrapped(cx, result, &plaintext)
+      },
       | Err(error) => {
+        self.unread.clear();
+        self.unread_start = 0;
         self.on_engine_error(cx, error);
-        return false;
+        false
       },
     };
-    self.unread = source.get(result.bytes_consumed..).map_or_else(Vec::new, <[u8]>::to_vec);
+    plaintext.clear();
+    self.plaintext = plaintext;
+    more
+  }
+
+  /// Acts on the answer of the engine to one unwrap, whose held bytes start behind the consumed ones.
+  fn on_unwrapped(&mut self, cx: &mut StageContext<'_>, result: TlsEngineResult, plaintext: &[u8]) -> bool {
     self.unread_incomplete =
-      unwrap_status(result.status).leaves_incomplete_record(unwrap_handshake(result.handshake_status), &self.unread);
+      unwrap_status(result.status).leaves_incomplete_record(unwrap_handshake(result.handshake_status), self.held());
     let progressed = result.bytes_consumed > 0 || result.bytes_produced > 0;
     match (result.status, result.handshake_status) {
       | (TlsEngineStatus::Closed, _) => {
@@ -605,7 +642,7 @@ impl TlsStageCore {
         if self.session_established {
           self.deliver(cx, plaintext);
         } else {
-          self.unverified.extend(plaintext);
+          self.unverified.extend_from_slice(plaintext);
         }
         self.reentries += 1;
         if self.reentries > MAX_INLINE_REENTRIES {
@@ -617,7 +654,7 @@ impl TlsStageCore {
         (progressed || wraps) && !self.stopped
       },
       | (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished) => {
-        self.unverified.extend(plaintext);
+        self.unverified.extend_from_slice(plaintext);
         self.handshake_finished(cx) && progressed
       },
       | (TlsEngineStatus::Ok | TlsEngineStatus::BufferUnderflow, _) => {
@@ -633,33 +670,45 @@ impl TlsStageCore {
 
   /// Delivers decrypted plaintext and resets the re-entry count (`flushToUser`,
   /// `TlsGraphStage.scala:679-685`).
-  fn flush_to_user(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
+  fn flush_to_user(&mut self, cx: &mut StageContext<'_>, plaintext: &[u8]) {
     self.reentries = 0;
     self.deliver(cx, plaintext);
   }
 
   /// The wait for the peer discards plaintext (`ignoreOutput`, `TlsGraphStage.scala:250-254`).
-  fn deliver(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
+  fn deliver(&mut self, cx: &mut StageContext<'_>, plaintext: &[u8]) {
     if !plaintext.is_empty() && self.phase.delivers_plaintext(self.user_out_cancelled) {
-      self.emit_user(cx, TlsInbound::SessionBytes(ByteString::from_array(&plaintext, 0, plaintext.len())));
+      self.emit_user(cx, TlsInbound::SessionBytes(ByteString::from_array(plaintext, 0, plaintext.len())));
     }
   }
 
+  /// Runs one wrap and emits its bytes. Returns `None` when the wrap or the verdict on the session fails.
   fn wrap_into_transport(&mut self, cx: &mut StageContext<'_>, plaintext: &[u8]) -> Option<TlsEngineResult> {
     let codec = self.codec.as_mut()?;
-    let mut cipher = Vec::new();
-    let result = match port_call(|| codec.wrap(plaintext, &mut cipher)) {
-      | Ok(result) => result,
+    let mut cipher = take(&mut self.cipher);
+    let wrapped = match port_call(|| codec.wrap(plaintext, &mut cipher)) {
+      | Ok(result) => self.on_wrapped(cx, result, &cipher),
       | Err(error) => {
         self.on_engine_error(cx, error);
-        return None;
+        None
       },
     };
+    cipher.clear();
+    self.cipher = cipher;
+    wrapped
+  }
+
+  fn on_wrapped(
+    &mut self,
+    cx: &mut StageContext<'_>,
+    result: TlsEngineResult,
+    cipher: &[u8],
+  ) -> Option<TlsEngineResult> {
     if result.handshake_status == TlsHandshakeStatus::Finished && !self.handshake_finished(cx) {
       return None;
     }
     if !cipher.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
-      let element = ByteString::from_array(&cipher, 0, cipher.len());
+      let element = ByteString::from_array(cipher, 0, cipher.len());
       if let Err(error) = cx.emit(CIPHER_OUT, element) {
         self.fail(cx, StreamError::from_protocol(error));
       }
@@ -712,6 +761,16 @@ impl TlsStageCore {
       cx.pull(PLAIN_IN).map_err(StreamError::from_protocol)?;
     }
     Ok(())
+  }
+}
+
+/// The same bytes in one slice, which is what a wrap reads. A rope is copied once, and what a wrap leaves of
+/// the copy is in one slice again.
+fn in_one_slice(bytes: ByteString) -> ByteString {
+  if bytes.as_non_empty_byte_slices().nth(1).is_none() {
+    bytes
+  } else {
+    bytes.compact()
   }
 }
 
