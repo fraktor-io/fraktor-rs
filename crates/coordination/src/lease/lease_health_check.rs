@@ -24,8 +24,9 @@
 
 use alloc::format;
 use core::{
-  future::ready,
+  future::{poll_fn, ready},
   sync::atomic::{AtomicBool, Ordering},
+  task::Poll,
 };
 
 use fraktor_actor_kernel::kernel::{
@@ -34,6 +35,7 @@ use fraktor_actor_kernel::kernel::{
     logging::{LogLevel, LogPublisher},
     scheduler::TaskExecutor,
   },
+  dispatch::DEFAULT_DISPATCHER_ID,
   pattern::detached::DetachedFuture,
   sync::Arc,
 };
@@ -87,6 +89,21 @@ impl Inner {
   }
 }
 
+/// Lets the next poll do the rest of the work. A [`DetachedFuture`] runs that poll as a task of its
+/// dispatcher, and only its first poll on the caller.
+async fn next_poll() {
+  let mut polled = false;
+  poll_fn(|context| {
+    if polled {
+      return Poll::Ready(());
+    }
+    polled = true;
+    context.waker().wake_by_ref();
+    Poll::Pending
+  })
+  .await;
+}
+
 impl LeaseHealthCheck {
   /// Creates a check with a lease of its own from the section at `config_path`.
   ///
@@ -109,13 +126,27 @@ impl LeaseHealthCheck {
 
   /// Creates a check that uses `lease`, as a subclass in Pekko that overrides `lease` does
   /// (`LeaseHealthCheck.scala:59`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
   #[must_use]
   pub fn with_lease(system: &WeakActorSystem, lease: Arc<dyn Lease>) -> Self {
     let inner = Inner { lease, passed: AtomicBool::new(false), log: publisher(system, "LeaseHealthCheck") };
-    Self { inner: Arc::new(inner), dispatcher: system.default_task_executor() }
+    // `system.dispatcher` (`LeaseHealthCheck.scala:49`). The default task executor of the system is
+    // another one: it may run a task on its caller.
+    let dispatcher = system
+      .dispatcher_execution_context(DEFAULT_DISPATCHER_ID)
+      .expect("a system always has the context of its default dispatcher");
+    Self { inner: Arc::new(inner), dispatcher }
   }
 
   /// Returns whether the lease resource answers.
+  ///
+  /// The caller starts to acquire the lease. The answer is always judged, logged, and released on
+  /// the default dispatcher of the system, also when the lease was acquired at once, as `transform`
+  /// does on `system.dispatcher` (`LeaseHealthCheck.scala:49`, `:68`). A system without threads runs
+  /// that part on its caller.
   ///
   /// The check goes on when the caller drops the future. The future itself fails only when the
   /// lease panics or the dispatcher of the system refuses its work.
@@ -127,6 +158,11 @@ impl LeaseHealthCheck {
     let inner = Arc::clone(&self.inner);
     let acquire = inner.lease.acquire();
     let releaser = Arc::clone(&dispatcher);
-    DetachedFuture::start(async move { inner.judge(acquire.await, releaser) }, dispatcher)
+    let checked = async move {
+      let acquired = acquire.await;
+      next_poll().await;
+      inner.judge(acquired, releaser)
+    };
+    DetachedFuture::start(checked, dispatcher)
   }
 }
