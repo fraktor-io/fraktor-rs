@@ -18,7 +18,15 @@
 
 use super::serializing_system;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{
+    actor_path::ActorPath,
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    logging::{Error, LogEvent},
+    setup::ActorSystemSetup,
+    Dropped,
+  },
+  event::EventClass,
   serialization::{SerializationSettings, SerializerId},
 };
 use fraktor_actor_kernel_domain::actor::Address;
@@ -39,7 +47,7 @@ use fraktor_remote_kernel::kernel::{
 use fraktor_remote_kernel_domain::{artery_codec_stage::partition_inbound_lane, instrument_metadata::InstrumentId};
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort};
 use fraktor_stream_kernel::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry},
+  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
     attributes::Attributes,
     error::StreamError,
@@ -130,27 +138,33 @@ struct Serializer {
   artery: u32,
 }
 impl RemoteSerializerPort<Packet> for Serializer {
-  type Error = ();
-  fn identifier(&self, p: &Packet) -> Result<u32, ()> {
-    Ok(if matches!(p, Packet::Handshake | Packet::Flush) { self.artery } else { 71 })
+  type Error = &'static str;
+  fn identifier(&self, p: &Packet) -> Result<u32, &'static str> {
+    if *p == Packet::Data(250) {
+      return Err("no serializer");
+    }
+    Ok(if matches!(p, Packet::Handshake | Packet::Flush | Packet::Data(249)) { self.artery } else { 71 })
   }
-  fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, ()> {
+  fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, &'static str> {
     Ok(Cow::Borrowed(match p {
+      | Packet::Data(249) => ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST,
+      | Packet::Data(251) => return Err("no manifest"),
+      | Packet::Data(252) => "not ASCII: é",
       | Packet::Handshake => "d",
       | Packet::Flush => "o",
       | _ => "data",
     }))
   }
-  fn serialize(&self, p: &Packet, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
+  fn serialize(&self, p: &Packet, write: &mut dyn FnMut(&[u8])) -> Result<(), &'static str> {
     match p {
       | Packet::Handshake => {
         write(&HandshakeReq::new(peer(), Address::with_host_port("pekko", "local", "host", 2501)).encode().unwrap())
       },
       | Packet::Flush => {},
+      | Packet::Data(249) | Packet::EncodeError => return Err("not serializable"),
       | Packet::Data(253) => write(&[0; 513]),
       | Packet::Data(254) => panic!("serializer unwound"),
       | Packet::Data(n) | Packet::Deployed(n) => write(&[*n]),
-      | Packet::EncodeError => return Err(()),
       | Packet::BadPayload => write(&[0]),
     }
     Ok(())
@@ -193,7 +207,9 @@ struct Pipe<I, O> {
 
 impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
   fn new(stage: impl TypedFlowStage<In = I, Out = O>) -> Self {
-    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    Self::with_clock(stage, Arc::new(ManualClock::new(Duration::ZERO)))
+  }
+  fn with_clock(stage: impl TypedFlowStage<In = I, Out = O>, clock: Arc<ManualClock>) -> Self {
     let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
     let env = MaterializationEnv::empty().with_timers(timers.clone());
     let attrs = Attributes::none();
@@ -230,8 +246,12 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
     self.push(input);
     self.drain()
   }
+  /// Whether the retry timer of the decoder runs. Its sampling timer always does.
+  fn is_retrying(&self) -> bool {
+    self.timers.slot(1, TimerKey::new(0)).is_some_and(|slot| slot.is_active())
+  }
   fn drain(&mut self) -> Vec<O> {
-    if self.timers.queued() > 0 {
+    if self.is_retrying() {
       return Vec::new();
     }
     for _ in 0..16 {
@@ -255,6 +275,7 @@ pub struct Pipeline {
   association: Arc<Mutex<Option<CodecAssociation>>>,
   pub pool: Arc<EnvelopeBufferPool>,
   pub events: Arc<Mutex<Vec<&'static str>>>,
+  reports: Arc<Mutex<Vec<String>>>,
   capacity: usize,
   /// Whether the last message for the deployed actor got the reference of that actor.
   pub reached: bool,
@@ -264,6 +285,26 @@ pub struct Pipeline {
   handshake: Pipe<Decoded, Decoded>,
   flush: Pipe<Decoded, Decoded>,
   lanes: Vec<Pipe<Decoded, LaneEnvelope<Packet>>>,
+}
+
+fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>> {
+  let reports = Arc::new(Mutex::new(Vec::new()));
+  let seen = reports.clone();
+  let listener = system.function_ref("reports", move |_, message| {
+    let text = if let Some(error) = message.downcast_ref::<Error>() {
+      format!("{} {}", error.message().map(ToString::to_string).unwrap_or_default(), error.cause_message().unwrap())
+    } else {
+      let dropped = message.downcast_ref::<Dropped>().expect("an error or a dropped message");
+      let packet = dropped.message().downcast_ref::<Packet>().expect("the message itself");
+      let sender = dropped.sender().map(ActorRef::uid);
+      format!("{packet:?} from {sender:?} to {}: {}", dropped.recipient().uid(), dropped.reason())
+    };
+    seen.lock().unwrap().push(text);
+  });
+  for class in [EventClass::of::<Error>(), EventClass::of::<Dropped>()] {
+    assert!(system.event_stream().subscribe(Some(listener.clone()), class));
+  }
+  reports
 }
 
 impl Pipeline {
@@ -280,6 +321,7 @@ impl Pipeline {
       .map(|n| system.function_ref(&format!("deployed-{n}"), |_, _| {}))
       .find(|actor| partition_inbound_lane(2, actor.uid() as u64, 4) == 1)
       .unwrap();
+    let reports = record_reports(&mut system);
     let created = Arc::new(Mutex::new(false));
     let (exists, target) = (created.clone(), deployed.clone());
     let find = move |path: &ActorPath| {
@@ -303,20 +345,28 @@ impl Pipeline {
     let encoder = EncoderStage::new(system.downgrade(), 4, pool.clone(), Serializer { artery })
       .with_association(move || outbound.lock().unwrap().clone())
       .with_instruments(move || instruments(sent.clone()));
-    let decoder = DecoderStage::new(system.downgrade(), None, move |_| lookup.lock().unwrap().clone(), || 0)
-      .with_remote_daemon(find);
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let now = clock.clone();
+    let decoder = DecoderStage::new(
+      system.downgrade(),
+      None,
+      move |_| lookup.lock().unwrap().clone(),
+      move || now.now().as_nanos() as u64,
+    )
+    .with_remote_daemon(find);
     Self {
       _system: system,
       created,
       deployed,
       events,
+      reports,
       pool,
       association,
       capacity,
       reached: false,
       slots,
       encoder: Pipe::new(encoder),
-      decoder: Pipe::new(decoder),
+      decoder: Pipe::with_clock(decoder, clock),
       handshake: Pipe::new(DuplicateHandshakeReqStage::new(n)),
       flush: Pipe::new(DuplicateFlushStage::new(n)),
       lanes: (0..n)
@@ -326,6 +376,10 @@ impl Pipeline {
         })
         .collect(),
     }
+  }
+  /// Takes what the event stream carried about messages that were not encoded.
+  pub fn take_reports(&self) -> Vec<String> {
+    mem::take(&mut self.reports.lock().unwrap())
   }
   pub fn associate(&self) {
     *self.association.lock().unwrap() = Some(CodecAssociation::new(peer(), CompressionValues::default()).unwrap());
@@ -401,7 +455,7 @@ impl Pipeline {
   }
   /// Whether the decoder holds an envelope back until its recipient exists.
   pub fn is_waiting(&self) -> bool {
-    self.decoder.timers.queued() > 0
+    self.decoder.is_retrying()
   }
   /// Lets time pass for the decoder, and routes what it then passes on.
   pub fn advance(&mut self, by: Duration) -> Vec<(usize, Packet)> {

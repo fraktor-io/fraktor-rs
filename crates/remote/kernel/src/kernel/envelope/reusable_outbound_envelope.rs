@@ -34,6 +34,11 @@ impl<M> ReusableOutboundEnvelope<M> {
   pub(crate) fn envelope(&self) -> &OutboundEnvelope<M> {
     self.slot.as_deref().and_then(Option::as_ref).expect("only Drop takes a filled slot")
   }
+
+  /// Takes the envelope out and returns its slot to the pool.
+  pub(crate) fn into_envelope(mut self) -> OutboundEnvelope<M> {
+    self.slot.as_deref_mut().and_then(Option::take).expect("only Drop takes a filled slot")
+  }
 }
 
 impl<M> Drop for ReusableOutboundEnvelope<M> {

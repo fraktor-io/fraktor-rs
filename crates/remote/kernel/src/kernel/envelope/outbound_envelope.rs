@@ -65,4 +65,8 @@ impl<M> OutboundEnvelope<M> {
   pub const fn message(&self) -> &M {
     &self.message
   }
+
+  pub(crate) fn into_message(self) -> M {
+    self.message
+  }
 }

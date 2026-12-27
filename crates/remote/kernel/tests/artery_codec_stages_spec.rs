@@ -26,6 +26,7 @@ mod support {
 use fraktor_remote_kernel::kernel::envelope::{EnvelopeHeader, HeaderRef};
 use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
 use std::{
+  any::type_name,
   panic::{catch_unwind, AssertUnwindSafe},
   time::Duration,
 };
@@ -170,5 +171,86 @@ fn cancellation_reclaims_a_waiting_envelope() {
   assert_eq!(stream.held(), 1);
   stream.cancel_decoder();
   assert!(!stream.is_waiting());
+  stream.assert_returned();
+}
+
+#[test]
+fn sampling_is_adapted_every_second_without_a_frame() {
+  let mut stream = Pipeline::new(2, None);
+  for _ in 0..10_000 {
+    assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+  }
+  stream.associate();
+  for step in [1000, 1000, 100].map(Duration::from_millis) {
+    assert!(stream.advance(step).is_empty());
+  }
+  assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+  stream.advertise();
+  let frame = stream.encode(Packet::Data(2)).unwrap();
+  let (header, _) = EnvelopeHeader::decode(&frame.bytes()[4..]).unwrap();
+  assert!(matches!(header.recipient, Some(HeaderRef::Compressed(_))), "the idle second turned sampling off");
+}
+
+#[test]
+fn sampling_uses_up_no_retry_of_a_waiting_envelope() {
+  let mut stream = Pipeline::new(2, None);
+  assert!(stream.advance(Duration::from_millis(980)).is_empty());
+  assert!(stream.send(Packet::Deployed(1)).is_empty());
+  stream.deploy();
+  assert!(stream.advance(Duration::from_millis(20)).is_empty(), "the sampling tick retries nothing");
+  assert!(stream.is_waiting());
+  assert_eq!(stream.advance(Duration::from_millis(30)).len(), 1);
+  stream.assert_returned();
+}
+
+#[test]
+fn an_encoding_failure_is_reported_before_the_next_message() {
+  let mut stream = Pipeline::new(2, None);
+  let name = type_name::<Packet>();
+  for (failed, reason) in [
+    (Packet::Data(250), r#"no serializer took the message: "no serializer""#),
+    (Packet::Data(251), r#"the serializer gave no manifest: "no manifest""#),
+    (Packet::Data(252), "the envelope header was not written: InvalidLiteral"),
+    (Packet::EncodeError, r#"the serializer did not write the message: "not serializable""#),
+  ] {
+    assert!(stream.encode(failed).is_none());
+    assert_eq!(stream.take_reports(), [format!("Failed to serialize message [{name}]. {reason}")]);
+    stream.assert_returned();
+  }
+  assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+  assert!(stream.take_reports().is_empty());
+}
+
+#[test]
+fn an_oversized_message_is_reported_and_published_as_dropped() {
+  let mut stream = Pipeline::new(2, None);
+  let name = type_name::<Packet>();
+  assert!(stream.encode(Packet::Data(253)).is_none());
+  let reason = format!(
+    "Discarding oversized payload sent to pekko://peer@remote:2500/user/target#2: \
+     max allowed size 512 bytes. Message type [{name}]."
+  );
+  assert_eq!(
+    stream.take_reports(),
+    [
+      format!("Failed to serialize oversized message [{name}]. {reason}"),
+      format!("Data(253) from Some(7) to 2: {reason}"),
+    ]
+  );
+  stream.assert_returned();
+  assert_eq!(stream.send(Packet::Data(1)).len(), 1);
+}
+
+#[test]
+fn a_system_message_that_is_not_encoded_is_reported_and_fails_the_stage() {
+  let mut stream = Pipeline::new(2, None);
+  assert!(catch_unwind(AssertUnwindSafe(|| stream.encode(Packet::Data(249)))).is_err());
+  let name = type_name::<Packet>();
+  assert_eq!(
+    stream.take_reports(),
+    [format!(
+      r#"Failed to serialize system message [{name}]. the serializer did not write the message: "not serializable""#
+    )]
+  );
   stream.assert_returned();
 }
