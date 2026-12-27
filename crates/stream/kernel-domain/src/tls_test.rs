@@ -15,8 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::{
-  RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput, TlsUnwrapHandshake,
-  TlsUnwrapStatus,
+  unwrap::{TlsUnwrapHandshake, TlsUnwrapStatus},
+  RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput,
 };
 
 const DRAINING: TlsDrainState =

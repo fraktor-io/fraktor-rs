@@ -16,7 +16,8 @@
 
 //! The status of an unwrap (`doUnwrap`, `TlsGraphStage.scala:512-552`, `io_tls_impl.qnt` `held`).
 
-use super::{RecordHeader, TlsUnwrapHandshake};
+use super::TlsUnwrapHandshake;
+use crate::tls::RecordHeader;
 
 /// What an engine says about one unwrap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

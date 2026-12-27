@@ -1934,23 +1934,23 @@ theorem tls_record_at_start_iff (held : Slice Std.U8) :
 Pekko unwrap the rest at once when no record is in that rest. Bytes put back behind `NEED_WRAP` or `FINISHED`,
 and bytes behind `CLOSED` or `BUFFER_OVERFLOW`, are never taken for a partial record
 (`TlsGraphStage.scala:512-552`). -/
-theorem tls_unwrap_leaves_incomplete_iff (st : tls.tls_unwrap_status.TlsUnwrapStatus)
-    (hs : tls.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
-    tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok true ↔
+theorem tls_unwrap_leaves_incomplete_iff (st : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus)
+    (hs : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
+    tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok true ↔
       (st = .BufferUnderflow ∨
         (st = .Ok ∧ hs ≠ .NeedWrap ∧ hs ≠ .Finished ∧ ¬ StartsWithRecord unread.val)) := by
   obtain ⟨b, hb, hiff⟩ := record_at_start_spec unread
-  unfold tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
+  unfold tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
   rw [← hiff]
   cases st <;> cases hs <;> cases b <;> simp [hb]
 
 /- Informal: the classification never fails, whatever the engine answers and whatever bytes are left, so the end
 of the transport input is always judged (`TlsGraphStage.scala:1063-1066`). -/
-theorem tls_unwrap_classifies (st : tls.tls_unwrap_status.TlsUnwrapStatus)
-    (hs : tls.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
-    ∃ b, tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok b := by
+theorem tls_unwrap_classifies (st : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus)
+    (hs : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
+    ∃ b, tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok b := by
   obtain ⟨b, hb, _⟩ := record_at_start_spec unread
-  unfold tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
+  unfold tls.unwrap.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
   cases st <;> cases hs <;> simp [hb]
 
 /- Informal: a depleted transport input closes the inbound side exactly in the three phases that still read for

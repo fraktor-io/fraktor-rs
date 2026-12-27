@@ -22,8 +22,7 @@ mod tls_flush_step;
 mod tls_flush_wrap;
 mod tls_phase;
 mod tls_transport_input;
-mod tls_unwrap_handshake;
-mod tls_unwrap_status;
+pub mod unwrap;
 
 #[cfg(test)]
 #[path = "tls_test.rs"]
@@ -35,5 +34,3 @@ pub use tls_flush_step::TlsFlushStep;
 pub use tls_flush_wrap::TlsFlushWrap;
 pub use tls_phase::TlsPhase;
 pub use tls_transport_input::TlsTransportInput;
-pub use tls_unwrap_handshake::TlsUnwrapHandshake;
-pub use tls_unwrap_status::TlsUnwrapStatus;

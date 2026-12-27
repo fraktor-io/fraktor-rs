@@ -509,26 +509,26 @@ structure tls.tls_transport_input.TlsTransportInput where
   holds_bytes : Bool
   incomplete : Bool
 
-/-- [fraktor_stream_kernel_domain::tls::tls_unwrap_handshake::TlsUnwrapHandshake]
-    Source: 'crates/stream/kernel-domain/src/tls/tls_unwrap_handshake.rs', lines 21:0-32:1
+/-- [fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_handshake::TlsUnwrapHandshake]
+    Source: 'crates/stream/kernel-domain/src/tls/unwrap/tls_unwrap_handshake.rs', lines 21:0-32:1
     Visibility: public -/
 @[discriminant isize]
-inductive tls.tls_unwrap_handshake.TlsUnwrapHandshake where
-| NotHandshaking : tls.tls_unwrap_handshake.TlsUnwrapHandshake
-| Finished : tls.tls_unwrap_handshake.TlsUnwrapHandshake
-| NeedWrap : tls.tls_unwrap_handshake.TlsUnwrapHandshake
-| NeedUnwrap : tls.tls_unwrap_handshake.TlsUnwrapHandshake
-| NeedTask : tls.tls_unwrap_handshake.TlsUnwrapHandshake
+inductive tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake where
+| NotHandshaking : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
+| Finished : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
+| NeedWrap : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
+| NeedUnwrap : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
+| NeedTask : tls.unwrap.tls_unwrap_handshake.TlsUnwrapHandshake
 
-/-- [fraktor_stream_kernel_domain::tls::tls_unwrap_status::TlsUnwrapStatus]
-    Source: 'crates/stream/kernel-domain/src/tls/tls_unwrap_status.rs', lines 23:0-32:1
+/-- [fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_status::TlsUnwrapStatus]
+    Source: 'crates/stream/kernel-domain/src/tls/unwrap/tls_unwrap_status.rs', lines 24:0-33:1
     Visibility: public -/
 @[discriminant isize]
-inductive tls.tls_unwrap_status.TlsUnwrapStatus where
-| Ok : tls.tls_unwrap_status.TlsUnwrapStatus
-| BufferOverflow : tls.tls_unwrap_status.TlsUnwrapStatus
-| BufferUnderflow : tls.tls_unwrap_status.TlsUnwrapStatus
-| Closed : tls.tls_unwrap_status.TlsUnwrapStatus
+inductive tls.unwrap.tls_unwrap_status.TlsUnwrapStatus where
+| Ok : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
+| BufferOverflow : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
+| BufferUnderflow : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
+| Closed : tls.unwrap.tls_unwrap_status.TlsUnwrapStatus
 
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor]
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 21:0-28:1
