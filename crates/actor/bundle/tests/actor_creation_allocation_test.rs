@@ -14,12 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// What the creation of an actor allocates, which the provider of the actor
-// references must not raise (#2500).
-//
-// Not a port of a Pekko case and not counted in the ledger. The binary has a
-// global allocator that counts the allocations of each thread, and the test
-// drives the system by hand, so everything happens on the thread that counts.
+//! What the creation of an actor allocates, which the provider of the actor
+//! references must not raise (#2500).
+//!
+//! Not a port of a Pekko case and not counted in the ledger. The binary has a
+//! global allocator that counts the allocations of each thread, and the test
+//! drives the system by hand, so everything happens on the thread that counts.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
