@@ -243,7 +243,6 @@ crates/actor/kernel/specs/interface/retry_contract.qnt
 crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt
 crates/actor/kernel/specs/interface/router_mailbox_selection_contract.qnt
 crates/actor/kernel/specs/interface/router_management_contract.qnt
-crates/actor/kernel/specs/interface/router_resizer_start_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_task_hand_over_contract.qnt
 crates/actor/kernel/specs/interface/scheduler_thread_contract.qnt
