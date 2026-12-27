@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Stable-Rust replay of minimized `config_parse` fuzz corpus and regression inputs (#1007).
+//! Stable-Rust replay of minimized `config_parse` (#1007) and `config_resolve` (#3178) fuzz inputs.
 
 use std::{fs, path::PathBuf, str::from_utf8};
 
 use fraktor_config_domain::text::NestingBudget;
-use fraktor_config_kernel::{value::ConfigValue, Config, ConfigError};
+use fraktor_config_kernel::{resolve::ResolveOptions, value::ConfigValue, Config, ConfigError};
 
 fn assert_parse_oracle(name: &str, text: &str, budget: NestingBudget) {
   match Config::parse_str_with_budget(text, budget) {
@@ -46,4 +46,18 @@ fn replay_all_fuzz_regressions_on_stable_rust() {
       assert_parse_oracle("inline", &lossy, budget);
     }
   }
+}
+
+// The document that the `config_resolve` fuzz target builds from `h3L/////YGlzc3IAAAAwug==` (#3178).
+#[test]
+fn partial_resolution_of_a_recursive_path_lookup_never_grows_a_path() {
+  let cfg = Config::parse_str("k2 = ${?k7}\nk7 = ${k0.k1}\nk3 = ${k2} \"s\"\nk0 = ${k2.k0}\n").unwrap();
+  let options = ResolveOptions::default().with_max_bytes(4096).with_max_steps(256).with_max_depth(32);
+  let strict = cfg.resolve_with(options);
+  assert!(
+    matches!(strict, Err(ConfigError::UnresolvedSubstitution { ref path, .. }) if path == "k2.k0"),
+    "strict={strict:?}"
+  );
+  let partial = cfg.resolve_with(options.with_allow_unresolved(true));
+  assert!(matches!(partial, Err(ConfigError::Cycle { .. })), "partial={partial:?}");
 }

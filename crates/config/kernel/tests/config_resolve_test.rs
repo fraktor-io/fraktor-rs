@@ -445,3 +445,34 @@ fn a_value_keeps_its_unresolved_fallback_until_resolution() {
   assert_eq!(open.root().get("k").unwrap().with_fallback(fallback).type_name(), "unresolved");
   assert_eq!(closed.root().get("k").unwrap().with_fallback(fallback).render_json(), r#"{"p":1}"#);
 }
+
+#[test]
+fn partial_resolution_keeps_a_reference_below_an_unresolved_substitution_as_written() {
+  let partial = resolve_partially("a = ${missing}\nb = ${a.x.y}\nc = ${?a.x.z}");
+  for (key, written, is_optional) in [("b", "a.x.y", false), ("c", "a.x.z", true)] {
+    let Some(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, .. })) = partial.root().get(key) else {
+      panic!("{key} must stay a substitution: {partial:?}");
+    };
+    assert_eq!((path.render().as_str(), *optional), (written, is_optional));
+  }
+
+  let done = partial.with_fallback(&Config::parse_str("missing.x.y = 1").unwrap()).resolve().unwrap();
+  assert_eq!(done.get_int("b").unwrap(), 1);
+  assert!(!done.has_path("c").unwrap());
+}
+
+#[test]
+fn partial_resolution_keeps_a_reference_into_merge_layers_with_an_unresolved_one() {
+  let partial = resolve_partially("a = { x = { p = 1 } }\na = ${missing}\nb = ${a.x}");
+  let done = partial.with_fallback(&Config::parse_str("missing.x.q = 2").unwrap()).resolve().unwrap();
+  assert_eq!(done.get_value("b").unwrap().render_json(), r#"{"p":1,"q":2}"#);
+}
+
+#[test]
+fn partial_resolution_accepts_paths_whose_joined_length_exceeds_the_depth_limit() {
+  let absent = vec!["m"; 40].join(".");
+  let below = vec!["x"; 40].join(".");
+  let partial = resolve_partially(&format!("a = ${{{absent}}}\nb = ${{a.{below}}}"));
+  assert!(!partial.is_resolved());
+  assert!(matches!(partial.get_int("b"), Err(ConfigError::NotResolved { ref path }) if path == "b"));
+}
