@@ -325,10 +325,11 @@
     "mbt": [
       "bounded-blocking-queue",
       "bounded-blocking-queue-priority",
+      "bounded-blocking-queue-refusal",
       "bounded-blocking-queue-iterator",
       "priority-mailbox"
     ],
-    "scope": "BoundedBlockingQueue over a first-in-first-out backing queue and over a priority backing queue: put, offer, offer_timeout, take, drain_to and drain_to_max through the calls of BackingQueue::offer and DrainTarget::add, the order of the elements, the capacity bound, and the refusal of a full queue. The replays do not cover a faulty backing queue or a drain target that refuses an element; the unit tests in blocking_queue_test.rs do."
+    "scope": "BoundedBlockingQueue over a first-in-first-out backing queue and over a priority backing queue: put, offer, offer_timeout, take, drain_to and drain_to_max through the calls of BackingQueue::offer and DrainTarget::add, the order of the elements, the capacity bound, and the refusal of a full queue. bounded-blocking-queue-refusal covers a drain target that refuses an element after it took others, a backing queue that refuses an element, and one that gives none: what each queue holds, who gets the element back, and which waiting callers are woken."
   },
   "bounded-blocking-queue-iterator": {
     "mbt": [
