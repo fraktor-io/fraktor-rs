@@ -14,18 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An immutable index that matches element sequences against wildcard
+//! A persistent index that matches element sequences against wildcard
 //! patterns.
 
 use alloc::{collections::BTreeMap, string::String};
 
 use super::WildcardIndexError;
+use crate::kernel::sync::Arc;
 
 #[cfg(test)]
 #[path = "wildcard_index_value_test.rs"]
 mod tests;
 
-/// An immutable index from wildcard patterns to values.
+/// A persistent index from wildcard patterns to values.
 ///
 /// Mirrors `org.apache.pekko.util.WildcardIndex` (marked `@InternalApi` in
 /// Pekko). A pattern is a sequence of elements; an element is an exact name,
@@ -36,10 +37,12 @@ mod tests;
 /// `"**"` anywhere else is an ordinary child that never matches.
 ///
 /// [`insert`](Self::insert) returns a new index and leaves `self` unchanged;
-/// it copies the whole tree, so its cost is proportional to the size of the
-/// tree, not to the length of the inserted pattern. Matching is greedy and
-/// never backtracks, as in the original: at each element the exact child
-/// wins, then the `"*"` child, then the first suffix child in key order whose
+/// cloning an index only shares its two roots. Insertion copies shared nodes
+/// on the pattern's path, including their child maps, and shares the other
+/// subtrees. [`insert_mut`](Self::insert_mut) updates unique nodes in place.
+///
+/// Matching is greedy and never backtracks. At each element the exact
+/// child wins, then the `"*"` child, then the first suffix child in key order whose
 /// prefix the element starts with (the original iterates a hash map, so its
 /// suffix order is unspecified; the port's is deterministic).
 ///
@@ -53,21 +56,21 @@ mod tests;
 /// decides the fallback to the double-wildcard tree is the original's.
 #[derive(Debug, Clone)]
 pub struct WildcardIndex<T> {
-  wildcard_tree: WildcardTree<T>,
-  double_wildcard_tree: WildcardTree<T>,
+  wildcard_tree: Arc<WildcardTree<T>>,
+  double_wildcard_tree: Arc<WildcardTree<T>>,
 }
 
 impl<T> Default for WildcardIndex<T> {
   fn default() -> Self {
-    Self { wildcard_tree: WildcardTree::default(), double_wildcard_tree: WildcardTree::default() }
+    Self { wildcard_tree: Arc::default(), double_wildcard_tree: Arc::default() }
   }
 }
 
 #[derive(Debug, Clone)]
 struct WildcardTree<T> {
   data: Option<T>,
-  children: BTreeMap<String, WildcardTree<T>>,
-  wildcard_suffix_children: BTreeMap<String, WildcardTree<T>>,
+  children: BTreeMap<String, Arc<WildcardTree<T>>>,
+  wildcard_suffix_children: BTreeMap<String, Arc<WildcardTree<T>>>,
 }
 
 impl<T> Default for WildcardTree<T> {
@@ -118,30 +121,45 @@ impl<T: Clone> WildcardIndex<T> {
   ///
   /// Returns [`WildcardIndexError::DoubleWildcardAsSuffix`] when any element
   /// other than `"**"` itself ends with `"**"`. Every element is checked
-  /// before anything is copied, so a failed insert changes nothing.
+  /// before any node is copied, so a failed insert changes nothing.
   pub fn insert(&self, elems: &[&str], value: T) -> Result<Self, WildcardIndexError> {
+    let mut next = self.clone();
+    next.insert_mut(elems, value)?;
+    Ok(next)
+  }
+
+  /// Maps `elems` to `value` in this index, leaving earlier snapshots unchanged.
+  ///
+  /// An empty path has no effect. A final `"**"` selects the double-wildcard
+  /// tree, as in [`insert`](Self::insert).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`WildcardIndexError::DoubleWildcardAsSuffix`] without changing
+  /// the index if an element other than `"**"` ends with `"**"`.
+  pub fn insert_mut(&mut self, elems: &[&str], value: T) -> Result<(), WildcardIndexError> {
     for elem in elems {
       if *elem != "**" && elem.ends_with("**") {
         return Err(WildcardIndexError::DoubleWildcardAsSuffix { element: (*elem).into() });
       }
     }
-    let mut next = self.clone();
     if elems.is_empty() {
-      return Ok(next);
+      return Ok(());
     }
-    let tree = if elems.last() == Some(&"**") { &mut next.double_wildcard_tree } else { &mut next.wildcard_tree };
-    let mut node = tree;
+    let tree = if elems.last() == Some(&"**") { &mut self.double_wildcard_tree } else { &mut self.wildcard_tree };
+    let mut node = Arc::make_mut(tree);
     for elem in elems {
-      node = if *elem != "*" && *elem != "**" && elem.ends_with('*') {
+      let child = if *elem != "*" && *elem != "**" && elem.ends_with('*') {
         // The lookup key is the stripped key (intentional difference 1).
         let key = elem.strip_suffix('*').unwrap_or(elem);
         node.wildcard_suffix_children.entry(key.into()).or_default()
       } else {
         node.children.entry((*elem).into()).or_default()
       };
+      node = Arc::make_mut(child);
     }
     node.data = Some(value);
-    Ok(next)
+    Ok(())
   }
 
   /// Returns the value whose pattern matches `elems`, if any.
@@ -194,7 +212,7 @@ impl<T> WildcardTree<T> {
     let mut node = self;
     let mut alternative: Option<&Self> = None;
     for elem in elems {
-      alternative = node.children.get("**").or(alternative);
+      alternative = node.children.get("**").map(Arc::as_ref).or(alternative);
       if let Some(child) = node.children.get(*elem) {
         node = child;
       } else if let Some(child) = node.children.get("*") {
