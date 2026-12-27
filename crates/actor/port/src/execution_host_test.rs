@@ -26,12 +26,12 @@ use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPay
 fn the_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
   let source = include_str!("execution_host.rs");
-  let name = format!("\"__fraktor_actor_port_execution_host_v{version}_context_life\"");
+  let name = format!("\"__fraktor_actor_port_execution_host_v{version}_stack_trace\"");
   assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
 }
 
-/// The methods that `_context_life` in the link name stands for, in their order.
-const METHODS_OF_CONTEXT_LIFE: [&str; 13] = [
+/// The methods that `_stack_trace` in the link name stands for, in their order.
+const METHODS_OF_STACK_TRACE: [&str; 14] = [
   "catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>",
   "resume(&self, payload: PanicPayload) -> !",
   "context_id(&self) -> Option<usize>",
@@ -44,6 +44,7 @@ const METHODS_OF_CONTEXT_LIFE: [&str; 13] = [
   "random_u64(&self) -> u64",
   "wall_clock_millis(&self) -> Option<i64>",
   "current_thread_name(&self) -> Option<String>",
+  "capture_stack_trace(&self) -> Option<Box<dyn Display + Send + Sync>>",
   "utc_offset_seconds(&self, _epoch_millis: i64) -> Option<i32>",
 ];
 
@@ -61,7 +62,7 @@ fn the_link_name_changes_with_the_methods_of_the_host() {
     .map(|method| method.trim_end_matches([';', '{', '}', ' ']))
     .collect();
 
-  assert_eq!(methods, METHODS_OF_CONTEXT_LIFE, "a new shape of the host needs a new link name");
+  assert_eq!(methods, METHODS_OF_STACK_TRACE, "a new shape of the host needs a new link name");
 }
 
 #[test]
@@ -105,6 +106,12 @@ fn a_host_that_tracks_no_departure_answers_none_for_every_context() {
   for context in [0, 1, usize::MAX] {
     assert_eq!(BareHost.is_context_live(context), None);
   }
+}
+
+// The host of a `no_std` target keeps this default.
+#[test]
+fn a_host_that_cannot_walk_its_stack_captures_no_stack_trace() {
+  assert!(BareHost.capture_stack_trace().is_none());
 }
 
 /// The contexts the test host names, one for each call, `None` after the last.

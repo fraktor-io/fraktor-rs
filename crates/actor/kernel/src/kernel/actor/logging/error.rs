@@ -22,6 +22,8 @@ use alloc::string::ToString;
 use core::any::{Any, TypeId};
 use core::fmt;
 
+use fraktor_actor_port::execution_host;
+
 use crate::kernel::actor::logging::empty_mdc;
 use crate::kernel::actor::logging::event_origin::EventOrigin;
 use crate::kernel::actor::logging::log_event::LogEvent;
@@ -46,6 +48,7 @@ pub struct Error {
   cause: Option<String>,
   cause_message: Option<String>,
   cause_value: Option<ErrorCause>,
+  cause_stack_trace: Option<Arc<dyn fmt::Display + Send + Sync>>,
   log_source: String,
   log_class: i32,
   actor_log_class: Option<ActorLogClass>,
@@ -80,6 +83,7 @@ impl Error {
       cause: None,
       cause_message: None,
       cause_value: None,
+      cause_stack_trace: None,
       log_source,
       log_class,
       actor_log_class: None,
@@ -98,11 +102,14 @@ impl Error {
   where
     C: fmt::Debug,
   {
+    let cause_name = format!("{:?}", cause);
+    let cause_stack_trace = stack_trace_of(&cause_name);
     Self {
       origin: EventOrigin::now(),
-      cause: Some(format!("{:?}", cause)),
+      cause: Some(cause_name),
       cause_message: None,
       cause_value: None,
+      cause_stack_trace,
       log_source,
       log_class,
       actor_log_class: None,
@@ -140,11 +147,13 @@ impl Error {
     log_class: i32,
     message: Option<&str>,
   ) -> Self {
+    let cause_stack_trace = stack_trace_of(&cause_name);
     Self {
       origin: EventOrigin::now(),
       cause: Some(cause_name),
       cause_message,
       cause_value: None,
+      cause_stack_trace,
       log_source,
       log_class,
       actor_log_class: None,
@@ -178,11 +187,13 @@ impl Error {
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
     let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
     let cause_message = cause.message().map(ToString::to_string);
+    let cause_stack_trace = cause_name.as_deref().and_then(stack_trace_of);
     Self {
       origin: EventOrigin::now(),
       cause: cause_name,
       cause_message,
       cause_value: cause.value().cloned(),
+      cause_stack_trace,
       log_source,
       log_class,
       actor_log_class: None,
@@ -203,11 +214,14 @@ impl Error {
   where
     C: fmt::Debug + fmt::Display + Send + Sync + 'static,
   {
+    let cause_name = format!("{:?}", cause);
+    let cause_stack_trace = stack_trace_of(&cause_name);
     Self {
       origin: EventOrigin::now(),
-      cause: Some(format!("{:?}", cause)),
+      cause: Some(cause_name),
       cause_message: Some(format!("{}", cause)),
       cause_value: Some(ErrorCause::from_shared_arc(cause)),
+      cause_stack_trace,
       log_source,
       log_class,
       actor_log_class: None,
@@ -348,6 +362,11 @@ impl LogEvent for Error {
   fn cause_message(&self) -> Option<&str> {
     self.cause_message.as_deref()
   }
+
+  fn cause_stack_trace(&self) -> Option<&(dyn fmt::Display + Send + Sync)> {
+    self.cause_stack_trace.as_deref()
+  }
+
   fn marker(&self) -> Option<&LogMarker> {
     Error::marker(self)
   }
@@ -355,4 +374,27 @@ impl LogEvent for Error {
   fn cause_type_id(&self) -> Option<TypeId> {
     self.cause_value.as_ref().map(ErrorCause::type_id)
   }
+}
+
+/// Captures the caller's stack for the cause named `cause`, or returns `None`
+/// for a cause whose class is a `NoStackTrace` in Pekko, and on a host that
+/// cannot walk its stack.
+fn stack_trace_of(cause: &str) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
+  if is_no_stack_trace(cause) {
+    return None;
+  }
+  execution_host().capture_stack_trace().map(Arc::from)
+}
+
+/// Returns whether `cause`, the type name of a cause or its `Debug` text,
+/// names a cause that is a `NoStackTrace` in Pekko: `ActorKilledException`
+/// (`Actor.scala:177`), `DeathPactException` (`Actor.scala:281-284`) and
+/// `AskTimeoutException` (`AskSupport.scala:39`).
+fn is_no_stack_trace(cause: &str) -> bool {
+  let path = cause.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':')).next().unwrap_or_default();
+  let class = path.trim_end_matches(':').rsplit("::").next().unwrap_or_default();
+  matches!(
+    class,
+    Error::NO_CAUSE_NAME | "ActorKilledException" | "ActorKilledError" | "DeathPactException" | "AskTimeoutException"
+  )
 }

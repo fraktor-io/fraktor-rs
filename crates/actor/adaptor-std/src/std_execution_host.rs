@@ -18,10 +18,12 @@
 
 use alloc::boxed::Box;
 use core::cell::Cell;
+use core::fmt::Display;
 use core::hash::{BuildHasher, Hasher};
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
+use std::backtrace::Backtrace;
 use std::collections::hash_map::RandomState;
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -188,6 +190,12 @@ impl ExecutionHost for StdExecutionHost {
       | Some(name) => String::from(name),
       | None => format!("{:?}", thread.id()),
     })
+  }
+
+  fn capture_stack_trace(&self) -> Option<Box<dyn Display + Send + Sync>> {
+    // Forced, because Pekko prints the trace whatever the environment says.
+    // The names of the frames are looked up when the trace is first written.
+    Some(Box::new(Backtrace::force_capture()))
   }
 
   fn utc_offset_seconds(&self, epoch_millis: i64) -> Option<i32> {

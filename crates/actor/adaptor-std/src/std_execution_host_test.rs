@@ -187,3 +187,15 @@ fn utc_offset_is_unavailable_outside_the_timestamp_range() {
     assert_eq!(StdExecutionHost.utc_offset_seconds(millis), None);
   }
 }
+
+#[test]
+fn a_captured_stack_trace_names_the_caller() {
+  #[inline(never)]
+  fn fail_here() -> Option<String> {
+    StdExecutionHost.capture_stack_trace().map(|trace| trace.to_string())
+  }
+
+  let trace = fail_here().expect("the std host walks its stack");
+
+  assert!(trace.contains("fail_here"), "{trace}");
+}
