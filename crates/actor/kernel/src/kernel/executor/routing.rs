@@ -444,8 +444,8 @@ impl SharedTables {
   /// or a `head` or system that stops (`dungeon/Children.scala:313-314`). The head
   /// fails with it.
   pub(crate) fn spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ActorCreationError> {
-    let (draft, strategy) = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()))?;
-    self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false)
+    let strategy = Some(SupervisorStrategy::default_strategy());
+    self.spawn_unnamed_child(head, props, strategy, SpawnOrigin::Inherited)
   }
 
   /// Starts the actor `draft` describes: a router with its routees, or a plain

@@ -72,7 +72,7 @@ pub(super) fn executor_with(
   let parts = SystemParts::new(name, &boundary, &setup, None);
   let executor = Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
+    Executor::new_for_system(SystemProvider::local(root), boundary, parts, None, fatal, &setup, None, own.clone(), None)
   });
   executor.start_guardians();
   executor

@@ -72,7 +72,8 @@ use crate::kernel::actor::actor_ref::SystemRoute;
 use crate::kernel::actor::actor_ref::UidSelector;
 use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::actor_ref_provider::{
-  BubbleWalker, Guardian as GuardianActor, StopChild, SystemGuardian as SystemGuardianActor,
+  ActorRefProvider, BubbleWalker, Guardian as GuardianActor, StopChild, SystemGuardian as SystemGuardianActor,
+  SystemProvider,
 };
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_selection::ActorSelectionMessage;
@@ -530,6 +531,9 @@ impl ExecutorState {
 /// [`ActorContext`] and [`MailboxCell`] so an actor run does not hold `&mut Executor`.
 pub(crate) struct SharedTables {
   pub(super) id: ExecutorId,
+  /// Creates the actors and resolves the paths. It runs code of the user, so it
+  /// is called with no lock held.
+  pub(super) provider: Arc<dyn ActorRefProvider>,
   /// The system's uid, drawn at startup (Pekko's `provider.systemUid`).
   system_uid: SystemUid,
   pub(super) boundary: Arc<dyn ShardBoundary>,
@@ -671,7 +675,7 @@ impl Executor {
 
   #[allow(clippy::too_many_arguments)]
   pub(crate) fn new_for_system(
-    root: ActorPath,
+    provider: SystemProvider,
     boundary: Arc<dyn ShardBoundary>,
     parts: SystemParts,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
@@ -681,6 +685,7 @@ impl Executor {
     self_handle: Weak<Executor>,
     extensions: Option<Weak<dyn ExtensionRegistry>>,
   ) -> Self {
+    let root = provider.root_path().clone();
     let user_guardian_provided = guardian.is_some();
     let SystemParts { platform, locks, scheduler, .. } = parts;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
@@ -797,6 +802,7 @@ impl Executor {
       let bubble_walker = BubbleWalker::new(&root, weak_shared.clone(), &*locks);
       let mut shared = SharedTables {
         id: ExecutorId::next(),
+        provider: provider.init(weak_shared.clone()),
         system_uid: SystemUid::draw(),
         boundary,
         manual,
@@ -1831,8 +1837,14 @@ impl SharedTables {
     self.root.root().address().clone()
   }
 
-  /// Resolves `path` to a handle, as `ActorRefProvider.resolveActorRef` does.
+  /// Asks the provider of the system for the reference of `path`.
   pub(crate) fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
+    self.provider.resolve_actor_ref(path)
+  }
+
+  /// Resolves `path` in the tree of this system, as
+  /// `LocalActorRefProvider.resolveActorRef` does (`ActorRefProvider.scala:636-664`).
+  pub(crate) fn resolve_local_actor_ref(&self, path: &ActorPath) -> ActorRef {
     if path.root() != self.root.root() {
       self.publish_deserialization_debug(|| {
         format!(
