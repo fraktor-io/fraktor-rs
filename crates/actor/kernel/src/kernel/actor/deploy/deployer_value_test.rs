@@ -50,6 +50,7 @@ use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::routing::router_config::FromConfig;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::router_config::RouterConfig;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::Router;
 use crate::kernel::routing::RoutingLogic;
@@ -313,8 +314,8 @@ fn a_section_pool_takes_the_unset_values_of_from_config() {
 struct NoRoutee;
 
 impl RoutingLogic for NoRoutee {
-  fn select(&self, _message: &Message, _routees: &[Routee]) -> Routee {
-    Routee::NoRoutee
+  fn select<'a>(&self, _message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
+    SelectedRoutee::None
   }
 }
 

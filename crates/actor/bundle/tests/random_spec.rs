@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::{Broadcast, RandomRoutingLogic, Routee, RoutingLogic};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -223,7 +224,7 @@ fn deliver_a_broadcast_message_using_the_bang() {
 fn random_routing_logic_returns_no_routee_for_empty_slice() {
   let logic = RandomRoutingLogic::new();
   let message = Message::new(1_u32);
-  assert_eq!(logic.select(&message, &[]), Routee::NoRoutee);
+  assert_eq!(logic.select(&message, &[]), SelectedRoutee::None);
 }
 
 #[test]
@@ -241,7 +242,10 @@ fn random_routing_logic_with_seed_is_deterministic_and_selects_valid_routees() {
   for _ in 0..64 {
     let a = logic_a.select(&message, &routees);
     let b = logic_b.select(&message, &routees);
-    assert!(routees.contains(&a), "selected routee must come from input slice");
+    assert!(
+      matches!(a, SelectedRoutee::One(routee) if routees.contains(routee)),
+      "selected routee must come from input slice"
+    );
     seq_a.push(a);
     seq_b.push(b);
   }

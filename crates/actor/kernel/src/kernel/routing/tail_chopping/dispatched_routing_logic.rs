@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use super::{TailChoppingRoutees, TailChoppingRoutingLogic};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{CustomRoutee, Routee, RoutingLogic};
 use crate::kernel::sync::Arc;
 
@@ -41,12 +42,12 @@ impl DispatchedTailChoppingRoutingLogic {
 }
 
 impl RoutingLogic for DispatchedTailChoppingRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     }
     let (within, interval) = (self.logic.within(), self.logic.interval());
     let routees = TailChoppingRoutees::new(routees, within, interval, Some(Arc::clone(&self.context)));
-    Routee::Custom(Arc::from(Box::new(routees) as Box<dyn CustomRoutee>))
+    SelectedRoutee::Owned(Routee::Custom(Arc::from(Box::new(routees) as Box<dyn CustomRoutee>)))
   }
 }

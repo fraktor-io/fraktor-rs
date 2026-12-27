@@ -41,6 +41,7 @@ pub mod router_config;
 mod router_delivery_error;
 mod routing_logic;
 pub mod scatter_gather;
+pub mod selection;
 mod smallest_mailbox_routing_logic;
 pub mod tail_chopping;
 mod timeout_exception;

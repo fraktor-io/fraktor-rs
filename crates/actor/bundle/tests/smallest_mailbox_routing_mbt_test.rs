@@ -49,6 +49,7 @@ use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_kernel::kernel::routing::RoutingLogic;
 use fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic;
@@ -176,11 +177,11 @@ impl Routees {
   fn send(&self) -> i64 {
     let routees: Vec<Routee> = self.refs.iter().cloned().map(Routee::ActorRef).collect();
     match self.logic.select(&Message::new(Token), &routees) {
-      | Routee::ActorRef(picked) => {
+      | SelectedRoutee::One(Routee::ActorRef(picked)) => {
         picked.tell(Token, self.dead_letters.clone());
-        self.refs.iter().position(|routee| *routee == picked).map_or(-2, |index| index as i64)
+        self.refs.iter().position(|routee| routee == picked).map_or(-2, |index| index as i64)
       },
-      | Routee::NoRoutee => -1,
+      | SelectedRoutee::None => -1,
       | other => panic!("the logic picked a routee the replay did not give it: {other:?}"),
     }
   }

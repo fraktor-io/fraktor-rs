@@ -17,10 +17,11 @@
 //! Routing logic that sends every message to all available routees.
 
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::RoutingLogic;
 
-/// Routing logic that selects all routees, or [`Routee::NoRoutee`] when empty.
+/// Routing logic that selects all routees, or [`SelectedRoutee::None`] when empty.
 ///
 /// Mirrors `org.apache.pekko.routing.BroadcastRoutingLogic`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -34,11 +35,11 @@ impl BroadcastRoutingLogic {
 }
 
 impl RoutingLogic for BroadcastRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      Routee::NoRoutee
+      SelectedRoutee::None
     } else {
-      Routee::Several(routees.to_vec())
+      SelectedRoutee::Several(routees)
     }
   }
 }

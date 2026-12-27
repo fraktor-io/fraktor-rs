@@ -45,6 +45,7 @@ use fraktor_actor_kernel::kernel::routing::management::Routees;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::Broadcast;
 use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_kernel::kernel::routing::RoutingLogic;
@@ -261,9 +262,10 @@ fn demo_smallest_mailbox_and_scatter_gather(system: &mut ActorSystem, out: &mut 
   busy.tell(String::from("queued-1"), system.dead_letters());
   busy.tell(String::from("queued-2"), system.dead_letters());
   let logic = SmallestMailboxRoutingLogic::new();
-  let chosen = logic.select(&Message::new(String::from("pick")), &[Routee::ActorRef(busy), Routee::ActorRef(idle)]);
+  let routees = [Routee::ActorRef(busy), Routee::ActorRef(idle)];
+  let chosen = logic.select(&Message::new(String::from("pick")), &routees);
   let chosen_name = match chosen {
-    | Routee::ActorRef(actor_ref) => actor_ref.path().name().to_string(),
+    | SelectedRoutee::One(Routee::ActorRef(actor_ref)) => actor_ref.path().name().to_string(),
     | _ => String::from("other"),
   };
   system.run_until_idle();

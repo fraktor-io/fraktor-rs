@@ -17,13 +17,14 @@
 //! Routing logic that selects the first routee for balancing pools.
 
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{Routee, RoutingLogic};
 
 /// Selects the first routee; balancing across routees is performed by the
 /// dispatcher.
 ///
 /// Mirrors `org.apache.pekko.routing.BalancingRoutingLogic`
-/// (`routing/Balancing.scala:38-41`).
+/// (`routing/Balancing.scala:43-46`).
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct BalancingRoutingLogic;
 
@@ -36,7 +37,7 @@ impl BalancingRoutingLogic {
 }
 
 impl RoutingLogic for BalancingRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
-    routees.first().cloned().unwrap_or(Routee::NoRoutee)
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
+    routees.first().map_or(SelectedRoutee::None, SelectedRoutee::One)
   }
 }

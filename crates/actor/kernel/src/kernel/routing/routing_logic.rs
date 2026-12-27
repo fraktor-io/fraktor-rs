@@ -17,15 +17,16 @@
 //! Strategy trait for choosing a destination routee for an incoming message.
 
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::Routee;
 
 /// Picks the target [`Routee`] for a message from the available slice of routees.
 ///
 /// Mirrors `org.apache.pekko.routing.RoutingLogic`.
 pub trait RoutingLogic: Send + Sync {
-  /// Selects the [`Routee`] that should receive `message`.
+  /// Selects a destination for `message`, optionally borrowing from `routees`.
   ///
-  /// A selection of [`Routee::NoRoutee`] lets the router forward the message
-  /// to dead letters.
-  fn select(&self, message: &Message, routees: &[Routee]) -> Routee;
+  /// Return [`SelectedRoutee::None`] to forward the message to dead letters
+  /// or [`SelectedRoutee::Owned`] to provide a new destination.
+  fn select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a>;
 }

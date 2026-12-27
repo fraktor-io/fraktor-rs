@@ -23,6 +23,7 @@ use fraktor_actor_port::sync::LockFactory;
 
 use super::{ConsistentHashKey, ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentRoutee};
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{ConsistentHash, Routee, RoutingLogic};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
@@ -39,7 +40,7 @@ type RingCache = (Vec<Routee>, ConsistentHash<ConsistentRoutee>);
 /// 3. [`ConsistentHashable`](super::ConsistentHashable) attached via
 ///    [`Message::from_hashable`]
 ///
-/// Messages without a key yield [`Routee::NoRoutee`].
+/// Messages without a key yield [`SelectedRoutee::None`].
 pub struct ConsistentHashingRoutingLogic {
   virtual_nodes_factor: u32,
   hash_mapping: ConsistentHashMapping,
@@ -105,17 +106,17 @@ impl ConsistentHashingRoutingLogic {
 }
 
 impl RoutingLogic for ConsistentHashingRoutingLogic {
-  fn select(&self, message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     }
     let Some(key) = self.extract_key(message) else {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     };
     let cached = self.ring_for(routees);
     if cached.1.is_empty() {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     }
-    cached.1.node_for_key(&key).map_or(Routee::NoRoutee, |entry| entry.routee().clone())
+    cached.1.node_for_key(&key).map_or(SelectedRoutee::None, |entry| SelectedRoutee::Owned(entry.routee().clone()))
   }
 }

@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #1358: replays the runs of `../kernel/specs/interface/deploy_fallback_contract.qnt` (written by
-// scripts/quint_run_fixtures.py) on a real recipe and real systems. Each
-// `withRouter` and `withDeploy` is applied to one `Props`, whose `deploy()` must
-// be the model's props after the step; each `spawnAt` creates the recipe at that
-// name in a system with the model's sections, and the refusal and the number of
-// routees the router head reports must be the model's. The dispatcher a plain
-// actor takes from its section is the path `dispatcher_inheritance_mbt_test`
-// replays.
+//! #1358: replays the runs of `../kernel/specs/interface/deploy_fallback_contract.qnt` (written by
+//! scripts/quint_run_fixtures.py) on a real recipe and real systems. Each
+//! `withRouter` and `withDeploy` is applied to one `Props`, whose `deploy()` must
+//! be the model's props after the step; each `spawnAt` creates the recipe at that
+//! name in a system with the model's sections, and the refusal and the number of
+//! routees the router head reports must be the model's. The dispatcher a plain
+//! actor takes from its section is the path `dispatcher_inheritance_mbt_test`
+//! replays.
 
 use core::time::Duration;
 use std::{
@@ -66,6 +66,7 @@ use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_kernel::kernel::routing::Router;
 use fraktor_actor_kernel::kernel::routing::RoutingLogic;
@@ -154,8 +155,8 @@ impl Actor for Silent {
 struct NoRoutees;
 
 impl RoutingLogic for NoRoutees {
-  fn select(&self, _message: &Message, _routees: &[Routee]) -> Routee {
-    Routee::NoRoutee
+  fn select<'a>(&self, _message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
+    SelectedRoutee::None
   }
 }
 

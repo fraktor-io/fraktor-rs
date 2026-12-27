@@ -21,6 +21,7 @@ use fraktor_actor_kernel_domain::routing::{
 };
 
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{RandomRoutingLogic, Routee, RoutingLogic};
 
 #[cfg(test)]
@@ -50,21 +51,21 @@ impl SmallestMailboxRoutingLogic {
     Self { fallback: RandomRoutingLogic::with_seed(FALLBACK_SEED) }
   }
 
-  fn select_next(&self, message: &Message, targets: &[Routee]) -> Routee {
+  fn select_next<'a>(&self, message: &Message, targets: &'a [Routee]) -> SelectedRoutee<'a> {
     let mut scan = SmallestMailboxScan::new();
     for deep in [false, true] {
       for (index, target) in targets.iter().enumerate() {
         if scan.offer(index, mailbox_load(target, deep)) {
-          return target.clone();
+          return SelectedRoutee::One(target);
         }
       }
     }
 
     let proposal_terminated = scan.proposal().is_some_and(|index| is_terminated(&targets[index]));
     match scan.settle(proposal_terminated) {
-      | SmallestMailboxChoice::Routee(index) => targets[index].clone(),
+      | SmallestMailboxChoice::Routee(index) => SelectedRoutee::One(&targets[index]),
       | SmallestMailboxChoice::AnyRoutee => self.fallback.select(message, targets),
-      | SmallestMailboxChoice::NoRoutee => Routee::NoRoutee,
+      | SmallestMailboxChoice::NoRoutee => SelectedRoutee::None,
     }
   }
 }
@@ -76,9 +77,9 @@ impl Default for SmallestMailboxRoutingLogic {
 }
 
 impl RoutingLogic for SmallestMailboxRoutingLogic {
-  fn select(&self, message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      Routee::NoRoutee
+      SelectedRoutee::None
     } else {
       self.select_next(message, routees)
     }
