@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy;
+
 /// The time after which a run takes no further message.
 ///
 /// Mirrors `throughput-deadline-time` of a Pekko dispatcher
@@ -30,11 +32,13 @@ pub struct ThroughputDeadline(Duration);
 impl ThroughputDeadline {
   /// A deadline of `duration`, or none when it is under one millisecond.
   pub fn new(duration: Duration) -> Option<Self> {
-    if duration >= Duration::from_millis(1) {
-      Some(Self(duration))
-    } else {
-      None
-    }
+    Self::resolve(Some(duration), None)
+  }
+
+  /// The deadline of a dispatcher whose own section gives `own`, and whose
+  /// default dispatcher gives `default`.
+  pub(crate) fn resolve(own: Option<Duration>, default: Option<Duration>) -> Option<Self> {
+    DefaultDispatcherPolicy::resolve_throughput_deadline(own, default).map(Self)
   }
 
   /// Returns the moment the run must stop taking messages, when it starts at

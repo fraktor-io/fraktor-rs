@@ -176,6 +176,29 @@ def mutantIgnoresOwnThroughput (_own builtin defaultOwn defaultRegistered : Opti
     (manualDefault : Nat) : Nat :=
   resolveFallbackThroughput none builtin defaultOwn defaultRegistered manualDefault
 
+/-- `Section` of `crates/actor/kernel/specs/interface/mailbox_throughput_deadline_contract.qnt`
+(Issue #2397): what the section of a dispatcher says about `throughput-deadline-time`. -/
+inductive DeadlineSection | unset | zero | positive
+  deriving DecidableEq, Repr
+
+/-- `hasDeadline` of `mailbox_throughput_deadline_contract.qnt`: whether a run of the
+dispatcher has a deadline, from its own section and the one of the default dispatcher. -/
+def hasDeadline (own inherited : DeadlineSection) : Bool :=
+  if own = .unset then inherited = .positive else own = .positive
+
+/-- The section that a configured time in nanoseconds stands for. The contract counts in
+whole milliseconds, so a time that has none of them is its `Zero`
+(`AbstractDispatcher.scala:372`). -/
+def deadlineSection : Option Nat → DeadlineSection
+  | none => .unset
+  | some nanos => if nanos / 1000000 = 0 then .zero else .positive
+
+/-- Negative-control mutant (`mutantZeroIsNotASetting` of
+`mailbox_throughput_deadline_contract.qnt`): a time of zero leaves the deadline of the
+default dispatcher on. -/
+def mutantZeroIsNotASetting (own inherited : DeadlineSection) : Bool :=
+  if own = .positive then true else inherited = .positive
+
 /-- What answers the lookup of a dispatcher id that has no section of its own
 (`Dispatchers.scala:159-198`): a registered configurator, an alias of the user,
 the alias of stream's `reference.conf:35`, or nothing. -/

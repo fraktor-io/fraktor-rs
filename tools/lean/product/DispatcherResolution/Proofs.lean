@@ -45,6 +45,11 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `spawnBalancing` / `spawnPoolDispatcher` (#88) | `own_throughput_precedes_default`     |
 | `spawnPlainConfig` (#88)             | `builtin_throughput_precedes_default`          |
 | `ignores_own_executor_settings` (#88)| `refutes_mutant_ignores_own_throughput`        |
+| `mailbox_throughput_deadline_contract.qnt` (#2397) |                                  |
+| `hasDeadline`                        | `resolve_throughput_deadline_refines`          |
+| `hasDeadline` (`own == Unset`)       | `unset_throughput_deadline_is_inherited`       |
+| `zeroIsNoDeadlineTest`               | `zero_throughput_deadline_turns_inherited_off` |
+| `mutantZeroIsNotASetting`            | `refutes_mutant_zero_is_not_a_setting`         |
 | `blocking_io_dispatcher_contract.qnt` (stream) |                                     |
 | `poolForIoDispatcher` (#2790)        | `follows_builtin_blocking_io_alias_refines`    |
 | `poolForIoDispatcher` (`BuiltinBlockingIo`) | `stream_blocking_io_follows_reference_alias` |
@@ -468,6 +473,64 @@ ignoring `own = some 11` when `defaultRegistered = some 5` disagrees with
 theorem refutes_mutant_ignores_own_throughput :
     mutantIgnoresOwnThroughput (some 11) none none (some 5) 5 ≠
       resolveFallbackThroughput (some 11) none none (some 5) 5 := by
+  decide
+
+/-- The section of the contract that a configured `Duration` stands for. -/
+def absDeadline (time : Option core.time.Duration) : DeadlineSection :=
+  deadlineSection (time.map (·.toNanos))
+
+/- Informal: the first time that is given is compared with one million nanoseconds. That is the
+same as having at least one whole millisecond, so the time is returned exactly when the section it
+came from is `Positive`. Every pair of durations is covered, without a hypothesis. -/
+theorem resolve_throughput_deadline_refines (own defaultOwn : Option core.time.Duration) :
+    ∃ out,
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
+        own defaultOwn = ok out ∧
+      out.isSome = hasDeadline (absDeadline own) (absDeadline defaultOwn) ∧
+      ∀ time, out = some time → own = some time ∨ (own = none ∧ defaultOwn = some time) := by
+  cases own with
+  | some time =>
+    rcases Nat.lt_or_ge time.toNanos 1000000 with h | h
+    · simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+        dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS,
+        core.time.Duration.as_nanos, absDeadline, deadlineSection, hasDeadline, h, Nat.not_le.mpr h]
+    · simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+        dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS,
+        core.time.Duration.as_nanos, absDeadline, deadlineSection, hasDeadline, h, Nat.not_lt.mpr h]
+  | none =>
+    cases defaultOwn with
+    | none =>
+      simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+        absDeadline, deadlineSection, hasDeadline]
+    | some time =>
+      rcases Nat.lt_or_ge time.toNanos 1000000 with h | h
+      · simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+          dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS,
+          core.time.Duration.as_nanos, absDeadline, deadlineSection, hasDeadline, h, Nat.not_le.mpr h]
+      · simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+          dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS,
+          core.time.Duration.as_nanos, absDeadline, deadlineSection, hasDeadline, h, Nat.not_lt.mpr h]
+
+/- Informal: a section without a time gives the same as the section of the default dispatcher. -/
+theorem unset_throughput_deadline_is_inherited (defaultOwn : Option core.time.Duration) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
+      none defaultOwn =
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
+      defaultOwn none := by
+  cases defaultOwn <;> rfl
+
+/- Informal: `Duration::ZERO` is chosen because it is given, and it has no whole millisecond.
+What the default dispatcher says does not matter. -/
+theorem zero_throughput_deadline_turns_inherited_off (defaultOwn : Option core.time.Duration) :
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
+      (some core.time.Duration.ZERO) defaultOwn = ok none := by
+  simp [dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline,
+    dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS,
+    core.time.Duration.as_nanos, core.time.Duration.toNanos, core.time.Duration.ZERO]
+
+/- Informal: an own `Zero` in front of a `Positive` default separates the mutant. -/
+theorem refutes_mutant_zero_is_not_a_setting :
+    mutantZeroIsNotASetting .zero .positive ≠ hasDeadline .zero .positive := by
   decide
 
 open dispatch.fifo_policy

@@ -329,8 +329,8 @@ impl Dispatchers {
     extra: impl Fn(&str) -> Option<ExecutorSettings>,
   ) -> Option<ThroughputDeadline> {
     let (own, default) = self.own_and_default_settings(terminal, resolved_default, extra);
-    let time = [own, default].into_iter().flatten().find_map(|settings| settings.throughput_deadline_time)?;
-    ThroughputDeadline::new(time)
+    let time_of = |settings: Option<ExecutorSettings>| settings.and_then(|s| s.throughput_deadline_time);
+    ThroughputDeadline::resolve(time_of(own), time_of(default))
   }
 
   /// Resolves fallback throughput and optional executor settings for

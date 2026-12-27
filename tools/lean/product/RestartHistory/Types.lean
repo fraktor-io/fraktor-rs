@@ -286,7 +286,7 @@ inductive dispatch.creation_join.CreationJoin where
 | Race : dispatch.creation_join.CreationJoin
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 30:0-30:35
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 33:0-33:35
     Visibility: public -/
 @[reducible]
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy := Unit

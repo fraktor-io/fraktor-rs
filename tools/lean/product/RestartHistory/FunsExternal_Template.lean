@@ -212,6 +212,13 @@ axiom core.time.Duration.from_nanos : Std.U64 → Result core.time.Duration
 @[rust_fun "core::time::{core::time::Duration}::is_zero"]
 axiom core.time.Duration.is_zero : core.time.Duration → Result Bool
 
+/-- [core::time::{core::time::Duration}::as_nanos]:
+    Source: '/rustc/library/core/src/time.rs', lines 721:4-721:40
+    Name pattern: [core::time::{core::time::Duration}::as_nanos]
+    Visibility: public -/
+@[rust_fun "core::time::{core::time::Duration}::as_nanos"]
+axiom core.time.Duration.as_nanos : core.time.Duration → Result Std.U128
+
 /-- [core::time::{core::time::Duration}::saturating_sub]:
     Source: '/rustc/library/core/src/time.rs', lines 849:4-849:64
     Name pattern: [core::time::{core::time::Duration}::saturating_sub]
