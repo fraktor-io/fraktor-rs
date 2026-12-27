@@ -8006,7 +8006,7 @@ nodes:
   verified_against: v2.0.0
   triage:
     kind: adapt
-    reason: "Option A conditional exclusions approved by owner (2026-12-15) for all 9 cases in #426 (docs/design/actor-typed-plan.md): cases 1-4 prevented at compile time by borrow-checked &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240); cases 5-6 enforce 'static + Send + Sync closures (actor_context.rs:588, 605); cases 7-9 replaced by ExtensibleBehavior (extensible_behavior.rs:71). All compile_fail doctests and ActorTestKit runtime substitute tests pass."
+    reason: "Option A conditional exclusions approved by owner (2026-12-15) for the first 8 cases in #426 (docs/design/actor-typed-plan.md): cases 1-4 prevented at compile time by borrow-checked &mut dyn ActorContext<T> (behaviors.rs:90-96, 234-240); cases 5-6 enforce 'static + Send + Sync closures (actor_context.rs:588, 605); cases 7-8 use per-call context borrows. Case 9 checks shared mutable behavior rejection on the real runtime (#3169)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'logging-test-kit', 'log-capturing']
     premise_flags: ['eventually']
@@ -8015,8 +8015,8 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 0
-    passing: 0
+    ported: 1
+    passing: 1
     excluded:
     - name: detect illegal access to ActorContext from outside
       reason: "ActorThreadSpec.scala:51-68: Rust borrow checker prevents &mut dyn ActorContext<T> from escaping Behaviors::setup (behaviors.rs:90-96). Substitute: compile_fail doctest on Behaviors::setup (escape_context_outside)."
@@ -8043,15 +8043,11 @@ nodes:
       approved_by: "owner (2026-12-15)"
       approved_at: "2026-12-15"
     - name: detect wrong context in construction of AbstractBehavior
-      reason: "ActorThreadSpec.scala:189-216: ExtensibleBehavior replaces AbstractBehavior and receives ActorContext per call instead of storing it (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      reason: "ActorThreadSpec.scala:189-216: Behaviors::receive_mut borrows the actor context per call and binds actor identity on first use. Substitute: compile_fail doctests on Behaviors::receive_mut and ExtensibleBehavior and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
       approved_by: "owner (2026-12-15)"
       approved_at: "2026-12-15"
     - name: detect illegal access from AbstractBehavior constructor
-      reason: "ActorThreadSpec.scala:218-242: ExtensibleBehavior replaces AbstractBehavior and cannot store &mut dyn ActorContext<T> (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
-      approved_by: "owner (2026-12-15)"
-      approved_at: "2026-12-15"
-    - name: detect sharing of same AbstractBehavior instance
-      reason: "ActorThreadSpec.scala:244-278: ExtensibleBehavior is stateless with respect to ActorContext, so sharing one instance across actors supplies each actor's own context (extensible_behavior.rs:71). Substitute: compile_fail doctest on ExtensibleBehavior (store_context_in_extensible_behavior) and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      reason: "ActorThreadSpec.scala:218-242: Behaviors::receive_mut cannot store a reference borrowed from the context in its static state. Substitute: compile_fail doctests on Behaviors::receive_mut and ExtensibleBehavior and shared_extensible_behavior_receives_distinct_actor_context_self_paths."
       approved_by: "owner (2026-12-15)"
       approved_at: "2026-12-15"
   rust:
@@ -8072,7 +8068,7 @@ nodes:
       reason: "Substitute runtime test for ActorThreadSpec case 6 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
     - test: shared_extensible_behavior_receives_distinct_actor_context_self_paths
       kind: auxiliary
-      reason: "Substitute runtime test for ActorThreadSpec cases 7-9 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
+      reason: "Substitute runtime test for ActorThreadSpec cases 7-8 approved by owner (2026-12-15) in #426 (docs/design/actor-typed-plan.md)."
   goal: null
   conditional_exclusion:
     bundle: actor-typed-thread-safety
@@ -8080,7 +8076,7 @@ nodes:
     approved_by: "owner (2026-12-15)"
     approved_at: "2026-12-15"
     inquiry_doc: "docs/design/actor-typed-plan.md"
-    reason: "Rust's borrow checker, 'static + Send + Sync closure bounds, and ExtensibleBehavior prevent the JVM runtime thread-safety violations tested by ActorThreadSpec.scala at compile time; verified by compile_fail doctests and ActorTestKit runtime substitutes."
+    reason: "Cases 1-8 use compile-time context borrows and runtime checks on the actor thread. Case 9 runs as sharing_one_mutable_behavior_rejects_the_second_actor."
     alternatives:
     - kind: rust_doc_test
       target: "crates/actor/typed/src/behavior/behaviors.rs"
@@ -8094,7 +8090,7 @@ nodes:
       evidence: "crates/actor/testkit-typed/tests/actor_thread_spec.rs"
     - kind: rust_doc_test
       target: "crates/actor/typed/src/behavior/extensible_behavior.rs"
-      description: "Cases 7-9: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
+      description: "Cases 7-8: compile_fail doctest proving ExtensibleBehavior cannot store &mut dyn ActorContext<T>, paired with shared_extensible_behavior_receives_distinct_actor_context_self_paths."
       fulfilled: true
       evidence: "crates/actor/typed/src/behavior/extensible_behavior.rs"
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/javadsl/AdaptationFailureSpec.scala
@@ -10875,9 +10871,9 @@ nodes:
       原典90件のうち89件を supervision_spec.rs と Behaviors::setup の compile_fail doctest で移した（#1397）。
       detect AbstractBehavior with wrong ActorContext（:1557）と not allow AbstractBehavior without setup（:1534）の
       コンテキスト保護は移植済みと数える。アクターのコンテキストは一時借用なので別のアクターへ送信できず、null も型で表せない。
-      :1534 の再起動試験では、内部可変の ExtensibleBehavior を setup の中で作ると再起動後に状態が初期値へ戻ることを確かめる。
-      setup を省いた AbstractBehavior を原典が拒む点は、オーナー承認により環境の違いとした
-      （オーナー承認、docs/pekko-differences/1397-extensible-setup.yaml）。
+      :1534 では、可変の振る舞いを直接監督すると拒まれ、setup を使うと再起動時に状態が初期化される。
+      :1557 では、最初のメッセージまたはシグナルを受けたアクター以外からの呼び出しを拒む。
+      stateful_behavior_spec.rs と actor_thread_spec.rs でこの二つの経路を検証する（#3169）。
       apply supervision to adapter function は、失敗で完了する future を pipe_to_self で送り、変換の関数がその失敗を投げる形で写した（#2468）。
       監督は失敗の具体型で照合するので、原典が親の例外型で子の例外を受けるケースでは投げる型を監督の型に合わせ、onFailure[Exception] は on_failure_any で写した。
       latch で子を PostStop に留めるケースは、テストキットが系をテストのスレッドで回すため一定時間止まる子で写した。

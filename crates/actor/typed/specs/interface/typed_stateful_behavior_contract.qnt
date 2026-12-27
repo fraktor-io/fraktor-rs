@@ -6,7 +6,7 @@
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/AbstractBehavior.scala:46-105, actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:45-67, actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/Behaviors.scala:52-91
-// spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1534-1555, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/BehaviorSpec.scala:468-504
+// spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/SupervisionSpec.scala:1534-1580, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorThreadSpec.scala:244-278, actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/BehaviorSpec.scala:468-504
 // Differences: Rust lends the context on each call and supports explicit failure results.
 // CAUTION (2026-12-27, #3169): Rust requires unique mutable references. Re-entering a borrowed
 // instance fails with ReentrantBehaviorBorrowError. A deferred setup can unstash after release.
@@ -27,13 +27,13 @@ module typed_stateful_behavior_contract {
   // fraktor-added: Observe instance identity, handler state and lifecycle callbacks.
   type State = {
     phase: Phase, strategy: Strategy, gen: int, count: int, borrowed: bool, reentrantRejected: int,
-    preRestarts: int, postStops: int, lastSignalCount: int, bareSuperviseRejected: bool,
+    preRestarts: int, postStops: int, lastSignalCount: int, bareSuperviseRejected: bool, foreignRejected: bool,
   }
 
-  // fraktor-added: Inputs to the replay, including five negative controls.
+  // fraktor-added: Inputs to the replay, including six negative controls.
   type Action = Init | SpawnResume | SpawnRestart | SpawnStop | SpawnUnsupervised | RejectBareSupervise
     | MutateSame | MutateUnhandled | TransitionNew | ReentrantAttempt | FailAfterMutate | StopSelf
-    | MutantPoisonBorrow | MutantRestartKeepsState | MutantResumeResetsState | MutantAllowBareSupervise | MutantSkipPostStop
+    | ShareAttempt | MutantAllowSharing | MutantPoisonBorrow | MutantRestartKeepsState | MutantResumeResetsState | MutantAllowBareSupervise | MutantSkipPostStop
 
   // fraktor-added: One actor per walk.
   var state: State
@@ -44,7 +44,7 @@ module typed_stateful_behavior_contract {
   // fraktor-added: No instance or signal yet.
   pure val initial: State = {
     phase: Unspawned, strategy: Unsupervised, gen: 0, count: 0, borrowed: false, reentrantRejected: 0,
-    preRestarts: 0, postStops: 0, lastSignalCount: 0, bareSuperviseRejected: false,
+    preRestarts: 0, postStops: 0, lastSignalCount: 0, bareSuperviseRejected: false, foreignRejected: false,
   }
 
   // fraktor-added: Record one command and its result.
@@ -83,6 +83,13 @@ module typed_stateful_behavior_contract {
     record(TransitionNew, { ...state, gen: state.gen + 1, count: 0 }),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorThreadSpec.scala:244-278
+  // A second actor runs the same instance after the owner has received a message.
+  action shareAttempt: bool = all {
+    state.phase == Running, state.strategy == Unsupervised, state.count > 0, not(state.foreignRejected),
+    record(ShareAttempt, { ...state, foreignRejected: true }),
+  }
+
   // fraktor-added: Nested dispatch fails while the outer handler owns the borrow.
   action reentrantAttempt: bool = all {
     state.phase == Running,
@@ -111,8 +118,12 @@ module typed_stateful_behavior_contract {
   action step: bool = any {
     spawn(Resume, SpawnResume), spawn(Restart, SpawnRestart), spawn(Stop, SpawnStop),
     spawn(Unsupervised, SpawnUnsupervised), rejectBareSupervise, mutateSame, mutateUnhandled,
-    transitionNew, reentrantAttempt, failAfterMutate, stopSelf,
+    transitionNew, reentrantAttempt, shareAttempt, failAfterMutate, stopSelf,
   }
+
+  // fraktor-added: A second actor can mutate the owner's count without a context check.
+  action mutantAllowSharing: bool =
+    record(MutantAllowSharing, { ...state, count: state.count + 1, foreignRejected: false })
 
   // fraktor-added: Negative control for PoisonBorrow.
   action mutantPoisonBorrow: bool = record(MutantPoisonBorrow, { ...state, count: state.count + 1, borrowed: true })
@@ -145,9 +156,13 @@ module typed_stateful_behavior_contract {
     (state.strategy == Resume and Set(FailAfterMutate, MutantResumeResetsState).contains(lastAction))
       implies (state.count > 0 and state.preRestarts == 0)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/AbstractBehavior.scala:82-104
+  val onlyOwnerCanRun: bool =
+    Set(ShareAttempt, MutantAllowSharing).contains(lastAction) implies state.foreignRejected
+
   // fraktor-added: Conjunction of the observable guarantees.
   val invariant: bool = and {
-    borrowReleasedAtQuiescence, stoppedReceivedPostStop, restartFreshCount, resumeRetainsMutation,
+    onlyOwnerCanRun, borrowReleasedAtQuiescence, stoppedReceivedPostStop, restartFreshCount, resumeRetainsMutation,
     state.count >= 0, state.gen >= 0,
     Set(RejectBareSupervise, MutantAllowBareSupervise).contains(lastAction) implies state.bareSuperviseRejected,
   }
@@ -157,12 +172,14 @@ module typed_stateful_behavior_contract {
     .expect(state.gen == 1 and state.count == 3 and invariant)
 
   // fraktor-added: Replay witness for restartDeliversPreRestartAndResetsState.
-  run restartDeliversPreRestartAndResetsStateTest = init.then(spawn(Restart, SpawnRestart)).then(mutateSame).then(failAfterMutate)
-    .expect(state.gen == 2 and state.count == 0 and state.lastSignalCount == 2 and invariant)
+  run restartDeliversPreRestartAndResetsStateTest = init.then(spawn(Restart, SpawnRestart))
+    .then(mutateSame).then(reentrantAttempt).then(failAfterMutate)
+    .expect(state.reentrantRejected == 1 and state.gen == 2 and state.count == 0 and state.lastSignalCount == 2 and invariant)
 
   // fraktor-added: Replay witness for stopDeliversPostStopWithMutatedState.
-  run stopDeliversPostStopWithMutatedStateTest = init.then(spawn(Stop, SpawnStop)).then(mutateSame).then(failAfterMutate)
-    .expect(state.phase == Stopped and state.lastSignalCount == 2 and invariant)
+  run stopDeliversPostStopWithMutatedStateTest = init.then(spawn(Stop, SpawnStop))
+    .then(mutateSame).then(reentrantAttempt).then(failAfterMutate)
+    .expect(state.reentrantRejected == 1 and state.phase == Stopped and state.lastSignalCount == 2 and invariant)
 
   // fraktor-added: Replay witness for unsupervisedFailure.
   run unsupervisedFailureTest = init.then(spawn(Unsupervised, SpawnUnsupervised)).then(failAfterMutate)
@@ -179,6 +196,21 @@ module typed_stateful_behavior_contract {
   // fraktor-added: Replay witness for bareSuperviseRejected.
   run bareSuperviseRejectedTest = init.then(rejectBareSupervise)
     .expect(state.bareSuperviseRejected and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorThreadSpec.scala:244-278
+  run sharingPreservesOwnerTest = init.then(spawn(Unsupervised, SpawnUnsupervised))
+    .then(mutateSame).then(shareAttempt).then(mutateSame)
+    .expect(state.foreignRejected and state.count == 2 and state.gen == 1 and invariant)
+
+  // fraktor-added: A supervisor for another failure type leaves the nested borrow error to the caller.
+  run supervisedReentryTest = init.then(spawn(Resume, SpawnResume))
+    .then(reentrantAttempt).then(mutateSame).then(failAfterMutate)
+    .expect(state.reentrantRejected == 1 and state.count == 2 and state.gen == 1 and invariant)
+
+  // fraktor-added: Dropping the owner check permits cross-actor mutation.
+  run mutantAllowSharingTest = init.then(spawn(Unsupervised, SpawnUnsupervised))
+    .then(mutateSame).then(mutantAllowSharing)
+    .expect(not(invariant))
 
   // fraktor-added: Replay witness for mutantPoisonBorrow.
   run mutantPoisonBorrowTest = init.then(spawn(Resume, SpawnResume)).then(mutantPoisonBorrow)

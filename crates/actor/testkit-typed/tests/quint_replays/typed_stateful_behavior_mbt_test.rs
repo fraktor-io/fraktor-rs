@@ -21,7 +21,6 @@
 use std::{
   cell::Cell,
   io, panic,
-  path::Path,
   sync::{
     atomic::{AtomicU32, Ordering},
     Arc,
@@ -37,11 +36,12 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ReentrantBehaviorBorrowError, Signal, SupervisorStrategy},
+  context::WrongActorContextError,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestError};
 use quint_connect::{
-  runner::{run_test, Config, TestConfig},
+  runner::{run_test, Config as TestRunner, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
 };
 use serde::{Deserialize, Serialize};
@@ -83,6 +83,7 @@ struct Observed {
   post_stops: u32,
   last_signal_count: u32,
   bare_supervise_rejected: bool,
+  foreign_rejected: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -108,6 +109,7 @@ impl Host {
 
 #[derive(Clone, Copy)]
 enum Command {
+  Share,
   Read,
   Increment,
   Decline,
@@ -119,6 +121,7 @@ enum Command {
 
 #[derive(Debug)]
 enum Event {
+  Instance(Behavior<Command>),
   Reading(u32, u32),
   Rejected,
   PreRestart(u32),
@@ -132,6 +135,7 @@ fn counter(starts: Arc<AtomicU32>, events: ActorRef<Event>) -> Behavior<Command>
     Cell::new(0),
     move |count, ctx, command| {
       match command {
+        | Command::Share => events.tell(Event::Instance(ctx.current_behavior())),
         | Command::Read => events.tell(Event::Reading(generation, count.get())),
         | Command::Increment => count.set(count.get() + 1),
         | Command::Decline => {
@@ -174,20 +178,49 @@ struct Actor {
 }
 
 impl Actor {
-  fn spawn(host: Host, strategy: Strategy) -> Self {
+  fn spawn(host: Host, strategy: Strategy, unwind: bool) -> Self {
     let kit = ActorTestKit::with_setup("StatefulBehaviorReplay", host.setup());
     let events = kit.create_test_probe();
     let reply = events.actor_ref().clone();
     let starts = Arc::new(AtomicU32::new(0));
     let factory = Behaviors::setup(move |_| counter(starts.clone(), reply.clone()));
-    let behavior = match strategy {
-      | Strategy::Unsupervised => factory,
-      | Strategy::Resume => Behaviors::supervise(factory).on_failure_any(SupervisorStrategy::resume()),
-      | Strategy::Restart => Behaviors::supervise(factory).on_failure_any(SupervisorStrategy::restart()),
-      | Strategy::Stop => Behaviors::supervise(factory).on_failure_any(SupervisorStrategy::stop()),
+    let supervisor = match strategy {
+      | Strategy::Unsupervised => None,
+      | Strategy::Resume => Some(SupervisorStrategy::resume()),
+      | Strategy::Restart => Some(SupervisorStrategy::restart().into()),
+      | Strategy::Stop => Some(SupervisorStrategy::stop()),
+    };
+    // Match the injected failure only. Nested dispatch must return the typed
+    // borrow error to the outer handler under each supervision strategy.
+    let behavior = match supervisor {
+      | None => factory,
+      | Some(strategy) if unwind => factory.on_failure::<&'static str>(strategy),
+      | Some(strategy) => factory.on_failure::<TestError>(strategy),
     };
     let target = kit.spawn(behavior);
     Self { kit, events, target }
+  }
+
+  fn share(&self) -> bool {
+    self.target.tell(Command::Share);
+    let Event::Instance(shared) = self.events.receive_message() else {
+      panic!("the owner must provide its current behavior");
+    };
+    let result = self.kit.create_test_probe::<bool>();
+    let reply = result.actor_ref().clone();
+    // Interpret the actual instance with a second actor's context to inspect the
+    // typed failure directly, before the adapter converts it to a log event.
+    let other = self.kit.spawn(Behaviors::receive(move |ctx, _: Command| {
+      let message = shared.interpret_message(ctx, Command::Increment);
+      let signal = shared.interpret_signal(ctx, &Signal::PostStop);
+      reply.tell(
+        message.is_err_and(|e| e.is::<WrongActorContextError>())
+          && signal.is_err_and(|e| e.is::<WrongActorContextError>()),
+      );
+      Behaviors::stopped()
+    }));
+    other.tell(Command::Increment);
+    result.receive_message()
   }
 
   fn observe(&self, state: &mut Observed, stopping: bool) {
@@ -203,6 +236,7 @@ impl Actor {
           state.pre_restarts += 1;
           state.last_signal_count = count;
         },
+        | Event::Instance(_) => panic!("unexpected shared instance while observing state"),
         | Event::Rejected => state.reentrant_rejected += 1,
         | Event::Reading(generation, count) => {
           state.generation = generation;
@@ -235,7 +269,7 @@ struct MutableDriver {
 impl MutableDriver {
   fn spawn(&mut self, strategy: Strategy) {
     self.state.strategy = strategy;
-    let actor = Actor::spawn(self.host, strategy);
+    let actor = Actor::spawn(self.host, strategy, self.unwind);
     actor.observe(&mut self.state, false);
     self.actor = Some(actor);
   }
@@ -270,6 +304,11 @@ impl ReplayDriver for MutableDriver {
       | "MutateSame" => self.deliver(Command::Increment),
       | "MutateUnhandled" => self.deliver(Command::Decline),
       | "TransitionNew" => self.deliver(Command::Replace),
+      | "ShareAttempt" | "MutantAllowSharing" => {
+        let actor = self.actor.as_ref().expect("spawned owner");
+        self.state.foreign_rejected = actor.share();
+        actor.observe(&mut self.state, false);
+      },
       | "ReentrantAttempt" => self.deliver(Command::Reenter),
       | "StopSelf" | "MutantSkipPostStop" => self.deliver(Command::Stop),
       | "FailAfterMutate" | "MutantPoisonBorrow" | "MutantRestartKeepsState" | "MutantResumeResetsState" => {
@@ -312,25 +351,20 @@ impl State<MutableDriver> for Observed {
 
 fn replay(run: &str, host: Host, unwind: bool) -> Walks {
   let (recorder, walks) = Recorder::over(MutableDriver { host, unwind, actor: None, state: Observed::default() });
-  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
-    | ReplayMode::Cache => ItfRunner::replay_entry(
-      Path::new(env!("CARGO_MANIFEST_DIR")),
-      &format!("typed_stateful_behavior_contract/{run}"),
-      recorder,
-    ),
-    | ReplayMode::Live => run_test(
-      recorder,
-      Config {
-        test_name: format!("typed_stateful_behavior_contract {run} {host:?} unwind={unwind}"),
-        gen_config: TestConfig {
-          spec: SPEC.to_owned(),
-          main: None,
-          test: run.to_owned(),
-          max_samples: Some(1),
-          seed: SEED.to_owned(),
-        },
-      },
-    ),
+  let config = TestRunner {
+    test_name: format!("typed_stateful_behavior_contract {run} {host:?} unwind={unwind}"),
+    gen_config: TestConfig {
+      spec: SPEC.to_string(),
+      main: None,
+      test: run.to_owned(),
+      max_samples: Some(1),
+      seed: SEED.to_owned(),
+    },
+  };
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, recorder)
+  } else {
+    run_test(recorder, config)
   };
   walks.finish(outcome)
 }
@@ -345,6 +379,8 @@ fn typed_stateful_behavior_contract_matches_quint_spec() {
       ("stopDeliversPostStopWithMutatedStateTest", "FailAfterMutate"),
       ("unsupervisedFailureTest", "FailAfterMutate"),
       ("reentrantRejectsAndPreservesOuterBorrowTest", "StopSelf"),
+      ("sharingPreservesOwnerTest", "ShareAttempt"),
+      ("supervisedReentryTest", "ReentrantAttempt"),
       ("transitionAndUnhandledTest", "TransitionNew"),
       ("bareSuperviseRejectedTest", "RejectBareSupervise"),
     ] {
@@ -364,6 +400,7 @@ fn typed_stateful_behavior_contract_rejects_each_mutant() {
     for (action, fields) in [
       ("MutantPoisonBorrow", &["borrowed"][..]),
       ("MutantRestartKeepsState", &["count", "gen"]),
+      ("MutantAllowSharing", &["count", "foreignRejected"]),
       ("MutantResumeResetsState", &["count"]),
       ("MutantAllowBareSupervise", &["bareSuperviseRejected"]),
       ("MutantSkipPostStop", &["postStops"]),

@@ -49,6 +49,8 @@ pub trait ClassicActorContextOps {
   ///
   /// Panics when this actor is stopping, or when the kernel refuses `props`,
   /// as Pekko throws.
+  /// Also panics if [`PropsAdapter::props`] cannot supervise the behavior.
+  /// Construct mutable instances inside `Behaviors::setup`.
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>;
 
   /// Spawns `behavior` as a child of this actor named `name`.
@@ -60,6 +62,11 @@ pub trait ClassicActorContextOps {
   /// Returns [`ActorCreationError`] when the kernel refuses the child, as
   /// Pekko throws: the name is invalid or taken, this actor is stopping, or
   /// `props` are not configured.
+  ///
+  /// # Panics
+  ///
+  /// Panics if [`PropsAdapter::props`] cannot supervise the behavior, including a
+  /// mutable instance supplied directly. Construct it inside `Behaviors::setup`.
   fn spawn<T: Clone + Send + Sync + 'static>(
     &mut self,
     behavior: Behavior<T>,

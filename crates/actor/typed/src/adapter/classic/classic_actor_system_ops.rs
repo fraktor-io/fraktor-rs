@@ -69,6 +69,8 @@ pub trait ClassicActorSystemOps {
   /// as Pekko throws. Use [`spawn`](Self::spawn) to get an error instead. A
   /// typed adapter that could not be created does not fail this call, see
   /// [`spawn`](Self::spawn).
+  /// Also panics if [`PropsAdapter::props`] cannot supervise the behavior.
+  /// Construct mutable instances inside `Behaviors::setup`.
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>;
 
   /// Spawns `behavior` as a child of the user guardian named `name`.
@@ -88,6 +90,11 @@ pub trait ClassicActorSystemOps {
   /// Returns [`ActorCreationError`] when the system refuses the actor, as
   /// Pekko throws: the name is invalid or taken, the system is stopping, or
   /// `props` are not configured.
+  ///
+  /// # Panics
+  ///
+  /// Panics if [`PropsAdapter::props`] cannot supervise the behavior, including a
+  /// mutable instance supplied directly. Construct it inside `Behaviors::setup`.
   fn spawn<T: Clone + Send + Sync + 'static>(
     &mut self,
     behavior: Behavior<T>,

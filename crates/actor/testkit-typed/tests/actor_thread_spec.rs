@@ -17,14 +17,14 @@
 //! Runtime substitute tests for Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/ActorThreadSpec.scala`.
 //!
-//! Compile-time borrow-checker invariants (cases 1-4 and 7-9) are verified by
+//! Compile-time borrow-checker invariants (cases 1-4 and 7-8) are verified by
 //! `compile_fail` doctests on `Behaviors::setup`, `Behaviors::receive`, and
 //! `ExtensibleBehavior`. This file covers the runtime invariants for cases 2-3
 //! (a task of the actor's execution context runs while the actor is in its
 //! turn, and after the actor has stopped), cases 5-6 (message adapter and ask
 //! response mapper execution on the target actor's receive thread) and cases
-//! 7-9 (shared `ExtensibleBehavior` instances receive each actor's own
-//! `ActorContext`).
+//! 7-8 (shared `ExtensibleBehavior` instances receive each actor's own
+//! `ActorContext`). Case 9 checks that a mutable instance refuses a second actor.
 
 use std::{
   sync::{
@@ -39,9 +39,9 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
-  context::ActorContext,
+  context::{ActorContext, WrongActorContextError},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestKitSettings};
 
 #[derive(Clone, Debug)]
 struct EchoMsg {
@@ -193,7 +193,7 @@ impl ExtensibleBehavior<ActorRef<String>> for ReportSelfPathBehavior {
   }
 }
 
-// Substitute for ActorThreadSpec.scala:189-278 (AbstractBehavior replaced by ExtensibleBehavior).
+// Substitute for ActorThreadSpec.scala:189-242 using a stateless ExtensibleBehavior.
 #[test]
 fn shared_extensible_behavior_receives_distinct_actor_context_self_paths() {
   let mut kit = ActorTestKit::new("ActorThreadSpecSharedExtensible");
@@ -215,4 +215,28 @@ fn shared_extensible_behavior_receives_distinct_actor_context_self_paths() {
   assert_eq!(path2, ref2.path().to_string());
   assert_ne!(path1, path2);
   kit.shutdown_test_kit();
+}
+
+// ActorThreadSpec.scala:244-278 and SupervisionSpec.scala:1557-1580.
+// Sequential dispatch distinguishes wrong ownership from overlapping borrows.
+#[test]
+fn sharing_one_mutable_behavior_rejects_the_second_actor() {
+  let kit = ActorTestKit::new("MutableOwner");
+  let probe = kit.create_test_probe::<u32>();
+  let reply = probe.actor_ref().clone();
+  let shared = Behaviors::receive_mut(0, move |state, _, value: u32| {
+    *state += value;
+    reply.tell(*state);
+    Behaviors::same()
+  });
+  let owner = kit.spawn(shared.clone());
+  let other = kit.spawn(shared);
+  owner.tell(1);
+  assert_eq!(probe.receive_message(), 1);
+  LoggingTestKit::error_cause::<WrongActorContextError>().with_occurrences(2).expect(kit.system(), || {
+    other.tell(10);
+    probe.expect_terminated(&other);
+  });
+  owner.tell(1);
+  assert_eq!(probe.receive_message(), 2, "foreign delivery must not mutate the owner's state");
 }

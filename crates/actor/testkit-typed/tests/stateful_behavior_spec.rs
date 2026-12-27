@@ -25,11 +25,14 @@ use fraktor_actor_typed::{
     Behavior, Behaviors, DeathPactException, MessageAdaptionFailure, ReentrantBehaviorBorrowError, Signal,
     SupervisorStrategy, Terminated,
   },
+  context::WrongActorContextError,
+  routing::Routers,
   stash::StashBuffer,
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
   behavior_test_kit::{BehaviorTestKit, TestInbox},
+  logging_test_kit::LoggingTestKit,
   ManualTime, TestError,
 };
 
@@ -312,4 +315,45 @@ fn mismatch_fails_before_the_handler_and_backoff_restarts_with_fresh_state() {
   time.time_passes(delay);
   actor.tell(0);
   assert_eq!(seen.receive_message(), ("count", 1));
+}
+
+#[test]
+fn a_signal_binds_the_instance_even_without_a_signal_handler() {
+  let shared = Behaviors::receive_mut_message_with_same(0, |n, m: u32| *n += m);
+  let mut first = BehaviorTestKit::named(shared.clone(), "owner");
+  let mut second = BehaviorTestKit::named(shared, "other");
+  first.try_signal(&Signal::PreRestart).unwrap();
+  let rejected = second.try_run(1).expect_err("a signal already bound the instance to the first actor");
+  assert!(rejected.is::<WrongActorContextError>());
+  first.try_run(2).unwrap();
+}
+
+#[test]
+fn a_new_incarnation_with_the_same_path_cannot_take_over_the_instance() {
+  let shared = Behaviors::receive_mut_message_with_same((), |_, ()| {});
+  let mut owner = BehaviorTestKit::named(shared.clone(), "same-name");
+  owner.run(());
+  let mut replacement = BehaviorTestKit::named(shared, "same-name");
+  let error = replacement.try_signal(&Signal::PostStop).unwrap_err();
+  assert!(error.is::<WrongActorContextError>());
+}
+
+#[test]
+fn a_pool_cannot_share_a_mutable_instance_between_routees() {
+  let kit = ActorTestKit::new("MutablePool");
+  let seen = kit.create_test_probe::<u32>();
+  let reply = seen.actor_ref().clone();
+  let shared = Behaviors::receive_mut(0, move |count, _, increment: u32| {
+    *count += increment;
+    reply.tell(*count);
+    Behaviors::same()
+  });
+  let pool = kit.spawn(Routers::pool(2, shared).into());
+  pool.tell(1);
+  assert_eq!(seen.receive_message(), 1);
+  LoggingTestKit::error_cause::<WrongActorContextError>().with_occurrences(2).expect(kit.system(), || {
+    pool.tell(10);
+  });
+  pool.tell(1);
+  assert_eq!(seen.receive_message(), 2);
 }

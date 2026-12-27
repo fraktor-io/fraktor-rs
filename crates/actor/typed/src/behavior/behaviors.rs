@@ -401,21 +401,14 @@ impl Behaviors {
   /// }
   /// ```
   ///
-  /// The context cannot escape into the state.
+  /// The first message or signal binds the instance to its actor. A different actor
+  /// receives [`WrongActorContextError`](crate::context::WrongActorContextError) before either
+  /// handler runs. In a pool, pass a setup factory so each routee owns its state.
   ///
-  /// ```compile_fail
-  /// use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext};
+  /// A reference borrowed from the context cannot escape into the state, even
+  /// when the state itself is `Send`.
   ///
-  /// let state: Option<&'static mut dyn ActorContext<()>> = None;
-  /// Behaviors::receive_mut(state, |state, ctx, ()| {
-  ///   *state = Some(ctx);
-  ///   Behaviors::same()
-  /// });
-  /// ```
-  ///
-  /// Even a thread-safe reference borrowed from the context is limited to the call.
-  ///
-  /// ```compile_fail
+  /// ```compile_fail,E0521
   /// use fraktor_actor_typed::behavior::Behaviors;
   ///
   /// Behaviors::receive_mut(None::<&'static str>, |name, ctx, ()| {
