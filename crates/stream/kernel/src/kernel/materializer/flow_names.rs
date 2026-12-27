@@ -17,7 +17,7 @@
 //! Sequential actor name generator for materialized flows (`FlowNames` / `SeqActorName`,
 //! `ActorMaterializerImpl.scala:185-190`, `PhasedFusingActorMaterializer.scala:452-454,507`).
 
-use alloc::{format, string::String};
+use alloc::{borrow::Cow, format, string::String};
 
 use fraktor_actor_kernel::kernel::sync::SharedU64;
 use portable_atomic::Ordering;
@@ -28,7 +28,7 @@ use crate::kernel::sync::Arc;
 /// counter across derived prefix copies (`SeqActorNameImpl.copy`).
 #[derive(Clone, Debug)]
 pub(crate) struct FlowNames {
-  prefix: String,
+  prefix: Cow<'static, str>,
   counter: Arc<SharedU64>,
 }
 
@@ -36,23 +36,17 @@ impl FlowNames {
   /// Default flow name prefix (`MaterializerGuardian.scala:56`).
   pub(crate) const DEFAULT_PREFIX: &'static str = "flow";
 
-  /// Creates a new generator starting at 0 with `prefix`.
-  #[must_use]
-  pub(crate) fn new(prefix: impl Into<String>) -> Self {
-    Self { prefix: prefix.into(), counter: Arc::new(SharedU64::new(0)) }
-  }
-
-  /// Creates a new generator with the default `"flow"` prefix.
+  /// Creates a new generator starting at 0 with the default `"flow"` prefix.
   #[must_use]
   pub(crate) fn defaults() -> Self {
-    Self::new(Self::DEFAULT_PREFIX)
+    Self { prefix: Cow::Borrowed(Self::DEFAULT_PREFIX), counter: Arc::new(SharedU64::new(0)) }
   }
 
   /// Returns a derived generator with `prefix` sharing the same atomic counter
   /// (`PhasedFusingActorMaterializer.scala:452`).
   #[must_use]
   pub(crate) fn with_prefix(&self, prefix: impl Into<String>) -> Self {
-    Self { prefix: prefix.into(), counter: self.counter.clone() }
+    Self { prefix: Cow::Owned(prefix.into()), counter: self.counter.clone() }
   }
 
   /// Returns a generator preserving the current prefix while sharing `counter`

@@ -17,7 +17,7 @@
 //! Execution shell managed by [`ActorGraphInterpreter`](super::ActorGraphInterpreter)
 //! (`ActorGraphInterpreter.scala:681-943`).
 
-use alloc::{string::String, vec::Vec};
+use alloc::{borrow::Cow, string::String, vec::Vec};
 use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
@@ -44,7 +44,7 @@ const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 /// Represents a single fused graph interpreter shell hosted inside an island actor.
 pub struct GraphInterpreterShell {
   id: u64,
-  name: String,
+  name: Cow<'static, str>,
   initialized: bool,
   start_batch_pending: bool,
   completed: bool,
@@ -72,9 +72,13 @@ impl GraphInterpreterShell {
   /// Creates a new uninitialized shell with `id` and `name`.
   #[must_use]
   pub fn new(id: u64, name: impl Into<String>) -> Self {
+    Self::named(id, Cow::Owned(name.into()))
+  }
+
+  const fn named(id: u64, name: Cow<'static, str>) -> Self {
     Self {
       id,
-      name: name.into(),
+      name,
       initialized: false,
       start_batch_pending: false,
       completed: false,
@@ -92,7 +96,12 @@ impl GraphInterpreterShell {
   /// Creates a new uninitialized shell hosting a live [`GraphInterpreter`].
   #[must_use]
   pub fn with_interpreter(id: u64, name: impl Into<String>, interpreter: GraphInterpreter) -> Self {
-    Self { interpreter: Some(interpreter), ..Self::new(id, name) }
+    Self::with_interpreter_cow(id, Cow::Owned(name.into()), interpreter)
+  }
+
+  /// Creates a new uninitialized shell hosting `interpreter`, without copying a constant `name`.
+  pub(crate) fn with_interpreter_cow(id: u64, name: Cow<'static, str>, interpreter: GraphInterpreter) -> Self {
+    Self { interpreter: Some(interpreter), ..Self::named(id, name) }
   }
 
   /// Configures `shellEventLimit = max(1, input_buffer_max) * 16`
@@ -140,6 +149,11 @@ impl GraphInterpreterShell {
   #[must_use]
   pub const fn has_interpreter(&self) -> bool {
     self.interpreter.is_some()
+  }
+
+  /// Returns whether this shell has a [`StageTimerRegistry`], which needs a timer waker.
+  pub(crate) const fn has_timers(&self) -> bool {
+    self.timers.is_some()
   }
 
   /// Returns whether this shell has completed `init`.
@@ -219,11 +233,13 @@ impl GraphInterpreterShell {
     }
   }
 
-  pub(crate) fn bind_wakers(&self, host: &AsyncInputHost, timer_waker: Arc<dyn Fn() + Send + Sync>) {
+  /// Binds the async inputs to `host` and, when this shell [has timers](Self::has_timers), its timers
+  /// to `timer_waker`.
+  pub(crate) fn bind_wakers(&self, host: &AsyncInputHost, timer_waker: Option<Arc<dyn Fn() + Send + Sync>>) {
     if let Some(interpreter) = self.interpreter.as_ref() {
       interpreter.bind_async_host(host);
     }
-    if let Some(timers) = self.timers.as_ref() {
+    if let (Some(timers), Some(timer_waker)) = (self.timers.as_ref(), timer_waker) {
       timers.set_waker(timer_waker);
     }
   }

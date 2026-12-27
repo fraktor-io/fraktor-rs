@@ -5936,6 +5936,15 @@
     ],
     "scope": "MapAsyncPartitionedStage::new holds each key until emission. PartitionOrder::Ordered waits for the input head, while PartitionOrder::Unordered emits a ready key on demand. Cancellation prevents late output and queued starts."
   },
+  "stream-materializer-default-attributes": {
+    "mbt": [
+      "stream-attributes-resolution"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/attributes_resolution_contract.qnt#invariant"
+    ],
+    "scope": "StreamMaterializer::default_attributes is the root scope of the replay: the default dispatcher and the default input buffer, which the attributes of the graph, of a stage and of a fromMaterializer flow override, and which the next graph run by the same materializer finds unchanged."
+  },
   "stream-materializer-supervisor": {
     "mbt": [
       "stream-actor-ref-materializer-supervisor"

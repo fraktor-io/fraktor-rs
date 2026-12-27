@@ -25,6 +25,7 @@ mod short_circuit_event;
 mod snapshot_request;
 
 pub use actor_graph_interpreter::ActorGraphInterpreter;
+pub(crate) use actor_graph_interpreter::ActorShared;
 pub(crate) use actor_graph_interpreter_command::ActorGraphInterpreterCommand;
 pub(crate) use boundary_envelope::BoundaryEnvelope;
 pub use detacher_logic::DetacherLogic;

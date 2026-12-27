@@ -19,6 +19,7 @@
 //! and abrupt `postStop` (`ActorGraphInterpreter.scala:944-1082`).
 
 use alloc::{
+  borrow::Cow,
   boxed::Box,
   collections::VecDeque,
   string::{String, ToString},
@@ -52,41 +53,124 @@ mod tests;
 
 type StopCleanup = Box<dyn FnOnce() + Send>;
 
-struct ActiveTurnGuard(Arc<AtomicUsize>);
+#[derive(Default)]
+struct ActorSharedState {
+  host_actor: Option<ActorRef>,
+  new_shells: Vec<GraphInterpreterShell>,
+  /// Allocated by the first event, as an island without short-circuited input needs none
+  /// (`ActorGraphInterpreter.scala:973-977`).
+  short_circuit: Option<VecDeque<ShortCircuitEvent>>,
+}
+
+impl ActorSharedState {
+  /// Queues `event` and returns how many events wait (`enqueueToShortCircuit`, `:975-978`).
+  fn enqueue(&mut self, event: ShortCircuitEvent) -> usize {
+    let buffer = self.short_circuit.get_or_insert_with(VecDeque::new);
+    buffer.push_back(event);
+    buffer.len()
+  }
+}
+
+/// What an island actor shares with its [`SubFusingActorMaterializer`] and its async inputs.
+///
+/// Every value that leaves the state is moved out of the critical section and dropped after it.
+pub(crate) struct ActorShared {
+  /// The execution context that runs a turn of the actor, incremented by one, or 0 between turns.
+  active_context_id: AtomicUsize,
+  state: LockCell<ActorSharedState>,
+}
+
+impl ActorShared {
+  fn new() -> Self {
+    Self { active_context_id: AtomicUsize::new(0), state: LockCell::new(ActorSharedState::default()) }
+  }
+
+  /// Returns the island actor while it runs.
+  pub(crate) fn host_actor(&self) -> Option<ActorRef> {
+    self.state.with(|state| state.host_actor.clone())
+  }
+
+  fn set_host_actor(&self, host_actor: ActorRef) {
+    let previous = self.state.with(|state| state.host_actor.replace(host_actor));
+    drop(previous);
+  }
+
+  /// Queues `shell` and the `Resume` that starts it (`registerShell`, `:980-984`).
+  fn register_shell(&self, shell: GraphInterpreterShell) {
+    self.state.with(|state| {
+      state.new_shells.push(shell);
+      state.enqueue(ShortCircuitEvent::Resume);
+    });
+  }
+
+  fn take_new_shells(&self) -> Vec<GraphInterpreterShell> {
+    self.state.with(|state| mem::take(&mut state.new_shells))
+  }
+
+  fn new_shell_count(&self) -> usize {
+    self.state.with(|state| state.new_shells.len())
+  }
+
+  fn enqueue(&self, event: ShortCircuitEvent) -> usize {
+    self.state.with(|state| state.enqueue(event))
+  }
+
+  fn pop_event(&self) -> Option<ShortCircuitEvent> {
+    self.state.with(|state| state.short_circuit.as_mut().and_then(VecDeque::pop_front))
+  }
+
+  fn event_count(&self) -> usize {
+    self.state.with(|state| state.short_circuit.as_ref().map_or(0, VecDeque::len))
+  }
+
+  /// Removes the queued `ResumeShell` events of `shell_id`, which hold nothing but the identifier.
+  fn remove_resume(&self, shell_id: u64) {
+    self.state.with(|state| {
+      if let Some(buffer) = state.short_circuit.as_mut() {
+        buffer.retain(|event| !matches!(event, ShortCircuitEvent::ResumeShell(id) if *id == shell_id));
+      }
+    });
+  }
+
+  /// Forgets the actor and drops the shells and events that still wait.
+  fn clear(&self) {
+    let remaining = self.state.with(mem::take);
+    drop(remaining);
+  }
+
+  fn is_same_actor_turn(&self) -> bool {
+    let active = self.active_context_id.load(Ordering::Acquire);
+    if active == 0 {
+      return false;
+    }
+    execution_host().context_id().is_some_and(|id| id.wrapping_add(1) == active)
+  }
+}
+
+struct ActiveTurnGuard(Arc<ActorShared>);
 
 impl ActiveTurnGuard {
-  fn enter(slot: &Arc<AtomicUsize>) -> Self {
+  fn enter(shared: &Arc<ActorShared>) -> Self {
     let encoded = execution_host().context_id().map_or(0, |id| id.wrapping_add(1));
-    slot.store(encoded, Ordering::Release);
-    Self(slot.clone())
+    shared.active_context_id.store(encoded, Ordering::Release);
+    Self(shared.clone())
   }
 }
 
 impl Drop for ActiveTurnGuard {
   fn drop(&mut self) {
-    self.0.store(0, Ordering::Release);
+    self.0.active_context_id.store(0, Ordering::Release);
   }
-}
-
-fn is_same_actor_turn(active_context_id: &AtomicUsize) -> bool {
-  let active = active_context_id.load(Ordering::Acquire);
-  if active == 0 {
-    return false;
-  }
-  execution_host().context_id().is_some_and(|id| id.wrapping_add(1) == active)
 }
 
 /// Island actor state machine coordinating initial and subfused [`GraphInterpreterShell`]s.
 pub struct ActorGraphInterpreter {
-  dispatcher: String,
+  dispatcher: Cow<'static, str>,
   sync_processing_limit: u32,
   current_limit: u32,
   active_shells: Vec<GraphInterpreterShell>,
   new_shells: Vec<GraphInterpreterShell>,
-  shared_new_shells: Arc<LockCell<VecDeque<GraphInterpreterShell>>>,
-  short_circuit_buffer: Arc<LockCell<VecDeque<ShortCircuitEvent>>>,
-  active_context_id: Arc<AtomicUsize>,
-  host_actor: Arc<LockCell<Option<ActorRef>>>,
+  shared: Arc<ActorShared>,
   sub_fusing_materializer: Option<SubFusingActorMaterializer>,
   resume_pending: bool,
   resume_fire_timers: bool,
@@ -94,7 +178,8 @@ pub struct ActorGraphInterpreter {
   abrupt_stop: bool,
   aborted_shells: usize,
   scheduled_timer: Option<(i64, Arc<dyn Cancellable>)>,
-  timer_wake_scheduled: Arc<AtomicBool>,
+  /// Whether a `RescheduleTimers` is on its way. Allocated by the first shell with timers.
+  timer_wake_scheduled: Option<Arc<AtomicBool>>,
   /// Whether a `TimerTick` for a deadline that has passed is on its way.
   timer_tick_sent: bool,
   on_stop_cleanup: Option<StopCleanup>,
@@ -117,72 +202,54 @@ impl ActorGraphInterpreter {
   /// initializes (`ActorGraphInterpreter.scala:1003-1010`).
   #[must_use]
   pub fn new(dispatcher: impl Into<String>, sync_processing_limit: u32, initial_shell: GraphInterpreterShell) -> Self {
-    Self::build(dispatcher, sync_processing_limit, initial_shell, None)
+    Self::build(Cow::Owned(dispatcher.into()), sync_processing_limit, initial_shell, None)
   }
 
   /// Starts an island actor on `dispatcher` with a delegate [`StreamMaterializer`] so its
   /// [`SubFusingActorMaterializer`] is attached to `initial_shell` before `init()` runs
   /// (`ActorGraphInterpreter.scala:950`).
   pub(crate) fn with_materializer_init(
-    dispatcher: impl Into<String>,
+    dispatcher: impl Into<Cow<'static, str>>,
     sync_processing_limit: u32,
     initial_shell: GraphInterpreterShell,
     materializer: StreamMaterializer,
   ) -> Self {
-    Self::build(dispatcher, sync_processing_limit, initial_shell, Some(materializer))
+    Self::build(dispatcher.into(), sync_processing_limit, initial_shell, Some(materializer))
   }
 
   fn build(
-    dispatcher: impl Into<String>,
+    dispatcher: Cow<'static, str>,
     sync_processing_limit: u32,
     mut initial_shell: GraphInterpreterShell,
     delegate_materializer: Option<StreamMaterializer>,
   ) -> Self {
     let effective_limit = sync_processing_limit.max(1);
-    let shared_new_shells = Arc::new(LockCell::new(VecDeque::new()));
-    let short_circuit_buffer = Arc::new(LockCell::new(VecDeque::new()));
-    let active_context_id = Arc::new(AtomicUsize::new(0));
-    let host_actor = Arc::new(LockCell::new(None::<ActorRef>));
+    let shared = Arc::new(ActorShared::new());
     let sub_fusing_materializer = delegate_materializer.map(|delegate| {
-      let host_slot = host_actor.clone();
-      let active_ctx = active_context_id.clone();
-      let shared_shells = shared_new_shells.clone();
-      let short_circuit = short_circuit_buffer.clone();
+      let host = shared.clone();
       let fallback_ref = delegate.supervisor().map(|s| s.actor_ref().clone());
-      SubFusingActorMaterializer::new(delegate, host_slot.clone(), move |shell| {
-        let host = host_slot.with(|slot| slot.clone());
-        match host {
-          | Some(self_ref) if !is_same_actor_turn(&active_ctx) => {
-            let command = ActorGraphInterpreterCommand::RegisterShell(SendBox::new(Box::new(shell)));
-            self_ref.tell(command, self_ref.no_sender());
-            self_ref
-          },
-          | Some(self_ref) => {
-            shared_shells.with(|q| q.push_back(shell));
-            short_circuit.with(|buf| buf.push_back(ShortCircuitEvent::Resume));
-            self_ref
-          },
-          | None => {
-            shared_shells.with(|q| q.push_back(shell));
-            short_circuit.with(|buf| buf.push_back(ShortCircuitEvent::Resume));
-            fallback_ref.clone().expect("materializer has supervisor")
-          },
-        }
+      SubFusingActorMaterializer::new(delegate, shared.clone(), move |shell| match host.host_actor() {
+        | Some(self_ref) if !host.is_same_actor_turn() => {
+          let command = ActorGraphInterpreterCommand::RegisterShell(SendBox::new(Box::new(shell)));
+          self_ref.tell(command, self_ref.no_sender());
+          self_ref
+        },
+        | self_ref => {
+          host.register_shell(shell);
+          self_ref.or_else(|| fallback_ref.clone()).expect("materializer has supervisor")
+        },
       })
     });
     if let Some(sub_mat) = sub_fusing_materializer.clone() {
       initial_shell.set_sub_fusing_materializer(sub_mat);
     }
     Self {
-      dispatcher: dispatcher.into(),
+      dispatcher,
       sync_processing_limit: effective_limit,
       current_limit: effective_limit,
       active_shells: vec![initial_shell],
       new_shells: Vec::new(),
-      shared_new_shells,
-      short_circuit_buffer,
-      active_context_id,
-      host_actor,
+      shared,
       sub_fusing_materializer,
       resume_pending: false,
       resume_fire_timers: true,
@@ -190,7 +257,7 @@ impl ActorGraphInterpreter {
       abrupt_stop: false,
       aborted_shells: 0,
       scheduled_timer: None,
-      timer_wake_scheduled: Arc::new(AtomicBool::new(false)),
+      timer_wake_scheduled: None,
       timer_tick_sent: false,
       on_stop_cleanup: None,
     }
@@ -217,7 +284,7 @@ impl ActorGraphInterpreter {
   /// Returns the count of newly registered (uninitialized) subfused shells.
   #[must_use]
   pub fn new_shell_count(&self) -> usize {
-    self.new_shells.len() + self.shared_new_shells.with(|q| q.len())
+    self.new_shells.len() + self.shared.new_shell_count()
   }
 
   /// Returns remaining `SyncProcessingLimit` in the current turn.
@@ -229,7 +296,7 @@ impl ActorGraphInterpreter {
   /// Returns the number of events queued in `shortCircuitBuffer`.
   #[must_use]
   pub fn short_circuit_len(&self) -> usize {
-    self.short_circuit_buffer.with(|buf| buf.len())
+    self.shared.event_count()
   }
 
   /// Returns whether a `Resume` message has been scheduled to yield the actor turn.
@@ -262,10 +329,7 @@ impl ActorGraphInterpreter {
     if !self.actor_stopped {
       self.absorb_shared_new_shells();
       self.new_shells.push(shell);
-      let queued = self.short_circuit_buffer.with(|buf| {
-        buf.push_back(ShortCircuitEvent::Resume);
-        buf.len()
-      });
+      let queued = self.shared.enqueue(ShortCircuitEvent::Resume);
       if queued > self.sync_processing_limit as usize {
         self.resume_pending = true;
       }
@@ -356,11 +420,8 @@ impl ActorGraphInterpreter {
       }
       self.aborted_shells = aborted.len();
     }
-    drop(self.host_actor.with(Option::take));
     // What a shell registered while it was started here never starts.
-    let late = self.shared_new_shells.with(mem::take);
-    drop(late);
-    self.short_circuit_buffer.with(VecDeque::clear);
+    self.shared.clear();
     self.resume_pending = false;
     self.resume_fire_timers = true;
     aborted
@@ -381,8 +442,7 @@ impl ActorGraphInterpreter {
   }
 
   fn absorb_shared_new_shells(&mut self) {
-    let incoming: Vec<GraphInterpreterShell> = self.shared_new_shells.with(|q| q.drain(..).collect());
-    self.new_shells.extend(incoming);
+    self.new_shells.extend(self.shared.take_new_shells());
   }
 
   /// Captures every shell of this island, the newest unstarted one first
@@ -394,35 +454,39 @@ impl ActorGraphInterpreter {
   }
 
   fn init_sub_fusing_materializer(&mut self, context: &ActorContext<'_>) {
-    drop(self.host_actor.with(|slot| slot.replace(context.self_ref())));
+    self.shared.set_host_actor(context.self_ref());
   }
 
-  fn bind_shell(&self, shell: &mut GraphInterpreterShell, context: &ActorContext<'_>) {
+  fn bind_shell(&mut self, shell: &mut GraphInterpreterShell, context: &ActorContext<'_>) {
     if let Some(sub_mat) = self.sub_fusing_materializer.clone() {
       shell.set_sub_fusing_materializer(sub_mat);
     }
     let shell_id = shell.id();
     let to_actor = context.self_ref();
-    let active_ctx = self.active_context_id.clone();
-    let short_circuit = self.short_circuit_buffer.clone();
+    let shared = self.shared.clone();
     let host: AsyncInputHost = Arc::from(Box::new(move |input| {
       let envelope = BoundaryEnvelope::new(shell_id, input);
-      if is_same_actor_turn(&active_ctx) {
-        short_circuit.with(|buf| buf.push_back(ShortCircuitEvent::Boundary(envelope)));
+      if shared.is_same_actor_turn() {
+        shared.enqueue(ShortCircuitEvent::Boundary(envelope));
       } else {
         to_actor.tell(ActorGraphInterpreterCommand::BoundaryEvent(SendBox::new(envelope)), to_actor.no_sender());
       }
     }) as Box<dyn Fn(AsyncInput) + Send + Sync>);
 
-    let tt = context.self_ref();
-    let tf = self.timer_wake_scheduled.clone();
-    let timer_waker: Arc<dyn Fn() + Send + Sync> = Arc::from(Box::new(move || {
-      if !tf.swap(true, Ordering::AcqRel) {
-        tt.tell(ActorGraphInterpreterCommand::RescheduleTimers, tt.no_sender());
-      }
-    }) as Box<dyn Fn() + Send + Sync>);
-
+    let timer_waker = shell.has_timers().then(|| self.timer_waker(context));
     shell.bind_wakers(&host, timer_waker);
+  }
+
+  /// Creates the waker of a shell with timers. All of them share one flag, so that one
+  /// `RescheduleTimers` at a time is on its way.
+  fn timer_waker(&mut self, context: &ActorContext<'_>) -> Arc<dyn Fn() + Send + Sync> {
+    let to_actor = context.self_ref();
+    let scheduled = self.timer_wake_scheduled.get_or_insert_with(|| Arc::new(AtomicBool::new(false))).clone();
+    Arc::from(Box::new(move || {
+      if !scheduled.swap(true, Ordering::AcqRel) {
+        to_actor.tell(ActorGraphInterpreterCommand::RescheduleTimers, to_actor.no_sender());
+      }
+    }) as Box<dyn Fn() + Send + Sync>)
   }
 
   fn finish_shell_registration_in_actor(&mut self, context: &ActorContext<'_>) {
@@ -496,7 +560,7 @@ impl ActorGraphInterpreter {
       let self_ref = context.self_ref();
       self_ref.tell(ActorGraphInterpreterCommand::ResumeShell(shell_id), self_ref.no_sender());
     } else {
-      self.short_circuit_buffer.with(|buf| buf.push_back(ShortCircuitEvent::ResumeShell(shell_id)));
+      self.shared.enqueue(ShortCircuitEvent::ResumeShell(shell_id));
     }
   }
 
@@ -504,9 +568,7 @@ impl ActorGraphInterpreter {
   /// work is left. With no quota left the shell does not run, and its place in the queue stays.
   fn take_queued_resume(&self, shell_id: u64) {
     if self.current_limit > 0 {
-      self
-        .short_circuit_buffer
-        .with(|buf| buf.retain(|event| !matches!(event, ShortCircuitEvent::ResumeShell(id) if *id == shell_id)));
+      self.shared.remove_resume(shell_id);
     }
   }
 
@@ -531,7 +593,7 @@ impl ActorGraphInterpreter {
   fn short_circuit_batch(&mut self, context: &ActorContext<'_>) {
     while !self.actor_stopped && self.current_limit > 0 {
       self.absorb_shared_new_shells();
-      let Some(event) = self.short_circuit_buffer.with(VecDeque::pop_front) else {
+      let Some(event) = self.shared.pop_event() else {
         break;
       };
       match event {
@@ -558,7 +620,7 @@ impl ActorGraphInterpreter {
   /// Arms `Resume` for the events that the short-circuit buffer still holds. A shell that spent the
   /// limit has a `ResumeShell` of its own (`ActorGraphInterpreter.scala:1012-1025`).
   fn update_resume_pending(&mut self) {
-    let has_pending_work = !self.short_circuit_buffer.with(|buf| buf.is_empty());
+    let has_pending_work = self.shared.event_count() > 0;
     self.resume_pending =
       DriverResumeDecision::evaluate(self.actor_stopped, self.current_limit, has_pending_work, self.resume_pending)
         .is_resume_pending();
@@ -625,7 +687,7 @@ impl ActorGraphInterpreter {
 
 impl Actor for ActorGraphInterpreter {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
+    let _guard = ActiveTurnGuard::enter(&self.shared);
     self.init_sub_fusing_materializer(context);
     let mut initial = mem::take(&mut self.active_shells);
     for shell in &mut initial {
@@ -669,7 +731,7 @@ impl Actor for ActorGraphInterpreter {
       context.unhandled(message);
       return Ok(());
     };
-    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
+    let _guard = ActiveTurnGuard::enter(&self.shared);
     let was_resume_pending = self.resume_pending;
     match command {
       | ActorGraphInterpreterCommand::TimerTick => {
@@ -710,7 +772,9 @@ impl Actor for ActorGraphInterpreter {
         self.finalize_turn(context, was_resume_pending);
       },
       | ActorGraphInterpreterCommand::RescheduleTimers => {
-        self.timer_wake_scheduled.store(false, Ordering::Release);
+        if let Some(scheduled) = &self.timer_wake_scheduled {
+          scheduled.store(false, Ordering::Release);
+        }
         self.sync_timers(context);
       },
       | ActorGraphInterpreterCommand::Resume => {
@@ -731,7 +795,7 @@ impl Actor for ActorGraphInterpreter {
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
-    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
+    let _guard = ActiveTurnGuard::enter(&self.shared);
     self.tear_down();
     Ok(())
   }

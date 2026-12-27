@@ -112,7 +112,7 @@ fn drop_runs_tear_down_outside_lock_allowing_reentrant_access() {
       }));
 
   let lock = ObservedLock { lock: SpinLockFactory.new_lock(), inside };
-  let slot = UnstartedInterpreterSlot { slot: LockCell::with_lock(Box::new(lock), Some(actor)) };
+  let slot = UnstartedInterpreterSlot { slot: LockCell::with_lock(Box::new(lock), Some(Box::new(actor))) };
   waiting.with(|cell| *cell = Some(UnstartedInterpreterSlot::new(sibling)));
   drop(slot);
 

@@ -17,6 +17,8 @@
 //! Drop guard ensuring an unstarted [`ActorGraphInterpreter`] tears down its shells even when
 //! its parent [`StreamSupervisor`](super::StreamSupervisor) stops before processing `Supervise`.
 
+use alloc::boxed::Box;
+
 use crate::kernel::{fusing::ActorGraphInterpreter, sync::LockCell};
 
 #[cfg(test)]
@@ -30,18 +32,19 @@ mod tests;
 /// [`ActorGraphInterpreter::tear_down`] outside the lock so every shell receives
 /// `AbruptTerminationError` without risking lock re-entrancy.
 pub(crate) struct UnstartedInterpreterSlot {
-  slot: LockCell<Option<ActorGraphInterpreter>>,
+  /// Boxed, because the props of the running actor keep the empty slot.
+  slot: LockCell<Option<Box<ActorGraphInterpreter>>>,
 }
 
 impl UnstartedInterpreterSlot {
   /// Wraps `actor` until the child factory takes ownership.
   pub(crate) fn new(actor: ActorGraphInterpreter) -> Self {
-    Self { slot: LockCell::new(Some(actor)) }
+    Self { slot: LockCell::new(Some(Box::new(actor))) }
   }
 
   /// Claims the wrapped [`ActorGraphInterpreter`] once; subsequent calls return `None`.
   pub(crate) fn take(&self) -> Option<ActorGraphInterpreter> {
-    self.slot.with(Option::take)
+    self.slot.with(Option::take).map(|actor| *actor)
   }
 }
 
