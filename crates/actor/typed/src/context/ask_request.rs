@@ -93,6 +93,11 @@ pub struct AskRequest<T: 'static> {
 
 impl<T: 'static> AskRequest<T> {
   /// Erases the request and response types of an `ask` operation.
+  ///
+  /// # Panics
+  ///
+  /// Does not panic itself. The mapper that [`map_response`](Self::map_response)
+  /// returns panics when the reply it is given is not a `Res`.
   pub fn new<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
     target: &ActorRef<Req>,
     response_timeout: Duration,

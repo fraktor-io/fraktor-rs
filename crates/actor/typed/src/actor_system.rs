@@ -478,12 +478,28 @@ impl<T: Send + 'static> ActorSystem<T> {
   }
 
   /// Registers `id` and returns its shared extension instance (`Extensions.registerExtension`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ExtensionError`] of the factory that creates the extension, and
+  /// returns the same error on every later call for `id`. A factory that panicked
+  /// leaves an `ExtensionCreationPanicked` error. Returns an `ExtensionInProgress`
+  /// error when the extension is still being created and the caller is its creator
+  /// or cannot wait for it, and the error of the typed view of this system when that
+  /// view could not be created.
   pub fn register_extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let untyped = self.classic.to_typed()?;
     TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.register_extension(id, &untyped)
   }
 
   /// Looks up a previously registered extension without creating it (`Extensions.extension`).
+  ///
+  /// # Errors
+  ///
+  /// Returns an `ExtensionNotRegistered` error when `id` is not registered, the
+  /// kept [`ExtensionError`] when the creation of the extension failed, and an
+  /// `ExtensionInProgress` error when the extension is still being created and the
+  /// caller is its creator or cannot wait for it.
   pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     TypedExtensionRegistry::try_for_weak(&self.classic.downgrade())?.extension(id)
   }

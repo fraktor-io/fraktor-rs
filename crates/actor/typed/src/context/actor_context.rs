@@ -482,6 +482,11 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   ///
   /// Returns the error that starting `delegator` or interpreting `msg`
   /// returns.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `delegator` is `Behaviors::same` or `Behaviors::unhandled`, or
+  /// starts as one of them, because neither can handle `msg`.
   pub fn try_delegate(&mut self, delegator: Behavior<T>, msg: T) -> Result<Behavior<T>, ActorError> {
     let started = delegator.start(self)?;
     let mut unconsumed = Some(msg);

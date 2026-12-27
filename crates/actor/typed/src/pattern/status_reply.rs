@@ -98,6 +98,10 @@ impl<T> StatusReply<T> {
   }
 
   /// Returns the successful value or the error carried by this reply.
+  ///
+  /// # Errors
+  ///
+  /// Returns the carried error when this is a failed reply.
   pub fn get_value(&self) -> Result<&T, &(dyn Error + Send + Sync + 'static)> {
     self.result.as_ref().map_err(Arc::as_ref)
   }
@@ -108,6 +112,10 @@ impl<T> StatusReply<T> {
   }
 
   /// Consumes this reply and returns its unwrapped `Result`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the carried error when this is a failed reply.
   pub fn into_result(self) -> Result<T, Arc<dyn Error + Send + Sync>> {
     self.result
   }
