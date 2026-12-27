@@ -310,8 +310,9 @@ impl QuintText {
   }
 
   /// The other half of the tie of an `impl` spec: it holds the contract it imports beside its own
-  /// state, and quint checks that contract after every step.
-  pub(super) fn keeps_its_contract(&self, registered: Option<&Registered>) -> Result<(), String> {
+  /// state, and quint checks that contract after every step. The result is the variable that holds
+  /// it.
+  pub(super) fn keeps_its_contract(&self, registered: Option<&Registered>) -> Result<String, String> {
     let mut holders = self
       .modules
       .iter()
@@ -321,13 +322,12 @@ impl QuintText {
     };
     let kept = model.body("invariant ", "contractKept").and_then(|body| body.strip_prefix("contract::contractHolds("));
     let kept = kept.map(|arguments| leading_word(arguments).0);
-    if !matches!((model.contract_variables()[..].first(), kept), (Some(seen), Some(kept)) if *seen == kept)
-      || model.contract_variables().len() > 1
-    {
+    let variables = model.contract_variables();
+    let Some(seen) = kept.filter(|kept| variables == [*kept]) else {
       return Err(
         "has no line `invariant contractKept = contract::contractHolds(<seen>, ...)` over its variable".into(),
       );
-    }
+    };
     let main = registered.map_or("", |registered| registered.main.as_str());
     let mut names = vec!["contractKept".to_owned()];
     for module in &self.modules {
@@ -343,13 +343,13 @@ impl QuintText {
     }
     let terms = registered.map(|registered| self.registered_terms(registered)).unwrap_or_default();
     let joined = terms.iter().any(|term| names.iter().any(|name| name == term));
-    joined.then_some(()).ok_or_else(|| "its registered invariant does not join `contractKept`".into())
+    joined.then(|| seen.to_owned()).ok_or_else(|| "its registered invariant does not join `contractKept`".into())
   }
 
   /// The tie of an `impl` spec with one state record (`// spec-version: 0.2.x`, #3000): the record
   /// `State` has one field of the type `contract::Contract`, and the registered invariant joins
-  /// `contract::contractHolds(state.<field>, ...)`.
-  pub(super) fn keeps_its_contract_in_the_state(&self, registered: Option<&Registered>) -> Result<(), String> {
+  /// `contract::contractHolds(state.<field>, ...)`. The result is `state.<field>`.
+  pub(super) fn keeps_its_contract_in_the_state(&self, registered: Option<&Registered>) -> Result<String, String> {
     let main = registered.and_then(|registered| self.module(&registered.main));
     let record = main.filter(|main| main.starting("var ").any(|variable| variable == "state: State"));
     let record = record.and_then(|main| main.body("type ", "State")).unwrap_or_default();
@@ -367,8 +367,38 @@ impl QuintText {
     let terms = registered.map(|registered| self.registered_terms(registered)).unwrap_or_default();
     let joined = terms.into_iter().any(is_kept);
     joined
-      .then_some(())
+      .then(|| format!("state.{seen}"))
       .ok_or_else(|| format!("its registered invariant does not join `contract::contractHolds(state.{seen})`"))
+  }
+
+  /// The tie of a proof part (#3212): its registered main module imports the module `model` of its
+  /// parent as `<name>`, and its registered invariant joins
+  /// `contract::contractHolds(<name>::<seen>, ...)`, where `<seen>` is the contract state of the
+  /// parent.
+  pub(super) fn keeps_the_contract_of(
+    &self,
+    model: &str,
+    is_parent: impl Fn(&str) -> bool,
+    seen: &str,
+    registered: Option<&Registered>,
+  ) -> Result<(), String> {
+    let main = registered.and_then(|registered| self.module(&registered.main));
+    let name = main.into_iter().flat_map(|main| main.imports_of(model)).find_map(|form| {
+      let (name, file) = form.strip_prefix("as ")?.split_once(" from \"")?;
+      is_parent(file.strip_suffix('"')?).then_some(name)
+    });
+    let name = name.ok_or_else(|| {
+      format!("its registered main module has not one line `import {model} as <name> from \"<file of its parent>\"`")
+    })?;
+    let wanted = format!("contractHolds({name}::{seen}");
+    let is_kept = |term: &str| {
+      let call = term.strip_prefix("contract::").filter(|call| is_contract_holds_call(call));
+      let rest = call.and_then(|call| call.strip_prefix(&wanted)).map(str::trim_start);
+      rest.is_some_and(|rest| rest.starts_with([',', ')']))
+    };
+    let terms = registered.map(|registered| self.registered_terms(registered)).unwrap_or_default();
+    let joined = terms.into_iter().any(is_kept);
+    joined.then_some(()).ok_or_else(|| format!("its registered invariant does not join `contract::{wanted})`"))
   }
 
   /// What the spec says can be seen: the fields of the type `Observation` when it has rules with

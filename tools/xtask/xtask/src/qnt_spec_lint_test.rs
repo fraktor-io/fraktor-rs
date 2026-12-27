@@ -31,7 +31,7 @@ fn template(path: &str) -> String {
 /// The violations as `(line, rule, message)`.
 fn lint(path: &str, text: &str) -> Vec<(usize, &'static str, String)> {
   let mut found = Findings::new(path);
-  check_text(path, text, false, COMMIT, &mut found);
+  check_text(path, text, false, false, COMMIT, &mut found);
   found.finish().into_iter().map(|one| (one.line, one.rule, one.message)).collect()
 }
 
@@ -208,7 +208,7 @@ fn a_row_does_not_excuse_a_blank_in_the_version() {
   for value in ["0.1.9 ", " 0.1.9", "0.1.9\t", "0.2.0 "] {
     let text = template(API).replace("// spec-version: 0.2.0\n", &format!("// spec-version: {value}\n"));
     let mut found = Findings::new(API);
-    check_text(API, &text, true, COMMIT, &mut found);
+    check_text(API, &text, true, false, COMMIT, &mut found);
     let found: Vec<_> = found.finish().into_iter().map(|one| (one.line, one.rule)).collect();
     assert_eq!(found, [(3, "spec-version")], "{value:?}");
   }
