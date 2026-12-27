@@ -208,6 +208,66 @@ fn terminate_and_death_watch_notification_are_suppressed() {
   );
 }
 
+// A `Watch` told as a message tells its watcher that the actor is gone and an `Unwatch` is ignored; neither
+// is published (`ActorRef.scala:656-671, 705-724`, `Mailboxes.scala:69-72`).
+#[test]
+fn a_watch_told_as_a_message_is_answered_on_every_route() {
+  let mut executor = new_executor();
+  let (shared, _bus, reports) = shared_with_reports(&mut executor);
+  let target = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+  let empty = executor.try_spawn_user(Props::new(|| Sink), None).unwrap();
+  let dead_letters = executor.dead_letters();
+  let gone: Arc<Mutex<Vec<ActorRef>>> = Arc::new(Mutex::new(Vec::new()));
+  let inbox = gone.clone();
+  let watcher = executor.function_ref("watcher", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      inbox.lock().unwrap().push(terminated.target().clone());
+    }
+  });
+  let watch = |watchee: &ActorRef, watcher: &ActorRef| {
+    Message::new(SystemMessage::Watch { watchee: watchee.clone(), watcher: watcher.clone() })
+  };
+  let unwatch = Message::new(SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
+  let nobody = || dead_letters.no_sender();
+  let letter = |message| Message::new(DeadLetter::from_message(message, dead_letters.clone(), target.clone()));
+
+  shared.route_undeliverable(watch(&target, &watcher), nobody(), target.clone(), &dead_letters);
+  shared.route_at_dead_letters(watch(&target, &watcher), nobody(), &dead_letters);
+  shared.route_at_dead_letters(letter(watch(&target, &watcher)), nobody(), &dead_letters);
+  shared.route_at_empty(watch(&empty, &watcher), nobody(), empty.clone(), &dead_letters);
+  shared.route_at_empty(letter(watch(&empty, &watcher)), nobody(), empty.clone(), &dead_letters);
+  let answered = [&target, &target, &target, &empty, &empty].map(Clone::clone);
+  assert_eq!(*gone.lock().unwrap(), answered);
+
+  shared.route_at_dead_letters(watch(&dead_letters, &watcher), nobody(), &dead_letters);
+  shared.route_at_dead_letters(watch(&target, &dead_letters), nobody(), &dead_letters);
+  shared.route_at_empty(watch(&target, &watcher), nobody(), empty.clone(), &dead_letters);
+  shared.route_undeliverable(unwatch.clone(), nobody(), target.clone(), &dead_letters);
+  shared.route_at_dead_letters(unwatch.clone(), nobody(), &dead_letters);
+  shared.route_at_empty(unwatch, nobody(), empty, &dead_letters);
+  assert_eq!(gone.lock().unwrap().len(), answered.len(), "neither a watch of nobody nor an unwatch is answered");
+  assert_eq!(*reports.lock().unwrap(), Vec::new());
+}
+
+// The kind of a system message that is told as a message decides on its suppression
+// (`SystemMessage.scala:236, 247`).
+#[test]
+fn the_kind_of_a_system_message_told_as_a_message_decides_on_its_suppression() {
+  let mut executor = new_executor();
+  let (shared, _bus, reports) = shared_with_reports(&mut executor);
+  let dead_letters = executor.dead_letters();
+  for message in [SystemMessage::Terminate, SystemMessage::Suspend] {
+    shared.route_at_dead_letters(Message::new(message), dead_letters.no_sender(), &dead_letters);
+  }
+  assert_eq!(
+    *reports.lock().unwrap(),
+    [
+      Routed::Suppressed(Kind::Terminate, dead_letters.clone(), dead_letters.clone()),
+      Routed::Dead(Kind::Suspend, dead_letters.clone(), dead_letters),
+    ]
+  );
+}
+
 type DeadLetterBuckets = (Arc<Mutex<Vec<DeadLetter>>>, Arc<Mutex<Vec<SuppressedDeadLetter>>>);
 
 /// Builds the shared state wired to a fresh bus and records every published

@@ -45,7 +45,8 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_kernel_domain::dispatch::mailbox::{
-  ClosedSystemMessageRoute, EmptyReferenceRoute, EnvelopePayloadClass, RejectedEnvelopeRoute, SelectionCarriage,
+  ClosedSystemMessageRoute, EmptyReferenceRoute, EmptyReferenceSystemRoute, EnvelopePayloadClass,
+  RejectedEnvelopeRoute, SelectionCarriage,
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::DeadLetterTrampoline;
@@ -162,8 +163,13 @@ impl DeadLettersShared {
   ///
   /// The payload type is looked up in the registered table: a payload that
   /// merely carries the same text as a control message is an ordinary
-  /// message of its own type and is still reported.
+  /// message of its own type and is still reported. The kinds of a system
+  /// message are one type here, so its kind decides
+  /// (`SystemMessage.scala:247, 280-285`).
   pub(crate) fn is_suppressed(&self, message: &Message) -> bool {
+    if let Some(system) = message.downcast_ref::<SystemMessage>() {
+      return ClosedSystemMessageRoute::is_suppressed_system_dead_letter(system.closed_kind());
+    }
     let id = message.marker_type_id();
     self.suppression.with(|suppression| suppression.contains(&id))
   }
@@ -209,6 +215,9 @@ impl DeadLettersShared {
     // `ActorRef.scala:705-714`).
     if message.is::<ActorSelectionMessage>() {
       self.special_handle_at_dead_letters(&message, sender, dead_letters);
+      return;
+    }
+    if Self::handle_watch(&message, dead_letters) {
       return;
     }
     match RejectedEnvelopeRoute::decide(self.payload_class(&message)) {
@@ -274,9 +283,38 @@ impl DeadLettersShared {
     self.publish_dead_letter(DeadLetter::from_message(message, sender, dead_letters.clone()), dead_letters);
   }
 
-  /// Mirrors `EmptyLocalActorRef.specialHandle` (`ActorRef.scala:666-692`) as
+  /// Does what `nobody`, a reference that names no actor or the dead letters handle, does with a
+  /// `Watch` or an `Unwatch` that it is told, and returns whether `message` is one.
+  ///
+  /// A `Watch` tells its watcher that the actor is gone, and an `Unwatch` is ignored
+  /// (`ActorRef.scala:664-671, 717-724`). Either comes as a message when a transport drops the
+  /// envelope it was in, and is never published.
+  fn handle_watch(message: &Message, nobody: &ActorRef) -> bool {
+    let Some(system) = message.downcast_ref::<SystemMessage>() else {
+      return false;
+    };
+    let SystemMessage::Watch { watchee, watcher } = system else {
+      return matches!(system, SystemMessage::Unwatch { .. });
+    };
+    let (is_watchee, is_watcher) = (watchee.compare_to(nobody).is_eq(), watcher.compare_to(nobody).is_eq());
+    let route = if nobody.is_dead_letters() {
+      EmptyReferenceSystemRoute::decide_at_dead_letters(system.closed_kind(), is_watchee, is_watcher)
+    } else {
+      EmptyReferenceSystemRoute::decide(system.closed_kind(), is_watchee, is_watcher)
+    };
+    if route == EmptyReferenceSystemRoute::ReplyDeathWatchNotification {
+      watcher.send_death_watch_notification(watchee, false, false);
+    }
+    true
+  }
+
+  /// Mirrors `DeadLetterActorRef.specialHandle` (`ActorRef.scala:717-724`) and the
+  /// `EmptyLocalActorRef.specialHandle` below it (`ActorRef.scala:664-692`), as
   /// invoked by `DeadLetterActorRef.!` (`ActorRef.scala:705-714`).
   fn special_handle_at_dead_letters(&self, message: &Message, sender: ActorRef, dead_letters: &ActorRef) -> bool {
+    if Self::handle_watch(message, dead_letters) {
+      return true;
+    }
     if let Some(identify) = message.downcast_ref::<Identify>() {
       Self::reply_identity(identify, &sender, dead_letters);
       return true;
@@ -332,6 +370,9 @@ impl DeadLettersShared {
     let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
     let in_dead_letter = dead.is_some();
     let (message, sender) = dead.unwrap_or((message, sender));
+    if Self::handle_watch(&message, &empty) {
+      return;
+    }
     let selected = message.downcast_ref::<ActorSelectionMessage>().map(|selection| {
       let carriage =
         if selection.wildcard_fan_out() { SelectionCarriage::FannedOut } else { SelectionCarriage::Selected };

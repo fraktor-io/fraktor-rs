@@ -250,22 +250,15 @@ impl ProviderInternals {
     dead_letters.tell(letter, dead_letters.no_sender());
   }
 
-  /// `handleException` of a system message. The dead letters tell the watcher of a `Watch` that the actor is
-  /// gone, and ignore an `Unwatch` (`:766-774`, `ActorRef.scala:671, 717-724`).
+  /// `handleException` of a system message, which has no sender. The dead letters tell the watcher of a `Watch`
+  /// that the actor is gone, and ignore an `Unwatch` (`:766-774, 806`, `ActorRef.scala:671, 717-724`).
   pub(super) fn swallow_system_message(
     &self,
     error: RemoteTransportError,
     recipient: &ActorRef,
     message: SystemMessage,
   ) {
-    match message {
-      | SystemMessage::Watch { watchee, watcher } => {
-        self.publish_swallowed(error, recipient);
-        watcher.send_death_watch_notification(&watchee, false, false);
-      },
-      | SystemMessage::Unwatch { .. } => self.publish_swallowed(error, recipient),
-      | other => self.swallow(error, recipient, Message::new(other), recipient.no_sender()),
-    }
+    self.swallow(error, recipient, Message::with_display(message), recipient.no_sender());
   }
 
   /// The text of the address, for a provider that may not have started yet (`:696-704`).
