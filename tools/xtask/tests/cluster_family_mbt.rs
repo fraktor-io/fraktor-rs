@@ -34,10 +34,10 @@ const SEED: &str = "0x884";
 /// The runs, with the number of their states.
 const RUNS: [(&str, usize); 3] = [("registrationTest", 6), ("directionTest", 7), ("externalTest", 6)];
 /// Every package of the model in every table.
-const CALLS: usize = 21 * 3;
+const CALLS: usize = 22 * 3;
 /// The dependencies of the model. Only `workspace-helper` needs its path to count as a crate of the
 /// repository.
-const DEPENDENCIES: [&str; 32] = [
+const DEPENDENCIES: [&str; 33] = [
   "fraktor-actor-port",
   "fraktor-actor-kernel-domain",
   "fraktor-actor-kernel",
@@ -47,6 +47,7 @@ const DEPENDENCIES: [&str; 32] = [
   "fraktor-remote",
   "fraktor-config-kernel",
   "fraktor-coordination",
+  "fraktor-coordination-domain",
   "fraktor-cluster-domain",
   "fraktor-cluster-kernel",
   "fraktor-cluster",
@@ -235,7 +236,7 @@ fn replay(name: &str) -> (std::result::Result<(), String>, Vec<Call>) {
         main,
         init: Some("init".into()),
         step: Some("step".into()),
-        max_samples: Some(40),
+        max_samples: Some(60),
         max_steps: Some(12),
         seed,
       },
