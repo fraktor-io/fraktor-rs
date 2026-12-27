@@ -92,7 +92,8 @@ use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::ActorSpawnError;
+use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
@@ -218,9 +219,6 @@ const PRE_RESTART_CAUSE: &str = "PreRestartException";
 /// The cause name Pekko reports when a restart itself fails.
 const POST_RESTART_CAUSE: &str = "PostRestartException";
 
-/// The cause name Pekko reports for a rejected timer delay.
-pub(super) const ILLEGAL_ARGUMENT_CAUSE: &str = "IllegalArgumentException";
-
 /// The cause name Pekko reports when one of its own `assert`s fails in an
 /// actor's run.
 const ASSERTION_ERROR_CAUSE: &str = "AssertionError";
@@ -236,15 +234,9 @@ pub(crate) const ACTOR_LOG_CLASS: i32 = 3;
 /// Mirrors the `IllegalStateException` of `Children.attachChild`.
 pub(crate) const TERMINATED_MESSAGE: &str = "cannot create children while terminating or terminated";
 
-/// The cause name Pekko reports when the child-terminated hook fails.
-///
-/// Mirrors the `IllegalStateException("handleChildTerminated failed")` that
-/// `FaultHandling.handleChildTerminated` logs when the hook throws while its
-/// actor is terminating.
-const HANDLE_CHILD_TERMINATED_FAILED_CAUSE: &str = "IllegalStateException";
-
 /// The message Pekko attaches to the logged failure of the child-terminated
-/// hook.
+/// hook. The cause of that log is what the hook threw
+/// (`dungeon/FaultHandling.scala:335-339`).
 const HANDLE_CHILD_TERMINATED_FAILED_MESSAGE: &str = "handleChildTerminated failed";
 
 /// The throughput of the dispatcher a test drives by hand, as Pekko's default
@@ -3127,7 +3119,7 @@ impl SharedTables {
     watcher: &ActorRef,
     watchee: &ActorRef,
     notice: Option<&WatchNotice>,
-  ) -> Result<(), IllegalStateException> {
+  ) -> Result<(), WatchMessageMismatchError> {
     if watcher == watchee {
       return Ok(());
     }
@@ -3164,7 +3156,7 @@ impl SharedTables {
   /// # Errors
   ///
   /// Returns the error of [`register_watch`](Self::register_watch).
-  pub(crate) fn watch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> Result<(), IllegalStateException> {
+  pub(crate) fn watch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> Result<(), WatchMessageMismatchError> {
     self.register_watch(Self::activity_of(watcher).as_deref().map(CellActivity::watching), watcher, watchee, None)
   }
 
@@ -3858,7 +3850,7 @@ impl SharedTables {
       let cause_payload = cause_payload.map(ErrorCause::from_payload);
       self.publish_cell_failure(
         &self_ref,
-        HANDLE_CHILD_TERMINATED_FAILED_CAUSE,
+        cause_name,
         Some(HANDLE_CHILD_TERMINATED_FAILED_MESSAGE),
         cause_payload.clone(),
       );
@@ -3932,12 +3924,11 @@ impl SharedTables {
     let refused = parent.children_hub().is_some_and(|hub| hub.swap_hook_child_creation_refused(outer_refused));
     match outcome {
       | RunOutcome::Failed { message, cause_type, payload } => Some((cause_type, cause_type, message, payload)),
-      | RunOutcome::Completed if refused => Some((
-        HANDLE_CHILD_TERMINATED_FAILED_CAUSE,
-        any::type_name::<IllegalStateException>(),
-        Some(TERMINATED_MESSAGE.to_string()),
-        None,
-      )),
+      | RunOutcome::Completed if refused => {
+        let error = ActorError::from(ActorSpawnError::Terminating);
+        let cause_type = error.cause_type();
+        Some((cause_type, cause_type, Some(error.to_string()), Some(Box::new(error))))
+      },
       | RunOutcome::Completed => None,
     }
   }

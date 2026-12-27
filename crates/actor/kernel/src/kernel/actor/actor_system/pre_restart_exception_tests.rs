@@ -39,7 +39,7 @@ use std::sync::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::error::ActorKilledError;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::ActorSpawnError;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::actor::supervision::RestartWindow;
@@ -262,10 +262,10 @@ impl Actor for FailingPreRestartSibling {
 }
 
 #[test]
-fn child_terminated_hook_refusal_reports_illegal_state_exception_as_cause_type() {
+fn child_terminated_hook_refusal_reports_the_spawn_refusal_as_cause_type() {
   // #413: when a terminating parent's `handleChildTerminated` hook attempts to
   // create a child and returns normally after the refusal, the failure
-  // escalated to the grandparent must carry `IllegalStateException` as its
+  // escalated to the grandparent must carry the refusal as its
   // `cause_type` (matching Pekko's `Children.attachChild` + `FaultHandling`),
   // not `&str`.
   let errors: RecordedErrors = Arc::new(Mutex::new(Vec::new()));
@@ -302,7 +302,7 @@ fn child_terminated_hook_refusal_reports_illegal_state_exception_as_cause_type()
   let hook_errors: Vec<&RecordedError> = recorded
     .iter()
     .filter(|error| {
-      error.cause_name.as_deref() == Some("IllegalStateException")
+      error.cause_name.as_deref() == Some(type_name::<ActorSpawnError>())
         && error.message.as_deref() == Some("handleChildTerminated failed")
     })
     .collect();
@@ -311,8 +311,7 @@ fn child_terminated_hook_refusal_reports_illegal_state_exception_as_cause_type()
   let pre_restart: Vec<&RecordedError> =
     recorded.iter().filter(|error| error.cause_name.as_deref() == Some("PreRestartException")).collect();
   assert_eq!(pre_restart.len(), 1, "{recorded:?}");
-  let expected =
-    format!("{}: exception in preRestart(class {}, None)", sibling.path(), type_name::<IllegalStateException>());
+  let expected = format!("{}: exception in preRestart(class {}, None)", sibling.path(), type_name::<ActorSpawnError>());
   assert_eq!(pre_restart[0].cause_message.as_deref(), Some(expected.as_str()));
   assert_eq!(pre_restart[0].log_source, sibling.path().to_string());
   assert_eq!(pre_restart[0].message.as_deref(), Some("sibling pre_restart boom"));

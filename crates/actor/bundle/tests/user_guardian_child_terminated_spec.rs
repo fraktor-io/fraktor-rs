@@ -42,7 +42,6 @@ use fraktor_actor_kernel::kernel::actor::logging;
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 const SYSTEM_NAME: &str = "UserGuardianHook";
-const HOOK_FAILED_CAUSE: &str = "IllegalStateException";
 const HOOK_FAILED_MESSAGE: &str = "handleChildTerminated failed";
 const GUARDIAN_FAILED_MESSAGE: &str = "guardian failed, shutting down system";
 
@@ -580,7 +579,7 @@ fn r5_panic_in_user_guardian_hook_logs_three_errors_and_shuts_down_system() {
   let expected = vec![
     ErrorRecord {
       source: user.path().to_string(),
-      cause: HOOK_FAILED_CAUSE.to_string(),
+      cause: core::any::type_name::<&str>().to_string(),
       cause_type_id: Some(core::any::TypeId::of::<&str>()),
       message: HOOK_FAILED_MESSAGE.to_string(),
     },
@@ -817,7 +816,9 @@ fn r8_regular_parent_child_terminated_hook_non_regression() {
     let errors = sink.snapshot();
     assert!(
       errors.iter().any(|e| {
-        e.source == parent.path().to_string() && e.cause == HOOK_FAILED_CAUSE && e.message == HOOK_FAILED_MESSAGE
+        e.source == parent.path().to_string()
+          && e.cause == core::any::type_name::<&str>()
+          && e.message == HOOK_FAILED_MESSAGE
       }),
       "expected handleChildTerminated failed error for regular parent: {errors:?}"
     );

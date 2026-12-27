@@ -32,6 +32,7 @@ use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::error::WatchMessageMismatchError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
@@ -50,7 +51,7 @@ const WATCHERS: &str = "watcher-dispatcher";
 enum Report {
   Done,
   Notice { watcher: &'static str, existence_confirmed: bool },
-  Restarted { cause: String },
+  Restarted { cause: String, is_mismatch: bool },
   Gone,
 }
 
@@ -91,7 +92,8 @@ impl Actor for Watcher {
 
   fn post_restart(&mut self, _context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
     let cause = reason.message().unwrap_or_default().to_string();
-    self.reports.send(Report::Restarted { cause }).expect("the test reads the reports");
+    let is_mismatch = reason.is::<WatchMessageMismatchError>();
+    self.reports.send(Report::Restarted { cause, is_mismatch }).expect("the test reads the reports");
     Ok(())
   }
 }
@@ -171,7 +173,7 @@ impl World {
       match self.reports.recv_timeout(self.wait).expect("the watcher carries out the command") {
         | Report::Done => break,
         | Report::Notice { watcher, existence_confirmed } => self.notices.push((watcher, existence_confirmed)),
-        | Report::Restarted { cause } => panic!("a watcher failed: {cause}"),
+        | Report::Restarted { cause, .. } => panic!("a watcher failed: {cause}"),
         | Report::Gone => panic!("a watcher got its own message"),
       }
     }
@@ -267,10 +269,12 @@ fn a_watch_over_the_watchers_own_message_fails_the_watcher() {
 
   world.system.watch(&watcher, &target);
 
-  let Report::Restarted { cause } = world.reports.recv_timeout(world.wait).expect("the watcher restarts") else {
+  let Report::Restarted { cause, is_mismatch } = world.reports.recv_timeout(world.wait).expect("the watcher restarts")
+  else {
     panic!("the watcher took the watch");
   };
   assert!(cause.contains("termination message was not overwritten from [Some(gone)] to [None]"), "{cause}");
+  assert!(is_mismatch, "the failure keeps its type");
   world.system.stop(&target);
   let told = world.reports.recv_timeout(world.wait).expect("the watcher is told of the end");
   assert!(matches!(told, Report::Gone));

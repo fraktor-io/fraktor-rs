@@ -32,7 +32,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionError};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
@@ -450,11 +450,11 @@ impl WeakActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`IllegalStateException`] when `watcher` already watches `target` with a
+  /// Returns [`WatchMessageMismatchError`] when `watcher` already watches `target` with a
   /// message of its own. That watch stays.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
-  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<(), IllegalStateException> {
+  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<(), WatchMessageMismatchError> {
     Executor::lend(&self.upgrade(), |executor| executor.watch_directly(watcher, target))
   }
 

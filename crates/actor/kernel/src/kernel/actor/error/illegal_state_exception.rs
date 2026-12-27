@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The error a parent raises when a child creation runs in a defunct state.
+//! The error for an operation that cannot run in the actor's state.
 
 use alloc::string::String;
 use core::any::Any;
@@ -26,23 +26,13 @@ use core::fmt;
 ///
 /// Mirrors Pekko's `IllegalStateException`. A refused child is an
 /// [`ActorSpawnError`](super::ActorSpawnError) instead.
-#[derive(Clone, PartialEq, Eq)]
-pub struct IllegalStateException {
-  cause: String,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IllegalStateException(String);
 
 impl IllegalStateException {
   /// Creates the error with `message`.
   pub fn new(message: String) -> Self {
-    Self { cause: message }
-  }
-
-  /// Creates the error for a parent that is terminating or terminated.
-  ///
-  /// Mirrors the `IllegalStateException` that `Children.attachChild` throws
-  /// when a defunct guardian is asked for a child.
-  pub fn terminating() -> Self {
-    Self { cause: String::from("cannot create children while terminating or terminated") }
+    Self(message)
   }
 
   /// Returns whether this error is an instance of `T`.
@@ -57,13 +47,7 @@ impl IllegalStateException {
 
 impl fmt::Display for IllegalStateException {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.write_str(&self.cause)
-  }
-}
-
-impl fmt::Debug for IllegalStateException {
-  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_tuple("IllegalStateException").field(&self.cause).finish()
+    formatter.write_str(&self.0)
   }
 }
 

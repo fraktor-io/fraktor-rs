@@ -412,7 +412,7 @@ fn r5_post_stop_and_handle_child_terminated_panics_preserve_cause() {
     // the parent reports afterwards.
     let hook_log = recorded
       .iter()
-      .find(|error| error.log_source() == parent_source && error.cause_name() == Some("IllegalStateException"));
+      .find(|error| error.log_source() == parent_source && error.message() == Some("handleChildTerminated failed"));
     assert!(
       hook_log.is_some_and(|error| error.is_cause::<MyHookError>()),
       "expected the handleChildTerminated log to carry the thrown value: {:?}",

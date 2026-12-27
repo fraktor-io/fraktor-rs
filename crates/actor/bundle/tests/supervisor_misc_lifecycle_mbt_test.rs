@@ -960,7 +960,7 @@ impl Harness {
     self.spec.test_kit_mut().watch(&parent);
     self.hook_shared.parent_terminating.store(true, Ordering::SeqCst);
     let filter =
-      EventFilter::typed("IllegalStateException").with_message("handleChildTerminated failed").with_occurrences(1);
+      EventFilter::of::<ActorCreationError>().with_message("handleChildTerminated failed").with_occurrences(1);
     self.spec.intercept(&filter, |spec| {
       spec.system_mut().stop(&parent);
       spec.system_mut().run_until_idle();

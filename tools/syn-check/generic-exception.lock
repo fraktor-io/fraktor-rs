@@ -2,7 +2,3 @@
 # The rule generic-exception-usage requires each count to equal the sites of the file. The total only goes down.
 # Lower or delete a row in the change that converts its sites to domain errors.
 # Removal: when no row is left, delete this file and the warn-first path as notes/generic-exception-usage.md describes.
-crates/actor/kernel/src/kernel/actor/error/illegal_argument_exception.rs 1
-crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs 1
-crates/actor/kernel/src/kernel/actor/watch_notice.rs 1
-crates/actor/kernel/src/kernel/executor/executor_value.rs 2

@@ -1855,7 +1855,7 @@ fn a_panicking_child_terminated_hook_leaves_the_parent_alive_and_logs_once() {
   let failures: Vec<_> = events
     .iter()
     .filter(|(cause, message)| {
-      cause.as_deref() == Some("IllegalStateException") && message.as_deref() == Some("handleChildTerminated failed")
+      cause.as_deref() == Some("&str") && message.as_deref() == Some("handleChildTerminated failed")
     })
     .collect();
   assert_eq!(failures.len(), 1, "the hook failure was not logged exactly once: {events:?}");

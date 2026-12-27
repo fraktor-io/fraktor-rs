@@ -17,13 +17,11 @@
 //! The custom termination message `watch_with` registers, with the way to
 //! compare it.
 
-use alloc::format;
-use alloc::string::String;
 use core::any::Any;
 use core::fmt;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::WatchMessageMismatchError;
 use crate::kernel::message::Message;
 
 /// A termination message passed to `watch_with`, with an equality that
@@ -61,7 +59,7 @@ impl WatchNotice {
   ///
   /// # Errors
   ///
-  /// Returns Pekko's `IllegalStateException` when the two differ in type or
+  /// Returns [`WatchMessageMismatchError`] when the two differ in type or
   /// value: one registration carries one message, and changing it needs an
   /// unwatch first.
   pub(crate) fn check_watching_same(
@@ -69,16 +67,16 @@ impl WatchNotice {
     target: &ActorRef,
     previous: Option<&Message>,
     requested: Option<&Self>,
-  ) -> Result<(), IllegalStateException> {
+  ) -> Result<(), WatchMessageMismatchError> {
     if Self::is_same(previous, requested) {
       return Ok(());
     }
-    Err(IllegalStateException::new(format!(
-      "Watch({watcher}, {target}) termination message was not overwritten from [{}] to [{}]. If this was intended, \
-       unwatch first before using `watch` / `watchWith` with another message.",
-      describe(previous),
-      describe(requested.map(|notice| &notice.message)),
-    )))
+    Err(WatchMessageMismatchError::new(
+      watcher.clone(),
+      target.clone(),
+      previous.map(Message::display_text),
+      requested.map(|notice| notice.message.display_text()),
+    ))
   }
 
   /// Returns whether `requested` is the same termination message as the
@@ -98,13 +96,5 @@ fn same_payload<M: Any + PartialEq>(previous: &Message, requested: &Message) -> 
   match (previous.downcast_ref::<M>(), requested.downcast_ref::<M>()) {
     | (Some(previous), Some(requested)) => previous == requested,
     | _ => false,
-  }
-}
-
-/// Renders an optional termination message as Scala renders an `Option`.
-fn describe(message: Option<&Message>) -> String {
-  match message {
-    | Some(message) => format!("Some({})", message.display_text()),
-    | None => String::from("None"),
   }
 }
