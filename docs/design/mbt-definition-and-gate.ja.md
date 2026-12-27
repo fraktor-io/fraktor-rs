@@ -32,7 +32,7 @@
 4. **負の対照の必須化**:
    - すべての正の再生（`role: "positive"`）は、壊した実装または変異モデルを退ける負の対照再生（`role: "negative"`）を 1 件以上 `negative_controls` に紐付け、同一 `spec` 上で CI に選択されること（違反コード: `MISSING_NEGATIVE_CONTROL`、`INVALID_NEGATIVE_CONTROL_REF`）。
 5. **1:1 接続とゴミ禁止**:
-   - 実行可能な `.qnt` はすべて `crates/*/specs/*.qnt` または `tools/*/specs/*.qnt` に配置し（`docs/` 配下への散在は禁止: `STRAY_QNT_LOCATION`）、`mbt-replays/*.json` および `quint-verify/*.json` に登録する（`UNREGISTERED_QNT`）。
+   - 実行可能な `.qnt` はすべて `crates/*/specs/*.qnt` または `tools/*/specs/*.qnt` に配置し（`docs/` 配下への散在は禁止: `STRAY_QNT_LOCATION`）、`mbt-replays/*.json` および `quint-verify/*.json` に登録する（`UNREGISTERED_QNT`）。証明の部分（4.3 節）は `quint-verify` の登録だけでよい。
    - すべての実 MBT / 再生テストファイル（`*_mbt_test.rs` / `*_replay_test.rs` 等）は `mbt-replays/*.json` に登録する（`UNREGISTERED_MBT_FILE`）。
    - 死んだ登録（存在しない `.qnt`・`source`・`fixture`・`generator`・テスト関数名・`ledger/mbt-targets/*.json` の `run`）と同一テスト関数の重複登録を禁止する（`DEAD_REGISTRATION`、`DUPLICATE_REPLAY_TEST`）。
 
@@ -118,6 +118,34 @@
 - **ツール入力の除外は無い**:
   - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
 
+### 4.3 1 ステップ帰納法の証明の部分（`proof_part_of`）
+
+1 回の `quint verify` に収まらない 1 ステップ帰納法は、部分に分けられる。部分はそれぞれ 1 つの `.qnt` ファイルで、親の規則を満たす配置の一部から始め、親のアクションの一部を 1 ステップだけ進める。新しい振る舞いを足さないので、部分だけで再生するものはない。`quint-verify/<stem>.json` の登録に、再生済みの親モデルを書く。
+
+```json
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/example_push_impl.qnt",
+  "main": "example_push_impl",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 120,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120,
+  "proof_part_of": "crates/actor/adaptor-std/specs/impl/example_impl.qnt"
+}
+```
+
+`scripts/check_mbt_gate_proof_parts.py` は、次をすべて満たす仕様に限り、`mbt-replays/*.json` の登録を免除する。
+
+1. `proof_part_of` が、自分以外の実在する `.qnt` ファイルのパスである。`max_steps` は `1` で、`full_max_steps` があればそれも `1` である。
+2. 部分が親を直接 import している。
+3. 親が `quint-verify/` に登録され、親自身は証明の部分ではなく、負の対照を備えた有効な `quint-connect` の正の再生を持つ。`fixture` の再生は数えない。
+4. 部分が `var` も `run` も宣言せず、親が import していない状態変数を import しない。状態は親のものだけである。
+
+1 つでも満たさなければ、ゲートはその違反コード（第 5 節の 21〜29）を報告する。免除もされないので、`UNREGISTERED_QNT` も併せて報告する。規則は両方のモードで同じである。`--io-adaptor` は、2 つのアダプタークレートの下にある部分だけを報告する。部分を合わせると親のすべてのアクションと配置を覆うかどうかは、ゲートでは検査しない。レビューで確かめる。
+
+`mbt_registry.py quint-manifest` は、`veil` と同じく `proof_part_of` をそのまま渡す。検証アクションは、知っているキーだけを読む。
+
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
 
 ゲート本体は `scripts/check_mbt_gate.py` に実装し、以下の違反コードを検出する（第 7 節の規則は同節に挙げる）。違反が 1 件でもあれば標準エラーへ `[<CODE>] <path>: <detail>` 形式で出力し、終了コード `1` で終了する。
@@ -144,6 +172,15 @@
 | 18 | `REPLAY_COMPARATOR_NOT_REACHED` | 選択された `fidelity` 登録または紐付く負の対照が、宣言した比較関数に到達しない |
 | 19 | `REPLAY_COMPARISON_MISSING` | 宣言した比較関数が観測値を比較して差で逸脱しない |
 | 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | 紐付く負の対照が、宣言した呼び出しと比較関数を通じて具体的な逸脱を表明しない |
+| 21 | `PROOF_PART_INVALID_PARENT` | `proof_part_of` が文字列でない、空、正規化されたリポジトリ相対の `.qnt` パスでない（絶対パスや `..`）、または指すファイルが存在しない |
+| 22 | `PROOF_PART_SELF_REFERENCE` | `proof_part_of` が自分自身の仕様を指す |
+| 23 | `PROOF_PART_NOT_ONE_STEP` | `max_steps` が欠落しているか整数の `1` でない、または `full_max_steps` があって `1` でない |
+| 24 | `PROOF_PART_PARENT_NOT_IMPORTED` | 部分が親を直接 import していない |
+| 25 | `PROOF_PART_PARENT_NOT_REGISTERED` | 親が `quint-verify` に登録されていない |
+| 26 | `PROOF_PART_CHAINED` | 親自身が `proof_part_of` を宣言している |
+| 27 | `PROOF_PART_PARENT_WITHOUT_REPLAY` | 親に、スキーマ・層・ファイル・`negative_controls` の規則を満たす `role: "positive"` かつ `mode: "quint-connect"` の登録がない |
+| 28 | `PROOF_PART_DECLARES_STATE` | 部分が `var` を宣言している、または `var` を持つ `.qnt` のうち親が（間接的にも）import していないものを import している |
+| 29 | `PROOF_PART_DECLARES_RUN` | 部分が `run` を宣言している |
 
 `fidelity` の規則は Rust の xtask コマンド `mbt-fidelity` にある（#1641）。`scripts/check_mbt_gate.py` は選択した登録が `fidelity` オブジェクトを宣言しているときだけこれを実行し、`--io-adaptor` では同じ層選択を保つ。`quint-connect` 方式の登録では、再生ソースと同じ場所にある再生の補助ファイル `mbt_support_test.rs` もたどる。`run_test` の呼び出しは、ライブラリがコードを動かして比較するときに呼ぶ `step`、`from_driver`、`eq` に到達するとみなし、`assert_rejects_mutants` に渡す `Mutant` は `diverges` に書いた逸脱を表明するとみなす。ただし、`run_test` を呼ぶ関数の結果が `diverges` の `Err` に等しいことを、補助関数が表明している場合に限る。その他の登録はまだこの規則で検査しない（操作レベルの試作は #1570 に残す）。
 

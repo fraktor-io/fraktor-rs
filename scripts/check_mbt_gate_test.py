@@ -1422,6 +1422,193 @@ fn sample_rejects_mutant() {
         self.assertEqual(run_cli(self.root, "--io-adaptor"), (0, ""))
 
 
+TOKIO_SPECS = "crates/actor/adaptor-tokio/specs"
+PARENT_SPEC = f"{TOKIO_SPECS}/tokio_channel.qnt"
+PART_SPEC = f"{TOKIO_SPECS}/tokio_channel_part.qnt"
+PART_ENTRY = "quint-verify/tokio_channel_part.json"
+
+PART_QNT = """\
+module tokio_channel_part {
+  import tokio_channel as model from "./tokio_channel"
+  // A `var` and a `run` in a comment declare nothing: var x: int, run partTest = init
+  action init = model::arrange
+  action step = model::close
+  val invariant = model::rulesKept
+}
+"""
+
+PARENT_QNT = """\
+module tokio_channel {
+  var n: int
+  action init = { n' = 0 }
+  action arrange = { nondet i = Set(0, 1).oneOf() n' = i }
+  action close = { n' = 0 }
+  val rulesKept = n >= 0
+  run channelTest = init
+}
+"""
+
+CONNECT_IO_MBT_RS = """\
+use fraktor_actor_adaptor_tokio::TokioChannel;
+use quint_connect::runner::{run_test as replay_quint};
+
+impl Driver for ChannelDriver {}
+
+#[test]
+fn channel_replays_positive() { let _ = TokioChannel::new(); replay_quint(driver(), config()).expect("replays"); }
+
+fn replay() -> ReplayDifference { replay_quint(driver(), config()).expect_err("mutant") }
+
+#[test]
+fn channel_rejects_mutant() { assert_first_difference(replay, "close"); }
+"""
+
+
+class ProofPartTests(unittest.TestCase):
+    """`proof_part_of`: every condition holds, or the part needs a replay of its own (#3212)."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        build_valid_repo(self.root)
+        write_text(self.root, PARENT_SPEC, PARENT_QNT)
+        write_text(self.root, PART_SPEC, PART_QNT)
+        write_text(self.root, "crates/actor/adaptor-tokio/tests/channel_mbt_test.rs", CONNECT_IO_MBT_RS)
+        for replay in ("tokio-channel", "tokio-channel-mutants"):
+            self.edit(f"mbt-replays/{replay}.json", mode="quint-connect", fixture=None, generator=None)
+        write_json(
+            self.root,
+            PART_ENTRY,
+            {"spec": PART_SPEC, "max_steps": 1, "full_max_steps": 1, "proof_part_of": PARENT_SPEC},
+        )
+
+    def edit(self, rel: str, **changes) -> None:
+        """Change fields of a registry file; None removes the field."""
+        data = {**json.loads((self.root / rel).read_text(encoding="utf-8")), **changes}
+        write_json(self.root, rel, {key: value for key, value in data.items() if value is not None})
+
+    def assert_passes(self) -> None:
+        for extra in ((), ("--io-adaptor",)):
+            with self.subTest(mode=extra):
+                self.assertEqual(run_cli(self.root, *extra), (0, ""))
+
+    def assert_rejected(self, code: str, path: str, detail: str = "") -> None:
+        """Both modes report exactly this proof-part code, and the part loses its exemption."""
+        for extra in ((), ("--io-adaptor",)):
+            with self.subTest(mode=extra, code=code):
+                rc, err = run_cli(self.root, *extra)
+                self.assertEqual(rc, 1, err)
+                self.assertIn(f"[{code}] {path}: ", err)
+                self.assertIn(detail, err)
+                self.assertEqual({line.split("]")[0][1:] for line in err.splitlines() if "PROOF_PART" in line}, {code})
+                self.assertIn(f"[UNREGISTERED_QNT] {PART_SPEC}: ", err)
+
+    def test_a_valid_part_needs_no_replay_in_both_modes(self) -> None:
+        self.assert_passes()
+        self.edit(PART_ENTRY, full_max_steps=None)
+        self.assert_passes()
+
+    def test_without_the_declaration_the_part_is_unregistered(self) -> None:
+        self.edit(PART_ENTRY, proof_part_of=None)
+        for extra in ((), ("--io-adaptor",)):
+            rc, err = run_cli(self.root, *extra)
+            self.assertEqual(rc, 1)
+            self.assertIn(f"[UNREGISTERED_QNT] {PART_SPEC}: executable `.qnt` is missing from mbt-replays", err)
+
+    def test_only_one_step_is_allowed(self) -> None:
+        for changes, detail in (
+            ({"max_steps": 2}, "`max_steps` must be 1, got 2"),
+            ({"max_steps": 0}, "`max_steps` must be 1, got 0"),
+            ({"max_steps": True}, "`max_steps` must be 1, got True"),
+            ({"max_steps": "1"}, "`max_steps` must be 1, got '1'"),
+            ({"max_steps": None}, "`max_steps` must be 1, got None"),
+            ({"full_max_steps": 2}, "`full_max_steps` must be 1, got 2"),
+        ):
+            with self.subTest(changes=changes):
+                self.edit(PART_ENTRY, **{"max_steps": 1, "full_max_steps": 1, **changes})
+                self.assert_rejected("PROOF_PART_NOT_ONE_STEP", PART_ENTRY, detail)
+
+    def test_the_part_must_import_its_parent(self) -> None:
+        line = '  import tokio_channel as model from "./tokio_channel"\n'
+        for replacement in ("", f"  // {line.strip()}\n"):
+            with self.subTest(replacement=replacement):
+                write_text(self.root, PART_SPEC, PART_QNT.replace(line, replacement))
+                self.assert_rejected("PROOF_PART_PARENT_NOT_IMPORTED", PART_SPEC, PARENT_SPEC)
+
+    def test_the_parent_must_be_verified(self) -> None:
+        (self.root / "quint-verify/tokio_channel.json").unlink()
+        self.assert_rejected("PROOF_PART_PARENT_NOT_REGISTERED", PART_ENTRY, PARENT_SPEC)
+
+    def test_the_parent_needs_a_valid_positive_quint_connect_replay(self) -> None:
+        replay = "mbt-replays/tokio-channel.json"
+        valid = json.loads((self.root / replay).read_text(encoding="utf-8"))
+        fixture = {
+            "mode": "fixture",
+            "fixture": "crates/actor/adaptor-tokio/tests/channel_traces.json",
+            "generator": "scripts/quint_run_fixtures.py",
+        }
+        for name, changes in (
+            ("fixture", fixture),
+            ("negative", {"role": "negative", "negative_controls": None}),
+            ("no controls", {"negative_controls": []}),
+            ("unknown control", {"negative_controls": ["gone"]}),
+            ("positive control", {"negative_controls": ["tokio-channel"]}),
+            ("dead test", {"test": "gone"}),
+        ):
+            with self.subTest(replay=name):
+                write_json(self.root, replay, valid)
+                self.edit(replay, **changes)
+                self.assert_rejected("PROOF_PART_PARENT_WITHOUT_REPLAY", PART_ENTRY, PARENT_SPEC)
+        (self.root / replay).unlink()
+        self.assert_rejected("PROOF_PART_PARENT_WITHOUT_REPLAY", PART_ENTRY, PARENT_SPEC)
+
+    def test_a_replay_of_another_spec_does_not_count_for_the_parent(self) -> None:
+        self.edit("mbt-replays/sample.json", mode="quint-connect", fixture=None, generator=None)
+        self.edit("mbt-replays/tokio-channel.json", mode="fixture")
+        self.assert_rejected("PROOF_PART_PARENT_WITHOUT_REPLAY", PART_ENTRY, PARENT_SPEC)
+
+    def test_a_part_cannot_have_a_part_as_its_parent(self) -> None:
+        self.edit("quint-verify/tokio_channel.json", proof_part_of="crates/actor/bundle/specs/sample.qnt")
+        rc, err = run_cli(self.root, "--io-adaptor")
+        self.assertEqual(rc, 1)
+        self.assertIn(f"[PROOF_PART_CHAINED] {PART_ENTRY}: parent `{PARENT_SPEC}` declares `proof_part_of` itself", err)
+        self.assertIn(f"[UNREGISTERED_QNT] {PART_SPEC}: ", err)
+
+    def test_a_part_cannot_be_its_own_parent(self) -> None:
+        self.edit(PART_ENTRY, proof_part_of=PART_SPEC)
+        self.assert_rejected("PROOF_PART_SELF_REFERENCE", PART_ENTRY, PART_SPEC)
+
+    def test_a_part_declares_no_state(self) -> None:
+        write_text(self.root, PART_SPEC, PART_QNT.replace("  action init", "  var smuggled: int\n  action init"))
+        self.assert_rejected("PROOF_PART_DECLARES_STATE", PART_SPEC, "declares `var smuggled`")
+
+    def test_a_part_declares_no_run(self) -> None:
+        write_text(self.root, PART_SPEC, PART_QNT.replace("  val inv", "  run smuggledTest = init\n  val inv"))
+        self.assert_rejected("PROOF_PART_DECLARES_RUN", PART_SPEC, "declares `run smuggledTest`")
+
+    def test_a_part_imports_no_state_that_its_parent_does_not_import(self) -> None:
+        state_import = '  import channel_state as own from "./channel_state"\n'
+        write_text(self.root, f"{TOKIO_SPECS}/channel_state.qnt", "module channel_state {\n  var x: int\n}\n")
+        write_text(self.root, PART_SPEC, PART_QNT.replace("  action init", f"{state_import}  action init"))
+        self.assert_rejected("PROOF_PART_DECLARES_STATE", PART_SPEC, "channel_state.qnt")
+        write_text(self.root, PARENT_SPEC, PARENT_QNT.replace("  var n", f"{state_import}  var n"))
+        self.assert_passes()
+
+    def test_the_parent_must_be_an_existing_spec_in_the_repository(self) -> None:
+        traversal = f"{TOKIO_SPECS}/../specs/tokio_channel.qnt"
+        write_text(self.root, f"{TOKIO_SPECS}/notes.md", "")
+        for parent in ("", "  ", 1, [PARENT_SPEC], f"{TOKIO_SPECS}/gone.qnt", f"{TOKIO_SPECS}/notes.md", traversal):
+            with self.subTest(parent=parent):
+                self.edit(PART_ENTRY, proof_part_of=parent)
+                self.assert_rejected("PROOF_PART_INVALID_PARENT", PART_ENTRY, repr(parent))
+        self.edit(PART_ENTRY, proof_part_of=str(self.root / PARENT_SPEC))
+        self.assert_rejected("PROOF_PART_INVALID_PARENT", PART_ENTRY, "normalized repository-relative")
+        entry = json.loads((self.root / PART_ENTRY).read_text(encoding="utf-8"))
+        write_json(self.root, PART_ENTRY, {**entry, "proof_part_of": None})
+        self.assert_rejected("PROOF_PART_INVALID_PARENT", PART_ENTRY, "got None")
+
+
 class StripCommentsLexTest(unittest.TestCase):
     def test_char_literal_quote_does_not_start_fake_string(self) -> None:
         source = 'let q = \'"\'; // a "comment"\nlet s = "x"; // gone?\n'

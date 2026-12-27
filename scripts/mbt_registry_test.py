@@ -237,6 +237,18 @@ class SingleFileGateTests(unittest.TestCase):
         self.assertEqual(mbt_registry.main([*command, "crates/none/specs/none.qnt"]), 1)
         self.assertFalse(output.exists())
 
+    def test_quint_manifest_passes_proof_part_of_through(self):
+        # The verify action reads only the keys it knows, as it does for `veil`; check_mbt_gate.py checks the value.
+        add_registration(self.root, "part")
+        path = self.root / mbt_registry.QUINT_DIR / "part.json"
+        entry = {**json.loads(path.read_text()), "proof_part_of": "crates/c/specs/whole.qnt"}
+        mbt_registry.write_json(path, entry)
+        output = self.root / "out/manifest.json"
+        command = ["--root", str(self.root), "quint-manifest", str(output), "--spec", entry["spec"]]
+        self.assertEqual(mbt_registry.main([*command, "--cutoff-sec", "120"]), 0)
+        manifest = json.loads(output.read_text())["specs"]
+        self.assertEqual(manifest, [{**entry, "timeout_sec": 120}])
+
 
 class EvidenceUrlTests(unittest.TestCase):
     """`check` fails on an evidence `url` that shows no result, as each of these did."""
