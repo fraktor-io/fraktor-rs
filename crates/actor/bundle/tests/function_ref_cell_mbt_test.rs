@@ -140,7 +140,7 @@ impl World {
         Answer::Taken
       },
       | Err(refused) => {
-        let parent = self.actor.path().clone();
+        let parent = self.actor.path();
         let expected = if phase == Phase::Unstarted {
           FunctionRefError::NoCell { parent }
         } else {
