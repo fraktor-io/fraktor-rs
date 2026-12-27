@@ -281,7 +281,7 @@ structure envelope_header.varint_read.VarintRead where
 def flush.owed_acks.OwedAcks := Std.U32
 
 /-- [fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart]
-    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 7:0-10:1
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 21:0-24:1
     Visibility: public -/
 structure framing.frame_body_part.FrameBodyPart where
   taken : Std.Usize
