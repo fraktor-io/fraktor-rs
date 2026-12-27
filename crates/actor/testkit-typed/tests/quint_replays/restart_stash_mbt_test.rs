@@ -21,10 +21,13 @@
 //! is manual: the backoff ends only in `restart` and `restartStopped`. The
 //! messages that wait in the stash cannot be seen from outside; the
 //! `restart` that hands them out shows them.
+//!
+//! A second replay leaves the same walks to the threads of a dispatcher and to a
+//! real scheduler, so a message or a timer that starts no run shows there.
 
 use std::{
   io, result,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
   time::Duration,
 };
 
@@ -51,11 +54,17 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
+use crate::{
+  walks::{Divergence, Recorder, Walks, SAMPLES, SEED},
+  worker_pool::WorkerPool,
+  worker_system::WorkerSystem,
+};
 
 const SPEC: &str = "../typed/specs/interface/restart_stash_contract.qnt";
 const STEPS: usize = 8;
 const BACKOFF: Duration = Duration::from_millis(100);
+/// The backoff of `ThreadedRun`, which waits for it.
+const SHORT_BACKOFF: Duration = Duration::from_millis(10);
 const OTHER_FAILURE: &str = "a failure the supervisor does not name";
 
 /// A signal, and the behavior that got it.
@@ -128,28 +137,54 @@ struct Record {
   starts_as_stopped: bool,
 }
 
-#[derive(Clone, Default)]
-struct SharedRecord(Arc<Mutex<Record>>);
+#[derive(Clone)]
+struct SharedRecord {
+  record: Arc<Mutex<Record>>,
+  started: Arc<Condvar>,
+  backoff: Duration,
+  /// Holds the run of a failed actor in its `PreRestart`, if there is one.
+  ///
+  /// The backoff starts after that signal. What the actor is sent before the
+  /// release is ahead of the timer's signal in the mailbox, so the stash gets it
+  /// however short the backoff is.
+  holds: Option<WorkerPool>,
+}
 
 impl SharedRecord {
+  fn new(backoff: Duration, holds: Option<WorkerPool>) -> Self {
+    let observed = Observed { cause: "none".to_owned(), ..Observed::default() };
+    let record = Arc::new(Mutex::new(Record { observed, ..Record::default() }));
+    Self { record, started: Arc::default(), backoff, holds }
+  }
+
   fn lock(&self) -> MutexGuard<'_, Record> {
-    self.0.lock().expect("no panic holds the record")
+    self.record.lock().expect("no panic holds the record")
+  }
+
+  /// Waits until the actor has started more than `starts` times.
+  fn wait_for_start_after(&self, starts: i64, limit: Duration) -> bool {
+    let (record, _) = self
+      .started
+      .wait_timeout_while(self.lock(), limit, |record| record.observed.starts <= starts)
+      .unwrap_or_else(PoisonError::into_inner);
+    record.observed.starts > starts
   }
 
   /// The supervised actor.
   fn supervised(&self) -> Behavior<Input> {
-    let record = self.clone();
-    let strategy = SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0);
+    let shared = self.clone();
+    let strategy = SupervisorStrategy::restart_with_backoff(self.backoff, self.backoff, 0.0);
     Behaviors::with_stash(1, move |stash| {
       let starts_as_stopped = {
-        let mut record = record.lock();
+        let mut record = shared.lock();
         record.observed.starts += 1;
         record.starts_as_stopped
       };
+      shared.started.notify_all();
       if starts_as_stopped {
         Behaviors::stopped()
       } else {
-        record.behavior(1, stash)
+        shared.behavior(1, stash)
       }
     })
     .on_failure::<TestError>(strategy)
@@ -168,6 +203,9 @@ impl SharedRecord {
           | _ => return Ok(Behaviors::unhandled()),
         };
         signalled.lock().observed.signals.push(Sent { name: name.to_owned(), to: number });
+        if let (Signal::PreRestart, Some(pool)) = (signal, &signalled.holds) {
+          pool.hold_run();
+        }
         Ok(Behaviors::same())
       },
     )
@@ -263,7 +301,21 @@ fn cause_of(text: &str) -> &'static str {
   }
 }
 
-struct Run {
+/// A system in which one walk takes place.
+trait Run {
+  fn start() -> Self;
+
+  /// Sends a message, and returns when nothing is left to run.
+  fn tell(&mut self, kind: &'static str) -> Result;
+
+  /// Lets the backoff end, and returns when nothing is left to run.
+  fn restart(&mut self, starts_as_stopped: bool) -> Result;
+
+  fn observed(&self) -> Observed;
+}
+
+/// The test drives the system and its clock.
+struct VirtualRun {
   _kit: ActorTestKit,
   time: ManualTime,
   parent: ActorRef<Input>,
@@ -271,12 +323,19 @@ struct Run {
   sent: i64,
 }
 
-impl Run {
+impl VirtualRun {
+  /// Moves the clock by `amount` and runs the system until nothing is left.
+  fn settle(&self, amount: Duration) {
+    self.time.time_passes(amount);
+    self.time.time_passes(Duration::ZERO);
+  }
+}
+
+impl Run for VirtualRun {
   fn start() -> Self {
     let kit = ActorTestKit::with_setup("RestartStashReplay", ManualTime::config());
     let time = ManualTime::from_system(kit.system());
-    let record = SharedRecord::default();
-    record.lock().observed.cause = "none".to_owned();
+    let record = SharedRecord::new(BACKOFF, None);
     record.listen(kit.system().classic());
     let parent = kit.spawn(record.parent());
     let run = Self { _kit: kit, time, parent, record, sent: 0 };
@@ -284,34 +343,78 @@ impl Run {
     run
   }
 
-  /// Moves the clock by `amount` and runs the system until nothing is left.
-  fn settle(&self, amount: Duration) {
-    self.time.time_passes(amount);
-    self.time.time_passes(Duration::ZERO);
-  }
-
-  fn tell(&mut self, kind: &'static str) {
+  fn tell(&mut self, kind: &'static str) -> Result {
     self.sent += 1;
     self.parent.tell(Input { id: self.sent, kind });
     self.settle(Duration::ZERO);
+    Ok(())
   }
 
-  fn restart(&self, starts_as_stopped: bool) {
+  fn restart(&mut self, starts_as_stopped: bool) -> Result {
     self.record.lock().starts_as_stopped = starts_as_stopped;
     self.settle(BACKOFF);
+    Ok(())
+  }
+
+  fn observed(&self) -> Observed {
+    self.record.lock().observed.clone()
   }
 }
 
-#[derive(Default)]
-struct RestartStash(Option<Run>);
+/// Worker threads run the actors, and the thread of the scheduler ends the
+/// backoff. The test only sends the messages and waits.
+struct ThreadedRun {
+  workers: WorkerSystem<Input>,
+  record: SharedRecord,
+  sent: i64,
+}
 
-impl ReplayDriver for RestartStash {
+impl Run for ThreadedRun {
+  fn start() -> Self {
+    let mut shared = None;
+    let workers = WorkerSystem::start("RestartStashThreads", |pool| {
+      shared.insert(SharedRecord::new(SHORT_BACKOFF, Some(pool.clone()))).parent()
+    });
+    let record = shared.expect("the guardian has its record");
+    record.listen(workers.system().classic());
+    Self { workers, record, sent: 0 }
+  }
+
+  fn tell(&mut self, kind: &'static str) -> Result {
+    self.sent += 1;
+    self.workers.system().tell(Input { id: self.sent, kind });
+    self.workers.wait_for_rest()
+  }
+
+  fn restart(&mut self, starts_as_stopped: bool) -> Result {
+    let starts = {
+      let mut record = self.record.lock();
+      record.starts_as_stopped = starts_as_stopped;
+      record.observed.starts
+    };
+    self.workers.release_held_run()?;
+    if !self.record.wait_for_start_after(starts, WorkerSystem::<Input>::limit()) {
+      return Err(io::Error::other("the end of the backoff started no actor").into());
+    }
+    self.workers.wait_for_rest()
+  }
+
+  fn observed(&self) -> Observed {
+    self.record.lock().observed.clone()
+  }
+}
+
+struct RestartStash<R>(Option<R>);
+
+impl<R: Run> ReplayDriver for RestartStash<R> {
   type State = Observed;
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     let action = step.action_taken();
     if action.starts_with("init") {
-      self.0 = Some(Run::start());
+      // The last walk's system ends before the next one starts.
+      self.0 = None;
+      self.0 = Some(R::start());
       return Ok(());
     }
     let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
@@ -326,9 +429,8 @@ impl ReplayDriver for RestartStash {
       | "tellDeep" => run.tell("deep"),
       | "restart" => run.restart(false),
       | "restartStopped" => run.restart(true),
-      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+      | other => Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
-    Ok(())
   }
 
   fn observe_state(&self) -> Result<Self::State> {
@@ -336,7 +438,7 @@ impl ReplayDriver for RestartStash {
   }
 }
 
-impl Driver for RestartStash {
+impl<R: Run> Driver for RestartStash<R> {
   type State = Observed;
 
   fn step(&mut self, step: &Step) -> Result {
@@ -344,16 +446,16 @@ impl Driver for RestartStash {
   }
 }
 
-impl State<RestartStash> for Observed {
-  fn from_driver(driver: &RestartStash) -> Result<Self> {
+impl<R: Run> State<RestartStash<R>> for Observed {
+  fn from_driver(driver: &RestartStash<R>) -> Result<Self> {
     let run = driver.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
-    Ok(run.record.lock().observed.clone())
+    Ok(run.observed())
   }
 }
 
 /// Replays the walks that start with the action `init` of the spec.
-fn replay(init: &str) -> Walks {
-  let (recorder, walks) = Recorder::over(RestartStash::default());
+fn replay<R: Run>(init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(RestartStash::<R>(None));
   let gen_config = RunConfig {
     spec: SPEC.to_owned(),
     main: None,
@@ -375,10 +477,9 @@ fn replay(init: &str) -> Walks {
   walks.finish(outcome)
 }
 
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn restart_stash_matches_quint_spec() {
-  let walks = replay("init");
+/// The actor follows the walks, which take every action.
+fn matches<R: Run>() {
+  let walks = replay::<R>("init");
   assert!(walks.divergences.is_empty(), "the actor diverges at {:?}", walks.divergences);
   let expected = [
     "init",
@@ -396,10 +497,20 @@ fn restart_stash_matches_quint_spec() {
   assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the walks take every action");
 }
 
-/// Each broken rule must part from the actor, and only where that rule shows.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn restart_stash_rejects_each_mutant() {
+fn restart_stash_matches_quint_spec() {
+  matches::<VirtualRun>();
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn restart_stash_matches_quint_spec_on_threads() {
+  matches::<ThreadedRun>();
+}
+
+/// Each broken rule must part from the actor, and only where that rule shows.
+fn rejects_each_mutant<R: Run>() {
   // The action, and the fields that differ after it.
   type Way = (&'static str, &'static [&'static str]);
   let expected: [(&str, &[Way]); 7] = [
@@ -423,10 +534,22 @@ fn restart_stash_rejects_each_mutant() {
     ("initKeepsTheLayer", &[("restart", &["cause"])]),
   ];
   for (mutant, ways) in expected {
-    let found = replay(mutant).divergences;
+    let found = replay::<R>(mutant).divergences;
     let listed = |(action, fields): &Divergence| ways.iter().any(|way| way.0 == action && way.1 == fields);
     assert!(!found.is_empty(), "`{mutant}` agrees with the actor");
     let unexpected: Vec<_> = found.iter().filter(|way| !listed(way)).collect();
     assert!(unexpected.is_empty(), "`{mutant}` diverges at {unexpected:?}, but only {ways:?} show its broken rule");
   }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn restart_stash_rejects_each_mutant() {
+  rejects_each_mutant::<VirtualRun>();
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn restart_stash_rejects_each_mutant_on_threads() {
+  rejects_each_mutant::<ThreadedRun>();
 }

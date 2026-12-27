@@ -36,6 +36,12 @@ struct PoolState {
   permits: usize,
   open: bool,
   completed: usize,
+  /// The runs that stand still in `hold_run`.
+  held: usize,
+  /// How often held runs have been released.
+  releases: usize,
+  /// Whether `hold_run` returns at once.
+  holds_ended: bool,
 }
 
 struct PoolInner {
@@ -97,7 +103,7 @@ impl WorkerPool {
   }
 
   fn with_open(factory: Arc<dyn DispatcherExecutorFactory>, open: bool) -> Self {
-    let state = PoolState { pending: 0, permits: 0, open, completed: 0 };
+    let state = PoolState { pending: 0, permits: 0, open, completed: 0, held: 0, releases: 0, holds_ended: false };
     Self { inner: Arc::new(PoolInner { state: Mutex::new(state), changed: Condvar::new() }), factory }
   }
 
@@ -149,6 +155,49 @@ impl WorkerPool {
     let (state, _) =
       self.inner.changed.wait_timeout_while(state, limit, |s| s.pending > 0).unwrap_or_else(PoisonError::into_inner);
     state.pending == 0
+  }
+
+  /// Stands still in the run that calls this, until `release_held_run` or
+  /// `end_holds`. What the actor is sent meanwhile waits in its mailbox.
+  pub(crate) fn hold_run(&self) {
+    let mut state = self.inner.lock();
+    if state.holds_ended {
+      return;
+    }
+    state.held += 1;
+    self.inner.changed.notify_all();
+    let release = state.releases;
+    let released =
+      self.inner.changed.wait_while(state, |s| s.releases == release).unwrap_or_else(PoisonError::into_inner);
+    drop(released);
+  }
+
+  /// Lets every held run go on, and returns whether there was one.
+  pub(crate) fn release_held_run(&self) -> bool {
+    let mut state = self.inner.lock();
+    let had_held = state.held > 0;
+    // Counts the runs as running from here on, so that `wait_rest` waits for them.
+    state.held = 0;
+    state.releases += 1;
+    self.inner.changed.notify_all();
+    had_held
+  }
+
+  /// Lets every held run go on, and holds none from here on.
+  pub(crate) fn end_holds(&self) {
+    self.inner.lock().holds_ended = true;
+    self.release_held_run();
+  }
+
+  /// Waits until an open pool has no task left but the held runs.
+  pub(crate) fn wait_rest(&self, limit: Duration) -> bool {
+    let state = self.inner.lock();
+    let (state, _) = self
+      .inner
+      .changed
+      .wait_timeout_while(state, limit, |s| s.pending > s.held)
+      .unwrap_or_else(PoisonError::into_inner);
+    state.pending == state.held
   }
 
   /// Temporarily opens the pool so worker threads finish all pending tasks,
