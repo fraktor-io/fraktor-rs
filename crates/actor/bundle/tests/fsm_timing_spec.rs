@@ -206,23 +206,23 @@ fn state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings, test
   // `:198-210`
   machine.when_with_state_timeout(State::Initial, None, move |_context, _view, message, data| {
     if message == "TestStateTimeout" {
-      Some(FsmState::goto(State::TestStateTimeout).using(*data))
+      Ok(Some(FsmState::goto(State::TestStateTimeout).using(*data)))
     } else if message == "TestSingleTimer" {
-      Some(FsmState::goto(State::TestSingleTimer).using(*data))
+      Ok(Some(FsmState::goto(State::TestSingleTimer).using(*data)))
     } else if message == "TestSingleTimerResubmit" {
-      Some(FsmState::goto(State::TestSingleTimerResubmit).using(*data))
+      Ok(Some(FsmState::goto(State::TestSingleTimerResubmit).using(*data)))
     } else if message == "TestRepeatedTimer" {
       // `:209-211`: the remaining count starts at 4, so the fifth `Tick`
       // finds it at zero.
-      Some(FsmState::goto(State::TestRepeatedTimer).using(4))
+      Ok(Some(FsmState::goto(State::TestRepeatedTimer).using(4)))
     } else if message == "TestUnhandled" {
-      Some(FsmState::goto(State::TestUnhandled).using(*data))
+      Ok(Some(FsmState::goto(State::TestUnhandled).using(*data)))
     } else if message == "TestCancelTimer" {
-      Some(FsmState::goto(State::TestCancelTimer).using(*data))
+      Ok(Some(FsmState::goto(State::TestCancelTimer).using(*data)))
     } else if message == "TestCancelStateTimerInNamedTimerMessage" {
-      Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage).using(*data))
+      Ok(Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage).using(*data)))
     } else {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     }
   });
   // `:212-219`
@@ -231,11 +231,11 @@ fn state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings, test
     Some(state_timeout),
     move |_context, _view, message, data| {
       if message.is::<Cancel>() {
-        Some(FsmState::goto(State::Initial).using(*data).replying(Cancel))
+        Ok(Some(FsmState::goto(State::Initial).using(*data).replying(Cancel)))
       } else if message.is::<StateTimeout>() {
-        Some(FsmState::goto(State::Initial).using(*data))
+        Ok(Some(FsmState::goto(State::Initial).using(*data)))
       } else {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       }
     },
   );
@@ -243,50 +243,50 @@ fn state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings, test
   let single_tester = tester.clone();
   machine.when(State::TestSingleTimer, move |context, view, message, data| {
     if message == "TestSingleTimer" {
-      view.start_single_timer("tester", Message::new(Tick), single_timer);
-      Some(FsmState::stay().using(*data))
+      view.start_single_timer("tester", Message::new(Tick), single_timer)?;
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Tick>() {
       context.tell(&single_tester, Tick);
-      Some(FsmState::goto(State::Initial).using(*data))
+      Ok(Some(FsmState::goto(State::Initial).using(*data)))
     } else {
-      None
+      Ok(None)
     }
   });
   // `:225-235`
   let resubmit_tester = tester.clone();
   machine.when(State::TestSingleTimerResubmit, move |context, view, message, data| {
     if message == "TestSingleTimerResubmit" {
-      view.start_single_timer("blah", Message::new(Tick), resubmit_tick);
-      Some(FsmState::stay().using(*data))
+      view.start_single_timer("blah", Message::new(Tick), resubmit_tick)?;
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Tick>() {
       // The fired `Tick` has the dead letters as its sender, so the machine
       // tells the tester, and starts the same name again for `Tock`.
       context.tell(&resubmit_tester, Tick);
-      view.start_single_timer("blah", Message::new(Tock), resubmit_tock);
-      Some(FsmState::stay().using(*data))
+      view.start_single_timer("blah", Message::new(Tock), resubmit_tock)?;
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Tock>() {
       context.tell(&resubmit_tester, Tock);
-      Some(FsmState::goto(State::Initial).using(*data))
+      Ok(Some(FsmState::goto(State::Initial).using(*data)))
     } else {
-      None
+      Ok(None)
     }
   });
   // `:252-260`
   let repeated_tester = tester.clone();
   machine.when(State::TestRepeatedTimer, move |context, view, message, data| {
     if message == "TestRepeatedTimer" {
-      view.start_timer_with_fixed_delay("tester", Message::new(Tick), repeated_timer);
-      Some(FsmState::stay().using(*data))
+      view.start_timer_with_fixed_delay("tester", Message::new(Tick), repeated_timer)?;
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Tick>() {
       context.tell(&repeated_tester, Tick);
       if *data == 0 {
         view.cancel_timer("tester");
-        Some(FsmState::goto(State::Initial).using(*data))
+        Ok(Some(FsmState::goto(State::Initial).using(*data)))
       } else {
-        Some(FsmState::stay().using(*data - 1))
+        Ok(Some(FsmState::stay().using(*data - 1)))
       }
     } else {
-      None
+      Ok(None)
     }
   });
   // `:278-289`: the unhandled state. `Tick` before `SetHandler` is
@@ -298,16 +298,16 @@ fn state_machine(context: &mut ActorContext<'_>, settings: TestKitSettings, test
     if message.is::<SetHandler>() {
       let tester = tester.clone();
       let next = FsmState::stay().with_unhandled(move |context, _, message, data| {
-        message.is::<Tick>().then(|| {
+        Ok(message.is::<Tick>().then(|| {
           context.tell(&tester, Unhandled("Tick"));
           FsmState::stay().using(*data)
-        })
+        }))
       });
-      Some(next.using(*data))
+      Ok(Some(next.using(*data)))
     } else if message.is::<Cancel>() {
-      Some(FsmState::goto(State::Initial).clear_unhandled().using(*data))
+      Ok(Some(FsmState::goto(State::Initial).clear_unhandled().using(*data)))
     } else {
-      None
+      Ok(None)
     }
   });
   machine
@@ -404,21 +404,21 @@ fn add_test_cancel_timer(
 ) {
   machine.when(State::TestCancelTimer, move |context, view, message, data| {
     if message.is::<Tick>() {
-      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(1)));
+      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(1)))?;
       mailbox.await_message(settings);
       view.cancel_timer("hallo");
       let sender = context.sender();
       context.tell(&sender, Tick);
-      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(500)));
-      Some(FsmState::stay().using(*data))
+      view.start_single_timer("hallo", Message::new(Tock), dilated(settings, millis(500)))?;
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Tock>() {
       context.tell(&tester, Tock);
-      Some(FsmState::stay().using(*data))
+      Ok(Some(FsmState::stay().using(*data)))
     } else if message.is::<Cancel>() {
       view.cancel_timer("hallo");
-      Some(FsmState::goto(State::Initial).using(*data))
+      Ok(Some(FsmState::goto(State::Initial).using(*data)))
     } else {
-      None
+      Ok(None)
     }
   });
 }
@@ -434,22 +434,22 @@ fn add_test_cancel_state_timer(
   machine.when(State::TestCancelStateTimerInNamedTimerMessage, move |context, view, message, data| {
     if message.is::<Tick>() {
       suspension.suspend(context);
-      view.start_single_timer("named", Message::new(Tock), short);
+      view.start_single_timer("named", Message::new(Tock), short)?;
       mailbox.await_message(settings);
-      Some(FsmState::stay().for_max(FsmTimeout::After(short)).using(*data).replying(Tick))
+      Ok(Some(FsmState::stay().for_max(FsmTimeout::After(short)).using(*data).replying(Tick)))
     } else if message.is::<Tock>() {
-      Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage2).using(*data))
+      Ok(Some(FsmState::goto(State::TestCancelStateTimerInNamedTimerMessage2).using(*data)))
     } else {
-      None
+      Ok(None)
     }
   });
   machine.when(State::TestCancelStateTimerInNamedTimerMessage2, |_context, _view, message, data| {
     if message.is::<StateTimeout>() {
-      Some(FsmState::goto(State::Initial).using(*data))
+      Ok(Some(FsmState::goto(State::Initial).using(*data)))
     } else if message.is::<Cancel>() {
-      Some(FsmState::goto(State::Initial).using(*data).replying(Cancel))
+      Ok(Some(FsmState::goto(State::Initial).using(*data).replying(Cancel)))
     } else {
-      None
+      Ok(None)
     }
   });
 }
@@ -482,7 +482,7 @@ fn stopping_actor(context: &mut ActorContext<'_>) -> Fsm<State, i32> {
   machine.start_with(State::Initial, 0);
   machine.when_with_state_timeout(State::Initial, Some(timeout), move |context, _view, _message, data| {
     context.stop(&context.self_ref());
-    Some(FsmState::stay().using(*data))
+    Ok(Some(FsmState::stay().using(*data)))
   });
   machine
 }
@@ -626,9 +626,9 @@ fn override_state_machine(context: &mut ActorContext<'_>, settings: TestKitSetti
   machine.start_with(State::Initial, 0);
   machine.when_with_state_timeout(State::Initial, None, move |_context, _view, message, data| {
     if message == "TestStateTimeout" {
-      Some(FsmState::goto(State::TestStateTimeout).for_max(FsmTimeout::Infinite).using(*data))
+      Ok(Some(FsmState::goto(State::TestStateTimeout).for_max(FsmTimeout::Infinite).using(*data)))
     } else {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     }
   });
   machine.when_with_state_timeout(
@@ -636,11 +636,11 @@ fn override_state_machine(context: &mut ActorContext<'_>, settings: TestKitSetti
     Some(state_timeout),
     move |_context, _view, message, data| {
       if message.is::<Cancel>() {
-        Some(FsmState::goto(State::Initial).using(*data).replying(Cancel))
+        Ok(Some(FsmState::goto(State::Initial).using(*data).replying(Cancel)))
       } else if message.is::<StateTimeout>() {
-        Some(FsmState::goto(State::Initial).using(*data))
+        Ok(Some(FsmState::goto(State::Initial).using(*data)))
       } else {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       }
     },
   );

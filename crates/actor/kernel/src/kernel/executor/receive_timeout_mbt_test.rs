@@ -427,16 +427,16 @@ impl ZeroTimeoutsFsm {
     let initial_seen = seen.clone();
     fsm.when_with_state_timeout(StartupState::Initial, Some(Duration::ZERO), move |context, _, message, _| {
       if StartupDelivery::record(&initial_seen, context, message) {
-        Some(FsmState::goto(StartupState::Done))
+        Ok(Some(FsmState::goto(StartupState::Done)))
       } else {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       }
     });
     fsm.when(StartupState::Done, move |context, _, message, _| {
       StartupDelivery::record(&seen, context, message);
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     Self(fsm)
   }
 }

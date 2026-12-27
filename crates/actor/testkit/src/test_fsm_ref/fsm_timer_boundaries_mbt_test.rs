@@ -127,17 +127,17 @@ fn machine(context: &mut ActorContext<'_>, notes: &Shared) -> Fsm<i64, ()> {
     let notes = Arc::clone(notes);
     fsm.when(state, move |context: &mut ActorContext<'_>, view: &FsmView<i64>, message: &Message, _: &()| {
       if let Some(Start(message)) = message.downcast_ref() {
-        view.start_single_timer(NAME, message.clone(), PERIOD);
+        view.start_single_timer(NAME, message.clone(), PERIOD)?;
       } else if message.is::<Arm>() {
-        return Some(FsmState::goto(1).for_max(FsmTimeout::After(STATE_DELAY)));
+        return Ok(Some(FsmState::goto(1).for_max(FsmTimeout::After(STATE_DELAY))));
       } else if message.is::<Named>() {
         let from = if context.sender() == context.system().dead_letters() { "DeadLetters" } else { "Starter" };
         notes.lock().unwrap().dispatch.extend(sent_by(from));
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
   }
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

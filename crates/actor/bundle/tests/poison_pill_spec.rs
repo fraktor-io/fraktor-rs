@@ -317,14 +317,14 @@ fn timer_fsm(context: &mut ActorContext<'_>, received: Arc<Mutex<Vec<String>>>) 
     if let Some(text) = event.downcast_ref::<&'static str>() {
       received.lock().unwrap().push((*text).to_string());
       match *text {
-        | "arm-pill-zero" => view.start_single_timer("t", Message::new(PoisonPill), Duration::ZERO),
-        | "arm-pill-delay" => view.start_single_timer("t", Message::new(PoisonPill), Duration::from_millis(100)),
-        | "arm-str-zero" => view.start_single_timer("t", Message::new("PoisonPill"), Duration::ZERO),
-        | "arm-str-delay" => view.start_single_timer("t", Message::new("PoisonPill"), Duration::from_millis(100)),
+        | "arm-pill-zero" => view.start_single_timer("t", Message::new(PoisonPill), Duration::ZERO)?,
+        | "arm-pill-delay" => view.start_single_timer("t", Message::new(PoisonPill), Duration::from_millis(100))?,
+        | "arm-str-zero" => view.start_single_timer("t", Message::new("PoisonPill"), Duration::ZERO)?,
+        | "arm-str-delay" => view.start_single_timer("t", Message::new("PoisonPill"), Duration::from_millis(100))?,
         | _ => {},
       }
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

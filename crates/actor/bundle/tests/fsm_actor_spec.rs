@@ -118,7 +118,7 @@ fn runs_on_termination_upon_actor_ref_stop() {
     let test_actor = test_actor.clone();
     let mut fsm: Fsm<i32, ()> = Fsm::new(context);
     fsm.start_with(1, ());
-    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| None);
+    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| Ok(None));
     fsm.on_termination(move |_context, reason, state, data| {
       test_actor.tell(StopEvent { reason: Reason::of(reason), state: *state, data: *data }, test_actor.clone());
     });
@@ -154,9 +154,9 @@ fn runs_on_termination_with_updated_state_upon_stop_with_reason_and_data() {
         data,
       ) {
         | (Some(2), None) => {
-          Some(FsmState::stop_with_reason_and_data(FsmStopReason::Normal, Some(EXPECTED.to_string())))
+          Ok(Some(FsmState::stop_with_reason_and_data(FsmStopReason::Normal, Some(EXPECTED.to_string()))))
         },
-        | _ => None,
+        | _ => Ok(None),
       },
     );
     fsm.on_termination(move |_context, reason, state, data| {
@@ -202,25 +202,36 @@ fn cancels_all_timers_when_terminated() {
     fsm.start_with("not-started", ());
     fsm.when(
       "not-started",
-      |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, _: &()| match word(event)? {
-        | "start" => Some(FsmState::goto("started").replying("starting")),
-        | _ => None,
+      |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, _: &()| {
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "start" => Ok(Some(FsmState::goto("started").replying("starting"))),
+          | _ => Ok(None),
+        }
       },
     );
     fsm.when_with_state_timeout(
       "started",
       Some(Duration::from_secs(10)),
-      |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, _: &()| match word(event)? {
-        | "stop" => Some(FsmState::stop()),
-        | _ => None,
+      |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, _: &()| {
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "stop" => Ok(Some(FsmState::stop())),
+          | _ => Ok(None),
+        }
       },
     );
     fsm.on_transition_with_view(|_context, view, from, to| {
       if (*from, *to) == ("not-started", "started") {
         for timer in TIMER_NAMES {
-          view.start_single_timer(timer, Message::new(()), Duration::from_secs(10));
+          view.start_single_timer(timer, Message::new(()), Duration::from_secs(10))?;
         }
       }
+      Ok(())
     });
     fsm.on_termination(move |_context, _reason, _state, _data| {
       let fsm = handler_cell.get().expect("the reference exists before the machine stops");
@@ -345,22 +356,25 @@ fn unlocks_the_lock() {
           let mut next = data.so_far.clone();
           next.push(digit);
           if next.len() < data.code.len() {
-            return Some(FsmState::stay().using(CodeState { so_far: next, code: data.code.clone() }));
+            return Ok(Some(FsmState::stay().using(CodeState { so_far: next, code: data.code.clone() })));
           }
           if next == data.code {
             unlocked.open();
-            return Some(
+            return Ok(Some(
               FsmState::goto(LockState::Open)
                 .using(CodeState { so_far: String::new(), code: data.code.clone() })
                 .for_max(FsmTimeout::After(Duration::from_secs(1))),
-            );
+            ));
           }
-          return Some(FsmState::stay().using(CodeState { so_far: String::new(), code: data.code.clone() }));
+          return Ok(Some(FsmState::stay().using(CodeState { so_far: String::new(), code: data.code.clone() })));
         }
-        match word(event)? {
-          | "hello" => Some(FsmState::stay().replying("world")),
-          | "bye" => Some(FsmState::stop_with_reason(FsmStopReason::Shutdown)),
-          | _ => None,
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "hello" => Ok(Some(FsmState::stay().replying("world"))),
+          | "bye" => Ok(Some(FsmState::stop_with_reason(FsmStopReason::Shutdown))),
+          | _ => Ok(None),
         }
       },
     );
@@ -370,16 +384,16 @@ fn unlocks_the_lock() {
       move |_context: &mut ActorContext<'_>, _view: &FsmView<LockState>, event: &Message, _data: &CodeState| {
         if event.downcast_ref::<StateTimeout>().is_some() {
           locked.open();
-          return Some(FsmState::goto(LockState::Locked));
+          return Ok(Some(FsmState::goto(LockState::Locked)));
         }
-        None
+        Ok(None)
       },
     );
     let unhandled = latches.unhandled.clone();
     fsm.when_unhandled(
       move |_context: &mut ActorContext<'_>, _view: &FsmView<LockState>, _event: &Message, _data: &CodeState| {
         unhandled.open();
-        None
+        Ok(None)
       },
     );
     let transition = latches.transition.clone();
@@ -394,7 +408,7 @@ fn unlocks_the_lock() {
         terminated.open();
       }
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   }));
 
@@ -446,9 +460,14 @@ fn logs_termination() {
     let mut fsm: Fsm<i32, ()> = Fsm::new(context);
     fsm.with_state_display();
     fsm.start_with(1, ());
-    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &()| match word(event)? {
-      | "go" => Some(FsmState::goto(2)),
-      | _ => None,
+    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &()| {
+      let Some(received) = word(event) else {
+        return Ok(None);
+      };
+      match received {
+        | "go" => Ok(Some(FsmState::goto(2))),
+        | _ => Ok(None),
+      }
     });
     fsm
   });
@@ -489,16 +508,16 @@ fn allows_cancelling_state_timeout_by_issuing_for_max_infinite() {
       move |context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, _: &&'static str| {
         if event.downcast_ref::<StateTimeout>().is_some() {
           probe_ref.tell(StateTimeout, context.self_ref());
-          return Some(FsmState::stay());
+          return Ok(Some(FsmState::stay()));
         }
         if word(event) == Some(OVERRIDE_TIMEOUT_TO_INF) {
           probe_ref.tell(OVERRIDE_TIMEOUT_TO_INF, context.self_ref());
-          return Some(FsmState::stay().for_max(FsmTimeout::Infinite));
+          return Ok(Some(FsmState::stay().for_max(FsmTimeout::Infinite)));
         }
-        None
+        Ok(None)
       },
     );
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   }));
 
@@ -559,21 +578,31 @@ fn logs_events_and_transitions_if_asked_to_do_so() {
       fsm.with_data_display();
       fsm.start_with(1, Null);
       fsm.when(1, |_context: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, _: &Null| {
-        match word(event)? {
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
           | "go" => {
-            view.start_single_timer("t", Message::with_display(FsmStopReason::Shutdown), Duration::from_millis(1500));
-            Some(FsmState::goto(2))
+            view.start_single_timer(
+              "t",
+              Message::with_display(FsmStopReason::Shutdown),
+              Duration::from_millis(1500),
+            )?;
+            Ok(Some(FsmState::goto(2)))
           },
-          | _ => None,
+          | _ => Ok(None),
         }
       });
       fsm.when(2, |_context: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, _: &Null| {
-        match word(event)? {
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
           | "stop" => {
             view.cancel_timer("t");
-            Some(FsmState::stop())
+            Ok(Some(FsmState::stop()))
           },
-          | _ => None,
+          | _ => Ok(None),
         }
       });
       fsm.on_termination(move |_context, reason, _, _| {
@@ -640,12 +669,15 @@ fn fills_rolling_event_log_and_hands_it_out() {
     let mut fsm: Fsm<i32, i32> = Fsm::new(context);
     let log = fsm.with_log_depth(3);
     fsm.start_with(1, 0);
-    fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, count: &i32| match word(
-      event,
-    )? {
-      | "count" => Some(FsmState::stay().using(*count + 1)),
-      | "log" => Some(FsmState::stay().replying(log.get_log())),
-      | _ => None,
+    fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, count: &i32| {
+      let Some(received) = word(event) else {
+        return Ok(None);
+      };
+      match received {
+        | "count" => Ok(Some(FsmState::stay().using(*count + 1))),
+        | "log" => Ok(Some(FsmState::stay().replying(log.get_log()))),
+        | _ => Ok(None),
+      }
     });
     fsm
   });
@@ -677,15 +709,18 @@ fn allows_transforming_of_state_results() {
     fsm.when(
       0,
       Fsm::transform(|_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
-        match word(event)? {
-          | "go" => Some(FsmState::stay()),
-          | _ => None,
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "go" => Ok(Some(FsmState::stay())),
+          | _ => Ok(None),
         }
       })
       .using(|_state| FsmState::goto(1)),
     );
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     fsm
   }));

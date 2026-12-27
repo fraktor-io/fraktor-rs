@@ -41,7 +41,6 @@ use alloc::vec::Vec;
 use core::result;
 use core::time::Duration;
 use std::io;
-use std::panic::{self, AssertUnwindSafe};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -56,6 +55,7 @@ use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings};
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, FSM_TIMER_MAX_DELAY};
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::{ActorContext, ActorIdentity, Identify, PoisonPill, Props};
 use crate::kernel::event::EventClass;
@@ -181,12 +181,15 @@ fn machine(context: &mut ActorContext<'_>, last: Arc<LastStep>) -> Fsm<i32, i32>
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<'_, i32>, event: &Message, _data: &i32| {
     if let Some(Request(run)) = event.downcast_ref() {
-      return Some(run(view));
+      return Ok(Some(run(view)));
     }
-    last.heard.lock().insert(*event.downcast_ref::<Held<i64>>()?.value());
-    Some(FsmState::stay())
+    let Some(held) = event.downcast_ref::<Held<i64>>() else {
+      return Ok(None);
+    };
+    last.heard.lock().insert(*held.value());
+    Ok(Some(FsmState::stay()))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -255,6 +258,7 @@ impl World {
         | Way::FixedDelay => view.start_timer_with_fixed_delay(&name, message.clone(), delay),
         | Way::FixedRate => view.start_timer_at_fixed_rate(&name, message.clone(), delay),
       }
+      .expect("the scheduler takes the timer");
       FsmState::stay()
     });
   }
@@ -262,11 +266,15 @@ impl World {
   fn refuse(&mut self, name: String, refusal: Refusal) {
     let message = self.message(&Carries::Event);
     self.request(move |view| {
-      let start = AssertUnwindSafe(|| match refusal {
+      let refused = match refusal {
         | Refusal::ZeroPeriod => view.start_timer_at_fixed_rate(&name, message.clone(), Duration::ZERO),
         | Refusal::TooLong => view.start_single_timer(&name, message.clone(), FSM_TIMER_MAX_DELAY + TICK),
-      });
-      assert!(panic::catch_unwind(start).is_err(), "the scheduler refuses the timer");
+      };
+      let named = match refusal {
+        | Refusal::ZeroPeriod => matches!(refused, Err(ScheduleError::InvalidPeriod(_))),
+        | Refusal::TooLong => matches!(refused, Err(ScheduleError::DelayTooLong(_))),
+      };
+      assert!(named, "the scheduler refuses the timer, not {refused:?}");
       FsmState::stay()
     });
   }

@@ -22,8 +22,13 @@ use core::marker::PhantomData;
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmView;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
+
+/// What a state function answers: a state, `None` for an event it does not
+/// handle, or the error that fails the actor.
+type StateAnswer<S, D> = Result<Option<FsmState<S, D>>, ActorError>;
 
 /// A state function waiting for the transformation of the state it answers.
 ///
@@ -37,7 +42,9 @@ pub struct FsmTransformHelper<F, S, D> {
 
 impl<F, S, D> FsmTransformHelper<F, S, D>
 where
-  F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+  F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+    + Send
+    + 'static,
   S: 'static,
   D: 'static,
 {
@@ -46,7 +53,8 @@ where
   ///
   /// Mirrors `TransformHelper.using(andThen)`, which is
   /// `func.andThen(andThen.orElse { case x => x })`: an event the wrapped
-  /// function does not handle stays unhandled (`None`), and `and_then`
+  /// function does not handle stays unhandled (`None`), an error passes
+  /// through, and `and_then`
   /// is called only with a state the wrapped function answered. The
   /// original's `andThen` is a partial function completed by the
   /// identity; the port's `and_then` is a total function, so a case it
@@ -54,14 +62,14 @@ where
   pub fn using<T>(
     self,
     and_then: T,
-  ) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static
+  ) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> StateAnswer<S, D> + Send + 'static
   where
     T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static,
   {
     let mut func = self.func;
     let mut and_then = and_then;
     move |context: &mut ActorContext<'_>, view: &FsmView<S>, event: &Message, data: &D| {
-      func(context, view, event, data).map(&mut and_then)
+      func(context, view, event, data).map(|answer| answer.map(&mut and_then))
     }
   }
 }
@@ -80,7 +88,9 @@ where
   /// [`when_unhandled`](Self::when_unhandled) take as they take any other.
   pub fn transform<F>(func: F) -> FsmTransformHelper<F, S, D>
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+      + Send
+      + 'static,
   {
     FsmTransformHelper { func, _types: PhantomData }
   }

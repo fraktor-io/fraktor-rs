@@ -136,7 +136,7 @@ fn timer_machine(context: &mut ActorContext<'_>, log: Log, clock: ManualClock) -
     handler_log.lock().unwrap().push(format!("recv {text}"));
     match text {
       | "arm-kill" => {
-        view.start_single_timer("k", Message::new(Kill), Duration::from_millis(50));
+        view.start_single_timer("k", Message::new(Kill), Duration::from_millis(50))?;
       },
       | "cancel-kill-advance-panic" => {
         view.cancel_timer("k");
@@ -144,7 +144,7 @@ fn timer_machine(context: &mut ActorContext<'_>, log: Log, clock: ManualClock) -
         panic!("boom after cancel kill");
       },
       | "arm-pp" => {
-        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_millis(50));
+        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_millis(50))?;
       },
       | "cancel-pp-advance-panic" => {
         view.cancel_timer("p");
@@ -155,52 +155,52 @@ fn timer_machine(context: &mut ActorContext<'_>, log: Log, clock: ManualClock) -
         handler_log.lock().unwrap().push(format!("active {}", view.is_timer_active("p")));
       },
       | "start-tick-advance-panic" => {
-        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100));
+        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100))?;
         handler_clock.advance(Duration::from_millis(40));
         panic!("boom after start tick");
       },
       | "start-tick-advance-ok" => {
-        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100));
+        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100))?;
         handler_clock.advance(Duration::from_millis(60));
       },
-      | "goto-2" => return Some(FsmState::goto(2)),
-      | "goto-3" => return Some(FsmState::goto(3)),
-      | "miss" => return Some(FsmState::goto(9)),
+      | "goto-2" => return Ok(Some(FsmState::goto(2))),
+      | "goto-3" => return Ok(Some(FsmState::goto(3))),
+      | "miss" => return Ok(Some(FsmState::goto(9))),
       | "arm-old-kill" => {
-        view.start_single_timer("old", Message::new(Kill), Duration::from_millis(50));
+        view.start_single_timer("old", Message::new(Kill), Duration::from_millis(50))?;
       },
       | "advance-over-rearm-old" => {
         handler_clock.advance(Duration::from_millis(60));
-        view.start_single_timer("old", Message::new("new"), OVER);
+        view.start_single_timer("old", Message::new("new"), OVER)?;
       },
       | "advance-zero-delay-rearm-old" => {
         handler_clock.advance(Duration::from_millis(60));
-        view.start_timer_with_fixed_delay("old", Message::new("new"), Duration::ZERO);
+        view.start_timer_with_fixed_delay("old", Message::new("new"), Duration::ZERO)?;
       },
       | "advance-zero-rate-rearm-old" => {
         handler_clock.advance(Duration::from_millis(60));
-        view.start_timer_at_fixed_rate("old", Message::new("new"), Duration::ZERO);
+        view.start_timer_at_fixed_rate("old", Message::new("new"), Duration::ZERO)?;
       },
       | _ => {},
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let state2_log = log.clone();
   fsm.when(2, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
     if let Some(text) = event.downcast_ref::<&'static str>() {
       state2_log.lock().unwrap().push(format!("recv {text}"));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(3, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let trans_clock = clock;
   fsm.on_transition_with_view(move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, from: &u8, to: &u8| {
     log.lock().unwrap().push(format!("T {from}->{to}"));
     match (*from, *to) {
       | (1, 2) => {
-        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100));
+        view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100))?;
         trans_clock.advance(Duration::from_millis(60));
       },
       | (1, 3) => {
@@ -210,8 +210,9 @@ fn timer_machine(context: &mut ActorContext<'_>, log: Log, clock: ManualClock) -
       },
       | _ => {},
     }
+    Ok(())
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

@@ -82,14 +82,17 @@ fn machine(context: &mut ActorContext<'_>, calls: Calls, handle: FsmHandle<i32, 
   fsm.start_with(1, 0);
   for state in [1, 2] {
     fsm.when(state, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, data: &i32| {
-      match *event.downcast_ref::<&'static str>()? {
-        | "stop" => Some(FsmState::stop()),
-        | "stop-with-data" => Some(FsmState::stop_with_reason_and_data(FsmStopReason::failure("boom"), STOP_DATA)),
-        | "stop-with-reason" => Some(FsmState::stop_with_reason(FsmStopReason::Shutdown)),
-        | "miss" => Some(FsmState::goto(NOWHERE)),
-        | "tick" => Some(FsmState::goto(3 - state)),
-        | "bump" => Some(FsmState::stay().using((data + 1) % 3)),
-        | _ => None,
+      let Some(&received) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
+      match received {
+        | "stop" => Ok(Some(FsmState::stop())),
+        | "stop-with-data" => Ok(Some(FsmState::stop_with_reason_and_data(FsmStopReason::failure("boom"), STOP_DATA))),
+        | "stop-with-reason" => Ok(Some(FsmState::stop_with_reason(FsmStopReason::Shutdown))),
+        | "miss" => Ok(Some(FsmState::goto(NOWHERE))),
+        | "tick" => Ok(Some(FsmState::goto(3 - state))),
+        | "bump" => Ok(Some(FsmState::stay().using((data + 1) % 3))),
+        | _ => Ok(None),
       }
     });
   }

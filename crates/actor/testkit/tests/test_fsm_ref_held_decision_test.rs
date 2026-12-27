@@ -74,9 +74,9 @@ fn failing_fsm(context: &mut ActorContext<'_>, generation: usize, raised: Arc<At
   fsm.start_with(1, Data { generation, label: "initial" });
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &Data| {
     if event.downcast_ref::<&str>() == Some(&"advance") {
-      return Some(FsmState::goto(2).using(Data { generation: data.generation, label: "advanced" }));
+      return Ok(Some(FsmState::goto(2).using(Data { generation: data.generation, label: "advanced" })));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let state_raised = raised.clone();
   fsm.when(2, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &Data| {
@@ -86,13 +86,13 @@ fn failing_fsm(context: &mut ActorContext<'_>, generation: usize, raised: Arc<At
         panic!("held decision in the state function");
       },
       | Some(&"fail-in-transition") => {
-        Some(FsmState::goto(3).using(Data { generation: data.generation, label: "never entered" }))
+        Ok(Some(FsmState::goto(3).using(Data { generation: data.generation, label: "never entered" })))
       },
-      | _ => Some(FsmState::stay()),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
   fsm.when(3, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &Data| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     if (*from, *to) == (2, 3) {
@@ -687,7 +687,7 @@ fn idle_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

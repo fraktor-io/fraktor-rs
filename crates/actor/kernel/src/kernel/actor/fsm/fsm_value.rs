@@ -37,7 +37,6 @@ use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::StateTimeout;
 use crate::kernel::actor::fsm::SubscribeTransitionCallBack;
 use crate::kernel::actor::fsm::UnsubscribeTransitionCallBack;
-use crate::kernel::actor::scheduler::ScheduleError;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::fsm::{
   FsmControl, FsmDataSlot, FsmHandle, FsmSyncProbe, FsmTimerKind, SyncSetState, SyncSetStateReply,
@@ -66,10 +65,10 @@ use core::any;
 use core::any::Any;
 use core::fmt;
 
-/// A state function: answers an event in one state, or returns `None` when it
-/// does not handle the event.
+/// A state function: answers an event in one state, returns `None` when it does
+/// not handle the event, or fails the actor with an error.
 type StateFunction<S, D> =
-  Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send>;
+  Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send>;
 
 /// A transition handler: hears every reported move from one state to another,
 /// with the data before and after the move.
@@ -77,7 +76,8 @@ type PlainTransitionHandler<S, D> = Box<dyn FnMut(&mut ActorContext<'_>, &S, &S,
 
 /// A transition handler that also receives the machine's view, so it can
 /// start and cancel named timers while a move is reported.
-type ViewTransitionHandler<S> = Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send>;
+type ViewTransitionHandler<S> =
+  Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) -> Result<(), ActorError> + Send>;
 
 /// One registered transition handler, kept in the order it was added.
 ///
@@ -236,12 +236,18 @@ where
   /// [`when_unhandled`](Self::when_unhandled), and finally to the default,
   /// which keeps the current state.
   ///
+  /// A function that fails returns an error where Pekko's throws. Nothing it
+  /// answered is applied, and the supervisor of the machine decides. A refused
+  /// timer start is such an error, which `?` passes on.
+  ///
   /// The function also receives an [`FsmView`], the read-only face of
   /// the machine, as a Pekko subclass reads `listeners` and `stateName`
   /// from itself.
   pub fn when<F>(&mut self, state: S, function: F)
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+      + Send
+      + 'static,
   {
     self.state_functions.push((state, Box::new(function)));
   }
@@ -253,7 +259,8 @@ where
   /// falls back to the new one, as Pekko composes them with `orElse`,
   /// and the timeouts compose as `timeout.or(existing)`: a registration
   /// with a timeout replaces the state's timeout, and one without
-  /// keeps it.
+  /// keeps it. An error the function returns fails the actor, as in
+  /// [`when`](Self::when).
   ///
   /// Registering a timeout does not check it: a timeout over the
   /// scheduler's limit
@@ -265,7 +272,9 @@ where
   /// timeout of that length, which arms nothing.
   pub fn when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F)
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+      + Send
+      + 'static,
   {
     match self.state_timeouts.iter_mut().find(|(name, _)| name == &state) {
       | Some((_, slot)) => {
@@ -285,9 +294,14 @@ where
   /// itself, through the [`FsmView`] the handler receives. The view's
   /// state name is the state the machine leaves, as the original runs
   /// its transition handlers before it updates the current state.
+  ///
+  /// An error the handler returns, such as a refused timer start, fails the
+  /// actor where an exception does (`FSM.scala:894-900`). The machine stays in
+  /// the state it was leaving, and the later handlers and the listeners do not
+  /// hear of the move.
   pub fn on_transition_with_view<F>(&mut self, handler: F)
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) -> Result<(), ActorError> + Send + 'static,
   {
     self.transition_handlers.push(TransitionHandler::WithView(Box::new(handler)));
   }
@@ -321,9 +335,14 @@ where
   /// never consults `whenUnhandled`: the event fails with
   /// `"key not found: ..."`, which goes to the supervisor. The port
   /// does the same and calls neither this function nor the warning.
+  ///
+  /// An error the function returns fails the actor, as in
+  /// [`when`](Self::when).
   pub fn when_unhandled<F>(&mut self, function: F)
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+      + Send
+      + 'static,
   {
     self.unhandled_function = Some(Box::new(function));
   }
@@ -407,13 +426,14 @@ where
   ///
   /// # Errors
   ///
-  /// Returns the scheduler's refusal of the state timer.
+  /// Returns the error of a transition handler, and the scheduler's refusal of
+  /// the state timer.
   fn apply_next(
     &mut self,
     context: &mut ActorContext<'_>,
     mut next: FsmState<S, D>,
     sender: ActorRef,
-  ) -> Result<Option<UnhandledChange<S, D>>, ScheduleError> {
+  ) -> Result<Option<UnhandledChange<S, D>>, ActorError> {
     let unhandled = next.unhandled.take();
     let Some(reason) = next.stop_reason.take() else {
       self.enter(context, next, sender)?;
@@ -469,7 +489,8 @@ where
   /// # Errors
   ///
   /// Returns [`UnregisteredStateError`] when the current state has no state
-  /// function (`FSM.scala:864`), and the scheduler's refusal of the state timer.
+  /// function (`FSM.scala:864`), the error of a state function or a transition
+  /// handler, and the scheduler's refusal of the state timer.
   pub(super) fn offer_event(
     &mut self,
     context: &mut ActorContext<'_>,
@@ -513,7 +534,7 @@ where
   /// Runs the default for an event no function handled: the warning,
   /// then a `stay` through the transition path, which re-arms the
   /// current state's own timeout.
-  fn apply_unhandled(&mut self, context: &mut ActorContext<'_>, event: &Message) -> Result<(), ScheduleError> {
+  fn apply_unhandled(&mut self, context: &mut ActorContext<'_>, event: &Message) -> Result<(), ActorError> {
     let Some((state, _)) = self.current.as_ref() else {
       return Ok(());
     };
@@ -530,25 +551,25 @@ where
     &mut self,
     context: &mut ActorContext<'_>,
     event: &Message,
-  ) -> Result<Option<FsmState<S, D>>, UnregisteredStateError> {
+  ) -> Result<Option<FsmState<S, D>>, ActorError> {
     let Some((state, data)) = self.current.as_ref() else {
       return Ok(None);
     };
     let state = state.clone();
     if !self.has_state(&state) {
-      return Err(UnregisteredStateError::new(self.state_text(&state)));
+      return Err(UnregisteredStateError::new(self.state_text(&state)).into());
     }
     let view = FsmView::new(self.listeners.len(), state.clone(), &self.timers);
     let mut result = None;
     for (_, function) in self.state_functions.iter_mut().filter(|(name, _)| name == &state) {
-      if let Some(next) = function(context, &view, event, data) {
+      if let Some(next) = function(context, &view, event, data)? {
         result = Some(next);
         break;
       }
     }
     if result.is_none() {
       if let Some(function) = self.unhandled_function.as_mut() {
-        result = function(context, &view, event, data);
+        result = function(context, &view, event, data)?;
       }
     }
     Ok(result)
@@ -604,11 +625,7 @@ where
   /// through `receive`, so they neither cancel the state timer nor
   /// advance the generation.
   #[cfg(feature = "test-support")]
-  fn handle_control(
-    &mut self,
-    context: &mut ActorContext<'_>,
-    control: &FsmControl<S, D>,
-  ) -> Result<(), ScheduleError> {
+  fn handle_control(&mut self, context: &mut ActorContext<'_>, control: &FsmControl<S, D>) -> Result<(), ActorError> {
     let tick_duration = context.scheduler_tick_duration();
     match control {
       | FsmControl::SetState { sequence, state, data, timeout } => {
@@ -623,7 +640,7 @@ where
           next.data = data.as_ref().and_then(FsmDataSlot::take);
           next.timeout = timeout.map(FsmTimeout::After);
           let sender = context.sender();
-          let applied = self.make_transition(context, next, sender);
+          let applied = self.make_transition(context, next, sender)?;
           // A timeout over the limit, and `Long.MaxValue` nanoseconds,
           // arm nothing on the actor's side: Pekko's `setState` throws
           // in the calling test after the transition, and
@@ -642,7 +659,7 @@ where
           | FsmTimerKind::FixedDelay => FsmTimerMode::FixedDelay,
           | FsmTimerKind::FixedRate => FsmTimerMode::FixedRate,
         };
-        self.timers.get_mut().start(name, message.clone(), *delay, mode);
+        self.timers.get_mut().start(name, message.clone(), *delay, mode)?;
         self.note_processed(*sequence);
       },
       | FsmControl::CancelTimer { sequence, name } => {
@@ -682,7 +699,7 @@ where
     &mut self,
     context: &mut ActorContext<'_>,
     request: &SyncSetState<S, D>,
-  ) -> Result<(), ScheduleError> {
+  ) -> Result<(), ActorError> {
     let tick_duration = context.scheduler_tick_duration();
     let target = request.state.clone().or_else(|| self.current.as_ref().map(|(name, _)| name.clone()));
     let Some(target) = target else {
@@ -699,7 +716,7 @@ where
       return Ok(());
     }
     let sender = context.sender();
-    if self.make_transition(context, next, sender) {
+    if self.make_transition(context, next, sender)? {
       let selected = request.timeout.or_else(|| self.registered_timeout());
       if request.timeout.is_none() {
         if let Some(timeout) = selected.filter(|timeout| check_max_delay(tick_duration, *timeout).is_ok()) {

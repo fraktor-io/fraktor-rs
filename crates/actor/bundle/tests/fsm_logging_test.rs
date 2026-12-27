@@ -64,15 +64,20 @@ fn machine(context: &mut ActorContext<'_>, logging: bool) -> Fsm<i32, i32> {
   fsm.with_state_display();
   fsm.with_data_display();
   fsm.start_with(1, 7);
-  fsm.when(1, |_context: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, _: &i32| match word(event)? {
-    | "go" => {
-      view.start_timer_with_fixed_delay("tick", Message::new("tick"), Duration::from_secs(60));
-      Some(FsmState::goto(2).replying("done"))
-    },
-    | _ => None,
+  fsm.when(1, |_context: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, _: &i32| {
+    let Some(received) = word(event) else {
+      return Ok(None);
+    };
+    match received {
+      | "go" => {
+        view.start_timer_with_fixed_delay("tick", Message::new("tick"), Duration::from_secs(60))?;
+        Ok(Some(FsmState::goto(2).replying("done")))
+      },
+      | _ => Ok(None),
+    }
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
-    Some(FsmState::stay().replying("done"))
+    Ok(Some(FsmState::stay().replying("done")))
   });
   fsm
 }
@@ -144,12 +149,14 @@ fn a_state_timeout_is_logged_with_its_source() {
       1,
       Some(Duration::from_millis(50)),
       move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
-        event.downcast_ref::<StateTimeout>()?;
+        if event.downcast_ref::<StateTimeout>().is_none() {
+          return Ok(None);
+        }
         test_actor.tell("timed out", test_actor.clone());
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       },
     );
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   let name = fsm.actor_ref().path().to_string();
@@ -195,7 +202,7 @@ fn a_log_of_depth_zero_copies_no_data_and_a_dropped_line_prints_nothing() {
     fsm.with_data_display();
     fsm.start_with(1, Counted);
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &Counted| {
-      Some(FsmState::stay().replying("done"))
+      Ok(Some(FsmState::stay().replying("done")))
     });
     fsm
   }));
@@ -216,7 +223,7 @@ fn setting_the_depth_back_to_zero_stops_the_earlier_log() {
     let _none = fsm.with_log_depth(0);
     fsm.start_with(1, 0);
     fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
-      Some(FsmState::stay().replying(earlier.get_log().len()))
+      Ok(Some(FsmState::stay().replying(earlier.get_log().len())))
     });
     fsm
   }));
@@ -244,9 +251,9 @@ fn the_transition_line_is_judged_at_the_level_when_it_is_logged() {
     fsm.start_with(1, 0);
     fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
       stream.set_log_level(LogLevel::Debug);
-      Some(FsmState::goto(2).replying("done"))
+      Ok(Some(FsmState::goto(2).replying("done")))
     });
-    fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| None);
+    fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| Ok(None));
     fsm
   });
   let name = fsm.actor_ref().path().to_string();

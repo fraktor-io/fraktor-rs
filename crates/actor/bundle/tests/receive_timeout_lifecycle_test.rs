@@ -1240,12 +1240,12 @@ fn cancelling_a_zero_fsm_timer_still_delivers_its_poison_pill() {
     machine.when((), |_context, view, message, _data| {
       if message.downcast_ref::<&str>() == Some(&"arm and cancel") {
         // FSM.Timer sends an AutoReceivedMessage itself. Cancellation cannot invalidate it as a stale timer mark.
-        view.start_single_timer("stop", Message::new(PoisonPill), Duration::ZERO);
+        view.start_single_timer("stop", Message::new(PoisonPill), Duration::ZERO)?;
         view.cancel_timer("stop");
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    machine.initialize(context);
+    machine.initialize(context).expect("the machine enters its first state");
     machine
   }));
   actor.tell("arm and cancel", spec.system().dead_letters());
@@ -1294,18 +1294,18 @@ fn zero_timeouts_machine(context: &mut ActorContext<'_>, seen: &SeenLog) -> Fsm<
     Some(Duration::ZERO),
     move |context, _view, message, _data| {
       if see_timeout(&initial_seen, context, message) {
-        Some(FsmState::goto(ZeroTimeoutState::Done))
+        Ok(Some(FsmState::goto(ZeroTimeoutState::Done)))
       } else {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       }
     },
   );
   let done_seen = Arc::clone(seen);
   machine.when(ZeroTimeoutState::Done, move |context, _view, message, _data| {
     see_timeout(&done_seen, context, message);
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  machine.initialize(context);
+  machine.initialize(context).expect("the machine enters its first state");
   machine
 }
 

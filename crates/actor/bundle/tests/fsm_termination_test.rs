@@ -177,22 +177,30 @@ fn machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
   let mut fsm = Fsm::new(context);
   fsm.with_state_display();
   fsm.start_with(1, 0);
-  fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &u32| match word(event)? {
-    | "bump" => Some(FsmState::stay().using(data + 1)),
-    | "go" => Some(FsmState::goto(2)),
-    | "miss" => Some(FsmState::goto(NOWHERE)),
-    | "stop" => Some(FsmState::stop()),
-    | "shutdown" => Some(FsmState::stop_with_reason(FsmStopReason::Shutdown)),
-    | "fail" => Some(FsmState::stop_with_reason(FsmStopReason::failure("boom"))),
-    | "fail-with-data" => Some(FsmState::stop_with_reason_and_data(FsmStopReason::failure("boom"), 77)),
-    | "bye" => Some(FsmState::stop().replying("bye")),
-    | "panic" => panic!("the state function fails"),
-    | _ => None,
+  fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &u32| {
+    let Some(received) = word(event) else {
+      return Ok(None);
+    };
+    match received {
+      | "bump" => Ok(Some(FsmState::stay().using(data + 1))),
+      | "go" => Ok(Some(FsmState::goto(2))),
+      | "miss" => Ok(Some(FsmState::goto(NOWHERE))),
+      | "stop" => Ok(Some(FsmState::stop())),
+      | "shutdown" => Ok(Some(FsmState::stop_with_reason(FsmStopReason::Shutdown))),
+      | "fail" => Ok(Some(FsmState::stop_with_reason(FsmStopReason::failure("boom")))),
+      | "fail-with-data" => Ok(Some(FsmState::stop_with_reason_and_data(FsmStopReason::failure("boom"), 77))),
+      | "bye" => Ok(Some(FsmState::stop().replying("bye"))),
+      | "panic" => panic!("the state function fails"),
+      | _ => Ok(None),
+    }
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-    match word(event)? {
-      | "back" => Some(FsmState::goto(1)),
-      | _ => None,
+    let Some(received) = word(event) else {
+      return Ok(None);
+    };
+    match received {
+      | "back" => Ok(Some(FsmState::goto(1))),
+      | _ => Ok(None),
     }
   });
   let transitions = log.clone();
@@ -413,7 +421,7 @@ fn on_termination_registered_after_initialize_is_not_called_on_missing_initial_s
     let mut fsm = Fsm::<u8, u32>::new(context);
     fsm.with_state_display();
     fsm.start_with(NOWHERE, 0);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm.on_termination(move |_context, reason, state, data| {
       log.lock().unwrap().push(stopped(&reason_name(reason), *state, *data));
     });

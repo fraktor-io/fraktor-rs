@@ -130,9 +130,9 @@ fn timers(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> F
           let payload = Message::new(id);
           let delay = Duration::from_millis(delay);
           match mode {
-            | Mode::Single => view.start_single_timer(NAMES[slot], payload, delay),
-            | Mode::Delay => view.start_timer_with_fixed_delay(NAMES[slot], payload, delay),
-            | Mode::Rate => view.start_timer_at_fixed_rate(NAMES[slot], payload, delay),
+            | Mode::Single => view.start_single_timer(NAMES[slot], payload, delay)?,
+            | Mode::Delay => view.start_timer_with_fixed_delay(NAMES[slot], payload, delay)?,
+            | Mode::Rate => view.start_timer_at_fixed_rate(NAMES[slot], payload, delay)?,
           }
           if !view.is_timer_active(NAMES[slot]) {
             trace.lock().unwrap().push((clock.now(), u32::MAX));
@@ -150,7 +150,7 @@ fn timers(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> F
     } else if let Some(&id) = msg.downcast_ref::<u32>() {
       trace.lock().unwrap().push((clock.now(), id));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -344,16 +344,18 @@ fn zero_delay_appends_one_mark_and_cancel_invalidates_it() {
       let mut fsm = Fsm::new(context);
       fsm.start_with(0, ());
       fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
-        let id = *msg.downcast_ref::<u32>()?;
+        let Some(&id) = msg.downcast_ref::<u32>() else {
+          return Ok(None);
+        };
         trace.lock().unwrap().push((clock.now(), id));
         if id == 0 {
-          view.start_single_timer("zero", Message::new(2u32), Duration::ZERO);
+          view.start_single_timer("zero", Message::new(2u32), Duration::ZERO)?;
           ctx.tell(&ctx.self_ref(), 3u32);
           if cancel {
             view.cancel_timer("zero");
           }
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       fsm
     });
@@ -377,12 +379,12 @@ fn zero_repeat_period_fails_before_the_handler_continues_and_restarts() {
       fsm.start_with(0, ());
       fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, _: &Message, _: &()| {
         if mode == Mode::Delay {
-          view.start_timer_with_fixed_delay("zero", Message::new(1u32), Duration::ZERO);
+          view.start_timer_with_fixed_delay("zero", Message::new(1u32), Duration::ZERO)?;
         } else {
-          view.start_timer_at_fixed_rate("zero", Message::new(1u32), Duration::ZERO);
+          view.start_timer_at_fixed_rate("zero", Message::new(1u32), Duration::ZERO)?;
         }
         trace.lock().unwrap().push((clock.now(), 1));
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       fsm
     });
@@ -401,14 +403,14 @@ fn named_and_receive_timeouts_share_deadline_order() {
       fsm.start_with(0, ());
       fsm.when(0, move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
         if let Some(&(named, receive)) = msg.downcast_ref::<(u64, u64)>() {
-          view.start_single_timer("named", Message::new("tick"), Duration::from_millis(named));
+          view.start_single_timer("named", Message::new("tick"), Duration::from_millis(named))?;
           ctx.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_millis(receive)));
         } else {
           let id = if msg.is::<ReceiveTimeout>() { 2 } else { 1 };
           trace.lock().unwrap().push((clock.now(), id));
           ctx.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       fsm
     });
@@ -465,15 +467,17 @@ fn states(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> F
       move |ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
         if msg.is::<StateTimeout>() {
           trace.lock().unwrap().push((clock.now(), u32::from(state)));
-          return Some(FsmState::goto(0));
+          return Ok(Some(FsmState::goto(0)));
         }
         if msg == "named" {
           trace.lock().unwrap().push((clock.now(), 10 + u32::from(state)));
-          return Some(FsmState::goto(B));
+          return Ok(Some(FsmState::goto(B)));
         }
-        let cmd = msg.downcast_ref::<Move>()?;
+        let Some(cmd) = msg.downcast_ref::<Move>() else {
+          return Ok(None);
+        };
         if let Some(delay) = cmd.named {
-          view.start_single_timer("named", Message::new("named"), Duration::from_millis(delay));
+          view.start_single_timer("named", Message::new("named"), Duration::from_millis(delay))?;
         }
         if cmd.stop {
           ctx.stop(&ctx.self_ref());
@@ -481,20 +485,20 @@ fn states(context: &mut ActorContext<'_>, clock: ManualClock, trace: Trace) -> F
         let next = match cmd.transition {
           | Transition::Stay => FsmState::stay(),
           | Transition::Goto(target) => FsmState::goto(target),
-          | Transition::Unhandled => return None,
+          | Transition::Unhandled => return Ok(None),
           | Transition::Stop => FsmState::stop(),
         };
-        Some(match cmd.timeout {
+        Ok(Some(match cmd.timeout {
           | Timeout::Default => next,
           | Timeout::Infinite => next.for_max(FsmTimeout::Infinite),
           | Timeout::After(delay) => next.for_max(FsmTimeout::After(Duration::from_millis(delay))),
-        })
+        }))
       },
     );
   }
   // Last finite registration wins, and a subsequent None preserves it.
-  fsm.when_with_state_timeout(B, Some(Duration::from_millis(300)), |_, _, _, _| None);
-  fsm.when_with_state_timeout(B, None, |_, _, _, _| None);
+  fsm.when_with_state_timeout(B, Some(Duration::from_millis(300)), |_, _, _, _| Ok(None));
+  fsm.when_with_state_timeout(B, None, |_, _, _, _| Ok(None));
   fsm
 }
 
@@ -687,38 +691,41 @@ fn named_timer_cancel_discards_queued_mark_and_resubmits() {
     fsm.start_with(0, ());
     fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
       if msg.downcast_ref::<u32>() == Some(&10) {
-        view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(10));
+        view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(10))?;
         assert!(view.is_timer_active("hallo"));
-        return Some(FsmState::goto(1));
+        return Ok(Some(FsmState::goto(1)));
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
-      match *msg.downcast_ref::<u32>()? {
+      let Some(&received) = msg.downcast_ref::<u32>() else {
+        return Ok(None);
+      };
+      match received {
         | 11 => {
           assert!(view.is_timer_active("hallo"));
           view.cancel_timer("hallo");
           assert!(!view.is_timer_active("hallo"));
           trace.lock().unwrap().push((clock.now(), 100));
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         },
         | 13 => {
           assert!(!view.is_timer_active("hallo"));
-          view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(500));
+          view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(500))?;
           assert!(view.is_timer_active("hallo"));
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         },
         | 200 => {
           trace.lock().unwrap().push((clock.now(), 200));
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         },
         | 12 => {
           view.cancel_timer("hallo");
           assert!(!view.is_timer_active("hallo"));
           trace.lock().unwrap().push((clock.now(), 300));
-          Some(FsmState::goto(0))
+          Ok(Some(FsmState::goto(0)))
         },
-        | _ => Some(FsmState::stay()),
+        | _ => Ok(Some(FsmState::stay())),
       }
     });
     fsm
@@ -753,41 +760,44 @@ fn named_and_state_timeout_fsm(
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, _: &FsmView<u8>, msg: &Message, _: &()| {
     if msg.downcast_ref::<u32>() == Some(&10) {
-      return Some(FsmState::goto(1));
+      return Ok(Some(FsmState::goto(1)));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let (c1, t1) = (clock.clone(), trace.clone());
   fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
     if msg.is::<StateTimeout>() {
       t1.lock().unwrap().push((c1.now(), 199));
-      return Some(FsmState::goto(0));
+      return Ok(Some(FsmState::goto(0)));
     }
-    match *msg.downcast_ref::<u32>()? {
+    let Some(&received) = msg.downcast_ref::<u32>() else {
+      return Ok(None);
+    };
+    match received {
       | 11 => {
         if arm_named {
-          view.start_single_timer("named", Message::new(200u32), Duration::from_millis(10));
+          view.start_single_timer("named", Message::new(200u32), Duration::from_millis(10))?;
         }
         t1.lock().unwrap().push((c1.now(), 100));
-        Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(20))))
+        Ok(Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(20)))))
       },
       | 200 => {
         t1.lock().unwrap().push((c1.now(), 200));
-        Some(FsmState::goto(2))
+        Ok(Some(FsmState::goto(2)))
       },
-      | _ => Some(FsmState::stay()),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
   fsm.when(2, move |_: &mut ActorContext<'_>, _: &FsmView<u8>, msg: &Message, _: &()| {
     if msg.is::<StateTimeout>() {
       trace.lock().unwrap().push((clock.now(), 999));
-      return Some(FsmState::goto(0));
+      return Ok(Some(FsmState::goto(0)));
     }
     if msg.downcast_ref::<u32>() == Some(&12) {
       trace.lock().unwrap().push((clock.now(), 300));
-      return Some(FsmState::goto(0));
+      return Ok(Some(FsmState::goto(0)));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

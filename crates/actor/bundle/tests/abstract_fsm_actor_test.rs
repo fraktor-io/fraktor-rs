@@ -70,15 +70,17 @@ fn my_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<String, String
   fsm.when(
     String::from("start"),
     |_context: &mut ActorContext<'_>, _view: &FsmView<String>, event: &Message, _data: &String| {
-      let new_state = event.downcast_ref::<&'static str>().filter(|event| **event == "next")?;
-      Some(FsmState::goto(String::from(*new_state)))
+      let Some(new_state) = event.downcast_ref::<&'static str>().filter(|event| **event == "next") else {
+        return Ok(None);
+      };
+      Ok(Some(FsmState::goto(String::from(*new_state))))
     },
   );
   fsm.when(
     String::from("next"),
-    |_context: &mut ActorContext<'_>, _view: &FsmView<String>, _event: &Message, _data: &String| None,
+    |_context: &mut ActorContext<'_>, _view: &FsmView<String>, _event: &Message, _data: &String| Ok(None),
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

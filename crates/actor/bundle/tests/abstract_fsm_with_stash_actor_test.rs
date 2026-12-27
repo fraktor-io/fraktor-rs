@@ -78,25 +78,29 @@ fn my_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<String, String
   fsm.when(
     String::from("start"),
     |context: &mut ActorContext<'_>, _view: &FsmView<String>, event: &Message, _data: &String| {
-      let event = event.downcast_ref::<&'static str>()?;
+      let Some(event) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
       if *event == "go" {
         context.unstash_all();
-        Some(FsmState::goto(String::from("next")))
+        Ok(Some(FsmState::goto(String::from("next"))))
       } else {
-        context.stash().expect("the stash takes the event being handled");
-        Some(FsmState::stay())
+        context.stash()?;
+        Ok(Some(FsmState::stay()))
       }
     },
   );
   fsm.when(
     String::from("next"),
     move |context: &mut ActorContext<'_>, _view: &FsmView<String>, event: &Message, _data: &String| {
-      event.downcast_ref::<&'static str>()?;
+      if event.downcast_ref::<&'static str>().is_none() {
+        return Ok(None);
+      }
       probe.tell(event.clone(), context.self_ref());
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     },
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

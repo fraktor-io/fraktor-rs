@@ -2511,6 +2511,7 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantic
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorCreationError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorSpawnError	data-value
+pub enum fraktor_actor_kernel::kernel::actor::error::FsmInitializationError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::FunctionRefError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::StashError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
@@ -3644,21 +3645,21 @@ pub fn fraktor_actor_kernel::kernel::actor::extension::WasmManifest::load_into(&
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::attach_handle(&mut self, handle: FsmHandle<S, D>) where D: Clone + Sync	fsm-test-support-control
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::cancel_timer(&mut self, name: &str)	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::enable_logging_fsm(&mut self)	classic-fsm-logging
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self, context: &mut ActorContext<'_>)	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::initialize(&mut self, context: &mut ActorContext<'_>) -> Result<(), FsmInitializationError>	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::new(context: &ActorContext<'_>) -> Self	classic-fsm-construction
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_termination<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmStopReason, &S, &D) + Send + 'static	classic-fsm-termination
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S) + Send + 'static	classic-fsm-transition
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_data<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &S, &S, &D, &D) + Send + 'static	classic-fsm-transition
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) + Send + 'static	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::on_transition_with_view<F>(&mut self, handler: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &S, &S) -> Result<(), ActorError> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_single_timer(&mut self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::start_with(&mut self, state: S, data: D)	classic-fsm-construction
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-transform
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-construction
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-unhandled
-pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::transform<F>(func: F) -> FsmTransformHelper<F, S, D> where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when<F>(&mut self, state: S, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send + 'static	classic-fsm-construction
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_unhandled<F>(&mut self, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send + 'static	classic-fsm-unhandled
+pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::when_with_state_timeout<F>(&mut self, state: S, timeout: Option<Duration>, function: F) where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send + 'static	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_data_display(&mut self) where D: fmt::Display	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_log_depth(&mut self, depth: usize) -> FsmLogReader<S, D> where D: Clone + Sync	classic-fsm-logging
 pub fn fraktor_actor_kernel::kernel::actor::fsm::Fsm::with_state_display(&mut self) where S: fmt::Display	classic-fsm-logging
@@ -3673,15 +3674,15 @@ pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop() -> Self	classi
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason(reason: FsmStopReason) -> Self	classic-fsm-termination
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::stop_with_reason_and_data(reason: FsmStopReason, data: D) -> Self	classic-fsm-termination
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::using(mut self, data: D) -> Self	classic-fsm-transition
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmState::with_unhandled<F>(mut self, function: F) -> Self where F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send + 'static	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::failure<C: Any + Send + Sync>(cause: C) -> Self	classic-fsm-termination
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	classic-fsm-transform
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmTransformHelper::using<T>(self, and_then: T) -> impl FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> StateAnswer<S, D> + Send + 'static where T: FnMut(FsmState<S, D>) -> FsmState<S, D> + Send + 'static	classic-fsm-transform
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::cancel_timer(&self, name: &str)	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::is_timer_active(&self, name: &str) -> bool	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::listener_count(&self) -> usize	classic-fsm-transition
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration)	classic-fsm-timing
-pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration)	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_single_timer(&self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
+pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-fsm-timing
 pub fn fraktor_actor_kernel::kernel::actor::fsm::FsmView::state_name(&self) -> &S	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::of<A: 'static>() -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::ActorLogClass::type_id(self) -> TypeId	gap-actor-event
@@ -8840,6 +8841,9 @@ pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Spawn(ActorS
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::NotAnActor { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::Terminating	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FsmInitializationError::NotStarted	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FsmInitializationError::Schedule(ScheduleError)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::FsmInitializationError::TransitionHandler(ActorError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::Ended { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NoCell { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NotAnActor { parent: ActorPath }	data-value

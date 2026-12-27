@@ -32,7 +32,7 @@ use alloc::boxed::Box;
 
 use crate::kernel::actor::fsm::timer_port::TimerPort;
 use crate::kernel::actor::fsm::{FsmTimerMark, FsmTimerMode};
-use crate::kernel::actor::scheduler::Cancellable;
+use crate::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use crate::kernel::actor::timer::TimerOwnerId;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -101,12 +101,18 @@ impl NamedTimers {
   ///
   /// The steps are those of `startTimer` (`FSM.scala:596-605`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the scheduler refuses the timer, as `startTimer` throws. The
+  /// Returns the scheduler's refusal of the timer, as `startTimer` throws. The
   /// old timer is cancelled by then and still has its place in the table, so
   /// [`is_active`](Self::is_active) keeps answering `true` for it.
-  pub(super) fn start(&mut self, name: &str, message: Message, delay: Duration, mode: FsmTimerMode) {
+  pub(super) fn start(
+    &mut self,
+    name: &str,
+    message: Message,
+    delay: Duration,
+    mode: FsmTimerMode,
+  ) -> Result<(), ScheduleError> {
     if self.debug_event {
       self.port.log_debug(|| {
         let repeating = if mode == FsmTimerMode::Single { "" } else { "repeating " };
@@ -126,10 +132,11 @@ impl NamedTimers {
     } else {
       Message::new(FsmTimerMark::Named { owner: self.owner.clone(), name: name.into(), generation, mode, message })
     };
-    let reservation = self.port.schedule(message, delay, mode).unwrap_or_else(|refusal| panic!("{refusal}"));
+    let reservation = self.port.schedule(message, delay, mode)?;
     self.timers.insert(name.into(), NamedTimer { generation, reservation });
     #[cfg(feature = "test-support")]
     self.report(name, true);
+    Ok(())
   }
 
   /// Cancels the timer under `name`, if any (`cancelTimer`,

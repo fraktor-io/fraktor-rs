@@ -92,9 +92,9 @@ fn build_buncher(context: &mut ActorContext<'_>, log: Arc<Mutex<mpsc::Sender<Str
 
   fsm.when(State::Idle, |_ctx: &mut ActorContext<'_>, _view: &FsmView<State>, event: &Message, data: &Data| {
     if let (Some(SetTarget(target)), Data::Uninitialized) = (event.downcast_ref::<SetTarget>(), data) {
-      return Some(FsmState::stay().using(Data::Todo { target: target.clone(), queue: Vec::new() }));
+      return Ok(Some(FsmState::stay().using(Data::Todo { target: target.clone(), queue: Vec::new() })));
     }
-    None
+    Ok(None)
   });
 
   fsm.on_transition_with_data(|ctx: &mut ActorContext<'_>, from: &State, to: &State, previous: &Data, _next: &Data| {
@@ -109,10 +109,10 @@ fn build_buncher(context: &mut ActorContext<'_>, log: Arc<Mutex<mpsc::Sender<Str
     |_ctx: &mut ActorContext<'_>, _view: &FsmView<State>, event: &Message, data: &Data| {
       if event.is::<Flush>() || event.is::<StateTimeout>() {
         if let Data::Todo { target, .. } = data {
-          return Some(FsmState::goto(State::Idle).using(Data::Todo { target: target.clone(), queue: Vec::new() }));
+          return Ok(Some(FsmState::goto(State::Idle).using(Data::Todo { target: target.clone(), queue: Vec::new() })));
         }
       }
-      None
+      Ok(None)
     },
   );
 
@@ -121,20 +121,20 @@ fn build_buncher(context: &mut ActorContext<'_>, log: Arc<Mutex<mpsc::Sender<Str
     if let (Some(Queue(item)), Data::Todo { target, queue }) = (event.downcast_ref::<Queue>(), data) {
       let mut next_queue = queue.clone();
       next_queue.push(*item);
-      return Some(FsmState::goto(State::Active).using(Data::Todo { target: target.clone(), queue: next_queue }));
+      return Ok(Some(FsmState::goto(State::Active).using(Data::Todo { target: target.clone(), queue: next_queue })));
     }
     emit(
       &unhandled_log,
       format!("unhandled in {:?} (uninitialized={})", view.state_name(), matches!(data, Data::Uninitialized)),
     );
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
 
   fsm.on_termination(move |_ctx: &mut ActorContext<'_>, reason: &FsmStopReason, state: &State, _data: &Data| {
     emit(&log, format!("terminated: reason={reason:?} state={state:?}"));
   });
 
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

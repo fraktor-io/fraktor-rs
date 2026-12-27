@@ -47,9 +47,12 @@ fn an_event_the_wrapped_function_does_not_handle_is_not_transformed() {
     fsm.when(
       0,
       Fsm::transform(|_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
-        match word(event)? {
-          | "go" => Some(FsmState::stay()),
-          | _ => None,
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "go" => Ok(Some(FsmState::stay())),
+          | _ => Ok(None),
         }
       })
       .using(move |state| {
@@ -59,7 +62,7 @@ fn an_event_the_wrapped_function_does_not_handle_is_not_transformed() {
     );
     // The next function of the state answers what the composed one leaves.
     fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
-      Some(FsmState::stay().replying("fell through"))
+      Ok(Some(FsmState::stay().replying("fell through")))
     });
     fsm
   }));
@@ -78,9 +81,12 @@ fn a_case_and_then_does_not_change_keeps_the_answer() {
     fsm.when(
       0,
       Fsm::transform(|_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
-        match word(event)? {
-          | "keep" => Some(FsmState::stay().replying("kept")),
-          | _ => None,
+        let Some(received) = word(event) else {
+          return Ok(None);
+        };
+        match received {
+          | "keep" => Ok(Some(FsmState::stay().replying("kept"))),
+          | _ => Ok(None),
         }
       })
       .using(|state| state),

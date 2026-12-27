@@ -147,13 +147,16 @@ fn p1_machine(context: &mut ActorContext<'_>, log: TransitionLog) -> Fsm<u8, u32
   fsm.start_with(0, 0);
   for state in 0..3u8 {
     fsm.when(state, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &u32| {
-      match *event.downcast_ref::<&'static str>()? {
-        | "next" => Some(FsmState::goto((state + 1) % 3)),
-        | "bump" => Some(FsmState::stay().using(data + 1)),
-        | "stay" => Some(FsmState::stay()),
-        | "self" => Some(FsmState::goto(state)),
-        | "nowhere" => Some(FsmState::goto(NOWHERE)),
-        | _ => None,
+      let Some(&received) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
+      match received {
+        | "next" => Ok(Some(FsmState::goto((state + 1) % 3))),
+        | "bump" => Ok(Some(FsmState::stay().using(data + 1))),
+        | "stay" => Ok(Some(FsmState::stay())),
+        | "self" => Ok(Some(FsmState::goto(state))),
+        | "nowhere" => Ok(Some(FsmState::goto(NOWHERE))),
+        | _ => Ok(None),
       }
     });
   }
@@ -331,7 +334,7 @@ fn idle_machine(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -415,7 +418,7 @@ fn steady_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
   fsm.start_with(1, "start".to_string());
   for state in 1..=3u8 {
     fsm.when(state, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &String| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
   }
   fsm
@@ -542,21 +545,24 @@ fn timeout_machine(
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
       timeouts.fetch_add(1, Ordering::SeqCst);
-      return Some(if move_on_timeout { FsmState::goto(2).using("timeout".to_string()) } else { FsmState::stay() });
+      return Ok(Some(if move_on_timeout { FsmState::goto(2).using("timeout".to_string()) } else { FsmState::stay() }));
     }
-    match *event.downcast_ref::<&'static str>()? {
-      | "stay" => Some(FsmState::stay()),
+    let Some(&text) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match text {
+      | "stay" => Ok(Some(FsmState::stay())),
       | "boom" => panic!("boom"),
       | other => {
         received.lock().unwrap().push(other);
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       },
     }
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     match event.downcast_ref::<&'static str>() {
       | Some(&"boom") => panic!("boom"),
-      | _ => Some(FsmState::stay()),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
   fsm

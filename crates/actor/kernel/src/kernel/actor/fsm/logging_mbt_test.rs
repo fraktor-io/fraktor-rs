@@ -82,21 +82,26 @@ fn machine(context: &mut ActorContext<'_>, logging: Logging) -> Fsm<i32, i32> {
   fsm.with_state_display();
   fsm.with_data_display();
   fsm.start_with(1, 0);
-  fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, count: &i32| match word(event)? {
-    | "go" => {
-      view.start_single_timer("t", Message::with_display(FsmStopReason::Shutdown), Duration::from_millis(1500));
-      Some(FsmState::goto(2))
-    },
-    | "count" => Some(FsmState::stay().using(*count + 1)),
-    | "log" => Some(FsmState::stay().replying(reader.as_ref()?.get_log())),
-    | _ => None,
+  fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, count: &i32| {
+    let Some(received) = word(event) else {
+      return Ok(None);
+    };
+    match received {
+      | "go" => {
+        view.start_single_timer("t", Message::with_display(FsmStopReason::Shutdown), Duration::from_millis(1500))?;
+        Ok(Some(FsmState::goto(2)))
+      },
+      | "count" => Ok(Some(FsmState::stay().using(*count + 1))),
+      | "log" => Ok(reader.as_ref().map(|reader| FsmState::stay().replying(reader.get_log()))),
+      | _ => Ok(None),
+    }
   });
   fsm.when(2, |_: &mut ActorContext<'_>, view: &FsmView<i32>, event: &Message, _: &i32| {
-    if word(event)? != "stop" {
-      return None;
+    if word(event) != Some("stop") {
+      return Ok(None);
     }
     view.cancel_timer("t");
-    Some(FsmState::stop())
+    Ok(Some(FsmState::stop()))
   });
   fsm
 }

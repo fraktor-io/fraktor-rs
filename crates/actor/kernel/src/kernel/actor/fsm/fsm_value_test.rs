@@ -98,9 +98,9 @@ fn armed_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
   fsm.when_with_state_timeout(
     1,
     Some(Duration::from_secs(60)),
-    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &String| Some(FsmState::stay()),
+    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &String| Ok(Some(FsmState::stay())),
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -112,17 +112,17 @@ fn timed_out_machine(context: &mut ActorContext<'_>) -> Fsm<u8, String> {
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &String| {
     if event.downcast_ref::<&'static str>() == Some(&"arm") {
-      return Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::from_millis(100))));
+      return Ok(Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::from_millis(100)))));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
-      return Some(FsmState::stay().using("timed-out".to_string()));
+      return Ok(Some(FsmState::stay().using("timed-out".to_string())));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -174,14 +174,14 @@ fn sync_probe_late_delivery_cannot_authorize_another_request_or_disturb_the_mach
     machine.when_with_state_timeout(1, Some(Duration::from_millis(50)), move |_, _, event, _| {
       received.fetch_add(1, Ordering::Relaxed);
       assert!(event.is::<StateTimeout>());
-      Some(FsmState::stay().using("fired".to_string()))
+      Ok(Some(FsmState::stay().using("fired".to_string())))
     });
-    machine.when(2, |_, _, _, _| Some(FsmState::stay()));
+    machine.when(2, |_, _, _, _| Ok(Some(FsmState::stay())));
     let moved = moved.clone();
     machine.on_transition(move |_, _, _| {
       moved.fetch_add(1, Ordering::Relaxed);
     });
-    machine.initialize(context);
+    machine.initialize(context).expect("the machine enters its first state");
     machine
   });
   handle.set_actor_ref(actor);

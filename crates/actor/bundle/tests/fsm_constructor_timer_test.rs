@@ -62,17 +62,17 @@ fn fsm_must_allow_starting_and_cancelling_named_timers_in_constructor_before_ini
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if let Some(&text) = message.downcast_ref::<&'static str>() {
         received.lock().unwrap().push(text);
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      None
+      Ok(None)
     });
     let delay = TestTimeFactor::from_env().dilated(Duration::from_millis(20));
-    fsm.start_single_timer("T", Message::new("fired"), delay);
-    fsm.start_timer_with_fixed_delay("C", Message::new("cancelled"), delay);
+    fsm.start_single_timer("T", Message::new("fired"), delay).expect("the scheduler takes the timer");
+    fsm.start_timer_with_fixed_delay("C", Message::new("cancelled"), delay).expect("the scheduler takes the timer");
     fsm.cancel_timer("C");
     assert!(fsm.is_timer_active("T"));
     assert!(!fsm.is_timer_active("C"));
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
 
@@ -104,12 +104,12 @@ fn fsm_must_allow_starting_named_timer_in_constructor_without_calling_initialize
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if let Some(&text) = message.downcast_ref::<&'static str>() {
         received.lock().unwrap().push(text);
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      None
+      Ok(None)
     });
     let delay = TestTimeFactor::from_env().dilated(Duration::from_millis(20));
-    fsm.start_single_timer("T", Message::new("no-init"), delay);
+    fsm.start_single_timer("T", Message::new("no-init"), delay).expect("the scheduler takes the timer");
     assert!(fsm.is_timer_active("T"));
     fsm
   });
@@ -143,20 +143,21 @@ fn fsm_transition_handler_registered_after_initialize_must_not_hear_initial_tran
     fsm.start_with(State::Idle, 10_i32);
     fsm.when(State::Idle, |_ctx, _view, message, _data| {
       if message.downcast_ref::<&'static str>() == Some(&"go") {
-        return Some(FsmState::goto(State::Active).using(20));
+        return Ok(Some(FsmState::goto(State::Active).using(20)));
       }
-      None
+      Ok(None)
     });
-    fsm.when(State::Active, |_ctx, _view, _message, _data| Some(FsmState::stay()));
+    fsm.when(State::Active, |_ctx, _view, _message, _data| Ok(Some(FsmState::stay())));
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       before.lock().unwrap().push(("before", *from, *to, *prev, *next));
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       after.lock().unwrap().push(("after", *from, *to, *prev, *next));
     });
     fsm.on_transition_with_view(move |_ctx, _view, from, to| {
       after_view.lock().unwrap().push(("after_view", *from, *to, -1, -1));
+      Ok(())
     });
     fsm
   });
@@ -198,16 +199,16 @@ fn fsm_state_timeout_registered_after_initialize_must_not_arm_on_initial_transit
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       if message.downcast_ref::<StateTimeout>().is_some() {
         *timeouts.lock().unwrap() += 1;
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
       if message.downcast_ref::<&'static str>() == Some(&"stay") {
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      None
+      Ok(None)
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     let timeout = TestTimeFactor::from_env().dilated(Duration::from_millis(20));
-    fsm.when_with_state_timeout(State::Idle, Some(timeout), |_ctx, _view, _message, ()| None);
+    fsm.when_with_state_timeout(State::Idle, Some(timeout), |_ctx, _view, _message, ()| Ok(None));
     fsm
   });
 
@@ -258,21 +259,21 @@ fn fsm_start_with_after_initialize_must_not_change_initial_transition_state_and_
     fsm.when(State::Idle, move |_ctx, _view, message, data| {
       if message.downcast_ref::<&'static str>() == Some(&"probe") {
         observed_idle.lock().unwrap().push((State::Idle, *data));
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      None
+      Ok(None)
     });
     fsm.when(State::Active, move |_ctx, _view, message, data| {
       if message.downcast_ref::<&'static str>() == Some(&"probe") {
         observed_active.lock().unwrap().push((State::Active, *data));
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      None
+      Ok(None)
     });
     fsm.on_transition_with_data(move |_ctx, from, to, prev, next| {
       transitions.lock().unwrap().push((*from, *to, *prev, *next));
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm.start_with(State::Active, 99_i32);
     fsm
   });
@@ -327,7 +328,7 @@ fn a_timer_outlives_the_failure_of_the_constructor_that_started_it() {
   let actor = system.actor_of(Props::with_context(|context| -> Fsm<State, ()> {
     let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
-    fsm.start_single_timer("T", Message::new("fired"), DELAY);
+    fsm.start_single_timer("T", Message::new("fired"), DELAY).expect("the scheduler takes the timer");
     panic!("the constructor fails after it has started a timer")
   }));
   system.run_until_idle();
@@ -349,9 +350,9 @@ fn a_constructor_timer_that_comes_due_is_ahead_of_a_later_message() {
     fsm.start_with(State::Idle, ());
     fsm.when(State::Idle, move |_ctx, _view, message, ()| {
       heard.lock().unwrap().extend(message.downcast_ref::<&'static str>().copied());
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    fsm.start_single_timer("T", Message::new("timer"), DELAY);
+    fsm.start_single_timer("T", Message::new("timer"), DELAY).expect("the scheduler takes the timer");
     time.advance_until(DELAY);
     context.self_ref().tell("message", context.dead_letters());
     fsm
@@ -372,9 +373,9 @@ fn an_initialize_stands_when_its_constructor_fails_afterwards() {
     let moves = Arc::clone(&moves_in_actor);
     let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
-    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| None);
+    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| Ok(None));
     fsm.on_transition(move |_ctx, from, to| moves.lock().unwrap().push((*from, *to)));
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     panic!("the constructor fails after `initialize`")
   }));
   system.run_until_idle();
@@ -395,9 +396,9 @@ fn initialize_makes_its_transition_before_the_constructor_goes_on() {
     let heard = Arc::clone(&steps_in_actor);
     let mut fsm = Fsm::new(context);
     fsm.start_with(State::Idle, ());
-    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| None);
+    fsm.when_with_state_timeout(State::Idle, Some(DELAY), |_ctx, _view, _message, ()| Ok(None));
     fsm.on_transition(move |_ctx, _from, _to| heard.lock().unwrap().push("transition"));
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     steps_in_actor.lock().unwrap().push("after initialize");
     assert_eq!(booked.scheduled(), [(0, DELAY)], "the state timeout stands");
     fsm

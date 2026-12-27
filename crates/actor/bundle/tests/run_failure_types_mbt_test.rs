@@ -238,15 +238,15 @@ fn failing_child(failure: Failure, propagation: Propagation, foreign: &Arc<Mutex
       let mut fsm = Fsm::new(context);
       fsm.with_state_display();
       fsm.start_with(9_u8, ());
-      fsm.when(1, |_, _, _, _| None);
+      fsm.when(1, |_, _, _, _| Ok(None));
       fsm
     }),
     | Failure::RefusedTimeout => Props::with_context(|context| {
       let over = FSM_TIMER_MAX_DELAY + Duration::from_nanos(1);
       let mut fsm = Fsm::new(context);
       fsm.start_with(1_u8, ());
-      fsm.when(1, |_, _, _, _| Some(FsmState::goto(2)));
-      fsm.when_with_state_timeout(2, Some(over), |_, _, _, _| Some(FsmState::stay()));
+      fsm.when(1, |_, _, _, _| Ok(Some(FsmState::goto(2))));
+      fsm.when_with_state_timeout(2, Some(over), |_, _, _, _| Ok(Some(FsmState::stay())));
       fsm
     }),
     | Failure::RefusedChild => {

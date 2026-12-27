@@ -251,16 +251,20 @@ fn build_demo_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, String::new());
   fsm.when(1, |_ctx: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
-    event
-      .downcast_ref::<String>()
-      .filter(|text| text.as_str() == "go")
-      .map(|_| FsmState::goto(2).using(String::from("go")))
+    Ok(
+      event
+        .downcast_ref::<String>()
+        .filter(|text| text.as_str() == "go")
+        .map(|_| FsmState::goto(2).using(String::from("go"))),
+    )
   });
   fsm.when(2, |_ctx: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
-    event
-      .downcast_ref::<String>()
-      .filter(|text| text.as_str() == "back")
-      .map(|_| FsmState::goto(1).using(String::from("back")))
+    Ok(
+      event
+        .downcast_ref::<String>()
+        .filter(|text| text.as_str() == "back")
+        .map(|_| FsmState::goto(1).using(String::from("back"))),
+    )
   });
   fsm
 }

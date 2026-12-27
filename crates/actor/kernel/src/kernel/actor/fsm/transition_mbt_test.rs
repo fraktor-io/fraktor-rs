@@ -188,22 +188,25 @@ fn machine(context: &mut ActorContext<'_>, log: Arc<Mutex<Log>>, probe: Arc<Drop
           }
           context.stash().expect("the stash takes the event being handled");
         }
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      match *event.downcast_ref::<&'static str>()? {
-        | "tick" => Some(FsmState::goto(1 - state).using(Arc::new(1 - **data))),
-        | "same" => Some(FsmState::goto(state).using(Arc::new(1 - **data))),
+      let Some(&received) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
+      match received {
+        | "tick" => Ok(Some(FsmState::goto(1 - state).using(Arc::new(1 - **data)))),
+        | "same" => Ok(Some(FsmState::goto(state).using(Arc::new(1 - **data)))),
         | "go" if state == 0 => {
           context.unstash_all();
-          Some(FsmState::goto(1).using(Arc::new(1 - **data)))
+          Ok(Some(FsmState::goto(1).using(Arc::new(1 - **data))))
         },
-        | "stay" => Some(FsmState::stay()),
-        | "probe" => Some(FsmState::stay().replying((*view.state_name(), view.listener_count()))),
-        | _ => None,
+        | "stay" => Ok(Some(FsmState::stay())),
+        | "probe" => Ok(Some(FsmState::stay().replying((*view.state_name(), view.listener_count())))),
+        | _ => Ok(None),
       }
     });
   }
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

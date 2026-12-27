@@ -263,15 +263,15 @@ fn repeating_timer(context: &mut ActorContext<'_>, delivered: Arc<AtomicU64>) ->
   fsm.start_with(0, ());
   fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, message: &Message, _: &()| {
     if let Some(&Arm(period)) = message.downcast_ref::<Arm>() {
-      view.start_timer_at_fixed_rate("repeat", Message::new(Fire), Duration::from_millis(period));
+      view.start_timer_at_fixed_rate("repeat", Message::new(Fire), Duration::from_millis(period))?;
     } else if message.is::<CancelTimer>() {
       view.cancel_timer("repeat");
     } else if message.is::<Fire>() {
       delivered.fetch_add(1, Ordering::SeqCst);
     } else {
-      return None;
+      return Ok(None);
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
