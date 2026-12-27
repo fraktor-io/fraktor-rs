@@ -135,18 +135,19 @@ impl<Out> OrderedBuffer<Out> {
   fn acquire_free(&mut self) -> Result<SlotLease, usize> {
     let index = self.free_slots.pop().ok_or(self.slots.len())?;
     let slot = self.slots.get_mut(index).ok_or(index)?;
-    slot.generation = slot.generation.wrapping_add(1);
+    slot.tenancy = slot.tenancy.lease();
     slot.directive = DirectiveCache::new();
-    Ok(SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() })
+    Ok(SlotLease { index, generation: slot.tenancy.generation(), waker: slot.waker.clone(), gate: slot.gate.clone() })
   }
 
   /// Adds the slot of `waker` and `gate`, leased to its first element.
   fn push_new_slot(&mut self, waker: Waker, gate: WakeGate) -> SlotLease {
     let index = self.slots.len();
     let mut slot = MapAsyncHolder::empty(waker.clone(), gate.clone());
-    slot.generation = 1;
+    slot.tenancy = slot.tenancy.lease();
+    let generation = slot.tenancy.generation();
     self.slots.push(slot);
-    SlotLease { index, generation: 1, waker, gate }
+    SlotLease { index, generation, waker, gate }
   }
 
   /// Takes back the leased slot of an element that does not enter the buffer.
@@ -165,7 +166,7 @@ impl<Out> OrderedBuffer<Out> {
       | Started::Running(future) => slot.future = Some(future),
       | Started::Completed(result) => slot.result = Some(result),
     }
-    slot.occupied = true;
+    slot.tenancy = slot.tenancy.occupy();
     self.budget = budget;
     self.order.push_back(index);
     Ok(self.room())
@@ -173,7 +174,7 @@ impl<Out> OrderedBuffer<Out> {
 
   /// The slot `index` as long as it holds the element of `generation`.
   fn active_mut(&mut self, index: usize, generation: u64) -> Option<&mut MapAsyncHolder<Out>> {
-    self.slots.get_mut(index).filter(|slot| slot.occupied && slot.generation == generation)
+    self.slots.get_mut(index).filter(|slot| slot.tenancy.admits(generation))
   }
 
   /// Takes the running future of slot `index` to poll it. A slot without one gives its gate, if
@@ -181,7 +182,10 @@ impl<Out> OrderedBuffer<Out> {
   fn take_running(&mut self, index: usize) -> Result<(StageFuture<Option<Out>>, SlotLease), Option<WakeGate>> {
     let slot = self.slots.get_mut(index).ok_or(None)?;
     let future = slot.future.take().ok_or_else(|| Some(slot.gate.clone()))?;
-    Ok((future, SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() }))
+    Ok((
+      future,
+      SlotLease { index, generation: slot.tenancy.generation(), waker: slot.waker.clone(), gate: slot.gate.clone() },
+    ))
   }
 
   fn room(&self) -> BufferRoom {
@@ -202,7 +206,7 @@ impl<Out> OrderedBuffer<Out> {
     let index = self.order.pop_front()?;
     self.budget = self.budget.release();
     let slot = self.slots.get_mut(index)?;
-    slot.occupied = false;
+    slot.tenancy = slot.tenancy.vacate();
     self.free_slots.push(index);
     Some((slot.result.take(), slot.directive))
   }
@@ -633,18 +637,28 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncStage<In, Out> {
     decider: SupervisionDecider,
     failure_log: FailureLog,
   ) -> (StageLogic, MapAsyncStatus) {
-    let buffer = Arc::new(LockCell::new(OrderedBuffer::new(self.parallelism)));
+    let core = self.core(decider, failure_log);
     let status = MapAsyncStatus::new();
-    let view = Arc::downgrade(&buffer);
+    let view = Arc::downgrade(&core.buffer);
     status.attach(move || view.upgrade().map_or_else(Vec::new, |buffer| buffer.with(|buffer| buffer.status_slots())));
-    let core = Arc::new(OrderedCore { buffer, decider, failure_log });
+    (self.wire(core, in_conn, out_conn), status)
+  }
+
+  /// The state of one run.
+  fn core(&self, decider: SupervisionDecider, failure_log: FailureLog) -> Arc<OrderedCore<Out>> {
+    let buffer = Arc::new(LockCell::new(OrderedBuffer::new(self.parallelism)));
+    Arc::new(OrderedCore { buffer, decider, failure_log })
+  }
+
+  /// The logic whose handlers and callback share `core`.
+  fn wire(&self, core: Arc<OrderedCore<Out>>, in_conn: usize, out_conn: usize) -> StageLogic {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsync");
     let callback_core = core.clone();
     let callback = logic.async_callback(move |cx, slot: usize| callback_core.on_future_wake(cx, slot));
     logic.set_in_handler(IN.index(), Box::new(MapAsyncIn { f: self.f.clone(), core: core.clone(), callback }));
     logic.set_out_handler(OUT.index(), Box::new(MapAsyncOut { core }));
-    (logic, status)
+    logic
   }
 }
 

@@ -26,6 +26,8 @@ pub mod map_async;
 pub mod map_async_partitioned;
 pub mod map_async_unordered;
 mod scan_async_stage;
+#[cfg(test)]
+mod slot_lease_mbt_test;
 mod stage_future;
 
 #[cfg(test)]

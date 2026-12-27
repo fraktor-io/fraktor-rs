@@ -24,7 +24,7 @@ use core::{
 };
 
 use fraktor_stream_kernel_domain::{
-  async_slots::{InFlightBudget, MapAsyncParallelism},
+  async_slots::{InFlightBudget, MapAsyncParallelism, SlotTenancy},
   supervision::SupervisionDirective,
 };
 
@@ -89,10 +89,9 @@ struct SlotLease {
 }
 
 /// The place of one running future. It outlives its element, so that `waker` and `gate` serve the
-/// next one as well. `generation` counts the elements.
+/// next one as well. `tenancy` tells the elements apart.
 struct UnorderedSlot<Out> {
-  occupied: bool,
-  generation: u64,
+  tenancy: SlotTenancy,
   future: Option<StageFuture<Option<Out>>>,
   waker: Waker,
   gate: WakeGate,
@@ -143,9 +142,9 @@ impl<Out> UnorderedState<Out> {
   fn acquire_free(&mut self) -> Result<SlotLease, usize> {
     let index = self.free_slots.pop().ok_or(self.slots.len())?;
     let slot = self.slots.get_mut(index).ok_or(index)?;
-    slot.occupied = true;
-    slot.generation = slot.generation.wrapping_add(1);
-    let lease = SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() };
+    slot.tenancy = slot.tenancy.lease().occupy();
+    let lease =
+      SlotLease { index, generation: slot.tenancy.generation(), waker: slot.waker.clone(), gate: slot.gate.clone() };
     self.count_started();
     Ok(lease)
   }
@@ -153,15 +152,10 @@ impl<Out> UnorderedState<Out> {
   /// Adds the slot of `waker` and `gate` for a new element.
   fn push_new_slot(&mut self, waker: Waker, gate: WakeGate) -> SlotLease {
     let index = self.slots.len();
-    self.slots.push(UnorderedSlot {
-      occupied: true,
-      generation: 1,
-      future: None,
-      waker: waker.clone(),
-      gate: gate.clone(),
-    });
+    let tenancy = SlotTenancy::new().lease().occupy();
+    self.slots.push(UnorderedSlot { tenancy, future: None, waker: waker.clone(), gate: gate.clone() });
     self.count_started();
-    SlotLease { index, generation: 1, waker, gate }
+    SlotLease { index, generation: tenancy.generation(), waker, gate }
   }
 
   fn count_started(&mut self) {
@@ -173,7 +167,7 @@ impl<Out> UnorderedState<Out> {
 
   /// The slot `index` as long as it holds the element of `generation`.
   fn active_mut(&mut self, index: usize, generation: u64) -> Option<&mut UnorderedSlot<Out>> {
-    self.slots.get_mut(index).filter(|slot| slot.occupied && slot.generation == generation)
+    self.slots.get_mut(index).filter(|slot| slot.tenancy.admits(generation))
   }
 
   /// Takes the running future of slot `index` to poll it. A slot without one gives its gate, if
@@ -181,7 +175,10 @@ impl<Out> UnorderedState<Out> {
   fn take_running(&mut self, index: usize) -> Result<(StageFuture<Option<Out>>, SlotLease), Option<WakeGate>> {
     let slot = self.slots.get_mut(index).ok_or(None)?;
     let future = slot.future.take().ok_or_else(|| Some(slot.gate.clone()))?;
-    Ok((future, SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() }))
+    Ok((
+      future,
+      SlotLease { index, generation: slot.tenancy.generation(), waker: slot.waker.clone(), gate: slot.gate.clone() },
+    ))
   }
 
   /// Stores `future` until its next wake. One whose element has left the slot comes back, for the
@@ -198,7 +195,7 @@ impl<Out> UnorderedState<Out> {
     let Some(slot) = self.active_mut(lease.index, lease.generation) else {
       return Completion::Stale(result);
     };
-    slot.occupied = false;
+    slot.tenancy = slot.tenancy.vacate();
     self.free_slots.push(lease.index);
     self.in_flight -= 1;
     match result {
@@ -536,19 +533,29 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
     decider: SupervisionDecider,
     failure_log: FailureLog,
   ) -> (StageLogic, MapAsyncUnorderedStatus) {
-    let state = Arc::new(LockCell::new(UnorderedState::new(self.parallelism)));
+    let core = self.core(decider, failure_log);
     let status = MapAsyncUnorderedStatus::new();
-    let view = Arc::downgrade(&state);
+    let view = Arc::downgrade(&core.state);
     status
       .attach(move || view.upgrade().map_or((0, 0), |state| state.with(|state| (state.in_flight, state.buffer.len()))));
-    let core = Arc::new(UnorderedCore { state, decider, failure_log });
+    (self.wire(core, in_conn, out_conn), status)
+  }
+
+  /// The state of one run.
+  fn core(&self, decider: SupervisionDecider, failure_log: FailureLog) -> Arc<UnorderedCore<Out>> {
+    let state = Arc::new(LockCell::new(UnorderedState::new(self.parallelism)));
+    Arc::new(UnorderedCore { state, decider, failure_log })
+  }
+
+  /// The logic whose handlers and callback share `core`.
+  fn wire(&self, core: Arc<UnorderedCore<Out>>, in_conn: usize, out_conn: usize) -> StageLogic {
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsyncUnordered");
     let callback_core = core.clone();
     let callback = logic.async_callback(move |cx, slot: usize| callback_core.on_future_wake(cx, slot));
     logic.set_in_handler(IN.index(), Box::new(UnorderedIn { f: self.f.clone(), core: core.clone(), callback }));
     logic.set_out_handler(OUT.index(), Box::new(UnorderedOut { core }));
-    (logic, status)
+    logic
   }
 }
 

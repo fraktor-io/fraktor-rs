@@ -18,7 +18,7 @@
 
 extern crate std;
 
-use alloc::{boxed::Box, string::ToString, vec::Vec};
+use alloc::{boxed::Box, string::ToString, vec, vec::Vec};
 use core::{
   future::{poll_fn, ready, Future, Ready},
   marker::PhantomPinned,
@@ -28,12 +28,22 @@ use core::{
   task::{Context, Poll, Waker},
 };
 
-use fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism;
+use fraktor_stream_kernel_domain::async_slots::{MapAsyncParallelism, SlotTenancy};
+use fraktor_testkit_itf::replay::ReplayMode;
 
-use super::{Completion, SlotLease, SomeFuture, UnorderedState, INITIAL_POOL_CAP};
+use super::{
+  Completion, MapAsyncUnorderedStage, SlotLease, SomeFuture, UnorderedCore, UnorderedState, INITIAL_POOL_CAP,
+};
 use crate::{
-  async_map::StageFuture,
-  kernel::{error::StreamError, stage::WakeGate},
+  async_map::{
+    slot_lease_mbt_test::{replay, Futures, LeasingStage},
+    StageFuture,
+  },
+  kernel::{
+    error::StreamError,
+    stage::{StageContext, StageLogic, WakeGate},
+    sync::Arc,
+  },
 };
 
 fn pending() -> StageFuture<Option<i32>> {
@@ -163,4 +173,54 @@ fn some_future_passes_a_failure_on_and_adds_nothing_to_the_size() {
   assert_eq!(error.to_string(), "boom");
   type Inner = Ready<Result<i32, StreamError>>;
   assert_eq!(size_of::<SomeFuture<Inner>>(), size_of::<Inner>());
+}
+
+impl LeasingStage for Arc<UnorderedCore<i64>> {
+  fn tenancies(&self) -> Vec<SlotTenancy> {
+    self.state.with(|pool| pool.slots.iter().map(|slot| slot.tenancy).collect())
+  }
+
+  fn settle(&self, cx: &mut StageContext<'_>, index: usize, generation: u64, element: i64) -> Result<(), StreamError> {
+    let lease = SlotLease { index, generation, waker: Waker::noop().clone(), gate: WakeGate::new() };
+    self.complete_slot(cx, &lease, Ok(Some(element)))
+  }
+}
+
+/// The stage with two slots, wired as in a graph.
+fn leasing_stage(futures: Futures) -> (StageLogic, Box<dyn LeasingStage>) {
+  let stage = MapAsyncUnorderedStage::new(2, move |id| Ok(futures.of(id))).expect("a valid parallelism");
+  let core = stage.core(stage.decider.clone(), stage.failure_log.clone());
+  (stage.wire(core.clone(), 0, 1), Box::new(core))
+}
+
+fn assert_a_stale_lease_is_refused(mode: ReplayMode) {
+  assert_eq!(replay("aStaleLeaseIsRefusedWithoutOrderTest", leasing_stage, mode), Ok((10, vec![2, 3])));
+}
+
+/// The spec lets the first result end the second element, and the stage does not.
+fn assert_an_admitted_stale_lease_is_caught(mode: ReplayMode) {
+  let divergence = r#"step 5 SettleLate.elements.2.phase: expected {"tag":"Emitted"}, got {"tag":"Running"}"#;
+  assert_eq!(replay("mutantStaleLeaseIsAdmittedWithoutOrderTest", leasing_stage, mode), Err(divergence.to_string()));
+}
+
+#[test]
+fn unordered_slot_lease_follows_the_cached_run() {
+  assert_a_stale_lease_is_refused(ReplayMode::Cache);
+}
+
+#[test]
+fn unordered_slot_lease_rejects_the_cached_mutant() {
+  assert_an_admitted_stale_lease_is_caught(ReplayMode::Cache);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn unordered_slot_lease_follows_the_run() {
+  assert_a_stale_lease_is_refused(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn unordered_slot_lease_rejects_the_mutant() {
+  assert_an_admitted_stale_lease_is_caught(ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE"));
 }

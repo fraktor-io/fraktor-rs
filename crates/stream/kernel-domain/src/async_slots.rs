@@ -25,6 +25,7 @@ mod in_flight_budget;
 mod map_async_parallelism;
 mod map_async_parallelism_error;
 mod ordered_emit_decision;
+mod slot_tenancy;
 
 #[cfg(test)]
 #[path = "async_slots_test.rs"]
@@ -38,3 +39,4 @@ pub use in_flight_budget::InFlightBudget;
 pub use map_async_parallelism::MapAsyncParallelism;
 pub use map_async_parallelism_error::MapAsyncParallelismError;
 pub use ordered_emit_decision::OrderedEmitDecision;
+pub use slot_tenancy::SlotTenancy;

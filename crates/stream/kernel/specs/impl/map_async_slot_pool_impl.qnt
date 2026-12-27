@@ -9,10 +9,15 @@
 // | `gates` | the `WakeGate` of each slot, which lets one wake through until the stage opens it again |
 // | `inputs`, `queued` | the async inputs on their way to the stage, for each slot and together |
 // | `made` | the slots made so far, each with one `Waker` |
+// | `generations`, `admits` | the `SlotTenancy` of each slot, which refuses the lease of an earlier element |
 // | `push` | `on_push`: a free slot or a new one, `gate.reopen()`, and the first poll |
 // | `complete` | the future completes elsewhere and wakes its waker |
 // | `wakeLate` | a waker that outlived its future wakes the slot |
 // | `deliver` | `on_future_wake`: `gate.reopen()`, and a poll if a future runs in the slot |
+// | `settleLate` | `on_completed`, `complete_slot`: a result under the lease of an element that has left |
+//
+// The stage never settles a lease twice, because it handles one input after the other. `settleLate` does it all the
+// same, so that the fence of the generations has a replay of its own (`src/async_map/slot_lease_mbt_test.rs`).
 //
 // Downstream always wants an element, so an ordered result waits only for an earlier element. `push` picks any free
 // slot, while the stage takes the one that was freed last.
@@ -51,8 +56,8 @@ module map_async_slot_pool_impl {
   type Phase = Unsent | Running | Waiting | Emitted
 
   // fraktor-added: `slot` stays after the element has left, because its waker does. `isReady` is set once the future
-  // completed.
-  type Element = { phase: Phase, slot: int, polls: int, isReady: bool }
+  // completed. `generation` is the one under which the element leased its slot.
+  type Element = { phase: Phase, slot: int, generation: int, polls: int, isReady: bool }
 
   // fraktor-added: a wake passes an open gate and closes it.
   type Gate = Open | Closed
@@ -65,6 +70,7 @@ module map_async_slot_pool_impl {
     inputs: int -> int,
     queued: int,
     made: int,
+    generations: int -> int,
     seen: contract::Contract,
   }
 
@@ -74,6 +80,7 @@ module map_async_slot_pool_impl {
     | Push({ element: int, how: How })
     | Complete({ element: int })
     | WakeLate({ element: int })
+    | SettleLate({ element: int })
     | Deliver
 
   // fraktor-added: the one state variable.
@@ -85,11 +92,12 @@ module map_async_slot_pool_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1411
   pure def fresh(operator: Operator): State = {
     operator: operator,
-    elements: ELEMENTS.mapBy(_ => { phase: Unsent, slot: NO_SLOT, polls: 0, isReady: false }),
+    elements: ELEMENTS.mapBy(_ => { phase: Unsent, slot: NO_SLOT, generation: 0, polls: 0, isReady: false }),
     gates: 1.to(PARALLELISM).mapBy(_ => Open),
     inputs: 1.to(PARALLELISM).mapBy(_ => 0),
     queued: 0,
     made: 0,
+    generations: 1.to(PARALLELISM).mapBy(_ => 0),
     seen: contract::initial(ELEMENTS),
   }
 
@@ -149,9 +157,11 @@ module map_async_slot_pool_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1415-1443
   pure def pushed(s: State, element: int, slot: int, how: How, gate: Gate): State = {
     val isReady = Set(IsReady, WakesAndIsReady).contains(how)
+    val lease = s.generations.get(slot) + 1
     val started = {
       ...s,
-      elements: s.elements.set(element, { phase: Running, slot: slot, polls: 1, isReady: isReady }),
+      elements: s.elements.set(element, { phase: Running, slot: slot, generation: lease, polls: 1, isReady: isReady }),
+      generations: s.generations.set(slot, lease),
       gates: s.gates.set(slot, gate),
       made: if (slot > s.made) slot else s.made,
       seen: contract::starts(s.seen, element),
@@ -181,6 +191,19 @@ module map_async_slot_pool_impl {
         if (s.elements.get(e).isReady) finish(polled, e)
         else { ...polled, seen: contract::pends(polled.seen, e) }
       })
+  }
+
+  // fraktor-added: whether an element that leased `slot` under `generation` still holds it.
+  pure def admits(s: State, slot: int, generation: int): bool = and {
+    occupants(s, slot) != Set(),
+    s.generations.get(slot) == generation,
+  }
+
+  // A result under the lease of `element` ends whatever that lease holds. Pekko writes it to the `Holder` of the element.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1343-1346
+  pure def settled(s: State, element: int): State = {
+    val lease = s.elements.get(element)
+    if (admits(s, lease.slot, lease.generation)) occupants(s, lease.slot).fold(s, (after, e) => finish(after, e)) else s
   }
 
   // fraktor-added: the elements whose slot has an input on its way.
@@ -229,6 +252,14 @@ module map_async_slot_pool_impl {
     lastAction' = WakeLate({ element: element }),
   }
 
+  // The element has left, so nothing is left that its lease admits.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1343-1346
+  action settleLate(element: int): bool = all {
+    state.elements.get(element).phase == Emitted,
+    state' = settled(state, element),
+    lastAction' = SettleLate({ element: element }),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:1400-1409
   action deliver(slot: int): bool = all {
     state.inputs.get(slot) > 0,
@@ -241,7 +272,7 @@ module map_async_slot_pool_impl {
     nondet element = ELEMENTS.oneOf()
     nondet slot = 1.to(PARALLELISM).oneOf()
     nondet how = Set(Waits, WakesAndWaits, IsReady, WakesAndIsReady).oneOf()
-    any { push(element, slot, how), complete(element), wakeLate(element), deliver(slot) }
+    any { push(element, slot, how), complete(element), wakeLate(element), settleLate(element), deliver(slot) }
   }
 
   // fraktor-added: negative control, an input for a free slot leaves its gate closed.
@@ -269,6 +300,18 @@ module map_async_slot_pool_impl {
     lastAction' = Deliver,
   }
 
+  // fraktor-added: negative control, a lease of any generation ends the element that has the slot now.
+  action mutantStaleLeaseIsAdmitted(element: int): bool = {
+    val slot = state.elements.get(element).slot
+    all {
+      state.elements.get(element).phase == Emitted,
+      not(admits(state, slot, state.elements.get(element).generation)),
+      occupants(state, slot) != Set(),
+      state' = occupants(state, slot).fold(state, (after, e) => finish(after, e)),
+      lastAction' = SettleLate({ element: element }),
+    }
+  }
+
   // fraktor-added: negative control, each element gets a slot of its own.
   action mutantPushMakesASlot(element: int): bool = all {
     isWanted(state, element),
@@ -284,6 +327,12 @@ module map_async_slot_pool_impl {
   // fraktor-added: no two elements share a slot.
   val aSlotHasOneElement: bool = 1.to(PARALLELISM).forall(slot => occupants(state, slot).size() <= 1)
 
+  // fraktor-added: the slot of an element admits its lease, and only the one of the element that holds it.
+  val aSlotKnowsItsElement: bool = ELEMENTS.forall(e => state.elements.get(e).slot != NO_SLOT implies (
+    admits(state, state.elements.get(e).slot, state.elements.get(e).generation)
+      == Set(Running, Waiting).contains(state.elements.get(e).phase)
+  ))
+
   // fraktor-added: a gate is closed only while an input is on its way that opens it again.
   val aClosedGateIsOpenedAgain: bool = 1.to(PARALLELISM).forall(slot =>
     state.gates.get(slot) == Closed implies state.inputs.get(slot) > 0)
@@ -297,6 +346,7 @@ module map_async_slot_pool_impl {
   val invariant: bool = and {
     contract::contractHolds(state.seen, PARALLELISM, state.made, awaited(state)),
     aSlotHasOneElement,
+    aSlotKnowsItsElement,
     aClosedGateIsOpenedAgain,
     orderIsKept,
   }
@@ -322,7 +372,7 @@ module map_async_slot_pool_impl {
   run aLateWakePollsTheNextFutureOnceMoreTest = initWith(Ordered)
     .then(push(1, 1, Waits)).then(complete(1)).then(deliver(1))
     .then(push(2, 1, Waits)).then(wakeLate(1))
-    .then(deliver(1)).expect(state.elements.get(2) == { phase: Running, slot: 1, polls: 2, isReady: false } and invariant)
+    .then(deliver(1)).expect(state.elements.get(2).phase == Running and state.elements.get(2).polls == 2 and invariant)
     .then(complete(2))
     .then(deliver(1)).expect(state.elements.get(2).phase == Emitted and invariant)
 
@@ -370,6 +420,24 @@ module map_async_slot_pool_impl {
     .then(deliver(1)).then(deliver(2))
     .expect(ELEMENTS.forall(e => state.elements.get(e).phase == Emitted) and state.made == 2 and invariant)
 
+  // fraktor-added: a free slot refuses the lease of its last element, and the next element is not ended by it.
+  run aStaleLeaseIsRefusedInOrderTest = initWith(Ordered)
+    .then(push(1, 1, Waits)).then(complete(1)).then(deliver(1))
+    .then(settleLate(1)).expect(state.generations.get(1) == 1 and invariant)
+    .then(push(2, 1, Waits)).expect(state.generations.get(1) == 2 and invariant)
+    .then(settleLate(1)).expect(state.elements.get(2).phase == Running and invariant)
+    .then(complete(2))
+    .then(deliver(1)).expect(state.elements.get(2).phase == Emitted and state.made == 1 and invariant)
+
+  // fraktor-added: the same without order, while another slot is in use.
+  run aStaleLeaseIsRefusedWithoutOrderTest = initWith(Unordered)
+    .then(push(1, 1, Waits)).then(push(2, 2, Waits)).then(complete(2)).then(deliver(2))
+    .then(settleLate(2)).expect(state.elements.get(1).phase == Running and invariant)
+    .then(push(3, 2, Waits)).expect(state.generations.get(2) == 2 and invariant)
+    .then(settleLate(2)).expect(state.elements.get(3).phase == Running and invariant)
+    .then(complete(3))
+    .then(deliver(2)).expect(state.elements.get(3).phase == Emitted and state.made == 2 and invariant)
+
   // fraktor-added: the wake of the second future finds the gate closed and is lost.
   run mutantGateStaysClosedTest = initWith(Unordered)
     .then(push(1, 1, WakesAndIsReady))
@@ -381,6 +449,18 @@ module map_async_slot_pool_impl {
     .then(push(1, 1, Waits)).then(complete(1)).then(deliver(1))
     .then(push(2, 1, Waits)).then(wakeLate(1))
     .then(mutantLateInputEndsTheNextElement(2)).expect(not(contractKept))
+
+  // fraktor-added: the result of the first element ends the second one, in either order.
+  run mutantStaleLeaseIsAdmittedInOrderTest = initWith(Ordered)
+    .then(push(1, 1, Waits)).then(complete(1)).then(deliver(1))
+    .then(push(2, 1, Waits))
+    .then(mutantStaleLeaseIsAdmitted(1)).expect(state.elements.get(2).phase == Emitted and not(contractKept))
+
+  // fraktor-added: the same without order.
+  run mutantStaleLeaseIsAdmittedWithoutOrderTest = initWith(Unordered)
+    .then(push(1, 1, Waits)).then(complete(1)).then(deliver(1))
+    .then(push(2, 1, Waits))
+    .then(mutantStaleLeaseIsAdmitted(1)).expect(state.elements.get(2).phase == Emitted and not(contractKept))
 
   // fraktor-added: the second element does not take the free slot.
   run mutantPushMakesASlotTest = initWith(Unordered)

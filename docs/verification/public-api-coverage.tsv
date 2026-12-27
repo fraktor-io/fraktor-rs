@@ -1880,6 +1880,12 @@ pub const fn fraktor_stream_kernel_domain::async_slots::InFlightBudget::take(sel
 pub const fn fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism::get(self) -> u32	stream-async-slots
 pub const fn fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism::validate(parallelism: i32) -> Result<Self, MapAsyncParallelismError>	stream-async-slots
 pub const fn fraktor_stream_kernel_domain::async_slots::OrderedEmitDecision::decide(head: HeadSlot, out_available: bool) -> Self	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::admits(self, generation: u64) -> bool	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::generation(self) -> u64	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::lease(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::new() -> Self	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::occupy(self) -> Self	stream-async-slots
+pub const fn fraktor_stream_kernel_domain::async_slots::SlotTenancy::vacate(self) -> Self	stream-async-slots
 pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::is_expired(self, now: i64) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::is_waiting_demand(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::BackpressureDeadline::on_pull(self) -> Self	gap-stream-domain
@@ -12932,6 +12938,7 @@ pub struct fraktor_stream_kernel_domain::actor_interop::TerminalSignal	stream-ac
 pub struct fraktor_stream_kernel_domain::async_slots::DirectiveCache	data-value
 pub struct fraktor_stream_kernel_domain::async_slots::InFlightBudget	data-value
 pub struct fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism	data-value
+pub struct fraktor_stream_kernel_domain::async_slots::SlotTenancy	data-value
 pub struct fraktor_stream_kernel_domain::async_time::BackoffDelay	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::BackpressureDeadline	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::IdleDeadline	gap-stream-domain

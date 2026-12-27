@@ -104,6 +104,12 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(4),
+    step:   "Stream kernel slot lease MBT",
+    args:   &["-p", "fraktor-stream-kernel", "--lib"],
+    filter: Some("_slot_lease_"),
+  },
+  Suite {
+    shards: Shards::One(4),
     step:   "Stream typed MBT",
     args:   &["-p", "fraktor-stream-typed", "--test", "stream_typed_actor_source_sink_mbt_test"],
     filter: None,

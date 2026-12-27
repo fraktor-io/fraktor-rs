@@ -14,3 +14,10 @@ import StreamAsyncSlots
 #print axioms StreamAsyncSlots.Proofs.emit_requires_succeeded_head
 #print axioms StreamAsyncSlots.Proofs.decider_answer_is_cached
 #print axioms StreamAsyncSlots.Proofs.resolved_cache_needs_no_evaluation
+#print axioms StreamAsyncSlots.Proofs.new_slot_admits_nobody
+#print axioms StreamAsyncSlots.Proofs.leased_slot_admits_nobody
+#print axioms StreamAsyncSlots.Proofs.occupied_slot_admits_only_its_generation
+#print axioms StreamAsyncSlots.Proofs.vacated_slot_admits_nobody
+#print axioms StreamAsyncSlots.Proofs.lease_counts_modulo_two_pow_64
+#print axioms StreamAsyncSlots.Proofs.earlier_lease_is_refused
+#print axioms StreamAsyncSlots.Proofs.generation_returns_after_two_pow_64_leases
