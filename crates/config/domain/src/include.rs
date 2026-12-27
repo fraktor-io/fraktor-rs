@@ -4,6 +4,7 @@
 
 mod authority_rule;
 mod byte_scan;
+mod char_scan;
 mod url_rule;
 mod url_verdict;
 

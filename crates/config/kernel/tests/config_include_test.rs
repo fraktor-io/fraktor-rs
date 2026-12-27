@@ -133,6 +133,9 @@ fn an_include_of_an_invalid_url_is_refused() {
     "jar:http://h:80!/x",
     "jrt:/x",
     "jmod:/x",
+    "http://\u{e9}/",
+    "http://h:\u{ff18}\u{660}/",
+    "mailto:\u{a0}",
   ] {
     assert_eq!(parse(&format!(r#"include url("{url}")"#)), Ok("{}".into()), "{url}");
   }
@@ -179,6 +182,12 @@ fn an_include_of_an_invalid_url_is_refused() {
     "http://u[@h/",
     "http://u:[@[::1]/",
     "http://a@b@h\\\\x/",
+    "http://a b/",
+    "http://a^b/",
+    "http://a\u{2100}b/",
+    "http://h:-\u{662}/",
+    "mailto: #x",
+    "mailto:\u{3000}",
   ] {
     assert_malformed(&format!(r#"include url("{url}")"#), "invalid URL");
     assert_malformed(&format!(r#"include required(url("{url}"))"#), "invalid URL");

@@ -89,7 +89,7 @@ def include.byte_scan.ByteScan.find
   include.byte_scan.ByteScan.find_loop input «end» byte start
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::authority_end]: loop 0:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 70:4-76:5 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 73:4-79:5 -/
 @[rust_loop]
 def include.authority_rule.AuthorityRule.authority_end_loop
   (input : Slice Std.U8) («end» : Std.Usize) (idx : Std.Usize) :
@@ -114,7 +114,7 @@ def include.authority_rule.AuthorityRule.authority_end_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::authority_end]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 68:2-78:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 71:2-81:3 -/
 @[reducible]
 def include.authority_rule.AuthorityRule.authority_end
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -122,8 +122,181 @@ def include.authority_rule.AuthorityRule.authority_end
   := do
   include.authority_rule.AuthorityRule.authority_end_loop input «end» start
 
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::continuation]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 174:2-180:3 -/
+def include.char_scan.CharScan.continuation
+  (input : Slice Std.U8) (idx : Std.Usize) («end» : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  if idx < «end»
+  then
+    let i ← Slice.index_usize input idx
+    if i >= 128#u8
+    then
+      if i < 192#u8
+      then
+        let i1 ← i - 128#u8
+        let i2 ← lift (UScalar.cast .U32 i1)
+        ok (some i2)
+      else ok none
+    else ok none
+  else ok none
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::UNKNOWN]
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 91:2-91:30 -/
+@[global_simps, irreducible]
+def include.char_scan.CharScan.UNKNOWN : Std.U32 := 65533#u32
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::decode]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 144:2-171:3 -/
+def include.char_scan.CharScan.decode
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Std.U32 × Std.Usize)
+  := do
+  let i ← Slice.index_usize input start
+  let first ← lift (UScalar.cast .U32 i)
+  let next ← start + 1#usize
+  if first < 128#u32
+  then ok (first, next)
+  else
+    let o ← include.char_scan.CharScan.continuation input next «end»
+    match o with
+    | none => ok (include.char_scan.CharScan.UNKNOWN, next)
+    | some second =>
+      if first < 194#u32
+      then ok (include.char_scan.CharScan.UNKNOWN, next)
+      else
+        if first < 224#u32
+        then
+          let i1 ← first - 192#u32
+          let i2 ← i1 * 64#u32
+          let i3 ← i2 + second
+          let i4 ← next + 1#usize
+          ok (i3, i4)
+        else
+          if first > 239#u32
+          then ok (include.char_scan.CharScan.UNKNOWN, next)
+          else
+            let i1 ← next + 1#usize
+            let o1 ← include.char_scan.CharScan.continuation input i1 «end»
+            match o1 with
+            | none => ok (include.char_scan.CharScan.UNKNOWN, next)
+            | some third =>
+              let i2 ← first - 224#u32
+              let i3 ← i2 * 4096#u32
+              let i4 ← second * 64#u32
+              let i5 ← i3 + i4
+              let code ← i5 + third
+              if code < 2048#u32
+              then ok (include.char_scan.CharScan.UNKNOWN, next)
+              else let i6 ← next + 2#usize
+                   ok (code, i6)
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::position]: loop 0:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 133:4-139:5 -/
+@[rust_loop]
+def include.char_scan.CharScan.position_loop
+  (ranges : Slice (Std.U32 × Std.U32)) (code : Std.U32) (idx : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len ranges
+  if idx < i
+  then
+    let p ← Slice.index_usize ranges idx
+    let (first, _) := p
+    let (_, last) := p
+    if first <= code
+    then
+      if code <= last
+      then ok idx
+      else
+        let idx1 ← idx + 1#usize
+        include.char_scan.CharScan.position_loop ranges code idx1
+    else
+      let idx1 ← idx + 1#usize
+      include.char_scan.CharScan.position_loop ranges code idx1
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::position]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 131:2-141:3 -/
+@[reducible]
+def include.char_scan.CharScan.position
+  (ranges : Slice (Std.U32 × Std.U32)) (code : Std.U32) :
+  Result Std.Usize
+  := do
+  include.char_scan.CharScan.position_loop ranges code 0#usize
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::has_char_in]: loop 0:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 96:4-102:5 -/
+@[rust_loop]
+def include.char_scan.CharScan.has_char_in_loop
+  (input : Slice Std.U8) («end» : Std.Usize)
+  (ranges : Slice (Std.U32 × Std.U32)) (idx : Std.Usize) :
+  Result Std.Usize
+  := do
+  if idx < «end»
+  then
+    let (code, next) ← include.char_scan.CharScan.decode input idx «end»
+    let i ← include.char_scan.CharScan.position ranges code
+    let i1 := Slice.len ranges
+    if i < i1
+    then ok idx
+    else include.char_scan.CharScan.has_char_in_loop input «end» ranges next
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::has_char_in]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 94:2-104:3 -/
+def include.char_scan.CharScan.has_char_in
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (ranges : Slice (Std.U32 × Std.U32)) :
+  Result Bool
+  := do
+  let idx ←
+    include.char_scan.CharScan.has_char_in_loop input «end» ranges start
+  ok (idx < «end»)
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::DIGITS]
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 50:2-88:4 -/
+@[global_simps, irreducible]
+def include.char_scan.CharScan.DIGITS : Array (Std.U32 × Std.U32) 37#usize :=
+  Array.make 37#usize [
+    (48#u32, 57#u32), (1632#u32, 1641#u32), (1776#u32, 1785#u32), (1984#u32,
+    1993#u32), (2406#u32, 2415#u32), (2534#u32, 2543#u32), (2662#u32,
+    2671#u32), (2790#u32, 2799#u32), (2918#u32, 2927#u32), (3046#u32,
+    3055#u32), (3174#u32, 3183#u32), (3302#u32, 3311#u32), (3430#u32,
+    3439#u32), (3558#u32, 3567#u32), (3664#u32, 3673#u32), (3792#u32,
+    3801#u32), (3872#u32, 3881#u32), (4160#u32, 4169#u32), (4240#u32,
+    4249#u32), (6112#u32, 6121#u32), (6160#u32, 6169#u32), (6470#u32,
+    6479#u32), (6608#u32, 6617#u32), (6784#u32, 6793#u32), (6800#u32,
+    6809#u32), (6992#u32, 7001#u32), (7088#u32, 7097#u32), (7232#u32,
+    7241#u32), (7248#u32, 7257#u32), (42528#u32, 42537#u32), (43216#u32,
+    43225#u32), (43264#u32, 43273#u32), (43472#u32, 43481#u32), (43504#u32,
+    43513#u32), (43600#u32, 43609#u32), (44016#u32, 44025#u32), (65296#u32,
+    65305#u32)
+    ]
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::digit]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 120:2-128:3 -/
+def include.char_scan.CharScan.digit
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result (Option (Std.U32 × Std.Usize))
+  := do
+  let (code, next) ← include.char_scan.CharScan.decode input start «end»
+  let s ← lift (Array.to_slice include.char_scan.CharScan.DIGITS)
+  let idx ← include.char_scan.CharScan.position s code
+  let s1 ← lift (Array.to_slice include.char_scan.CharScan.DIGITS)
+  let i := Slice.len s1
+  if idx < i
+  then
+    let (i1, _) ← Array.index_usize include.char_scan.CharScan.DIGITS idx
+    let i2 ← code - i1
+    ok (some (i2, next))
+  else ok none
+
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_number]: loop 0:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 103:4-114:5 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 102:4-111:5 -/
 @[rust_loop]
 def include.authority_rule.AuthorityRule.is_number_loop
   (input : Slice Std.U8) («end» : Std.Usize) (max : Std.U32)
@@ -132,36 +305,28 @@ def include.authority_rule.AuthorityRule.is_number_loop
   := do
   if idx < «end»
   then
-    let byte ← Slice.index_usize input idx
-    let b ←
-      if 48#u8 <= byte
-      then if byte <= 57#u8
-           then ok true
-           else ok false
-      else ok false
-    if b
-    then
-      let i ← byte - 48#u8
-      let digit ← lift (UScalar.cast .U32 i)
+    let o ← include.char_scan.CharScan.digit input idx «end»
+    match o with
+    | none => ok idx
+    | some p =>
+      let (digit, next) := p
       if digit > max
       then ok idx
       else
-        let i1 ← max - digit
-        let i2 ← i1 / 10#u32
-        if value > i2
+        let i ← max - digit
+        let i1 ← i / 10#u32
+        if value > i1
         then ok idx
         else
-          let i3 ← value * 10#u32
-          let value1 ← i3 + digit
-          let idx1 ← idx + 1#usize
+          let i2 ← value * 10#u32
+          let value1 ← i2 + digit
           include.authority_rule.AuthorityRule.is_number_loop input «end» max
-            idx1 value1
-    else ok idx
+            next value1
   else ok idx
 partial_fixpoint
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_number]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 100:2-116:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 99:2-113:3 -/
 def include.authority_rule.AuthorityRule.is_number
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (max : Std.U32) :
@@ -175,7 +340,7 @@ def include.authority_rule.AuthorityRule.is_number
   else ok false
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_port]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 81:2-93:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 84:2-96:3 -/
 def include.authority_rule.AuthorityRule.is_port
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -199,7 +364,7 @@ def include.authority_rule.AuthorityRule.is_port
           include.authority_rule.AuthorityRule.MAX_PORT
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::judge_bracketed]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 55:2-66:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 58:2-69:3 -/
 def include.authority_rule.AuthorityRule.judge_bracketed
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result include.url_verdict.UrlVerdict
@@ -226,8 +391,22 @@ def include.authority_rule.AuthorityRule.judge_bracketed
         else ok include.url_verdict.UrlVerdict.Refused
       else ok include.url_verdict.UrlVerdict.Refused
 
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::DELIMITERS]
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 14:2-35:4 -/
+@[global_simps, irreducible]
+def include.char_scan.CharScan.DELIMITERS
+  : Array (Std.U32 × Std.U32) 20#usize :=
+  Array.make 20#usize [
+    (0#u32, 32#u32), (34#u32, 34#u32), (58#u32, 58#u32), (60#u32, 60#u32),
+    (62#u32, 62#u32), (91#u32, 94#u32), (96#u32, 96#u32), (123#u32, 125#u32),
+    (127#u32, 127#u32), (8263#u32, 8265#u32), (8448#u32, 8449#u32), (8453#u32,
+    8454#u32), (10868#u32, 10868#u32), (65109#u32, 65110#u32), (65119#u32,
+    65119#u32), (65131#u32, 65131#u32), (65283#u32, 65283#u32), (65295#u32,
+    65295#u32), (65306#u32, 65306#u32), (65311#u32, 65312#u32)
+    ]
+
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::judge_host]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 43:2-53:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 43:2-56:3 -/
 def include.authority_rule.AuthorityRule.judge_host
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result include.url_verdict.UrlVerdict
@@ -241,24 +420,35 @@ def include.authority_rule.AuthorityRule.judge_host
       include.authority_rule.AuthorityRule.judge_bracketed input i1 «end»
     else
       let colon ← include.byte_scan.ByteScan.find input start «end» 58#u8
+      let s ← lift (Array.to_slice include.char_scan.CharScan.DELIMITERS)
+      let b ← include.char_scan.CharScan.has_char_in input start colon s
+      if b
+      then ok include.url_verdict.UrlVerdict.Refused
+      else
+        if colon = «end»
+        then ok include.url_verdict.UrlVerdict.Accepted
+        else
+          let i1 ← colon + 1#usize
+          let b1 ←
+            include.authority_rule.AuthorityRule.is_port input i1 «end»
+          if b1
+          then ok include.url_verdict.UrlVerdict.Accepted
+          else ok include.url_verdict.UrlVerdict.Refused
+  else
+    let colon ← include.byte_scan.ByteScan.find input start «end» 58#u8
+    let s ← lift (Array.to_slice include.char_scan.CharScan.DELIMITERS)
+    let b ← include.char_scan.CharScan.has_char_in input start colon s
+    if b
+    then ok include.url_verdict.UrlVerdict.Refused
+    else
       if colon = «end»
       then ok include.url_verdict.UrlVerdict.Accepted
       else
-        let i1 ← colon + 1#usize
-        let b ← include.authority_rule.AuthorityRule.is_port input i1 «end»
-        if b
+        let i ← colon + 1#usize
+        let b1 ← include.authority_rule.AuthorityRule.is_port input i «end»
+        if b1
         then ok include.url_verdict.UrlVerdict.Accepted
         else ok include.url_verdict.UrlVerdict.Refused
-  else
-    let colon ← include.byte_scan.ByteScan.find input start «end» 58#u8
-    if colon = «end»
-    then ok include.url_verdict.UrlVerdict.Accepted
-    else
-      let i ← colon + 1#usize
-      let b ← include.authority_rule.AuthorityRule.is_port input i «end»
-      if b
-      then ok include.url_verdict.UrlVerdict.Accepted
-      else ok include.url_verdict.UrlVerdict.Refused
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::judge]:
     Source: 'crates/config/domain/src/include/authority_rule.rs', lines 14:2-40:3 -/
@@ -425,8 +615,51 @@ def include.byte_scan.ByteScan.is_word
     let i2 := Slice.len word
     ok (offset = i2)
 
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::WHITE_SPACE]
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 38:2-47:4 -/
+@[global_simps, irreducible]
+def include.char_scan.CharScan.WHITE_SPACE
+  : Array (Std.U32 × Std.U32) 8#usize :=
+  Array.make 8#usize [
+    (9#u32, 13#u32), (28#u32, 32#u32), (5760#u32, 5760#u32), (8192#u32,
+    8198#u32), (8200#u32, 8202#u32), (8232#u32, 8233#u32), (8287#u32,
+    8287#u32), (12288#u32, 12288#u32)
+    ]
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::has_char_outside]: loop 0:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 109:4-115:5 -/
+@[rust_loop]
+def include.char_scan.CharScan.has_char_outside_loop
+  (input : Slice Std.U8) («end» : Std.Usize)
+  (ranges : Slice (Std.U32 × Std.U32)) (idx : Std.Usize) :
+  Result Std.Usize
+  := do
+  if idx < «end»
+  then
+    let (code, next) ← include.char_scan.CharScan.decode input idx «end»
+    let i ← include.char_scan.CharScan.position ranges code
+    let i1 := Slice.len ranges
+    if i = i1
+    then ok idx
+    else
+      include.char_scan.CharScan.has_char_outside_loop input «end» ranges
+        next
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::char_scan::{fraktor_config_domain::include::char_scan::CharScan}::has_char_outside]:
+    Source: 'crates/config/domain/src/include/char_scan.rs', lines 107:2-117:3 -/
+def include.char_scan.CharScan.has_char_outside
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (ranges : Slice (Std.U32 × Std.U32)) :
+  Result Bool
+  := do
+  let idx ←
+    include.char_scan.CharScan.has_char_outside_loop input «end» ranges start
+  ok (idx < «end»)
+
 /-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::has_authority]:
-    Source: 'crates/config/domain/src/include/url_rule.rs', lines 88:2-95:3 -/
+    Source: 'crates/config/domain/src/include/url_rule.rs', lines 92:2-99:3 -/
 def include.url_rule.UrlRule.has_authority
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -471,7 +704,7 @@ def include.url_rule.UrlRule.has_authority
             include.byte_scan.ByteScan.is_word input start «end» s5
 
 /-- [fraktor_config_domain::include::url_rule::{fraktor_config_domain::include::url_rule::UrlRule}::judge_known]:
-    Source: 'crates/config/domain/src/include/url_rule.rs', lines 76:2-86:3 -/
+    Source: 'crates/config/domain/src/include/url_rule.rs', lines 76:2-90:3 -/
 def include.url_rule.UrlRule.judge_known
   (input : Slice Std.U8) (protocol : Std.Usize) (colon : Std.Usize)
   («end» : Std.Usize) :
@@ -484,7 +717,10 @@ def include.url_rule.UrlRule.judge_known
   let b ← include.byte_scan.ByteScan.is_word input protocol colon s
   if b
   then
-    if rest < «end»
+    let s1 ← lift (Array.to_slice include.char_scan.CharScan.WHITE_SPACE)
+    let b1 ←
+      include.char_scan.CharScan.has_char_outside input rest «end» s1
+    if b1
     then ok include.url_verdict.UrlVerdict.Accepted
     else ok include.url_verdict.UrlVerdict.Refused
   else

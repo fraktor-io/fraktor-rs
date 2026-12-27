@@ -2,7 +2,7 @@
 
 //! Which texts are a URL to config 1.4.9, which makes a `java.net.URL` before it asks the includer.
 
-use crate::include::{authority_rule::AuthorityRule, byte_scan::ByteScan, UrlVerdict};
+use crate::include::{authority_rule::AuthorityRule, byte_scan::ByteScan, char_scan::CharScan, UrlVerdict};
 
 /// Takes a URL with a protocol that the JDK handles, and with a well-formed host and port.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +76,11 @@ impl UrlRule {
   fn judge_known(input: &[u8], protocol: usize, colon: usize, end: usize) -> UrlVerdict {
     let rest = colon + 1;
     if ByteScan::is_word(input, protocol, colon, b"mailto") {
-      return if rest < end { UrlVerdict::Accepted } else { UrlVerdict::Refused };
+      return if CharScan::has_char_outside(input, rest, end, &CharScan::WHITE_SPACE) {
+        UrlVerdict::Accepted
+      } else {
+        UrlVerdict::Refused
+      };
     }
     if Self::has_authority(input, protocol, colon) {
       AuthorityRule::judge(input, rest, end)

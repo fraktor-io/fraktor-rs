@@ -2,7 +2,7 @@
 
 //! The user information, the host, and the port of a URL, as `java.net.URL` takes them.
 
-use crate::include::{byte_scan::ByteScan, UrlVerdict};
+use crate::include::{byte_scan::ByteScan, char_scan::CharScan, UrlVerdict};
 
 pub(super) struct AuthorityRule;
 
@@ -45,6 +45,9 @@ impl AuthorityRule {
       return Self::judge_bracketed(input, start + 1, end);
     }
     let colon = ByteScan::find(input, start, end, b':');
+    if CharScan::has_char_in(input, start, colon, &CharScan::DELIMITERS) {
+      return UrlVerdict::Refused;
+    }
     if colon == end || Self::is_port(input, colon + 1, end) {
       UrlVerdict::Accepted
     } else {
@@ -92,25 +95,19 @@ impl AuthorityRule {
     }
   }
 
-  /// Whether the bytes are one or more digits with a value up to `max`.
-  #[expect(
-    clippy::manual_is_ascii_check,
-    reason = "Aeneas extracts plain byte range checks without core::num::u8::is_ascii_digit"
-  )]
+  /// Whether the bytes are one or more decimal digits of any script with a value up to `max`.
   fn is_number(input: &[u8], start: usize, end: usize, max: u32) -> bool {
     let mut idx = start;
     let mut value: u32 = 0;
     while idx < end {
-      let byte = input[idx];
-      if !matches!(byte, b'0'..=b'9') {
+      let Some((digit, next)) = CharScan::digit(input, idx, end) else {
         break;
-      }
-      let digit = (byte - b'0') as u32;
+      };
       if digit > max || value > (max - digit) / 10 {
         break;
       }
       value = value * 10 + digit;
-      idx += 1;
+      idx = next;
     }
     start < end && idx == end
   }

@@ -7,7 +7,7 @@ panic and gives the verdict of `UrlSpec.judge`. -/
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open include.authority_rule include.byte_scan include.url_rule include.url_verdict
+open include.authority_rule include.byte_scan include.char_scan include.url_rule include.url_verdict
 
 /-- What a verdict of the Rust code says about `input`. -/
 def meaning (input : Slice Std.U8) : UrlVerdict → UrlSpec.Verdict
@@ -85,23 +85,54 @@ private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
     (hh : (part input first.val last.val).head? ≠ some 91) :
     (do
       let colon ← ByteScan.find input first last 58#u8
-      if colon = last then ok UrlVerdict.Accepted
+      let s ← lift (Array.to_slice CharScan.DELIMITERS)
+      let b ← CharScan.has_char_in input first colon s
+      if b then ok UrlVerdict.Refused
       else
-        let i5 ← colon + 1#usize
-        let b ← AuthorityRule.is_port input i5 last
-        if b then ok UrlVerdict.Accepted else ok UrlVerdict.Refused) ⦃ v => InBounds input v ∧
+        if colon = last then ok UrlVerdict.Accepted
+        else
+          let i5 ← colon + 1#usize
+          let b1 ← AuthorityRule.is_port input i5 last
+          if b1 then ok UrlVerdict.Accepted else ok UrlVerdict.Refused) ⦃ v => InBounds input v ∧
       meaning input v = UrlSpec.hostAndPort (part input first.val last.val) ⦄ := by
   unfold UrlSpec.hostAndPort
   rw [ite_eq_right hh]
   step as ⟨colon, h1, h2, h3, _⟩
   rw [h3]
+  step as ⟨s, hs⟩
+  step as ⟨b, hb⟩
+  rw [hs] at hb
+  simp only [delimiters_table] at hb
+  split
+  · rename_i ht
+    simp only [WP.spec_ok]
+    refine ⟨refused_in_bounds input, ?_⟩
+    split
+    · rename_i hnone
+      have heq : colon.val = last.val := by
+        by_contra hne
+        rw [ite_eq_left (by scalar_tac)] at hnone
+        simp at hnone
+      rw [heq] at hb
+      rw [ite_eq_left (hb.mp ht), meaning]
+    · rename_i host port hsome
+      split at hsome
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hsome)
+        rw [ite_eq_left (hb.mp ht), meaning]
+      · simp at hsome
+  rename_i hf
+  have hno := fun hp => hf (hb.mpr hp)
   split
   · rename_i heq
     simp only [WP.spec_ok]
     refine ⟨accepted_in_bounds input, ?_⟩
-    simp [heq, meaning]
+    rw [heq] at hno
+    rw [ite_eq_right (by scalar_tac)]
+    simp only
+    rw [ite_eq_right hno, meaning]
   · rw [ite_eq_left (by scalar_tac)]
     simp only
+    rw [ite_eq_right hno]
     step as ⟨i, h4⟩
     step as ⟨b, hb⟩
     rw [h4] at hb
@@ -403,15 +434,20 @@ private theorem judge_known_spec (input : Slice Std.U8) (protocol colon last : S
   have hw : b = true ↔ UrlSpec.IsWord "mailto" (part input protocol.val colon.val) := by
     rw [hb, hs]; exact Iff.rfl
   rw [← h3]
-  have hn := part_eq_nil input rest.val last.val (by scalar_tac) hl
   split
   · rename_i ht
     rw [ite_eq_left (hw.mp ht)]
+    step as ⟨s1, hs1⟩
+    step as ⟨b1, hb1⟩
+    rw [hs1] at hb1
+    simp only [white_space_table] at hb1
     split
-    · simp only [WP.spec_ok]
-      exact ⟨accepted_in_bounds input, by rw [ite_eq_right (by rw [hn]; scalar_tac), meaning]⟩
-    · simp only [WP.spec_ok]
-      exact ⟨refused_in_bounds input, by rw [ite_eq_left (by rw [hn]; scalar_tac), meaning]⟩
+    · rename_i ht1
+      simp only [WP.spec_ok]
+      exact ⟨accepted_in_bounds input, by rw [ite_eq_left (hb1.mp ht1), meaning]⟩
+    · rename_i hf1
+      simp only [WP.spec_ok]
+      exact ⟨refused_in_bounds input, by rw [ite_eq_right (fun hp => hf1 (hb1.mpr hp)), meaning]⟩
   · rename_i hf
     rw [ite_eq_right (fun hp => hf (hw.mpr hp))]
     step as ⟨b1, hb1⟩
