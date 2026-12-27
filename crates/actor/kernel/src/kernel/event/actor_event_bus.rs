@@ -20,10 +20,12 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
+use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::logging::Debug;
+use crate::kernel::actor::Terminated;
 use crate::kernel::event::actor_event_bus_mappings::{Mappings, SharedMappings};
 use crate::kernel::event::EventStream;
 use crate::kernel::message::Message;
@@ -43,6 +45,15 @@ const DEBUG_LOG_CLASS: i32 = 0;
 /// The source that the unsubscriber reports in its debug events
 /// (`event/ActorClassificationUnsubscriber.scala:40,47,58,69`).
 const UNSUBSCRIBER_LOG_SOURCE: &str = "ActorClassificationUnsubscriber";
+
+/// The name of the reference that watches the subscribers of other systems,
+/// after that of Pekko's unsubscriber
+/// (`event/ActorClassificationUnsubscriber.scala:97-99`).
+const FOREIGN_WATCHER_NAME: &str = "actorClassificationUnsubscriber";
+
+/// The number that tells one watcher from the next
+/// (`event/ActorClassificationUnsubscriber.scala:84`).
+static FOREIGN_WATCHER_ID: AtomicUsize = AtomicUsize::new(1);
 
 /// An event bus whose classifier is an actor.
 ///
@@ -80,6 +91,16 @@ const UNSUBSCRIBER_LOG_SOURCE: &str = "ActorClassificationUnsubscriber";
 /// dropped. Both handles must upgrade before subscriptions or debug events
 /// change. The callback never touches the executor.
 ///
+/// A system tells its callbacks only of its own actors. Pekko's unsubscriber
+/// watches a subscriber wherever it lives, with `context.watch(actor)`
+/// (`event/ActorClassificationUnsubscriber.scala:44-50`). So a function
+/// reference below `/system` watches the subscribers of other systems and
+/// passes their `Terminated` to the same callback. The bus makes it for the
+/// first of them, as Pekko's `unsubscriber` is lazy
+/// (`event/EventBus.scala:305-306`). A removal ends the watch in the other
+/// system too, and the reference stops with the bus, since nobody else can
+/// stop it. So a subscriber keeps no part of a bus it has left or that is gone.
+///
 /// An actor leaves the bus step by step, as in Pekko: first as a classifier,
 /// and then one classifier after the other. A `publish` in between still
 /// reaches it through those that are left. A watch begins after the debug
@@ -95,6 +116,8 @@ pub struct ActorEventBus<E: Clone + Send + Sync + 'static> {
   mappings: Arc<SharedMappings>,
   /// The state this bus saw last, which may have been replaced since.
   seen: Arc<Mappings>,
+  /// Watches the subscribers of other systems, once there is one.
+  foreign_watcher: Option<ActorRef>,
 }
 
 impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
@@ -118,6 +141,7 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
       classify: Box::new(classify),
       seen: mappings.get(),
       mappings,
+      foreign_watcher: None,
     };
     bus.debug_events().started();
     bus
@@ -135,6 +159,13 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
   /// registration. Processing Register for an already stopped subscriber
   /// triggers immediate cleanup. A sequence gap leaves the new pair in the
   /// table without starting a watch.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system of the bus is gone. Panics as well when that system
+  /// has ended or `/system` is going down and `subscriber` is the first one of
+  /// another system: starting the lazy unsubscriber fails then in Pekko, too,
+  /// after the pair is in the table (`event/EventBus.scala:316,419-422`).
   pub fn subscribe(&mut self, subscriber: ActorRef, to: ActorRef) -> bool {
     let Some(registers) = self.mappings.change(&mut self.seen, |seen| seen.associate(&to, &subscriber)) else {
       return false;
@@ -144,9 +175,13 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
       // The callback finds the subscriber once it is watched. One that stopped
       // before that is found stopped now.
       let watches = self.mappings.change(&mut self.seen, |seen| seen.watch(&subscriber)).is_some();
-      if watches && self.system.is_actor_terminated(&subscriber) && self.unwatch(&subscriber) {
-        self.debug_events().terminated(&subscriber);
-        self.unsubscribe_all(&subscriber);
+      if watches {
+        if !self.system.is_actor_terminated(&subscriber) {
+          self.watch_foreign(&subscriber);
+        } else if self.unwatch(&subscriber) {
+          self.debug_events().terminated(&subscriber);
+          self.unsubscribe_all(&subscriber);
+        }
       }
     }
     true
@@ -214,11 +249,52 @@ impl<E: Clone + Send + Sync + 'static> ActorEventBus<E> {
 
   /// Ends the watch of `subscriber`, and answers whether there was one.
   fn unwatch(&mut self, subscriber: &ActorRef) -> bool {
-    self.mappings.change(&mut self.seen, |seen| seen.unwatch(subscriber)).is_some()
+    let watched = self.mappings.change(&mut self.seen, |seen| seen.unwatch(subscriber)).is_some();
+    if let Some(watcher) = self.foreign_watcher.as_ref().filter(|_| watched) {
+      self.system.if_present(|system| {
+        if !system.owns(subscriber) {
+          system.unwatch(watcher, subscriber);
+        }
+      });
+    }
+    watched
+  }
+
+  /// Watches `subscriber` when it belongs to another system. One that stops
+  /// before the `Watch` arrives answers it with its end.
+  fn watch_foreign(&mut self, subscriber: &ActorRef) {
+    if self.system.owns(subscriber) {
+      return;
+    }
+    let watcher = self.foreign_watcher.get_or_insert_with(|| {
+      let name = format!("{FOREIGN_WATCHER_NAME}-{}", FOREIGN_WATCHER_ID.fetch_add(1, Ordering::Relaxed));
+      let ended = termination_callback(&self.mappings, &self.event_stream, &self.name, self.debug);
+      self.system.function_ref(&name, move |_: Option<&ActorRef>, message: Message| {
+        if let Some(terminated) = message.downcast_ref::<Terminated>() {
+          ended(terminated.target());
+        }
+      })
+    });
+    self.system.watch(watcher, subscriber);
   }
 
   fn debug_events(&self) -> DebugEvents<'_, impl Fn(Debug) + '_> {
     DebugEvents { publish: |event| self.event_stream.publish(event), name: &self.name, enabled: self.debug }
+  }
+}
+
+impl<E: Clone + Send + Sync + 'static> Drop for ActorEventBus<E> {
+  /// Stops the reference that watches the subscribers of other systems, which
+  /// ends its watches.
+  fn drop(&mut self) {
+    if let Some(watcher) = self.foreign_watcher.take() {
+      self.system.if_present(|system| {
+        // The end of the system has stopped it already.
+        if !system.is_actor_terminated(&watcher) {
+          system.stop(&watcher);
+        }
+      });
+    }
   }
 }
 
@@ -238,7 +314,7 @@ fn termination_callback(
   event_stream: &EventStream,
   name: &str,
   debug: bool,
-) -> impl Fn(&ActorRef) + Send + 'static {
+) -> impl Fn(&ActorRef) + Send + Sync + 'static {
   let mappings = Arc::downgrade(mappings);
   let event_stream = event_stream.downgrade();
   let name = name.to_string();

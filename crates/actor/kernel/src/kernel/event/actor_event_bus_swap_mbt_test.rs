@@ -380,6 +380,7 @@ impl SwapDriver {
           }),
           mappings,
           seen,
+          foreign_watcher: None,
         };
         move |call: &str, (c, s): (i64, i64)| match call {
           | "subscribe" => (version.subscribe)(&mut bus, actor(&actors, s), actor(&actors, c)),
