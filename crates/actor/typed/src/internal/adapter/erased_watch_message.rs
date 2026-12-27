@@ -22,6 +22,8 @@ use core::{
   fmt,
 };
 
+use fraktor_actor_kernel::kernel::message::Message;
+
 use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 #[cfg(test)]
@@ -56,9 +58,25 @@ impl ErasedWatchMessage {
   }
 
   /// The equality of a type that has none, as of a JVM class that does not
-  /// define `equals`: the messages of two envelopes are two objects.
-  pub(crate) fn never_equal(_: &(dyn Any + Send), _: &(dyn Any + Send)) -> bool {
-    false
+  /// define `equals`: an object is equal only to itself.
+  ///
+  /// Two envelopes hold two objects, unless they hold handles of one
+  /// [`Message`].
+  pub(crate) fn same_object(left: &(dyn Any + Send), right: &(dyn Any + Send)) -> bool {
+    match (left.downcast_ref::<Message>(), right.downcast_ref::<Message>()) {
+      | (Some(left), Some(right)) => left.is_same_object(right),
+      | _ => false,
+    }
+  }
+
+  /// Renders a message of type `T` without an equality by the name of `T`, and
+  /// a [`Message`] by the text of what it carries, as the classic
+  /// `watch_with_any` does.
+  pub(crate) fn describe_any<T>(message: Option<&(dyn Any + Send)>, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match message.and_then(|message| message.downcast_ref::<Message>()) {
+      | Some(message) => formatter.write_str(&message.display_text()),
+      | None => formatter.write_str(type_name::<T>()),
+    }
   }
 
   /// Renders a message of type `T` by the name of `T`.

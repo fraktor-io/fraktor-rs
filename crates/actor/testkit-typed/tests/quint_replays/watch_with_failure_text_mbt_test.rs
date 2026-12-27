@@ -64,6 +64,10 @@ enum Value {
 /// A termination message without `PartialEq`, because `io::Error` has none.
 struct Object(#[expect(dead_code, reason = "the type matters here, not the value")] io::Error);
 
+fn object(value: Value) -> Object {
+  Object(io::Error::other(format!("{value:?}")))
+}
+
 /// The messages of the watcher. They have `PartialEq` when `M` does.
 #[derive(Debug, PartialEq)]
 enum Command<M> {
@@ -89,12 +93,26 @@ fn watcher<M: Send + 'static>(register: Register<M>) -> Behavior<Command<M>> {
   })
 }
 
+/// A watcher whose message type is the shared message of the kernel, so that a
+/// request can bring the registered object again.
+fn shared_watcher() -> Behavior<Message> {
+  Behaviors::receive(|context, message: Message| {
+    match message.downcast_ref::<Command<Message>>() {
+      | Some(Command::Watch(target)) => context.watch(target),
+      | Some(Command::WatchWith(target, object)) => context.watch_with_any(target, object.clone()),
+      | _ => return Behaviors::stopped(),
+    }
+    Behaviors::same()
+  })
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "tag")]
 enum Messages {
   Values,
   PrintedValues,
   Objects,
+  SharedObjects,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -124,7 +142,10 @@ impl Side {
     let is_value = |value| side == format!("Some({:?})", Command::Gone(value));
     if side == "None" {
       Ok(Self::NoneText)
-    } else if is_type(type_name::<Command<Value>>()) || is_type(type_name::<Command<Object>>()) {
+    } else if [type_name::<Command<Value>>(), type_name::<Command<Object>>(), type_name::<Object>()]
+      .into_iter()
+      .any(is_type)
+    {
       Ok(Self::TypeName)
     } else if is_value(Value::First) {
       Ok(Self::FirstValue)
@@ -219,6 +240,28 @@ impl Scene {
   fn spawn<M: Send + 'static>(&mut self, register: Register<M>, message: fn(Value) -> M) {
     let watcher = self.kit.spawn(watcher(register));
     let shown = shown(&watcher);
+    self.send_requests(watcher, shown, message);
+  }
+
+  /// Spawns a watcher of shared messages, which registers the two objects that
+  /// it is given again and again.
+  fn spawn_shared(&mut self) {
+    let requests = self.kit.create_test_probe::<ActorRef<Command<Message>>>();
+    let ready = requests.actor_ref().clone();
+    let watcher = self.kit.spawn(Behaviors::setup(move |context| {
+      ready.tell(context.message_adapter(Message::new::<Command<Message>>));
+      shared_watcher()
+    }));
+    let objects = [Value::First, Value::Second].map(|value| Message::new(object(value)));
+    self.send_requests(requests.receive_message(), shown(&watcher), move |value| objects[value as usize].clone());
+  }
+
+  fn send_requests<M: Send + 'static>(
+    &mut self,
+    watcher: ActorRef<Command<M>>,
+    shown: String,
+    message: impl Fn(Value) -> M + 'static,
+  ) {
     let target = self.target.clone();
     let request = move |request| {
       watcher.tell(match request {
@@ -239,10 +282,10 @@ impl Scene {
       | Messages::PrintedValues => {
         self.spawn(|context, target, value| context.watch_with_debug(target, Command::Gone(value)), value);
       },
-      | Messages::Objects => self.spawn(
-        |context, target, object| context.watch_with_any(target, Command::Gone(object)),
-        |value| Object(io::Error::other(format!("{value:?}"))),
-      ),
+      | Messages::Objects => {
+        self.spawn(|context, target, object| context.watch_with_any(target, Command::Gone(object)), object)
+      },
+      | Messages::SharedObjects => self.spawn_shared(),
     }
   }
 
@@ -373,7 +416,8 @@ fn watch_with_failure_text_matches_quint_spec() {
 
 /// Each broken model must part from the system at its own request: the text
 /// from before #1574 in the sides alone, and the watcher that takes another
-/// object for the registered one in the failure that it lacks (#2604).
+/// object for the registered one in the failure that it lacks (#2604), and the
+/// one that refuses the registered object itself in the failure that it adds.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn watch_with_failure_text_rejects_each_mutant() {
@@ -385,4 +429,6 @@ fn watch_with_failure_text_rejects_each_mutant() {
   assert_eq!(replay("mutantStepRendersEnvelope").divergences, renders_envelope.into());
   let takes_another = at("mutantTakesAnotherObjectForTheSame", &["failed", "from_text", "to_text"]);
   assert_eq!(replay("mutantStepTakesAnotherObjectForTheSame").divergences, [takes_another].into());
+  let refuses_same = at("mutantRefusesTheSameObject", &["failed", "from_text", "to_text"]);
+  assert_eq!(replay("mutantStepRefusesTheSameObject").divergences, [refuses_same].into());
 }

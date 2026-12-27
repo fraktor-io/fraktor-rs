@@ -44056,8 +44056,21 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86fc0baa5bd17e09ab970bf09cc83157e9c964c1dd13364feeeb4ce2d662477a",
-      "itf_json_hash": "9c4c72cd2408c53fe42eddd9ba6ac2bd2536c5c2b5b6a402b92c7740e7c8700c"
+      "qnt_closure_hash": "b6c826e1fbee1fd0b2152d401824cd8a66aeeb46a3153bfdb72666b259d9bb17",
+      "itf_json_hash": "a4412157ffc3fdf9730642b340d04345529f12a836c7aa502f46620c3ab81c19"
+    },
+    "watch_with_failure_text_contract/mutantStepRefusesTheSameObject": {
+      "spec": "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt",
+      "trace": "itf-cache/traces/watch_with_failure_text_contract/mutantStepRefusesTheSameObject.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepRefusesTheSameObject",
+      "seed": "0x2065",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "b6c826e1fbee1fd0b2152d401824cd8a66aeeb46a3153bfdb72666b259d9bb17",
+      "itf_json_hash": "2b41def51c3204fecebc9e4d02a85a497a31d58cf3aaaac84bcc86a47a903dbe"
     },
     "watch_with_failure_text_contract/mutantStepRendersEnvelope": {
       "spec": "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt",
@@ -44069,8 +44082,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86fc0baa5bd17e09ab970bf09cc83157e9c964c1dd13364feeeb4ce2d662477a",
-      "itf_json_hash": "04b17cc3e3f059ff38496be1f47b0273c7ba1e86c502d991a674d6335b834c2e"
+      "qnt_closure_hash": "b6c826e1fbee1fd0b2152d401824cd8a66aeeb46a3153bfdb72666b259d9bb17",
+      "itf_json_hash": "a3db619756c4de1cd94d603491ae3aeb0adbef35c6a47063a445da8ae8484c68"
     },
     "watch_with_failure_text_contract/mutantStepTakesAnotherObjectForTheSame": {
       "spec": "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt",
@@ -44082,8 +44095,8 @@
       "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "86fc0baa5bd17e09ab970bf09cc83157e9c964c1dd13364feeeb4ce2d662477a",
-      "itf_json_hash": "fcb50a90a2474fe32f475bc4e504a65e494fc6988fd95dbbfd98849086f84c89"
+      "qnt_closure_hash": "b6c826e1fbee1fd0b2152d401824cd8a66aeeb46a3153bfdb72666b259d9bb17",
+      "itf_json_hash": "6d4135b40a606102d8a8d3a704e769b15bf8a025ce2747f1d4251823a8c283e5"
     },
     "watch_with_registration_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt",

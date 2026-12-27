@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use core::any::{type_name, Any};
 use std::format;
 
+use fraktor_actor_kernel::kernel::message::Message;
+
 use super::ErasedWatchMessage;
 
 #[derive(Debug, PartialEq)]
@@ -48,4 +50,24 @@ fn an_emptied_envelope_with_debug_renders_the_type_of_its_message() {
   let envelope = ErasedWatchMessage::new(Box::new(Notice(7)), never_eq, ErasedWatchMessage::describe_debug::<Notice>);
   drop(envelope.take());
   assert_eq!(format!("{envelope}"), type_name::<Notice>());
+}
+
+fn by_identity<T: Send + 'static>(message: T) -> ErasedWatchMessage {
+  ErasedWatchMessage::new(Box::new(message), ErasedWatchMessage::same_object, ErasedWatchMessage::describe_any::<T>)
+}
+
+#[test]
+fn messages_without_equality_are_the_same_only_as_handles_of_one_object() {
+  let message = Message::new(Notice(7));
+  assert!(by_identity(message.clone()) == by_identity(message.clone()));
+  assert!(by_identity(message.clone()) != by_identity(Message::new(Notice(7))));
+  assert!(by_identity(message) != by_identity(Notice(7)));
+  assert!(by_identity(Notice(7)) != by_identity(Notice(7)));
+}
+
+#[test]
+fn a_message_without_equality_renders_what_it_carries() {
+  assert_eq!(format!("{}", by_identity(Notice(7))), type_name::<Notice>());
+  assert_eq!(format!("{}", by_identity(Message::new(Notice(7)))), type_name::<Notice>());
+  assert_eq!(format!("{}", by_identity(Message::with_display("seven"))), "seven");
 }

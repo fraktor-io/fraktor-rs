@@ -585,15 +585,17 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// `message` whose type has no `PartialEq`.
   ///
   /// Mirrors `ActorContext.watchWith` for a class that does not define
-  /// `equals`: such an object is equal only to itself. This method takes the
-  /// message by value, so no two calls give it one object, and a second call
-  /// for `other` fails the actor until [`unwatch`](#method.unwatch). A type
-  /// with `PartialEq` belongs to `watch_with`.
+  /// `equals`: such an object is equal only to itself. Each value given to this
+  /// method is an object of its own, so a second one for `other` fails the
+  /// actor until [`unwatch`](#method.unwatch), whatever it holds. Clones of one
+  /// kernel `Message` are one object: an actor whose `T` is `Message` repeats a
+  /// registration with them. A type with `PartialEq` belongs to `watch_with`,
+  /// also one that compares a handle inside it by identity.
   ///
   /// # Panics
   ///
   /// Fails the actor as `watch_with` does, and renders the message by the name
-  /// of `T`.
+  /// of `T`, or a `Message` by the text of what it carries.
   pub fn watch_with_any<U: 'static>(&mut self, other: &ActorRef<U>, message: T) {
     self.watch_ref_with_any(&other.to_nothing(), message);
   }

@@ -4417,6 +4417,7 @@ pub fn fraktor_actor_kernel::kernel::message::Message::from_envelope<M: MessageE
 pub fn fraktor_actor_kernel::kernel::message::Message::from_hashable<M: Any + ConsistentHashable>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::inspect_payload<R>(&self, inspect: impl FnOnce(&dyn Any) -> R) -> R	message-shared-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::is<T: Any>(&self) -> bool	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::is_same_object(&self, other: &Self) -> bool	typed-watch-failure-text
 pub fn fraktor_actor_kernel::kernel::message::Message::new<M: Any + Send + Sync>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::payload_type_name(&self) -> &'static str	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self>	message-owned-payload
