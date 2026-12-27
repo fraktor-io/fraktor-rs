@@ -47,7 +47,7 @@ use crate::system_materializer_guardian_mbt_test::{build_keep_going_graph, dilat
 
 /// Runs `call` on its own thread while `internal` holds every run back, checks that it does not
 /// return, and hands back what it returns once the guardian can run.
-fn returns_only_after_the_guardian_ran<T: Send + 'static>(
+pub(crate) fn returns_only_after_the_guardian_ran<T: Send + 'static>(
   internal: &GatedExecutor,
   call: impl FnOnce() -> T + Send + 'static,
 ) -> T {

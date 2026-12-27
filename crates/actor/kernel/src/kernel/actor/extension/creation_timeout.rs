@@ -35,7 +35,9 @@ impl ExtensionCreationTimeout {
     Self(timeout)
   }
 
-  pub(crate) const fn duration(self) -> Duration {
+  /// Returns `pekko.actor.creation-timeout`.
+  #[must_use]
+  pub const fn duration(self) -> Duration {
     self.0
   }
 }

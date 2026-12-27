@@ -227,7 +227,7 @@ fn real_terminate_accepts_registration_until_function_refs_stop_and_reclaims_eac
   paused.recv_timeout(TestTime::dilated(Duration::from_secs(3))).unwrap();
 
   let during = weak.try_add_function_ref(&parent, "during", |_, _| {}).map(|reference| reference.as_actor_ref());
-  let ended_in_post_stop = registered.is_terminated() || during.as_ref().is_some_and(ActorRef::is_terminated);
+  let ended_in_post_stop = registered.is_terminated() || during.as_ref().is_ok_and(ActorRef::is_terminated);
   resume.send(()).unwrap();
   let _system = stop.join().unwrap();
   let during = during.expect("a cell in postStop still takes a function reference");
@@ -236,7 +236,7 @@ fn real_terminate_accepts_registration_until_function_refs_stop_and_reclaims_eac
   watcher.expect_terminated(&registered);
   watcher.expect_no_message(Duration::ZERO);
   assert!(
-    weak.try_add_function_ref(&parent, "after", |_, _| {}).is_none(),
+    weak.try_add_function_ref(&parent, "after", |_, _| {}).is_err(),
     "the closed table refuses a reference, which this port reports instead of leaking it"
   );
 }
@@ -248,6 +248,7 @@ fn caller_executor_cannot_use_an_old_same_named_parent_to_register() {
   let mut watch = ActorProbe::new(&mut foreign);
   let caller = foreign.downgrade();
   let old = owner.actor_of_named(Props::empty(), "same").unwrap();
+  owner.run_until_idle();
   watch.watch(&old);
   let old_child = caller.try_add_function_ref(&old, "old-ref", |_, _| {}).expect("use the parent's executor");
   let old_ref = old_child.as_actor_ref();
@@ -260,9 +261,10 @@ fn caller_executor_cannot_use_an_old_same_named_parent_to_register() {
   watch.expect_terminated(&old);
 
   let current = owner.actor_of_named(Props::empty(), "same").unwrap();
+  owner.run_until_idle();
   assert_eq!(old.path(), current.path());
   assert_ne!(old, current);
-  assert!(caller.try_add_function_ref(&old, "stale", |_, _| {}).is_none());
+  assert!(caller.try_add_function_ref(&old, "stale", |_, _| {}).is_err());
   let child = caller.try_add_function_ref(&current, "current", |_, _| {}).expect("the replacement is live");
   let reference = child.as_actor_ref();
   watch.watch(&reference);
@@ -281,6 +283,7 @@ fn system_termination_closes_registration_and_reclaims_once() {
   let caller = foreign.downgrade();
   let owner_ref = owner.downgrade();
   let parent = owner.actor_of_named(Props::empty(), "parent").unwrap();
+  owner.run_until_idle();
   let registered = caller.try_add_function_ref(&parent, "before", |_, _| {}).unwrap();
   let reference = registered.as_actor_ref();
   watch.watch(&reference);
@@ -289,11 +292,11 @@ fn system_termination_closes_registration_and_reclaims_once() {
   assert!(owner.is_terminated(), "the owner ended");
   assert!(reference.is_terminated(), "system termination closes the registered reference");
   watch.expect_terminated(&reference);
-  assert!(caller.try_add_function_ref(&parent, "ended", |_, _| {}).is_none());
+  assert!(caller.try_add_function_ref(&parent, "ended", |_, _| {}).is_err());
   drop(completion);
   drop(owner);
-  assert!(caller.try_add_function_ref(&parent, "gone", |_, _| {}).is_none());
-  assert!(owner_ref.try_add_function_ref(&parent, "caller-gone", |_, _| {}).is_none());
+  assert!(caller.try_add_function_ref(&parent, "gone", |_, _| {}).is_err());
+  assert!(owner_ref.try_add_function_ref(&parent, "caller-gone", |_, _| {}).is_err());
   caller.remove_function_ref(&parent, &registered);
   watch.expect_no_message(Duration::ZERO);
 }

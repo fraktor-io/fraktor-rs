@@ -10,11 +10,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How a function reference of an actor ends (#2370, #2508, #2721), and the replay
-//! of `specs/function_ref_end.qnt` on a real [`Executor`].
+//! How a function reference of an actor ends (#2370, #2508), and the replay of
+//! `specs/impl/function_ref_end_impl.qnt` on a real [`Executor`].
 //!
-//! The reference is below the actor `owner` of the system `home`. That actor has
-//! started, or its parent will stop before it supervises it. The reference watches the
+//! The reference is below the actor `owner` of the system `home`, which has started.
+//! An actor without its cell takes no reference (#2773). The reference watches the
 //! reference `watched`, and the references `first` and `late` can watch it. Those
 //! three live in another system, which goes on. A function reference hands every
 //! notice on, so a test would see a second one. Both systems have locks of
@@ -26,8 +26,7 @@
 //!   sections than the model says. The tests with every place of a stop cover the
 //!   places between those.
 //! - The thread `stop` is `WeakActorSystem::remove_function_ref`. The thread
-//!   `visitor` stops the owner, which its dispatcher then runs, or lets the parent of an
-//!   owner that has not started give it up. Or it does only one thing: `late` watches the
+//!   `visitor` stops the owner, which its dispatcher then runs. Or it does only one thing: `late` watches the
 //!   reference, or `first` takes its watch back, or the system is asked to end and its
 //!   pools run.
 //! - `shutDown` asks the system to end.
@@ -44,6 +43,7 @@ use serde::Deserialize;
 
 use super::pooled_ticket_test::{executor_with, pooled_executor, HeldPool};
 use super::*;
+use crate::kernel::actor::error::FunctionRefError;
 use crate::kernel::actor::{ActorContext, FunctionRef};
 use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::tests::{
@@ -66,16 +66,29 @@ enum Visit {
   EndSystem,
 }
 
+/// What the contract state of the model says of the watchers, the owner and the system.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ModelState {
+struct Seen {
+  told: BTreeMap<String, i64>,
+  owner_told: bool,
+  down: bool,
+}
+
+/// The one record of the model, without the places of the threads.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Reference {
   open: bool,
   listed: bool,
   holds: bool,
   watched_by: BTreeSet<String>,
-  told: BTreeMap<String, i64>,
-  owner_told: bool,
-  down: bool,
+  seen: Seen,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+struct ModelState {
+  state: Reference,
 }
 
 /// What a test tells an [`Observer`] to do.
@@ -86,6 +99,9 @@ enum Order {
 
 /// Whose end an [`Observer`] was told, with the two flags of each notice.
 type Notices = Arc<Mutex<Vec<(ActorRef, bool, bool)>>>;
+
+/// What another thread was answered that asked for a reference.
+type Answer = Arc<Mutex<Option<Result<FunctionRef, FunctionRefError>>>>;
 
 /// An actor that writes down the end of what it watches.
 struct Observer(Notices);
@@ -124,7 +140,7 @@ struct Scene {
   /// Runs `home`, except for the owner.
   pool: HeldPool,
   owner: ActorRef,
-  /// Runs only the owner and its parent.
+  /// Runs only the owner.
   owner_pool: HeldPool,
   reference: FunctionRef,
   /// How often the function of the reference ran.
@@ -139,9 +155,8 @@ struct Scene {
 }
 
 impl Scene {
-  /// An owner that `starts` is at rest. The parent of the other kind has been asked to
-  /// stop before it made the owner, and its pool holds that run.
-  fn new(starts: bool) -> Self {
+  /// The owner has started and is at rest.
+  fn new() -> Self {
     let locks = Arc::new(SectionLocks::default());
     let factory = || Arc::clone(&locks) as Arc<dyn LockFactory>;
     let (pool, owner_pool, other_pool) = (HeldPool::default(), HeldPool::default(), HeldPool::default());
@@ -150,14 +165,9 @@ impl Scene {
       .with_executor("owner", Arc::new(owner_pool.clone()), Throughput::new(5));
     let home = executor_with("Home", &Arc::new(ChannelBoundary::new()), dispatchers, factory());
     let other = pooled_executor("Other", &Arc::new(ChannelBoundary::new()), &other_pool, factory());
-    let parent = home.try_spawn_user(Props::empty().with_dispatcher("owner"), None).unwrap();
+    let owner = home.try_spawn_user(Props::empty().with_dispatcher("owner"), None).unwrap();
     let other_owner = other.try_spawn_user(Props::empty(), None).unwrap();
     while [&pool, &owner_pool, &other_pool].iter().any(|pool| pool.run_next()) {}
-    if !starts {
-      home.stop(&parent);
-    }
-    let props = Props::empty().with_dispatcher("owner");
-    let owner = home.try_spawn_child_from_weak(&parent, props, None, SupervisorStrategy::default_strategy()).unwrap();
 
     let (runs, told) = (Arc::new(AtomicUsize::new(0)), Arc::default());
     let counted = Arc::clone(&runs);
@@ -169,9 +179,6 @@ impl Scene {
     home.function_ref_watch(&reference, &watched.as_actor_ref());
     other.function_ref_watch(&first, &reference.as_actor_ref());
     other.function_ref_watch(&first, &owner);
-    while starts && owner_pool.run_next() {}
-    let has_started = owner.mailbox_endpoint().expect("owner has mailbox").is_started();
-    assert_eq!(has_started, starts, "whether the owner has started");
     Self { home, pool, owner, owner_pool, reference, runs, other, other_pool, watched, first, late, told }
   }
 
@@ -220,11 +227,29 @@ impl Scene {
   /// owner takes one.
   fn add_another(&self, taken: &Arc<Mutex<Option<FunctionRef>>>) -> impl FnOnce() + Send + 'static {
     let (home, owner, taken) = (Arc::clone(&self.home), self.owner.clone(), Arc::clone(taken));
-    move || *taken.lock().unwrap() = home.try_add_function_ref(&owner, "another", |_, _| {})
+    move || *taken.lock().unwrap() = home.try_add_function_ref(&owner, "another", |_, _| {}).ok()
   }
 
-  /// The stop of the owner, which its dispatcher runs. An owner that has not started
-  /// ends in the run of its parent.
+  /// An actor that `owner` has not supervised yet. The pool of the owners holds that run.
+  fn unstarted_owner(&self) -> ActorRef {
+    let props = Props::empty().with_dispatcher("owner");
+    let strategy = SupervisorStrategy::default_strategy();
+    self.home.try_spawn_child_from_weak(&self.owner, props, None, strategy).unwrap()
+  }
+
+  /// What `WeakActorSystem::try_add_function_ref` does for `owner`. `answer` gets what it returns.
+  fn add_to(&self, owner: &ActorRef, answer: &Answer) -> impl FnOnce() + Send + 'static {
+    let (home, owner, answer) = (Arc::clone(&self.home), owner.clone(), Arc::clone(answer));
+    move || *answer.lock().unwrap() = Some(home.try_add_function_ref(&owner, "another", |_, _| {}))
+  }
+
+  /// What the dispatcher of the owners runs.
+  fn run_owners(&self) -> impl FnOnce() + Send + 'static {
+    let pool = self.owner_pool.clone();
+    move || while pool.run_next() {}
+  }
+
+  /// The stop of the owner, which its dispatcher runs.
   fn end_owner(&self) -> impl FnOnce() + Send + 'static {
     let (home, owner, pool) = (Arc::clone(&self.home), self.owner.clone(), self.owner_pool.clone());
     move || {
@@ -272,20 +297,22 @@ impl Scene {
     Self::is_to_tell(&self.other, target, &self.reference.as_actor_ref())
   }
 
-  fn look(&self) -> ModelState {
+  fn look(&self) -> Reference {
     let reference = self.reference.as_actor_ref();
     let watchers = [("first", &self.first), ("late", &self.late)];
     let told = watchers.map(|(name, _)| (name.to_owned(), i64::try_from(self.told(name, &reference)).unwrap()));
     let listed =
       watchers.iter().filter(|(_, watcher)| Self::is_to_tell(&self.home, &self.reference, &watcher.as_actor_ref()));
-    ModelState {
+    Reference {
       open: !reference.is_terminated(),
       listed: reference.function_ref_state().is_some_and(|state| state.is_live()),
       holds: self.holds(&self.watched),
       watched_by: listed.map(|&(name, _)| name.to_owned()).collect(),
-      told: BTreeMap::from(told),
-      owner_told: self.told("first", &self.owner) == 1,
-      down: self.home.is_terminated(),
+      seen: Seen {
+        told: BTreeMap::from(told),
+        owner_told: self.told("first", &self.owner) == 1,
+        down: self.home.is_terminated(),
+      },
     }
   }
 
@@ -293,10 +320,10 @@ impl Scene {
   fn assert_ended_once(&self, when: &str) {
     self.end_system()();
     let ended = self.look();
-    assert!(ended.owner_told && ended.down, "the owner and the system have ended: {when}, {ended:?}");
+    assert!(ended.seen.owner_told && ended.seen.down, "the owner and the system have ended: {when}, {ended:?}");
     assert!(!ended.open && !ended.listed && !ended.holds, "nothing is left of the reference: {when}, {ended:?}");
     assert_eq!(ended.watched_by, BTreeSet::new(), "whom the reference is to tell: {when}");
-    assert_eq!(ended.told["first"], 1, "how often `first` was told: {when}");
+    assert_eq!(ended.seen.told["first"], 1, "how often `first` was told: {when}");
     assert_eq!(self.runs.load(Ordering::SeqCst), 0, "whoever was told finds the function gone: {when}");
   }
 }
@@ -308,15 +335,11 @@ fn a_reference_tells_its_end_once_wherever_two_stops_meet() {
   type Stop = fn(&Scene) -> Box<dyn FnOnce() + Send>;
   let remove: Stop = |scene| Box::new(scene.remove());
   let end_owner: Stop = |scene| Box::new(scene.end_owner());
-  for (name, starts, stop, second) in [
-    ("removed twice", true, remove, remove),
-    ("removed", true, remove, end_owner),
-    ("ended by its owner", true, end_owner, remove),
-    ("removed from an owner that never starts", false, remove, end_owner),
-    ("ended by an owner that never starts", false, end_owner, remove),
-  ] {
+  for (name, stop, second) in
+    [("removed twice", remove, remove), ("removed", remove, end_owner), ("ended by its owner", end_owner, remove)]
+  {
     at_every_place(|place| {
-      let scene = Scene::new(starts);
+      let scene = Scene::new();
       let is_inside = step_by_step(stop(&scene)).run_around(place, second(&scene));
       scene.assert_ended_once(&format!("{name}, the second stop comes at place {place}"));
       is_inside
@@ -327,55 +350,48 @@ fn a_reference_tells_its_end_once_wherever_two_stops_meet() {
 /// The end of the system waits for nobody who stops a reference.
 #[test]
 fn a_reference_tells_its_end_wherever_in_its_stop_the_system_is_asked_to_end() {
-  for starts in [true, false] {
-    at_every_place(|place| {
-      let scene = Scene::new(starts);
-      let when = format!("at place {place} of the stop, the owner has started: {starts}");
-      let end_system = || {
-        scene.end_system()();
-        assert!(scene.home.is_terminated(), "the system waits {when}");
-      };
-      let is_inside = step_by_step(scene.remove()).run_around(place, end_system);
-      scene.assert_ended_once(&format!("the system ends {when}"));
-      is_inside
-    });
-  }
+  at_every_place(|place| {
+    let scene = Scene::new();
+    let when = format!("at place {place} of the stop");
+    let end_system = || {
+      scene.end_system()();
+      assert!(scene.home.is_terminated(), "the system waits {when}");
+    };
+    let is_inside = step_by_step(scene.remove()).run_around(place, end_system);
+    scene.assert_ended_once(&format!("the system ends {when}"));
+    is_inside
+  });
 }
 
 #[test]
 fn a_reference_tells_its_end_wherever_in_the_end_of_the_system_it_is_stopped() {
-  for starts in [true, false] {
-    at_every_place(|place| {
-      let scene = Scene::new(starts);
-      let when = format!("the stop comes at place {place} of the end, the owner has started: {starts}");
-      let is_inside = step_by_step(scene.end_system()).run_around(place, scene.remove());
-      assert!(scene.home.is_terminated(), "the system waits, {when}");
-      scene.assert_ended_once(&when);
-      is_inside
-    });
-  }
+  at_every_place(|place| {
+    let scene = Scene::new();
+    let when = format!("the stop comes at place {place} of the end");
+    let is_inside = step_by_step(scene.end_system()).run_around(place, scene.remove());
+    assert!(scene.home.is_terminated(), "the system waits, {when}");
+    scene.assert_ended_once(&when);
+    is_inside
+  });
 }
 
 /// An actor stops its references and then tells its own end
 /// (`dungeon/FaultHandling.scala:259-265`).
 #[test]
 fn an_owner_tells_its_end_after_all_of_its_references() {
-  for starts in [true, false] {
-    let scene = Scene::new(starts);
-    let second = scene.home.add_function_ref(&scene.owner, |_, _| {}).as_actor_ref();
-    scene.other.function_ref_watch(&scene.first, &second);
-    scene.end_owner()();
-    let ended = [scene.reference.as_actor_ref(), second, scene.owner.clone()];
-    let expected = ended.map(|ended| ("first", ended));
-    assert_eq!(*scene.told.lock().unwrap(), expected, "the owner has started: {starts}");
-  }
+  let scene = Scene::new();
+  let second = scene.home.add_function_ref(&scene.owner, |_, _| {}).as_actor_ref();
+  scene.other.function_ref_watch(&scene.first, &second);
+  scene.end_owner()();
+  let ended = [scene.reference.as_actor_ref(), second, scene.owner.clone()];
+  assert_eq!(*scene.told.lock().unwrap(), ended.map(|ended| ("first", ended)));
 }
 
 /// Pekko sends every `Unwatch` before the first notice (`ActorRef.scala:920-927`).
 #[test]
 fn a_reference_lets_go_of_all_that_it_watches_before_it_tells_anybody() {
   at_every_place(|place| {
-    let scene = Scene::new(true);
+    let scene = Scene::new();
     scene.home.function_ref_watch(&scene.reference, &scene.late.as_actor_ref());
     let mut stop = step_by_step(scene.remove());
     let is_inside = (0..place).all(|_| stop.next());
@@ -394,7 +410,7 @@ fn a_reference_lets_go_of_all_that_it_watches_before_it_tells_anybody() {
 fn an_actor_that_comes_inside_a_stop_is_told_and_one_that_goes_is_not() {
   for is_elsewhere in [false, true] {
     at_every_place(|place| {
-      let scene = Scene::new(true);
+      let scene = Scene::new();
       let reference = scene.reference.as_actor_ref();
       let ((comes, told), (goes, not_told)) = (scene.actor(is_elsewhere), scene.actor(is_elsewhere));
       scene.order(&goes, Order::Watch(reference.clone()));
@@ -416,7 +432,7 @@ fn an_actor_that_comes_inside_a_stop_is_told_and_one_that_goes_is_not() {
 /// ended for it too.
 #[test]
 fn a_callback_at_the_end_of_a_reference_can_come_back_to_it() {
-  let scene = Scene::new(true);
+  let scene = Scene::new();
   let (reference, owner) = (scene.reference.as_actor_ref(), scene.owner.clone());
   let (home, other) = (Arc::downgrade(&scene.home), Arc::downgrade(&scene.other));
   let (late, ended) = (scene.late.clone(), reference.clone());
@@ -439,7 +455,7 @@ fn a_callback_at_the_end_of_a_reference_can_come_back_to_it() {
 #[test]
 fn one_of_two_removals_says_that_it_has_ended_the_reference() {
   at_every_place(|place| {
-    let scene = Scene::new(true);
+    let scene = Scene::new();
     let ended = Arc::new(AtomicUsize::new(0));
     let is_inside = step_by_step(scene.try_remove(&ended)).run_around(place, scene.try_remove(&ended));
     assert_eq!(ended.load(Ordering::SeqCst), 1, "how many say so, the second one comes at place {place}");
@@ -451,37 +467,36 @@ fn one_of_two_removals_says_that_it_has_ended_the_reference() {
 /// has. So the owner takes none, whoever asks for one at the end of the last.
 #[test]
 fn an_owner_that_ends_its_references_takes_no_other() {
-  for starts in [true, false] {
-    let scene = Scene::new(starts);
-    let (home, owner, last) = (Arc::downgrade(&scene.home), scene.owner.clone(), scene.reference.as_actor_ref());
-    let taken = Arc::new(Mutex::new(Vec::new()));
-    let answers = Arc::clone(&taken);
-    scene.home.on_termination(move |stopped| {
-      if stopped == &last {
-        let another = home.upgrade().unwrap().try_add_function_ref(&owner, "another", |_, _| {});
-        answers.lock().unwrap().push(another.is_some());
-      }
-    });
-    scene.end_owner()();
-    assert_eq!(*taken.lock().unwrap(), [false], "whether the owner takes one inside its end, it has started: {starts}");
-  }
+  let scene = Scene::new();
+  let (home, owner, last) = (Arc::downgrade(&scene.home), scene.owner.clone(), scene.reference.as_actor_ref());
+  let taken = Arc::new(Mutex::new(Vec::new()));
+  let answers = Arc::clone(&taken);
+  scene.home.on_termination(move |stopped| {
+    if stopped == &last {
+      let another = home.upgrade().unwrap().try_add_function_ref(&owner, "another", |_, _| {});
+      answers.lock().unwrap().push(another.err());
+    }
+  });
+  scene.end_owner()();
+  let refusal = Some(FunctionRefError::Ended { parent: scene.owner.path() });
+  assert_eq!(*taken.lock().unwrap(), [refusal], "whether the owner takes one inside its end");
 }
 
 /// Another thread can ask for a reference while the owner ends. The owner refuses it, or
 /// it ends the reference with the others.
 #[test]
 fn an_owner_that_ends_leaves_no_reference_that_another_thread_adds() {
-  for (starts, end_is_inside) in [(true, false), (true, true), (false, false), (false, true)] {
+  for end_is_inside in [false, true] {
     let answers = Mutex::new(BTreeSet::new());
     at_every_place(|place| {
-      let scene = Scene::new(starts);
+      let scene = Scene::new();
       let taken = Arc::default();
       let is_inside = if end_is_inside {
         step_by_step(scene.add_another(&taken)).run_around(place, scene.end_owner())
       } else {
         step_by_step(scene.end_owner()).run_around(place, scene.add_another(&taken))
       };
-      let when = format!("place {place}, the owner has started: {starts}, it ends inside: {end_is_inside}");
+      let when = format!("place {place}, the owner ends inside: {end_is_inside}");
       let another = taken.lock().unwrap().as_ref().map(FunctionRef::as_actor_ref);
       assert!(another.iter().all(ActorRef::is_terminated), "the owner leaves a reference: {when}");
       scene.assert_ended_once(&when);
@@ -489,6 +504,61 @@ fn an_owner_that_ends_leaves_no_reference_that_another_thread_adds() {
       is_inside
     });
     assert_eq!(answers.into_inner().unwrap(), BTreeSet::from([false, true]), "the owner takes and refuses");
+  }
+}
+
+/// Another thread can ask for a reference while the parent of an actor starts it. The actor
+/// takes none before it has its cell, and what it takes then ends with it
+/// (`RepointableActorRef.scala:112-136`, `dungeon/Children.scala:81-95`).
+#[test]
+fn an_actor_takes_a_reference_from_another_thread_only_with_its_cell() {
+  for start_is_inside in [false, true] {
+    let answers = Mutex::new(BTreeSet::new());
+    at_every_place(|place| {
+      let scene = Scene::new();
+      let owner = scene.unstarted_owner();
+      let taken = Arc::default();
+      let is_inside = if start_is_inside {
+        step_by_step(scene.add_to(&owner, &taken)).run_around(place, scene.run_owners())
+      } else {
+        step_by_step(scene.run_owners()).run_around(place, scene.add_to(&owner, &taken))
+      };
+      let when = format!("place {place}, the start comes inside: {start_is_inside}");
+      let answer = taken.lock().unwrap().take().expect("the other thread has asked");
+      let refusal = Err(FunctionRefError::NoCell { parent: owner.path() });
+      assert!(answer.is_ok() || answer == refusal, "{answer:?}, {when}");
+      assert!(owner.mailbox_endpoint().is_some_and(|mailbox| mailbox.is_started()), "the actor starts: {when}");
+      scene.assert_ended_once(&when);
+      assert!(answer.iter().all(|reference| reference.as_actor_ref().is_terminated()), "it leaves none: {when}");
+      answers.lock().unwrap().insert(answer.is_ok());
+      is_inside
+    });
+    assert_eq!(answers.into_inner().unwrap(), BTreeSet::from([false, true]), "the actor takes and refuses");
+  }
+}
+
+/// A parent that stops before it supervises an actor gives it up. The actor never has a cell,
+/// so it owns no reference that would have to end (#2721).
+#[test]
+fn an_actor_that_never_starts_takes_no_reference() {
+  for end_is_inside in [false, true] {
+    at_every_place(|place| {
+      let scene = Scene::new();
+      Executor::lend(&scene.home, |home| home.stop(&scene.owner));
+      let owner = scene.unstarted_owner();
+      let taken = Arc::default();
+      let is_inside = if end_is_inside {
+        step_by_step(scene.add_to(&owner, &taken)).run_around(place, scene.run_owners())
+      } else {
+        step_by_step(scene.run_owners()).run_around(place, scene.add_to(&owner, &taken))
+      };
+      let when = format!("place {place}, the end comes inside: {end_is_inside}");
+      let answer = taken.lock().unwrap().take().expect("the other thread has asked");
+      assert!(answer.is_err(), "{answer:?}, {when}");
+      assert!(owner.is_terminated(), "the parent gives the actor up: {when}");
+      scene.assert_ended_once(&when);
+      is_inside
+    });
   }
 }
 
@@ -508,12 +578,12 @@ struct Replay {
   scene: Scene,
   visit: Visit,
   threads: BTreeMap<String, Steps>,
-  seen: ModelState,
+  seen: Reference,
 }
 
 impl Replay {
-  fn new(visit: Visit, starts: bool) -> Self {
-    let scene = Scene::new(starts);
+  fn new(visit: Visit) -> Self {
+    let scene = Scene::new();
     let seen = scene.look();
     Self { scene, visit, threads: BTreeMap::new(), seen }
   }
@@ -552,7 +622,7 @@ impl Replay {
 
 impl State<Replay> for ModelState {
   fn from_driver(replay: &Replay) -> ReplayResult<Self> {
-    Ok(replay.seen.clone())
+    Ok(Self { state: replay.seen.clone() })
   }
 }
 
@@ -561,7 +631,7 @@ impl ReplayDriver for Replay {
 
   fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     match step.action_taken() {
-      | "init" => *self = Self::new(pick_value(step, "visit")?, pick_bool(step, "starts")?),
+      | "init" => *self = Self::new(pick_value(step, "visit")?),
       | "goOn" => self.go_on(&pick_value::<String>(step, "thread")?, pick_bool(step, "isLast")?),
       | "shutDown" => {
         self.scene.end_system()();
@@ -587,7 +657,7 @@ impl Driver for Replay {
 
 /// What a replay is before its first step.
 fn nobody() -> Replay {
-  Replay::new(Visit::Swap, true)
+  Replay::new(Visit::Swap)
 }
 
 #[test]
@@ -600,12 +670,12 @@ type Mutant = TraceMutant<'static, ModelState>;
 
 /// The model still has the reference in the table, and the real one has left it.
 fn is_left_in_the_table(model: &ModelState, rust: &ModelState) -> bool {
-  model.listed && !rust.listed
+  model.state.listed && !rust.state.listed
 }
 
 /// The model still watches, and the real reference has let go.
 fn still_holds(model: &ModelState, rust: &ModelState) -> bool {
-  model.holds && !rust.holds
+  model.state.holds && !rust.state.holds
 }
 
 #[test]
@@ -620,14 +690,14 @@ fn function_ref_end_rejects_each_mutant() {
     &[
       Mutant {
         name: "function-goes-on",
-        from: "open' = (open and now != Swap and not(endsAll))",
-        to: "open' = (open and not(endsAll))",
-        differs: |model, rust| model.open && !rust.open,
+        from: "open: s.open and now != Swap and not(endsAll)",
+        to: "open: s.open and not(endsAll)",
+        differs: |model, rust| model.state.open && !rust.state.open,
       },
       Mutant {
         name: "stays-in-the-table",
-        from: "listed' = (listed and not(takes))",
-        to: "listed' = listed",
+        from: "listed: s.listed and not(takes)",
+        to: "listed: s.listed",
         differs: is_left_in_the_table,
       },
       Mutant {
@@ -638,64 +708,58 @@ fn function_ref_end_rejects_each_mutant() {
       },
       Mutant {
         name: "keeps-what-it-watches",
-        from: "holds' = (holds and now != Release and not(endsAll))",
-        to: "holds' = (holds and not(endsAll))",
+        from: "holds: s.holds and now != Release and not(endsAll)",
+        to: "holds: s.holds and not(endsAll)",
         differs: still_holds,
       },
       Mutant { name: "tells-before-it-lets-go", from: "| Take => Release", to: "| Take => Tell", differs: still_holds },
       Mutant {
         name: "keeps-who-takes-the-watch-back",
-        from: "| Unwatch => watchedBy.exclude(Set(\"first\"))",
-        to: "| Unwatch => watchedBy",
-        differs: |model, rust| model.watched_by.contains("first") && !rust.watched_by.contains("first"),
+        from: "| Unwatch => s.watchedBy.exclude(Set(\"first\"))",
+        to: "| Unwatch => s.watchedBy",
+        differs: |model, rust| model.state.watched_by.contains("first") && !rust.state.watched_by.contains("first"),
       },
       Mutant {
         name: "answers-when-only-the-function-is-gone",
-        from: "| Watch => if (listed) Set() else Set(\"late\")",
-        to: "| Watch => if (open) Set() else Set(\"late\")",
-        differs: |model, rust| model.told["late"] > rust.told["late"],
+        from: "| Watch => if (s.listed) Set() else Set(\"late\")",
+        to: "| Watch => if (s.open) Set() else Set(\"late\")",
+        differs: |model, rust| model.state.seen.told["late"] > rust.state.seen.told["late"],
       },
       Mutant {
         name: "gives-a-late-watch-no-answer",
-        from: "| Watch => if (listed) Set() else Set(\"late\")",
+        from: "| Watch => if (s.listed) Set() else Set(\"late\")",
         to: "| Watch => Set()",
-        differs: |model, rust| model.told["late"] < rust.told["late"],
+        differs: |model, rust| model.state.seen.told["late"] < rust.state.seen.told["late"],
       },
       Mutant {
         name: "refuses-a-watch-when-only-the-function-is-gone",
-        from: "| Watch => if (listed) watchedBy.union(Set(\"late\")) else watchedBy",
-        to: "| Watch => if (open) watchedBy.union(Set(\"late\")) else watchedBy",
-        differs: |model, rust| !model.watched_by.contains("late") && rust.watched_by.contains("late"),
+        from: "| Watch => if (s.listed) s.watchedBy.union(Set(\"late\")) else s.watchedBy",
+        to: "| Watch => if (s.open) s.watchedBy.union(Set(\"late\")) else s.watchedBy",
+        differs: |model, rust| !model.state.watched_by.contains("late") && rust.state.watched_by.contains("late"),
       },
       Mutant {
         name: "lists-a-late-watch",
-        from: "| Watch => if (listed) watchedBy.union(Set(\"late\")) else watchedBy",
-        to: "| Watch => watchedBy.union(Set(\"late\"))",
-        differs: |model, rust| model.watched_by.contains("late") && !rust.watched_by.contains("late"),
-      },
-      Mutant {
-        name: "owner-that-never-starts-leaves-its-references",
-        from: "\"visitor\" -> visit)",
-        to: "\"visitor\" -> if (starts or visit != Swap) visit else Leave)",
-        differs: is_left_in_the_table,
+        from: "| Watch => if (s.listed) s.watchedBy.union(Set(\"late\")) else s.watchedBy",
+        to: "| Watch => s.watchedBy.union(Set(\"late\"))",
+        differs: |model, rust| model.state.watched_by.contains("late") && !rust.state.watched_by.contains("late"),
       },
       Mutant {
         name: "owner-tells-its-end-first",
-        from: "(now == Leave and thread == \"visitor\")",
-        to: "(places.get(thread) == Swap and thread == \"visitor\")",
-        differs: |model, rust| model.owner_told && !rust.owner_told,
+        from: "| Swap => contract::closes(s.seen)",
+        to: "| Swap => contract::closes(if (thread == \"visitor\") contract::ownerEnds(s.seen) else s.seen)",
+        differs: |model, rust| model.state.seen.owner_told && !rust.state.seen.owner_told,
       },
       Mutant {
         name: "end-of-the-system-leaves-a-stop-to-its-thread",
-        from: "val endsAll = now == EndSystem and listed",
-        to: "val endsAll = now == EndSystem and open",
+        from: "val endsAll = now == EndSystem and s.listed",
+        to: "val endsAll = now == EndSystem and s.open",
         differs: is_left_in_the_table,
       },
       Mutant {
         name: "system-waits-for-the-thread-of-a-stop",
-        from: "down' = (down or now == EndSystem)",
-        to: "down' = (down or (now == EndSystem and places.get(\"stop\") == Over))",
-        differs: |model, rust| !model.down && rust.down,
+        from: "contract::systemEnds(contract::ownerEnds(told))",
+        to: "if (s.places.get(\"stop\") == Over) contract::systemEnds(contract::ownerEnds(told)) else contract::ownerEnds(told)",
+        differs: |model, rust| !model.state.seen.down && rust.state.seen.down,
       },
     ]
     .map(|mutant| (mutant, "goOn")),
