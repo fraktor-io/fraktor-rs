@@ -70,6 +70,14 @@ module system_replay_tail {
       // The stash is empty during a replay, so this Resume has nothing to put back.
       | Resume => { ...st, suspends: if (st.suspends > 0) st.suspends - 1 else 0 }
       | Suspend => { ...st, suspends: st.suspends + 1 }
+      // `step` sets none of these aside, and none of them changes the count.
+      | Create => st
+      | Recreate => st
+      | Supervise => st
+      | Watch => st
+      | Unwatch => st
+      | Failed => st
+      | DeathWatchNotification => st
     }
 
   // A Resume that takes the count to zero walks the cell down, and the stash

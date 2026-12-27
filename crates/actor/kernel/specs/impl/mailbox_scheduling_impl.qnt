@@ -174,10 +174,14 @@
 //   quint run --backend=typescript --invariant=invariant --max-steps=60 \
 //     --max-samples=20000 crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
 
-// The system messages that the models of a mailbox and of its replay send. The type is a module of its
-// own so that system_replay_tail_impl.qnt imports it without the state of this model.
+// The system messages of Pekko v2.0.0 without their fields (`dispatch/sysmsg/SystemMessage.scala:226-285`).
+// `NoMessage` is no message but the end mark of a closed list, and is left out. The type is a module of
+// its own so that system_replay_tail_impl.qnt and bubble_walker_impl.qnt import it without the state of
+// this model.
 module system_message_types {
-  type SysMsg = Suspend | Resume | Terminate
+  type SysMsg =
+    | Create | Suspend | Resume | Recreate | Terminate | Supervise | Watch | Unwatch
+    | Failed | DeathWatchNotification
 }
 
 module mailbox_scheduling {
@@ -645,6 +649,14 @@ module mailbox_scheduling {
               if (mode == DropSystemOnClose) rest.sysDeadLettered
               else rest.sysDeadLettered + rest.sysBatch.length() + rest.sys.length(),
           }
+        // Nobody sends these here (`outside`, `decide`). They change neither the count nor the status.
+        | Create => rest
+        | Recreate => rest
+        | Supervise => rest
+        | Watch => rest
+        | Unwatch => rest
+        | Failed => rest
+        | DeathWatchNotification => rest
       }
       setWorker(w, Running, workers.get(w).batch, after),
     }
@@ -832,7 +844,7 @@ module mailbox_scheduling {
       val applied = match activeBatch.head().kind {
         | Suspend => rest.suspendCount + 1
         | Resume => if (rest.suspendCount > 0) rest.suspendCount - 1 else 0
-        | Terminate => rest.suspendCount
+        | _ => rest.suspendCount
       }
       val after =
         if (mode == SilentSystemFailure) rest
