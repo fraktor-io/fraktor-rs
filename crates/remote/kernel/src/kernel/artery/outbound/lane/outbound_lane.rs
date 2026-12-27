@@ -14,11 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The queue and the run of one outbound stream (`Association.scala:77-120`, `205`).
+//! The queues and the run of one outbound stream (`Association.scala:77-120`, `205`).
 
 use alloc::vec::Vec;
 use core::{
-  mem::take,
+  iter,
+  mem::{replace, take},
   task::{Poll, Waker},
 };
 
@@ -67,24 +68,80 @@ struct StartsInFlight {
 }
 
 /// One outbound stream.
+///
+/// With several `outbound-lanes`, the ordinary stream has one queue for each of them. The first queue stands for the
+/// whole stream: a claim and a lazy restart are in it only (`attachOutboundStreamRestart`, `Association.scala:926-931`).
+/// The others only wait, run, or are removed. When the stream has ended, they keep the queue of the ended run until
+/// the first queue starts the stream again.
 pub(crate) struct OutboundLane<T> {
   pub(crate) stream: StreamId,
   pub(crate) capacity: usize,
   pub(crate) queue: LockCell<LaneQueue<T>>,
+  /// The queues of the second lane and the ones after it.
+  more: Vec<LockCell<LaneQueue<T>>>,
   pub(crate) run: LockCell<Option<OutboundRun>>,
   /// Taken inside of `queue`, never around it.
   starts: LockCell<StartsInFlight>,
 }
 
+impl<T: Send + 'static> OutboundLane<T> {
+  /// Sends the messages of the later lanes to `running`, one queue for each. A removed lane stays removed.
+  ///
+  /// Returns the messages of the lanes that have stopped already.
+  pub(crate) fn run_later_queues(&self, running: &[SendQueueHandle<T>]) -> Vec<LaneQueue<T>> {
+    let mut stopped = Vec::new();
+    for (queue, running) in self.more.iter().zip(running) {
+      let injected = queue.with(|queue| match replace(queue, LaneQueue::Running(running.clone())) {
+        | LaneQueue::Waiting(buffer) => running.inject(buffer),
+        | other => {
+          *queue = other;
+          Ok(())
+        },
+      });
+      match injected {
+        | Ok(()) => running.wake(),
+        | Err(buffer) => stopped.push(LaneQueue::Waiting(buffer)),
+      }
+    }
+    stopped
+  }
+}
+
 impl<T> OutboundLane<T> {
-  pub(crate) fn new(stream: StreamId, capacity: usize, is_enabled: bool) -> Self {
-    let queue = if is_enabled { LaneQueue::Waiting(SendQueueBuffer::new(capacity)) } else { LaneQueue::Disabled };
+  /// A stream with `lanes` queues, or none that takes messages for `0`.
+  pub(crate) fn new(stream: StreamId, capacity: usize, lanes: usize) -> Self {
+    let waiting = || LaneQueue::Waiting(SendQueueBuffer::new(capacity));
+    let queue = if lanes == 0 { LaneQueue::Disabled } else { waiting() };
+    let more = (1..lanes).map(|_| LockCell::new(SpinLockFactory.new_lock(), waiting())).collect();
     Self {
       stream,
       capacity,
       queue: LockCell::new(SpinLockFactory.new_lock(), queue),
+      more,
       run: LockCell::new(SpinLockFactory.new_lock(), None),
       starts: LockCell::new(SpinLockFactory.new_lock(), StartsInFlight::default()),
+    }
+  }
+
+  /// The queues in the order of their lanes.
+  pub(crate) fn queues(&self) -> impl Iterator<Item = &LockCell<LaneQueue<T>>> {
+    iter::once(&self.queue).chain(&self.more)
+  }
+
+  pub(crate) const fn has_one_queue(&self) -> bool {
+    self.more.is_empty()
+  }
+
+  /// Gives the later lanes new queues in place of the ones of an ended run (`getOrCreateQueueWrapper`,
+  /// `Association.scala:871-876`).
+  pub(crate) fn renew_later_queues(&self) {
+    for queue in &self.more {
+      let fresh = LaneQueue::Waiting(SendQueueBuffer::new(self.capacity));
+      let unused = queue.with(|queue| match queue {
+        | LaneQueue::Running(_) => replace(queue, fresh),
+        | _ => fresh,
+      });
+      drop(unused);
     }
   }
 
@@ -139,7 +196,7 @@ impl<T> OutboundLane<T> {
   /// A run that has ended keeps its own reason, although the association may not have heard of the end yet.
   pub(crate) fn stop(&self, reason: OutboundStopError) -> bool {
     let kill_switch: Option<SharedKillSwitch> = self.run.with(|run| {
-      let run = run.as_mut().filter(|run| !run.completed.is_completed())?;
+      let run = run.as_mut().filter(|run| !run.completed.has_begun_to_end())?;
       let kill_switch = run.kill_switch.take()?;
       run.stopping = Some(reason);
       Some(kill_switch)

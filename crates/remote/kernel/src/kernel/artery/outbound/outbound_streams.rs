@@ -27,6 +27,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_kernel_domain::{
+  association_state::OutboundSendDecision,
   framing::StreamId,
   outbound_stream::{OutboundRestart, OutboundStreamEnd},
   RestartWindow,
@@ -35,16 +36,20 @@ use fraktor_remote_port::RemoteClockPort;
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Source},
   error::{AbruptTerminationError, StreamError},
-  flow_control::KillSwitches,
-  graph_ops::GraphFragment,
+  flow_control::{
+    monitor::{WatchTerminationFlow, WatchTerminationFuture},
+    KillSwitch, KillSwitches, SharedKillSwitch,
+  },
+  graph_ops::{GraphFlow, GraphFragment},
+  hub::merge::MergeHub,
   materializer::StreamMaterializer,
-  operators::sink::SinkCompletion,
+  operators::recover::{RecoverSource, RecoverWithStage},
   sync::Weak,
   traversal::{Keep, NotUsed},
 };
 
 use super::{
-  lane::{LaneClaim, LaneQueue, OutboundLane, OutboundRun},
+  lane::{LaneClaim, LaneQueue, OutboundLane, OutboundRun, RunCompletion},
   OutboundListener, OutboundOfferError, OutboundStopError, OutboundTransport, TransportKillSwitch,
   TransportShutdownError,
 };
@@ -60,6 +65,9 @@ mod tests;
 /// Turns the messages of a stream into the frames of its connection.
 type Encoder<T> = dyn Fn(StreamId) -> Flow<T, ByteString, NotUsed> + Send + Sync;
 
+/// The queue of the first lane of a run, the ones of the other lanes, and the end of the run.
+type RunningLanes<T> = (SendQueueHandle<T>, Vec<SendQueueHandle<T>>, RunCompletion);
+
 /// What happens to a message that is offered to a lane.
 enum Offered<T> {
   Done(Result<(), (OutboundOfferError, T)>),
@@ -71,8 +79,11 @@ enum Offered<T> {
 /// The three outbound streams of an association, their queues, restarts and kill switches.
 ///
 /// Each stream is a send queue, a kill switch of its own, the kill switch of the transport, the encoder and
-/// an [`OutboundTransport`]. The connection inside a stream restarts first. When the stream itself ends, the
-/// next message starts it again. All three streams share one restart counter.
+/// an [`OutboundTransport`]. With several `outbound-lanes`, the ordinary stream has a queue and an encoder for each
+/// of them, and a merge hub in front of the one connection.
+///
+/// The connection inside a stream restarts first. When the stream itself ends, the next message starts it again. All
+/// three streams share one restart counter.
 pub struct OutboundStreams<T> {
   own: Weak<Self>,
   transport: OutboundTransport,
@@ -110,9 +121,9 @@ impl<T: Send + 'static> OutboundStreams<T> {
     let max_restarts = i32::try_from(values.outbound_max_restarts).unwrap_or(i32::MAX);
     let restarts = RestartWindow::new(max_restarts, timeout, clock.now_nanos());
     let lanes = [
-      OutboundLane::new(StreamId::Control, values.outbound_control_queue_size, true),
-      OutboundLane::new(StreamId::Ordinary, values.outbound_message_queue_size, true),
-      OutboundLane::new(StreamId::Large, values.outbound_large_message_queue_size, has_large_stream),
+      OutboundLane::new(StreamId::Control, values.outbound_control_queue_size, 1),
+      OutboundLane::new(StreamId::Ordinary, values.outbound_message_queue_size, values.outbound_lanes),
+      OutboundLane::new(StreamId::Large, values.outbound_large_message_queue_size, usize::from(has_large_stream)),
     ];
     let control_materializer = materializer.with_attributes(advanced.control_stream_materializer_attributes());
     let materializer = materializer.with_attributes(advanced.materializer_attributes());
@@ -138,12 +149,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
   /// # Errors
   ///
   /// Returns [`TransportShutdownError`] after the shutdown has begun, or what keeps a stream from starting.
-  /// More than one of `outbound-lanes` is an error, because the ordinary stream has a single encoder.
   pub fn associate(&self) -> Result<(), StreamError> {
-    let lanes = self.transport.settings().advanced().values().outbound_lanes;
-    if lanes > 1 {
-      return Err(StreamError::from_message(format!("outbound-lanes = {lanes} is not supported, only 1 is")));
-    }
     let claim = |lane| LaneClaim::waiting(lane, &self.transport_switch).map_err(StreamError::from_error);
     let [control, others @ ..] = &self.lanes;
     let control_claim = claim(control)?;
@@ -155,14 +161,23 @@ impl<T: Send + 'static> OutboundStreams<T> {
     control_claim.into_iter().chain(others.into_iter().flatten()).try_for_each(|mut claim| self.start(&mut claim))
   }
 
-  /// Adds `message` to the queue of `stream`. It starts a stream that has ended.
+  /// Adds `message` to the queue with `queue_index` (`queues(queueIndex).offer`, `Association.scala:457-463`): `0` for
+  /// the control stream, `1` for the large one, and from `2` on one for each of the `outbound-lanes`. The
+  /// [`StreamLaneDecision`](crate::kernel::large_message::StreamLaneDecision) of a message has the index.
+  ///
+  /// It starts a stream that has ended. The ordinary stream only starts again with a message for its first lane, and
+  /// the other lanes refuse their messages until then (`Association.scala:926-931`, `984-985`).
+  ///
+  /// # Panics
+  ///
+  /// Panics when there is no queue with this index.
   ///
   /// # Errors
   ///
   /// Returns `message` with the reason when the stream does not take it.
-  pub fn offer(&self, stream: StreamId, message: T) -> Result<(), (OutboundOfferError, T)> {
-    let lane = self.lane(stream);
-    let offered = lane.queue.with(|queue| match queue {
+  pub fn offer(&self, queue_index: usize, message: T) -> Result<(), (OutboundOfferError, T)> {
+    let (lane, queue) = self.queue(queue_index);
+    let offered = queue.with(|queue| match queue {
       | LaneQueue::Disabled => Offered::Done(Err((OutboundOfferError::Disabled, message))),
       | LaneQueue::Removed => Offered::Done(Err((OutboundOfferError::Removed, message))),
       | LaneQueue::Running(running) => Offered::ToRunning(running.clone(), message),
@@ -197,19 +212,21 @@ impl<T: Send + 'static> OutboundStreams<T> {
     }
   }
 
-  /// Sends one message of `make` to each stream that runs, and returns how many there were. An ended stream
+  /// Sends one message of `make` to each queue whose stream runs, and returns how many there were. An ended stream
   /// does not start for it (`sendToAllQueues`, `Association.scala:530-549`), not even one that ends during `make`.
+  /// The later lanes of an ended ordinary stream still count, because only its first lane waits for a restart.
   ///
   /// The transport does it for the flush before a shutdown, and the count is the number of the
   /// acknowledgements to wait for.
   pub fn send_to_running(&self, excludes_control: bool, mut make: impl FnMut() -> T) -> u32 {
-    let lanes = self.lanes.iter().filter(|lane| !(excludes_control && lane.stream == StreamId::Control));
+    let [control, ordinary, large] = &self.lanes;
+    let queues = control.queues().chain(large.queues()).chain(ordinary.queues()).skip(usize::from(excludes_control));
     let takes = |queue: &mut LaneQueue<T>| {
       matches!(queue, LaneQueue::Waiting(_) | LaneQueue::Starting(_) | LaneQueue::Running(_))
     };
     let mut sent = 0;
-    for lane in lanes.filter(|lane| lane.queue.with(takes)) {
-      if Self::offer_if_running(lane, make()) {
+    for queue in queues.filter(|queue| queue.with(takes)) {
+      if Self::offer_if_running(queue, make()) {
         sent += 1;
       }
     }
@@ -218,9 +235,9 @@ impl<T: Send + 'static> OutboundStreams<T> {
 
   /// Adds `message` to the queue of a stream that has not ended, and never starts one. Returns whether there was
   /// such a queue. Pekko counts a message that a full queue refuses, too (`Association.scala:536-540`).
-  fn offer_if_running(lane: &OutboundLane<T>, message: T) -> bool {
+  fn offer_if_running(queue: &LockCell<LaneQueue<T>>, message: T) -> bool {
     // What is left of the message drops outside of the lock.
-    let (is_running, left) = lane.queue.with(|queue| match queue {
+    let (is_running, left) = queue.with(|queue| match queue {
       | LaneQueue::Waiting(buffer) | LaneQueue::Starting(buffer) => (true, buffer.offer(message).err().map(Err)),
       | LaneQueue::Running(running) => (true, Some(Ok((running.clone(), message)))),
       | LaneQueue::Lazy(_) | LaneQueue::Disabled | LaneQueue::Removed => (false, Some(Err(message))),
@@ -251,11 +268,13 @@ impl<T: Send + 'static> OutboundStreams<T> {
   /// (`removedAfterQuarantined`, `Association.scala:627-647`).
   pub fn remove(&self) {
     for lane in &self.lanes {
-      let previous = lane.queue.with(|queue| match queue {
-        | LaneQueue::Disabled => LaneQueue::Disabled,
-        | _ => replace(queue, LaneQueue::Removed),
-      });
-      self.discard(lane.stream, previous);
+      for queue in lane.queues() {
+        let previous = queue.with(|queue| match queue {
+          | LaneQueue::Disabled => LaneQueue::Disabled,
+          | _ => replace(queue, LaneQueue::Removed),
+        });
+        self.discard(lane.stream, previous);
+      }
     }
     self.stop_quarantined();
   }
@@ -268,10 +287,10 @@ impl<T: Send + 'static> OutboundStreams<T> {
     for lane in &self.lanes {
       poll_fn(|context| lane.poll_settled(context.waker())).await;
     }
-    let completions: Vec<SinkCompletion> =
+    let completions: Vec<RunCompletion> =
       self.lanes.iter().filter_map(|lane| lane.run.with(|run| run.as_ref().map(|run| run.completed.clone()))).collect();
     for completed in completions {
-      drop(completed.await);
+      drop(completed.all().await);
     }
   }
 
@@ -281,6 +300,18 @@ impl<T: Send + 'static> OutboundStreams<T> {
       | StreamId::Ordinary => &self.lanes[1],
       | StreamId::Large => &self.lanes[2],
     }
+  }
+
+  /// The queue with `index`, and its stream (`Association.scala:122-124`).
+  fn queue(&self, index: usize) -> (&OutboundLane<T>, &LockCell<LaneQueue<T>>) {
+    let (stream, lane) = match index {
+      | OutboundSendDecision::CONTROL_QUEUE_INDEX => (StreamId::Control, 0),
+      | OutboundSendDecision::LARGE_QUEUE_INDEX => (StreamId::Large, 0),
+      | _ => (StreamId::Ordinary, index - OutboundSendDecision::ORDINARY_QUEUE_INDEX),
+    };
+    let stream = self.lane(stream);
+    let Some(queue) = stream.queues().nth(lane) else { panic!("there is no outbound queue with the index {index}") };
+    (stream, queue)
   }
 
   /// Runs the stream of a claimed lane and gives it the queue that waits (`runOutboundControlStream` and the
@@ -300,15 +331,20 @@ impl<T: Send + 'static> OutboundStreams<T> {
         listener.dropped(stream, pending);
       }
     });
-    let blueprint = Source::from_graph(GraphFragment::from_stage(queue))
+    let source = Source::from_graph(GraphFragment::from_stage(queue))
       .via_stage(kill_switch.flow())
       .via_stage(self.transport_switch.switch().flow())
-      .via((self.encoder)(stream))
-      .to_mat(self.transport.sink(stream), Keep::both);
+      .via((self.encoder)(stream));
     if self.transport_switch.is_shutdown() {
       return Err(StreamError::from_error(TransportShutdownError));
     }
-    let (running, completed) = blueprint.run(materializer)?;
+    lane.renew_later_queues();
+    let (running, later, completed) = if lane.has_one_queue() {
+      let (running, completed) = source.to_mat(self.transport.sink(stream), Keep::both).run(materializer)?;
+      (running, Vec::new(), RunCompletion::new(Vec::new(), completed))
+    } else {
+      self.run_lanes(lane, source, &kill_switch, materializer).inspect_err(|error| kill_switch.abort(error.clone()))?
+    };
     let run = OutboundRun { kill_switch: Some(kill_switch), completed: completed.clone(), stopping: None };
     let previous = lane.run.with(|slot| slot.replace(run));
     drop(previous);
@@ -316,12 +352,44 @@ impl<T: Send + 'static> OutboundStreams<T> {
       | Ok(()) => running.wake(),
       | Err(buffer) => self.discard(stream, LaneQueue::Waiting(buffer)),
     }
+    for stopped in lane.run_later_queues(&later) {
+      self.discard(stream, stopped);
+    }
     self.hear_end(stream, completed);
     // The association may have been removed while the stream started.
     if lane.queue.with(|queue| matches!(queue, LaneQueue::Removed)) {
       lane.stop(OutboundStopError::Quarantined);
     }
     Ok(())
+  }
+
+  /// Runs `source` once for each lane, all of them into one connection (`Association.scala:878-913`). Returns the queue
+  /// of the first lane, and the ones of the others. Parts that run when it fails are left to the kill switch.
+  fn run_lanes(
+    &self,
+    lane: &OutboundLane<T>,
+    source: Source<ByteString, SendQueueHandle<T>>,
+    kill_switch: &SharedKillSwitch,
+    materializer: &StreamMaterializer,
+  ) -> Result<RunningLanes<T>, StreamError> {
+    let (hub, transport) = MergeHub::default()
+      .source()
+      .via_stage(kill_switch.flow())
+      .to_mat(self.transport.sink(lane.stream), Keep::both)
+      .run(materializer)?;
+    let watch = Flow::from_graph(GraphFlow::from_flow_stage(WatchTerminationFlow::new()));
+    let blueprint = source
+      .via_mat(watch, Keep::both)
+      // The merge hub would log the failure.
+      .via_stage(RecoverWithStage::new(|_| Some(RecoverSource::empty())))
+      .to(hub);
+    let (first, first_end) = blueprint.run(materializer)?;
+    let later: Vec<(SendQueueHandle<T>, WatchTerminationFuture)> =
+      lane.queues().skip(1).map(|_| blueprint.run(materializer)).collect::<Result<_, _>>()?;
+    let (later, later_ends): (Vec<_>, Vec<_>) = later.into_iter().unzip();
+    let completed = RunCompletion::new([first_end].into_iter().chain(later_ends).collect(), transport);
+    completed.tear_down_together(kill_switch, &self.executor);
+    Ok((first, later, completed))
   }
 
   /// Hands the messages of `queue` to the listener.
@@ -342,7 +410,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
     }
   }
 
-  fn hear_end(&self, stream: StreamId, completed: SinkCompletion) {
+  fn hear_end(&self, stream: StreamId, completed: RunCompletion) {
     let own = Weak::clone(&self.own);
     let ended = move |end| {
       if let Some(streams) = own.upgrade() {
@@ -354,7 +422,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
         streams.on_end(stream, end.err());
       }
     };
-    DetachedFuture::start(completed, Arc::clone(&self.executor)).on_complete(ended, Arc::clone(&self.executor));
+    DetachedFuture::start(completed.all(), Arc::clone(&self.executor)).on_complete(ended, Arc::clone(&self.executor));
   }
 
   /// `attachOutboundStreamRestart` (`Association.scala:965-1082`).
@@ -387,7 +455,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
     })
   }
 
-  /// The next message starts the stream (`lazyRestart`).
+  /// The next message for the first lane starts the stream (`lazyRestart`).
   fn make_lazy(&self, lane: &OutboundLane<T>) {
     let fresh = LaneQueue::Lazy(SendQueueBuffer::new(lane.capacity));
     let previous = lane.queue.with(|queue| match queue {

@@ -30,7 +30,7 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_kernel::kernel::artery::outbound::{
   OutboundListener, OutboundOfferError, OutboundStreams, OutboundTransport, TransportKillSwitch, TransportShutdownError,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_kernel_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{dsl::Flow, error::StreamError, operators::MapStage, traversal::NotUsed},
@@ -38,10 +38,16 @@ use fraktor_stream_kernel::{
 
 use super::{super::remote_tls::patience, eventually, node::settings, Adaptor, Node};
 
+pub(crate) const CONTROL_QUEUE: usize = OutboundSendDecision::CONTROL_QUEUE_INDEX;
+/// The queue of the first ordinary lane.
+pub(crate) const ORDINARY_QUEUE: usize = OutboundSendDecision::ORDINARY_QUEUE_INDEX;
+
 /// A message that the encoder of a test takes, so that no stream opens a connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Message {
   Counted,
+  /// The same for the second lane of the ordinary stream.
+  Later,
   /// The encoder fails, and the stream with it.
   Poison,
   /// Asks whether the queue takes messages.
@@ -50,9 +56,10 @@ pub(crate) enum Message {
 
 pub(crate) type Streams = Arc<OutboundStreams<Message>>;
 
-/// The streams of an association that may restart once. `executor` hears their ends.
+/// The streams of an association with `lanes` ordinary lanes that may restart once. `executor` hears their ends.
 pub(crate) fn streams(
   node: &Node,
+  lanes: usize,
   executor: Arc<dyn TaskExecutor>,
   switch: &TransportKillSwitch,
   listener: Arc<dyn OutboundListener<Message>>,
@@ -60,6 +67,7 @@ pub(crate) fn streams(
 ) -> Streams {
   let settings = settings(false, |values| {
     values.outbound_max_restarts = 1;
+    values.outbound_lanes = lanes;
     values.outbound_restart_timeout = patience() * 100;
   });
   let transport = OutboundTransport::new(node.flows(&settings, None), settings, "127.0.0.1", 1);
@@ -68,11 +76,11 @@ pub(crate) fn streams(
 }
 
 /// Shows each counted message to `delivered` and sends nothing.
-pub(crate) fn swallow(delivered: impl Fn() + Send + Sync + 'static) -> Flow<Message, ByteString, NotUsed> {
+pub(crate) fn swallow(delivered: impl Fn(Message) + Send + Sync + 'static) -> Flow<Message, ByteString, NotUsed> {
   let taken = FlowWithContext::from_tuples(Flow::from_function(|message: (Message, ())| message))
     .try_map(move |message| {
       match message {
-        | Message::Counted => delivered(),
+        | Message::Counted | Message::Later => delivered(message),
         | Message::Poison => return Err(StreamError::from_message("poison")),
         | Message::Probe => {},
       }
@@ -157,10 +165,10 @@ struct Starts {
 
 impl Starts {
   fn new(node: &Node) -> Self {
-    Self::heard_by(node, node.system().execution_context())
+    Self::heard_by(node, 1, node.system().execution_context())
   }
 
-  fn heard_by(node: &Node, executor: Arc<dyn TaskExecutor>) -> Self {
+  fn heard_by(node: &Node, lanes: usize, executor: Arc<dyn TaskExecutor>) -> Self {
     let (told, switch) = (Arc::new(Told::default()), TransportKillSwitch::new());
     let (begun, delivered) = (Arc::<Mutex<Vec<_>>>::default(), Arc::<Mutex<Vec<_>>>::default());
     let (between, own) = (Arc::<Mutex<Option<Between>>>::default(), Arc::new(Mutex::new(Weak::new())));
@@ -178,7 +186,7 @@ impl Starts {
         }
         let delivered = Arc::clone(&delivered);
         let materializing = Arc::clone(&materializing);
-        swallow(move || delivered.lock().expect("delivered").push(stream)).map_materialized_value(move |value| {
+        swallow(move |_| delivered.lock().expect("delivered").push(stream)).map_materialized_value(move |value| {
           let act = materializing.lock().expect("materializing").take();
           if let Some(act) = act {
             act();
@@ -187,7 +195,8 @@ impl Starts {
         })
       }
     };
-    let streams = streams(node, executor, &switch, Arc::clone(&told) as Arc<dyn OutboundListener<Message>>, encoder);
+    let streams =
+      streams(node, lanes, executor, &switch, Arc::clone(&told) as Arc<dyn OutboundListener<Message>>, encoder);
     *own.lock().expect("own") = Arc::downgrade(&streams);
     Self { streams, told, switch, begun, delivered, between, materializing }
   }
@@ -223,7 +232,7 @@ fn start_each_stream_once_for_two_callers() {
   let node = Node::start(Adaptor::Std);
   let starts = Starts::new(&node);
   starts.during_the_next_start(|streams| {
-    assert_eq!(streams.offer(StreamId::Control, Message::Counted), Ok(()), "a message comes during the start");
+    assert_eq!(streams.offer(CONTROL_QUEUE, Message::Counted), Ok(()), "a message comes during the start");
     streams.associate().expect("another caller starts the streams");
   });
   starts.streams.associate().expect("running streams");
@@ -232,7 +241,7 @@ fn start_each_stream_once_for_two_callers() {
   eventually("the message is lost", || *starts.delivered.lock().expect("delivered") == [StreamId::Control]);
   // The run that the association knows is the one that takes the messages, so a stop reaches it.
   starts.make_ordinary_lazy();
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Counted), Ok(()));
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()));
   eventually("the stream does not start again", || starts.delivered.lock().expect("delivered").len() == 2);
   assert_eq!((starts.begun().len(), starts.dropped()), (3, 0));
 }
@@ -244,10 +253,10 @@ fn start_a_lazy_stream_once_for_two_messages_and_an_associate() {
   starts.streams.associate().expect("running streams");
   starts.make_ordinary_lazy();
   starts.during_the_next_start(|streams| {
-    assert_eq!(streams.offer(StreamId::Ordinary, Message::Counted), Ok(()));
+    assert_eq!(streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()));
     streams.associate().expect("another caller starts the stream");
   });
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Counted), Ok(()));
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()));
   eventually("a message is lost", || starts.delivered.lock().expect("delivered").len() == 2);
   assert_eq!(starts.begun(), [StreamId::Control, StreamId::Ordinary, StreamId::Ordinary]);
 }
@@ -259,9 +268,9 @@ fn run_no_lazy_stream_when_the_shutdown_comes_first() {
   starts.streams.associate().expect("running streams");
   starts.make_ordinary_lazy();
   starts.shut_down_during_the_next_start();
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Counted), Ok(()), "it came before the shutdown");
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()), "it came before the shutdown");
   assert_eq!(starts.dropped(), 1, "the stream runs after the shutdown has begun");
-  let refused = starts.streams.offer(StreamId::Ordinary, Message::Counted);
+  let refused = starts.streams.offer(ORDINARY_QUEUE, Message::Counted);
   assert_eq!(refused, Err((OutboundOfferError::ShuttingDown, Message::Counted)));
   assert_eq!(*starts.told.restarts.lock().expect("told"), [StreamId::Ordinary], "it does not start again");
 }
@@ -270,8 +279,8 @@ fn run_no_lazy_stream_when_the_shutdown_comes_first() {
 fn keep_the_messages_of_streams_that_could_not_start() {
   let node = Node::start(Adaptor::Std);
   let starts = Starts::new(&node);
-  assert_eq!(starts.streams.offer(StreamId::Control, Message::Counted), Ok(()));
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Counted), Ok(()));
+  assert_eq!(starts.streams.offer(CONTROL_QUEUE, Message::Counted), Ok(()));
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()));
   starts.shut_down_during_the_next_start();
   let refusal = starts.streams.associate().expect_err("the transport shuts down");
   assert!(refusal.downcast_ref::<TransportShutdownError>().is_some(), "{refusal}");
@@ -286,9 +295,9 @@ fn keep_the_messages_of_streams_that_could_not_start() {
 fn count_a_failure_that_comes_before_an_idle_stop() {
   let node = Node::start(Adaptor::Std);
   let held = Arc::new(Held { executor: node.system().execution_context(), tasks: Mutex::new(Some(Vec::new())) });
-  let starts = Starts::heard_by(&node, Arc::clone(&held) as Arc<dyn TaskExecutor>);
+  let starts = Starts::heard_by(&node, 1, Arc::clone(&held) as Arc<dyn TaskExecutor>);
   starts.streams.associate().expect("running streams");
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Poison), Ok(()));
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Poison), Ok(()));
   eventually("the stream does not fail", || held.count() > 0);
   let is_stopped = starts.streams.stop_idle(StreamId::Ordinary);
   held.release();
@@ -296,10 +305,42 @@ fn count_a_failure_that_comes_before_an_idle_stop() {
   let terminations = || starts.told.terminations.lock().expect("told").clone();
   eventually("the stream does not end", || restarts() == 1);
 
-  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Poison), Ok(()), "it starts the stream");
+  assert_eq!(starts.streams.offer(ORDINARY_QUEUE, Message::Poison), Ok(()), "it starts the stream");
   eventually("the stream does not end again", || restarts() == 2 || !terminations().is_empty());
   assert_eq!(terminations(), [StreamId::Ordinary], "the first failure does not count");
   assert!(!is_stopped, "there is nothing to stop");
+}
+
+/// One lane that fails ends the others, and the failure counts once. The next message for the first lane starts them
+/// all, and no other message does.
+#[test]
+fn end_all_lanes_with_the_one_that_fails() {
+  let node = Node::start(Adaptor::Std);
+  let starts = Starts::heard_by(&node, 3, node.system().execution_context());
+  let lanes = [ORDINARY_QUEUE, ORDINARY_QUEUE + 1, ORDINARY_QUEUE + 2];
+  let deliver = |lane| assert_eq!(starts.streams.offer(lane, Message::Counted), Ok(()), "{lane}");
+  let delivered = || starts.delivered.lock().expect("delivered").len();
+  deliver(lanes[1]);
+  starts.streams.associate().expect("running streams");
+  lanes.into_iter().for_each(deliver);
+  eventually("a message is lost", || delivered() == 4);
+
+  assert_eq!(starts.streams.offer(lanes[1], Message::Poison), Ok(()));
+  eventually("the stream does not end", || !starts.told.restarts.lock().expect("told").is_empty());
+  for lane in &lanes[1..] {
+    let refused = || starts.streams.offer(*lane, Message::Probe);
+    eventually("a lane goes on", || refused() == Err((OutboundOfferError::Stopped, Message::Probe)));
+  }
+  assert_eq!(starts.begun(), [StreamId::Control, StreamId::Ordinary], "a later lane starts the stream");
+
+  lanes.into_iter().for_each(deliver);
+  eventually("a message is lost", || delivered() == 7);
+  assert_eq!(starts.begun(), [StreamId::Control, StreamId::Ordinary, StreamId::Ordinary]);
+  assert_eq!(*starts.told.restarts.lock().expect("told"), [StreamId::Ordinary]);
+
+  // The stream may restart once.
+  assert_eq!(starts.streams.offer(lanes[2], Message::Poison), Ok(()));
+  eventually("the failure does not count", || *starts.told.terminations.lock().expect("told") == [StreamId::Ordinary]);
 }
 
 /// Holds the start that `call` makes and shuts the transport down meanwhile. The end of the streams has to wait for
@@ -325,7 +366,7 @@ fn expect_the_end_to_wait_for_a_start(node: &Node, starts: &Starts, is_materiali
   starts.switch.abort_streams();
   if runs_already {
     // Only the start is left to wait for when the control stream has ended.
-    eventually("the control stream runs", || starts.streams.offer(StreamId::Control, Message::Probe).is_err());
+    eventually("the control stream runs", || starts.streams.offer(CONTROL_QUEUE, Message::Probe).is_err());
   }
   let mut completed = pin!(starts.streams.streams_completed());
   let is_ready = completed.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_ready();
@@ -352,7 +393,7 @@ fn wait_for_a_lazy_start_at_the_shutdown() {
     starts.streams.associate().expect("running streams");
     starts.make_ordinary_lazy();
     expect_the_end_to_wait_for_a_start(&node, &starts, is_materializing, |streams| {
-      assert_eq!(streams.offer(StreamId::Ordinary, Message::Counted), Ok(()), "it came before the shutdown");
+      assert_eq!(streams.offer(ORDINARY_QUEUE, Message::Counted), Ok(()), "it came before the shutdown");
     });
   }
 }

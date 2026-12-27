@@ -34,13 +34,15 @@ use serde_json::{json, Value};
 use super::{
   super::remote_tls::{drive, drive_broken_watched, is_cache_mode, patience, replay_cached, Picks, Replayed, Watch},
   eventually,
-  outbound_starts::{streams, swallow, Message, Streams},
+  outbound_starts::{streams, swallow, Message, Streams, CONTROL_QUEUE, ORDINARY_QUEUE},
   Adaptor, Node,
 };
 
 const CONTROL: usize = 0;
 const ORDINARY: usize = 1;
-const LANES: [StreamId; 2] = [StreamId::Control, StreamId::Ordinary];
+/// The second lane of the ordinary stream.
+const LATER: usize = 2;
+const QUEUES: [usize; 3] = [CONTROL_QUEUE, ORDINARY_QUEUE, ORDINARY_QUEUE + 1];
 
 fn index(stream: StreamId) -> usize {
   usize::from(stream != StreamId::Control)
@@ -90,7 +92,7 @@ impl Gate {
 
 #[derive(Clone, Copy, Default)]
 struct Heard {
-  delivered: [usize; 2],
+  delivered: [usize; 3],
   restarts: [usize; 2],
   dropped: usize,
   quarantines: usize,
@@ -112,7 +114,7 @@ impl Told {
 
 impl OutboundListener<Message> for Told {
   fn dropped(&self, _: StreamId, pending: Vec<Message>) {
-    let counted = pending.iter().filter(|message| **message == Message::Counted).count();
+    let counted = pending.iter().filter(|message| matches!(message, Message::Counted | Message::Later)).count();
     self.hear(|heard| heard.dropped += counted);
   }
 
@@ -135,7 +137,8 @@ struct Walk {
   switch: TransportKillSwitch,
   told: Arc<Told>,
   gate: Arc<Gate>,
-  refused: [usize; 2],
+  refused: [usize; 3],
+  hinted: u32,
   /// The callers that wait at the gate with a claim.
   starting: [Option<JoinHandle<()>>; 2],
 }
@@ -148,17 +151,21 @@ impl Walk {
       move |stream| {
         let (lane, told) = (index(stream), Arc::clone(&told));
         gate.pass(lane);
-        swallow(move || told.hear(|heard| heard.delivered[lane] += 1))
+        swallow(move |message| {
+          let lane = if message == Message::Later { LATER } else { lane };
+          told.hear(|heard| heard.delivered[lane] += 1);
+        })
       }
     };
     let streams = streams(
       node,
+      2,
       node.system().execution_context(),
       &switch,
       Arc::clone(&told) as Arc<dyn OutboundListener<Message>>,
       encoder,
     );
-    Self { streams, switch, told, gate, refused: [0; 2], starting: array::from_fn(|_| None) }
+    Self { streams, switch, told, gate, refused: [0; 3], hinted: 0, starting: array::from_fn(|_| None) }
   }
 
   /// Lets another caller do `call`, up to the end of it or to the start of a stream.
@@ -175,10 +182,11 @@ impl Walk {
   }
 
   fn offer(&mut self, lane: usize) {
-    let (answer, answered) = (Arc::new(Mutex::new(None)), LANES[lane]);
+    let (answer, queue) = (Arc::new(Mutex::new(None)), QUEUES[lane]);
+    let (stream, message) = if lane == LATER { (ORDINARY, Message::Later) } else { (lane, Message::Counted) };
     let given = Arc::clone(&answer);
-    self.call(lane, move |streams| {
-      let result = streams.offer(answered, Message::Counted);
+    self.call(stream, move |streams| {
+      let result = streams.offer(queue, message);
       *given.lock().expect("answer") = Some(result.is_ok());
     });
     if *answer.lock().expect("answer") == Some(false) {
@@ -195,12 +203,12 @@ impl Walk {
 
   /// The queue of a stream that stays down refuses messages. The peer cannot see when that begins.
   fn is_down(&self, lane: usize) -> bool {
-    self.streams.offer(LANES[lane], Message::Probe).is_err()
+    self.streams.offer(QUEUES[lane], Message::Probe).is_err()
   }
 
   fn fail(&self, lane: usize) {
     let before = self.told.heard();
-    self.streams.offer(LANES[lane], Message::Poison).expect("a running stream");
+    self.streams.offer(QUEUES[lane], Message::Poison).expect("a running stream");
     eventually("the stream does not end", || {
       let heard = self.told.heard();
       let stays_down = self.switch.is_shutdown() || heard.terminations > before.terminations;
@@ -208,16 +216,28 @@ impl Walk {
     });
   }
 
+  /// The later lane may outlive the news of the end of its stream. Once the stream has run, its queue is down until
+  /// the next start.
+  fn await_the_end_of_the_later_lane(&self) {
+    if self.gate.come()[ORDINARY] > 0 {
+      eventually("the later lane does not end", || self.is_down(LATER));
+    }
+  }
+
+  fn hint(&mut self) {
+    self.hinted += self.streams.send_to_running(false, || Message::Probe);
+  }
+
   fn abort(&self) {
     self.switch.abort_streams();
-    for lane in [CONTROL, ORDINARY] {
+    for lane in [CONTROL, ORDINARY, LATER] {
       eventually("the stream does not end", || self.is_down(lane));
     }
   }
 
   fn observer(&self) -> impl Fn() -> Value {
-    let (told, gate, refused, switch) =
-      (Arc::clone(&self.told), Arc::clone(&self.gate), self.refused, self.switch.clone());
+    let (told, gate, switch) = (Arc::clone(&self.told), Arc::clone(&self.gate), self.switch.clone());
+    let (refused, hinted) = (self.refused, self.hinted);
     move || {
       let (heard, starts) = (told.heard(), gate.come());
       let lane = |lane: usize| {
@@ -231,6 +251,8 @@ impl Walk {
       json!({ "state": {
         "control": lane(CONTROL),
         "ordinary": lane(ORDINARY),
+        "later": { "delivered": heard.delivered[LATER], "refused": refused[LATER] },
+        "hinted": hinted,
         "isShutdown": switch.is_shutdown(),
         "dropped": heard.dropped,
         "quarantines": heard.quarantines,
@@ -276,9 +298,23 @@ impl Replayed for Harness {
         let lane = picked_lane(picks);
         walk.finish(lane, array::from_fn(|other| usize::from(other == lane)));
       },
-      | "failStream" | "mutantRestartWithoutLimit" | "mutantFailWithoutQuarantine" => walk.fail(picked_lane(picks)),
-      | "stopIdle" => assert!(walk.streams.stop_idle(StreamId::Ordinary), "there is nothing to stop"),
-      | "stopQuarantined" | "mutantQuarantineOnStop" => walk.streams.stop_quarantined(),
+      | "offerLater" | "mutantRestartByLater" => walk.offer(LATER),
+      | "broadcast" | "mutantHintLazyStream" => walk.hint(),
+      | "failStream" | "mutantRestartWithoutLimit" | "mutantFailWithoutQuarantine" => {
+        let lane = picked_lane(picks);
+        walk.fail(lane);
+        if lane == ORDINARY {
+          walk.await_the_end_of_the_later_lane();
+        }
+      },
+      | "stopIdle" => {
+        assert!(walk.streams.stop_idle(StreamId::Ordinary), "there is nothing to stop");
+        walk.await_the_end_of_the_later_lane();
+      },
+      | "stopQuarantined" | "mutantQuarantineOnStop" => {
+        walk.streams.stop_quarantined();
+        walk.await_the_end_of_the_later_lane();
+      },
       | "remove" => walk.streams.remove(),
       | "beginShutdown" | "mutantSetupShutdownInRestart" | "mutantSetupShutdownWhenLazy" => {
         assert!(walk.switch.begin_shutdown(), "the shutdown begins twice");
@@ -324,11 +360,13 @@ fn outbound_streams_match_quint_spec() {
     "abortStreams",
     "associate",
     "beginShutdown",
+    "broadcast",
     "failStream",
     "finishAssociate",
     "finishRestart",
     "init",
     "offer",
+    "offerLater",
     "remove",
     "stopIdle",
     "stopQuarantined",
@@ -352,13 +390,16 @@ fn outbound_streams_reject_each_mutant() {
   let runs: &[&str] = &["state.control.delivered", "state.ordinary.delivered", "state.dropped"];
   let restarts: &[&str] =
     &["state.control.starts", "state.control.refused", "state.ordinary.starts", "state.ordinary.refused"];
-  let rows: [(&str, &str, &[&str]); 6] = [
+  let later: &[&str] = &["state.ordinary.starts", "state.later.refused"];
+  let rows: [(&str, &str, &[&str]); 8] = [
     ("mutantStepStartTwice", "mutantStartTwice", &["state.control.starts"]),
     ("mutantStepRunAfterShutdown", "mutantRunAfterShutdown", runs),
     ("mutantStepRestartAfterShutdown", "mutantRestartAfterShutdown", restarts),
     ("mutantStepRestartWithoutLimit", "mutantRestartWithoutLimit", &["state.ordinary.restarts", "state.terminations"]),
     ("mutantStepFailWithoutQuarantine", "mutantFailWithoutQuarantine", &["state.quarantines"]),
     ("mutantStepQuarantineOnStop", "mutantQuarantineOnStop", &["state.quarantines"]),
+    ("mutantStepHintLazyStream", "mutantHintLazyStream", &["state.hinted"]),
+    ("mutantStepRestartByLater", "mutantRestartByLater", later),
   ];
   for (step, action, governed) in rows {
     let (driver, log) = drive_broken_watched(step, Harness::new(), action, governed);

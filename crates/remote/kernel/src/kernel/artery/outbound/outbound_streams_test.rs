@@ -14,11 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel::kernel::{actor::scheduler::InlineTaskExecutor, bytes::byte_string::ByteString, sync::Arc};
-use fraktor_remote_kernel_domain::{framing::StreamId, outbound_stream::OutboundStreamEnd};
+use fraktor_remote_kernel_domain::{
+  association_state::OutboundSendDecision, framing::StreamId, outbound_stream::OutboundStreamEnd,
+};
 use fraktor_remote_port::{
   tcp::{ConnectTarget, RemoteTcpConnectorPort, RemoteTcpObserver},
   RemoteClockPort,
@@ -98,22 +100,22 @@ fn streams_with(
 #[test]
 fn a_stream_takes_messages_before_it_starts() {
   let (streams, dropped, _) = streams(false);
-  assert_eq!(streams.offer(StreamId::Ordinary, 1), Ok(()));
-  assert_eq!(streams.offer(StreamId::Ordinary, 2), Ok(()));
-  assert_eq!(streams.offer(StreamId::Ordinary, 3), Err((OutboundOfferError::Full, 3)));
-  assert_eq!(streams.offer(StreamId::Large, 4), Err((OutboundOfferError::Disabled, 4)));
+  assert_eq!(streams.offer(OutboundSendDecision::ORDINARY_QUEUE_INDEX, 1), Ok(()));
+  assert_eq!(streams.offer(OutboundSendDecision::ORDINARY_QUEUE_INDEX, 2), Ok(()));
+  assert_eq!(streams.offer(OutboundSendDecision::ORDINARY_QUEUE_INDEX, 3), Err((OutboundOfferError::Full, 3)));
+  assert_eq!(streams.offer(OutboundSendDecision::LARGE_QUEUE_INDEX, 4), Err((OutboundOfferError::Disabled, 4)));
   assert_eq!(dropped.0.load(Ordering::SeqCst), 0);
 }
 
 #[test]
 fn a_removed_association_gives_its_messages_back() {
   let (streams, dropped, _) = streams(false);
-  assert_eq!(streams.offer(StreamId::Control, 1), Ok(()));
-  assert_eq!(streams.offer(StreamId::Ordinary, 2), Ok(()));
+  assert_eq!(streams.offer(OutboundSendDecision::CONTROL_QUEUE_INDEX, 1), Ok(()));
+  assert_eq!(streams.offer(OutboundSendDecision::ORDINARY_QUEUE_INDEX, 2), Ok(()));
   streams.remove();
   assert_eq!(dropped.0.load(Ordering::SeqCst), 2);
-  assert_eq!(streams.offer(StreamId::Control, 3), Err((OutboundOfferError::Removed, 3)));
-  assert_eq!(streams.offer(StreamId::Large, 4), Err((OutboundOfferError::Disabled, 4)));
+  assert_eq!(streams.offer(OutboundSendDecision::CONTROL_QUEUE_INDEX, 3), Err((OutboundOfferError::Removed, 3)));
+  assert_eq!(streams.offer(OutboundSendDecision::LARGE_QUEUE_INDEX, 4), Err((OutboundOfferError::Disabled, 4)));
 }
 
 #[test]
@@ -146,10 +148,25 @@ fn no_stream_overtakes_the_first_start_of_the_control_stream() {
 }
 
 #[test]
-fn several_lanes_are_refused() {
-  let (streams, ..) = streams_with(true, 2);
-  let refusal = streams.associate().expect_err("there is one lane");
-  assert_eq!(format!("{refusal}"), "outbound-lanes = 2 is not supported, only 1 is");
+fn each_lane_has_a_queue_of_its_own() {
+  let (streams, dropped, _) = streams_with(false, 3);
+  let first = OutboundSendDecision::ORDINARY_QUEUE_INDEX;
+  for lane in first..first + 3 {
+    assert_eq!(streams.offer(lane, 1), Ok(()));
+    assert_eq!(streams.offer(lane, 2), Ok(()));
+    assert_eq!(streams.offer(lane, 3), Err((OutboundOfferError::Full, 3)));
+  }
+  assert_eq!([streams.send_to_running(false, || 0), streams.send_to_running(true, || 0)], [4, 3]);
+  streams.remove();
+  assert_eq!(dropped.0.load(Ordering::SeqCst), 7, "six messages of the lanes, one of the control stream");
+  assert_eq!(streams.offer(first + 2, 4), Err((OutboundOfferError::Removed, 4)));
+}
+
+#[test]
+#[should_panic(expected = "there is no outbound queue with the index 3")]
+fn a_lane_that_does_not_exist_is_a_mistake_of_the_caller() {
+  let (streams, ..) = streams(true);
+  assert!(streams.offer(3, 1).is_err());
 }
 
 #[test]

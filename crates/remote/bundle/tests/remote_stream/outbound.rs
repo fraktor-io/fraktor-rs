@@ -19,6 +19,7 @@
 
 use std::{
   net::{Ipv4Addr, TcpListener, TcpStream},
+  ops::Range,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -43,7 +44,7 @@ use fraktor_remote_kernel::kernel::{
   flush::{FlushCompletion, FlushOnShutdown, FlushedAssociation},
   serialization::artery::ActorSystemTerminatingAck,
 };
-use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_remote_kernel_domain::{association_state::OutboundSendDecision, framing::StreamId};
 use fraktor_remote_port::tcp::{ConnectTarget, RemoteTcpConnectorPort, RemoteTcpObserver};
 use fraktor_stream_kernel::kernel::{dsl::Flow, error::StreamError};
 use rustls::{version::TLS13, ServerConnection};
@@ -52,6 +53,7 @@ use super::{
   super::remote_tls::{dilated, patience, Certificates},
   eventually,
   node::{settings, HOST},
+  outbound_starts::{CONTROL_QUEUE, ORDINARY_QUEUE},
   Adaptor, Node, Peer, Seen,
 };
 
@@ -59,6 +61,15 @@ type Streams = Arc<OutboundStreams<Vec<u8>>>;
 
 const ADAPTORS: [Adaptor; 2] = [Adaptor::Std, Adaptor::Tokio];
 const STREAMS: [StreamId; 3] = [StreamId::Control, StreamId::Ordinary, StreamId::Large];
+
+/// The first queue of a stream.
+fn queue_of(stream: StreamId) -> usize {
+  match stream {
+    | StreamId::Control => CONTROL_QUEUE,
+    | StreamId::Ordinary => ORDINARY_QUEUE,
+    | StreamId::Large => OutboundSendDecision::LARGE_QUEUE_INDEX,
+  }
+}
 
 /// What the streams have told the association.
 #[derive(Default)]
@@ -154,12 +165,16 @@ impl Outbound {
   }
 
   fn plain(node: &Node) -> Self {
-    let settings = outbound_settings(false, |_| {});
+    Self::with_lanes(node, 1)
+  }
+
+  fn with_lanes(node: &Node, lanes: usize) -> Self {
+    let settings = outbound_settings(false, |values| values.outbound_lanes = lanes);
     Self::start(node, node.flows(&settings, None), settings)
   }
 
   fn send(&self, stream: StreamId, message: &[u8]) {
-    assert_eq!(self.streams.offer(stream, message.to_vec()), Ok(()), "{stream:?}");
+    assert_eq!(self.streams.offer(queue_of(stream), message.to_vec()), Ok(()), "{stream:?}");
   }
 
   fn try_accept(&self) -> Option<TcpStream> {
@@ -189,7 +204,7 @@ impl Outbound {
         return connection;
       }
       assert!(started.elapsed() < patience(), "no connection; restarts: {:?}", self.told.restarts());
-      if let Err((error, _)) = self.streams.offer(stream, number.to_le_bytes().to_vec()) {
+      if let Err((error, _)) = self.streams.offer(queue_of(stream), number.to_le_bytes().to_vec()) {
         assert_ne!(error, OutboundOfferError::Removed);
       }
       number += 1;
@@ -291,7 +306,7 @@ fn keep_sending(outbound: &Outbound, stream: StreamId, is_over: impl Fn() -> boo
   let started = Instant::now();
   while !is_over() {
     assert!(started.elapsed() < patience(), "restarts: {:?}", outbound.told.restarts());
-    if let Err((error, _)) = outbound.streams.offer(stream, vec![1]) {
+    if let Err((error, _)) = outbound.streams.offer(queue_of(stream), vec![1]) {
       assert!(matches!(error, OutboundOfferError::Stopped | OutboundOfferError::Full), "{error}");
     }
     thread::sleep(dilated(Duration::from_millis(1)));
@@ -373,7 +388,7 @@ fn stop_the_streams_to_a_quarantined_peer() {
   eventually("a stream does not end", || outbound.told.restarts().len() == 3);
   assert_eq!(outbound.told.quarantines(), Vec::<String>::new(), "the peer is quarantined already");
   outbound.streams.remove();
-  assert_eq!(outbound.streams.offer(StreamId::Control, vec![1]), Err((OutboundOfferError::Removed, vec![1])));
+  assert_eq!(outbound.streams.offer(CONTROL_QUEUE, vec![1]), Err((OutboundOfferError::Removed, vec![1])));
 }
 
 struct Association<F> {
@@ -448,7 +463,10 @@ fn flush_the_streams_before_a_shutdown() {
       eventually("a connection stays open", || connection.seen() != Seen::Nothing);
     }
     for stream in STREAMS {
-      assert!(outbound.streams.offer(stream, vec![1]).is_err(), "{stream:?} takes a message after the shutdown");
+      assert!(
+        outbound.streams.offer(queue_of(stream), vec![1]).is_err(),
+        "{stream:?} takes a message after the shutdown"
+      );
     }
     assert!(outbound.try_accept().is_none(), "{adaptor:?}: a stream connects again");
     assert_eq!((outbound.told.restarts(), outbound.told.quarantines()), (vec![], vec![]));
@@ -464,7 +482,8 @@ fn start_no_stream_that_ends_during_a_broadcast() {
   let mut made = 0;
   let sent = outbound.streams.send_to_running(true, || {
     made += 1;
-    if made == 1 {
+    // The large stream comes first.
+    if made == 2 {
       assert!(outbound.streams.stop_idle(StreamId::Ordinary), "the stream does not run");
       eventually("the stream does not end", || outbound.told.restarts().len() == 1);
     }
@@ -496,4 +515,122 @@ fn flush_waits_for_no_stream_that_ends_during_the_shutdown() {
   let (done, _) = flush(&node, &remote_peer(), move || sent);
   eventually("the flush waits for a hint that is in no queue", || done.outcome() == Some(Ok(())));
   assert_eq!(sent, 0);
+}
+
+/// The frames of `messages`, one for each, in any order.
+fn expect_frames(peer: &Peer, mut messages: Vec<Vec<u8>>) {
+  let length = 5 + messages.iter().map(|message| 4 + message.len()).sum::<usize>();
+  eventually("bytes are missing", || peer.len() >= length);
+  let bytes = peer.bytes();
+  assert_eq!((bytes.len(), &bytes[..5]), (length, &wire(StreamId::Ordinary, &[])[..]));
+  let mut rest = &bytes[5..];
+  let mut frames = Vec::new();
+  while let Some((size, frame)) = rest.split_first_chunk::<4>() {
+    let (frame, next) = frame.split_at(u32::from_le_bytes(*size) as usize);
+    frames.push(frame.to_vec());
+    rest = next;
+  }
+  frames.sort();
+  messages.sort();
+  assert_eq!(frames, messages);
+}
+
+const LANES: [usize; 3] = [ORDINARY_QUEUE, ORDINARY_QUEUE + 1, ORDINARY_QUEUE + 2];
+
+/// Offers a message for each number to each lane. A message names its lane.
+fn send_to_lanes(outbound: &Outbound, numbers: Range<u8>) -> Vec<Vec<u8>> {
+  let messages: Vec<_> = numbers.flat_map(|number| LANES.map(|lane| (lane, vec![lane as u8, number]))).collect();
+  for (lane, message) in &messages {
+    assert_eq!(outbound.streams.offer(*lane, message.clone()), Ok(()), "{lane}");
+  }
+  messages.into_iter().map(|(_, message)| message).collect()
+}
+
+#[test]
+fn send_all_lanes_over_one_connection() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let outbound = Outbound::with_lanes(&node, LANES.len());
+    let mut messages = send_to_lanes(&outbound, 0..20);
+    outbound.streams.associate().expect("running streams");
+    let peer = Peer::new(outbound.accept(), None);
+    messages.extend(send_to_lanes(&outbound, 20..40));
+    expect_frames(&peer, messages.clone());
+    // The messages of a lane keep their order.
+    let wire = peer.bytes();
+    let numbers =
+      |lane: usize| wire[5..].chunks(6).filter(|frame| usize::from(frame[4]) == lane).map(|frame| frame[5]).collect();
+    for lane in LANES {
+      let numbers: Vec<u8> = numbers(lane);
+      assert_eq!(numbers, (0..40).collect::<Vec<_>>(), "{adaptor:?}, {lane}");
+    }
+
+    assert_eq!(outbound.streams.send_to_running(true, || HINT.to_vec()), 4, "the large stream and three lanes");
+    messages.extend(vec![HINT.to_vec(); LANES.len()]);
+    expect_frames(&peer, messages);
+    let large = Peer::new(outbound.accept(), None);
+    expect_bytes(&large, &self::wire(StreamId::Large, &[HINT]));
+    assert!(outbound.try_accept().is_none(), "{adaptor:?}: a lane has a connection of its own");
+  }
+}
+
+#[test]
+fn stop_all_lanes_until_a_message_for_the_first() {
+  let node = Node::start(Adaptor::Tokio);
+  let outbound = Outbound::with_lanes(&node, LANES.len());
+  outbound.streams.associate().expect("running streams");
+  let messages = send_to_lanes(&outbound, 0..1);
+  let peer = Peer::new(outbound.accept(), None);
+  expect_frames(&peer, messages);
+  assert!(outbound.streams.stop_idle(StreamId::Ordinary));
+  assert!(!outbound.streams.stop_idle(StreamId::Ordinary), "the lanes stop one by one");
+  eventually("the connection stays open", || peer.seen() != Seen::Nothing);
+  eventually("the stream does not end", || !outbound.told.restarts().is_empty());
+
+  // Only the first lane waits for a restart (`Association.scala:926-931`). The hint counts the others, as in Pekko.
+  for lane in &LANES[1..] {
+    eventually("the lane runs", || {
+      outbound.streams.offer(*lane, vec![1]) == Err((OutboundOfferError::Stopped, vec![1]))
+    });
+  }
+  assert_eq!(outbound.streams.send_to_running(true, || HINT.to_vec()), 3, "the large stream and two ended lanes");
+  drop(outbound.accept());
+  assert!(outbound.try_accept().is_none(), "the ended stream connects");
+
+  let messages = send_to_lanes(&outbound, 1..2);
+  let peer = Peer::new(outbound.accept(), None);
+  expect_frames(&peer, messages);
+  let ended: Vec<_> = outbound.told.restarts().into_iter().map(|(stream, _)| stream).collect();
+  assert_eq!(ended, [StreamId::Ordinary], "the lanes are one stream");
+}
+
+#[test]
+fn flush_all_lanes_before_a_shutdown() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let outbound = Outbound::with_lanes(&node, LANES.len());
+    outbound.streams.associate().expect("running streams");
+    let mut messages = send_to_lanes(&outbound, 0..100);
+    let ordinary = Peer::new(outbound.accept(), None);
+    assert!(outbound.switch.begin_shutdown());
+    let (peer, streams) = (remote_peer(), Arc::clone(&outbound.streams));
+    let (done, flush) = flush(&node, &peer, move || streams.send_to_running(false, || HINT.to_vec()));
+    messages.extend(vec![HINT.to_vec(); LANES.len()]);
+    expect_frames(&ordinary, messages);
+    // The control stream, the large one, and three lanes.
+    for _ in 0..5 {
+      assert_eq!(done.outcome(), None, "{adaptor:?}: a lane is not counted");
+      flush.tell(ActorSystemTerminatingAck::new(peer.clone()), node.system().dead_letters());
+    }
+    eventually("the flush does not end", || done.outcome() == Some(Ok(())));
+
+    outbound.switch.abort_streams();
+    node.block_on(outbound.streams.streams_completed());
+    for lane in LANES {
+      let refused = outbound.streams.offer(lane, vec![1]);
+      assert_eq!(refused, Err((OutboundOfferError::Stopped, vec![1])), "{adaptor:?}: {lane} runs after the end");
+    }
+    eventually("the connection stays open", || ordinary.seen() != Seen::Nothing);
+    assert_eq!((outbound.told.restarts(), outbound.told.quarantines()), (vec![], vec![]));
+  }
 }

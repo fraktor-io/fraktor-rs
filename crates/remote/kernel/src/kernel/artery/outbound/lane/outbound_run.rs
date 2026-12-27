@@ -16,15 +16,16 @@
 
 //! One run of an outbound stream (`OutboundStreamMatValues`, `Association.scala:130-133`).
 
-use fraktor_stream_kernel::kernel::{flow_control::SharedKillSwitch, operators::sink::SinkCompletion};
+use fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch;
 
+use super::RunCompletion;
 use crate::kernel::artery::outbound::OutboundStopError;
 
 /// What a materialization of an outbound stream leaves behind.
 pub(crate) struct OutboundRun {
   /// `None` once it was used.
   pub(crate) kill_switch: Option<SharedKillSwitch>,
-  pub(crate) completed: SinkCompletion,
+  pub(crate) completed: RunCompletion,
   /// Why the association stopped the run.
   pub(crate) stopping: Option<OutboundStopError>,
 }
