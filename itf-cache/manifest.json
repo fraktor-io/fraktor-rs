@@ -43872,8 +43872,8 @@
       "test": "branchesTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "e28e5d0dbdf5f1145f378debafc9713e2d8cb585f4623c207f09bb56b0b10c8e"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "91cc450fd615faa48e50d2373cad903e854ef14995acd5a35087e8b1dd229dc5"
     },
     "version_vector_contract/compareTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43883,8 +43883,8 @@
       "test": "compareTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "7c511056b227820f54af77406bf3a90f20b6135a3c4d6ad36f2ce0cfd1b02b23"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "6571923ce1f095598b4e45151c658ef12f8dcfe423e5795e290da27d2cadb1c0"
     },
     "version_vector_contract/incrementTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43894,22 +43894,22 @@
       "test": "incrementTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "1bfada0685064773a3adb45c7e9a4c306a82433c6bb1d069aeb2581e64f0efb0"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "6df79a1be7f2e8814f08ba6fb8359305c0ab0965cc7e2296d5d1e5533ca8e239"
     },
-    "version_vector_contract/init": {
+    "version_vector_contract/start": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
-      "trace": "itf-cache/traces/version_vector_contract/init.itf.json",
+      "trace": "itf-cache/traces/version_vector_contract/start.itf.json",
       "kind": "run",
       "main": "version_vector_contract",
-      "init": "init",
+      "init": "start",
       "step": "step",
       "seed": "0x884",
       "max_samples": 40,
       "max_steps": 16,
       "mbt": true,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "769d25e5c394db0875c29c6c359db5cc50513f8c2f60d79d92cb12faf958a5ed"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "8e6cd1ed4ea4e5567e208373bef7d314407969ef4b802235e159edd44f6d63a4"
     },
     "version_vector_contract/mergeDisjointTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43919,8 +43919,8 @@
       "test": "mergeDisjointTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "e6024e0abf002e82056c55bbb800c0082833921e02ec8a550940f436785a651e"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "5a1d68d58b8cc1135cca46ab74099d3490873b8ef019228645c6c91061ca664f"
     },
     "version_vector_contract/mergeTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43930,8 +43930,8 @@
       "test": "mergeTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "985fe23c4807a71f410a672b94dc348ca0668dd82f8c741f55dd2e77b8e2eaed"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "3a8cf05b2437327babc20f2601a663eae1ff353a555f03b82e48376953015d93"
     },
     "version_vector_contract/mergeZeroTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43941,8 +43941,8 @@
       "test": "mergeZeroTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "d3f7715ebeca4e0a4d01b5f839cbb22681ecd46340fb1dbb5fdf20b46f521a2c"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "68ca44cee66525294bc02e832293347a3a240433adadff0eb88d9aec69946cb0"
     },
     "version_vector_contract/mutantLowerVersionWinsTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43952,8 +43952,8 @@
       "test": "mutantLowerVersionWinsTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "68957b404cf096b6029e13470f318a966202a0ebf559a03f796af685711fae43"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "810bb73e656c72675dcd1513f20f47e40d40403a2c126b359c5d83597ca508a2"
     },
     "version_vector_contract/mutantMissingNodeIsSameTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43963,8 +43963,8 @@
       "test": "mutantMissingNodeIsSameTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "d13416906df8b74e611b95b6da86a519d9e09b87afaff97dc781f52ade04aa01"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "d5c5019c01f8648fc2767ce51cd854f7613b9344a2d32d9a02418917cabae6b7"
     },
     "version_vector_contract/mutantPruneForgetsWriteTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43974,8 +43974,8 @@
       "test": "mutantPruneForgetsWriteTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "f5593ecc6d437ff8a80be20717929809d6d0269465f21f5058bbbbd21a05ef92"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "c0032d69be3cac6c77db6c023b6f218871209cf78e3d2e934215c9f2f6453cc5"
     },
     "version_vector_contract/mutantPruneKeepsNodeTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43985,8 +43985,8 @@
       "test": "mutantPruneKeepsNodeTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "5ad322e3c5a2f6e5a86c8de0503e796d9712bc8d0dc39de4968bf3c3e49e99d7"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "8ee8dc5b4cde6523cf22acf3076c88ce823fc4fd1eaaf2b48bd3a23284fee532"
     },
     "version_vector_contract/mutantZeroIsKeptTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -43996,8 +43996,8 @@
       "test": "mutantZeroIsKeptTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "2ab3824398fcd9db9e382bf7ac5c5f580971d21d9343d62adfe4bffe6e92cce2"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "95f008fe3e15128cebdad6ea0a0967ec3148c5b2c893b5c7cc040b0f84d79773"
     },
     "version_vector_contract/pruneTest": {
       "spec": "crates/distributed-data/domain/specs/interface/version_vector_contract.qnt",
@@ -44007,8 +44007,8 @@
       "test": "pruneTest",
       "seed": "0x884",
       "max_samples": 1,
-      "qnt_closure_hash": "6b0499d9876d918a04c7c0b9f3f18f5e6df684ccf9654659d4253cb1113f9a45",
-      "itf_json_hash": "a30121d5c79c257d01016d0dec1c57919ab1c0187687fda717b0e55b5fad0074"
+      "qnt_closure_hash": "07df63c61b6505a1dbbf9dd549f70da81a91b1831d8459ecdee67fcb7085c479",
+      "itf_json_hash": "4e1d6f96e05eb2679bc5dbb05269985ae0aa2cd760e5f7724fbb2526eca0de67"
     },
     "watch_handle_contract/init": {
       "spec": "crates/actor/testkit/specs/interface/watch_handle_contract.qnt",

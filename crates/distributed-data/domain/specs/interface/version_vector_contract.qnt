@@ -9,6 +9,9 @@
 // A vector names the nodes that have a version. The versions that the counter hands out start at 1, but a caller
 // may build a vector with any number.
 //
+// `quint verify` proves the invariant by induction: one call on any two vectors that have it leads to vectors that
+// have it. So no number of calls limits the proof, and no version does. Runs and replays walk from `start`.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:31-47, distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:86-91, distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:192-261, distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:279-331, distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:342-403
 // spec: distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:43-273
@@ -206,8 +209,44 @@ module version_vector_contract {
     }
   }
 
+  // fraktor-added: what every call needs from the vectors, and leaves behind.
+  pure def isBelowTheCounter(s: State): bool = and {
+    s.counter >= FIRST_VERSION,
+    Set(s.left, s.right).forall(versions =>
+      versions.keys().forall(node => NODES.contains(node) and versions.get(node) < s.counter)),
+  }
+
   // fraktor-added: starts with two empty vectors.
-  action init: bool = all { state' = initial, lastAction' = Init }
+  action start: bool = all { state' = initial, lastAction' = Init }
+
+  // fraktor-added: any two vectors below any counter, reachable or not. No call reads the last answer or the last
+  // action, and every call replaces both.
+  action anywhere: bool = {
+    nondet counter = Int.oneOf()
+    all {
+      counter >= FIRST_VERSION,
+      {
+        nondet leftNodes = NODES.powerset().oneOf()
+        nondet leftOne = Int.oneOf()
+        nondet leftTwo = Int.oneOf()
+        nondet leftThree = Int.oneOf()
+        nondet rightNodes = NODES.powerset().oneOf()
+        nondet rightOne = Int.oneOf()
+        nondet rightTwo = Int.oneOf()
+        nondet rightThree = Int.oneOf()
+        val s = {
+          left: leftNodes.mapBy(node => if (node == 1) leftOne else if (node == 2) leftTwo else leftThree),
+          right: rightNodes.mapBy(node => if (node == 1) rightOne else if (node == 2) rightTwo else rightThree),
+          counter: counter,
+          answer: Created,
+        }
+        all { isBelowTheCounter(s), state' = s, lastAction' = Init }
+      },
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:38-47
   action create(side: Side, versions: Versions): bool = all {
@@ -321,8 +360,7 @@ module version_vector_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:86-91
-  val versionsAreBelowTheCounter: bool = Set(state.left, state.right).forall(versions =>
-    versions.keys().forall(node => versions.get(node) < state.counter))
+  val versionsAreBelowTheCounter: bool = isBelowTheCounter(state)
 
   // fraktor-added: what the last call promises.
   val answerHolds: bool = match lastAction {
@@ -345,13 +383,13 @@ module version_vector_contract {
   val invariant: bool = versionsAreBelowTheCounter and answerHolds
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:55-65
-  run incrementTest = init
+  run incrementTest = start
     .then(increment(Left, 1)).expect(state.left.get(1) == 1 and invariant)
     .then(increment(Left, 1)).expect(state.left.get(1) == 2 and invariant)
     .then(increment(Left, 2)).expect(state.left.get(1) == 2 and state.left.get(2) == 3 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:48-104
-  run compareTest = init
+  run compareTest = start
     .then(compare(Left)).expect(state.answer == Compared(Same) and invariant)
     .then(increment(Left, 1))
     .then(compare(Left)).expect(state.answer == Compared(After) and invariant)
@@ -361,7 +399,7 @@ module version_vector_contract {
     .then(compare(Right)).expect(state.answer == Compared(Concurrent) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:148-161
-  run branchesTest = init
+  run branchesTest = start
     .then(increment(Left, 1)).then(increment(Left, 2)).then(increment(Left, 2))
     .then(adopt(Right)).then(compare(Left)).expect(state.answer == Compared(Same) and invariant)
     .then(increment(Left, 3)).then(increment(Right, 2)).then(increment(Right, 2))
@@ -369,7 +407,7 @@ module version_vector_contract {
     .then(compare(Right)).expect(state.answer == Compared(Concurrent) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:176-206
-  run mergeTest = init
+  run mergeTest = start
     .then(increment(Left, 1)).then(increment(Left, 2)).then(adopt(Right))
     .then(increment(Left, 3)).then(increment(Right, 2)).then(increment(Right, 2))
     .then(merge(Left)).expect(state.left.keys() == NODES and invariant)
@@ -378,13 +416,13 @@ module version_vector_contract {
     .then(merge(Right)).expect(state.left == state.right and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/test/scala/org/apache/pekko/cluster/ddata/VersionVectorSpec.scala:208-241
-  run mergeDisjointTest = init
+  run mergeDisjointTest = start
     .then(increment(Left, 1)).then(increment(Left, 2)).then(increment(Right, 3))
     .then(merge(Left)).expect(state.left == Map(1 -> 1, 2 -> 2, 3 -> 3) and invariant)
     .then(compare(Left)).expect(state.answer == Compared(After) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:395-403
-  run pruneTest = init
+  run pruneTest = start
     .then(increment(Left, 1)).then(increment(Left, 2)).then(adopt(Right))
     .then(prune(Left, 1, 2)).expect(state.left == Map(2 -> 3) and invariant)
     .then(cleanup(Right, 1)).expect(state.right == Map(2 -> 2) and invariant)
@@ -392,7 +430,7 @@ module version_vector_contract {
     .then(prune(Left, 3, 3)).expect(state.left == Map(2 -> 3, 3 -> 4) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f distributed-data/src/main/scala/org/apache/pekko/cluster/ddata/VersionVector.scala:307-390
-  run mergeZeroTest = init
+  run mergeZeroTest = start
     .then(create(Left, Map(1 -> 0))).then(create(Right, Map(3 -> 0)))
     .then(merge(Left)).expect(state.left == Map(1 -> 0, 3 -> 0) and invariant)
     .then(create(Left, Map(1 -> 0))).then(create(Right, Map(2 -> -1, 3 -> 0)))
@@ -405,22 +443,22 @@ module version_vector_contract {
     .then(increment(Right, 1)).then(merge(Left)).expect(state.left == Map(1 -> 1, 3 -> 0) and invariant)
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantLowerVersionWinsTest = init.then(increment(Left, 1)).then(adopt(Right)).then(increment(Left, 1))
+  run mutantLowerVersionWinsTest = start.then(increment(Left, 1)).then(adopt(Right)).then(increment(Left, 1))
     .then(mutantLowerVersionWins(Left)).expect(not(answerHolds))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantMissingNodeIsSameTest = init.then(increment(Left, 1)).then(mutantMissingNodeIsSame(Left))
+  run mutantMissingNodeIsSameTest = start.then(increment(Left, 1)).then(mutantMissingNodeIsSame(Left))
     .expect(not(answerHolds))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantPruneKeepsNodeTest = init.then(increment(Left, 1)).then(mutantPruneKeepsNode(Left, 1, 2))
+  run mutantPruneKeepsNodeTest = start.then(increment(Left, 1)).then(mutantPruneKeepsNode(Left, 1, 2))
     .expect(not(answerHolds))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantPruneForgetsWriteTest = init.then(increment(Left, 1)).then(mutantPruneForgetsWrite(Left, 1, 2))
+  run mutantPruneForgetsWriteTest = start.then(increment(Left, 1)).then(mutantPruneForgetsWrite(Left, 1, 2))
     .expect(not(answerHolds))
 
   // fraktor-added: this negative control breaks the contract.
-  run mutantZeroIsKeptTest = init.then(create(Left, Map(1 -> -1, 2 -> 0))).then(create(Right, Map(1 -> 0, 3 -> -1)))
+  run mutantZeroIsKeptTest = start.then(create(Left, Map(1 -> -1, 2 -> 0))).then(create(Right, Map(1 -> 0, 3 -> -1)))
     .then(mutantZeroIsKept(Left)).expect(not(answerHolds))
 }
