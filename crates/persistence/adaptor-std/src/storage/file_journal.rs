@@ -20,6 +20,7 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
+  mem,
   path::{Path, PathBuf},
   sync::{Arc, Condvar, Mutex},
 };
@@ -36,7 +37,7 @@ use fraktor_persistence_port::journal::{
 use crate::{
   driver::{dispatcher_of, BlockingPortFuture},
   storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
+    atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame_into, invalid,
     sync_dir, write_bytes, write_str, Cursor, RootLock,
   },
 };
@@ -82,7 +83,39 @@ struct JournalMeta {
   changing: BTreeSet<String>,
 }
 
+const MAX_SCRATCH_POOL_LEN: usize = 4;
+const MAX_RETAINED_SCRATCH_CAPACITY: usize = 256 * 1024;
+
+#[derive(Default)]
+struct WriteScratch {
+  body: Vec<u8>,
+  frame: Vec<u8>,
+}
+
+/// The pool lock protects checkout and return only. A caller owns both buffers
+/// throughout encoding, file operations and any rollback.
+struct WriteScratchGuard<'a> {
+  pool: &'a Mutex<Vec<WriteScratch>>,
+  scratch: WriteScratch,
+}
+
+impl Drop for WriteScratchGuard<'_> {
+  fn drop(&mut self) {
+    for buf in [&mut self.scratch.body, &mut self.scratch.frame] {
+      buf.clear();
+      if buf.capacity() > MAX_RETAINED_SCRATCH_CAPACITY {
+        *buf = Vec::new();
+      }
+    }
+    let mut pool = self.pool.lock().unwrap_or_else(|e| e.into_inner());
+    if pool.len() < MAX_SCRATCH_POOL_LEN {
+      pool.push(mem::take(&mut self.scratch));
+    }
+  }
+}
+
 struct FileJournalCore {
+  scratch_pool: Mutex<Vec<WriteScratch>>,
   root_lock: RootLock,
   meta: Mutex<JournalMeta>,
   /// Notified when a persistence ID leaves [`JournalMeta::changing`].
@@ -151,6 +184,7 @@ impl FileJournal {
     sync_dir(canonical)?;
     Ok(Self {
       core: Arc::new(FileJournalCore {
+        scratch_pool: Mutex::new(Vec::new()),
         root_lock,
         meta: Mutex::new(JournalMeta {
           highest,
@@ -211,6 +245,11 @@ impl FileJournal {
 }
 
 impl FileJournalCore {
+  fn take_write_scratch(&self) -> WriteScratchGuard<'_> {
+    let scratch = self.scratch_pool.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_default();
+    WriteScratchGuard { pool: &self.scratch_pool, scratch }
+  }
+
   fn root(&self) -> &Path {
     self.root_lock.canonical_root()
   }
@@ -329,6 +368,8 @@ impl FileJournalCore {
   }
 
   fn exec_write(&self, batches: Vec<JournalWriteBatch>) -> WriteResult {
+    let mut guard = self.take_write_scratch();
+    let scratch = &mut guard.scratch;
     let mut decisions = Vec::with_capacity(batches.len());
     for batch in batches {
       if batch.is_empty() {
@@ -338,9 +379,10 @@ impl FileJournalCore {
       let pid = batch.persistence_id().to_owned();
       let records = batch.into_records();
       let max_seq = records.iter().map(|r| r.sequence_nr).max().unwrap_or(0);
-      let frame = encode_batch_frame(&records).map_err(io_err)?;
+      scratch.frame.clear();
+      scratch.append_batch(&records).map_err(io_err)?;
       let _turn = self.log_turn(&pid);
-      self.append_log_frame(&pid, &frame).map_err(io_err)?;
+      self.append_log_frame(&pid, &scratch.frame).map_err(io_err)?;
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.highest.entry(pid.clone()).or_insert(0);
       *entry = (*entry).max(max_seq);
@@ -434,12 +476,13 @@ impl FileJournalCore {
     };
     let frames = decode_all_frames(&data)?;
     let highest = self.exec_read_highest(pid);
-    let mut rewritten = Vec::new();
+    let mut guard = self.take_write_scratch();
+    let rewritten = &mut guard.scratch;
     if highest > 0 {
-      rewritten.extend_from_slice(&encode_high_water(pid, highest).map_err(io_err)?);
+      rewritten.append_high_water(pid, highest).map_err(io_err)?;
     }
     for frame in frames {
-      rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
+      rewrite_frame(frame, pid, to_seq, rewritten)?;
     }
     {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
@@ -448,7 +491,7 @@ impl FileJournalCore {
       entry.epoch = entry.epoch.wrapping_add(1);
     }
     let mut renamed = false;
-    let write_res = atomic_write_file(self.root(), &path, &rewritten, |dir| {
+    let write_res = atomic_write_file(self.root(), &path, &rewritten.frame, |dir| {
       renamed = true;
       let generation = self.mark_dir_sync_dirty(pid);
       sync_parent(dir)?;
@@ -460,7 +503,7 @@ impl FileJournalCore {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.log_state.entry(key).or_default();
       if renamed {
-        entry.committed_len = rewritten.len() as u64;
+        entry.committed_len = rewritten.frame.len() as u64;
       }
       entry.deleting = false;
       entry.epoch = entry.epoch.wrapping_add(1);
@@ -597,16 +640,16 @@ fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
   Ok(frames)
 }
 
-fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut Vec<u8>) -> Result<(), JournalError> {
+fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut WriteScratch) -> Result<(), JournalError> {
   match frame {
     | JournalFrame::Batch(mut records) => {
       records.retain(|r| r.persistence_id != pid || r.sequence_nr > to_seq);
       if !records.is_empty() {
-        out.extend_from_slice(&encode_batch_frame(&records).map_err(io_err)?);
+        out.append_batch(&records).map_err(io_err)?;
       }
     },
     | JournalFrame::HighWater { pid: ref p, highest } if p != pid => {
-      out.extend_from_slice(&encode_high_water(p, highest).map_err(io_err)?);
+      out.append_high_water(p, highest).map_err(io_err)?;
     },
     | JournalFrame::HighWater { .. } => {},
   }
@@ -634,34 +677,39 @@ fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryC
   Ok(())
 }
 
-fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
-  let mut body = vec![TAG_BATCH];
-  let count = u32::try_from(records.len()).map_err(|_| invalid("batch too large"))?;
-  body.extend_from_slice(&count.to_le_bytes());
-  for r in records {
-    write_str(&mut body, &r.persistence_id)?;
-    body.extend_from_slice(&r.sequence_nr.to_le_bytes());
-    write_bytes(&mut body, &r.payload)?;
-    body.extend_from_slice(&r.serializer_id.to_le_bytes());
-    write_str(&mut body, &r.manifest)?;
-    write_str(&mut body, &r.adapter_manifest)?;
-    write_str(&mut body, &r.writer_uuid)?;
-    body.extend_from_slice(&r.timestamp_millis.to_le_bytes());
-    let tag_count = u32::try_from(r.tags.len()).map_err(|_| invalid("too many tags"))?;
-    body.extend_from_slice(&tag_count.to_le_bytes());
-    for tag in &r.tags {
-      write_str(&mut body, tag)?;
+impl WriteScratch {
+  fn append_batch(&mut self, records: &[JournalRecord]) -> io::Result<()> {
+    let body = &mut self.body;
+    body.clear();
+    body.push(TAG_BATCH);
+    let count = u32::try_from(records.len()).map_err(|_| invalid("batch too large"))?;
+    body.extend_from_slice(&count.to_le_bytes());
+    for r in records {
+      write_str(body, &r.persistence_id)?;
+      body.extend_from_slice(&r.sequence_nr.to_le_bytes());
+      write_bytes(body, &r.payload)?;
+      body.extend_from_slice(&r.serializer_id.to_le_bytes());
+      write_str(body, &r.manifest)?;
+      write_str(body, &r.adapter_manifest)?;
+      write_str(body, &r.writer_uuid)?;
+      body.extend_from_slice(&r.timestamp_millis.to_le_bytes());
+      let tag_count = u32::try_from(r.tags.len()).map_err(|_| invalid("too many tags"))?;
+      body.extend_from_slice(&tag_count.to_le_bytes());
+      for tag in &r.tags {
+        write_str(body, tag)?;
+      }
+      body.push(u8::from(r.deleted));
     }
-    body.push(u8::from(r.deleted));
+    encode_log_frame_into(JOURNAL_MAGIC, body, &mut self.frame)
   }
-  encode_log_frame(JOURNAL_MAGIC, &body)
-}
 
-fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
-  let mut body = vec![TAG_HIGH_WATER];
-  write_str(&mut body, pid)?;
-  body.extend_from_slice(&highest.to_le_bytes());
-  encode_log_frame(JOURNAL_MAGIC, &body)
+  fn append_high_water(&mut self, pid: &str, highest: u64) -> io::Result<()> {
+    self.body.clear();
+    self.body.push(TAG_HIGH_WATER);
+    write_str(&mut self.body, pid)?;
+    self.body.extend_from_slice(&highest.to_le_bytes());
+    encode_log_frame_into(JOURNAL_MAGIC, &self.body, &mut self.frame)
+  }
 }
 
 fn decode_frame_body(body: &[u8]) -> io::Result<JournalFrame> {

@@ -44,7 +44,7 @@ use fraktor_persistence_testkit::{
   tck::{drive_port_future, file_dispatcher},
 };
 
-use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
+use super::{FileJournal, OwnedRead, WriteScratch};
 use crate::storage::{
   atomic_io::{ensure_dir_durable, sync_dir},
   FileDurableStateStore, LocalSnapshotStore,
@@ -100,6 +100,18 @@ fn record(pid: &str, seq: u64) -> JournalRecord {
     tags: vec!["tag".into()],
     deleted: false,
   }
+}
+
+fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
+  let mut scratch = WriteScratch::default();
+  scratch.append_batch(records)?;
+  Ok(scratch.frame)
+}
+
+fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
+  let mut scratch = WriteScratch::default();
+  scratch.append_high_water(pid, highest)?;
+  Ok(scratch.frame)
 }
 
 fn replay_all(journal: &FileJournal, pid: &str) -> ReplayResult {
@@ -937,4 +949,75 @@ fn delete_messages_to_removes_events_and_payloads_from_disk_while_keeping_highes
   assert_eq!(drv.drive(reopened.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
   let reopened_seqs: Vec<u64> = replay_all(&reopened, "erase").expect("replay").iter().map(|r| r.sequence_nr).collect();
   assert_eq!(reopened_seqs, vec![7, 8, 9, 10]);
+}
+
+fn write_batch(row: JournalRecord) -> JournalWriteBatch {
+  JournalWriteBatch::new(row.persistence_id.clone(), vec![row]).unwrap()
+}
+
+#[test]
+fn should_reuse_scratch_buffers_in_steady_state_without_stale_byte_leakage() {
+  let dir = TempDir::new("scratch");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).unwrap();
+  let core = &journal.core;
+  let buffers = || {
+    let pool = core.scratch_pool.lock().unwrap();
+    assert_eq!(pool.len(), 1);
+    let scratch = &pool[0];
+    assert!(scratch.body.is_empty() && scratch.frame.is_empty());
+    (scratch.body.as_ptr(), scratch.frame.as_ptr(), scratch.body.capacity(), scratch.frame.capacity())
+  };
+  core.exec_write(vec![write_batch(record("p", 1))]).unwrap();
+  let first = buffers();
+  for seq in 2..=50 {
+    core.exec_write(vec![write_batch(record("p", seq))]).unwrap();
+    assert_eq!(buffers(), first);
+  }
+  let path = core.log_path("blocked");
+  fs::create_dir(&path).unwrap();
+  let mut failed = record("blocked", 1);
+  failed.payload = vec![0xaa; 4096];
+  assert!(core.exec_write(vec![write_batch(failed)]).is_err());
+  fs::remove_dir(&path).unwrap();
+  let mut normal = record("blocked", 2);
+  normal.payload = vec![0xbb; 8];
+  core.exec_write(vec![write_batch(normal.clone()), write_batch(record("p", 51))]).unwrap();
+  assert_eq!(replay_all(&journal, "blocked").unwrap(), [normal]);
+  assert_eq!(replay_all(&journal, "p").unwrap(), (1..=51).map(|i| record("p", i)).collect::<Vec<_>>());
+  let mut large = record("large", 1);
+  large.payload = vec![1; 300 * 1024];
+  core.exec_write(vec![write_batch(large)]).unwrap();
+  assert_eq!((buffers().2, buffers().3), (0, 0));
+}
+#[test]
+fn concurrent_writes_and_unwinding_return_clean_bounded_buffers() {
+  let dir = TempDir::new("pool");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).unwrap();
+  let core = &journal.core;
+  thread::scope(|scope| {
+    for pid in ["a", "b", "c", "d", "e", "f"] {
+      scope.spawn(move || {
+        for seq in 1..=4 {
+          core.exec_write(vec![write_batch(record(pid, seq))]).unwrap();
+        }
+      });
+    }
+  });
+  for pid in ["a", "b", "c", "d", "e", "f"] {
+    assert_eq!(replay_all(&journal, pid).unwrap(), (1..=4).map(|i| record(pid, i)).collect::<Vec<_>>());
+  }
+  let result = thread::scope(|scope| {
+    scope
+      .spawn(|| {
+        let mut guard = core.take_write_scratch();
+        guard.scratch.body.push(9);
+        guard.scratch.frame.push(9);
+        panic!("interrupt encoding");
+      })
+      .join()
+  });
+  assert!(result.is_err());
+  let pool = core.scratch_pool.lock().unwrap();
+  assert!((1..=4).contains(&pool.len()));
+  assert!(pool.iter().all(|s| s.body.is_empty() && s.frame.is_empty()));
 }
