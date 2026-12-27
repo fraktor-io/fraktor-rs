@@ -1,0 +1,18 @@
+{
+  "issue": 884,
+  "behavior": "One caller at a time makes the lease of a key, and those who look it up meanwhile sleep until it has ended. A lookup from inside the implementation is refused and leaves the maker in place",
+  "spec": "crates/coordination/specs/boundary/lease_construction_boundary.qnt",
+  "module": "lease_construction_boundary",
+  "run": "refusalKeepsTheMakerTest",
+  "replay": "coordination-lease-construction",
+  "evidence": {
+    "operation": "A lookup whose implementation looks its own lease up, a second lookup of the same key, and the end of the first one",
+    "observation": "The recursive lookup is refused, the second lookup sleeps and makes no lease, and both callers get the same lease",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, lease_construction_matches_quint passes with quint 0.35.0. CI job URL is filled in after merge.",
+      "rust": "Locally, lease_construction_rejects_each_mutant names the action and the fields. CI job URL is filled in after merge.",
+      "before_fix": "This is a feature (#884), so there is no commit before a fix."
+    }
+  }
+}

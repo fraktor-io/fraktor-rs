@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reads the walks of `specs/interface/lease_contract.qnt` from `itf-cache/`, for the CI job that
-//! has no `quint`.
+//! Reads the walks of the specs of this crate from `itf-cache/`, for the CI job that has no `quint`.
 //!
 //! The crates of the cluster family do not depend on `fraktor-testkit-itf`, so this is a small
 //! reader of the same files, as `fraktor-config-kernel` has one. `xtask itf-cache verify` compares
@@ -32,8 +31,6 @@ use std::{
 use itf::{value::Record, Trace, Value};
 use serde::Deserialize;
 use serde_json::json;
-
-const SPEC: &str = "crates/coordination/specs/interface/lease_contract.qnt";
 
 #[derive(Deserialize)]
 struct Bundle {
@@ -77,9 +74,9 @@ pub(crate) fn is_requested() -> bool {
 }
 
 /// Returns the steps of all cached walks of the action `step`, one walk after the other.
-pub(crate) fn steps(step: &str) -> Vec<CachedStep> {
+pub(crate) fn steps(module: &str, step: &str) -> Vec<CachedStep> {
   let name = if step == "step" { "init" } else { step };
-  let path = repository().join(format!("itf-cache/traces/lease_contract/{name}.itf.json"));
+  let path = repository().join(format!("itf-cache/traces/{module}/{name}.itf.json"));
   let text = fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
   let bundle: Bundle = serde_json::from_slice(&text).expect("a bundle of walks");
   let steps: Vec<_> =
@@ -89,13 +86,13 @@ pub(crate) fn steps(step: &str) -> Vec<CachedStep> {
 }
 
 /// Writes the line that `xtask mbt-trace-evidence` reads after `steps` steps were played.
-pub(crate) fn record_evidence(steps: usize) {
+pub(crate) fn record_evidence(spec: &str, steps: usize) {
   let Some(path) = env::var_os("FRAKTOR_MBT_TRACE_EVIDENCE").filter(|path| !path.is_empty()) else { return };
   let test = env::var("FRAKTOR_MBT_TEST_NAME")
     .ok()
     .filter(|name| !name.is_empty())
     .or_else(|| thread::current().name().map(str::to_owned));
-  let line = json!({ "spec": SPEC, "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
+  let line = json!({ "spec": format!("crates/coordination/{spec}"), "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
   let mut file = OpenOptions::new().create(true).append(true).open(path).expect("the evidence file opens");
   file.write_all(format!("{line}\n").as_bytes()).expect("the evidence is written");
 }

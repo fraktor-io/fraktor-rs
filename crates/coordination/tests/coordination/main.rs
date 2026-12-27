@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The specs of `coordination` and the replay of its contract.
+//! The specs of `coordination` and the replays of its models.
 
 mod cached_walks;
 mod host;
+mod lease_construction_mbt_test;
 mod lease_contract_mbt_test;
 mod lease_health_check_spec;
 mod lease_provider_spec;

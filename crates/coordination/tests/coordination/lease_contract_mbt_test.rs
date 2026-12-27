@@ -539,14 +539,14 @@ impl ReplayDriver {
   }
 
   fn replay_cached(mut self, step: &str) {
-    let steps = cached_walks::steps(step);
+    let steps = cached_walks::steps("lease_contract", step);
     let taken = steps.len();
     for CachedStep { action, picks, state } in steps {
       self.take(&action, &|name| picks.get(name));
       let Observed { state: model, .. } = Observed::deserialize(state).expect("a state of the model");
       self.trail.borrow_mut().compare(model, self.real.shown);
     }
-    cached_walks::record_evidence(taken);
+    cached_walks::record_evidence(SPEC, taken);
   }
 }
 

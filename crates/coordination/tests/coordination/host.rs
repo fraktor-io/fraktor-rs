@@ -27,6 +27,7 @@
 //! execution host.
 
 use std::{
+  cell::RefCell,
   collections::VecDeque,
   future::{ready, Future},
   mem,
@@ -34,8 +35,7 @@ use std::{
   pin::pin,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc::{self, Receiver, SyncSender},
-    Arc, LazyLock, Mutex,
+    Arc, Condvar, LazyLock, Mutex,
   },
   task::{Context, Poll, Waker},
   time::{Duration, Instant},
@@ -55,26 +55,69 @@ use fraktor_coordination::lease::{
   config::CoordinationSetup, Lease, LeaseError, LeaseFuture, LeaseLostCallback, LeaseSettings,
 };
 
+/// Hears when the thread that it is set on falls asleep, and when another thread wakes it.
+pub(crate) trait SleepWatch: Send + Sync {
+  /// Called with the signal locked, so nobody sees a woken thread as asleep.
+  fn sleeps(&self, asleep: bool);
+}
+
+thread_local! {
+  static WATCH: RefCell<Option<Arc<dyn SleepWatch>>> = const { RefCell::new(None) };
+}
+
+/// Lets `watch` hear about the wait signals that this thread makes from now on.
+pub(crate) fn watch_this_thread(watch: Arc<dyn SleepWatch>) {
+  WATCH.with(|current| *current.borrow_mut() = Some(watch));
+}
+
+#[derive(Default)]
+struct Alarm {
+  raised: bool,
+  asleep: bool,
+}
+
 struct Signal {
-  raised: SyncSender<()>,
-  listen: Mutex<Receiver<()>>,
+  alarm: Mutex<Alarm>,
+  changed: Condvar,
+  watch: Option<Arc<dyn SleepWatch>>,
 }
 
 impl Signal {
   fn new() -> Self {
-    let (raised, listen) = mpsc::sync_channel(1);
-    Self { raised, listen: Mutex::new(listen) }
+    Self {
+      alarm: Mutex::default(),
+      changed: Condvar::new(),
+      watch: WATCH.with(|current| current.borrow().as_ref().map(Arc::clone)),
+    }
+  }
+
+  fn set_asleep(&self, alarm: &mut Alarm, asleep: bool) {
+    if alarm.asleep != asleep {
+      alarm.asleep = asleep;
+      if let Some(watch) = &self.watch {
+        watch.sleeps(asleep);
+      }
+    }
   }
 }
 
 impl WakeSignal for Signal {
   fn notify(&self) {
-    // A full channel holds the raise already.
-    self.raised.try_send(()).unwrap_or_default();
+    let mut alarm = self.alarm.lock().expect("signal");
+    alarm.raised = true;
+    self.set_asleep(&mut alarm, false);
+    drop(alarm);
+    self.changed.notify_all();
   }
 
+  /// A wait that ends without a raise leaves the thread marked as asleep, because it waits again.
   fn wait(&self, max: Duration) -> bool {
-    self.listen.lock().expect("signal").recv_timeout(max).is_ok()
+    let mut alarm = self.alarm.lock().expect("signal");
+    if !alarm.raised {
+      self.set_asleep(&mut alarm, true);
+      alarm = self.changed.wait_timeout_while(alarm, max, |alarm| !alarm.raised).expect("signal").0;
+    }
+    mem::take(&mut alarm.raised)
   }
 }
 
@@ -84,8 +127,8 @@ impl CompletionSignal for Signal {
   }
 
   fn wait(&self) {
-    self.listen.lock().expect("signal").recv().expect("the signal keeps its sender");
-    WakeSignal::notify(self);
+    let alarm = self.alarm.lock().expect("signal");
+    drop(self.changed.wait_while(alarm, |alarm| !alarm.raised).expect("signal"));
   }
 }
 

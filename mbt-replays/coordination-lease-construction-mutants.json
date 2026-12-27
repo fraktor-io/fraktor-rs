@@ -1,0 +1,13 @@
+{
+  "spec": "crates/coordination/specs/boundary/lease_construction_boundary.qnt",
+  "source": "crates/coordination/tests/coordination/lease_construction_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-coordination",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-coordination",
+  "target": "coordination",
+  "job": "quint",
+  "step": "Coordination MBT",
+  "test": "lease_construction_mbt_test::lease_construction_rejects_each_mutant"
+}
