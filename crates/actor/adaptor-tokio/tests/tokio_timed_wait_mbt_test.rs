@@ -75,7 +75,7 @@ enum Caller {
   BlockingThread,
 }
 
-const RUNTIME_THREADS: [Caller; 3] = [Caller::CurrentThread, Caller::Worker, Caller::BlockingThread];
+const THREADS: [Caller; 4] = [Caller::OutsideThread, Caller::CurrentThread, Caller::Worker, Caller::BlockingThread];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(tag = "tag")]
@@ -181,9 +181,10 @@ impl Replay {
       signal.notify();
       ended.send(()).unwrap_or(());
     });
-    has_ended.recv_timeout(dilated(SETTLE_LIMIT)).expect("the thread that raises the signal is not blocked");
-    self.raised = true;
-    if !self.shown.blocked.is_empty() {
+    // A task that a blocked thread keeps from running raises nothing, so the
+    // wait stays blocked where the model ends it.
+    self.raised = has_ended.recv_timeout(dilated(SETTLE_LIMIT)).is_ok();
+    if self.raised && !self.shown.blocked.is_empty() {
       self.take_answer(dilated(SETTLE_LIMIT));
     }
   }
@@ -220,8 +221,8 @@ struct Trail {
   thread: Option<Caller>,
   diverged: bool,
   answers: BTreeSet<(Caller, Answer)>,
-  /// The threads that raised the signal while another thread was blocked.
-  woke_from: BTreeSet<Caller>,
+  /// The threads that waited, each with a thread whose raise ended the wait.
+  woken: BTreeSet<(Caller, Caller)>,
   divergences: Vec<Divergence>,
 }
 
@@ -264,25 +265,25 @@ struct ReplayDriver {
 impl ReplayDriver {
   fn play(&mut self, action: &str, thread: Caller) {
     let played = &mut self.replay;
-    let was_blocked = !played.shown.blocked.is_empty();
+    let waiting = played.shown.blocked.first().copied();
     let settle = dilated(SETTLE_LIMIT);
     match action {
-      | "raise" => played.raise(thread),
-      | "waitLong" if thread == Caller::OutsideThread && !played.raised => {
+      | "raise" | "mutantStarvesTask" => played.raise(thread),
+      | "waitLong" if thread != Caller::CurrentThread && !played.raised => {
         played.wait(thread, dilated(LONG_LIMIT), dilated(QUIET_LIMIT));
       },
-      | "waitPastLimit" => played.wait(thread, dilated(SHORT_LIMIT), settle),
-      | "waitLong"
-      | "mutantBlocksRuntime"
-      | "mutantRefusalTakesRaise"
-      | "mutantRefusalAsTimeout"
-      | "mutantKeepsRaise" => played.wait(thread, dilated(LONG_LIMIT), settle),
+      | "waitPastLimit" | "mutantRefusesMultiThread" | "mutantKeepsRaise" => {
+        played.wait(thread, dilated(SHORT_LIMIT), settle);
+      },
+      | "waitLong" | "mutantBlocksCurrentThread" | "mutantRefusalTakesRaise" | "mutantRefusalAsTimeout" => {
+        played.wait(thread, dilated(LONG_LIMIT), settle);
+      },
       | other => panic!("unexpected Quint action: {other}"),
     }
     let mut trail = self.trail.borrow_mut();
     trail.answers.insert((played.shown.asker, played.shown.answer));
-    if action == "raise" && was_blocked && played.shown.blocked.is_empty() {
-      trail.woke_from.insert(thread);
+    if let ("raise", Some(waiter), true) = (action, waiting, played.shown.blocked.is_empty()) {
+      trail.woken.insert((waiter, thread));
     }
   }
 }
@@ -370,48 +371,55 @@ fn tokio_timed_wait_matches_quint() {
   let trail = replay("step", 40, 12);
   assert!(trail.divergences.is_empty(), "the real wait left the model: {:#?}", trail.divergences);
 
-  let outside = [Answer::NotAsked, Answer::Signaled, Answer::TimedOut].map(|answer| (Caller::OutsideThread, answer));
-  let runtime = RUNTIME_THREADS.iter().flat_map(|thread| [(*thread, Answer::Signaled), (*thread, Answer::Refused)]);
-  let all: BTreeSet<_> = outside.into_iter().chain(runtime).collect();
+  let current = [Answer::Signaled, Answer::Refused].map(|answer| (Caller::CurrentThread, answer));
+  let others = [Caller::OutsideThread, Caller::Worker, Caller::BlockingThread];
+  let waited = others.iter().flat_map(|thread| [(*thread, Answer::Signaled), (*thread, Answer::TimedOut)]);
+  let all: BTreeSet<_> = [(Caller::OutsideThread, Answer::NotAsked)].into_iter().chain(current).chain(waited).collect();
   assert_eq!(trail.answers, all, "the walks see every answer on every thread");
-  assert_eq!(trail.woke_from, BTreeSet::from(RUNTIME_THREADS), "every thread of a runtime wakes a blocked wait");
+  let woken: BTreeSet<_> = others.iter().flat_map(|waiter| THREADS.map(|raiser| (*waiter, raiser))).collect();
+  assert_eq!(trail.woken, woken, "a raise on every thread ends a wait on every thread that can wait");
 }
 
 /// Plays a broken model and names every divergence as its action, its thread,
-/// the threads that the model blocks, the answer of the model and the real one.
-fn divergences_of(step: &str) -> BTreeSet<(String, Caller, Vec<Caller>, Answer, Answer)> {
+/// the answer of the model, or `None` while it leaves the thread blocked, and
+/// the real answer.
+fn divergences_of(step: &str) -> BTreeSet<(String, Caller, Option<Answer>, Answer)> {
   replay(step, 40, 4)
     .divergences
     .into_iter()
     .map(|found| {
-      assert!(found.step > 0 && found.real.blocked.is_empty(), "no real wait on a runtime blocks: {found:?}");
-      assert_eq!(found.real.asker, found.thread, "the real answer goes to the thread that waits: {found:?}");
-      let blocked = found.model.blocked.into_iter().collect();
-      (found.action, found.thread, blocked, found.model.answer, found.real.answer)
+      assert!(found.step > 0 && found.real.blocked.is_empty(), "the real wait has its answer: {found:?}");
+      assert_eq!(found.real.asker, found.thread, "the real answer goes to the thread of the step: {found:?}");
+      let model = (!found.model.blocked.contains(&found.thread)).then_some(found.model.answer);
+      (found.action, found.thread, model, found.real.answer)
     })
     .collect()
 }
 
 // Negative controls: each broken model leaves the real wait at its own action,
-// on every thread of a runtime.
+// on every thread that the action names.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn tokio_timed_wait_rejects_each_mutant() {
+  use Answer::{Refused, Signaled, TimedOut};
+  use Caller::{BlockingThread, CurrentThread, OutsideThread, Worker};
+
   let mutants = [
-    ("BlocksRuntime", Answer::NotAsked, Answer::Refused),
-    ("RefusalTakesRaise", Answer::Refused, Answer::Signaled),
-    ("RefusalAsTimeout", Answer::TimedOut, Answer::Refused),
-    ("KeepsRaise", Answer::Signaled, Answer::Refused),
+    ("BlocksCurrentThread", None, vec![(CurrentThread, Refused)]),
+    ("RefusesMultiThread", Some(Refused), vec![(Worker, TimedOut), (BlockingThread, TimedOut)]),
+    ("StarvesTask", None, vec![(Worker, Signaled)]),
+    ("RefusalTakesRaise", Some(Refused), vec![(CurrentThread, Signaled)]),
+    ("RefusalAsTimeout", Some(TimedOut), vec![(CurrentThread, Refused)]),
+    (
+      "KeepsRaise",
+      Some(Signaled),
+      vec![(OutsideThread, TimedOut), (CurrentThread, Refused), (Worker, TimedOut), (BlockingThread, TimedOut)],
+    ),
   ];
   for (name, model, real) in mutants {
     let found = divergences_of(&format!("mutantStep{name}"));
-    let expected: BTreeSet<_> = RUNTIME_THREADS
-      .into_iter()
-      .map(|thread| {
-        let blocked = if name == "BlocksRuntime" { vec![thread] } else { vec![] };
-        (format!("mutant{name}"), thread, blocked, model, real)
-      })
-      .collect();
-    assert_eq!(found, expected, "mutant{name} diverges at its own action, on every thread of a runtime");
+    let expected: BTreeSet<_> =
+      real.into_iter().map(|(thread, real)| (format!("mutant{name}"), thread, model, real)).collect();
+    assert_eq!(found, expected, "mutant{name} diverges at its own action, on each of its threads");
   }
 }

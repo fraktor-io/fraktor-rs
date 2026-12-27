@@ -8,7 +8,8 @@ current_behavior: >-
   the same on std (`WakeSignal::wait_timeout` of `CondvarSignal`). A host with one execution context
   (`EmbassyWakeSignal`, `HostWakeSignal` of the WebAssembly adaptor) returns `CannotBlock` at once and leaves the
   signal as it is, because the actor that raises the signal runs on the context that would wait.
-  `TokioSignal` refuses a thread of a Tokio runtime for the same reason, unless the signal is already raised.
+  `TokioSignal` refuses the thread of a current-thread runtime for the same reason, unless the signal is
+  already raised. On a multi-thread runtime it waits inside `block_in_place`, which makes up for the worker.
   The replays are `crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt` and
   `crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt`.
 issue: '#884'
