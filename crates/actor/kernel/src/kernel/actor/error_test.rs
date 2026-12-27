@@ -56,6 +56,35 @@ fn an_ask_timeout_leads_to_its_cause() {
   assert!(AskTimeoutException::new("late").cause().is_none());
 }
 
+/// `Throwable.getCause`, link by link: a cause that was given to the failure below
+/// is reached too, also under a value that is no `Error` itself.
+#[test]
+fn a_source_leads_on_to_the_causes_that_were_given_below_it() {
+  fn texts(error: &(dyn Error + 'static)) -> vec::Vec<String> {
+    let mut texts = vec![error.to_string()];
+    let mut below = error.source();
+    while let Some(cause) = below {
+      texts.push(cause.to_string());
+      below = cause.source();
+    }
+    texts
+  }
+  let leaf = || ActorError::message("leaf").with_cause(ActorError::message("root"));
+  let middles = [ActorError::from(AskTimeoutException::new("middle")), ActorError::custom("middle")];
+  for middle in middles {
+    let cause = middle.with_cause(leaf());
+    let start = ActorInitializationError::from_parts(None, String::from("top"), Some(cause.clone()));
+    assert_eq!(texts(&start), ["top", "middle", "leaf", "root"]);
+    assert_eq!(texts(&AskTimeoutException::caused("top", cause.clone())), ["top", "middle", "leaf", "root"]);
+
+    let source = start.source().and_then(ActorError::from_source).expect("the failure behind the source");
+    assert_eq!((source.cause_type(), source.cause()), (cause.cause_type(), cause.cause()));
+  }
+  let own = AskTimeoutException::caused("middle", ActorError::message("own"));
+  let cause = ActorError::from(own).with_cause(ActorError::message("given"));
+  assert_eq!(texts(&AskTimeoutException::caused("top", cause)), ["top", "middle", "own", "given"]);
+}
+
 /// `Actor.scala:177, 184, 275`.
 #[test]
 fn the_errors_with_a_text_alone_keep_it_and_the_frames_that_arrive() {

@@ -15,8 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::boxed::Box;
-use alloc::{string::String, vec, vec::Vec};
-use core::error::Error;
+use alloc::{
+  string::{String, ToString},
+  vec,
+  vec::Vec,
+};
+use core::{error::Error, iter};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::error::ActorInitializationError;
@@ -150,4 +154,40 @@ fn a_chain_of_initialization_failures_and_ask_timeouts_is_kept_whole() {
     assert_eq!(inner.message(), Some("inner"));
     assert!(inner.cause().is_none());
   }
+}
+
+/// Returns the texts of `failure` and of every cause below it.
+fn texts(failure: &FailureCause) -> Vec<Option<&str>> {
+  iter::successors(Some(failure), |failure| failure.cause()).map(FailureCause::message).collect()
+}
+
+/// `AskSupport.scala:39-42`: the cause that the value has of its own comes first, and
+/// the one that it was given comes after the last of them.
+#[test]
+fn a_cause_that_is_given_to_a_value_with_a_cause_comes_after_it() {
+  let own = ActorError::from(AskTimeoutException::caused("own", ActorError::message("root")));
+  let timeout = || AskTimeoutException::caused("outer", own.clone());
+  let panicked = || ActorError::from_panic_payload(Box::new(timeout()));
+  for (error, text) in [(ActorError::from(timeout()), Some("outer")), (panicked(), None)] {
+    let failure = error.with_cause(ActorError::message("given"));
+    assert_eq!(failure.cause().map(ToString::to_string).as_deref(), Some("own"));
+    let failure = FailureCause::from_actor_error(failure);
+    assert!(failure.is::<AskTimeoutException>());
+    assert_eq!(texts(&failure), [text, Some("own"), Some("root"), Some("given")]);
+  }
+}
+
+/// One `Throwable` stands in a chain once, and what it leads to stays.
+#[test]
+fn a_cause_that_the_value_has_already_is_not_added_twice() {
+  let own = ActorError::message("own");
+  let timeout = ActorError::from(AskTimeoutException::caused("outer", own.clone()));
+  let same = FailureCause::from_actor_error(timeout.clone().with_cause(own.clone()));
+  assert_eq!(texts(&same), [Some("outer"), Some("own")]);
+
+  let longer = FailureCause::from_actor_error(timeout.clone().with_cause(own.with_cause(ActorError::message("given"))));
+  assert_eq!(texts(&longer), [Some("outer"), Some("own"), Some("given")]);
+
+  let equal = FailureCause::from_actor_error(timeout.with_cause(ActorError::message("own")));
+  assert_eq!(texts(&equal), [Some("outer"), Some("own"), Some("own")], "an equal text is another failure");
 }

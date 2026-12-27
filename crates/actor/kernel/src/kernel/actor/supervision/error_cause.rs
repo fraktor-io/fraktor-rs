@@ -107,7 +107,7 @@ impl ErrorCause {
       | Ok(text) => Self::Shared(Arc::from(Box::new(*text) as Box<dyn Any + Send + Sync>)),
       | Err(payload) => {
         let type_id = payload.as_ref().type_id();
-        let below = Self::own_cause(payload.as_ref());
+        let below = Self::own_cause(payload.as_ref()).cloned().map(FailureCause::from_actor_error);
         let captured = Self::Captured {
           type_id,
           slot: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "ErrorCause::slot", Some(payload))),
@@ -120,19 +120,18 @@ impl ErrorCause {
   /// Returns the cause that `value` has of its own, which is the `getCause` of an
   /// `ActorInitializationException` (`Actor.scala:198-199`) or an
   /// `AskTimeoutException` (`AskSupport.scala:39-42`).
-  pub(crate) fn own_cause(value: &dyn Any) -> Option<FailureCause> {
-    let cause = if let Some(error) = value.downcast_ref::<ActorInitializationError>() {
-      error.cause()?
-    } else {
-      value.downcast_ref::<AskTimeoutException>()?.cause()?
-    };
-    Some(FailureCause::from_actor_error(cause.clone()))
+  pub(crate) fn own_cause(value: &dyn Any) -> Option<&ActorError> {
+    match value.downcast_ref::<ActorInitializationError>() {
+      | Some(error) => error.cause(),
+      | None => value.downcast_ref::<AskTimeoutException>()?.cause(),
+    }
   }
 
-  /// Returns this value raised around `below`, unless it has a cause already.
+  /// Returns this value raised around `below`, or as it is without one.
   pub(crate) fn with_below(self, below: Option<FailureCause>) -> Self {
     match (self, below) {
-      | (thrown @ Self::Caused { .. }, _) | (thrown, None) => thrown,
+      | (thrown, None) => thrown,
+      | (Self::Caused { thrown, .. }, Some(below)) => Self::Caused { thrown, below },
       | (thrown, Some(below)) => Self::Caused { thrown: Arc::new(thrown), below },
     }
   }

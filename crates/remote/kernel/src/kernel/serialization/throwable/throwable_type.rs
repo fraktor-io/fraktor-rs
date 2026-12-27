@@ -41,6 +41,8 @@ pub(super) struct ThrowableType<T> {
   pub(super) parents: Vec<String>,
   pub(super) from_text: Option<fn(String) -> T>,
   pub(super) from_text_and_cause: Option<fn(String, ActorError) -> T>,
+  /// Replaces the cause of a value.
+  pub(super) with_cause: Option<fn(T, ActorError) -> T>,
   pub(super) stack_trace: fn(&T) -> &[StackTraceElement],
   pub(super) set_stack_trace: fn(&mut T, Vec<StackTraceElement>),
 }
@@ -81,6 +83,18 @@ impl<T: Error + Clone + Send + Sync + 'static> ThrowableClass for ThrowableType<
 
   fn of_error(&self, error: &(dyn Error + 'static)) -> Option<Message> {
     error.downcast_ref::<T>().cloned().map(Message::new)
+  }
+
+  fn of_actor_error(&self, error: &ActorError) -> Option<Message> {
+    let value = error.downcast_ref::<T>()?.clone();
+    Some(match (error.cause(), self.with_cause, self.from_text_and_cause) {
+      | (Some(cause), Some(with_cause), _) => Message::new(with_cause(value, cause.clone())),
+      | (Some(cause), None, Some(construct)) => {
+        let stack_trace = (self.stack_trace)(&value).to_vec();
+        self.filled(construct(value.to_string(), cause.clone()), stack_trace)
+      },
+      | _ => Message::new(value),
+    })
   }
 
   fn of_restart(&self, cause: &RestartCause) -> Option<Message> {
