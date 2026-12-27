@@ -236,7 +236,7 @@ fn a_child_that_never_starts_takes_no_function_ref() {
   system.stop(&parent);
   let child = weak.try_spawn_child(&parent, RecordingActor::props("child", &log), Some("child"), strategy);
   let child = child.expect("the parent still takes a child");
-  let path = child.path().clone();
+  let path = child.path();
   let refused = weak.try_add_function_ref(&child, "", |_, _| {}).map(|reference| reference.as_actor_ref());
   assert_eq!(refused, Err(FunctionRefError::NoCell { parent: path.clone() }));
   system.run_until_idle();
