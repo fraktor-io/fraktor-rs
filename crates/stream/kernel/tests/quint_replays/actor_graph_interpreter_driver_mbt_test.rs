@@ -853,7 +853,7 @@ fn one_event() -> GraphInterpreter {
   GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
 }
 
-fn start_pooled(name: &str) -> (ActorSystem, StreamSupervisor) {
+pub(super) fn start_pooled(name: &str) -> (ActorSystem, StreamSupervisor) {
   let b = Arc::new(ChannelBoundary::new());
   let disp = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, b.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
