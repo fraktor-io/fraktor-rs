@@ -194,3 +194,62 @@ Criterion は `0.5.1`、Tokio は `1.54.1`。使用した依存の全バージ�
 | 4 送信者、Xtra | `__psynch_mutexwait` が送信側のスタックに現れた。キューの同じロックを複数の送信者と受信側が取り合い、4 本で送っても単一送信の中央値と同程度だった。 |
 
 fraktor の std と Tokio は、単一送信と 4 送信者で範囲が重なった。結果はローカルの短いメッセージと、各表のワーカー・キュー設定での比較を表す。別の並列度やアプリケーションの処理を加えた場合の差は未計測。
+
+## 手元でのボトルネック調査（`dhat`・`samply`・`perf stat`）
+
+上の表は、各実装の速さと割り当ての量を示す。ここで挙げるツールは、時間と割り当てがどこから来るかを示す。どのコマンドも、リポジトリのルートから実行する。
+
+| 知りたいこと | ツール | プラットフォーム |
+| --- | --- | --- |
+| どの呼び出しスタックが割り当て、どれがメモリを残すか | `dhat_compare` と `xtask dhat-report` | Linux、macOS |
+| どの関数が CPU 時間を使うか | `samply` | Linux、macOS |
+| キャッシュミス、分岐予測ミス、コンテキストスイッチが実行を制限しているか | `perf stat` | Linux |
+
+### 割り当ての呼び出しスタック（`dhat_compare`）
+
+```sh
+cargo run --profile bench --locked --manifest-path benchmarks/actor-compare/Cargo.toml --features dhat-heap --bin dhat_compare -- --output-dir benchmarks/actor-compare/target/dhat
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- dhat-report benchmarks/actor-compare/target/dhat-report benchmarks/actor-compare/target/dhat
+```
+
+1 つ目のコマンドは、実装とシナリオの組ごとに `dhat-heap-<impl>-<scenario>.json` を 1 つ書く。2 つ目は、割り当てたバイト数の多い呼び出しスタックと、残したバイト数の多い呼び出しスタックを出力し、最初に渡したディレクトリの `summary.md` と `results.json` に書く。プロファイルの全体を見るときは、JSON を [dhat のビューア](https://nnethercote.github.io/dh_view/dh_view.html)で開く。
+
+| `dhat_compare` のオプション | 動作 |
+| --- | --- |
+| `--impl <name>` | 8 実装のうち 1 つを調べる。既定は `all`。 |
+| `--scenario <name>` | `ping_pong`、`single_sender`（`tell_throughput`）、`four_senders`（`mpsc_contention`）、または既定の `all`。 |
+| `--smoke` | 10 バッチの代わりに 1 バッチだけ実行する。プロファイルが取れることを示す。 |
+| `--output-dir <dir>` | プロファイルの書き込み先。既定は現在のディレクトリの `dhat-results`。 |
+
+- `--profile bench` は `--release` と同じ最適化に行番号を加える。`--release` では呼び出しスタックに関数名しか出ず、インライン化された関数も抜ける。
+- プロファイルは 1 つずつ別のプロセスで取り、実装の起動、すべてのバッチ、完全な停止までを含む。終了時のバイト数は、停止した実装が残したもの。遅延生成の静的データも含まれる。
+- 失敗の条件は `resource_compare` と同じで、上限はプロファイルごとに 300 秒。メッセージの件数やチェックサムの誤り、応答の遅れ、いずれかのスレッドの panic で失敗する。失敗した実行は `.json` を残さない。
+- dhat は割り当てのたびにスタックをたどるので、実行は何倍も遅くなる。使えるのは回数と大きさで、時間は使えない。送信側が受信側をどれだけ先行するかも変わり、それに応じてピーク時のバイト数も変わる。
+- dhat は `dhat-heap` フィーチャーの陰にある任意の依存で、そのアロケータを組み込むのは `dhat_compare` だけ。Criterion のベンチマークと `resource_compare` にはリンクされない。
+
+### CPU 上のフレームグラフ（`samply`）
+
+`samply`（`cargo install --locked samply`）は、全スレッドのスタックを採取し、Firefox Profiler で開く。`cargo` ではなく、ベンチマークの実行ファイルを直接調べる。
+
+```sh
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked --no-run
+samply record <path> --bench --profile-time 5 '^ping_pong/fraktor_classic_std$'
+```
+
+1 つ目のコマンドが実行ファイルのパスを出力するので、`<path>` をそれに置き換える。`--profile-time 5` は、Criterion の分析をせずに、ケースを 5 秒間繰り返す。Linux の `samply` には、`kernel.perf_event_paranoid` が 1 以下であることが要る。
+
+### ハードウェアカウンタ（`perf stat`）
+
+```sh
+perf stat -e cycles,instructions,cache-misses,branch-misses,context-switches,cpu-migrations -- <path> --bench --profile-time 5 '^mpsc_contention/fraktor_classic_std$'
+```
+
+| カウンタ | 値が大きいときに考えられること |
+| --- | --- |
+| `instructions` / `cycles` | およそ 1 を下回るなら、コアは待っている。多くはメモリ待ち。大きいなら、処理そのものが費用になっている。 |
+| `cache-misses` | コア間を行き来するデータ（取り合うロック、false sharing）や、キャッシュに収まらないデータ。 |
+| `branch-misses` | 予測しにくい分岐。 |
+| `context-switches` | 頻繁に眠っては起きるスレッド。 |
+| `cpu-migrations` | カーネルがコア間で移すスレッド。温まったキャッシュを失う。 |
+
+同じケースについて、2 つの実装か 2 つのコミットのカウンタを比べ、こなした仕事の量で割る。速い実行ほど、同じ 5 秒で多くのバッチを終える。ホスト型の CI ランナーを含む多くの仮想マシンはハードウェアカウンタを提供せず、`<not supported>` と表示する。macOS に `perf` はない。

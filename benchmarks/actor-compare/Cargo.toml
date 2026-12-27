@@ -12,6 +12,7 @@ autobins = false
 [dependencies]
 actix = { version = "0.13.6", default-features = false }
 criterion = { version = "0.5.1", default-features = false }
+dhat = { version = "0.3.3", optional = true }
 fraktor-actor = { path = "../../crates/actor/bundle" }
 fraktor-actor-adaptor-std = { path = "../../crates/actor/adaptor-std" }
 fraktor-actor-adaptor-tokio = { path = "../../crates/actor/adaptor-tokio" }
@@ -24,6 +25,11 @@ ractor = { version = "0.16.6", default-features = false, features = ["tokio_runt
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 xtra = { version = "0.6.0", features = ["tokio"] }
 
+[features]
+# Only `dhat_compare` needs it. No other target may link dhat, whose allocator walks the stack on
+# every allocation.
+dhat-heap = ["dep:dhat"]
+
 [[bench]]
 name = "actor_compare"
 path = "benches/actor_compare/main.rs"
@@ -34,6 +40,13 @@ harness = false
 [[bin]]
 name = "resource_compare"
 path = "src/bin/resource_compare.rs"
+bench = false
+
+# Allocation call stacks. Like `resource_compare`, it installs a global allocator of its own.
+[[bin]]
+name = "dhat_compare"
+path = "src/bin/dhat_compare.rs"
+required-features = ["dhat-heap"]
 bench = false
 
 [profile.bench]

@@ -194,3 +194,62 @@ One case from each of ping-pong, single-sender, and 4-sender scenarios was profi
 | 4 senders, `xtra` | `__psynch_mutexwait` appeared in sender stacks; multiple senders and the receiver contended on the same queue lock, keeping 4-sender throughput near the single-sender median. |
 
 `fraktor` `std` and Tokio ranges overlapped in single-sender and 4-sender throughput. These numbers reflect short local messages under the worker and queue configurations listed above; other concurrency levels and application workloads have not yet been measured.
+
+## Local Bottleneck Profiling (`dhat`, `samply`, `perf stat`)
+
+The tables above show how fast an implementation is and how much it allocates. These tools show where the time and the allocations come from. Run every command from the repository root.
+
+| Question | Tool | Platform |
+| --- | --- | --- |
+| Which call stacks allocate, and which leave memory behind? | `dhat_compare` and `xtask dhat-report` | Linux, macOS |
+| Which functions use the CPU time? | `samply` | Linux, macOS |
+| Do cache misses, branch misses or context switches limit the run? | `perf stat` | Linux |
+
+### Allocation call stacks (`dhat_compare`)
+
+```sh
+cargo run --profile bench --locked --manifest-path benchmarks/actor-compare/Cargo.toml --features dhat-heap --bin dhat_compare -- --output-dir benchmarks/actor-compare/target/dhat
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- dhat-report benchmarks/actor-compare/target/dhat-report benchmarks/actor-compare/target/dhat
+```
+
+The first command writes one `dhat-heap-<impl>-<scenario>.json` per implementation and scenario. The second prints the call stacks that allocated the most bytes and those that left the most bytes behind, and writes them to `summary.md` and `results.json` in its first directory. To browse a whole profile, open its JSON file in [dhat's viewer](https://nnethercote.github.io/dh_view/dh_view.html).
+
+| Option of `dhat_compare` | Effect |
+| --- | --- |
+| `--impl <name>` | Profiles one of the 8 implementations; `all` by default. |
+| `--scenario <name>` | `ping_pong`, `single_sender` (`tell_throughput`), `four_senders` (`mpsc_contention`) or `all`, the default. |
+| `--smoke` | Runs 1 batch instead of 10. It shows that the profiling works. |
+| `--output-dir <dir>` | Where to write the profiles; `dhat-results` in the current directory by default. |
+
+- `--profile bench` optimizes like `--release` and adds line numbers. With `--release` the call stacks have function names only, and inlined functions are missing.
+- Every profile comes from a process of its own and covers the start of the implementation, all batches, and the complete stop. The bytes at the end are therefore what the stopped implementation left behind. Lazily created static data is part of them.
+- A run fails on the conditions of `resource_compare`, with a limit of 300 s per profile: a wrong message count or checksum, a late reply, or a panic in any thread. A failed run leaves no `.json` file.
+- dhat walks the stack on every allocation, which makes the run many times slower. Use its counts and sizes, never its times. How far the senders get ahead of the receiver changes as well, and with it the bytes at the peak.
+- dhat is an optional dependency behind the `dhat-heap` feature, and only `dhat_compare` installs its allocator. The Criterion benchmark and `resource_compare` do not link it.
+
+### On-CPU flame graphs (`samply`)
+
+`samply` (`cargo install --locked samply`) samples the stacks of all threads and opens them in the Firefox Profiler. Profile the benchmark executable itself, not `cargo`:
+
+```sh
+cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked --no-run
+samply record <path> --bench --profile-time 5 '^ping_pong/fraktor_classic_std$'
+```
+
+The first command prints the path of the executable; put it in place of `<path>`. `--profile-time 5` repeats the case for 5 seconds without Criterion's analysis. On Linux, `samply` needs `kernel.perf_event_paranoid` to be 1 or lower.
+
+### Hardware counters (`perf stat`)
+
+```sh
+perf stat -e cycles,instructions,cache-misses,branch-misses,context-switches,cpu-migrations -- <path> --bench --profile-time 5 '^mpsc_contention/fraktor_classic_std$'
+```
+
+| Counter | What a high value suggests |
+| --- | --- |
+| `instructions` / `cycles` | Below about 1, the cores wait, often for memory. High values mean that the work itself is the cost. |
+| `cache-misses` | Data that moves between cores (contended locks, false sharing) or does not fit into the cache. |
+| `branch-misses` | Unpredictable branches. |
+| `context-switches` | Threads that park and wake often. |
+| `cpu-migrations` | Threads that the kernel moves between cores, which costs them their warm caches. |
+
+Compare the counters of two implementations or two commits for the same case, and divide them by the work done: a faster run completes more batches in the same 5 seconds. Many virtual machines, hosted CI runners included, do not provide the hardware counters and show `<not supported>`. macOS has no `perf`.
