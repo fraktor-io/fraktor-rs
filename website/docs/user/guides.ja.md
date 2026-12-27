@@ -127,7 +127,7 @@ fn requester(worker: ActorRef<Request>) -> Behavior<Command> {
 }
 ```
 
-タイムアウト付きの問い合わせには `ctx.ask` または `ctx.ask_with_status` を使います（`examples/examples/typed_actor_ask.rs`、`examples/examples/typed_actor_ask_with_status.rs`）。
+タイムアウト付きの問い合わせには `ctx.ask` または `ctx.ask_with_status` を使います（`examples/examples/actor/typed/typed_actor_ask.rs`、`examples/examples/actor/typed/typed_actor_ask_with_status.rs`）。
 
 ## アクターの障害をスーパービジョンで回復する
 
@@ -289,7 +289,7 @@ test_kit.shutdown_test_kit();
 
 `Source::from_vec` を `Flow` 経由で `Sink::as_publisher(false)` に接続します。生成されたパブリッシャーは購読者を 1 つだけ受け付け、2 つ目の購読を拒否します。
 
-`CollectingSubscriber` は `examples/examples/stream_quickstart_sample.rs` にあります。その `request` は、需要を伝える前後に `run_until_idle` でシステムのアクターを実行します。`request(2)` を呼ぶと、ストリームが `10` と `20` を配送します。
+`CollectingSubscriber` は `examples/examples/stream/classic/stream_quickstart_sample.rs` にあります。その `request` は、需要を伝える前後に `run_until_idle` でシステムのアクターを実行します。`request(2)` を呼ぶと、ストリームが `10` と `20` を配送します。
 
 ```rust
 use std::sync::Arc;
@@ -336,4 +336,4 @@ cargo test -p fraktor-examples --test no_std_minimal_test
 cargo check -p my-app --no-default-features --target thumbv7em-none-eabihf
 ```
 
-仮想クロックと手動駆動ループで独自の `fraktor-actor-port` を実装する例は `examples/examples/custom_port_minimal.rs` にあります。
+仮想クロックと手動駆動ループで独自の `fraktor-actor-port` を実装する例は `examples/examples/actor/adaptor/custom_port_minimal.rs` にあります。

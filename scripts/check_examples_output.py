@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Verify fraktor-examples structure and compare each example's stdout against expected/*.out.
+"""Verify fraktor-examples structure and compare each example's stdout against expected/**/*.out.
 
 Usage:
     python3 scripts/check_examples_output.py [--all-features] [--check-structure-only]
@@ -20,10 +20,19 @@ Runner = Callable[[Path, str, bool], tuple[int, str, str]]
 
 
 def discover_stems(directory: Path, suffix: str) -> list[str]:
-    """Return sorted file stems matching `suffix` directly under `directory`."""
+    """Return the sorted paths of the `suffix` files below `directory`, relative to it and without the suffix."""
     if not directory.is_dir():
         return []
-    return sorted(path.stem for path in directory.iterdir() if path.is_file() and path.suffix == suffix)
+    return sorted(
+        path.relative_to(directory).with_suffix("").as_posix()
+        for path in directory.rglob(f"*{suffix}")
+        if path.is_file()
+    )
+
+
+def example_name(stem: str) -> str:
+    """Return the name Cargo knows the example by: the last part of its relative path."""
+    return stem.rsplit("/", 1)[-1]
 
 
 def has_header_run_command(source: str, example: str) -> bool:
@@ -39,7 +48,7 @@ def has_header_run_command(source: str, example: str) -> bool:
 
 
 def check_structure(examples_dir: Path) -> list[str]:
-    """Check 1-to-1 correspondence of examples/*.rs and expected/*.out plus `//!` headers."""
+    """Check 1-to-1 correspondence of examples/**/*.rs and expected/**/*.out plus `//!` headers."""
     errors: list[str] = []
     rs_dir = examples_dir / "examples"
     expected_dir = examples_dir / "expected"
@@ -57,8 +66,9 @@ def check_structure(examples_dir: Path) -> list[str]:
     for name in orphan_expected:
         errors.append(f"expected output `{name}.out` has no matching example under {rs_dir}")
 
-    for name in examples:
-        source_path = rs_dir / f"{name}.rs"
+    for stem in examples:
+        name = example_name(stem)
+        source_path = rs_dir / f"{stem}.rs"
         source = source_path.read_text(encoding="utf-8")
         if not has_header_run_command(source, name):
             errors.append(
@@ -102,18 +112,19 @@ def verify_all(
     structure_only: bool = False,
     runner: Runner = run_example,
 ) -> list[str]:
-    """Verify structure and (unless `structure_only`) execute every example against expected/*.out."""
+    """Verify structure and (unless `structure_only`) execute every example against expected/**/*.out."""
     errors = check_structure(examples_dir)
     if errors or structure_only:
         return errors
 
     examples = discover_stems(examples_dir / "examples", ".rs")
-    for name in examples:
+    for stem in examples:
+        name = example_name(stem)
         code, stdout, stderr = runner(root, name, all_features)
         if code != 0:
             errors.append(f"example `{name}` exited with {code}\n{stderr}".rstrip())
             continue
-        expected = (examples_dir / "expected" / f"{name}.out").read_text(encoding="utf-8")
+        expected = (examples_dir / "expected" / f"{stem}.out").read_text(encoding="utf-8")
         mismatch = verify_stdout(name, stdout, expected)
         if mismatch is not None:
             errors.append(mismatch)

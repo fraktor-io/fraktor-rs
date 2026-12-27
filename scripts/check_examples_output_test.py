@@ -15,10 +15,10 @@ from check_examples_output import check_structure, verify_all, verify_stdout  # 
 
 
 def write_example(base: Path, name: str, *, include_cmd: bool = True, expected: str | None = "hello\n") -> None:
-    (base / "examples").mkdir(parents=True, exist_ok=True)
-    (base / "expected").mkdir(parents=True, exist_ok=True)
+    for tree in ("examples", "expected"):
+        (base / tree / name).parent.mkdir(parents=True, exist_ok=True)
     header = (
-        f"// SPDX-License-Identifier: Apache-2.0\n\n//! Demo\n//! `cargo run -p fraktor-examples --example {name}`\n"
+        f"// SPDX-License-Identifier: Apache-2.0\n\n//! Demo\n//! `cargo run -p fraktor-examples --example {Path(name).name}`\n"
         if include_cmd
         else "// SPDX-License-Identifier: Apache-2.0\n\n//! Demo without command\n"
     )
@@ -79,6 +79,31 @@ class CheckExamplesOutputTest(unittest.TestCase):
             errors = verify_all(root, examples_dir, runner=lambda _r, _n, _f: (101, "", "panic: boom"))
             self.assertEqual(len(errors), 1)
             self.assertIn("exited with 101", errors[0])
+
+    def test_example_in_a_folder_runs_by_its_file_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            examples_dir = root / "examples"
+            write_example(examples_dir, "actor/classic/classic_timers", expected="tick\n")
+            ran: list[str] = []
+
+            def runner(_root: Path, name: str, _all_features: bool) -> tuple[int, str, str]:
+                ran.append(name)
+                return 0, "tick\n", ""
+
+            self.assertEqual(verify_all(root, examples_dir, runner=runner), [])
+            self.assertEqual(ran, ["classic_timers"])
+
+    def test_expected_file_in_another_folder_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            examples_dir = Path(tmp) / "examples"
+            write_example(examples_dir, "actor/classic/classic_timers", expected=None)
+            (examples_dir / "expected" / "actor" / "typed").mkdir(parents=True)
+            (examples_dir / "expected" / "actor" / "typed" / "classic_timers.out").write_text("tick\n", encoding="utf-8")
+            errors = check_structure(examples_dir)
+            self.assertEqual(len(errors), 2)
+            self.assertIn("missing expected output file", errors[0])
+            self.assertIn("actor/typed/classic_timers.out", errors[1])
 
     def test_crlf_is_normalized(self) -> None:
         self.assertIsNone(verify_stdout("smoke_hello", "hello, fraktor\r\n", "hello, fraktor\n"))

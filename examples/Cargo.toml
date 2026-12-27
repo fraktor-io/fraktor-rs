@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
+autoexamples = false
 autotests = false
 
 [[test]]
@@ -81,5 +82,326 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [[example]]
+name = "adaptor_std_hello"
+path = "examples/actor/adaptor/adaptor_std_hello.rs"
+
+[[example]]
 name = "adaptor_tokio_hello"
+path = "examples/actor/adaptor/adaptor_tokio_hello.rs"
 required-features = ["tokio"]
+
+[[example]]
+name = "custom_port_minimal"
+path = "examples/actor/adaptor/custom_port_minimal.rs"
+
+[[example]]
+name = "smoke_hello"
+path = "examples/actor/adaptor/smoke_hello.rs"
+
+[[example]]
+name = "classic_01_hello"
+path = "examples/actor/classic/classic_01_hello.rs"
+
+[[example]]
+name = "classic_02_request_response_ask"
+path = "examples/actor/classic/classic_02_request_response_ask.rs"
+
+[[example]]
+name = "classic_03_selection_identify"
+path = "examples/actor/classic/classic_03_selection_identify.rs"
+
+[[example]]
+name = "classic_aggregator"
+path = "examples/actor/classic/classic_aggregator.rs"
+
+[[example]]
+name = "classic_backoff_supervisor"
+path = "examples/actor/classic/classic_backoff_supervisor.rs"
+
+[[example]]
+name = "classic_consistent_hashing_router"
+path = "examples/actor/classic/classic_consistent_hashing_router.rs"
+
+[[example]]
+name = "classic_coordinated_shutdown"
+path = "examples/actor/classic/classic_coordinated_shutdown.rs"
+
+[[example]]
+name = "classic_custom_routing_logic"
+path = "examples/actor/classic/classic_custom_routing_logic.rs"
+
+[[example]]
+name = "classic_dispatcher_selection"
+path = "examples/actor/classic/classic_dispatcher_selection.rs"
+
+[[example]]
+name = "classic_event_bus"
+path = "examples/actor/classic/classic_event_bus.rs"
+
+[[example]]
+name = "classic_event_stream_dead_letter"
+path = "examples/actor/classic/classic_event_stream_dead_letter.rs"
+
+[[example]]
+name = "classic_fault_handling_sample"
+path = "examples/actor/classic/classic_fault_handling_sample.rs"
+
+[[example]]
+name = "classic_fsm_buncher"
+path = "examples/actor/classic/classic_fsm_buncher.rs"
+
+[[example]]
+name = "classic_graceful_stop"
+path = "examples/actor/classic/classic_graceful_stop.rs"
+
+[[example]]
+name = "classic_hotswap_become"
+path = "examples/actor/classic/classic_hotswap_become.rs"
+
+[[example]]
+name = "classic_iot_tutorial"
+path = "examples/actor/classic/classic_iot_tutorial.rs"
+
+[[example]]
+name = "classic_lifecycle_stop_watch"
+path = "examples/actor/classic/classic_lifecycle_stop_watch.rs"
+
+[[example]]
+name = "classic_logging"
+path = "examples/actor/classic/classic_logging.rs"
+
+[[example]]
+name = "classic_mailbox_selection"
+path = "examples/actor/classic/classic_mailbox_selection.rs"
+
+[[example]]
+name = "classic_mini_bank_account"
+path = "examples/actor/classic/classic_mini_bank_account.rs"
+
+[[example]]
+name = "classic_mini_chatroom"
+path = "examples/actor/classic/classic_mini_chatroom.rs"
+
+[[example]]
+name = "classic_mini_rate_limiter"
+path = "examples/actor/classic/classic_mini_rate_limiter.rs"
+
+[[example]]
+name = "classic_per_session_child"
+path = "examples/actor/classic/classic_per_session_child.rs"
+
+[[example]]
+name = "classic_pipe_to"
+path = "examples/actor/classic/classic_pipe_to.rs"
+
+[[example]]
+name = "classic_receive_timeout"
+path = "examples/actor/classic/classic_receive_timeout.rs"
+
+[[example]]
+name = "classic_router_pool_group"
+path = "examples/actor/classic/classic_router_pool_group.rs"
+
+[[example]]
+name = "classic_scheduler"
+path = "examples/actor/classic/classic_scheduler.rs"
+
+[[example]]
+name = "classic_stash_protocol"
+path = "examples/actor/classic/classic_stash_protocol.rs"
+
+[[example]]
+name = "classic_supervision_strategies"
+path = "examples/actor/classic/classic_supervision_strategies.rs"
+
+[[example]]
+name = "classic_tail_chopping"
+path = "examples/actor/classic/classic_tail_chopping.rs"
+
+[[example]]
+name = "classic_timers"
+path = "examples/actor/classic/classic_timers.rs"
+
+[[example]]
+name = "classic_worker_pool"
+path = "examples/actor/classic/classic_worker_pool.rs"
+
+[[example]]
+name = "typed_actor_ask"
+path = "examples/actor/typed/typed_actor_ask.rs"
+
+[[example]]
+name = "typed_actor_ask_with_status"
+path = "examples/actor/typed/typed_actor_ask_with_status.rs"
+
+[[example]]
+name = "typed_adapted_response"
+path = "examples/actor/typed/typed_adapted_response.rs"
+
+[[example]]
+name = "typed_aggregator"
+path = "examples/actor/typed/typed_aggregator.rs"
+
+[[example]]
+name = "typed_behavior_interceptor"
+path = "examples/actor/typed/typed_behavior_interceptor.rs"
+
+[[example]]
+name = "typed_coordinated_shutdown"
+path = "examples/actor/typed/typed_coordinated_shutdown.rs"
+
+[[example]]
+name = "typed_dispatcher_selection"
+path = "examples/actor/typed/typed_dispatcher_selection.rs"
+
+[[example]]
+name = "typed_event_stream"
+path = "examples/actor/typed/typed_event_stream.rs"
+
+[[example]]
+name = "typed_fsm_buncher"
+path = "examples/actor/typed/typed_fsm_buncher.rs"
+
+[[example]]
+name = "typed_graceful_stop"
+path = "examples/actor/typed/typed_graceful_stop.rs"
+
+[[example]]
+name = "typed_intro_hello_world"
+path = "examples/actor/typed/typed_intro_hello_world.rs"
+
+[[example]]
+name = "typed_iot_tutorial"
+path = "examples/actor/typed/typed_iot_tutorial.rs"
+
+[[example]]
+name = "typed_lifecycle_watch"
+path = "examples/actor/typed/typed_lifecycle_watch.rs"
+
+[[example]]
+name = "typed_logging"
+path = "examples/actor/typed/typed_logging.rs"
+
+[[example]]
+name = "typed_mailbox_selection"
+path = "examples/actor/typed/typed_mailbox_selection.rs"
+
+[[example]]
+name = "typed_mini_bank_account"
+path = "examples/actor/typed/typed_mini_bank_account.rs"
+
+[[example]]
+name = "typed_mini_chatroom"
+path = "examples/actor/typed/typed_mini_chatroom.rs"
+
+[[example]]
+name = "typed_mini_rate_limiter"
+path = "examples/actor/typed/typed_mini_rate_limiter.rs"
+
+[[example]]
+name = "typed_per_session_child"
+path = "examples/actor/typed/typed_per_session_child.rs"
+
+[[example]]
+name = "typed_pipe_to_self"
+path = "examples/actor/typed/typed_pipe_to_self.rs"
+
+[[example]]
+name = "typed_pubsub_topic"
+path = "examples/actor/typed/typed_pubsub_topic.rs"
+
+[[example]]
+name = "typed_receive_timeout"
+path = "examples/actor/typed/typed_receive_timeout.rs"
+
+[[example]]
+name = "typed_receptionist"
+path = "examples/actor/typed/typed_receptionist.rs"
+
+[[example]]
+name = "typed_request_response"
+path = "examples/actor/typed/typed_request_response.rs"
+
+[[example]]
+name = "typed_routers"
+path = "examples/actor/typed/typed_routers.rs"
+
+[[example]]
+name = "typed_scheduler"
+path = "examples/actor/typed/typed_scheduler.rs"
+
+[[example]]
+name = "typed_standalone_ask"
+path = "examples/actor/typed/typed_standalone_ask.rs"
+
+[[example]]
+name = "typed_standalone_ask_with_status"
+path = "examples/actor/typed/typed_standalone_ask_with_status.rs"
+
+[[example]]
+name = "typed_stash_buffer"
+path = "examples/actor/typed/typed_stash_buffer.rs"
+
+[[example]]
+name = "typed_style_guide"
+path = "examples/actor/typed/typed_style_guide.rs"
+
+[[example]]
+name = "typed_supervision_backoff"
+path = "examples/actor/typed/typed_supervision_backoff.rs"
+
+[[example]]
+name = "typed_supervision_bubbling"
+path = "examples/actor/typed/typed_supervision_bubbling.rs"
+
+[[example]]
+name = "typed_supervision_lifecycle"
+path = "examples/actor/typed/typed_supervision_lifecycle.rs"
+
+[[example]]
+name = "typed_supervision_strategies"
+path = "examples/actor/typed/typed_supervision_strategies.rs"
+
+[[example]]
+name = "typed_tail_chopping"
+path = "examples/actor/typed/typed_tail_chopping.rs"
+
+[[example]]
+name = "typed_timer_buncher"
+path = "examples/actor/typed/typed_timer_buncher.rs"
+
+[[example]]
+name = "remote_actor_selection"
+path = "examples/remote/remote_actor_selection.rs"
+
+[[example]]
+name = "remote_association_lifecycle"
+path = "examples/remote/remote_association_lifecycle.rs"
+
+[[example]]
+name = "remote_diagnostics_and_quarantine"
+path = "examples/remote/remote_diagnostics_and_quarantine.rs"
+
+[[example]]
+name = "remote_ping_pong"
+path = "examples/remote/remote_ping_pong.rs"
+
+[[example]]
+name = "remote_serializer_and_envelope"
+path = "examples/remote/remote_serializer_and_envelope.rs"
+
+[[example]]
+name = "remote_testkit_multi_node"
+path = "examples/remote/remote_testkit_multi_node.rs"
+
+[[example]]
+name = "stream_custom_graph_stage_sample"
+path = "examples/stream/classic/stream_custom_graph_stage_sample.rs"
+
+[[example]]
+name = "stream_materializer_attributes_sample"
+path = "examples/stream/classic/stream_materializer_attributes_sample.rs"
+
+[[example]]
+name = "stream_quickstart_sample"
+path = "examples/stream/classic/stream_quickstart_sample.rs"

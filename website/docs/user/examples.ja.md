@@ -25,7 +25,7 @@ cargo test -p fraktor-examples --test integration typed_sync_testing::
 cargo test -p fraktor-examples --test typed_aggregator_test
 ```
 
-全サンプルの標準出力を `examples/expected/*.out` の期待出力と照合するには次を実行します。
+全サンプルの標準出力を `examples/expected/**/*.out` の期待出力と照合するには次を実行します。
 
 ```sh
 cargo test -p fraktor-examples

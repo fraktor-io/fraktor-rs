@@ -127,7 +127,7 @@ fn requester(worker: ActorRef<Request>) -> Behavior<Command> {
 }
 ```
 
-For bounded-timeout requests between actors, use `ctx.ask` or `ctx.ask_with_status` (`examples/examples/typed_actor_ask.rs` and `examples/examples/typed_actor_ask_with_status.rs`).
+For bounded-timeout requests between actors, use `ctx.ask` or `ctx.ask_with_status` (`examples/examples/actor/typed/typed_actor_ask.rs` and `examples/examples/actor/typed/typed_actor_ask_with_status.rs`).
 
 ## Supervise failing actors
 
@@ -289,7 +289,7 @@ Streams run on actors. Start a `StreamSupervisor` in an `ActorSystem` and give i
 
 Connect `Source::from_vec` through a `Flow` to `Sink::as_publisher(false)`. The resulting publisher accepts one subscriber and rejects a second subscription.
 
-`CollectingSubscriber` is in `examples/examples/stream_quickstart_sample.rs`. Its `request` runs the actors of the system with `run_until_idle` before and after it signals the demand. After `request(2)`, the stream has delivered `10` and `20`.
+`CollectingSubscriber` is in `examples/examples/stream/classic/stream_quickstart_sample.rs`. Its `request` runs the actors of the system with `run_until_idle` before and after it signals the demand. After `request(2)`, the stream has delivered `10` and `20`.
 
 ```rust
 use std::sync::Arc;
@@ -336,4 +336,4 @@ To check your own code, run this in your workspace. Replace `my-app` with your C
 cargo check -p my-app --no-default-features --target thumbv7em-none-eabihf
 ```
 
-See `examples/examples/custom_port_minimal.rs` for an example that supplies a custom `fraktor-actor-port` virtual clock and manual drive loop.
+See `examples/examples/actor/adaptor/custom_port_minimal.rs` for an example that supplies a custom `fraktor-actor-port` virtual clock and manual drive loop.

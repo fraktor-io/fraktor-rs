@@ -25,7 +25,7 @@ cargo test -p fraktor-examples --test integration typed_sync_testing::
 cargo test -p fraktor-examples --test typed_aggregator_test
 ```
 
-Verify all example outputs against their recorded `examples/expected/*.out` baselines:
+Verify all example outputs against their recorded `examples/expected/**/*.out` baselines:
 
 ```sh
 cargo test -p fraktor-examples
