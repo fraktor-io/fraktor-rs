@@ -30,7 +30,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::mailbox::RunReport;
-use crate::kernel::dispatch::pool::ExecutorLink;
+use crate::kernel::dispatch::pool::{ExecutorLink, SecondRefusal};
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
 
@@ -82,7 +82,8 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// A mailbox that has been handed over before knows its executor
   /// ([`ExecutorLink`]). Any other one asks the dispatcher.
   ///
-  /// Returns `false` when the dispatcher's executor refused the mailbox twice.
+  /// Returns the second refusal when the dispatcher's executor refused the mailbox
+  /// twice, which is where Pekko throws it (`Dispatcher.scala:159-165`).
   /// A caller that sends for an actor cell then reports the receiver
   /// ([`SharedTables::report_rejected_send`]), as Pekko catches the rejection in
   /// `actor/dungeon/Dispatch.scala:136-179`.
@@ -95,12 +96,12 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// `context.actorOf`, or the guardian after `system.actorOf`.
   ///
   /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
-  pub(crate) fn hand_over(self) -> bool {
+  pub(crate) fn hand_over(self) -> Option<SecondRefusal> {
     match self.mailbox.link() {
       | Some(link) => link.hand_over(self),
       | None => {
         let executor = self.mailbox.executor();
-        executor.is_none_or(|executor| executor.submit(ManualTask::Run(self)))
+        executor.and_then(|executor| executor.submit(ManualTask::Run(self)))
       },
     }
   }
@@ -217,14 +218,14 @@ impl<C: MailboxCell> MailboxRun<C> {
 // a run that waits in it.
 impl<C: MailboxCell> Mailbox<C> {
   /// Reserves the mailbox once without waiting on a calling-thread run.
-  pub(super) fn schedule_once(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule(mailbox).is_none_or(MailboxRun::hand_over)
+  pub(super) fn schedule_once(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
+    Self::try_schedule(mailbox).and_then(MailboxRun::hand_over)
   }
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
-  /// dispatcher. Returns `false` when the dispatcher's executor refused the
+  /// dispatcher. Returns the refusal when the dispatcher's executor refused the
   /// ticket of this call twice ([`MailboxRun::hand_over`]).
-  pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
+  pub(crate) fn schedule(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
     if mailbox.runs_on_calling_thread() {
       return Self::dispatch_calling_thread(mailbox, mailbox.has_system_messages());
     }
@@ -236,9 +237,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// run (`MessageDispatcher.attach`). Joining before `Create` is queued would
   /// let the team run it for a normal message first.
   ///
-  /// Returns `false` when the dispatcher's executor refused the ticket twice
+  /// Returns the refusal when the dispatcher's executor refused the ticket twice
   /// (`Dispatcher.scala:146-171`).
-  pub(crate) fn attach(mailbox: &Arc<Self>) -> bool {
+  pub(crate) fn attach(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
     if let Some(team) = &mailbox.team {
       team.join(mailbox);
       // A close that came first found nobody to remove.

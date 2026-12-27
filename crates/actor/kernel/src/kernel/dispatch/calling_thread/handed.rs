@@ -16,12 +16,13 @@
 
 //! What became of a ticket that an executor was offered.
 
+use crate::kernel::dispatch::pool::SecondRefusal;
+
 /// What became of a ticket for an executor.
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Handed {
   Taken,
   /// The executor refused it twice, which was reported.
-  Refused,
+  Refused(SecondRefusal),
   /// The executor refused it twice when nothing was left for it to run, so
   /// nobody hears of it.
   Unneeded,

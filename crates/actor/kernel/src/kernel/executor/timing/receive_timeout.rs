@@ -467,7 +467,7 @@ impl SharedTables {
       }
       return Ok(());
     };
-    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
+    let own = target.mailbox_endpoint().and_then(|mailbox| mailbox.dispatcher());
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(ReceiveTimeoutSchedulerTask {
       shared,
       key,
@@ -475,8 +475,8 @@ impl SharedTables {
       timeout,
       target,
     }) as Box<dyn SchedulerTask>);
-    let dispatcher = match slot {
-      | Some(slot) => Arc::from(Box::new(self.dispatcher_execution_context.on_slot(slot)) as Box<dyn TaskExecutor>),
+    let dispatcher = match own {
+      | Some(own) => Arc::from(Box::new(self.dispatcher_execution_context.on_dispatcher(own)) as Box<dyn TaskExecutor>),
       | None => Arc::clone(&self.default_task_executor),
     };
     match scheduler.schedule_once(timeout, task, dispatcher) {
@@ -558,12 +558,12 @@ impl SharedTables {
     else {
       return;
     };
-    let slot = target.mailbox_endpoint().and_then(|mailbox| mailbox.pool_slot());
+    let own = target.mailbox_endpoint().and_then(|mailbox| mailbox.dispatcher());
     let sender = self.dead_letters();
     let send = move || target.send_message(Message::new(ReceiveTimeout::new(timeout)), sender);
-    match slot {
-      | Some(slot) if self.scheduler.drives_itself() => {
-        self.dispatcher_execution_context.on_slot(slot).execute_or_report(Box::new(send));
+    match own {
+      | Some(own) if self.scheduler.drives_itself() => {
+        self.dispatcher_execution_context.on_dispatcher(own).execute_or_report(Box::new(send));
       },
       | _ => send(),
     }

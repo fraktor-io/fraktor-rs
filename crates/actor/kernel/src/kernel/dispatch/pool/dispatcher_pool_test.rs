@@ -17,14 +17,17 @@
 //! The table of a [`DispatcherPool`] holds only the executors that run (#1565).
 
 use alloc::boxed::Box;
-use alloc::string::ToString;
+use alloc::string::{String, ToString};
+use core::time::Duration;
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use portable_atomic::{AtomicUsize, Ordering};
 
-use super::{DispatcherPool, PoolSlot, RejectionHandler};
-use crate::kernel::sync::{Arc, SpinLockFactory};
+use super::{DispatcherPool, RejectionHandler};
+use crate::kernel::actor::scheduler::WeakScheduler;
+use crate::kernel::dispatch::pool::{LazyDispatcherExecutor, LazyDispatcherPrerequisites};
+use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 
 // Replays specs/dispatcher_pool_slots.qnt traces on the pool (#1565).
 mod dispatcher_pool_slots_mbt_test;
@@ -33,6 +36,52 @@ use alloc::vec;
 use alloc::vec::Vec;
 use std::panic;
 use std::thread;
+
+/// Hands out the one executor it was given, whatever is asked for.
+struct Given(Arc<dyn DispatcherExecutor>);
+
+impl DispatcherExecutorFactory for Given {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(Given(Arc::clone(&self.0)))
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+impl DispatcherExecutor for Given {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.0.execute(task)
+  }
+
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+    self.0.offer(task)
+  }
+
+  fn is_at_full_throttle(&self) -> bool {
+    self.0.is_at_full_throttle()
+  }
+
+  fn shutdown(&self) {
+    self.0.shutdown();
+  }
+}
+
+/// A dispatcher on `executor` with an inhabitant that never leaves.
+fn dispatcher_on(executor: Arc<dyn DispatcherExecutor>) -> Arc<LazyDispatcherExecutor> {
+  let prerequisites =
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory };
+  let dispatcher = LazyDispatcherExecutor::new(
+    String::from("given"),
+    Arc::new(Given(executor)),
+    Duration::from_secs(1),
+    prerequisites,
+  );
+  dispatcher.attach();
+  dispatcher
+}
+
 impl DispatcherPool {
   /// A pool of `executors` made once, whose slot `default_slot` runs the
   /// work that belongs to no mailbox. `rejected` hears of every task an
@@ -43,8 +92,17 @@ impl DispatcherPool {
     rejected: RejectionHandler,
     locks: &dyn LockFactory,
   ) -> Self {
-    let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
-    Self::from_slots(slots, default_slot, rejected, locks)
+    let dispatchers = executors.into_iter().map(dispatcher_on).collect();
+    Self::with_dispatchers(dispatchers, default_slot, None, rejected, locks)
+  }
+
+  /// Adds a dispatcher on `executor` and returns its slot.
+  pub(crate) fn add(&self, executor: Arc<dyn DispatcherExecutor>) -> usize {
+    self.add_dispatcher(dispatcher_on(executor))
+  }
+
+  pub(crate) fn dispatcher_count(&self) -> usize {
+    self.slots.with(|slots| slots.executors.len())
   }
 
   pub(crate) fn parked_slots(&self) -> Vec<usize> {
@@ -87,7 +145,7 @@ fn removed_pinned_executors_leave_the_table() {
     pool.park(slot);
     pool.remove(slot);
   }
-  assert_eq!(pool.slots.with(|slots| slots.executors.len()), 1, "only the default executor stays");
+  assert_eq!(pool.dispatcher_count(), 1, "only the default executor stays");
   assert!(pool.slots.with(|slots| slots.parked.is_empty()), "the tickets of removed slots go with them");
   assert_eq!(pool.parked_total.load(Ordering::Acquire), 0);
   assert!(pool.parked_slots().is_empty());
@@ -99,7 +157,7 @@ fn a_slot_is_never_given_to_a_second_executor() {
   let first: Arc<Counting> = Arc::new(Counting::default());
   let slot = pool.add(first.clone());
   pool.remove(slot);
-  assert_eq!(first.shut_down.load(Ordering::Acquire), 1, "the removed executor is shut down");
+  assert_eq!(first.shut_down.load(Ordering::Acquire), 0, "the dispatcher shuts its executor down on its own");
   let second: Arc<Counting> = Arc::new(Counting::default());
   let next = pool.add(second.clone());
   assert_ne!(next, slot, "a new pinned actor gets a new slot");

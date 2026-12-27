@@ -144,6 +144,12 @@ impl Dispatchers {
   /// which accepts any dispatcher id including `default-dispatcher`, with
   /// throughput `Int.MaxValue`.
   ///
+  /// The thread follows [`with_executor_settings`](Self::with_executor_settings), but for the
+  /// pool sizes, when `factory` makes a thread pool of them. Otherwise it stays while it is
+  /// idle, and the first lookup of `id` publishes a warning (`Dispatchers.scala:383-393`).
+  /// The dispatcher makes its thread with the first run and shuts it down
+  /// `shutdown-timeout` after its actor has stopped.
+  ///
   /// # Panics
   ///
   /// Panics when `id` is empty, as [`with_executor`](Self::with_executor) does.
@@ -328,15 +334,35 @@ impl Dispatchers {
     let has_override =
       own.is_some_and(|s| s.has_executor_overrides()) || def_own.is_some_and(|s| s.has_executor_overrides());
     let settings = has_override
-      .then(|| {
-        [own, Self::builtin_executor_settings(terminal), def_own]
-          .into_iter()
-          .flatten()
-          .reduce(ExecutorSettings::with_fallback)
-          .filter(ExecutorSettings::has_executor_overrides)
-      })
-      .flatten();
+      .then(|| Self::merged_settings(terminal, own, def_own))
+      .filter(ExecutorSettings::has_executor_overrides);
     (throughput, settings)
+  }
+
+  /// Returns the section of `terminal` on top of its built-in one and the one of the
+  /// default dispatcher (`Dispatchers.scala:218-232`).
+  fn merged_settings(
+    terminal: &str,
+    own: Option<ExecutorSettings>,
+    default: Option<ExecutorSettings>,
+  ) -> ExecutorSettings {
+    [own, Self::builtin_executor_settings(terminal), default]
+      .into_iter()
+      .flatten()
+      .reduce(ExecutorSettings::with_fallback)
+      .unwrap_or_default()
+  }
+
+  /// Resolves the executor settings of `terminal`, whose fallback is the default
+  /// dispatcher.
+  pub(crate) fn resolve_executor_settings(
+    &self,
+    terminal: &str,
+    resolved_default: &str,
+    extra: impl Fn(&str) -> Option<ExecutorSettings>,
+  ) -> ExecutorSettings {
+    let (own, default) = self.own_and_default_settings(terminal, resolved_default, extra);
+    Self::merged_settings(terminal, own, default)
   }
 
   /// Dynamically registers a balancing dispatcher if `id` is not already

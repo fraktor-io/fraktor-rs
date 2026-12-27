@@ -23,13 +23,12 @@
 //! What the system publishes when an executor refuses a mailbox twice.
 
 use alloc::{
-  boxed::Box,
   format,
   string::{String, ToString},
 };
 use core::any;
 
-use fraktor_actor_port::{RejectedExecution, Runnable};
+use fraktor_actor_port::RejectedExecution;
 
 use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
@@ -45,8 +44,8 @@ use crate::kernel::{
       std_out::{StandardOutLogger, StdOutLogger},
       Error,
     },
-    supervision::ErrorCause,
   },
+  dispatch::pool::SecondRefusal,
   execution_host,
 };
 
@@ -55,7 +54,7 @@ impl SharedTables {
   /// `Dispatcher.registerForExecution` publishes
   /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`
   /// (`Dispatcher.scala:163`). `refusal` is the one of the second attempt.
-  pub(in super::super) fn publish_rejected_registration(&self, refusal: RejectedExecution) {
+  pub(in super::super) fn publish_rejected_registration(&self, refusal: SecondRefusal) {
     let source = String::from(DISPATCHER_LOG_SOURCE);
     let message = "registerForExecution was rejected twice!";
     self.report_rejection(Self::rejection(refusal, source, ACTOR_LOG_CLASS, message));
@@ -65,8 +64,8 @@ impl SharedTables {
   /// refused the mailbox twice, as Pekko's cell does after the dispatcher's
   /// own report (`Error(e, self.path.toString, clazz(actor), message)`,
   /// `actor/dungeon/Dispatch.scala:136-149`).
-  pub(crate) fn report_rejected_send(&self, receiver: &ActorRef) {
-    let error = Self::rejection(Self::unknown_refusal(), receiver.path().to_string(), ACTOR_LOG_CLASS, FAILED_SEND)
+  pub(crate) fn report_rejected_send(&self, receiver: &ActorRef, refusal: SecondRefusal) {
+    let error = Self::rejection(refusal, receiver.path().to_string(), ACTOR_LOG_CLASS, FAILED_SEND)
       .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_rejection(error);
   }
@@ -82,7 +81,7 @@ impl SharedTables {
   /// Every Java thread has a name. On a host that cannot name one, such as a
   /// target without threads, the brackets stay empty, as they do in the lines
   /// of [`StandardOutLogger`], so the text can still be searched for.
-  pub(crate) fn report_uncaught_rejection(&self) {
+  pub(crate) fn report_uncaught_rejection(&self, refusal: SecondRefusal) {
     let source = system_log_source(self.root.root().address().system());
     let stream = self.inner.with(|s| s.event_stream.clone());
     if stream.is_some_and(|stream| !stream.logging_filter().is_error_enabled(None, &source)) {
@@ -90,7 +89,7 @@ impl SharedTables {
     }
     let thread = execution_host::current_thread_name().unwrap_or_default();
     let message = format!("Uncaught error from thread [{thread}]");
-    let error = Self::rejection(Self::unknown_refusal(), source, SYSTEM_LOG_CLASS, &message);
+    let error = Self::rejection(refusal, source, SYSTEM_LOG_CLASS, &message);
     self.publish_event(error.clone());
     let sink = self.event_sink.with(|sink| sink.clone());
     if let Some(sink) = sink {
@@ -98,18 +97,11 @@ impl SharedTables {
     }
   }
 
-  /// The refusal in a report whose caller learns only that the run was refused.
-  /// It does not say why
-  /// (`docs/pekko-differences/3051-refusal-cause-after-the-dispatcher.yaml`).
-  fn unknown_refusal() -> RejectedExecution {
-    RejectedExecution::new(Runnable::new(|| {}))
-  }
-
   /// An error of `source` whose cause is the executor's `refusal`.
-  fn rejection(refusal: RejectedExecution, source: String, log_class: i32, message: &str) -> Error {
+  fn rejection(refusal: SecondRefusal, source: String, log_class: i32, message: &str) -> Error {
     let cause = String::from(any::type_name::<RejectedExecution>());
-    Error::with_cause_and_message(cause, Some(refusal.to_string()), source, log_class, Some(message))
-      .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)))
+    let (text, refusal) = refusal.into_parts();
+    Error::with_cause_and_message(cause, Some(text), source, log_class, Some(message)).with_captured_cause(refusal)
   }
 
   /// Publishes a report of a refusal, or prints it when it is met while

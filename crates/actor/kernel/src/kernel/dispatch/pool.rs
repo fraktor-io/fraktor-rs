@@ -25,6 +25,7 @@ mod lazy_dispatcher_executor;
 mod lazy_dispatcher_prerequisites;
 mod pool_attachment;
 mod refused_task;
+mod second_refusal;
 mod slot_runner;
 
 pub(crate) use dispatcher_executor_registration::DispatcherExecutorRegistration;
@@ -34,4 +35,5 @@ pub(crate) use executor_link::ExecutorLink;
 pub(crate) use lazy_dispatcher_executor::LazyDispatcherExecutor;
 pub(crate) use lazy_dispatcher_prerequisites::LazyDispatcherPrerequisites;
 pub(crate) use pool_attachment::PoolAttachment;
+pub(crate) use second_refusal::SecondRefusal;
 pub(crate) use slot_runner::SlotRunner;

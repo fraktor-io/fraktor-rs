@@ -126,7 +126,7 @@ impl SlotRunner<Probe> for Claims {
 
 /// Hands a run of `mailbox` over.
 fn submit(mailbox: &Arc<Mailbox<Probe>>) {
-  assert!(MailboxRun::new(Arc::clone(mailbox)).hand_over());
+  assert!(MailboxRun::new(Arc::clone(mailbox)).hand_over().is_none());
 }
 
 /// A list of work whose executor keeps what it gets.
@@ -179,7 +179,7 @@ fn the_executor_gets_the_mailbox_itself() {
   let before = Arc::strong_count(&mailbox);
 
   let run = MailboxRun::new(Arc::clone(&mailbox));
-  assert!(run.hand_over());
+  assert!(run.hand_over().is_none());
 
   assert_eq!(bench.executor.0.lock()[0].data(), Arc::as_ptr(&mailbox).cast::<()>());
   assert_eq!(Arc::strong_count(&mailbox), before + 1);
@@ -232,7 +232,7 @@ fn a_closed_mailbox_keeps_neither_its_executor_nor_its_system() {
   assert_eq!((executor.strong_count(), system.strong_count()), (2, 3), "the mailbox keeps one of each");
 
   drop(mailbox.close());
-  assert!(MailboxRun::new(Arc::clone(&mailbox)).hand_over());
+  assert!(MailboxRun::new(Arc::clone(&mailbox)).hand_over().is_none());
 
   assert_eq!(bench.held(), 0, "a closed mailbox is not handed over");
   assert_eq!((executor.strong_count(), system.strong_count()), (1, 2));
@@ -247,7 +247,8 @@ fn a_closed_mailbox_keeps_neither_its_executor_nor_its_system() {
 fn a_run_that_the_system_refuses_gives_the_executor_up() {
   let bench = Bench::new();
   let mailbox = bench.mailbox();
-  let holders = || (Arc::strong_count(&bench.executor), Arc::strong_count(&bench.claimed));
+  let executor = bench.manual.pool().expect("the pool is installed").executor(0).expect("the dispatcher makes one");
+  let holders = || (Arc::strong_count(&executor), Arc::strong_count(&bench.claimed));
   let unlinked = holders();
   submit(&mailbox);
   assert_eq!(holders(), (unlinked.0 + 1, unlinked.1 + 1), "the mailbox keeps one of each");

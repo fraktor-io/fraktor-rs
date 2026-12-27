@@ -26,6 +26,7 @@ use crate::kernel::{
   dispatch::{
     mailbox::{Mailbox, MailboxCell, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
+    pool::SecondRefusal,
   },
   message::Envelope,
   sync::Arc,
@@ -129,9 +130,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands a run to the dispatcher when this call wins the scheduled bit, after
   /// [`push_plainly`](Self::push_plainly) and its fence.
   ///
-  /// Returns `false` when [`send`](Self::send) returns `Ok(false)`.
-  pub(crate) fn dispatch_pushed(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule_after_fence(mailbox).is_none_or(super::MailboxRun::hand_over)
+  /// Returns a refusal when [`send`](Self::send) returns one.
+  pub(crate) fn dispatch_pushed(mailbox: &Arc<Self>) -> Option<SecondRefusal> {
+    Self::try_schedule_after_fence(mailbox).and_then(super::MailboxRun::hand_over)
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and

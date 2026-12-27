@@ -16,7 +16,7 @@
 use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
-use crate::kernel::dispatch::pool::DispatcherPool;
+use crate::kernel::dispatch::pool::{DispatcherPool, SecondRefusal};
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
@@ -165,7 +165,7 @@ impl HandOver {
   }
 
   /// The runs go to `executor`, and `rejected` hears of its refusals.
-  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(Option<RejectedExecution>) + Send + Sync>) -> Self {
+  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(Option<SecondRefusal>) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let pool = DispatcherPool::new(vec![executor], None, rejected, &SpinLockFactory);
@@ -240,11 +240,11 @@ fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
   let refused_after = |close: fn(&HandOver)| {
     let (executor, reports) = (Arc::new(RefusesAfter::default()), Arc::new(Mutex::new(Vec::new())));
     let heard = Arc::clone(&reports);
-    let record = Box::new(move |refusal: Option<RejectedExecution>| heard.lock().unwrap().push(refusal.is_some()));
+    let record = Box::new(move |refusal: Option<SecondRefusal>| heard.lock().unwrap().push(refusal.is_some()));
     let system = Arc::new(HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record));
     let closing = Arc::clone(&system);
     *executor.0.lock().unwrap() = Some(Box::new(move || close(&closing)));
-    let dispatched = system.manual.submit(ManualTask::Run(system.reserve()));
+    let dispatched = system.manual.submit(ManualTask::Run(system.reserve())).is_none();
     let reports = reports.lock().unwrap();
     (reports.clone(), dispatched)
   };

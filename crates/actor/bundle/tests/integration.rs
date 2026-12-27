@@ -266,6 +266,7 @@ mod outside_watch_test;
 mod pattern_spec;
 mod patterns_test;
 mod pinned_actor_spec;
+mod pinned_dispatcher_life_test;
 mod pipe_to_dispatcher_test;
 mod pipe_to_spec;
 mod poison_pill_spec;

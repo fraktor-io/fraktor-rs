@@ -575,7 +575,7 @@ fn an_executor_that_panics_before_running_task_detaches_once() {
 
 // Regression test (#2630): when `execute` returns `Err(refused)` (already
 // detached by `SubmitGuard`) and the caller runs `refused.into_task().run()`
-// as a fallback (as `PoolSlotExecutor` does), `run_invocation` must not detach
+// as a fallback (as `Dispatcher.executeTask` tries twice), `run_invocation` must not detach
 // a second time or corrupt the inhabitant count.
 #[test]
 fn running_a_refused_task_after_err_does_not_detach_twice() {
@@ -660,6 +660,7 @@ fn terminate_during_pinned_creation_recreates_executor_and_runs_task() {
   let dispatcher = LazyDispatcherExecutor::pinned(
     String::from("sys-pinned"),
     Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+    None,
     DEFAULT_SHUTDOWN_TIMEOUT,
     LazyDispatcherPrerequisites {
       scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
@@ -699,6 +700,7 @@ fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks(
     let dispatcher = LazyDispatcherExecutor::pinned(
       String::from("sys-pinned"),
       Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
+      None,
       DEFAULT_SHUTDOWN_TIMEOUT,
       LazyDispatcherPrerequisites {
         scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
@@ -878,7 +880,7 @@ impl Attached {
   /// Hands the mailbox over as a sender does, and returns whether an executor
   /// took it.
   fn hand_over(&self) -> bool {
-    Mailbox::try_schedule(&self.mailbox).expect("the mailbox is idle").hand_over()
+    Mailbox::try_schedule(&self.mailbox).expect("the mailbox is idle").hand_over().is_none()
   }
 
   /// Ends the runs that the latest executor holds.

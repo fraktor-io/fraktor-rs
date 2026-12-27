@@ -25,8 +25,7 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::execution_context_executor::ExecutionContextExecutor;
-use super::refused_task::execute_twice;
-use super::{LazyDispatcherExecutor, PoolAttachment};
+use super::{LazyDispatcherExecutor, PoolAttachment, SecondRefusal};
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -56,71 +55,15 @@ impl Drop for ReportDone<'_> {
 }
 
 /// Does what a mailbox or a ticket owes that an executor refused twice. It gets the
-/// second refusal, without the task, when that is to be reported.
-pub(super) type RejectionHandler = Box<dyn Fn(Option<RejectedExecution>) + Send + Sync>;
-
-/// The executor of one slot.
-enum PoolSlot {
-  /// The executor of a pinned actor, made once and kept until its slot
-  /// leaves.
-  Fixed(Arc<dyn DispatcherExecutor>),
-  /// The executor of a dispatcher's thread pool, shut down once it stays
-  /// without inhabitants for its `shutdown-timeout` and made again when work
-  /// comes back (#1513).
-  Lazy(Arc<LazyDispatcherExecutor>),
-}
-
-impl PoolSlot {
-  fn share(&self) -> Self {
-    match self {
-      | Self::Fixed(executor) => Self::Fixed(Arc::clone(executor)),
-      | Self::Lazy(dispatcher) => Self::Lazy(Arc::clone(dispatcher)),
-    }
-  }
-
-  /// The executor to hand work to. A lazy one is made when an inhabitant
-  /// holds the dispatcher and none exists; with no inhabitant there is none.
-  fn executor(&self) -> Option<Arc<dyn DispatcherExecutor>> {
-    match self {
-      | Self::Fixed(executor) => Some(Arc::clone(executor)),
-      | Self::Lazy(dispatcher) => dispatcher.executor(),
-    }
-  }
-
-  /// Returns whether the slot's executor has no thread to spare
-  /// (`LoadMetrics.atFullThrottle`).
-  fn is_at_full_throttle(&self) -> bool {
-    match self {
-      | Self::Fixed(executor) => executor.is_at_full_throttle(),
-      | Self::Lazy(dispatcher) => dispatcher.is_at_full_throttle(),
-    }
-  }
-
-  /// Runs `task` on the slot, trying once more when it is refused
-  /// (`Dispatcher.executeTask`).
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    match self {
-      | Self::Fixed(executor) => execute_twice(task, |task| executor.execute(task)),
-      | Self::Lazy(dispatcher) => dispatcher.execute(task),
-    }
-  }
-
-  /// Shuts the slot's executor down for good: a pinned actor stopped, or
-  /// the system terminates.
-  fn shutdown(&self) {
-    match self {
-      | Self::Fixed(executor) => executor.shutdown(),
-      | Self::Lazy(dispatcher) => dispatcher.terminate(),
-    }
-  }
-}
+/// second refusal when that is to be reported.
+pub(super) type RejectionHandler = Box<dyn Fn(Option<SecondRefusal>) + Send + Sync>;
 
 /// The executors of a pool by slot, and the tickets each slot keeps. Both
 /// are behind one lock, so that a ticket is kept only while its slot has an
 /// executor: a slot that leaves takes its tickets with it in the same step,
 /// and a ticket kept after that finds no executor and is not kept (#1565).
 struct Slots {
-  executors: BTreeMap<usize, PoolSlot>,
+  executors: BTreeMap<usize, Arc<LazyDispatcherExecutor>>,
   /// The tickets of each slot that found no runnable task. A slot with none
   /// kept has no entry.
   parked: BTreeMap<usize, usize>,
@@ -134,9 +77,9 @@ struct Slots {
 /// ticket that runs the first runnable task of its dispatcher in the system's
 /// list.
 ///
-/// A slot is never given to a second executor: a pinned actor's executor
+/// A slot is never given to a second dispatcher: a pinned actor's dispatcher
 /// leaves the table when the actor stops, and the next pinned actor gets a
-/// new slot. The table therefore holds the executors that run, however many
+/// new slot. The table therefore holds the dispatchers with actors, however many
 /// pinned actors came and went (#1565), and a ticket made for a removed slot
 /// can never run the work of another executor.
 pub(crate) struct DispatcherPool {
@@ -186,28 +129,17 @@ impl DispatcherPool {
     rejected: RejectionHandler,
     locks: &dyn LockFactory,
   ) -> Self {
-    let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
+    let mut slots = dispatchers;
     let default_slot = default_slot.or_else(|| {
       let slot = slots.len();
-      slots.push(PoolSlot::Lazy(pinned_default?));
+      slots.push(pinned_default?);
       Some(slot)
     });
-    Self::from_slots(slots, default_slot, rejected, locks)
-  }
-
-  fn from_slots(
-    slots: Vec<PoolSlot>,
-    default_slot: Option<usize>,
-    rejected: RejectionHandler,
-    locks: &dyn LockFactory,
-  ) -> Self {
-    let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
-      | Some(PoolSlot::Lazy(dispatcher)) => {
-        dispatcher.attach();
-        true
-      },
-      | _ => false,
-    };
+    let default = default_slot.and_then(|slot| slots.get(slot));
+    if let Some(dispatcher) = default {
+      dispatcher.attach();
+    }
+    let system_attached = default.is_some();
     let next_slot = AtomicUsize::new(slots.len());
     let slots = Slots { executors: slots.into_iter().enumerate().collect(), parked: BTreeMap::new() };
     Self {
@@ -235,7 +167,7 @@ impl DispatcherPool {
       let dispatcher = pinned_internal?;
       let new_slot = self.next_slot.fetch_add(1, Ordering::AcqRel);
       self.slots.with(|slots| {
-        slots.executors.insert(new_slot, PoolSlot::Lazy(dispatcher));
+        slots.executors.insert(new_slot, dispatcher);
       });
       Some(new_slot)
     });
@@ -245,8 +177,7 @@ impl DispatcherPool {
   /// Returns whether the executor of `slot` has no thread to spare. It is
   /// asked outside the lock of the slots.
   pub(crate) fn is_at_full_throttle(&self, slot: usize) -> bool {
-    let executor = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
-    executor.is_some_and(|executor| executor.is_at_full_throttle())
+    self.dispatcher(slot).is_some_and(|dispatcher| dispatcher.is_at_full_throttle())
   }
 
   /// Does what a ticket owes that an executor refused twice.
@@ -256,7 +187,7 @@ impl DispatcherPool {
   /// thing that would. With a `refusal` it also publishes that one, as Pekko
   /// publishes `"registerForExecution was rejected twice!"` with the exception of
   /// the second attempt (`Dispatcher.scala:159-165`, I15).
-  pub(crate) fn finish_rejection(&self, refusal: Option<RejectedExecution>) {
+  pub(crate) fn finish_rejection(&self, refusal: Option<SecondRefusal>) {
     (self.rejected)(refusal);
   }
 
@@ -334,20 +265,11 @@ impl DispatcherPool {
     self.default_slot
   }
 
-  /// Adds `executor` and returns its slot, as for a pinned actor.
-  pub(crate) fn add(&self, executor: Arc<dyn DispatcherExecutor>) -> usize {
-    self.add_slot(PoolSlot::Fixed(executor))
-  }
-
-  /// Adds the thread pool `dispatcher` and returns its slot, as for a
-  /// configured dispatcher that inherits the default executor (#1753).
+  /// Adds the thread pool `dispatcher` and returns its slot, as for the one of a
+  /// pinned actor, or a configured one that inherits the default executor (#1753).
   pub(crate) fn add_dispatcher(&self, dispatcher: Arc<LazyDispatcherExecutor>) -> usize {
-    self.add_slot(PoolSlot::Lazy(dispatcher))
-  }
-
-  fn add_slot(&self, entry: PoolSlot) -> usize {
     let slot = self.next_slot.fetch_add(1, Ordering::AcqRel);
-    let previous = self.slots.with(|slots| slots.executors.insert(slot, entry));
+    let previous = self.slots.with(|slots| slots.executors.insert(slot, dispatcher));
     drop(previous);
     slot
   }
@@ -359,18 +281,22 @@ impl DispatcherPool {
     self.dispatcher(slot).map(|dispatcher| PoolAttachment::shared(&dispatcher))
   }
 
-  /// Returns the thread pool dispatcher of `slot`, or `None` for the executor
-  /// of a pinned actor and for a slot that has left. Whoever holds the
-  /// dispatcher can use it after the pools are gone (#2699).
-  pub(crate) fn dispatcher(&self, slot: usize) -> Option<Arc<LazyDispatcherExecutor>> {
-    self.slots.with(|slots| match slots.executors.get(&slot) {
-      | Some(PoolSlot::Lazy(dispatcher)) => Some(Arc::clone(dispatcher)),
-      | Some(PoolSlot::Fixed(_)) | None => None,
-    })
+  /// Attaches a pinned mailbox to the dispatcher of `slot`, which leaves the
+  /// table with it.
+  pub(crate) fn attach_owner(&self, slot: usize) -> Option<PoolAttachment> {
+    self.dispatcher(slot).map(|dispatcher| PoolAttachment::pinned(&dispatcher, slot))
   }
 
-  /// Removes the executor of `slot` and shuts it down, as when a pinned
-  /// actor stops.
+  /// Returns the thread pool dispatcher of `slot`, or `None` for a slot that has
+  /// left. Whoever holds the
+  /// dispatcher can use it after the pools are gone (#2699).
+  pub(crate) fn dispatcher(&self, slot: usize) -> Option<Arc<LazyDispatcherExecutor>> {
+    self.slots.with(|slots| slots.executors.get(&slot).map(Arc::clone))
+  }
+
+  /// Removes the dispatcher of `slot`, as when a pinned actor stops. It shuts its
+  /// executor down on its own once it has been idle for its `shutdown-timeout`
+  /// (`AbstractDispatcher.scala:201-206, 277-299`).
   ///
   /// The tickets kept for the slot go with it: the actor's mailbox has
   /// closed, so they have nothing left to run.
@@ -382,17 +308,14 @@ impl DispatcherPool {
       }
       slots.executors.remove(&slot)
     });
-    if let Some(entry) = removed {
-      entry.shutdown();
-    }
+    drop(removed);
   }
 
   /// Returns the executor that `slot` has now, and makes one for a dispatcher
   /// that has none (`Dispatcher.scala:52-66`). Returns `None` when the slot has
   /// left or its dispatcher has terminated.
   pub(crate) fn executor(&self, slot: usize) -> Option<Arc<dyn DispatcherExecutor>> {
-    let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
-    entry?.executor()
+    self.dispatcher(slot)?.executor()
   }
 
   /// Hands `task` to the executor of `slot`, and tries once more when it
@@ -403,15 +326,15 @@ impl DispatcherPool {
   /// Returns the second refusal, or one without a cause when `slot` has no
   /// executor.
   pub(crate) fn dispatch(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
-    let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
-    let Some(executor) = entry.as_ref().and_then(PoolSlot::executor) else {
+    let dispatcher = self.dispatcher(slot);
+    let Some(executor) = dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) else {
       return Err(RejectedExecution::new(task));
     };
     // The retry reads the slot's executor again, as Pekko's reads
     // `executorService` again (`Dispatcher.registerForExecution`).
     match executor.execute(task) {
       | Ok(()) => Ok(()),
-      | Err(refused) => match entry.as_ref().and_then(PoolSlot::executor) {
+      | Err(refused) => match dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) {
         | Some(again) => again.execute(refused.into_task()),
         | None => Err(refused),
       },
@@ -477,9 +400,8 @@ impl DispatcherPool {
   /// Returns `task` inside [`RejectedExecution`] when `slot` has no executor,
   /// or the executor refused it twice, with the cause of the first refusal.
   pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
-    let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
-    match entry {
-      | Some(entry) => entry.execute(task),
+    match self.dispatcher(slot) {
+      | Some(dispatcher) => dispatcher.execute(task),
       | None => Err(RejectedExecution::new(task)),
     }
   }
@@ -491,14 +413,14 @@ impl DispatcherPool {
   pub(crate) fn shutdown(&self) {
     let default_slot = self.default_slot;
     let (entries, default) = self.slots.with(|slots| {
-      let entries: Vec<PoolSlot> = slots.executors.values().map(PoolSlot::share).collect();
-      (entries, default_slot.and_then(|slot| slots.executors.get(&slot).map(PoolSlot::share)))
+      let entries: Vec<Arc<LazyDispatcherExecutor>> = slots.executors.values().map(Arc::clone).collect();
+      (entries, default_slot.and_then(|slot| slots.executors.get(&slot).map(Arc::clone)))
     });
-    if let Some(PoolSlot::Lazy(dispatcher)) = default {
+    if let Some(dispatcher) = default {
       if self.system_attached.swap(false, Ordering::AcqRel) {
         dispatcher.detach();
       }
     }
-    entries.iter().for_each(PoolSlot::shutdown);
+    entries.iter().for_each(|dispatcher| dispatcher.terminate());
   }
 }

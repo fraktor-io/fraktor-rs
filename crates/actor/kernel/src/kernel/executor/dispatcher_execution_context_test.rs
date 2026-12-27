@@ -142,7 +142,6 @@ fn context_with_sink(
     Arc::new(LockCell::new(SpinLockFactory.new_lock(), "test::event_sink", Some(sink.clone() as Arc<dyn EventSink>)));
   let ctx = Arc::new(DispatcherExecutionContext::new(
     String::from("sys-default"),
-    Weak::new(),
     slot,
     factory,
     WeakScheduler::wheel(Weak::new()),
@@ -264,16 +263,22 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
 /// task to `reportFailure` and goes on (`LightArrayRevolverScheduler.scala:403-414`).
 #[test]
 fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
-  let (ctx, sink) = context_with_sink(None);
-  let pinned_actor = ctx.on_slot(0);
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
+    created: Arc::new(AtomicUsize::new(0)),
+    refuse_count: Arc::new(AtomicUsize::new(2)),
+    queued: Arc::new(Mutex::new(Vec::new())),
+    shutdowns: Arc::new(AtomicUsize::new(0)),
+    on_create: Mutex::new(None),
+  });
+  let (ctx, sink) = context_with_sink(Some(factory));
 
   let ran = Arc::new(AtomicUsize::new(0));
   let count = Arc::clone(&ran);
-  pinned_actor.execute_or_report(Box::new(move || {
+  ctx.execute_or_report(Box::new(move || {
     count.fetch_add(1, Ordering::Release);
   }));
 
-  assert_eq!(ran.load(Ordering::Acquire), 0, "the system that owned the pinned actor's executor is gone");
+  assert_eq!(ran.load(Ordering::Acquire), 0, "the executor refused the task twice");
 
   let events = sink.events.lock();
   let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
@@ -385,6 +390,7 @@ fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
   let lazy = LazyDispatcherExecutor::pinned(
     String::from("sys-pinned"),
     Arc::clone(&factory),
+    None,
     DEFAULT_SHUTDOWN_TIMEOUT,
     LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
@@ -421,6 +427,7 @@ fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
   let lazy = LazyDispatcherExecutor::pinned(
     String::from("sys-pinned"),
     Arc::clone(&factory),
+    None,
     DEFAULT_SHUTDOWN_TIMEOUT,
     LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
@@ -459,6 +466,7 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
   let lazy = LazyDispatcherExecutor::pinned(
     String::from("sys-pinned"),
     Arc::clone(&factory),
+    None,
     DEFAULT_SHUTDOWN_TIMEOUT,
     LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );

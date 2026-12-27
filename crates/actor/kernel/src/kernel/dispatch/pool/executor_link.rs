@@ -19,7 +19,7 @@
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
 use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, ReservationTracker};
-use crate::kernel::dispatch::pool::SlotRunner;
+use crate::kernel::dispatch::pool::{SecondRefusal, SlotRunner};
 use crate::kernel::sync::{Arc, Weak};
 
 /// The executor of a mailbox and the way of its threads into the system, which
@@ -62,25 +62,20 @@ impl<C: MailboxCell> ExecutorLink<C> {
   /// Hands the mailbox of `run` to the executor
   /// (`Dispatcher.registerForExecution`, `Dispatcher.scala:146-171`).
   ///
-  /// Returns `false` when the executor refused it twice, where Pekko throws to
-  /// the sender. A mailbox that has closed has nothing left to run, which is no
+  /// Returns the second refusal when the executor refused it twice, where Pekko
+  /// throws it to the sender (`Dispatcher.scala:159-165`). A mailbox that has closed has nothing left to run, which is no
   /// loss: `registerForExecution` returns for it without asking the executor
   /// (`Mailbox.scala:255-260`).
   ///
   /// When `execute` unwinds, the task gives its run up as it is dropped, and
   /// the mailbox stays scheduled: Pekko catches a rejection only.
-  pub(crate) fn hand_over(&self, run: MailboxRun<C>) -> bool {
-    let Some(task) = run.into_task() else {
-      return true;
-    };
-    let is_taken = match self.executor.execute(task) {
-      | Ok(()) => true,
-      | Err(refused) => self.hand_over_again(refused),
-    };
+  pub(crate) fn hand_over(&self, run: MailboxRun<C>) -> Option<SecondRefusal> {
+    let task = run.into_task()?;
+    let refusal = self.executor.execute(task).err().and_then(|refused| self.hand_over_again(refused));
     if let Some(reservations) = &self.reservations {
       reservations.wake();
     }
-    is_taken
+    refusal
   }
 
   /// Handles the messages of `run` on this thread of the executor. Returns
@@ -102,15 +97,13 @@ impl<C: MailboxCell> ExecutorLink<C> {
   /// After a second refusal the mailbox is idle and a later message schedules
   /// it again (`Dispatcher.scala:159-165`, I15).
   #[cold]
-  fn hand_over_again(&self, refused: RejectedExecution) -> bool {
+  fn hand_over_again(&self, refused: RejectedExecution) -> Option<SecondRefusal> {
     let task = refused.into_task();
-    let Some(mailbox) = self.mailbox.upgrade() else {
-      return true;
-    };
+    let mailbox = self.mailbox.upgrade()?;
     let dispatcher = mailbox.executor();
     let refusal = match dispatcher.as_ref().and_then(|dispatcher| dispatcher.link(&mailbox)) {
       | Some(link) => match link.executor.execute(task) {
-        | Ok(()) => return true,
+        | Ok(()) => return None,
         | Err(refusal) => refusal,
       },
       | None => RejectedExecution::new(task),
@@ -120,6 +113,6 @@ impl<C: MailboxCell> ExecutorLink<C> {
     let (task, refusal) = refusal.split_task();
     drop(task);
     mailbox.set_as_idle();
-    dispatcher.is_none_or(|dispatcher| dispatcher.finish_refusal(&mailbox, refusal))
+    dispatcher.and_then(|dispatcher| dispatcher.finish_refusal(&mailbox, refusal))
   }
 }

@@ -66,7 +66,6 @@ fn executor_with_sink() -> (DispatcherTaskExecutor, Arc<RecordingSink>) {
     Arc::new(LockCell::new(SpinLockFactory.new_lock(), "test::event_sink", Some(sink.clone() as Arc<dyn EventSink>)));
   let dispatcher = DispatcherExecutionContext::new(
     String::from("sys-default"),
-    Weak::new(),
     Arc::clone(&slot),
     None,
     WeakScheduler::wheel(Weak::new()),

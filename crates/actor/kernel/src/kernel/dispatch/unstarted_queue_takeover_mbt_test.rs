@@ -318,7 +318,7 @@ impl World {
     let mailbox = Arc::clone(&self.mailbox);
     self.follow(Stopping::start(&[At::HasPut], move || {
       let mut refused = Vec::new();
-      let no_team = || panic!("an actor without a team has no run to refuse");
+      let no_team = |_| panic!("an actor without a team has no run to refuse");
       drop(mailbox.build_unstarted_queue(|envelope| refused.push(number(&envelope)), no_team, drop));
       mailbox.point();
       refused

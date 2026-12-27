@@ -195,7 +195,7 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
 
   let resume_tid = thread::current().id();
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(mailbox));
+  assert!(Mailbox::schedule(mailbox).is_none());
 
   let seen = handled.lock().unwrap().clone();
   assert_eq!(seen.len(), 2, "resume must handle messages from all senders: {seen:?}");
@@ -230,7 +230,7 @@ fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() 
 
   let (early, sender) = (actor.clone(), system.dead_letters());
   thread::spawn(move || early.tell("early", sender)).join().expect("the message waits for the start");
-  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), || {}, |_| {});
+  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), |_| {}, |_| {});
   assert!(failed.is_none(), "the queue is built");
   assert!(mailbox.point(), "this thread starts the actor");
 
@@ -244,7 +244,7 @@ fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() 
     run.hand_over();
   });
   may_attach.recv_timeout(dilated(Duration::from_secs(5))).expect("the other thread has reserved the run");
-  assert!(Mailbox::attach(mailbox));
+  assert!(Mailbox::attach(mailbox).is_none());
   other.join().expect("the other thread handles `Create`");
 
   assert_eq!(received.try_recv(), Ok(thread::current().id()), "the starting thread handles the message");
@@ -343,7 +343,7 @@ fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
   );
 
   // T1 now runs its reserved run (draining only T1's own queue).
-  assert!(reserved_run.hand_over());
+  assert!(reserved_run.hand_over().is_none());
 
   let t2_tid = t2_done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread 2 finished");
   t2.join().unwrap();
@@ -393,7 +393,7 @@ fn concurrent_send_racing_with_resume_never_strands_messages() {
     });
     barrier.wait();
     assert!(mailbox.resume(), "resume round {round}");
-    assert!(Mailbox::schedule(mailbox));
+    assert!(Mailbox::schedule(mailbox).is_none());
     sender.join().unwrap();
 
     let seen = handled.lock().unwrap();
@@ -480,7 +480,7 @@ fn resume_with_reentrant_priority_classify_callback_does_not_deadlock() {
 
   trigger_on_resume.store(true, Ordering::SeqCst);
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(mailbox));
+  assert!(Mailbox::schedule(mailbox).is_none());
 
   let seen = handled.lock().unwrap().clone();
   assert!(seen.contains(&"from-other"), "gathered message must be delivered: {seen:?}");
@@ -1018,7 +1018,7 @@ fn resume_delivers_the_messages_of_many_departed_threads() {
   }
   assert_eq!(mailbox.number_of_messages(), 40);
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(mailbox));
+  assert!(Mailbox::schedule(mailbox).is_none());
 
   let resumed_on = thread::current().id();
   let mut handled = handled.lock().unwrap().clone();
@@ -1328,7 +1328,7 @@ fn live_send_during_resume_gather_executes_on_sending_thread_not_resuming_thread
   let resume_tid = thread::current().id();
   trigger.store(true, Ordering::SeqCst);
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(mailbox));
+  assert!(Mailbox::schedule(mailbox).is_none());
   let live_tid = live_sender.join().unwrap();
 
   let seen = handled.lock().unwrap().clone();
@@ -1456,7 +1456,7 @@ fn reentrant_enqueue_classified_during_concurrent_resume_does_not_deadlock() {
 
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("outer entered enqueue_classified");
   assert!(mailbox.resume(), "resume actor");
-  assert!(Mailbox::schedule(mailbox));
+  assert!(Mailbox::schedule(mailbox).is_none());
   sender_thread.join().unwrap();
 
   let seen = handled.lock().unwrap().clone();
