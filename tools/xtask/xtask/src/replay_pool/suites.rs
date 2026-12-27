@@ -327,6 +327,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "log_stack_trace_mbt_test",
       "--test",
+      "byte_string_reads_mbt_test",
+      "--test",
       "run_failure_types_mbt_test",
       "--test",
       "temporary_reply_mbt_test",

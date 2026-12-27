@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/NumericRead.lean",
+    "tools/lean/product/NumericRead/*"
+  ],
+  "axioms_file": "product/NumericRead/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::bytes::numeric_read_verdict::NumericReadVerdict::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "NumericRead.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "NumericRead.lean",
+        "committed": "tools/lean/product/NumericRead/Generated.lean"
+      }
+    ]
+  }
+}

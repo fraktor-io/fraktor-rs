@@ -26,6 +26,7 @@ use core::num::NonZeroUsize;
 use super::{ByteStringBuilder, ByteStringInputStream, IndexOutOfBoundsError};
 use crate::kernel::bytes::byte_iterator::ByteIterator;
 use crate::kernel::sync::Arc;
+use fraktor_actor_kernel_domain::bytes::NumericReadVerdict;
 
 #[cfg(test)]
 #[path = "byte_string_value_test.rs"]
@@ -749,11 +750,13 @@ impl ByteString {
 
   // The `N` bytes from `offset` on.
   fn read_array<const N: usize>(&self, offset: usize) -> Result<[u8; N], IndexOutOfBoundsError> {
-    let mut bytes = [0_u8; N];
-    if self.copy_to_array_from(offset, &mut bytes, 0, N) == N {
-      Ok(bytes)
-    } else {
-      Err(IndexOutOfBoundsError)
+    match NumericReadVerdict::decide(self.len(), offset, N) {
+      | NumericReadVerdict::OutOfBounds => Err(IndexOutOfBoundsError),
+      | NumericReadVerdict::Readable => {
+        let mut bytes = [0_u8; N];
+        self.copy_to_array_from(offset, &mut bytes, 0, N);
+        Ok(bytes)
+      },
     }
   }
 

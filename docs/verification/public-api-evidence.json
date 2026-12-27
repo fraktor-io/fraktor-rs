@@ -2024,6 +2024,24 @@
     ],
     "scope": "ErasedActorContext::take_nested_behavior_on_failure_erased on a live typed actor matches depth and runtime type. A miss preserves both layers and the outer behavior. A hit returns the matching layer once and clears all three slots."
   },
+  "numeric-read-bounds": {
+    "lean": [
+      "tools/lean/product/NumericRead/Proofs.lean#decide_refines",
+      "tools/lean/product/NumericRead/Proofs.lean#decide_keeps_the_invariants",
+      "tools/lean/product/NumericRead/Proofs.lean#insufficient_data_is_out_of_bounds",
+      "tools/lean/product/NumericRead/Proofs.lean#extreme_offset_is_out_of_bounds",
+      "tools/lean/product/NumericRead/Proofs.lean#read_up_to_the_end_is_readable"
+    ],
+    "mbt": [
+      "byte-string-reads"
+    ],
+    "quint": [
+      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#valueOnlyInside",
+      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#errorOnlyPastTheEnd",
+      "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt#invariant"
+    ],
+    "scope": "For every length, offset and size of a usize, NumericReadVerdict::decide is checkReadBounds of Pekko over unbounded numbers: a read is out of bounds exactly when its end passes the length, also when that end does not fit in a usize. The byte-string-reads MBT compares the six reads of real byte strings, whole, sliced and fragmented, with the contract, and rejects a bound that is one byte too loose, one that is one byte too tight, and an end that wraps around."
+  },
   "optimal-resizer-action": {
     "lean": [
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#select_action_prioritizes_downsize",

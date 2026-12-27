@@ -203,6 +203,11 @@ name = "calling_thread_direct_receive_mbt_test"
 path = "tests/calling_thread_direct_receive_mbt_test.rs"
 
 [[test]]
+name = "byte_string_reads_mbt_test"
+path = "tests/byte_string_reads_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "calling_thread_dispatch_mbt_test"
 path = "tests/calling_thread_dispatch_mbt_test.rs"
 

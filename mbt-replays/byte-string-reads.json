@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel-domain/specs/interface/byte_string_reads_contract.qnt",
+  "source": "crates/actor/bundle/tests/byte_string_reads_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "byte_string_reads_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "positive",
+  "negative_controls": [
+    "byte-string-reads-mutants"
+  ],
+  "test": "byte_string_reads_match_quint_spec"
+}
