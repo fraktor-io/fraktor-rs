@@ -29,7 +29,6 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   fmt::{Debug, Formatter, Result as FmtResult},
   io,
-  panic::{catch_unwind, AssertUnwindSafe},
   rc::Rc,
   sync::{Arc, Mutex},
 };
@@ -586,8 +585,7 @@ enum Spawned {
 
 fn spawn(props: &Props, name: &str, router: bool) -> Spawned {
   let mut system = system();
-  let created = catch_unwind(AssertUnwindSafe(|| system.try_actor_of(props.clone(), Some(name))));
-  let Ok(Ok(actor)) = created else {
+  let Ok(actor) = system.try_actor_of(props.clone(), Some(name)) else {
     return Spawned::Refused;
   };
   system.run_until_idle();
@@ -769,7 +767,7 @@ impl DeployFallback {
   }
 
   fn layer(&mut self, deployment: &Deploy) {
-    self.last = match catch_unwind(AssertUnwindSafe(|| self.props.clone().with_deploy(deployment))) {
+    self.last = match self.props.clone().with_deploy(deployment) {
       | Ok(layered) => {
         self.props = layered;
         LastCall::DeployLayered

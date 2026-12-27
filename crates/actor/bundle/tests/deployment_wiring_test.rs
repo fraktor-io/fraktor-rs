@@ -20,7 +20,6 @@
 
 use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -312,7 +311,8 @@ fn a_pool_started_from_outside_whose_routee_is_refused_never_starts() {
 // `IllegalArgumentException("Expected ConsistentHashingPool, got [...]")`
 // otherwise. `LocalActorRefProvider.actorOf` reduces the routers outside the
 // `try` that wraps failures into `ConfigurationException`
-// (`ActorRefProvider.scala:728-731`), so the creation itself throws.
+// (`ActorRefProvider.scala:728-731`), so the creation itself throws. Here the
+// creation returns the refusal as a `ConfigurationError`.
 fn consistent_hashing(router: RouterSelection) -> DeploymentSection {
   DeploymentSection {
     router: router.into(),
@@ -322,22 +322,12 @@ fn consistent_hashing(router: RouterSelection) -> DeploymentSection {
   }
 }
 
-/// Creates `props` under `name` and returns the panic's message, or `None`
-/// when the creation returned. A creation that returned must have succeeded.
-fn creation_panic(system: &mut ActorSystem, props: Props, name: &str) -> Option<String> {
-  let outcome = catch_unwind(AssertUnwindSafe(|| system.try_actor_of(props, Some(name))));
-  match outcome {
-    | Ok(created) => {
-      assert!(created.is_ok(), "the creation of {name} was refused: {created:?}");
-      None
-    },
-    | Err(payload) => Some(
-      payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_string()))
-        .unwrap_or_default(),
-    ),
+/// Creates `props` under `name` and returns the message of the configuration
+/// error that refuses it.
+fn refusal(system: &mut ActorSystem, props: &Props, name: &str) -> String {
+  match system.try_actor_of(props.clone(), Some(name)) {
+    | Err(ActorCreationError::Configuration(error)) => error.to_string(),
+    | other => panic!("the creation of {name} must be refused by its configuration: {other:?}"),
   }
 }
 
@@ -347,22 +337,17 @@ fn a_consistent_hashing_section_refuses_another_kind_of_router() {
     ("/pool", consistent_hashing(RouterSelection::ConsistentHashingPool)),
     ("/group", consistent_hashing(RouterSelection::ConsistentHashingGroup)),
   ]);
+  let round_robin_pool = Props::empty().with_router(pool(2));
+  let round_robin_group =
+    Props::empty().with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, vec!["/user/a".into()]));
 
-  let pool = creation_panic(&mut system, Props::empty().with_router(pool(2)), "pool");
-  let group = creation_panic(
-    &mut system,
-    Props::empty().with_group_router(GroupRouterConfig::new(GroupKind::RoundRobin, vec!["/user/a".into()])),
-    "group",
-  );
-
-  assert!(
-    pool.as_deref().is_some_and(|message| message.starts_with("Expected ConsistentHashingPool, got [")),
-    "{pool:?}"
-  );
-  assert!(
-    group.as_deref().is_some_and(|message| message.starts_with("Expected ConsistentHashingGroup, got [")),
-    "{group:?}"
-  );
+  // The second creation is refused for its router again: the first one left no name behind.
+  for _ in 0..2 {
+    let pool = refusal(&mut system, &round_robin_pool, "pool");
+    let group = refusal(&mut system, &round_robin_group, "group");
+    assert!(pool.starts_with("Expected ConsistentHashingPool, got ["), "{pool}");
+    assert!(group.starts_with("Expected ConsistentHashingGroup, got ["), "{group}");
+  }
   let (props, _) = recorder();
   assert!(system.try_actor_of(props, Some("after")).is_ok(), "the system still creates actors");
 }
@@ -375,6 +360,11 @@ fn a_consistent_hashing_section_takes_from_config_and_the_same_router() {
   ]);
   let same = RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 0 }, 2);
 
-  assert_eq!(creation_panic(&mut system, Props::empty().with_from_config(FromConfig::default()), "from-config"), None);
-  assert_eq!(creation_panic(&mut system, Props::empty().with_router(same), "same"), None);
+  for (name, props) in [
+    ("from-config", Props::empty().with_from_config(FromConfig::default())),
+    ("same", Props::empty().with_router(same)),
+  ] {
+    let created = system.try_actor_of(props, Some(name));
+    assert!(created.is_ok(), "the creation of {name} was refused: {created:?}");
+  }
 }

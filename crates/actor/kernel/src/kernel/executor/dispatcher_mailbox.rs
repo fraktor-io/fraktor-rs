@@ -245,12 +245,17 @@ impl SharedTables {
   /// (`DispatcherSameAsParent`) against an explicit `parent_dispatcher` when
   /// the parent cell is not yet registered (such as pool routees prepared
   /// before their router head is installed).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when the deployed router does not layer
+  /// over the one of `props`.
   pub(super) fn resolve_deployed_props_with_parent_dispatcher(
     &self,
     props: Props,
     path: &ActorPath,
     parent_dispatcher: Option<&str>,
-  ) -> Props {
+  ) -> Result<Props, ConfigurationError> {
     let deploy = self.deployer.deployment_for(path);
     Self::overridden_props(props, deploy, parent_dispatcher)
   }
@@ -258,10 +263,19 @@ impl SharedTables {
   /// Applies `deploy` (when present) to `props` and resolves `..`
   /// (`DispatcherSameAsParent`) against `parent_dispatcher`, matching
   /// `ActorRefProvider.scala:686-709`.
-  pub(super) fn overridden_props(props: Props, deploy: Option<Deploy>, parent_dispatcher: Option<&str>) -> Props {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when the router of `deploy` does not layer
+  /// over the one of `props` (`ActorRefProvider.scala:728-731`).
+  pub(super) fn overridden_props(
+    props: Props,
+    deploy: Option<Deploy>,
+    parent_dispatcher: Option<&str>,
+  ) -> Result<Props, ConfigurationError> {
     match deploy {
       | Some(deploy) => deploy.applied_props_with_parent(props, parent_dispatcher),
-      | None => Self::apply_parent_inheritance(props, parent_dispatcher),
+      | None => Ok(Self::apply_parent_inheritance(props, parent_dispatcher)),
     }
   }
 

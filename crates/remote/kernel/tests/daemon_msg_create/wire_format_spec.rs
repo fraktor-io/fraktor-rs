@@ -271,7 +271,7 @@ fn daemon_msg_create_keeps_the_scope_of_the_recipe_as_it_is() {
   let local = Deploy { scope: LocalScope.into(), ..Deploy::default() };
   let rack = Deploy { scope: DeploySetting::Given(shared(RackScope(7))), ..Deploy::default() };
   let props = node.factories.props(ANY_ACTOR, vec![]).expect("a registered class");
-  let props = props.with_deploy(&local).with_deploy(&rack);
+  let props = props.with_deploy(&local).expect("the routers layer").with_deploy(&rack).expect("the routers layer");
   assert_eq!(props.props().deploy().scope, rack.scope, "the rack is kept over a scope");
   let bytes = node.write(&DaemonMsgCreate::new(props, Deploy::default(), "foo", node.system.dead_letters()));
   let read = node.read(&bytes).expect("a bound serializer");

@@ -19,7 +19,7 @@
 use alloc::{collections::BTreeSet, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{deploy::Deploy, Props},
+  actor::{deploy::Deploy, error::ConfigurationError, Props},
   message::Message,
 };
 
@@ -57,10 +57,14 @@ impl RemoteProps {
   }
 
   /// Layers `deploy` over the deployment of the recipe, as [`Props::with_deploy`] does.
-  #[must_use]
-  pub fn with_deploy(mut self, deploy: &Deploy) -> Self {
-    self.props = self.props.with_deploy(deploy);
-    self
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when `deploy` names a consistent-hashing router that does not
+  /// layer over the router of the recipe.
+  pub fn with_deploy(mut self, deploy: &Deploy) -> Result<Self, ConfigurationError> {
+    self.props = self.props.with_deploy(deploy)?;
+    Ok(self)
   }
 
   /// Replaces the deployment of the recipe, as [`Props::with_replaced_deploy`] does.

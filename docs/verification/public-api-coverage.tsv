@@ -3129,7 +3129,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Props::new<F, A>(factory: F) -> Self
 pub fn fraktor_actor_kernel::kernel::actor::Props::router(&self) -> Option<&RouterConfig>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::tags(&self) -> &BTreeSet<String>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_context<F, A>(factory: F) -> Self where F: Fn(&mut ActorContext<'_>) -> A + Send + Sync + 'static, A: Actor + 'static	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::Props::with_deploy(self, deploy: &Deploy) -> Self	deploy-fallback
+pub fn fraktor_actor_kernel::kernel::actor::Props::with_deploy(self, deploy: &Deploy) -> Result<Self, ConfigurationError>	deploy-fallback
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_dispatcher(mut self, name: &str) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_from_config(mut self, from_config: FromConfig) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_group_router(mut self, router: GroupRouterConfig) -> Self	gap-actor-executor
@@ -6633,7 +6633,7 @@ pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDe
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::is_allowed(&self, canonical_name: &str) -> bool	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::args(&self) -> &[Message]	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::class_name(&self) -> &str	remote-daemon-msg-create
-pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Result<Self, ConfigurationError>	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_tags(mut self, tags: BTreeSet<String>) -> Self	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_caused_type<T: Throwable + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn (String) -> T, from_text_and_cause: fn (String, ActorError) -> T) -> Self	remote-throwable
 pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_type<T: Throwable + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn (String) -> T) -> Self	remote-throwable

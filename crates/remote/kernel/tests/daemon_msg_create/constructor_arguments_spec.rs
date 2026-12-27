@@ -134,7 +134,7 @@ fn daemon_msg_create_with_deploy_and_router() {
       scope: remote("host2", 1922),
       ..Deploy::default()
     };
-    let props = props(&node, MY_ACTOR, vec![]).with_deploy(&first);
+    let props = props(&node, MY_ACTOR, vec![]).with_deploy(&first).expect("the routers layer");
     let read = verify(&mut node, props, second);
     assert_eq!(read.props().props().dispatcher(), Some("mydispatcher"));
   }
@@ -199,6 +199,7 @@ fn daemon_msg_create_replaces_the_deployment_of_the_factory() {
     };
     let props = Props::new(|| EmptyActor)
       .with_deploy(&deploy)
+      .expect("the routers layer")
       .with_router(RouterConfig::new(PoolKind::RoundRobin, 5))
       .with_dispatcher("receiver-dispatcher")
       .with_mailbox("receiver-mailbox")
@@ -217,7 +218,7 @@ fn daemon_msg_create_replaces_the_deployment_of_the_factory() {
     ..Deploy::default()
   };
   for deploy in [Deploy::default(), routed] {
-    let props = props(&sender, MY_ACTOR, vec![]).with_deploy(&deploy);
+    let props = props(&sender, MY_ACTOR, vec![]).with_deploy(&deploy).expect("the routers layer");
     let sent = DaemonMsgCreate::new(props, Deploy::default(), "foo", receiver.system.dead_letters());
     let read = receiver.round_trip(&sent);
     assert_eq!(read.props().props().deploy(), sent.props().props().deploy());

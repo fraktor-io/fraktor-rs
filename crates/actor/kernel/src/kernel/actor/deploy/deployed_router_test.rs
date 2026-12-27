@@ -14,7 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{string::String, vec};
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec,
+};
 
 use super::DeployedRouter;
 use crate::kernel::actor::deploy::DefaultResizer;
@@ -158,12 +162,45 @@ fn exploring_pool() -> DeployedRouter {
 fn an_exploring_resizer_reads_back_equal_and_is_fresh_for_each_layering() {
   let deploy = Deploy { router: exploring_pool(), ..Deploy::default() };
 
-  let first = Props::empty().with_deploy(&deploy);
-  let second = Props::empty().with_deploy(&deploy);
+  let first = Props::empty().with_deploy(&deploy).expect("the routers layer");
+  let second = Props::empty().with_deploy(&deploy).expect("the routers layer");
   let shared = first.clone();
 
   assert_eq!(first.deploy().router, deploy.router);
   let resizer = |props: &Props| props.router().and_then(RouterConfig::shared_resizer).cloned().expect("a resizer");
   assert!(!Arc::ptr_eq(&resizer(&first), &resizer(&second)), "each layering explores on its own");
   assert!(Arc::ptr_eq(&resizer(&first), &resizer(&shared)), "one recipe shares its pool");
+}
+
+// `ConsistentHashingPool.withFallback` and `ConsistentHashingGroup.withFallback` take `FromConfig`,
+// `NoRouter` and their own kind, and refuse every other router (`ConsistentHashing.scala:357-361, 427-431`).
+#[test]
+fn a_consistent_hashing_router_layers_over_its_own_kind_only() {
+  let hashing_pool = || RouterConfig::new(PoolKind::ConsistentHashing { virtual_nodes_factor: 0 }, 2);
+  let group = |kind| GroupRouterConfig::new(kind, vec![String::from("/user/a")]);
+  let hashing_group = || group(GroupKind::ConsistentHashing { virtual_nodes_factor: 0 });
+  let pool = Deploy { router: DeployedRouter::PoolConfig(hashing_pool()), ..Deploy::default() };
+  let paths = Deploy { router: DeployedRouter::GroupConfig(hashing_group()), ..Deploy::default() };
+  let refusal = |props: &Props, deploy: &Deploy| props.clone().with_deploy(deploy).err().map(|error| error.to_string());
+
+  for props in [Props::empty(), Props::empty().with_from_config(FromConfig::default())] {
+    assert_eq!((refusal(&props, &pool), refusal(&props, &paths)), (None, None));
+  }
+  let others = [
+    Props::empty().with_router(code_pool(2)),
+    Props::empty().with_router(RouterConfig::new(PoolKind::Balancing, 2)),
+    Props::empty().with_group_router(group(GroupKind::RoundRobin)),
+  ];
+  for props in &others {
+    for (deploy, expected) in [(&pool, "ConsistentHashingPool"), (&paths, "ConsistentHashingGroup")] {
+      let refusal = refusal(props, deploy).expect("another kind of router is refused");
+      assert!(refusal.starts_with(&format!("Expected {expected}, got [")), "{refusal}");
+      assert_eq!(props.clone().with_replaced_deploy(deploy).deploy().router, deploy.router);
+    }
+  }
+  let own_pool = Props::empty().with_router(hashing_pool());
+  let own_group = Props::empty().with_group_router(hashing_group());
+  assert_eq!((refusal(&own_pool, &pool), refusal(&own_group, &paths)), (None, None));
+  assert!(refusal(&own_pool, &paths).is_some_and(|message| message.starts_with("Expected ConsistentHashingGroup")));
+  assert!(refusal(&own_group, &pool).is_some_and(|message| message.starts_with("Expected ConsistentHashingPool")));
 }

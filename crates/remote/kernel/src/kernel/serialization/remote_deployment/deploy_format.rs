@@ -95,7 +95,7 @@ impl<'a> DeployFormat<'a> {
       | DeployedRouter::PoolConfig(pool) => Ok(Some(Message::new(pool.clone()))),
       | DeployedRouter::Pool { .. } => {
         // A recipe holds the pool of a section as the one built in code, which is what the wire has.
-        let props = Props::empty().with_deploy(&Deploy { router: router.clone(), ..Deploy::default() });
+        let props = Props::empty().with_replaced_deploy(&Deploy { router: router.clone(), ..Deploy::default() });
         Ok(props.router().cloned().map(Message::new))
       },
       | DeployedRouter::Group { .. } | DeployedRouter::GroupConfig(_) => Err(Self::unbound("Group")),
