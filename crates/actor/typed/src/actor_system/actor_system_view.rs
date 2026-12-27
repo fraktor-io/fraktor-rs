@@ -62,7 +62,10 @@ pub trait ActorSystemView {
   /// with the same conditions: a classic system that did not select
   /// [`Receptionist::preparation`](crate::receptionist::Receptionist::preparation)
   /// panics on a concurrent first access on an execution host that cannot
-  /// wait, and selecting the preparation avoids it.
+  /// wait, and selecting the preparation avoids it. An actor of a classic system
+  /// that has a [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup) and
+  /// was neither prepared nor converted with `to_typed` panics too, because the
+  /// setup needs the typed system.
   fn receptionist(&self) -> ActorRef<ReceptionistCommand>;
 
   /// Returns the main event stream of this system, which accepts

@@ -11,6 +11,9 @@ current_behavior: >-
   `ClassicActorSystemOps::spawn` and `spawn_anonymous` start the actor in both cases, as in Pekko. Where Pekko
   throws the kept failure from `context.system`, `ActorContext::system` still returns the view of the system,
   whose name, receptionist and event stream do not need the adapter, and its `as_typed_system` returns `None`.
+  With a `ReceptionistSetup` (#2502) the receptionist does need the adapter, because the factory gets the typed
+  system: until the classic system has been converted, `receptionist` of that view panics with
+  `TypedSystemNotCreated`, calls no factory and keeps no failure, so an access after the conversion succeeds.
   `ClassicActorSystemOps::to_typed` returns the kept failure. The adapter only wraps handles that exist, so
   its creation fails only when it panics.
   `conversions_report_an_adapter_in_the_making_and_a_failed_one` in

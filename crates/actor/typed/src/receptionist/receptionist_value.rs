@@ -17,6 +17,7 @@
 //! The receptionist extension and the constructors for its commands.
 
 use alloc::{string::ToString, sync::Arc};
+use core::convert::Infallible;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -29,10 +30,15 @@ use fraktor_actor_kernel::kernel::{
 
 use crate::{
   actor_ref::ActorRef,
+  actor_system::ActorSystem,
   adapter::{classic::ClassicActorSystemOps, PropsAdapter},
+  extension::TypedExtensionRegistry,
   internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
   props::Props,
-  receptionist::{id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey},
+  receptionist::{
+    id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, ReceptionistSetup, Registered,
+    ServiceKey,
+  },
 };
 
 /// System extension that provides the entry point for publishing and
@@ -46,7 +52,20 @@ pub struct Receptionist {
 impl Extension for Receptionist {}
 
 impl Receptionist {
+  /// Creates a receptionist whose commands go to `actor`.
+  ///
+  /// Mirrors a subclass of Pekko's abstract `Receptionist`, which has to supply
+  /// `ref` alone (`Receptionist.scala:32-34`). A system uses it when a
+  /// [`ReceptionistSetup`] returns it.
+  #[must_use]
+  pub const fn new(actor: ActorRef<ReceptionistCommand>) -> Self {
+    Self { actor }
+  }
+
   /// Returns the receptionist extension of the given system.
+  ///
+  /// It is the one that the [`ReceptionistSetup`] of the system makes, or the
+  /// local receptionist without such a setup.
   ///
   /// A system built by the typed constructors prepares its receptionist
   /// while it starts, so every access shares it. A classic system that did
@@ -61,14 +80,45 @@ impl Receptionist {
   ///
   /// # Panics
   ///
-  /// Panics when the system cannot start its receptionist, or when another
-  /// caller is starting it on a host that cannot wait for the result.
+  /// Panics when the system cannot start its receptionist, when the factory of
+  /// its [`ReceptionistSetup`] fails, or when another caller is starting it on a
+  /// host that cannot wait for the result.
   pub fn get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self> {
-    Self::for_system(&system.classic_system().downgrade())
+    let classic = system.classic_system();
+    Self::shared(&classic.downgrade(), || classic.to_typed())
   }
 
+  /// Returns the receptionist of the system of an actor, which holds no handle
+  /// that could create the typed view of its system.
+  ///
+  /// A [`ReceptionistSetup`] needs that view. Without it, this panics before the
+  /// creation begins, so that an access after the conversion still succeeds.
   pub(crate) fn for_system(system: &WeakActorSystem) -> Arc<Self> {
-    system.register_typed_extension_with(&ReceptionistId, Self::create).unwrap_or_else(|error| panic!("{error}"))
+    let typed_system = || {
+      TypedExtensionRegistry::try_for_weak(system)?.typed_system().ok_or_else(|| {
+        ExtensionError::new(
+          "TypedSystemNotCreated",
+          "convert the system with `to_typed` before its actors use a `ReceptionistSetup`",
+        )
+      })
+    };
+    if Self::replacement(system).is_some() {
+      typed_system().map(drop).unwrap_or_else(|error| panic!("{error}"));
+    }
+    Self::shared(system, typed_system)
+  }
+
+  fn shared(
+    system: &WeakActorSystem,
+    typed_system: impl FnOnce() -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>,
+  ) -> Arc<Self> {
+    system
+      .register_typed_extension_with(&ReceptionistId, |system| Self::create(system, typed_system))
+      .unwrap_or_else(|error| panic!("{error}"))
+  }
+
+  fn replacement(system: &WeakActorSystem) -> Option<ReceptionistSetup> {
+    system.read_setup(|setup| setup.get::<ReceptionistSetup>().cloned()).flatten()
   }
 
   /// Returns the setup that makes a system create its typed adapter and start
@@ -93,8 +143,24 @@ impl Receptionist {
   /// `reference.conf:36`): it creates the adapter and then loads the typed
   /// extensions, of which the receptionist is one (`reference.conf:21`).
   pub(crate) fn prepare(system: &ClassicActorSystem) -> Result<(), ExtensionError> {
-    system.to_typed()?;
-    system.downgrade().register_typed_extension_with(&ReceptionistId, Self::create).map(drop)
+    let typed_system = system.to_typed()?;
+    let create = |system: &WeakActorSystem| Self::create(system, || Ok(typed_system));
+    system.downgrade().register_typed_extension_with(&ReceptionistId, create).map(drop)
+  }
+
+  /// Makes the receptionist with the [`ReceptionistSetup`] of the system, or
+  /// starts the local one without it.
+  ///
+  /// Mirrors `createExtensionInstance` (`ExtensionsImpl.scala:99-104`), where a
+  /// setup wins over the factory of the extension.
+  pub(super) fn create(
+    system: &WeakActorSystem,
+    typed_system: impl FnOnce() -> Result<Arc<ActorSystem<Infallible>>, ExtensionError>,
+  ) -> Result<Self, ExtensionError> {
+    match Self::replacement(system) {
+      | Some(setup) => setup.create_receptionist(&*typed_system()?),
+      | None => Self::start_local(system),
+    }
   }
 
   /// Starts the local receptionist below `/system`.
@@ -103,13 +169,13 @@ impl Receptionist {
   /// `internalSystemActorOf` goes through `PropsAdapter`
   /// (`scaladsl/adapter/PropsAdapter.scala:32-36`). The adapter applies stop
   /// supervision and keeps the deployment on the internal dispatcher.
-  pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
+  fn start_local(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
     let deploy = Props::empty().with_dispatcher_from_config(INTERNAL_DISPATCHER_ID);
     let props = PropsAdapter::props(LocalReceptionist::behavior(), &deploy);
     let actor = system
       .system_actor_of(props, "localReceptionist")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor))) })
+    Ok(Self::new(ActorRef::new(Arc::new(ClassicRef::new(actor)))))
   }
 
   /// Returns the actor that handles this system's receptionist commands.

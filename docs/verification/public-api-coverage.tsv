@@ -573,6 +573,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed::receptionist::Receptionist::new(actor: ActorRef<ReceptionistCommand>) -> Self	typed-receptionist-setup
 pub const fn fraktor_actor_typed_domain::ChunkCollection::decide(first: bool, last: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool, resending: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide_without_resend(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
@@ -5129,6 +5130,7 @@ pub fn fraktor_actor_typed::receptionist::Receptionist::preparation() -> Extensi
 pub fn fraktor_actor_typed::receptionist::Receptionist::register<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> ReceptionistCommand	typed-receptionist
 pub fn fraktor_actor_typed::receptionist::Receptionist::register_with_reply<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>, reply_to: ActorRef<Registered>) -> ReceptionistCommand	typed-receptionist
 pub fn fraktor_actor_typed::receptionist::Receptionist::subscribe<T>(key: &ServiceKey<T>, subscriber: ActorRef<Listing>) -> ReceptionistCommand	typed-receptionist
+pub fn fraktor_actor_typed::receptionist::ReceptionistSetup::new<F>(factory: F) -> Self where F: Fn(&ActorSystem<Infallible>) -> Result<Receptionist, ExtensionError> + Send + Sync + 'static	typed-receptionist-setup
 pub fn fraktor_actor_typed::receptionist::Registered::is_for_key<T>(&self, key: &ServiceKey<T>) -> bool	data-value
 pub fn fraktor_actor_typed::receptionist::Registered::key(&self) -> &ServiceKeyId	data-value
 pub fn fraktor_actor_typed::receptionist::Registered::new<T: Send + 'static>(key: &ServiceKey<T>, instance: ActorRef<T>) -> Self	data-value
@@ -11459,6 +11461,7 @@ pub struct fraktor_actor_typed::receptionist::Deregistered	data-value
 pub struct fraktor_actor_typed::receptionist::Listing	data-value
 pub struct fraktor_actor_typed::receptionist::Receptionist	data-value
 pub struct fraktor_actor_typed::receptionist::ReceptionistCommand	data-value
+pub struct fraktor_actor_typed::receptionist::ReceptionistSetup	typed-receptionist-setup
 pub struct fraktor_actor_typed::receptionist::Registered	data-value
 pub struct fraktor_actor_typed::receptionist::ServiceKey<T>	data-value
 pub struct fraktor_actor_typed::receptionist::ServiceKeyId	data-value

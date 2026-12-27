@@ -25,7 +25,7 @@ pub use restart_stash_capacity::RestartStashCapacity;
 pub use settings::Settings;
 
 use alloc::{boxed::Box, sync::Arc, vec};
-use core::{any::Any, convert::Infallible};
+use core::{any::Any, convert::Infallible, error::Error};
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 #[cfg(feature = "blocking-api")]
@@ -176,6 +176,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// Returns [`ExtensionError`] when an extension cannot be created, or when
   /// the kernel cannot start the system, such as when it has no monotonic clock.
+  /// The error of a [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup)
+  /// comes back as its factory returned it.
   ///
   /// # Panics
   ///
@@ -188,6 +190,7 @@ impl<T: Send + 'static> ActorSystem<T> {
     setup: ActorSystemSetup,
   ) -> Result<Self, ExtensionError> {
     Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, Props::empty())
+      .map_err(|error| error.source().and_then(<dyn Error>::downcast_ref::<ExtensionError>).cloned().unwrap_or(error))
   }
 
   fn start_with_setup_and_props(
@@ -342,7 +345,9 @@ impl<T: Send + 'static> ActorSystem<T> {
 
   /// Returns the actor that registers and discovers services in this system.
   ///
-  /// Mirrors `ActorSystem.receptionist`.
+  /// Mirrors `ActorSystem.receptionist`. A
+  /// [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup) in the setup of
+  /// the system replaces it.
   ///
   /// A system built by the typed constructors prepares its receptionist
   /// while it starts, so every access shares it. A classic system that did
@@ -357,8 +362,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Panics
   ///
-  /// Panics when the kernel cannot create the receptionist, or when another
-  /// caller is starting it on a host that cannot wait for the result.
+  /// Panics when the kernel cannot create the receptionist, when the factory of
+  /// a [`ReceptionistSetup`](crate::receptionist::ReceptionistSetup) fails, or when
+  /// another caller is starting it on a host that cannot wait for the result.
   pub fn receptionist(&self) -> ActorRef<ReceptionistCommand> {
     Receptionist::get(self).actor_ref().clone()
   }
