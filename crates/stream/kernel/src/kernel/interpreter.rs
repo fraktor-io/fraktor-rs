@@ -18,9 +18,12 @@
 
 mod connection;
 mod connection_snapshot_state;
+mod element_cell;
+mod element_payload;
 mod graph_interpreter;
 mod running_interpreter_snapshot;
 mod stage_error_log;
+mod typed_cell;
 
 pub use connection::Connection;
 pub use connection_snapshot_state::ConnectionSnapshotState;

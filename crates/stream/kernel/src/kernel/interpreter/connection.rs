@@ -17,20 +17,31 @@
 //! Connection between an upstream outlet and downstream inlet (`GraphInterpreter.Connection`).
 
 use alloc::boxed::Box;
-use core::any::Any;
+use core::{any::Any, mem};
 
 use fraktor_stream_kernel_domain::port::{PortChaseState, PortState};
 
+use super::{element_cell::ElementCell, element_payload::ElementPayload, typed_cell::TypedCell};
 use crate::kernel::error::StreamError;
+
+#[cfg(test)]
+#[path = "connection_test.rs"]
+mod tests;
 
 /// Owns the [`PortState`], chasing flags, in-flight element slot, and error/cancel causes for one
 /// edge.
+///
+/// Pekko overwrites one field with each element (`GraphInterpreter.scala:127`). A connection does the
+/// same with one cell that it allocates for the first element that a stage pushes with its type. The
+/// cell is in a slot while it holds an element, and in `spare` while it is empty.
 pub struct Connection {
   port_state: PortState,
   chased_push: bool,
   chased_pull: bool,
-  slot: Option<Box<dyn Any + Send>>,
-  delivered_slot: Option<Box<dyn Any + Send>>,
+  slot: Option<ElementPayload>,
+  delivered_slot: Option<ElementPayload>,
+  /// The empty cell for the next element, as long as a stage owns the connection.
+  spare: Option<Box<dyn ElementCell>>,
   failure: Option<StreamError>,
   cancel_cause: Option<StreamError>,
   queued: bool,
@@ -51,6 +62,7 @@ impl Connection {
       chased_pull: false,
       slot: None,
       delivered_slot: None,
+      spare: None,
       failure: None,
       cancel_cause: None,
       queued: false,
@@ -120,12 +132,29 @@ impl Connection {
 
   /// Stores a pushed element in the pending slot until `deliver_push` makes it grabbable.
   pub fn set_slot(&mut self, elem: Option<Box<dyn Any + Send>>) {
-    self.slot = elem;
+    self.replace_slot(elem.map(ElementPayload::Boxed));
+  }
+
+  /// Like [`set_slot`](Self::set_slot) for an element whose type is known. It goes into the cell of
+  /// this connection if it is of the cell's type.
+  pub(crate) fn put<T: Send + 'static>(&mut self, element: T) {
+    let payload = if TypedCell::<T>::IS_REUSED {
+      ElementPayload::Cell(self.filled_cell(element))
+    } else {
+      ElementPayload::Boxed(Box::new(element))
+    };
+    self.replace_slot(Some(payload));
+  }
+
+  /// Drops the pending element, if there is one.
+  pub(crate) fn discard_pending(&mut self) {
+    self.replace_slot(None);
   }
 
   /// Moves the pending pushed element into the delivered slot for downstream `grab`.
   pub fn deliver_slot(&mut self) {
-    self.delivered_slot = self.slot.take();
+    let ungrabbed = mem::replace(&mut self.delivered_slot, self.slot.take());
+    self.discard(ungrabbed);
   }
 
   /// Returns whether a delivered element is waiting to be grabbed.
@@ -142,13 +171,33 @@ impl Connection {
 
   /// Takes the delivered element from the connection slot (only after `deliver_push`).
   pub fn take_delivered_slot(&mut self) -> Option<Box<dyn Any + Send>> {
-    self.delivered_slot.take()
+    match self.delivered_slot.take()? {
+      | ElementPayload::Boxed(element) => Some(element),
+      | ElementPayload::Cell(mut cell) => {
+        let element = cell.take_erased();
+        self.keep(cell);
+        element
+      },
+    }
+  }
+
+  /// Takes the delivered element if it is in a cell for `T`. It stays where it is otherwise.
+  pub(crate) fn take<T: Send + 'static>(&mut self) -> Option<T> {
+    let Some(ElementPayload::Cell(cell)) = &mut self.delivered_slot else {
+      return None;
+    };
+    let element = cell.as_any_mut().downcast_mut::<TypedCell<T>>()?.take();
+    if let Some(ElementPayload::Cell(emptied)) = self.delivered_slot.take() {
+      self.keep(emptied);
+    }
+    element
   }
 
   /// Clears any ungrabbed delivered element (on `pull`, `GraphInterpreterPortsSpec:98-110`, and on
   /// the cancellation of an open upstream, `:685-715`).
   pub fn clear_delivered_slot(&mut self) {
-    self.delivered_slot = None;
+    let ungrabbed = self.delivered_slot.take();
+    self.discard(ungrabbed);
   }
 
   /// Stores the upstream failure cause.
@@ -204,8 +253,11 @@ impl Connection {
     if self.out_owner.is_some_and(|(s, _)| s == stage_id) {
       self.out_owner = None;
     }
-    if self.in_owner.is_none() && self.out_owner.is_none() && !self.has_available_element() {
-      self.slot = None;
+    if !self.has_owner() {
+      self.spare = None;
+      if !self.has_available_element() {
+        self.discard_pending();
+      }
     }
   }
 
@@ -213,12 +265,48 @@ impl Connection {
   pub fn clear_all(&mut self) {
     self.in_owner = None;
     self.out_owner = None;
-    self.slot = None;
-    self.delivered_slot = None;
+    self.spare = None;
+    self.discard_pending();
+    self.clear_delivered_slot();
     self.failure = None;
     self.cancel_cause = None;
     self.queued = false;
     self.chased_push = false;
     self.chased_pull = false;
+  }
+
+  const fn has_owner(&self) -> bool {
+    self.in_owner.is_some() || self.out_owner.is_some()
+  }
+
+  fn replace_slot(&mut self, payload: Option<ElementPayload>) {
+    let overwritten = mem::replace(&mut self.slot, payload);
+    self.discard(overwritten);
+  }
+
+  /// Returns the spare cell with `element` in it, or a new cell if the spare is for another type.
+  fn filled_cell<T: Send + 'static>(&mut self, element: T) -> Box<dyn ElementCell> {
+    if let Some(mut spare) = self.spare.take() {
+      if let Some(cell) = spare.as_any_mut().downcast_mut::<TypedCell<T>>() {
+        cell.put(element);
+        return spare;
+      }
+    }
+    Box::new(TypedCell::new(element))
+  }
+
+  /// Drops the element of `payload`, which has left its slot, and keeps its cell.
+  fn discard(&mut self, payload: Option<ElementPayload>) {
+    if let Some(ElementPayload::Cell(mut cell)) = payload {
+      cell.clear();
+      self.keep(cell);
+    }
+  }
+
+  /// Keeps an empty cell for the next push. Nobody pushes to a connection without an owner.
+  fn keep(&mut self, cell: Box<dyn ElementCell>) {
+    if self.has_owner() {
+      self.spare = Some(cell);
+    }
   }
 }

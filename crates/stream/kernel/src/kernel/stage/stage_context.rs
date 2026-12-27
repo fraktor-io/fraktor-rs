@@ -194,7 +194,7 @@ impl<'a> StageContext<'a> {
   /// # Errors
   /// Returns a protocol error if the outlet is closed or downstream has not pulled.
   pub fn push<T: Send + 'static>(&mut self, outlet: OutletId, element: T) -> Result<(), PortProtocolError> {
-    self.push_any(outlet, Box::new(element))
+    self.push_with(outlet, |connection| connection.put(element))
   }
 
   /// Pushes a type-erased element on `outlet`.
@@ -202,11 +202,16 @@ impl<'a> StageContext<'a> {
   /// # Errors
   /// Returns a protocol error if the outlet is closed or downstream has not pulled.
   pub fn push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError> {
+    self.push_with(outlet, |connection| connection.set_slot(Some(element)))
+  }
+
+  /// Runs `store`, which holds the element, unless the downstream has cancelled.
+  fn push_with(&mut self, outlet: OutletId, store: impl FnOnce(&mut Connection)) -> Result<(), PortProtocolError> {
     let conn_id = self.out_connections[outlet.index()];
     let transition = self.connections[conn_id].port_state().push_out()?;
     self.connections[conn_id].set_port_state(transition.state);
     if transition.enqueue {
-      self.connections[conn_id].set_slot(Some(element));
+      store(&mut self.connections[conn_id]);
       if self.chased_push.is_none() {
         if let Some(next_budget) = self.chase_budget.try_consume() {
           *self.chase_budget = next_budget;
@@ -316,7 +321,10 @@ impl<'a> StageContext<'a> {
   /// # Errors
   /// Returns an error if the inlet has no element or the element is not of type `T`.
   pub fn grab<T: Send + 'static>(&mut self, inlet: InletId) -> Result<T, StreamError> {
-    self.grab_boxed(inlet).map(|element| *element)
+    match self.connections[self.in_connections[inlet.index()]].take() {
+      | Some(element) => Ok(element),
+      | None => self.grab_boxed(inlet).map(|element| *element),
+    }
   }
 
   /// Like [`grab`](Self::grab), but leaves the element in its box, so that a stage that does not
@@ -439,7 +447,7 @@ impl<'a> StageContext<'a> {
       *self.chased_pull = None;
     }
     self.connections[conn_id].set_port_chase_state(tr.state);
-    self.connections[conn_id].set_slot(None);
+    self.connections[conn_id].discard_pending();
     if chase_state.port.cancel_discards_element() {
       self.connections[conn_id].set_cancel_cause(cause);
       self.connections[conn_id].clear_delivered_slot();
