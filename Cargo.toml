@@ -12,6 +12,7 @@ members = [
     "crates/actor/typed-domain",
     "crates/config/domain",
     "crates/config/kernel",
+    "crates/coordination",
     "crates/edge/adaptor-tokio",
     "crates/edge/bundle",
     "crates/edge/domain",
@@ -70,6 +71,7 @@ fraktor-actor-typed = { version = "0.0.0", path = "crates/actor/typed" }
 fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/actor/typed-domain" }
 fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }
 fraktor-config-kernel = { version = "0.0.0", path = "crates/config/kernel" }
+fraktor-coordination = { version = "0.0.0", path = "crates/coordination" }
 fraktor-edge = { version = "0.0.0", path = "crates/edge/bundle" }
 fraktor-edge-adaptor-tokio = { version = "0.0.0", path = "crates/edge/adaptor-tokio" }
 fraktor-edge-domain = { version = "0.0.0", path = "crates/edge/domain" }

@@ -1,0 +1,7 @@
+import LeaseHeartbeat
+#print axioms LeaseHeartbeat.Proofs.heartbeat_interval_spec
+#print axioms LeaseHeartbeat.Proofs.configured_is_accepted_iff
+#print axioms LeaseHeartbeat.Proofs.configured_is_kept
+#print axioms LeaseHeartbeat.Proofs.derived_is_refused_iff
+#print axioms LeaseHeartbeat.Proofs.derived_is_a_tenth_or_five_seconds
+#print axioms LeaseHeartbeat.Proofs.two_heartbeats_fit
