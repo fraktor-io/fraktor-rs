@@ -14,7 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{CellReuse, ChaseBudget, DriverResumeDecision, EventBudget};
+use super::{
+  CellReuse, ChaseBudget, DriverResumeDecision, EventBudget, StagePanicDecision, StagePanicMoment, StagePanicVerdict,
+};
 
 #[test]
 fn zero_event_budget_is_already_exhausted() {
@@ -93,5 +95,34 @@ fn driver_resume_decision_clears_when_stopped_and_arms_when_exhausted_with_work(
 fn only_elements_of_one_to_64_bytes_reuse_a_cell() {
   for (element_size, expected) in [(0, false), (1, true), (63, true), (64, true), (65, false), (usize::MAX, false)] {
     assert_eq!(CellReuse::is_reused(element_size), expected, "element_size={element_size}");
+  }
+}
+
+#[test]
+fn a_panic_is_classified_by_its_moment_and_the_running_stage() {
+  use StagePanicMoment::{AsyncCallback, PortEvent, PostStop, PreStart};
+  use StagePanicVerdict::{FailSilently, LogAndFail, ReThrow};
+  let verdict = |moment, active, silent| StagePanicDecision::classify(moment, active, silent).verdict();
+  for silent in [false, true] {
+    for moment in [PreStart, PortEvent, AsyncCallback, PostStop] {
+      assert_eq!(verdict(moment, false, silent), ReThrow, "{moment:?}");
+    }
+    assert_eq!(verdict(PreStart, true, silent), LogAndFail);
+    assert_eq!(verdict(PostStop, true, silent), LogAndFail);
+    assert_eq!(verdict(AsyncCallback, true, silent), FailSilently);
+  }
+  assert_eq!(verdict(PortEvent, true, true), FailSilently);
+  assert_eq!(verdict(PortEvent, true, false), LogAndFail);
+}
+
+#[test]
+fn only_a_resume_that_still_waits_is_removed_from_the_buffer() {
+  for has_limit in [false, true] {
+    for scheduled in [false, true] {
+      for popped in [false, true] {
+        let expected = matches!((has_limit, scheduled, popped), (true, true, false));
+        assert_eq!(DriverResumeDecision::must_remove_queued_resume(has_limit, scheduled, popped), expected);
+      }
+    }
   }
 }
