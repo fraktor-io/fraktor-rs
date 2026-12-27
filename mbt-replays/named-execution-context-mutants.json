@@ -1,28 +1,19 @@
 {
   "spec": "crates/actor/kernel/specs/interface/named_execution_context_contract.qnt",
-  "source": "crates/actor/bundle/tests/dispatcher_named_execution_context_test.rs",
+  "source": "crates/actor/bundle/tests/dispatcher_named_execution_context_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "target_files": [
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
     "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
     "crates/actor/kernel/src/kernel/actor/actor_system/dispatchers.rs",
     "crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
-  "negative_controls": [],
+  "mode": "quint-connect",
   "package": "fraktor-actor",
-  "target": "dispatcher_named_execution_context_test",
-  "test": "named_execution_context_replay_rejects_broken_modes",
-  "job": "check",
-  "step": "cargo test",
-  "fixtures": [
-    "crates/actor/bundle/tests/named_execution_context_skip_builtin_factory_traces.json",
-    "crates/actor/bundle/tests/named_execution_context_slot_before_calling_thread_traces.json",
-    "crates/actor/bundle/tests/named_execution_context_reject_pinned_traces.json",
-    "crates/actor/bundle/tests/named_execution_context_skip_pinned_drop_shutdown_traces.json",
-    "crates/actor/bundle/tests/named_execution_context_shutdown_while_task_running_traces.json",
-    "crates/actor/bundle/tests/named_execution_context_shutdown_while_task_queued_traces.json"
-  ],
-  "generator": "scripts/quint_run_fixtures.py"
+  "target": "dispatcher_named_execution_context_mbt_test",
+  "test": "the_dispatchers_leave_every_broken_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/named_execution_context_contract.qnt",
-  "main": "named_execution_context",
+  "main": "named_execution_context_contract",
   "invariant": "invariant",
   "max_steps": 4,
   "timeout_sec": 60,

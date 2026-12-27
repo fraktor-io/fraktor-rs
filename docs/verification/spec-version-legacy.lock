@@ -225,7 +225,6 @@ crates/actor/kernel/specs/interface/mailbox_selection_contract.qnt
 crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt
 crates/actor/kernel/specs/interface/message_buffer_contract.qnt
 crates/actor/kernel/specs/interface/message_sender_contract.qnt
-crates/actor/kernel/specs/interface/named_execution_context_contract.qnt
 crates/actor/kernel/specs/interface/no_logging_contract.qnt
 crates/actor/kernel/specs/interface/optimal_resizer_stop_exploring_contract.qnt
 crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt

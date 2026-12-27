@@ -23,8 +23,8 @@
 use std::{
   num::NonZeroUsize,
   sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
-    mpsc, Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+    mpsc, Arc,
   },
   thread::{self, ThreadId},
   time::{Duration, Instant},
@@ -33,19 +33,14 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, dispatch_settings::DispatchSettings, scheduler::TaskExecutor,
-    setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props,
-  },
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{
     DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput,
     DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
-  message::Message,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use serde::Deserialize;
 
 const POOLED: &str = "pooled-dispatcher";
 const CALLING_THREAD: &str = "calling-thread-dispatcher";
@@ -196,7 +191,7 @@ fn await_count(system: &mut ActorSystem, counter: &AtomicUsize, target: usize, t
 }
 
 #[test]
-fn pinned_execution_context_shuts_down_after_timeout_and_recreates() {
+fn a_pinned_execution_context_shuts_down_after_its_timeout_with_and_without_a_handle() {
   let created_shared = Arc::new(AtomicUsize::new(0));
   let created_pinned = Arc::new(AtomicUsize::new(0));
   let shutdowns = Arc::new(AtomicUsize::new(0));
@@ -237,10 +232,19 @@ fn pinned_execution_context_shuts_down_after_timeout_and_recreates() {
     await_count(&mut system, &shutdowns, 2, timeout),
     "recreated pinned executor must shut down again after shutdown-timeout"
   );
+
+  let (tx3, rx3) = mpsc::channel();
+  context.execute(Box::new(move || tx3.send(()).expect("ran without a handle")));
+  drop(context);
+  rx3.recv_timeout(timeout).expect("the task outlives the handle");
+  assert!(
+    await_count(&mut system, &shutdowns, 3, timeout),
+    "shutdown-timeout must end the executor that no handle reaches any more"
+  );
 }
 
 #[test]
-fn pinned_execution_context_shuts_down_on_drop_and_system_termination() {
+fn a_dropped_pinned_execution_context_keeps_its_executor_until_the_system_terminates() {
   let created_pinned = Arc::new(AtomicUsize::new(0));
   let shutdowns = Arc::new(AtomicUsize::new(0));
   let counting = Arc::new(CountingPinnedFactory {
@@ -266,13 +270,14 @@ fn pinned_execution_context_shuts_down_on_drop_and_system_termination() {
     drop(ephemeral);
   }
   assert_eq!(created_pinned.load(Ordering::Acquire), 8);
-  assert!(await_count(&mut system, &shutdowns, 8, timeout), "dropping pinned context must shut down its executor");
+  system.run_until_idle();
+  assert_eq!(shutdowns.load(Ordering::Acquire), 0, "only shutdown-timeout ends an idle pinned executor");
 
   let held = system.dispatcher_execution_context(PINNED).expect("held pinned context");
   let (tx, rx) = mpsc::channel();
   held.execute(Box::new(move || tx.send(()).expect("ran")));
   rx.recv_timeout(timeout).expect("held task ran");
-  assert_eq!(shutdowns.load(Ordering::Acquire), 8, "held context stays live before shutdown-timeout");
+  assert_eq!(shutdowns.load(Ordering::Acquire), 0, "held context stays live before shutdown-timeout");
 
   let _termination = system.terminate();
   assert!(
@@ -369,462 +374,4 @@ fn builtin_dispatchers_resolve_through_dedicated_boundary_factories() {
   assert!(internal.starts_with("BuiltinContext-pekko.actor.internal-dispatcher"), "ran on {internal}");
   let blocking = thread_of_a_task(&system, DEFAULT_BLOCKING_IO_DISPATCHER_ID);
   assert!(blocking.starts_with("BuiltinContext-pekko.actor.default-blocking-io-dispatcher"), "ran on {blocking}");
-}
-
-#[derive(Deserialize, PartialEq, Debug, Clone)]
-#[serde(rename_all = "camelCase")]
-struct NamedContextState {
-  action: String,
-  last_id: String,
-  last_target: String,
-  pinned_context_live: bool,
-  pinned_executor_live: bool,
-  pinned_task_state: String,
-  pinned_shutdowns: i64,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct NamedContextTraces {
-  builtin_before_spawn_test: Vec<NamedContextState>,
-  builtin_after_spawn_test: Vec<NamedContextState>,
-  calling_thread_precedence_test: Vec<NamedContextState>,
-  alias_and_unknown_test: Vec<NamedContextState>,
-  pinned_dedicated_test: Vec<NamedContextState>,
-  pinned_drop_idle_shuts_down_test: Vec<NamedContextState>,
-  pinned_task_keeps_executor_alive_until_finish_test: Vec<NamedContextState>,
-  pinned_queued_task_keeps_executor_alive_until_start_and_finish_test: Vec<NamedContextState>,
-  pinned_queued_task_discard_after_drop_shuts_down_once_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SkipBuiltinFactoryTrace {
-  skip_builtin_factory_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SlotBeforeCallingThreadTrace {
-  slot_before_calling_thread_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RejectPinnedTrace {
-  reject_pinned_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SkipPinnedDropShutdownTrace {
-  skip_pinned_drop_shutdown_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ShutdownWhileTaskRunningTrace {
-  shutdown_while_task_running_test: Vec<NamedContextState>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ShutdownWhileTaskQueuedTrace {
-  shutdown_while_task_queued_test: Vec<NamedContextState>,
-}
-
-type QueuedPinnedTask = (Arc<dyn DispatcherExecutor>, Runnable);
-
-struct PinnedTaskGate {
-  enabled: AtomicBool,
-  queued: Mutex<Option<QueuedPinnedTask>>,
-}
-
-impl PinnedTaskGate {
-  fn new() -> Self {
-    Self { enabled: AtomicBool::new(false), queued: Mutex::new(None) }
-  }
-
-  fn set_enabled(&self, enabled: bool) {
-    self.enabled.store(enabled, Ordering::Release);
-  }
-
-  fn enqueue(&self, executor: Arc<dyn DispatcherExecutor>, task: Runnable) {
-    let previous = {
-      let mut slot = self.queued.lock().expect("pinned task gate lock");
-      slot.replace((executor, task))
-    };
-    assert!(previous.is_none(), "expected at most one queued pinned task");
-  }
-
-  fn take(&self) -> Option<QueuedPinnedTask> {
-    self.queued.lock().expect("pinned task gate lock").take()
-  }
-
-  fn start(&self) {
-    let (executor, task) = self.take().expect("queued pinned task");
-    executor.execute(task).expect("start queued pinned task");
-  }
-
-  fn discard(&self) {
-    if let Some((executor, task)) = self.take() {
-      drop(executor);
-      drop(task);
-    }
-  }
-}
-
-struct GatedPinnedExecutor {
-  inner: Arc<dyn DispatcherExecutor>,
-  shutdowns: Arc<AtomicUsize>,
-  gate: Arc<PinnedTaskGate>,
-}
-
-impl DispatcherExecutor for GatedPinnedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    if self.gate.enabled.load(Ordering::Acquire) {
-      self.gate.enqueue(Arc::clone(&self.inner), task);
-      Ok(())
-    } else {
-      self.inner.execute(task)
-    }
-  }
-
-  fn shutdown(&self) {
-    self.shutdowns.fetch_add(1, Ordering::AcqRel);
-    self.inner.shutdown();
-  }
-}
-
-struct GatedPinnedFactory {
-  inner: ThreadPoolExecutorFactory,
-  created_pinned: Arc<AtomicUsize>,
-  shutdowns: Arc<AtomicUsize>,
-  gate: Arc<PinnedTaskGate>,
-}
-
-impl DispatcherExecutorFactory for GatedPinnedFactory {
-  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.inner.create(name)
-  }
-
-  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.created_pinned.fetch_add(1, Ordering::AcqRel);
-    Box::new(GatedPinnedExecutor {
-      inner: Arc::from(self.inner.create_pinned(name)),
-      shutdowns: Arc::clone(&self.shutdowns),
-      gate: Arc::clone(&self.gate),
-    })
-  }
-}
-
-struct NoopActor;
-
-impl Actor for NoopActor {
-  fn receive(&mut self, _ctx: &mut ActorContext<'_>, _msg: Message) -> Result<(), ActorError> {
-    Ok(())
-  }
-}
-
-fn classify_context_result(system: &ActorSystem, id: &str, caller: &str) -> &'static str {
-  match system.dispatcher_execution_context(id) {
-    | Ok(context) => {
-      let (tx, rx) = mpsc::channel();
-      context.execute(Box::new(move || {
-        tx.send(thread::current().name().unwrap_or_default().to_string()).expect("wait");
-      }));
-      let name = rx.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(3))).expect("ran");
-      if name == caller {
-        "calling_thread"
-      } else if name.contains(INTERNAL_DISPATCHER_ID) || name.contains(DEFAULT_BLOCKING_IO_DISPATCHER_ID) {
-        "builtin_slot"
-      } else if name.contains(POOLED) {
-        "pool_slot"
-      } else if name.contains(PINNED) {
-        "pinned_dedicated"
-      } else {
-        "default_context"
-      }
-    },
-    | Err(err) => {
-      let msg = err.to_string();
-      if msg.contains("has no executor") {
-        "no_executor"
-      } else {
-        "not_configured"
-      }
-    },
-  }
-}
-
-fn replay_named_context(states: &[NamedContextState]) -> Option<(NamedContextState, NamedContextState)> {
-  const CALLING_WITH_SLOT: &str = "calling-with-slot";
-  const ALIAS_TO_POOLED: &str = "alias-to-pooled";
-  let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
-  let settle = TestTimeFactor::from_env().dilated(Duration::from_secs(1));
-  let long_timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(60));
-  let created_pinned = Arc::new(AtomicUsize::new(0));
-  let pinned_shutdowns = Arc::new(AtomicUsize::new(0));
-  let pinned_gate = Arc::new(PinnedTaskGate::new());
-  let counting_pinned = Arc::new(GatedPinnedFactory {
-    inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")),
-    created_pinned: Arc::clone(&created_pinned),
-    shutdowns: Arc::clone(&pinned_shutdowns),
-    gate: Arc::clone(&pinned_gate),
-  });
-  let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
-  let dispatchers = Dispatchers::new(vec![
-    DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread },
-    DispatcherConfig { id: CALLING_WITH_SLOT.to_string(), kind: DispatcherKind::CallingThread },
-  ])
-  .with_executor(POOLED, pool.clone(), Throughput::new(5))
-  .with_executor(CALLING_WITH_SLOT, pool, Throughput::new(5))
-  .with_pinned(PINNED, counting_pinned)
-  .with_shutdown_timeout(PINNED, long_timeout);
-  let mut settings = DispatchSettings::new();
-  settings.alias_dispatcher(ALIAS_TO_POOLED, POOLED);
-  let setup = ActorSystemSetup::empty()
-    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(dispatchers)
-    .with_setup(settings);
-  let mut system = ActorSystem::try_with_setup("NamedMbt", Arc::new(ChannelBoundary::new()), setup).expect("starts");
-
-  let default_calling_setup = ActorSystemSetup::empty()
-    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(Dispatchers::new(vec![DispatcherConfig {
-      id: DEFAULT_DISPATCHER_ID.to_string(),
-      kind: DispatcherKind::CallingThread,
-    }]));
-  let default_calling_system =
-    ActorSystem::try_with_setup("NamedMbtCalling", Arc::new(ChannelBoundary::new()), default_calling_setup)
-      .expect("starts");
-
-  let caller = thread::current().name().unwrap_or_default().to_string();
-  let mut last_id = String::new();
-  let mut last_target = String::new();
-  let mut pinned_ctx: Option<Arc<dyn TaskExecutor>> = None;
-  let mut pinned_started: Option<mpsc::Receiver<()>> = None;
-  let mut pinned_release: Option<mpsc::Sender<()>> = None;
-  let mut pinned_done: Option<mpsc::Receiver<()>> = None;
-  let mut pinned_task_state = "idle";
-  let mut divergence = None;
-
-  for state in states {
-    match state.action.as_str() {
-      | "init"
-      | "initSkipBuiltinFactory"
-      | "initSlotBeforeCallingThread"
-      | "initRejectPinned"
-      | "initSkipPinnedDropShutdown"
-      | "initShutdownWhileTaskRunning"
-      | "initShutdownWhileTaskQueued" => {},
-      | "spawnOnBuiltin" => {
-        let _a = system.actor_of(Props::new(|| NoopActor).with_dispatcher(INTERNAL_DISPATCHER_ID));
-      },
-      | "queryDefault" => {
-        last_id = "default".to_string();
-        last_target = classify_context_result(&system, DEFAULT_DISPATCHER_ID, &caller).to_string();
-      },
-      | "queryPooled" => {
-        last_id = "pooled".to_string();
-        last_target = classify_context_result(&system, POOLED, &caller).to_string();
-      },
-      | "queryAliasToPooled" => {
-        last_id = "alias_to_pooled".to_string();
-        last_target = classify_context_result(&system, ALIAS_TO_POOLED, &caller).to_string();
-      },
-      | "queryCalling" => {
-        last_id = "calling".to_string();
-        last_target = classify_context_result(&system, CALLING_THREAD, &caller).to_string();
-      },
-      | "queryCallingWithSlot" => {
-        last_id = "calling_with_slot".to_string();
-        last_target = classify_context_result(&system, CALLING_WITH_SLOT, &caller).to_string();
-      },
-      | "queryDefaultCalling" => {
-        last_id = "default_calling".to_string();
-        last_target = classify_context_result(&default_calling_system, DEFAULT_DISPATCHER_ID, &caller).to_string();
-      },
-      | "queryInternal" => {
-        last_id = "internal".to_string();
-        last_target = classify_context_result(&system, INTERNAL_DISPATCHER_ID, &caller).to_string();
-      },
-      | "queryBlockingIo" => {
-        last_id = "blocking_io".to_string();
-        last_target = classify_context_result(&system, DEFAULT_BLOCKING_IO_DISPATCHER_ID, &caller).to_string();
-      },
-      | "queryPinned" => {
-        last_id = "pinned".to_string();
-        pinned_gate.set_enabled(false);
-        let before_created = created_pinned.load(Ordering::Acquire);
-        last_target = classify_context_result(&system, PINNED, &caller).to_string();
-        let target_shutdowns = before_created + 1;
-        await_count(&mut system, &pinned_shutdowns, target_shutdowns, settle);
-        created_pinned.store(0, Ordering::Release);
-        pinned_shutdowns.store(0, Ordering::Release);
-      },
-      | "queryUnknown" => {
-        last_id = "unknown".to_string();
-        last_target = classify_context_result(&system, "no-such-dispatcher", &caller).to_string();
-      },
-      | "openPinnedContext" => {
-        pinned_ctx = Some(system.dispatcher_execution_context(PINNED).expect("pinned context"));
-      },
-      | "submitPinnedTask" => {
-        let (started_tx, started_rx) = mpsc::channel();
-        let (release_tx, release_rx) = mpsc::channel();
-        let (done_tx, done_rx) = mpsc::channel();
-        pinned_gate.set_enabled(true);
-        pinned_ctx.as_ref().expect("pinned context live").execute(Box::new(move || {
-          started_tx.send(()).expect("signal started");
-          let _ = release_rx.recv();
-          let _ = done_tx.send(());
-        }));
-        pinned_gate.set_enabled(false);
-        pinned_started = Some(started_rx);
-        pinned_release = Some(release_tx);
-        pinned_done = Some(done_rx);
-        pinned_task_state = "queued";
-      },
-      | "startPinnedTask" => {
-        pinned_gate.start();
-        pinned_started.take().expect("pinned started receiver").recv_timeout(timeout).expect("pinned task started");
-        pinned_task_state = "running";
-      },
-      | "dropPinnedContext" => {
-        pinned_ctx = None;
-        if pinned_task_state == "idle" {
-          let created = created_pinned.load(Ordering::Acquire);
-          await_count(&mut system, &pinned_shutdowns, created, settle);
-        }
-      },
-      | "finishPinnedTask" => {
-        pinned_release.take().expect("pinned release sender").send(()).expect("release pinned task");
-        pinned_done.take().expect("pinned done receiver").recv_timeout(timeout).expect("pinned task finished");
-        pinned_task_state = "idle";
-        if pinned_ctx.is_none() {
-          let created = created_pinned.load(Ordering::Acquire);
-          await_count(&mut system, &pinned_shutdowns, created, settle);
-        }
-      },
-      | "discardPinnedTask" => {
-        pinned_gate.discard();
-        pinned_started = None;
-        pinned_release = None;
-        pinned_done = None;
-        pinned_task_state = "idle";
-        if pinned_ctx.is_none() {
-          let created = created_pinned.load(Ordering::Acquire);
-          await_count(&mut system, &pinned_shutdowns, created, settle);
-        }
-      },
-      | other => panic!("unexpected action {other}"),
-    }
-    let created = created_pinned.load(Ordering::Acquire);
-    let shutdowns = pinned_shutdowns.load(Ordering::Acquire);
-    let seen = NamedContextState {
-      action: state.action.clone(),
-      last_id: last_id.clone(),
-      last_target: last_target.clone(),
-      pinned_context_live: pinned_ctx.is_some(),
-      pinned_executor_live: created > shutdowns,
-      pinned_task_state: pinned_task_state.to_string(),
-      pinned_shutdowns: i64::try_from(shutdowns).expect("small shutdown count"),
-    };
-    if &seen != state {
-      divergence = Some((state.clone(), seen));
-      break;
-    }
-  }
-  pinned_gate.discard();
-  if let Some(release) = pinned_release.take() {
-    let _ = release.send(());
-  }
-  if let Some(done) = pinned_done.take() {
-    let _ = done.recv_timeout(timeout);
-  }
-  divergence
-}
-
-#[test]
-fn named_execution_context_replays_on_real_system() {
-  let traces = itf::from_str::<NamedContextTraces>(include_str!("named_execution_context_traces.json"))
-    .expect("decode named execution context traces");
-  for (name, states) in [
-    ("builtinBeforeSpawnTest", traces.builtin_before_spawn_test),
-    ("builtinAfterSpawnTest", traces.builtin_after_spawn_test),
-    ("callingThreadPrecedenceTest", traces.calling_thread_precedence_test),
-    ("aliasAndUnknownTest", traces.alias_and_unknown_test),
-    ("pinnedDedicatedTest", traces.pinned_dedicated_test),
-    ("pinnedDropIdleShutsDownTest", traces.pinned_drop_idle_shuts_down_test),
-    ("pinnedTaskKeepsExecutorAliveUntilFinishTest", traces.pinned_task_keeps_executor_alive_until_finish_test),
-    (
-      "pinnedQueuedTaskKeepsExecutorAliveUntilStartAndFinishTest",
-      traces.pinned_queued_task_keeps_executor_alive_until_start_and_finish_test,
-    ),
-    (
-      "pinnedQueuedTaskDiscardAfterDropShutsDownOnceTest",
-      traces.pinned_queued_task_discard_after_drop_shuts_down_once_test,
-    ),
-  ] {
-    if let Some((expected, seen)) = replay_named_context(&states) {
-      panic!("{name}: expected {expected:?}, seen {seen:?}");
-    }
-  }
-}
-
-#[test]
-fn named_execution_context_replay_rejects_broken_modes() {
-  let skip_builtin =
-    itf::from_str::<SkipBuiltinFactoryTrace>(include_str!("named_execution_context_skip_builtin_factory_traces.json"))
-      .expect("decode skipBuiltinFactory traces");
-  let (expected, seen) = replay_named_context(&skip_builtin.skip_builtin_factory_test).expect("must diverge");
-  assert_eq!(expected.action, "queryInternal");
-  assert_eq!((expected.last_target.as_str(), seen.last_target.as_str()), ("no_executor", "builtin_slot"));
-
-  let slot_before_calling = itf::from_str::<SlotBeforeCallingThreadTrace>(include_str!(
-    "named_execution_context_slot_before_calling_thread_traces.json"
-  ))
-  .expect("decode slotBeforeCallingThread traces");
-  let (expected, seen) =
-    replay_named_context(&slot_before_calling.slot_before_calling_thread_test).expect("must diverge");
-  assert_eq!(expected.action, "queryCallingWithSlot");
-  assert_eq!((expected.last_target.as_str(), seen.last_target.as_str()), ("pool_slot", "calling_thread"));
-
-  let reject_pinned =
-    itf::from_str::<RejectPinnedTrace>(include_str!("named_execution_context_reject_pinned_traces.json"))
-      .expect("decode rejectPinned traces");
-  let (expected, seen) = replay_named_context(&reject_pinned.reject_pinned_test).expect("must diverge");
-  assert_eq!(expected.action, "queryPinned");
-  assert_eq!((expected.last_target.as_str(), seen.last_target.as_str()), ("pinned_unsupported", "pinned_dedicated"));
-
-  let skip_drop = itf::from_str::<SkipPinnedDropShutdownTrace>(include_str!(
-    "named_execution_context_skip_pinned_drop_shutdown_traces.json"
-  ))
-  .expect("decode skipPinnedDropShutdown traces");
-  let (expected, seen) = replay_named_context(&skip_drop.skip_pinned_drop_shutdown_test).expect("must diverge");
-  assert_eq!(expected.action, "dropPinnedContext");
-  assert_eq!((expected.pinned_executor_live, seen.pinned_executor_live), (true, false));
-  assert_eq!((expected.pinned_shutdowns, seen.pinned_shutdowns), (0, 1));
-
-  let shutdown_while_running = itf::from_str::<ShutdownWhileTaskRunningTrace>(include_str!(
-    "named_execution_context_shutdown_while_task_running_traces.json"
-  ))
-  .expect("decode shutdownWhileTaskRunning traces");
-  let (expected, seen) =
-    replay_named_context(&shutdown_while_running.shutdown_while_task_running_test).expect("must diverge");
-  assert_eq!(expected.action, "dropPinnedContext");
-  assert_eq!((expected.pinned_executor_live, seen.pinned_executor_live), (false, true));
-  assert_eq!((expected.pinned_shutdowns, seen.pinned_shutdowns), (1, 0));
-
-  let shutdown_while_queued = itf::from_str::<ShutdownWhileTaskQueuedTrace>(include_str!(
-    "named_execution_context_shutdown_while_task_queued_traces.json"
-  ))
-  .expect("decode shutdownWhileTaskQueued traces");
-  let (expected, seen) =
-    replay_named_context(&shutdown_while_queued.shutdown_while_task_queued_test).expect("must diverge");
-  assert_eq!(expected.action, "dropPinnedContext");
-  assert_eq!(seen.pinned_task_state, "queued");
-  assert_eq!((expected.pinned_executor_live, seen.pinned_executor_live), (false, true));
-  assert_eq!((expected.pinned_shutdowns, seen.pinned_shutdowns), (1, 0));
 }
