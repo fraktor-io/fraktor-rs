@@ -21,11 +21,11 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
     When consumption requests stay within or exceed remaining bytes or steps
     Then bytes and steps never exceed their maxima and exhaustion persists across all subsequent consume calls
 
-  @SCN-CRES-004 @EARS-CRES-001 @EARS-CRES-002 @EARS-CRES-003 @EARS-CRES-005 @EARS-CRES-006 @status:forward-draft
+  @SCN-CRES-004 @EARS-CRES-001 @EARS-CRES-002 @EARS-CRES-003 @EARS-CRES-005 @EARS-CRES-006 @EARS-CRES-008 @status:forward-draft
   Scenario: Resolve required and optional substitutions lazily with cycle detection and partial reads
     Given a parsed HOCON Config containing required substitutions, optional substitutions, cycles, or independent values
     When Config::resolve or typed getters are invoked
-    Then required missing substitutions fail naming the path, optional missing substitutions remove their field or array element, required cycles fail with their chain, expansion budgets hold, and unrelated values remain readable before resolution
+    Then required missing substitutions fail naming the path, optional missing substitutions remove their field or array element, required cycles fail with their chain, expansion budgets hold, unrelated values remain readable before resolution, and a partial resolve keeps an unresolvable reference as written
 
   @SCN-CRES-005 @EARS-CRES-006 @EARS-CRES-007 @status:forward-draft
   Scenario: Resolve substitutions inside merge stacks and concatenations in definition order

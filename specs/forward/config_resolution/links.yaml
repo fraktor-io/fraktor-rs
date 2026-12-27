@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
-      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, idle]
+      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, partialWith, runPartial, runPartialRewriting, runPartialGrowing, stepRewriting, stepGrowing, idle]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -32,10 +32,10 @@ scenarios:
     lean_theorems: [fraktor_config_domain.expansion_bytes_le_max, fraktor_config_domain.expansion_steps_le_max, fraktor_config_domain.expansion_exhaust_sticky]
     upstream_sources: [HOCON.md#substitutions@v1.4.9]
   SCN-CRES-004:
-    quint_runs: [resolvedChainTest, optionalMissingRemovesTest, requiredCycleDetectedTest, optionalLinkCycleOmittedTest, budgetExceededTest]
-    quint_invariants: [noPartialSuccess, cycleIffGraphCycle, optionalMissingRemoves, budgetBound]
+    quint_runs: [resolvedChainTest, optionalMissingRemovesTest, requiredCycleDetectedTest, optionalLinkCycleOmittedTest, budgetExceededTest, partialKeepsReferenceBelowUndefinedTest, partialKeepsReferenceOnLoopTest, partialOmitsOptionalBelowStringTest]
+    quint_invariants: [noPartialSuccess, cycleIffGraphCycle, optionalMissingRemoves, budgetBound, partialKeepsReference]
     mbt_replays: [mbt-replays/config-resolution.json]
-    rust_tests: [crates/config/kernel/tests/config_resolve_test.rs::resolve_scalars_paths_objects_chains_and_forward_references, crates/config/kernel/tests/config_resolve_test.rs::unresolved_value_equality_not_resolved_error_and_partial_reads]
+    rust_tests: [crates/config/kernel/tests/config_resolve_test.rs::resolve_scalars_paths_objects_chains_and_forward_references, crates/config/kernel/tests/config_resolve_test.rs::unresolved_value_equality_not_resolved_error_and_partial_reads, crates/config/kernel/tests/config_resolve_test.rs::partial_resolution_keeps_a_reference_below_an_unresolved_substitution_as_written, crates/config/kernel/tests/fuzz_regressions_test.rs::partial_resolution_of_a_recursive_path_lookup_never_grows_a_path]
     upstream_sources: [HOCON.md#substitutions@v1.4.9, PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]
   SCN-CRES-005:
     quint_runs: [mergeStackOrderTest]
@@ -55,3 +55,9 @@ negative_control_runs:
   - run: initReverseMergeOrder
     breaks: [mergeStackOrder]
     ears: [EARS-CRES-007]
+  - run: partialRewritingBreaksRuleTest
+    breaks: [partialKeepsReference]
+    ears: [EARS-CRES-008]
+  - run: partialGrowingBreaksRuleTest
+    breaks: [partialKeepsReference]
+    ears: [EARS-CRES-008]
