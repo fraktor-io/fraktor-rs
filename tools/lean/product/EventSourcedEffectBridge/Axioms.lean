@@ -1,0 +1,6 @@
+import EventSourcedEffectBridge
+#print axioms EventSourcedEffectBridge.Proofs.persist_zero_events_writes_no_journal
+#print axioms EventSourcedEffectBridge.Proofs.persist_nonempty_writes_journal
+#print axioms EventSourcedEffectBridge.Proofs.stash_never_writes_and_never_stops
+#print axioms EventSourcedEffectBridge.Proofs.unhandled_publishes_and_never_writes
+#print axioms EventSourcedEffectBridge.Proofs.read_only_does_not_dispose_command

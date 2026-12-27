@@ -776,6 +776,7 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_sequence_nr(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
+pub const fn fraktor_persistence_domain::event_sourcing::effect_bridge::classify_effect_dispatch(kind: EffectKind, has_stop: bool, has_unstash: bool) -> EffectDispatchPlan	persistence-event-sourced-behavior-bridge
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
@@ -2542,6 +2543,8 @@ pub enum fraktor_persistence_domain::effector::TypedStashOverflowOutcome	persist
 pub enum fraktor_persistence_domain::effector::TypedStashOverflowStrategy	persistence-typed-stash-overflow
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
+pub enum fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind	persistence-event-sourced-behavior-bridge
+pub enum fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind<F = ()>	persistence-event-sourced-behavior-bridge
 pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
 pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
@@ -5846,6 +5849,43 @@ pub fn fraktor_persistence_typed::JournalFailureError::snapshot_recovery(persist
 pub fn fraktor_persistence_typed::RecoveryTimedOutError::message(&self) -> &str	persistence-typed-effector
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_from_journal(&self, payload: &Message) -> Result<S, ActorError>	persistence-typed-effector-config
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_to_journal(&self, state: &S) -> Message	persistence-typed-effector-config
+pub fn fraktor_persistence_typed::behavior::Effect::no_reply() -> ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::none() -> EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::persist(event: E) -> EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::persist_all(events: Vec<E>) -> EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::reply<R: Send + 'static>(to: ActorRef<R>, message: R) -> ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::stash() -> ReplyEffect<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::stop() -> EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::unhandled() -> EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::Effect::unstash_all() -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::events(&self) -> &[E]	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::then_no_reply(self) -> ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::then_reply<R: 'static>(mut self, to: ActorRef<R>, reply: impl FnOnce(&S) -> R + Send + 'static) -> ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::then_run(mut self, callback: impl FnOnce(&S) + Send + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::then_stop(mut self) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EffectBuilder::then_unstash_all(mut self) -> Effect<E, S>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::event_adapter(mut self, adapter: impl EventAdapter<E>) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::from_config<R: Into<Effect<E, S>>>(config: EventSourcedEffectorConfig<S, E>, command: impl Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> R + Send + Sync + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::into_behavior(self) -> Behavior<M>	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::last_sequence_number(handle: &EventSourcedEffector<S, E, M>) -> u64	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::new<R: Into<Effect<E, S>>>(id: impl Into<String>, empty: S, command: impl Fn(&S, &M) -> R + Send + Sync + 'static, event: impl Fn(S, &E) -> S + Send + Sync + 'static) -> Self where E: Clone + Sync	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::on_persist_failure(mut self, value: BackoffSupervisorStrategy) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::persistence_id(&self) -> &str	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::receive_signal(mut self, value: impl Fn(&S, &EffectorSignal) -> Result<bool, ActorError> + Send + Sync + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::snapshot_adapter(mut self, value: impl SnapshotAdapter<S>) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::snapshot_when(mut self, value: impl Fn(&S, &E, u64) -> bool + Send + Sync + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_enforced_replies<R: Into<ReplyEffect<E, S>>>(id: impl Into<String>, empty: S, command: impl Fn(&S, &M) -> R + Send + Sync + 'static, event: impl Fn(S, &E) -> S + Send + Sync + 'static) -> Self where E: Clone + Sync	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_journal_plugin_id(mut self, value: PersistencePluginId) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_recovery(mut self, value: Recovery) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_retention(mut self, value: RetentionCriteria) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_snapshot_plugin_id(mut self, value: PersistencePluginId) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_stash_capacity(mut self, value: NonZeroU64) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_stash_overflow_failure(mut self, fail: bool) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_tagger(mut self, value: impl Fn(&E) -> Vec<String> + Send + Sync + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::EventSourcedBehavior::with_tagger_for_state(mut self, value: impl Fn(&S, &E) -> Vec<String> + Send + Sync + 'static) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::ReplyEffect::then_unstash_all(mut self) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::ReplyEffectWithStop::then_stop(mut self) -> Self	persistence-event-sourced-behavior-bridge
+pub fn fraktor_persistence_typed::behavior::ReplyEffectWithStop::then_unstash_all(mut self) -> Self	persistence-event-sourced-behavior-bridge
 pub fn fraktor_remote::ProtobufTypeRegistryConfigExt::from_config(config: &Config) -> Result<Self, ConfigError>	remote-protobuf-allow-list-config
 pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
@@ -9248,6 +9288,20 @@ pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::Disabled	data-value
 pub fraktor_persistence_domain::event_sourcing::RetentionCriteria::SnapshotEvery { number_of_events: u64, keep_n_snapshots: u64, delete_events_on_snapshot: bool }	data-value
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::publishes_unhandled: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stashes_command: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::stops_after_side_effects: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::unstashes_after_side_effects: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::valid: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan::writes_journal: bool	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Persist { event_count: usize }	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::PersistNothing	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Stash	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::EffectKind::Unhandled	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Callback(F)	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Reply(F)	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::Stop	persistence-event-sourced-behavior-bridge
+pub fraktor_persistence_domain::event_sourcing::effect_bridge::SideEffectKind::UnstashAll	persistence-event-sourced-behavior-bridge
 pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroMaxOldWriters	data-value
 pub fraktor_persistence_domain::journal::ReplayFilterConfigError::ZeroWindowSize	data-value
 pub fraktor_persistence_domain::journal_failure::JournalFailurePolicy::RestartWithBackoff(JournalFailureBackoff)	data-value
@@ -10811,6 +10865,7 @@ pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
 pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
+pub mod fraktor_persistence_domain::event_sourcing::effect_bridge	persistence-event-sourced-behavior-bridge
 pub mod fraktor_persistence_domain::journal	persistence-journal-domain
 pub mod fraktor_persistence_domain::journal_failure	namespace
 pub mod fraktor_persistence_domain::slice	namespace
@@ -10836,6 +10891,7 @@ pub mod fraktor_persistence_testkit::fault	namespace
 pub mod fraktor_persistence_testkit::kit	persistence-actor-testkit
 pub mod fraktor_persistence_testkit::memory	namespace
 pub mod fraktor_persistence_testkit::tck	namespace
+pub mod fraktor_persistence_typed::behavior	persistence-event-sourced-behavior-bridge
 pub mod fraktor_persistence_typed::signal	persistence-typed-effector
 pub mod fraktor_remote_adaptor_std::tcp	namespace
 pub mod fraktor_remote_adaptor_std::tcp::stream	remote-stream-connection
@@ -11568,6 +11624,7 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	
 pub struct fraktor_persistence_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
+pub struct fraktor_persistence_domain::event_sourcing::effect_bridge::EffectDispatchPlan	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
 pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journal-domain
 pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
@@ -11665,6 +11722,11 @@ pub struct fraktor_persistence_typed::EventSourcedEffector<S, E, M: 'static>	per
 pub struct fraktor_persistence_typed::EventSourcedEffectorConfig<S, E>	persistence-typed-effector-config
 pub struct fraktor_persistence_typed::JournalFailureError	persistence-typed-effector
 pub struct fraktor_persistence_typed::RecoveryTimedOutError	persistence-typed-effector
+pub struct fraktor_persistence_typed::behavior::Effect<E, S>	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed::behavior::EffectBuilder<E, S>	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed::behavior::EventSourcedBehavior<M: 'static, E, S>	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed::behavior::ReplyEffect<E, S>	persistence-event-sourced-behavior-bridge
+pub struct fraktor_persistence_typed::behavior::ReplyEffectWithStop<E, S>	persistence-event-sourced-behavior-bridge
 pub struct fraktor_persistence_typed::signal::SnapshotMetadata	persistence-typed-effector
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle

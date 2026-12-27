@@ -17,6 +17,7 @@
 //! Value objects that select snapshots, bound recovery replay, and decide event and
 //! snapshot retention for event-sourced actors.
 
+pub mod effect_bridge;
 mod recovery;
 mod retention_criteria;
 mod sequence_nr;

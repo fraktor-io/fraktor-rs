@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Command translation and post-commit execution.
+
+use alloc::{format, vec::Vec};
+use core::any::type_name;
+use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_typed::{
+  behavior::{Behavior, Behaviors},
+  context::ActorContext,
+  stash::StashBuffer,
+};
+use fraktor_persistence_domain::event_sourcing::effect_bridge::{
+  classify_effect_dispatch, EffectDispatchPlan, SideEffectKind,
+};
+
+use super::{effect::SideEffect, Effect};
+use crate::{internal::DroppedCommand, EffectorError, EventSourcedEffector};
+
+pub(super) fn dispatch<M, E, S>(
+  ctx: &mut dyn ActorContext<M>,
+  effector: &EventSourcedEffector<S, E, M>,
+  stash: &StashBuffer<M>,
+  fail_on_overflow: bool,
+  command: M,
+  effect: Effect<E, S>,
+) -> Result<Behavior<M>, ActorError>
+where
+  M: Clone + Send + 'static,
+  E: Send + 'static,
+  S: Clone + Send + Sync + 'static,
+{
+  let Effect { kind, mut events, single, steps } = effect;
+  let stop = steps.iter().any(|s| matches!(s, SideEffectKind::Stop));
+  let drain = steps.iter().any(|s| matches!(s, SideEffectKind::UnstashAll));
+  let plan = classify_effect_dispatch(kind, stop, drain);
+  if !plan.valid {
+    return Err(ActorError::message("A stashed command cannot stop its actor"));
+  }
+  if plan.publishes_unhandled {
+    ctx.on_unhandled(command);
+  } else if plan.stashes_command {
+    if stash.is_full() && !fail_on_overflow {
+      ctx.log().warn(&format!("Stash buffer is full, dropping message [{}]", type_name::<M>()));
+      ctx.publish_dropped(Message::from_envelope(DroppedCommand::new(command)), "Stash buffer is full");
+    } else {
+      stash.try_stash(command)?;
+    }
+  }
+  if !plan.writes_journal {
+    return finish(ctx, effector, stash, steps, plan);
+  }
+  let held = stash.clone();
+  let handle = effector.clone();
+  let done = move |ctx: &mut dyn ActorContext<M>| finish(ctx, &handle, &held, steps, plan);
+  if single {
+    let event = events.pop().ok_or(EffectorError::NotReady)?;
+    effector.persist_event(ctx, event, move |ctx, _| done(ctx))
+  } else {
+    effector.persist_events(ctx, events, move |ctx, _| done(ctx))
+  }
+}
+
+fn finish<M, E, S>(
+  ctx: &mut dyn ActorContext<M>,
+  effector: &EventSourcedEffector<S, E, M>,
+  stash: &StashBuffer<M>,
+  steps: Vec<SideEffect<S>>,
+  plan: EffectDispatchPlan,
+) -> Result<Behavior<M>, ActorError>
+where
+  M: Clone + Send + 'static,
+  E: Send + 'static,
+  S: Clone + Send + Sync + 'static,
+{
+  effector.with_state(move |state| {
+    for step in steps {
+      match step {
+        | SideEffectKind::Callback(run) | SideEffectKind::Reply(run) => run(state),
+        | SideEffectKind::Stop | SideEffectKind::UnstashAll => {},
+      }
+    }
+  })?;
+  if plan.stops_after_side_effects {
+    return Ok(Behaviors::stopped());
+  }
+  if plan.unstashes_after_side_effects {
+    return stash.try_unstash_all(ctx, Behaviors::same());
+  }
+  Ok(Behaviors::same())
+}

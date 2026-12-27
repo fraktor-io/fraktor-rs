@@ -89,7 +89,17 @@ where
   where
     F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
-    let config = Arc::new(config);
+    Self::behavior_with_shared_config(Arc::new(config), on_recovered)
+  }
+
+  /// Start an effector from immutable settings shared by deferred behavior instances.
+  pub(crate) fn behavior_with_shared_config<F>(
+    config: Arc<EventSourcedEffectorConfig<S, E>>,
+    on_recovered: F,
+  ) -> Behavior<M>
+  where
+    F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
+  {
     let on_recovered = Arc::new(on_recovered);
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
       let stash = Arc::new(SharedStash::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));

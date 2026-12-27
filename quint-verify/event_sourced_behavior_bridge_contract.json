@@ -1,0 +1,9 @@
+{
+  "spec": "crates/persistence/typed/specs/interface/event_sourced_behavior_bridge_contract.qnt",
+  "main": "event_sourced_behavior_bridge_contract",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 48,
+  "full_max_steps": 6,
+  "full_timeout_sec": 48
+}
