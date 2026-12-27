@@ -64,6 +64,8 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 const SPEC: &str = "../kernel/specs/interface/deploy_fallback_contract.qnt";
 const MAIN: &str = "deploy_fallback_contract";
+/// The props without a deployment. The `init` of the model is props with any deployment, for its proof by induction.
+const START: &str = "start";
 const WALKS: (usize, usize) = (60, 12);
 const BROKEN_WALKS: (usize, usize) = (10, 6);
 
@@ -820,7 +822,7 @@ impl ReplayDriver for DeployFallback {
       let mut seen = self.seen.borrow_mut();
       seen.steps += 1;
       action.clone_into(&mut seen.action);
-      if action == "init" {
+      if action == START {
         seen.diverged = false;
       }
       if seen.diverged {
@@ -828,7 +830,7 @@ impl ReplayDriver for DeployFallback {
       }
     }
     match action {
-      | "init" => *self = Self::new(Rc::clone(&self.seen)),
+      | START => *self = Self::new(Rc::clone(&self.seen)),
       | "withRouter" => self.replace_router(&pick(step, "router")?),
       | "withDeploy" => {
         let given: ModelDeployment = pick(step, "deploy")?;
@@ -892,7 +894,7 @@ fn replay(step: &str, size: (usize, usize), mode: ReplayMode) -> Seen {
     gen_config: RunConfig {
       spec: SPEC.to_string(),
       main: Some(MAIN.to_string()),
-      init: None,
+      init: Some(START.to_string()),
       step: Some(step.to_string()),
       max_samples: Some(size.0),
       max_steps: Some(size.1),

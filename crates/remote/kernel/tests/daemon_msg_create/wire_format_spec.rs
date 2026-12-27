@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{Deploy, DeploymentValue, Scope},
+    deploy::{Deploy, DeploymentValue, LocalScope, Scope},
     Props,
   },
   message::Message,
@@ -193,13 +193,13 @@ fn daemon_msg_create_without_serializer_ids_is_read_by_the_bound_serializers() {
   assert_eq!(&read.deploy().section.settings, expected.root());
 }
 
-/// A scope of a user.
+/// A scope of a user, which is unset over no other scope.
 #[derive(Clone, Debug, PartialEq)]
 struct RackScope(u8);
 
 impl Scope for RackScope {
-  fn with_fallback(&self, _other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
-    Some(shared(self.clone()))
+  fn with_fallback(&self, other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
+    other.map(|_| shared(self.clone()))
   }
 
   fn equals(&self, other: &dyn Scope) -> bool {
@@ -258,6 +258,24 @@ fn daemon_msg_create_carries_the_scope_of_a_user() {
     let bytes = node.write(&DaemonMsgCreate::new(props, deploy.clone(), "foo", node.system.dead_letters()));
     assert_eq!(node.read(&bytes).expect("a bound serializer").deploy(), &deploy);
   }
+}
+
+/// `Props(deploy, actorClass, args)` takes the scope of the recipe as it was written (`:222`), also one that is unset
+/// over no other scope.
+#[test]
+fn daemon_msg_create_keeps_the_scope_of_the_recipe_as_it_is() {
+  let node = Node::with_setup(factories(&[ANY_ACTOR]), RemoteDeploymentAllowList::disabled(), |types| {
+    let class = types.register_scope::<RackScope>("sample.RackScope");
+    vec![SerializerDetails::new("rack", Arc::new(RackScopeSerializer), vec![class])]
+  });
+  let local = Deploy { scope: LocalScope.into(), ..Deploy::default() };
+  let rack = Deploy { scope: DeploySetting::Given(shared(RackScope(7))), ..Deploy::default() };
+  let props = node.factories.props(ANY_ACTOR, vec![]).expect("a registered class");
+  let props = props.with_deploy(&local).with_deploy(&rack);
+  assert_eq!(props.props().deploy().scope, rack.scope, "the rack is kept over a scope");
+  let bytes = node.write(&DaemonMsgCreate::new(props, Deploy::default(), "foo", node.system.dead_letters()));
+  let read = node.read(&bytes).expect("a bound serializer");
+  assert_eq!(read.props().props().deploy().scope, rack.scope);
 }
 
 /// `deserialize(..., classOf[Scope])` fails when the serializer answers with something else (`:154-168`).
