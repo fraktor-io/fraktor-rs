@@ -30877,7 +30877,7 @@ nodes:
     tests_not_counted:
     - test: enforced_rate_fails_without_backpressure
       kind: auxiliary
-      reason: "respect_backpressure の Enforcing の throttle が、下流の要求を無視したパーサーを検出できることを確かめる補助試験。ByteStringParserSpec.scala の原典5件には含まれない。"
+      reason: "respect_backpressure の Enforcing の throttle が、下流の要求を無視したパーサーを検出できることを確かめる補助試験（#1900）。ByteStringParserSpec.scala の原典5件には含まれない。"
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CancellationStrategySpec.scala
