@@ -425,7 +425,7 @@ inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
 | Plain : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::empty_reference_system_route::EmptyReferenceSystemRoute]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 29:0-36:1
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/empty_reference_system_route.rs', lines 31:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive dispatch.mailbox.empty_reference_system_route.EmptyReferenceSystemRoute

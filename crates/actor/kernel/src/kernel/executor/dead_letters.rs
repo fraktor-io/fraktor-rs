@@ -25,6 +25,7 @@
 use alloc::boxed::Box;
 use core::any::TypeId;
 
+use fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute;
 use fraktor_actor_port::DeadLetterTrampoline;
 
 use super::executor_value::SharedTables;
@@ -130,10 +131,38 @@ impl SharedTables {
     self.dead_letters_shared.route_at_empty(message, sender, empty, &self.dead_letters);
   }
 
-  /// Publishes `message`, a suppressed system message sent to `empty`, a
-  /// reference whose path named no actor.
-  pub(super) fn publish_system_at_empty(&self, message: SystemMessage, empty: ActorRef) {
-    self.dead_letters_shared.publish_system_at_empty(message, empty, &self.dead_letters);
+  /// Does what Pekko's `EmptyLocalActorRef.sendSystemMessage` does with
+  /// `message`, sent to `nobody`: a reference that names no actor, or the dead
+  /// letters, which inherit it (`ActorRef.scala:651-654, 665-692, 705-724`). Its
+  /// `==` compares the path and the uid (`:181-184`), so two handles of one
+  /// missing path are the same reference.
+  ///
+  /// `tables` are those of the system of `nobody`. A `Watch` is answered also
+  /// when they are gone, because the watcher may live in another system. A dead
+  /// letter is dropped then, as for an ordinary message.
+  pub(crate) fn send_system_to_nobody(tables: Option<&Self>, nobody: &ActorRef, message: SystemMessage) {
+    let (is_watchee, is_watcher) = match &message {
+      | SystemMessage::Watch { watchee, watcher } => {
+        (watchee.compare_to(nobody).is_eq(), watcher.compare_to(nobody).is_eq())
+      },
+      | _ => (false, false),
+    };
+    let route = if nobody.is_dead_letters() {
+      EmptyReferenceSystemRoute::decide_at_dead_letters(message.closed_kind(), is_watchee, is_watcher)
+    } else {
+      EmptyReferenceSystemRoute::decide(message.closed_kind(), is_watchee, is_watcher)
+    };
+    match (route, message) {
+      | (EmptyReferenceSystemRoute::ReplyDeathWatchNotification, SystemMessage::Watch { watchee, watcher }) => {
+        watcher.send_death_watch_notification(&watchee, false, false);
+      },
+      | (EmptyReferenceSystemRoute::PublishSuppressedDeadLetter, message) => {
+        if let Some(tables) = tables {
+          tables.dead_letters_shared.publish_system_at_nobody(message, nobody.clone(), &tables.dead_letters);
+        }
+      },
+      | (EmptyReferenceSystemRoute::Ignore | EmptyReferenceSystemRoute::ReplyDeathWatchNotification, _) => {},
+    }
   }
 
   /// Records the subscription table the dead letter routing rules publish
