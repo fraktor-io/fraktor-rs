@@ -40,7 +40,10 @@ pub(crate) fn deliver_config_signal<S, E, M: 'static>(
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
-  deliver_with_state(ctx, cell, &cell.state(), signal, catch_and_log)
+  let Some(state) = cell.state() else {
+    return Ok(log_default_persistence_signal(ctx, signal));
+  };
+  deliver_with_state(ctx, cell, &state, signal, catch_and_log)
 }
 
 /// Delivers `JournalPersistFailed` or `JournalPersistRejected`, the only signals that see the events

@@ -224,6 +224,18 @@ where
   }
 }
 
+/// Runs a single witness and reports the first divergent field in either replay mode.
+pub(super) fn run_mbt<D>(spec: &str, run: &str, driver: D) -> Result<usize, String>
+where
+  D: ReplayDriver,
+  <D as Driver>::State: Serialize + DeserializeOwned,
+{
+  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => replay_cached_entry(cache_prefix_for(spec), run, driver),
+    | ReplayMode::Live => replay(spec, run, driver),
+  }
+}
+
 /// Asserts that the production code follows each run, given with its number of states,
 /// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn replay_mbt<D>(spec: &str, runs: &[(&str, usize)], driver: impl Fn() -> D)
@@ -232,18 +244,8 @@ where
   <D as Driver>::State: Serialize + DeserializeOwned,
 {
   assert!(!runs.is_empty(), "no run to replay");
-  match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
-    | ReplayMode::Cache => {
-      let prefix = cache_prefix_for(spec);
-      for (run, states) in runs {
-        assert_eq!(replay_cached_entry(prefix, run, driver()), Ok(*states), "{run}");
-      }
-    },
-    | ReplayMode::Live => {
-      for (run, states) in runs {
-        assert_eq!(replay(spec, run, driver()), Ok(*states), "{run}");
-      }
-    },
+  for (run, states) in runs {
+    assert_eq!(run_mbt(spec, run, driver()), Ok(*states), "{run}");
   }
 }
 

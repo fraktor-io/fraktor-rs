@@ -53,6 +53,13 @@ pub(crate) enum AdmitOutcome<M: 'static> {
   Discard(Input<M>),
 }
 
+/// Recovery owns the state until a signal or the running behavior needs to borrow it.
+enum CellState<S> {
+  Recovering(S),
+  Shared(Arc<S>),
+  Absent,
+}
+
 struct CellMeta<E, M: 'static> {
   phase: EffectorPhaseState<E, M>,
   seq_nr: u64,
@@ -69,12 +76,13 @@ struct CellMeta<E, M: 'static> {
 /// [`EventSourcedEffector`](crate::EventSourcedEffector) handles.
 ///
 /// The host owns the cell strongly and handles reference it weakly. `state` lives in a separate
-/// mutex from `meta` and is shared, so no lock is held across user code.
-/// `state` is what the journal has confirmed; `updated_state` exists only during a write.
+/// mutex from `meta`. A replay step takes ownership and readers share a handle, so user code
+/// always runs outside the lock.
+/// During a write `state` remains the confirmed value until `updated_state` is committed.
 pub(crate) struct EffectorCell<S, E, M: 'static> {
   pub(crate) setup: BehaviorSetup<S, E>,
   pub(crate) stash: Arc<SharedStash<M>>,
-  state: Mutex<Arc<S>>,
+  state: Mutex<CellState<S>>,
   updated_state: Mutex<Option<S>>,
   meta: Mutex<CellMeta<E, M>>,
 }
@@ -95,7 +103,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     Self {
       setup,
       stash,
-      state: Mutex::new(Arc::new(initial_state)),
+      state: Mutex::new(CellState::Recovering(initial_state)),
       updated_state: Mutex::new(None),
       meta: Mutex::new(meta),
     }
@@ -103,14 +111,47 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
 
   /// Returns the committed state. It stays in the cell, so a reader on another thread neither hides
   /// it nor puts an old one back, and no lock is held while user code reads it.
-  pub(crate) fn state(&self) -> Arc<S> {
-    Arc::clone(&self.state.lock())
+  pub(crate) fn state(&self) -> Option<Arc<S>> {
+    let mut guard = self.state.lock();
+    if let CellState::Shared(shared) = &*guard {
+      return Some(Arc::clone(shared));
+    }
+    let CellState::Recovering(state) = mem::replace(&mut *guard, CellState::Absent) else {
+      return None;
+    };
+    let shared = Arc::new(state);
+    *guard = CellState::Shared(Arc::clone(&shared));
+    Some(shared)
   }
 
-  /// Replaces the committed state, and drops the old one with no lock held.
-  pub(crate) fn replace_state(&self, new_state: S) {
-    let new_state = Arc::new(new_state);
-    let previous = mem::replace(&mut *self.state.lock(), new_state);
+  /// A signal may have borrowed the state between events. It returns before the next
+  /// mailbox turn, and the effector handle is only published after recovery.
+  pub(crate) fn take_for_replay(&self) -> Option<S> {
+    let previous = mem::replace(&mut *self.state.lock(), CellState::Absent);
+    match previous {
+      | CellState::Recovering(state) => Some(state),
+      | CellState::Shared(shared) => match Arc::try_unwrap(shared) {
+        | Ok(state) => Some(state),
+        | Err(shared) => {
+          self.store_state(CellState::Shared(shared));
+          None
+        },
+      },
+      | CellState::Absent => None,
+    }
+  }
+
+  pub(crate) fn store_recovering_state(&self, state: S) {
+    self.store_state(CellState::Recovering(state));
+  }
+
+  fn replace_state(&self, new_state: S) {
+    self.store_state(CellState::Shared(Arc::new(new_state)));
+  }
+
+  /// Drop the old state outside the lock, including when replacing it with a snapshot.
+  fn store_state(&self, state: CellState<S>) {
+    let previous = mem::replace(&mut *self.state.lock(), state);
     drop(previous);
   }
 

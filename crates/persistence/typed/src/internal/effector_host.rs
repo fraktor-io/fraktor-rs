@@ -213,7 +213,7 @@ where
         });
         match caught.map_err(ActorError::from_panic_payload).and(decoded) {
           | Ok(state) => {
-            self.cell.replace_state(state);
+            self.cell.store_recovering_state(state);
             selected.metadata.sequence_nr
           },
           | Err(cause) => return self.fail_snapshot_recovery(ctx, cause),
@@ -340,16 +340,23 @@ where
   }
 
   fn fold_replayed_event(&self, event: &E) -> Result<(), ActorError> {
-    let state = self.cell.state();
-    let mut updated = None;
-    // The copy is made inside: a `Clone` that panics fails the recovery like `apply_event` does.
+    let mut state = self.cell.take_for_replay();
+    let config = &self.cell.setup.config;
     let caught = execution_host().catch(&mut || {
-      updated = Some((self.cell.setup.config.apply_event)(S::clone(&state), event));
+      state = state.take().map(|current| (config.apply_event)(current, event));
     });
-    caught.map_err(ActorError::from_panic_payload)?;
-    if let Some(next_state) = updated {
-      self.cell.replace_state(next_state);
+    if let Err(payload) = caught {
+      // Unwinding consumed the previous state. Rebuild a signal state without letting a
+      // second panic replace the replay failure or interrupt permit return (#3166).
+      let restored = execution_host().catch(&mut || {
+        state = Some((config.initial_state)());
+      });
+      if let (Ok(()), Some(initial)) = (restored, state) {
+        self.cell.store_recovering_state(initial);
+      }
+      return Err(ActorError::from_panic_payload(payload));
     }
+    self.cell.store_recovering_state(state.ok_or(EffectorError::NotReady)?);
     Ok(())
   }
 
@@ -375,7 +382,7 @@ where
     }
 
     let first = {
-      let state = self.cell.state();
+      let state = self.cell.state().ok_or(EffectorError::NotReady)?;
       let made = EffectorScope::with_current(ctx, &Behaviors::same(), |ctx| {
         (self.on_recovered)(ctx, &state, self.effector.clone())
       });

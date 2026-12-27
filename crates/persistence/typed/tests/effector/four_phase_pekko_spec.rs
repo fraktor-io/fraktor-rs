@@ -137,6 +137,7 @@ pub(super) struct MemJournal {
   pub(super) read_gate: OpGate,
   pub(super) write_gate: OpGate,
   pub(super) replay_gate: OpGate,
+  pub(super) event_gate: OpGate,
 }
 
 impl MemJournal {
@@ -187,6 +188,18 @@ impl JournalPort for MemJournal {
       .filter(|r| r.persistence_id == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr))
       .take(max as usize)
       .collect();
+    if self.event_gate.is_holding() {
+      let gate = self.event_gate.clone();
+      let mut deliver = recovery_callback;
+      return Box::pin(async move {
+        for row in matching {
+          gate.gate(|_| ()).await;
+          deliver(row)?;
+        }
+        gate.gate(|_| ()).await;
+        Ok(())
+      });
+    }
     self.replay_gate.gate(move |reply| match reply {
       | OpReply::Ok => matching.into_iter().try_for_each(recovery_callback),
       | OpReply::Fail | OpReply::Reject => Err(JournalError::IoFailure("replay failed".into())),

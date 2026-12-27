@@ -351,8 +351,7 @@ impl Clone for Fragile {
   }
 }
 
-/// A `Clone` that panics during the replay fails the recovery as `apply_event` does, so the backoff
-/// recovers again (`ReplayingEvents.scala:195-198,268-291`). During a persist, nothing is written.
+/// Recovery never invokes Clone. A panic copying state for a live write prevents the write.
 #[test]
 fn should_handle_a_state_that_fails_to_clone() {
   let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
@@ -389,12 +388,9 @@ fn should_handle_a_state_that_fails_to_clone() {
   });
   let actor = kit.spawn(Behaviors::supervise(inner).on_failure_any(SupervisorStrategy::resume()));
   run_until_idle(&kit);
-  assert_eq!(*log.lock().expect("log"), ["failed: clone boom"]);
-  ManualTime::from_system(kit.system()).time_passes(Duration::from_secs(1));
-  run_until_idle(&kit);
-  assert_eq!(*log.lock().expect("log"), ["failed: clone boom", "recovered: [1]"]);
+  assert_eq!(*log.lock().expect("log"), ["recovered: [1]"]);
+  assert!(fails.load(Ordering::SeqCst));
 
-  fails.store(true, Ordering::SeqCst);
   actor.tell(2);
   actor.tell(3);
   run_until_idle(&kit);

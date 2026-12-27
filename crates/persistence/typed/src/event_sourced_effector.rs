@@ -46,8 +46,10 @@ use crate::{
 ///
 /// `S` is the aggregate's state, `E` its events, and `M` its commands. Events and commands only need
 /// to be `Send`. State `S` is also `Clone` and `Sync`: Pekko shares immutable states, so it can keep
-/// the state before a write next to the one after it (`Running.scala:719-722`). Every write and every
-/// replayed event clones the state once, so put a large state into an `Arc`.
+/// the state before a write next to the one after it (`Running.scala:719-722`). A live write clones the
+/// state once. Recovery moves it into each event handler. If that handler panics, failure and
+/// lifecycle signals see a fresh initial state. If initialization also panics, only default
+/// logging is available.
 ///
 /// ```
 /// use fraktor_actor_typed::{
@@ -122,7 +124,8 @@ where
   /// Returns [`EffectorError::NotReady`] if the aggregate has stopped.
   pub fn with_state<R>(&self, read: impl FnOnce(&S) -> R) -> Result<R, EffectorError> {
     let cell = self.cell.upgrade().ok_or(EffectorError::NotReady)?;
-    Ok(read(&cell.state()))
+    let state = cell.state().ok_or(EffectorError::NotReady)?;
+    Ok(read(&state))
   }
 
   /// Returns the highest sequence number recovered or persisted by this incarnation
@@ -191,7 +194,7 @@ where
     if events.is_empty() {
       return on_persisted(ctx, events);
     }
-    let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees);
+    let (state, new_seq_nr, should_snapshot, reprs) = apply_and_build_reprs(&cell, &events, snapshot_sees)?;
     let expected_events = reprs.len();
     let payload: Vec<_> = reprs.into_iter().map(KernelArc::new).collect();
     let atomic_write = AtomicWrite::new(payload).map_err(|err| EffectorError::EventConversion(err.to_string()))?;
