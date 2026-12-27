@@ -42,14 +42,19 @@ fn hold_waits_for_the_run_that_came_before_it() {
     holding.hold();
     held.send(()).expect("the test waits for the hold");
   });
-  let early = hold.recv_timeout(TestTime::dilated(Duration::from_millis(100)));
+  gated.await_waiting_hold();
+  assert_eq!(
+    hold.try_recv(),
+    Err(mpsc::TryRecvError::Empty),
+    "the hold began while an earlier run could take messages"
+  );
   finish.send(()).expect("the run waits for its end");
-  assert_eq!(early, Err(mpsc::RecvTimeoutError::Timeout), "the hold began while an earlier run could take messages");
   hold.recv_timeout(limit).expect("the hold begins once the run has ended");
   holder.join().expect("holder");
 
   let (ran, run) = mpsc::channel();
   threads.execute(Runnable::new(move || ran.send(()).expect("the test waits for the run"))).expect("the gate keeps it");
+  assert_eq!(gated.held_runs(), 1, "the closed gate did not keep the run");
   assert_eq!(run.try_recv(), Err(mpsc::TryRecvError::Empty), "a run passed the closed gate");
   gated.release();
   run.recv_timeout(limit).expect("the run that was kept runs after the release");
