@@ -23,15 +23,18 @@
 
 use std::any::Any;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
-use std::time::Duration;
+use std::sync::{mpsc, Arc, Mutex, OnceLock, Weak};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
-use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, TaskExecutor};
+use fraktor_actor_kernel::kernel::actor::logging::filter::{LoggingFilter, LoggingFilterSetup};
+use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, Error, EventSink, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 
 /// Keeps the source, message and cause of every Error the system logs.
@@ -109,4 +112,154 @@ fn the_end_of_a_system_goes_on_without_the_tasks_left_when_its_scheduler_driver_
     Some(String::from("java.util.concurrent.TimeoutException")),
   );
   assert!(errors.0.lock().unwrap().contains(&expected), "{:?}", errors.0.lock().unwrap());
+}
+
+/// Lets every level pass. It holds the scheduler, whose thread logs through it.
+#[derive(Default)]
+struct OpenFilter {
+  scheduler: OnceLock<Arc<dyn Scheduler>>,
+}
+
+impl LoggingFilter for OpenFilter {
+  fn is_error_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_warning_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_info_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+
+  fn is_debug_enabled(&self, _log_class: Option<ActorLogClass>, _log_source: &str) -> bool {
+    true
+  }
+}
+
+/// Runs a task inline, and fails when it reports a failure. So a failing task takes the
+/// thread of the scheduler with it.
+struct FailingReports;
+
+impl TaskExecutor for FailingReports {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    task();
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    _message: Option<&str>,
+    _cause_type: &'static str,
+    _cause: Option<Box<dyn Any + Send>>,
+  ) {
+    panic!("the report failed");
+  }
+}
+
+/// A system that has ended while a task still held the thread of its scheduler.
+struct Stuck {
+  /// Owns the subscriber that writes `uncaught`, so it is ended after `system`.
+  probe: ActorSystem,
+  settings: TestKitSettings,
+  system: Option<ActorSystem>,
+  fail: mpsc::Sender<()>,
+  uncaught: Arc<Mutex<Vec<String>>>,
+  filter: Weak<OpenFilter>,
+  /// The task holds this until it has unwound.
+  task: Weak<()>,
+}
+
+impl Stuck {
+  fn new(name: &str) -> Self {
+    let mut probe = ActorSystem::new("StuckSchedulerProbe", Arc::new(ChannelBoundary::new()));
+    let settings = TestKitSettings::from_system(&probe);
+    let scheduler_settings = SchedulerSettings::new(Duration::from_millis(10))
+      .with_shutdown_timeout(settings.dilated(Duration::from_millis(50)));
+    let made = Arc::new(Mutex::new(Weak::new()));
+    let filter_made = Arc::clone(&made);
+    let filter_setup = LoggingFilterSetup::new(move |_stream| {
+      let filter = Arc::new(OpenFilter::default());
+      *filter_made.lock().unwrap() = Arc::downgrade(&filter);
+      filter as Arc<dyn LoggingFilter>
+    });
+    let mut system = ActorSystem::with_setup(
+      name,
+      Arc::new(ChannelBoundary::new()),
+      ActorSystemSetup::empty().with_setup(scheduler_settings).with_setup(filter_setup),
+    );
+    let scheduler = system.scheduler();
+    let filter = made.lock().unwrap().clone();
+    let cycle = filter.upgrade().map(|filter| filter.scheduler.set(Arc::clone(&scheduler)).is_ok());
+    assert_eq!(cycle, Some(true), "the filter holds the scheduler");
+    let uncaught = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&uncaught);
+    let listener = probe.function_ref("uncaught-failures", move |_sender, message| {
+      let line = message.downcast_ref::<Error>().and_then(|error| error.message().map(String::from));
+      seen.lock().unwrap().extend(line.filter(|line| line.starts_with("Uncaught error from thread")));
+    });
+    assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
+
+    let (started, in_tick) = mpsc::channel();
+    let (fail, failing) = mpsc::channel::<()>();
+    let (started, failing) = (Mutex::new(started), Mutex::new(failing));
+    let limit = settings.dilated(Duration::from_secs(10));
+    let mark = Arc::new(());
+    let task = Arc::downgrade(&mark);
+    scheduler
+      .schedule_once(
+        Duration::from_millis(10),
+        Arc::new(FnSchedulerTask::new(move || {
+          let _mark = &mark;
+          started.lock().unwrap().send(()).unwrap();
+          failing.lock().unwrap().recv_timeout(limit).unwrap_or_default();
+          panic!("the task failed late");
+        })),
+        Arc::new(FailingReports),
+      )
+      .expect("the blocking task is scheduled");
+    in_tick.recv_timeout(settings.dilated(Duration::from_secs(5))).expect("the scheduler runs the blocking task");
+    system.terminate_and_run();
+    Self { probe, settings, system: Some(system), fail, uncaught, filter, task }
+  }
+
+  /// Lets the task fail, and waits until it is gone and `done` holds.
+  fn fail_late(&self, done: impl Fn(&Self) -> bool) {
+    self.fail.send(()).expect("the task still holds the thread");
+    let deadline = Instant::now() + self.settings.dilated(Duration::from_secs(5));
+    while (self.task.strong_count() > 0 || !done(self)) && Instant::now() < deadline {
+      thread::sleep(self.settings.dilated(Duration::from_millis(1)));
+    }
+    assert_eq!(self.task.strong_count(), 0, "the thread of the scheduler has let go of its task");
+  }
+}
+
+/// The handler of uncaught failures belongs to the system in Pekko
+/// (`ActorSystem.scala:875-880, 926-927`), so it also logs a failure that comes after the
+/// scheduler has given up on its thread (`LightArrayRevolverScheduler.scala:199`, #2829).
+#[test]
+fn a_thread_that_fails_after_the_shutdown_timeout_is_logged_as_long_as_the_system_lives() {
+  let mut stuck = Stuck::new("StuckSchedulerLives");
+
+  stuck.fail_late(|stuck| !stuck.uncaught.lock().unwrap().is_empty());
+
+  assert_eq!(*stuck.uncaught.lock().unwrap(), ["Uncaught error from thread [StuckSchedulerLives-scheduler-1]"]);
+  drop(stuck.system.take());
+  assert!(stuck.filter.upgrade().is_none(), "the logging filter outlives its system");
+  drop(stuck.probe.terminate());
+}
+
+/// The thread that is still stuck keeps nothing of a system that was dropped, though the
+/// filter holds the scheduler. Its late failure has nowhere to go (#2829).
+#[test]
+fn a_thread_stuck_in_the_scheduler_does_not_keep_a_dropped_system() {
+  let mut stuck = Stuck::new("StuckSchedulerDropped");
+
+  drop(stuck.system.take());
+
+  assert_eq!(stuck.task.strong_count(), 1, "the task still holds the thread");
+  assert!(stuck.filter.upgrade().is_none(), "the stuck thread keeps the logging filter");
+  stuck.fail_late(|_| true);
+  assert!(stuck.uncaught.lock().unwrap().is_empty());
+  drop(stuck.probe.terminate());
 }

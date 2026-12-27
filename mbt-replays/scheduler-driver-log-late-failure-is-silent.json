@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/scheduler_driver_log_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/scheduler/driver_log_release_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::driver_log_release_mbt_test::rust_rejects_traces_in_which_a_late_failure_is_not_logged"
+}

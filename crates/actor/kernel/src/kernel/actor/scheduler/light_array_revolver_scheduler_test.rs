@@ -73,6 +73,12 @@ mod stale_clock_read_test;
 // Replays scheduler_clock_read_impl.qnt traces on the scheduler (#2276, #3020, #3044).
 mod scheduler_clock_read_mbt_test;
 
+// How long the scheduler's thread holds the log of its system (#2829).
+mod driver_log_release_test;
+
+// Replays scheduler_driver_log_impl.qnt traces on the thread of the scheduler (#2829).
+mod driver_log_release_mbt_test;
+
 // The sleep of the scheduler's thread, which only `close` cuts short (#3245).
 mod driver_sleep_test;
 
@@ -1783,8 +1789,12 @@ fn close_waits_for_the_background_driver_tick_in_progress() {
 fn close_gives_up_after_the_shutdown_timeout_and_runs_nothing_on_close() {
   let timeout = dilated(Duration::from_millis(50));
   let blocked = BlockedTick::new(timeout);
+  let bus = Arc::new(());
+  let held = Arc::downgrade(&bus);
+  blocked.scheduler.set_driver_log_release(Box::new(move || drop(bus)));
   let returned = blocked.close_aside();
   returned.recv_timeout(dilated(Duration::from_secs(5))).expect("close gives up after the timeout");
+  assert!(held.upgrade().is_none(), "close that gave up keeps the log handle of the thread (#2829)");
   blocked.release.send(()).unwrap();
   assert_eq!(*blocked.logged.lock(), [format!("close timed out after {timeout:?}")]);
   assert!(blocked.order.lock().iter().all(|entry| *entry != "run on close"), "{:?}", blocked.order.lock());

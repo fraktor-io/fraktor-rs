@@ -137,6 +137,21 @@ impl LogPublisher {
     }
   }
 
+  /// Takes the filter out, the one thing of a system that a publisher holds strongly.
+  ///
+  /// Give it back with [`Self::asking`] before the publisher logs again: without a
+  /// filter it publishes every level.
+  pub(crate) fn split_filter(mut self) -> (Self, Option<Arc<dyn LoggingFilter>>) {
+    let filter = self.filter.take();
+    (self, filter)
+  }
+
+  /// Returns the publisher with `filter` as the one it asks.
+  pub(crate) fn asking(mut self, filter: Arc<dyn LoggingFilter>) -> Self {
+    self.filter = Some(filter);
+    self
+  }
+
   /// Creates a publisher that is not yet bound to a stream.
   ///
   /// `Props::diagnostic` hands it to the factory before the actor has a

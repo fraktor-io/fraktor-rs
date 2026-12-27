@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use core::mem;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
@@ -27,17 +28,18 @@ use portable_atomic::AtomicU8;
 
 use super::system_thread_numbers::SystemThreadNumbers;
 use crate::kernel::actor::error::UnsupportedOperationError;
+use crate::kernel::actor::logging::filter::LoggingFilter;
 use crate::kernel::actor::logging::LogPublisher;
-use crate::kernel::event::EventStreamBus;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::event::{EventStreamBus, EventStreamBusWeak};
+use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 
 #[cfg(test)]
 #[path = "monitorable_thread_factory_test.rs"]
 mod tests;
 
-/// Releases a managed thread's uncaught-failure log handle once its owner
-/// closes, so an idle or sleeping system thread cannot retain the event stream
-/// or its logging filter past system drop.
+/// Makes the log handles of a managed thread weak once its owner closes, so a
+/// thread that sleeps or is stuck cannot retain the event stream or its logging
+/// filter past system drop.
 pub(crate) type UncaughtLogRelease = Box<dyn FnOnce() + Send + Sync>;
 
 /// The event-stream handles needed to report an uncaught thread failure even
@@ -49,22 +51,72 @@ struct UncaughtLog {
   log: LogPublisher,
 }
 
+impl UncaughtLog {
+  fn downgrade(&self) -> WeakUncaughtLog {
+    let (log, filter) = self.log.clone().split_filter();
+    WeakUncaughtLog {
+      bus: self._bus.downgrade(),
+      log_level: Arc::downgrade(&self._log_level),
+      filter: filter.as_ref().map(Arc::downgrade),
+      log,
+    }
+  }
+}
+
+/// The handles of an [`UncaughtLog`] without a hold on the system.
+///
+/// The factory of the system keeps the strong ones as long as the system exists
+/// (`ActorSystem.scala:875-880, 926-927`), so until then they can be had back.
+#[derive(Clone)]
+struct WeakUncaughtLog {
+  bus: EventStreamBusWeak,
+  log_level: Weak<AtomicU8>,
+  filter: Option<Weak<dyn LoggingFilter>>,
+  /// Without its filter.
+  log: LogPublisher,
+}
+
+impl WeakUncaughtLog {
+  /// Returns the log, or `None` once the system is gone.
+  fn upgrade(self) -> Option<UncaughtLog> {
+    let bus = self.bus.upgrade()?;
+    let log_level = self.log_level.upgrade()?;
+    let log = match self.filter {
+      | Some(filter) => self.log.asking(filter.upgrade()?),
+      | None => self.log,
+    };
+    Some(UncaughtLog { _bus: bus, _log_level: log_level, log })
+  }
+}
+
+/// The log of a managed thread, before and after its owner closes.
+#[derive(Clone)]
+enum ManagedLog {
+  Held(UncaughtLog),
+  Released(WeakUncaughtLog),
+}
+
 /// How a [`ThreadFailureHandler`] holds its [`UncaughtLog`].
 #[derive(Clone)]
 enum UncaughtLogHandle {
   /// Owned directly by the thread, for user threads that may outlive the
   /// system.
   Retained(UncaughtLog),
-  /// Held behind a shared slot cleared when a managed system thread (such as
-  /// the default scheduler) closes.
-  Detachable(Arc<LockCell<Option<UncaughtLog>>>),
+  /// Held behind a shared slot whose handles become weak when a managed system
+  /// thread (such as the default scheduler) closes.
+  Detachable(Arc<LockCell<ManagedLog>>),
 }
 
 impl UncaughtLogHandle {
+  /// Returns the log to write to. What it upgrades or drops, it does outside the
+  /// lock, since the last handle of a filter may go here.
   fn get(&self) -> Option<UncaughtLog> {
     match self {
       | Self::Retained(log) => Some(log.clone()),
-      | Self::Detachable(slot) => slot.with(|log| log.clone()),
+      | Self::Detachable(slot) => match slot.with(|log| log.clone()) {
+        | ManagedLog::Held(log) => Some(log),
+        | ManagedLog::Released(log) => log.upgrade(),
+      },
     }
   }
 }
@@ -142,8 +194,9 @@ impl MonitorableThreadFactory {
     self
   }
 
-  /// Returns a copy named `name` sharing the counter whose uncaught failure
-  /// log handle can be released when the managed thread's owner closes.
+  /// Returns a copy named `name` sharing the counter, and what makes its log
+  /// handles weak when the managed thread's owner closes. A failure after that is
+  /// logged as long as the system exists.
   pub(crate) fn for_managed_thread(&self, name: &str) -> (Self, Option<UncaughtLogRelease>) {
     let mut copy = self.with_name(name);
     let Some(handler) = copy.uncaught.as_mut() else {
@@ -152,12 +205,16 @@ impl MonitorableThreadFactory {
     let Some(uncaught_log) = handler.log.get() else {
       return (copy, None);
     };
-    let slot =
-      Arc::new(LockCell::new(SpinLockFactory.new_lock(), "MonitorableThreadFactory::uncaught_log", Some(uncaught_log)));
+    let released = uncaught_log.downgrade();
+    let slot = Arc::new(LockCell::new(
+      SpinLockFactory.new_lock(),
+      "MonitorableThreadFactory::uncaught_log",
+      ManagedLog::Held(uncaught_log),
+    ));
     handler.log = UncaughtLogHandle::Detachable(Arc::clone(&slot));
     let release: UncaughtLogRelease = Box::new(move || {
-      let dropped = slot.with(Option::take);
-      drop(dropped);
+      let held = slot.with(|log| mem::replace(log, ManagedLog::Released(released)));
+      drop(held);
     });
     (copy, Some(release))
   }

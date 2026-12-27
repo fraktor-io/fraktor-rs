@@ -55,8 +55,8 @@ const SHUTDOWN_MESSAGE: &str = "cannot enqueue after timer shutdown";
 /// Where the scheduler logs what its driver and its `close` report.
 pub(crate) type TimerTaskLog = Arc<dyn Fn(SchedulerLogEvent) + Send + Sync>;
 
-/// Releases the background driver thread's uncaught-failure log handle once
-/// the scheduler closes.
+/// Makes the handles weak with which the background driver thread logs an
+/// uncaught failure, once the scheduler closes.
 pub(crate) type DriverLogRelease = Box<dyn FnOnce() + Send + Sync>;
 
 /// Ends the background driver's tick, even when the tick unwinds, and wakes
@@ -430,14 +430,24 @@ impl SchedulerInner {
   /// the driver itself calls `close` from a task, `close` runs nothing,
   /// drops the tasks left and reports the timeout, as the `TimeoutException`
   /// Pekko's `close` throws reaches the dispatcher's `reportFailure`.
+  ///
+  /// In each case the driver's thread stops holding the log of the system
+  /// (#2829). It still logs a late failure as long as the system exists. A
+  /// scheduler that stopped itself, as its thread could not be replaced
+  /// (`LightArrayRevolverScheduler.scala:313-323`), lets go here too. While
+  /// another `close` waits for a tick, this is left to that one.
   fn close(&self) {
     if self.stopped.swap(true, Ordering::SeqCst) {
+      if !self.in_tick.load(Ordering::SeqCst) {
+        self.release_driver_log();
+      }
       return;
     }
     self.wake_driver();
     let tick_ended = self.await_driver_tick();
     let drained = self.wheel.with(|wheel| self.queue.with(|queue| wheel.clear_all(queue.take_all())));
     if !tick_ended {
+      self.release_driver_log();
       for holder in drained {
         holder.discard();
       }
@@ -459,8 +469,8 @@ impl SchedulerInner {
     self.release_driver_log();
   }
 
-  /// Releases the background driver thread's uncaught-failure log handle
-  /// outside the lock.
+  /// Makes the background driver thread's handles to the log of the system
+  /// weak, outside the lock.
   fn release_driver_log(&self) {
     let release = self.driver_log_release.with(Option::take);
     if let Some(release) = release {
@@ -857,8 +867,8 @@ impl LightArrayRevolverScheduler {
     drop(previous);
   }
 
-  /// Registers the callback that releases the background driver thread's
-  /// uncaught-failure log handle once the scheduler closes or is dropped.
+  /// Registers the callback that makes the background driver thread's handles
+  /// to the log of the system weak once the scheduler closes or is dropped.
   pub(crate) fn set_driver_log_release(&self, release: DriverLogRelease) {
     let previous = self.inner.driver_log_release.with(|slot| slot.replace(release));
     if let Some(previous) = previous {
