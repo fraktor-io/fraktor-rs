@@ -7,8 +7,8 @@ pekko_source: >-
 current_behavior: >-
   Users cannot see this difference. Pekko's `UnboundedMailbox` is a
   `ConcurrentLinkedQueue`, from which several consumers can take envelopes at
-  the same time. fraktor's `UnboundedQueue` is a list with the latest envelope
-  in front, as Pekko's `DefaultSystemMessageQueue` is for system messages
+  the same time. fraktor's `UnboundedQueue`, and the `OwnQueue` of a mailbox that
+  shares it with nobody, are a list with the latest envelope in front, as Pekko's `DefaultSystemMessageQueue` is for system messages
   (`Mailbox.scala:487-527`). A consumer takes the whole list at once and keeps
   it in a buffer. In both queues, any number of senders add envelopes without a
   lock, and the envelopes come out in the order of their arrival.
