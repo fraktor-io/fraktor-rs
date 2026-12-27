@@ -181,6 +181,7 @@ impl Replay {
       make_queue(),
       Box::new(make_queue),
       Arc::from(Box::new(move || key.load(Ordering::SeqCst)) as Box<dyn Fn() -> usize + Send + Sync>),
+      Box::new(|_| None),
       &SpinLockFactory,
     );
     Self {

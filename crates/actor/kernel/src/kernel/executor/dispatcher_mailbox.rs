@@ -940,6 +940,7 @@ impl SharedTables {
         initial,
         Box::new(move || factory()),
         context_key,
+        Box::new(|context| execution_host().is_context_live(context)),
         &*queue_locks,
       )) as Box<dyn MessageQueue>)
     };

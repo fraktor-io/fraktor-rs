@@ -107,6 +107,7 @@ mod calling_thread_child_suspend_test;
 mod calling_thread_drive_test;
 mod calling_thread_issue_1831_spec;
 mod calling_thread_nested_hook_test;
+mod calling_thread_short_lived_senders_test;
 mod calling_thread_unwind_test;
 mod channel_boundary_test;
 mod child_terminated_siblings_test;
