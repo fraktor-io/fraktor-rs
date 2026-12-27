@@ -320,18 +320,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/kernel/src/kernel/serialization/serializer_with_string_manifest.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/kernel/src/kernel/serialization/serializers.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
