@@ -41,7 +41,7 @@ use fraktor_stream_port::{
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::mbt_support_test::{
   assert_rejects_cached_run_mutants, assert_rejects_run_mutants, replay_cached_runs, replay_mbt,
@@ -57,6 +57,10 @@ pub(crate) const CIPHER_SOURCE: usize = 1;
 pub(crate) const TLS: usize = 2;
 pub(crate) const CIPHER_SINK: usize = 3;
 pub(crate) const PLAIN_SINK: usize = 4;
+const PLAIN_INPUT: usize = 0;
+const CIPHER_INPUT: usize = 1;
+const CIPHER_OUTPUT: usize = 2;
+const PLAIN_OUTPUT: usize = 3;
 /// `MaxInlineEngineProgressAttempts` (`TlsGraphStage.scala:1263`).
 const MAX_INLINE_REENTRIES: usize = 1 << 10;
 /// `MAX_REENTRIES` of the spec.
@@ -157,6 +161,30 @@ const ENGINE_MUTANTS: &[(&str, &str)] = &[
   ("mutantPeerCloseFlushesAgainTest", "step 5 PeerCloseNotify.transportInCancelled: expected false, got true"),
 ];
 
+/// Without delivery of the queued finish, the stage still waits for the peer after its local close.
+const MISSED_FINISH: &[(&str, &str)] = &[
+  (
+    "cancelCompletesOnTheTransportEndTest",
+    r#"step 4 TransportInFinish.phase: expected {"tag":"Completed"}, got {"tag":"AwaitingClose"}"#,
+  ),
+  (
+    "transportEofAfterLocalCloseTest",
+    r#"step 5 TransportInFinish.phase: expected {"tag":"Completed"}, got {"tag":"AwaitingClose"}"#,
+  ),
+];
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(tag = "tag")]
+enum Phase {
+  Bidirectional,
+  FlushingOutbound,
+  AwaitingClose,
+  OutboundClosed,
+  InboundClosed,
+  TransportOutputCancelled,
+  Completed,
+}
+
 /// What the peer, the user and the engine see of the stage.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +200,27 @@ pub(crate) struct Seen {
   pub(crate) failed: bool,
   pub(crate) buffer_releases: usize,
   pub(crate) close_wraps: usize,
+  transport_in_finished: bool,
+  #[serde(deserialize_with = "model_phase")]
+  phase: Option<Phase>,
+}
+
+fn model_phase<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Phase>, D::Error> {
+  Phase::deserialize(deserializer).map(Some)
+}
+
+/// Compare the phase from transport finish through the last turn.
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(from = "Seen")]
+struct ReplayState(Seen);
+
+impl From<Seen> for ReplayState {
+  fn from(mut seen: Seen) -> Self {
+    if !seen.transport_in_finished {
+      seen.phase = None;
+    }
+    Self(seen)
+  }
 }
 
 #[derive(Clone, Copy)]
@@ -444,18 +493,22 @@ impl Harness {
     let attributes = Attributes::none();
     let env = MaterializationEnv::empty();
     let (tls, _) = stage
-      .create_logic_and_materialized_value(vec![0, 1], vec![2, 3], &CreateContext::new(&attributes, &env))
+      .create_logic_and_materialized_value(
+        vec![PLAIN_INPUT, CIPHER_INPUT],
+        vec![CIPHER_OUTPUT, PLAIN_OUTPUT],
+        &CreateContext::new(&attributes, &env),
+      )
       .expect("the logic of the stage");
     let cipher = Arc::new(Mutex::new(ProbeRecord::default()));
     let plain = Arc::new(Mutex::new(ProbeRecord::default()));
     let transport_in_cancelled = Arc::default();
     let mut graph = GraphInterpreter::new(
       vec![
-        source(0, &Arc::default()),
-        source(1, &transport_in_cancelled),
+        source(PLAIN_INPUT, &Arc::default()),
+        source(CIPHER_INPUT, &transport_in_cancelled),
         tls,
-        sink::<ByteString>(2, &cipher, |record, _| record.ciphertext += 1),
-        sink::<TlsInbound>(3, &plain, |record, element| record.plaintext.push(element)),
+        sink::<ByteString>(CIPHER_OUTPUT, &cipher, |record, _| record.ciphertext += 1),
+        sink::<TlsInbound>(PLAIN_OUTPUT, &plain, |record, element| record.plaintext.push(element)),
       ],
       vec![
         Connection::new(Some((PLAIN_SOURCE, 0)), Some((TLS, 0))),
@@ -625,6 +678,9 @@ impl Harness {
   pub(crate) fn seen(&self) -> Seen {
     let engine = self.engine.lock().expect("probe");
     let plain = self.plain.lock().expect("probe");
+    let cipher = self.cipher.lock().expect("probe");
+    let transport_in_cancelled = *self.transport_in_cancelled.lock().expect("probe");
+    let transport_in_finished = self.graph.connection(CIPHER_INPUT).port_state().out_closed && !transport_in_cancelled;
     Seen {
       wrapped: engine.plaintext_wraps,
       plaintext: plain.plaintext.iter().filter(|event| matches!(event, TlsInbound::SessionBytes(_))).count(),
@@ -632,11 +688,32 @@ impl Harness {
       inbound_done: engine.inbound_done,
       close_inbound_calls: engine.close_inbound_calls,
       truncation_reported: plain.plaintext.contains(&TlsInbound::SessionTruncated),
-      transport_in_cancelled: *self.transport_in_cancelled.lock().expect("probe"),
+      transport_in_cancelled,
       stage_closed: self.graph.stage(TLS).is_finalized(),
-      failed: plain.failed || self.cipher.lock().expect("probe").failed,
+      failed: plain.failed || cipher.failed,
       buffer_releases: engine.drops,
       close_wraps: engine.close_wraps,
+      transport_in_finished,
+      phase: transport_in_finished.then(|| self.finish_phase(&engine, cipher.completed)),
+    }
+  }
+
+  /// Both outputs close before the final turn (`TlsGraphStage.scala:771-789`). Until then the engine and plaintext ports
+  /// distinguish the wait for the peer, a pending flush and either half-close.
+  fn finish_phase(&self, engine: &EngineRecord, cipher_completed: bool) -> Phase {
+    let plain_closed = self.graph.connection(PLAIN_OUTPUT).port_state().in_closed;
+    if cipher_completed && plain_closed {
+      Phase::Completed
+    } else if engine.outbound_done {
+      Phase::AwaitingClose
+    } else if engine.close_inbound_calls > 0 || (plain_closed && engine.close_outbound_calls > 0) {
+      Phase::FlushingOutbound
+    } else if plain_closed {
+      Phase::InboundClosed
+    } else if self.graph.connection(PLAIN_INPUT).port_state().out_closed {
+      Phase::OutboundClosed
+    } else {
+      Phase::Bidirectional
     }
   }
 
@@ -649,33 +726,45 @@ impl Harness {
 
 struct TlsDriver {
   harness: Harness,
+  defer_finish: bool,
 }
 
 impl Default for TlsDriver {
   fn default() -> Self {
-    Self { harness: Harness::new(TlsClosing::EagerClose) }
+    Self { harness: Harness::new(TlsClosing::EagerClose), defer_finish: false }
+  }
+}
+
+impl TlsDriver {
+  fn deferring_finish() -> Self {
+    Self { defer_finish: true, ..Self::default() }
   }
 }
 
 impl ReplayDriver for TlsDriver {
-  type State = Seen;
+  type State = ReplayState;
 
   fn config() -> ReplayConfig {
     ReplayConfig { state: &["state"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
-    self.harness.apply(step.action_taken());
+    if self.defer_finish && step.action_taken() == "TransportInFinish" {
+      // Complete the source and leave the finish queued at the input of the stage.
+      self.harness.graph.with_stage_context(CIPHER_SOURCE, |cx| cx.complete(OUT)).expect("a running probe");
+    } else {
+      self.harness.apply(step.action_taken());
+    }
     Ok(())
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    Ok(self.harness.seen())
+    Ok(ReplayState(self.harness.seen()))
   }
 }
 
 impl Driver for TlsDriver {
-  type State = Seen;
+  type State = ReplayState;
 
   fn config() -> Config {
     <Self as ReplayDriver>::config().into()
@@ -686,7 +775,7 @@ impl Driver for TlsDriver {
   }
 }
 
-impl State<TlsDriver> for Seen {
+impl State<TlsDriver> for ReplayState {
   fn from_driver(driver: &TlsDriver) -> QuintResult<Self> {
     driver.observe_state()
   }
@@ -702,6 +791,7 @@ fn io_tls_runs_replay() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn io_tls_rejects_bug_runs() {
   assert_rejects_run_mutants(SPEC, BUG_RUNS, TlsDriver::default);
+  assert_rejects_run_mutants(SPEC, MISSED_FINISH, TlsDriver::deferring_finish);
 }
 
 #[test]
@@ -719,6 +809,7 @@ fn io_tls_follows_the_cached_runs() {
 #[test]
 fn io_tls_rejects_the_cached_mutants() {
   assert_rejects_cached_run_mutants(CACHE, BUG_RUNS, TlsDriver::default);
+  assert_rejects_cached_run_mutants(CACHE, MISSED_FINISH, TlsDriver::deferring_finish);
   assert_rejects_cached_run_mutants(CACHE, ENGINE_MUTANTS, TlsDriver::default);
 }
 
