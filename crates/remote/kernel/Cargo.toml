@@ -39,6 +39,10 @@ quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 [[test]]
+name = "remote_scope_spec"
+path = "tests/remote_scope_spec.rs"
+
+[[test]]
 name = "actor_selection_queue_distribution_spec"
 path = "tests/actor_selection_queue_distribution_spec.rs"
 

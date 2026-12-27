@@ -260,7 +260,7 @@ The cluster needs changes in the existing layers, including the actor layer. The
 | Provider selection | `ProviderSelection` is a value that no production code reads (`crates/actor/kernel/src/kernel/actor/provider_selection.rs:53`) | #2500, a sub-issue of #453: replaceable actor creation |
 | Artery over TCP and TLS | Parts of the stream exist, but no bundle starts the transport, and handshake, encoder and decoder, delivery of system messages and the control junction are not stages yet. Two nodes cannot talk | #2802, then #2804 |
 | Remote serializers | Present in most parts | #2803 and #445 close the rest |
-| Deployment scope | `Scope` has one variant, `Local` (`crates/actor/kernel/src/kernel/actor/deploy/scope.rs:27-31`) | #2501, a sub-issue of #445: open the scope and serialize it. #455: act on it |
+| Deployment scope | `Scope` is an open trait (`crates/actor/kernel/src/kernel/actor/deploy/scope.rs`), and `RemoteScope` has the manifest `RS` (`crates/remote/kernel/src/kernel/remote_deployer/remote_scope.rs`). No provider acts on it yet | #2501, a sub-issue of #445: done. #455: act on it |
 | Typed receptionist | The typed system starts the local one, unless a `ReceptionistSetup` replaces it (`Receptionist::create`) | #2502: `ReceptionistSetup`, the override that Pekko documents for tests. Choosing `ClusterReceptionist` by provider (`internal/receptionist/ReceptionistImpl.scala:27-51`) and access to the receptionist messages are part of T3 (section 9) |
 | `AddressTerminated` | The actor kernel subscribes each watcher of a remote actor and ends its watches when the address is published (`ActorSystem::publish_address_terminated`). Nothing publishes it yet | #2804: the remote watcher that publishes it |
 | Remote watcher | Decision logic and fan-out exist (`crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs:142-196`), but no actor runs them | #2804. The draft #3267 adds the actor |
@@ -575,7 +575,7 @@ The implementation starts in two lanes (Q1):
 | A scheduler that an extension can start and close (section 4) | No issue yet. Suggested title: "Let an extension start and close its own scheduler" | C5 |
 | A wait in the kernel with a deadline that also tells the pool (item 6 in 9.8) | No issue yet | C5 |
 | `ReceptionistSetup` (override of the typed receptionist) | #2502 | Tests in M3. The cluster receptionist itself is chosen by provider in T3 |
-| Remote deployment and `RemoteScope` | #2501, #455 | Cluster-aware routers, after M1 |
+| Remote deployment and `RemoteScope` | #2501 (done: the scope and its wire format), #455 | Cluster-aware routers, after M1 |
 | Persistence as actors | #886, #2587 | Only `state-store-mode = persistence` and the event-sourced store for remembered entities, after M3 |
 | A rule that permits the public Kubernetes API documentation as a reference | No issue yet | `fraktor-discovery-adaptor-kubernetes`, and the Kubernetes parts of management |
 | The HTTP crates (6.6, D7) | Phases 1 to 3 of #2694 | The management crates and `fraktor-discovery-adaptor-kubernetes` |

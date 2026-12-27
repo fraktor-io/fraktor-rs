@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{Deploy, DeploymentValue},
+    deploy::{Deploy, DeploymentValue, Scope},
     Props,
   },
   message::Message,
@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
     SerializationErrorKind, Serializer, SerializerId,
   },
 };
+use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
   serialization::remote_deployment::{Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
@@ -190,6 +191,87 @@ fn daemon_msg_create_without_serializer_ids_is_read_by_the_bound_serializers() {
   });
   let read = node.read(&without_serializer_id(|writer| writer.bytes::<2>(b"old"))).expect("a bound serializer");
   assert_eq!(&read.deploy().section.settings, expected.root());
+}
+
+/// A scope of a user.
+#[derive(Clone, Debug, PartialEq)]
+struct RackScope(u8);
+
+impl Scope for RackScope {
+  fn with_fallback(&self, _other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
+    Some(shared(self.clone()))
+  }
+
+  fn equals(&self, other: &dyn Scope) -> bool {
+    other.downcast_ref::<Self>() == Some(self)
+  }
+
+  fn to_message(&self) -> Message {
+    Message::new(self.clone())
+  }
+}
+
+/// Writes the number of the rack.
+struct RackScopeSerializer;
+
+impl Serializer for RackScopeSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(987_656)
+  }
+
+  fn class_name(&self) -> &str {
+    "sample.RackScopeSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(vec![message.downcast_ref::<RackScope>().expect("a rack").0])
+  }
+
+  fn deserialize_binary(
+    &self,
+    bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Ok(Message::new(RackScope(bytes[0])))
+  }
+}
+
+fn shared(scope: impl Scope) -> Arc<dyn Scope> {
+  Arc::from(Box::new(scope) as Box<dyn Scope>)
+}
+
+/// Every scope that has a serializer crosses the wire (`:76-80, 154-168`).
+#[test]
+fn daemon_msg_create_carries_the_scope_of_a_user() {
+  let node = Node::with_setup(factories(&[ANY_ACTOR]), RemoteDeploymentAllowList::disabled(), |types| {
+    let class = types.register_scope::<RackScope>("sample.RackScope");
+    vec![SerializerDetails::new("rack", Arc::new(RackScopeSerializer), vec![class])]
+  });
+  for rack in [0, 7, u8::MAX] {
+    let props = node.factories.props(ANY_ACTOR, vec![]).expect("a registered class");
+    let deploy = Deploy { scope: DeploySetting::Given(shared(RackScope(rack))), ..Deploy::default() };
+    let bytes = node.write(&DaemonMsgCreate::new(props, deploy.clone(), "foo", node.system.dead_letters()));
+    assert_eq!(node.read(&bytes).expect("a bound serializer").deploy(), &deploy);
+  }
+}
+
+/// `deserialize(..., classOf[Scope])` fails when the serializer answers with something else (`:154-168`).
+#[test]
+fn daemon_msg_create_with_a_scope_that_is_none_is_refused() {
+  let node = node();
+  let bytes = without_serializer_id(|writer| {
+    writer.bytes::<4>(b"");
+    writer.varint::<6>(16);
+    writer.bytes::<7>(b"P");
+  });
+  let error = node.read(&bytes).err().expect("a poison pill is no scope");
+  assert_eq!(error.kind(), SerializationErrorKind::ClassCast);
+  assert!(error.to_string().contains("cannot be cast to class [org.apache.pekko.actor.Scope]"), "{error}");
 }
 
 /// A required field that is missing fails the whole message before an argument is read (`:118`).

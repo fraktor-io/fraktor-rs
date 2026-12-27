@@ -17,11 +17,11 @@
 //! How a [`Deploy`] crosses the wire (`WireFormats.proto:91-109`).
 
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
-use core::any::{Any, TypeId};
+use core::any::TypeId;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{Deploy, DeployedRouter, DeploymentSection, LocalScope},
+    deploy::{Deploy, DeployedRouter, DeploymentSection},
     Props,
   },
   message::Message,
@@ -121,19 +121,28 @@ impl<'a> DeployFormat<'a> {
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Deploy, SerializationError> {
     let fields = WireFields::new("DeployData", payload);
-    let section = match Self::decode_part::<Config>(&fields, [2, 8, 9], Self::CONFIG, serialization, cx)? {
-      | Some(config) => SectionFormat::from_config(&Self::cast::<Config>(&config, Self::CONFIG)?)?,
-      | None => DeploymentSection::empty(),
-    };
-    let router = match Self::decode_part::<RouterConfig>(&fields, [3, 10, 11], Self::ROUTER, serialization, cx)? {
+    let section =
+      match Self::decode_part(&fields, [2, 8, 9], (Self::CONFIG, Some(TypeId::of::<Config>())), serialization, cx)? {
+        | Some(config) => SectionFormat::from_config(&Self::cast::<Config>(&config, Self::CONFIG)?)?,
+        | None => DeploymentSection::empty(),
+      };
+    let router = match Self::decode_part(
+      &fields,
+      [3, 10, 11],
+      (Self::ROUTER, Some(TypeId::of::<RouterConfig>())),
+      serialization,
+      cx,
+    )? {
       | Some(router) => match router.downcast_ref::<FromConfig>() {
         | Some(from_config) => DeployedRouter::FromConfig(from_config.clone()),
         | None => DeployedRouter::PoolConfig(Self::cast::<RouterConfig>(&router, Self::ROUTER)?),
       },
       | None => DeployedRouter::NoRouter,
     };
-    let scope = match Self::decode_part::<LocalScope>(&fields, [4, 6, 7], Self::SCOPE, serialization, cx)? {
-      | Some(scope) => Self::cast::<LocalScope>(&scope, Self::SCOPE)?.into(),
+    let scope = match Self::decode_part(&fields, [4, 6, 7], (Self::SCOPE, None), serialization, cx)? {
+      | Some(scope) => DeploySetting::Given(
+        serialization.types().scope_of(&scope).ok_or_else(|| Self::class_cast(&scope, Self::SCOPE))?,
+      ),
       | None => DeploySetting::NotGiven,
     };
     Ok(Deploy {
@@ -152,10 +161,12 @@ impl<'a> DeployFormat<'a> {
   /// Before 2.4 the id was missing. Then the serializer that is bound to the class reads the value
   /// (`DaemonMsgCreateSerializer.scala:130-133, 300-318`). Pekko tries Java serialization after that one and
   /// answers with the first failure; nobody here can read Java serialization.
-  fn decode_part<T: Any>(
+  ///
+  /// `rust_type` is the type that stands for the class here. `Scope` is a trait and has none.
+  fn decode_part(
     fields: &WireFields<'_, '_>,
     [bytes, id, manifest]: [u32; 3],
-    class_name: &str,
+    (class_name, rust_type): (&str, Option<TypeId>),
     serialization: &Serialization,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Option<Message>, SerializationError> {
@@ -167,7 +178,7 @@ impl<'a> DeployFormat<'a> {
       return cx.deserialize_nested(bytes, id, &fields.optional_text(manifest)?.unwrap_or_default()).map(Some);
     }
     let types = serialization.types();
-    let class = types.by_name(class_name).or_else(|| types.by_type_id(TypeId::of::<T>())).ok_or_else(|| {
+    let class = types.by_name(class_name).or_else(|| types.by_type_id(rust_type?)).ok_or_else(|| {
       SerializationError::new(
         SerializationErrorKind::NotSerializable,
         format!("No type is registered for class [{class_name}]"),
@@ -180,12 +191,14 @@ impl<'a> DeployFormat<'a> {
   }
 
   fn cast<T: Clone + 'static>(message: &Message, class_name: &str) -> Result<T, SerializationError> {
-    message.downcast_ref::<T>().cloned().ok_or_else(|| {
-      SerializationError::new(
-        SerializationErrorKind::ClassCast,
-        format!("class [{}] cannot be cast to class [{class_name}]", message.payload_type_name()),
-      )
-    })
+    message.downcast_ref::<T>().cloned().ok_or_else(|| Self::class_cast(message, class_name))
+  }
+
+  fn class_cast(message: &Message, class_name: &str) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::ClassCast,
+      format!("class [{}] cannot be cast to class [{class_name}]", message.payload_type_name()),
+    )
   }
 
   fn decode_tags(
