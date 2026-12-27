@@ -18,6 +18,8 @@ use core::time::Duration;
 use std::env;
 use std::process::Command;
 
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution};
+
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
     .ok()
@@ -28,6 +30,14 @@ pub(crate) fn dilated(duration: Duration) -> Duration {
     return Duration::ZERO;
   }
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
+/// The refusal inside `failure`, which has the task that came back.
+pub(crate) fn handed_back(failure: ExecutionFailure) -> RejectedExecution {
+  match failure {
+    | ExecutionFailure::Rejected(refused) => refused,
+    | ExecutionFailure::NoThread(refused) => panic!("the executor keeps the task: {refused}"),
+  }
 }
 
 /// Runs the test with the path `test` again in a process that starts no thread,

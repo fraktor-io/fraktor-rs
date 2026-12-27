@@ -20,12 +20,22 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_adaptor_std
 
+/-- [fraktor_actor_adaptor_std::thread_pool::look_decision::LookDecision]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/look_decision.rs', lines 25:0-34:1 -/
+@[discriminant isize]
+inductive thread_pool.look_decision.LookDecision where
+| Run : thread_pool.look_decision.LookDecision
+| End : thread_pool.look_decision.LookDecision
+| SleepForKeepAlive : thread_pool.look_decision.LookDecision
+| Sleep : thread_pool.look_decision.LookDecision
+
 /-- [fraktor_actor_adaptor_std::thread_pool::submit_decision::SubmitDecision]
-    Source: 'crates/actor/adaptor-std/src/thread_pool/submit_decision.rs', lines 25:0-34:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/submit_decision.rs', lines 25:0-38:1 -/
 @[discriminant isize]
 inductive thread_pool.submit_decision.SubmitDecision where
 | Rejected : thread_pool.submit_decision.SubmitDecision
 | StartThread : thread_pool.submit_decision.SubmitDecision
+| QueueAndStartThread : thread_pool.submit_decision.SubmitDecision
 | Queue : thread_pool.submit_decision.SubmitDecision
 | RunOnCaller : thread_pool.submit_decision.SubmitDecision
 
@@ -86,18 +96,8 @@ def thread_pool.thread_pool_decision.ThreadCount.is_full
   (self : thread_pool.thread_pool_decision.ThreadCount) : Result Bool := do
   ok (self.vacant = 0#usize)
 
-/-- [fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::{fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::ThreadCount}::starts_thread]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 77:2-79:3 -/
-def thread_pool.thread_pool_decision.ThreadCount.starts_thread
-  (self : thread_pool.thread_pool_decision.ThreadCount) (core : Std.Usize) :
-  Result Bool
-  := do
-  if self.size < core
-  then ok true
-  else ok (self.size = 0#usize)
-
 /-- [fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::{fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::ThreadCount}::may_expire]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 84:2-86:3 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 76:2-78:3 -/
 def thread_pool.thread_pool_decision.ThreadCount.may_expire
   (self : thread_pool.thread_pool_decision.ThreadCount) (core : Std.Usize)
   (core_timeout : Bool) :
@@ -107,8 +107,38 @@ def thread_pool.thread_pool_decision.ThreadCount.may_expire
   then ok true
   else ok (self.size > core)
 
+/-- [fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::{fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::ThreadCount}::decide_look]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 83:2-103:3 -/
+def thread_pool.thread_pool_decision.ThreadCount.decide_look
+  (self : thread_pool.thread_pool_decision.ThreadCount) (waits : Bool)
+  (shutdown : Bool) (timed_out : Bool) (core : Std.Usize) (core_timeout : Bool)
+  :
+  Result thread_pool.look_decision.LookDecision
+  := do
+  if waits
+  then ok thread_pool.look_decision.LookDecision.Run
+  else
+    let may_expire ←
+      thread_pool.thread_pool_decision.ThreadCount.may_expire self core
+        core_timeout
+    if shutdown
+    then ok thread_pool.look_decision.LookDecision.End
+    else
+      if timed_out
+      then
+        if may_expire
+        then ok thread_pool.look_decision.LookDecision.End
+        else
+          if may_expire
+          then ok thread_pool.look_decision.LookDecision.SleepForKeepAlive
+          else ok thread_pool.look_decision.LookDecision.Sleep
+      else
+        if may_expire
+        then ok thread_pool.look_decision.LookDecision.SleepForKeepAlive
+        else ok thread_pool.look_decision.LookDecision.Sleep
+
 /-- [fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::{fraktor_actor_adaptor_std::thread_pool::thread_pool_decision::ThreadCount}::decide_submit]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 96:2-121:3 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs', lines 116:2-141:3 -/
 def thread_pool.thread_pool_decision.ThreadCount.decide_submit
   (self : thread_pool.thread_pool_decision.ThreadCount) (shutdown : Bool)
   (core : Std.Usize) (max_pool : Std.Usize) (queued : Std.Usize)
@@ -118,9 +148,7 @@ def thread_pool.thread_pool_decision.ThreadCount.decide_submit
   if shutdown
   then ok thread_pool.submit_decision.SubmitDecision.Rejected
   else
-    let b ←
-      thread_pool.thread_pool_decision.ThreadCount.starts_thread self core
-    if b
+    if self.size < core
     then ok thread_pool.submit_decision.SubmitDecision.StartThread
     else
       let has_room ←
@@ -128,7 +156,10 @@ def thread_pool.thread_pool_decision.ThreadCount.decide_submit
         | none => ok true
         | some cap => ok (queued < cap)
       if has_room
-      then ok thread_pool.submit_decision.SubmitDecision.Queue
+      then
+        if self.size = 0#usize
+        then ok thread_pool.submit_decision.SubmitDecision.QueueAndStartThread
+        else ok thread_pool.submit_decision.SubmitDecision.Queue
       else
         if self.size < max_pool
         then ok thread_pool.submit_decision.SubmitDecision.StartThread

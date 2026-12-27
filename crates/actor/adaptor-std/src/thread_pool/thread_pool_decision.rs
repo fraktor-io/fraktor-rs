@@ -17,11 +17,11 @@
 //! How a [`ThreadPoolExecutor`](super::ThreadPoolExecutor) counts its threads,
 //! and what it decides from that (#2399).
 //!
-//! Mirrors `growWith`, `runsTask`, `looks`, `panics`, `startsThread`,
-//! `mayExpire`, `isFull`, and `boundedSubmitOutcome` in
+//! Mirrors `growWith`, `runsTask`, `looks`, `panics`, `mayExpire`, `isFull`,
+//! `lookOutcome`, and `boundedSubmitOutcome` in
 //! `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`.
 
-use super::submit_decision::SubmitDecision;
+use super::{look_decision::LookDecision, submit_decision::SubmitDecision};
 
 /// The threads of a pool, and how many of them are vacant. A vacant thread runs
 /// no task: it has just started, or it waits for a task.
@@ -70,14 +70,6 @@ impl ThreadCount {
     self.vacant == 0
   }
 
-  /// Whether a new task gets a new thread, given the number of threads the pool
-  /// keeps for its tasks. A pool that keeps none still starts one, because
-  /// nothing else would run the task.
-  #[must_use]
-  pub(super) const fn starts_thread(self, core: usize) -> bool {
-    self.size < core || self.size == 0
-  }
-
   /// Whether an idle thread may end, given the number of threads the pool keeps
   /// for its tasks and whether those time out too.
   #[must_use]
@@ -85,7 +77,35 @@ impl ThreadCount {
     core_timeout || self.size > core
   }
 
+  /// Decides what a vacant thread does that looks for a task. `waits` says whether a
+  /// task is in the queue, and `timed_out` whether the thread slept as long as it may.
+  #[must_use]
+  pub(super) const fn decide_look(
+    self,
+    waits: bool,
+    shutdown: bool,
+    timed_out: bool,
+    core: usize,
+    core_timeout: bool,
+  ) -> LookDecision {
+    if waits {
+      return LookDecision::Run;
+    }
+    let may_expire = self.may_expire(core, core_timeout);
+    if shutdown || (timed_out && may_expire) {
+      return LookDecision::End;
+    }
+    if may_expire {
+      LookDecision::SleepForKeepAlive
+    } else {
+      LookDecision::Sleep
+    }
+  }
+
   /// Decides how to handle a submitted task under the pool's lock.
+  ///
+  /// Below the core a task gets a thread of its own. After that it goes to the queue,
+  /// where a pool without a thread starts one for it, because nothing else would run it.
   ///
   /// Mirrors `boundedSubmitOutcome` in
   /// `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt` (#2399),
@@ -104,7 +124,7 @@ impl ThreadCount {
     if shutdown {
       return SubmitDecision::Rejected;
     }
-    if self.starts_thread(core) {
+    if self.size < core {
       return SubmitDecision::StartThread;
     }
     let has_room = match queue_cap {
@@ -112,7 +132,7 @@ impl ThreadCount {
       | Some(cap) => queued < cap,
     };
     if has_room {
-      return SubmitDecision::Queue;
+      return if self.size == 0 { SubmitDecision::QueueAndStartThread } else { SubmitDecision::Queue };
     }
     if self.size < max_pool {
       return SubmitDecision::StartThread;

@@ -45,7 +45,9 @@ use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{finishes_within, NoSystem};
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 
 // Replays specs/dispatcher_lifecycle.qnt traces on the dispatcher (#1513).
 mod lazy_dispatcher_executor_mbt_test;
@@ -127,9 +129,9 @@ impl Held {
 }
 
 impl DispatcherExecutor for Held {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     if self.shut.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.tasks.lock().push(task);
     Ok(())
@@ -173,7 +175,7 @@ impl HeldFactory {
 struct HeldHandle(Arc<Held>);
 
 impl DispatcherExecutor for HeldHandle {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.0.execute(task)
   }
 
@@ -486,7 +488,7 @@ fn a_panicking_task_still_decrements_inhabitants_once() {
 fn an_inline_executor_panicking_task_detaches_only_once() {
   struct InlineExecutor;
   impl DispatcherExecutor for InlineExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       task.run();
       Ok(())
     }
@@ -533,7 +535,7 @@ fn an_inline_executor_panicking_task_detaches_only_once() {
 fn an_executor_that_panics_before_running_task_detaches_once() {
   struct PanickingExecutor;
   impl DispatcherExecutor for PanickingExecutor {
-    fn execute(&self, _task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, _task: Runnable) -> Result<(), ExecutionFailure> {
       panic!("executor.execute panicked before running task");
     }
 
@@ -594,6 +596,7 @@ fn running_a_refused_task_after_err_does_not_detach_twice() {
     .expect_err("a shut down executor refuses twice");
   assert_eq!(rig.dispatcher.inhabitants(), 1, "refusal detaches once before Err is returned");
 
+  let ExecutionFailure::Rejected(refused) = refused else { panic!("the shut down executor hands the task back") };
   refused.into_task().run();
   assert!(ran.load(Ordering::Acquire), "fallback run executes the refused task");
   assert_eq!(rig.dispatcher.inhabitants(), 1, "running refused task must not detach a second time");

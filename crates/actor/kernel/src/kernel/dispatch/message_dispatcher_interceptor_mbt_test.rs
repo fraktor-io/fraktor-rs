@@ -26,7 +26,7 @@ use core::{mem, time::Duration};
 use std::{sync::mpsc, thread};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use serde::Deserialize;
@@ -191,7 +191,7 @@ impl Held {
 struct HeldExecutor(Arc<Held>);
 
 impl DispatcherExecutor for HeldExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.0.tasks.lock().push(task);
     Ok(())
   }

@@ -16,12 +16,14 @@
 use super::pooled_ticket_test::{pooled_executor, Counter, Handling, HeldPool};
 use super::*;
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
-use crate::kernel::dispatch::pool::{DispatcherPool, SecondRefusal};
+use crate::kernel::dispatch::pool::{DispatcherPool, HandOverFailure};
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
 use crate::kernel::tests::{NoSystem, SectionLocks, StdLockFactory};
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::thread::NoThread;
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable};
+use std::mem;
 use std::sync::Barrier;
 
 /// A system whose actors run on a pool that keeps each ticket until the test
@@ -140,11 +142,11 @@ impl MailboxCell for NeverRun {
 struct Answering(bool);
 
 impl DispatcherExecutor for Answering {
-  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), ExecutionFailure> {
     if self.0 {
       Ok(())
     } else {
-      Err(RejectedExecution::new(ticket))
+      Err(RejectedExecution::new(ticket).into())
     }
   }
 
@@ -165,7 +167,7 @@ impl HandOver {
   }
 
   /// The runs go to `executor`, and `rejected` hears of its refusals.
-  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(Option<SecondRefusal>) + Send + Sync>) -> Self {
+  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(Option<HandOverFailure>) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let pool = DispatcherPool::new(vec![executor], None, rejected, &SpinLockFactory);
@@ -219,12 +221,12 @@ impl HandOver {
 struct RefusesAfter(Mutex<Option<Box<dyn FnOnce() + Send>>>);
 
 impl DispatcherExecutor for RefusesAfter {
-  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), ExecutionFailure> {
     let first = self.0.lock().unwrap().take();
     if let Some(first) = first {
       first();
     }
-    Err(RejectedExecution::new(ticket))
+    Err(RejectedExecution::new(ticket).into())
   }
 
   fn shutdown(&self) {}
@@ -240,7 +242,7 @@ fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
   let refused_after = |close: fn(&HandOver)| {
     let (executor, reports) = (Arc::new(RefusesAfter::default()), Arc::new(Mutex::new(Vec::new())));
     let heard = Arc::clone(&reports);
-    let record = Box::new(move |refusal: Option<SecondRefusal>| heard.lock().unwrap().push(refusal.is_some()));
+    let record = Box::new(move |refusal: Option<HandOverFailure>| heard.lock().unwrap().push(refusal.is_some()));
     let system = Arc::new(HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record));
     let closing = Arc::clone(&system);
     *executor.0.lock().unwrap() = Some(Box::new(move || close(&closing)));
@@ -252,6 +254,56 @@ fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
   assert_eq!(refused_after(|_| ()), (vec![true], false), "both are open");
   assert_eq!(refused_after(HandOver::close), (vec![false], true), "the mailbox has closed");
   assert_eq!(refused_after(|system| drop(system.manual.close())), (vec![false], true), "the system has closed");
+}
+
+/// Keeps every ticket and gets no thread, as a pool without a core does. Counts the
+/// tickets that it was handed.
+#[derive(Default)]
+struct Keeping {
+  kept: Mutex<Vec<Runnable>>,
+  refuses_first: Mutex<bool>,
+  handed: AtomicUsize,
+}
+
+impl DispatcherExecutor for Keeping {
+  fn execute(&self, ticket: Runnable) -> Result<(), ExecutionFailure> {
+    self.handed.fetch_add(1, Ordering::Relaxed);
+    if mem::take(&mut *self.refuses_first.lock().unwrap()) {
+      return Err(RejectedExecution::new(ticket).into());
+    }
+    self.kept.lock().unwrap().push(ticket);
+    Err(NoThread::new("no thread is left".into()).into())
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// `registerForExecution` catches only a rejection (`Dispatcher.scala:146-171`), so a
+/// mailbox whose run the pool keeps is not handed over again and stays scheduled. That
+/// also holds when the pool keeps the run of the second attempt.
+#[test]
+fn a_mailbox_whose_run_the_pool_keeps_stays_scheduled_and_is_reported_once() {
+  for refuses_first in [false, true] {
+    let (executor, reports) = (Arc::new(Keeping::default()), Arc::new(Mutex::new(Vec::new())));
+    *executor.refuses_first.lock().unwrap() = refuses_first;
+    let heard = Arc::clone(&reports);
+    let record = Box::new(move |failure: Option<HandOverFailure>| {
+      heard.lock().unwrap().push(match failure {
+        | Some(HandOverFailure::Kept(refused)) => refused.to_string(),
+        | Some(HandOverFailure::RejectedTwice(_)) => "refused twice".to_string(),
+        | None => "nothing".to_string(),
+      });
+    });
+    let system = HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record);
+
+    let refusal = system.manual.submit(ManualTask::Run(system.reserve()));
+
+    assert!(refusal.is_none(), "the sender reports a message that is not lost");
+    assert_eq!(executor.handed.load(Ordering::Relaxed), 1 + usize::from(refuses_first));
+    assert_eq!(*reports.lock().unwrap(), ["unable to start a thread: no thread is left"]);
+    assert!(!system.mailbox.status_for_replay().set_as_scheduled(), "the mailbox went idle");
+    assert!(system.mailbox.has_waiting_run(), "the run that the pool keeps is gone");
+  }
 }
 
 const RACES: usize = if cfg!(miri) { 1 } else { 2_000 };

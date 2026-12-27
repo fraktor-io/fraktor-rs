@@ -17,7 +17,8 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc as StdArc, Mutex};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 
 use crate::kernel::{
@@ -90,9 +91,9 @@ struct RecordingPinnedExecutor {
 }
 
 impl DispatcherExecutor for RecordingPinnedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.reject.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.tasks.lock().unwrap().push_back(task);
     Ok(())

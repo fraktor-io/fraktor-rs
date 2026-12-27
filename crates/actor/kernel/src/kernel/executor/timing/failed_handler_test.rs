@@ -31,7 +31,7 @@ use std::vec::Vec;
 
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -92,7 +92,7 @@ struct TestExecutor {
 }
 
 impl DispatcherExecutor for TestExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.of_parent {
       self.platform.note(Event::FailureReported);
     }

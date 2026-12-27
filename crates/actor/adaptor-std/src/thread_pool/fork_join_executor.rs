@@ -28,7 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, RejectedExecution};
 
 use super::{
   fork_join_config::ForkJoinConfig,
@@ -211,7 +211,7 @@ impl ForkJoinExecutor {
 }
 
 impl DispatcherExecutor for ForkJoinExecutor {
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     let origin = self.shared.current_slot();
     let queued = self.shared.queues.push(origin, task, &self.shared.gate).map_err(RejectedExecution::new)?;
     if calls_for_worker(&queued.view, queued.waiting) {
@@ -291,7 +291,7 @@ impl Shared {
   /// [`ThreadPoolExecutor`](super::ThreadPoolExecutor): if the OS refuses the
   /// thread and no worker is live, the task is taken back and handed to the
   /// caller, and no other submission is stranded.
-  fn summon(self: &Arc<Self>, origin: Option<usize>, queued: &Queued) -> Result<(), RejectedExecution> {
+  fn summon(self: &Arc<Self>, origin: Option<usize>, queued: &Queued) -> Result<(), ExecutionFailure> {
     let mut state = self.lock();
     let queue = self.queues.queue(origin);
     let waiting = if queued.view.looking { self.queues.waiting(state.slots_with_tasks()) } else { queue.lock().len() };
@@ -299,7 +299,7 @@ impl Shared {
     let refused = summoned.as_ref().err().and_then(|_| queue.lock().withdraw(queued.stamp));
     self.settle(state);
     match (summoned, refused) {
-      | (Err(error), Some(task)) => return Err(RejectedExecution::new(task).with_cause(Box::new(error))),
+      | (Err(error), Some(task)) => return Err(RejectedExecution::new(task).with_cause(Box::new(error)).into()),
       | (Ok(true), _) => self.available.notify_one(),
       | _ => {},
     }

@@ -20,12 +20,12 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable};
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::execution_context_executor::ExecutionContextExecutor;
-use super::{LazyDispatcherExecutor, PoolAttachment, SecondRefusal};
+use super::{HandOverFailure, LazyDispatcherExecutor, PoolAttachment};
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -54,9 +54,9 @@ impl Drop for ReportDone<'_> {
   }
 }
 
-/// Does what a mailbox or a ticket owes that an executor refused twice. It gets the
-/// second refusal when that is to be reported.
-pub(super) type RejectionHandler = Box<dyn Fn(Option<SecondRefusal>) + Send + Sync>;
+/// Does what a mailbox or a ticket owes that an executor refused twice, or keeps
+/// without a thread. It gets the failure when that is to be reported.
+pub(super) type RejectionHandler = Box<dyn Fn(Option<HandOverFailure>) + Send + Sync>;
 
 /// The executors of a pool by slot, and the tickets each slot keeps. Both
 /// are behind one lock, so that a ticket is kept only while its slot has an
@@ -180,15 +180,16 @@ impl DispatcherPool {
     self.dispatcher(slot).is_some_and(|dispatcher| dispatcher.is_at_full_throttle())
   }
 
-  /// Does what a ticket owes that an executor refused twice.
+  /// Does what a mailbox or a ticket owes that an executor refused twice, or keeps
+  /// without a thread.
   ///
   /// It looks after the end of the system, as every call into the system does:
   /// once the end has been asked for, the refused ticket may have been the last
-  /// thing that would. With a `refusal` it also publishes that one, as Pekko
+  /// thing that would. With a `failure` it also publishes that one, as Pekko
   /// publishes `"registerForExecution was rejected twice!"` with the exception of
   /// the second attempt (`Dispatcher.scala:159-165`, I15).
-  pub(crate) fn finish_rejection(&self, refusal: Option<SecondRefusal>) {
-    (self.rejected)(refusal);
+  pub(crate) fn finish_rejection(&self, failure: Option<HandOverFailure>) {
+    (self.rejected)(failure);
   }
 
   /// Runs `publish` unless a report of a refusal is being published already
@@ -324,20 +325,22 @@ impl DispatcherPool {
   /// # Errors
   ///
   /// Returns the second refusal, or one without a cause when `slot` has no
-  /// executor.
-  pub(crate) fn dispatch(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
+  /// executor. A `task` that the executor keeps without a thread is not tried again.
+  pub(crate) fn dispatch(&self, slot: usize, task: Runnable) -> Result<(), ExecutionFailure> {
     let dispatcher = self.dispatcher(slot);
     let Some(executor) = dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) else {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     };
     // The retry reads the slot's executor again, as Pekko's reads
     // `executorService` again (`Dispatcher.registerForExecution`).
     match executor.execute(task) {
-      | Ok(()) => Ok(()),
-      | Err(refused) => match dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) {
-        | Some(again) => again.execute(refused.into_task()),
-        | None => Err(refused),
+      | Err(ExecutionFailure::Rejected(refused)) => {
+        match dispatcher.as_ref().and_then(|dispatcher| dispatcher.executor()) {
+          | Some(again) => again.execute(refused.into_task()),
+          | None => Err(refused.into()),
+        }
       },
+      | other => other,
     }
   }
 
@@ -382,12 +385,13 @@ impl DispatcherPool {
   ///
   /// # Errors
   ///
-  /// Returns `task` inside [`RejectedExecution`] when neither an internal nor
-  /// a default pool executor exists, or the executor refused it twice.
-  pub(crate) fn execute_internal(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  /// Returns `task` inside [`ExecutionFailure::Rejected`] when neither an internal nor
+  /// a default pool executor exists, or the executor refused it twice, and
+  /// [`ExecutionFailure::NoThread`] when the executor keeps it without a thread.
+  pub(crate) fn execute_internal(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.internal_slot.or(self.default_slot) {
       | Some(slot) => self.execute_on(slot, task),
-      | None => Err(RejectedExecution::new(task)),
+      | None => Err(RejectedExecution::new(task).into()),
     }
   }
 
@@ -397,12 +401,13 @@ impl DispatcherPool {
   ///
   /// # Errors
   ///
-  /// Returns `task` inside [`RejectedExecution`] when `slot` has no executor,
-  /// or the executor refused it twice, with the cause of the first refusal.
-  pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), RejectedExecution> {
+  /// Returns `task` inside [`ExecutionFailure::Rejected`] when `slot` has no executor,
+  /// or the executor refused it twice, with the cause of the first refusal, and
+  /// [`ExecutionFailure::NoThread`] when the executor keeps it without a thread.
+  pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.dispatcher(slot) {
       | Some(dispatcher) => dispatcher.execute(task),
-      | None => Err(RejectedExecution::new(task)),
+      | None => Err(RejectedExecution::new(task).into()),
     }
   }
 

@@ -36,7 +36,9 @@ mod tests;
 ///
 /// A full queue is no reason to refuse. Pekko's pool runs such a task on the
 /// calling thread and refuses only after its shutdown
-/// (`ThreadPoolBuilder.scala:316-321`).
+/// (`ThreadPoolBuilder.scala:316-321`). An executor that keeps the task although it
+/// got no thread fails with
+/// [`ExecutionFailure::NoThread`](crate::execution_failure::ExecutionFailure::NoThread).
 pub struct RejectedExecution {
   task: Runnable,
   cause: Option<Box<dyn Error + Send + Sync>>,

@@ -99,7 +99,9 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
   use fraktor_actor::adaptor::std_dispatcher_prerequisites;
   use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
   use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
-  use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+  use fraktor_actor_port::{
+    DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+  };
   use fraktor_actor_typed::behavior::Behaviors;
   use fraktor_actor_typed::props::Props;
   use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -109,11 +111,11 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
   }
 
   impl DispatcherExecutor for SingleThreadExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       let guard = self.tx.lock().unwrap();
       match &*guard {
-        | Some(tx) => tx.send(task).map_err(|err| RejectedExecution::new(err.0)),
-        | None => Err(RejectedExecution::new(task)),
+        | Some(tx) => tx.send(task).map_err(|err| RejectedExecution::new(err.0).into()),
+        | None => Err(RejectedExecution::new(task).into()),
       }
     }
 

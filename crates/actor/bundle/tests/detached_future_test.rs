@@ -57,7 +57,9 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::pattern::pipe_to;
 use fraktor_actor_kernel::kernel::routing::TimeoutException;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -393,9 +395,9 @@ struct FullPool {
 }
 
 impl DispatcherExecutor for FullPool {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.refuses.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     task.run();
     Ok(())

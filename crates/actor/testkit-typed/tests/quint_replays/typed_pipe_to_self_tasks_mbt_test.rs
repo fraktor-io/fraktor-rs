@@ -39,7 +39,9 @@ use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   dispatch::{Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorSystemOps,
@@ -103,9 +105,9 @@ impl ControllableRuns {
 }
 
 impl DispatcherExecutor for ControllableRuns {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.refuse_remaining.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     if self.auto_run.load(Ordering::SeqCst) {
       task.run();

@@ -367,7 +367,7 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
   use alloc::boxed::Box;
   use core::result::Result as CoreResult;
   use fraktor_actor_port::{
-    DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+    DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
   };
   use std::thread;
 
@@ -384,7 +384,7 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
 
   struct ThreadPerTask;
   impl DispatcherExecutor for ThreadPerTask {
-    fn execute(&self, runnable: Runnable) -> CoreResult<(), RejectedExecution> {
+    fn execute(&self, runnable: Runnable) -> CoreResult<(), ExecutionFailure> {
       thread::spawn(move || runnable.run());
       Ok(())
     }

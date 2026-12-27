@@ -56,7 +56,9 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -112,9 +114,9 @@ struct RejectingExecutor {
 }
 
 impl DispatcherExecutor for RejectingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.switch.rejects_next() {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.underlying.execute(task)
   }

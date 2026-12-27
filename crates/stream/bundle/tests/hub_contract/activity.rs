@@ -28,7 +28,7 @@ use std::{
 };
 
 use fraktor_actor_port::{
-  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 
 thread_local! {
@@ -155,7 +155,7 @@ impl CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     let (run, ended) = self.count(task);
     self.executor.execute(run)?;
     if let Pace::Overtaken { limit } = self.pace {
@@ -166,7 +166,7 @@ impl DispatcherExecutor for CountingExecutor {
     Ok(())
   }
 
-  fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, ExecutionFailure> {
     self.executor.offer(self.count(task).0)
   }
 

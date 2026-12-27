@@ -48,7 +48,8 @@ use std::thread::{self, JoinHandle};
 use std::thread_local;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -108,9 +109,9 @@ impl Dispatched {
     Arc::new(Self { has_threads, waiting, refuses, reports })
   }
 
-  fn take(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn take(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     if self.refuses.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     if self.has_threads {
       self.waiting.lock().unwrap().push_back(task);
@@ -138,7 +139,7 @@ impl Dispatched {
 struct Pooled(Tasks);
 
 impl DispatcherExecutor for Pooled {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.0.take(task)
   }
 

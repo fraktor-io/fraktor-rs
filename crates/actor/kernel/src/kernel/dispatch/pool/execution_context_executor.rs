@@ -21,7 +21,7 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
@@ -157,7 +157,7 @@ impl DispatcherExecutor for ExecutionContextExecutor {
   /// ever hand them over. On a host that catches nothing they are handed over
   /// while the first panic unwinds. Rust aborts the process when a second one
   /// leaves the context meanwhile.
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let caller = OwnerRecord::caller();
     let mut next = self.handing.enter(caller, task);
     if next.is_none() {

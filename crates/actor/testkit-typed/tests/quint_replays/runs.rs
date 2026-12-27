@@ -18,7 +18,7 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 /// The runs that a dispatcher has been given.
 #[derive(Clone, Default)]
@@ -37,7 +37,7 @@ impl Runs {
 }
 
 impl DispatcherExecutor for Runs {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }

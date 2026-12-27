@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
   kernel::{
@@ -104,7 +104,7 @@ struct Snapshot {
 struct CountingExecutor(Arc<AtomicUsize>);
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.fetch_add(1, SeqCst);
     task.run();
     Ok(())
@@ -795,7 +795,7 @@ type PausedTasks = Arc<Mutex<Vec<Runnable>>>;
 struct PausedExecutor(PausedTasks, Arc<Mutex<Option<Arc<StreamMaterializer>>>>);
 
 impl DispatcherExecutor for PausedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push(task);
     // The supervisor runs on the materializing thread, so this shutdown comes after the island
     // actor was spawned and before the materializer retains it.

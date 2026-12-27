@@ -27,7 +27,9 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 
 struct PoolState {
   pending: usize,
@@ -178,7 +180,8 @@ impl DispatcherExecutor for WorkerExecutor {
   /// The task stays in a slot that the gate empties when it runs it. If the pool
   /// refuses the gate, the task itself goes back to the dispatcher, which tries
   /// once more with it (`Dispatcher.scala:153-166`) and gives it one gate again.
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  /// A pool that keeps the gate keeps the task with it.
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     {
       let mut state = self.inner.lock();
       state.pending += 1;
@@ -204,12 +207,16 @@ impl DispatcherExecutor for WorkerExecutor {
       }
       drop(guard);
     });
-    self.executor.execute(wrapped).map_err(|refused| {
+    self.executor.execute(wrapped).map_err(|failure| {
+      let refused = match failure {
+        | ExecutionFailure::Rejected(refused) => refused,
+        | ExecutionFailure::NoThread(kept) => return kept.into(),
+      };
       let cause = refused.cause().map(ToString::to_string);
       let gate = refused.into_task();
       let task = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
       let Some(task) = task else {
-        return RejectedExecution::new(gate);
+        return RejectedExecution::new(gate).into();
       };
       drop(gate);
       let refused = RejectedExecution::new(task);
@@ -217,6 +224,7 @@ impl DispatcherExecutor for WorkerExecutor {
         | Some(cause) => refused.with_cause(cause.into()),
         | None => refused,
       }
+      .into()
     })
   }
 

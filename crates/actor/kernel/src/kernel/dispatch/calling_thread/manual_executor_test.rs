@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
 
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
 use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, Next};
@@ -96,7 +96,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
 struct Taking(spin::Mutex<Vec<Runnable>>);
 
 impl DispatcherExecutor for Taking {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().push(task);
     Ok(())
   }

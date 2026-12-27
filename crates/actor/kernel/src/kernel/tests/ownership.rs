@@ -50,7 +50,7 @@ use crate::kernel::{
 use crate::kernel::actor::supervision::ActorError;
 use core::{mem, time::Duration};
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use std::eprintln;
 
@@ -245,7 +245,7 @@ impl HeldTickets {
 }
 
 impl DispatcherExecutor for HeldTickets {
-  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push_back(ticket);
     Ok(())
   }

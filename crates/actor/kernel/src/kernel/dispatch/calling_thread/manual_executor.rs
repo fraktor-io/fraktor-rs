@@ -38,7 +38,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, SecondRefusal, SlotRunner};
+use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, HandOverFailure, SecondRefusal, SlotRunner};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
@@ -46,7 +46,7 @@ use crate::kernel::sync::SetOnce;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::WakeSignal;
-use fraktor_actor_port::{RejectedExecution, Runnable};
+use fraktor_actor_port::{thread::NoThread, ExecutionFailure, RejectedExecution, Runnable};
 
 #[cfg(test)]
 #[path = "manual_executor_test.rs"]
@@ -354,9 +354,19 @@ impl<C: MailboxCell> ManualExecutor<C> {
     let is_over = mailbox.is_closed_after_leave() || self.has_closed();
     let cause = (!is_over).then(|| SecondRefusal::new(refusal));
     if let Some(pool) = self.pool() {
-      pool.finish_rejection(cause.clone());
+      pool.finish_rejection(cause.clone().map(HandOverFailure::RejectedTwice));
     }
     cause
+  }
+
+  /// Reports that an executor keeps a mailbox or a ticket without a thread to run it.
+  /// As in [`finish_refusal`](Self::finish_refusal), nobody hears of it once nothing is
+  /// left to run, because the mailbox `is_closed` or the whole list has closed.
+  pub(crate) fn report_kept(&self, refused: NoThread, is_closed: bool) {
+    let failure = (!is_closed && !self.has_closed()).then_some(HandOverFailure::Kept(refused));
+    if let Some(pool) = self.pool() {
+      pool.finish_rejection(failure);
+    }
   }
 
   /// Puts `envelope` at the end of the list, and returns what follows, which
@@ -428,7 +438,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// When it refuses twice the refusal is reported, and this call looks after
   /// the end of the system (`DispatcherPool::finish_rejection`). The slot keeps
   /// the ticket it is owed, so that every task in the list keeps one. The
-  /// refusal is not reported once the whole list has closed.
+  /// refusal is not reported once the whole list has closed. A ticket that the
+  /// executor keeps without a thread is taken, and that is reported too.
   fn hand_over(&self, slot: usize) -> Handed {
     let Some((pool, runner)) = self.pool.get() else {
       return Handed::Unneeded;
@@ -438,11 +449,16 @@ impl<C: MailboxCell> ManualExecutor<C> {
     let handed = {
       let mut handing = ParkUnlessTaken { pool, slot, accepted: false };
       let handed = pool.dispatch(slot, ticket);
-      handing.accepted = handed.is_ok();
+      handing.accepted = !matches!(handed, Err(ExecutionFailure::Rejected(_)));
       handed
     };
-    let Err(refused) = handed else {
-      return Handed::Taken;
+    let refused = match handed {
+      | Ok(()) => return Handed::Taken,
+      | Err(ExecutionFailure::NoThread(refused)) => {
+        self.report_kept(refused, false);
+        return Handed::Taken;
+      },
+      | Err(ExecutionFailure::Rejected(refused)) => refused,
     };
     let (ticket, refusal) = refused.split_task();
     drop(ticket);
@@ -451,7 +467,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       return Handed::Unneeded;
     }
     let refusal = SecondRefusal::new(refusal);
-    pool.finish_rejection(Some(refusal.clone()));
+    pool.finish_rejection(Some(HandOverFailure::RejectedTwice(refusal.clone())));
     Handed::Refused(refusal)
   }
 

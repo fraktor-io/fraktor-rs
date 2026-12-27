@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use super::DispatcherExecutor;
+use crate::execution_failure::ExecutionFailure;
 use crate::rejected_execution::RejectedExecution;
 use crate::runnable::Runnable;
 
@@ -42,13 +43,13 @@ impl Keeping {
 }
 
 impl DispatcherExecutor for Keeping {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.0.lock().expect("no task panics here").as_mut() {
       | Some(tasks) => {
         tasks.push(task);
         Ok(())
       },
-      | None => Err(RejectedExecution::new(task).with_cause("shut down".into())),
+      | None => Err(RejectedExecution::new(task).with_cause("shut down".into()).into()),
     }
   }
 
@@ -86,6 +87,7 @@ fn a_refused_offer_is_the_refusal_of_execute() {
 
   let refused = executor.offer(task).expect_err("a closed executor refuses");
 
+  let ExecutionFailure::Rejected(refused) = refused else { panic!("the task comes back") };
   assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("shut down"));
   refused.into_task().run();
   assert_eq!(runs.load(Ordering::Relaxed), 1, "the task that came back is the one that was offered");

@@ -15,7 +15,9 @@ current_behavior: >-
   fatal: it ends the JVM, or starts the end of the actor system when jvm-exit-on-fatal-error is off. In
   fraktor the pool hands the task back with the io::Error as its cause, and the kernel does not look at
   the cause. It tries once more, which takes another thread number, lets the mailbox go idle, and
-  publishes an Error event. tell returns, and the actor system goes on. When the thread after a panic is
+  publishes an Error event. tell returns, and the actor system goes on. A pool with a core of 0 keeps
+  the task, as in Pekko. Then the kernel does not try again and leaves the mailbox scheduled, and it
+  publishes one Error event. When the thread after a panic is
   refused, the panic hook hears of it. The error is fatal in Pekko too when it comes from the thread that
   ends the process if the system takes too long to end: neither the recovery of the phase nor that of the
   task takes it, so the JVM ends with exit code -1, or the coordinated shutdown never completes when

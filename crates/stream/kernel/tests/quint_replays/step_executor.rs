@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use super::drive::drive_until;
 
@@ -78,7 +78,7 @@ impl StepExecutor {
 }
 
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }

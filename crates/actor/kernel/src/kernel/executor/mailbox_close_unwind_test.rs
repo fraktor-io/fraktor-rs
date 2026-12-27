@@ -31,7 +31,7 @@ use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::pooled_ticket_test::{pooled_executor_with_clock, Counter, Handling, HeldPool};
@@ -64,7 +64,7 @@ const LOOK_FAILURE: &str = "the queue fails to look for messages";
 struct IdleExecutor;
 
 impl DispatcherExecutor for IdleExecutor {
-  fn execute(&self, _task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, _task: Runnable) -> Result<(), ExecutionFailure> {
     Ok(())
   }
 

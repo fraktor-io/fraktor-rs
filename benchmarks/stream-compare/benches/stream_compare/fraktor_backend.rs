@@ -17,7 +17,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, TaskSpawner};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, TaskSpawner};
 use fraktor_stream_kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   async_time::FlowWithContext,
@@ -50,9 +50,9 @@ struct TokioDispatcher {
 }
 
 impl DispatcherExecutor for TokioDispatcher {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.closed.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     drop(self.tasks.spawn(async move { task.run() }));
     Ok(())

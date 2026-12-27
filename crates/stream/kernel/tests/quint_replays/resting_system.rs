@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::{
   scheduler::{SchedulerTick, TickOutcome},
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 use fraktor_stream_kernel::{
   async_time::ManualClock,
@@ -77,7 +77,7 @@ struct CountedPool {
 }
 
 impl DispatcherExecutor for CountedPool {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.runs.0 .0.lock().expect("runs").taken += 1;
     let finished = Finished(self.runs.clone());
     self.pool.execute(Runnable::new(move || {

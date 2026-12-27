@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
@@ -192,7 +192,7 @@ struct HoldingExecutor {
 }
 
 impl DispatcherExecutor for HoldingExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.floor.change(|desk| desk.submitted += 1);
     let floor = Arc::clone(&self.floor);
     self.executor.execute(Runnable::new(move || {

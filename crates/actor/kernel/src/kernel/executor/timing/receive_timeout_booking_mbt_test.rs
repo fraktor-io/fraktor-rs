@@ -44,7 +44,8 @@ use std::{format, io, mem, result, thread_local};
 
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
@@ -327,7 +328,7 @@ struct StageExecutor {
 }
 
 impl DispatcherExecutor for StageExecutor {
-  fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> result::Result<(), ExecutionFailure> {
     let given = THREAD.get().is_some_and(|giver| giver != self.thread);
     if self.stage.with(|state| state.open) {
       task.run();
@@ -335,7 +336,7 @@ impl DispatcherExecutor for StageExecutor {
     }
     self.stage.with(|state| {
       if state.refusing.contains(&self.thread) {
-        return Err(RejectedExecution::new(task));
+        return Err(RejectedExecution::new(task).into());
       }
       if given && state.hands_over {
         state.handed.entry(self.thread).or_default().push_back(task);

@@ -30,7 +30,7 @@ use std::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
   sync::{LockFactory, RawLock},
-  DispatcherExecutor, RejectedExecution, Runnable, WakeSignal,
+  DispatcherExecutor, ExecutionFailure, Runnable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -82,7 +82,7 @@ struct Threads {
 }
 
 impl DispatcherExecutor for Threads {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     drop(task);
     Ok(())
   }

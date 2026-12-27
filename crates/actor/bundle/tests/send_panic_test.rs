@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::{
   message::{Envelope, Message, MessageEnvelope},
 };
 use fraktor_actor_port::{
-  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 
 const SYSTEM: &str = "SendPanicTest";
@@ -229,7 +229,7 @@ struct Throwing {
 }
 
 impl DispatcherExecutor for Throwing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     assert!(!self.executor.load(Ordering::SeqCst), "no thread for the run");
     task.run();
     Ok(())

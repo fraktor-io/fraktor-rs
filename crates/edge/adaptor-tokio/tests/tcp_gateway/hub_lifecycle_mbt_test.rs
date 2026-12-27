@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_edge_adaptor_tokio::hub::{
   EdgeDeviceEvent, EdgeDeviceId, EdgeDisconnectPolicy, LookupDevice, TokioEdgeHub,
 };
@@ -113,7 +113,7 @@ impl HeldTasks {
 }
 
 impl DispatcherExecutor for HeldTasks {
-  fn execute(&self, task: Runnable) -> StdResult<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> StdResult<(), ExecutionFailure> {
     self.0.arrivals.send_modify(|count| *count += 1);
     let mut tasks = self.tasks();
     if let Some(held) = tasks.as_mut() {

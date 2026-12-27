@@ -29,7 +29,9 @@ use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   dispatch::{Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_actor_typed::{actor_system::ActorSystem, behavior::Behaviors, props::Props};
 use fraktor_testkit_typed::TestKitSettings;
 
@@ -59,9 +61,9 @@ impl DispatcherExecutorFactory for RefusesOnce {
 }
 
 impl DispatcherExecutor for RefusingExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     if self.refuses.swap(false, Ordering::AcqRel) {
-      return Err(RejectedExecution::new(task).with_cause(Box::new(io::Error::other("no thread"))));
+      return Err(RejectedExecution::new(task).with_cause(Box::new(io::Error::other("no thread"))).into());
     }
     self.executor.execute(task)
   }

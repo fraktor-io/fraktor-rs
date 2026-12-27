@@ -27,8 +27,8 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution,
-  Runnable, RunnableVTable, WakeSignal,
+  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,
+  RejectedExecution, Runnable, RunnableVTable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -347,12 +347,14 @@ impl LazyDispatcherExecutor {
   /// # Errors
   ///
   /// Returns the task when the executor cannot be obtained or refuses it
-  /// twice, with the cause of the first refusal. Its inhabitant leaves before `Err` is returned.
-  pub(crate) fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  /// twice, with the cause of the first refusal. Returns [`ExecutionFailure::NoThread`] when
+  /// the executor keeps the task without a thread. Its inhabitant leaves before `Err` is
+  /// returned, also for a task that is kept (`AbstractDispatcher.scala:213-217`).
+  pub(crate) fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     // Only the drop of the dispatcher itself finds it gone. The task is refused
     // then, before it counts as an inhabitant that nothing would remove.
     let Some(target) = self.this.upgrade() else {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     };
     self.attach();
     let affinity_key = task.affinity_key();
@@ -374,9 +376,9 @@ impl LazyDispatcherExecutor {
     result
   }
 
-  fn try_execute(&self, invocation: Runnable) -> Result<(), RejectedExecution> {
+  fn try_execute(&self, invocation: Runnable) -> Result<(), ExecutionFailure> {
     let Some(executor) = self.executor_for(true) else {
-      return Err(RejectedExecution::new(invocation));
+      return Err(RejectedExecution::new(invocation).into());
     };
     executor.execute(invocation)
   }

@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -162,7 +162,7 @@ impl InlineExecutor {
 }
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.fetch_add(1, Ordering::SeqCst);
     task.run();
     self.0.fetch_sub(1, Ordering::SeqCst);
@@ -177,7 +177,7 @@ impl DispatcherExecutor for InlineExecutor {
 struct ThreadPerTask;
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     thread::spawn(|| task.run());
     Ok(())
   }
@@ -204,7 +204,7 @@ impl fmt::Debug for HeldTasks {
 }
 
 impl DispatcherExecutor for HeldTasks {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }

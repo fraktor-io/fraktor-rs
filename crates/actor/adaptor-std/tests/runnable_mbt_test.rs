@@ -45,7 +45,9 @@ use std::{
 };
 
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, RunnableVTable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, RunnableVTable,
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -233,7 +235,7 @@ impl Replay {
   fn hand_over(
     &mut self,
     task: i64,
-    how: fn(&dyn DispatcherExecutor, Runnable) -> result::Result<(), RejectedExecution>,
+    how: fn(&dyn DispatcherExecutor, Runnable) -> result::Result<(), ExecutionFailure>,
   ) -> Result {
     let runnable = self.take_task(task)?;
     let parts = (runnable.data(), runnable.vtable());
@@ -243,7 +245,11 @@ impl Replay {
     }
     let made = self.made(task)?;
     made.handed = Some(parts);
-    made.kept = answer.map_or_else(Kept::Refusal, |()| Kept::Nothing);
+    made.kept = match answer {
+      | Ok(()) => Kept::Nothing,
+      | Err(ExecutionFailure::Rejected(refusal)) => Kept::Refusal(refusal),
+      | Err(ExecutionFailure::NoThread(kept)) => return Err(kept.into()),
+    };
     Ok(())
   }
 

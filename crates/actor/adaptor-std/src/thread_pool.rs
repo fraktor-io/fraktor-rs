@@ -24,6 +24,7 @@ mod fork_join_decision;
 mod fork_join_executor;
 mod fork_join_executor_factory;
 mod fork_join_state;
+mod look_decision;
 mod managed_blocking;
 mod pool_gate;
 mod submit_decision;

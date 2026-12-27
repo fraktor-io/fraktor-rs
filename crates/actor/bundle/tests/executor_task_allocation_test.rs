@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 struct CountingAllocator;
 
@@ -113,7 +113,7 @@ impl HeldTasks {
 }
 
 impl DispatcherExecutor for HeldTasks {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.hold(Task::ToPool(task));
     Ok(())
   }

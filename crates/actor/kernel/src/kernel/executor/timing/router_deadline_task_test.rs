@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
@@ -46,7 +46,7 @@ use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 struct NoTurn;
 
 impl DispatcherExecutor for NoTurn {
-  fn execute(&self, _task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, _task: Runnable) -> Result<(), ExecutionFailure> {
     Ok(())
   }
 

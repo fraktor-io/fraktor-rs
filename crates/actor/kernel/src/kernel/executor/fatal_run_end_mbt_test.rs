@@ -49,7 +49,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc as KernelArc;
 use crate::kernel::tests::{assert_all_rejected, rejected_as_named_with_start, resolve_seed, StdLockFactory};
 use fraktor_actor_port::sync::{LockFactory, RawLock};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use core::cell::{Cell, RefCell};
 use std::io;
@@ -144,7 +144,7 @@ unsafe impl RawLock for WatchedLock {
 struct WatchedPool(HeldPool);
 
 impl DispatcherExecutor for WatchedPool {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.execute(task)?;
     WatchedLock::enter();
     WatchedLock::leave();

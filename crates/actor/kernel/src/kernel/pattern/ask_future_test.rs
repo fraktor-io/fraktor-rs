@@ -60,7 +60,7 @@ use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal};
 
 /// An actor that ignores every message, so an `ask` it receives never replies.
 struct SilentActor;
@@ -123,7 +123,7 @@ impl ThreadSpawner for StdThreadSpawner {
 struct SpawningExecutor;
 
 impl DispatcherExecutor for SpawningExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     thread::spawn(move || task.run());
     Ok(())
   }

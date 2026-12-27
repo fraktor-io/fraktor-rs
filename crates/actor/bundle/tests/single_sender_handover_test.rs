@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// The throughput of Pekko's default dispatcher (`reference.conf:622`).
@@ -108,7 +108,7 @@ struct ObservedExecutor {
 }
 
 impl DispatcherExecutor for ObservedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let origin = if IS_SENDER.get() { &self.observed.by_senders } else { &self.observed.by_worker };
     origin.fetch_add(1, Ordering::SeqCst);
     if !self.executor.is_at_full_throttle() {

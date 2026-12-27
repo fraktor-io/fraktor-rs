@@ -26,10 +26,10 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_port::{DispatcherExecutor, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
 
 use super::{Next, Shared, SubmitOutcome, ThreadPoolConfig, ThreadPoolExecutor};
-use crate::tests::{dilated, in_a_process_without_threads};
+use crate::tests::{dilated, handed_back, in_a_process_without_threads};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -137,7 +137,7 @@ fn a_pool_that_was_shut_down_refuses_a_task_and_hands_it_back() {
   pool.shutdown();
   let (sent, received) = mpsc::channel();
 
-  let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
+  let refused = handed_back(pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err());
 
   assert!(received.try_recv().is_err(), "the pool ran a task it refused");
   refused.into_task().run();
@@ -328,7 +328,7 @@ fn a_task_comes_back_with_the_reason_when_no_thread_starts() {
   let pool = pool_of(2);
   let (sent, received) = mpsc::channel();
 
-  let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
+  let refused = handed_back(pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err());
 
   let cause = refused.cause().and_then(|cause| cause.downcast_ref::<io::Error>()).expect("the system gave a reason");
   assert!(cause.to_string().starts_with("failed to start a thread of pool: "), "{cause}");
@@ -336,6 +336,44 @@ fn a_task_comes_back_with_the_reason_when_no_thread_starts() {
   assert!(received.try_recv().is_err(), "the pool ran a task it refused");
   refused.into_task().run();
   received.try_recv().expect("the refused task is the one handed in");
+}
+
+/// The main thread plays the thread that the next task brings, because the system starts none.
+#[test]
+#[cfg_attr(not(unix), ignore = "the test harness has no thread for the test in the second process")]
+fn a_pool_without_a_core_keeps_a_task_that_no_thread_starts_for() {
+  if !in_a_process_without_threads(
+    "thread_pool::thread_pool_executor::tests::a_pool_without_a_core_keeps_a_task_that_no_thread_starts_for",
+  ) {
+    return;
+  }
+  let pool = pool_of(0);
+  let (sent, received) = mpsc::channel();
+  let later = sent.clone();
+
+  let refused = pool.execute(Runnable::new(move || sent.send("kept").unwrap())).unwrap_err();
+
+  let ExecutionFailure::NoThread(refused) = refused else { panic!("the pool handed the task back") };
+  let cause = refused.cause().downcast_ref::<io::Error>().expect("the system gave a reason");
+  assert!(cause.to_string().starts_with("failed to start a thread of pool: "), "{cause}");
+  assert!(pool.is_at_full_throttle(), "the pool counts a thread that did not start");
+  assert!(received.try_recv().is_err(), "the pool ran a task without a thread");
+
+  let next = Runnable::new(move || later.send("next").unwrap());
+  let mut started = None;
+  let outcome = pool.shared.lock().submit(next, |number| {
+    started = Some(number);
+    Ok(())
+  });
+  assert!(matches!(outcome, Ok(SubmitOutcome::Started)));
+  let mut task = pool.shared.first(started.expect("the next task brings a thread"));
+  for expected in ["kept", "next"] {
+    task.take().expect("a task waits").run();
+    assert_eq!(received.try_recv(), Ok(expected));
+    if expected == "kept" {
+      task = pool.shared.take();
+    }
+  }
 }
 
 /// The main thread plays the thread whose task panicked, because the pool has none.
@@ -432,7 +470,7 @@ fn bounded_queue_full_offer_returns_task_without_running_inline_and_rejects_afte
   // After shutdown, offer rejects rather than returning Ok(Some(task)).
   pool.shutdown();
   let (late_tx, late_rx) = mpsc::channel();
-  let rejected = pool.offer(Runnable::new(move || late_tx.send(()).unwrap())).unwrap_err();
+  let rejected = handed_back(pool.offer(Runnable::new(move || late_tx.send(()).unwrap())).unwrap_err());
   assert!(late_rx.try_recv().is_err(), "offer must not run a task after shutdown");
   rejected.into_task().run();
   late_rx.try_recv().expect("rejected task is the one offered");

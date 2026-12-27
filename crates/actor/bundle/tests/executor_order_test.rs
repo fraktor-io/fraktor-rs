@@ -45,7 +45,9 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 use tokio::runtime::{Builder, Handle, Runtime};
 
@@ -63,9 +65,9 @@ struct OnTokio {
 }
 
 impl DispatcherExecutor for OnTokio {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.closed.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     drop(self.runtime.spawn(async move { task.run() }));
     Ok(())
@@ -97,10 +99,10 @@ struct Tasks {
 }
 
 impl DispatcherExecutor for LastFirst {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let mut tasks = self.0 .0.lock().unwrap();
     if tasks.closed {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     tasks.waiting.push(task);
     self.0 .1.notify_one();

@@ -33,7 +33,9 @@ use fraktor_actor_kernel::kernel::{
   actor::scheduler::FnSchedulerTask,
   dispatch::{Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_actor_typed::{
   behavior::Behaviors,
   props::{DispatcherSelector, Props},
@@ -90,11 +92,11 @@ impl SingleThreadExecutor {
 }
 
 impl DispatcherExecutor for SingleThreadExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let tasks = self.tasks.lock().unwrap_or_else(PoisonError::into_inner);
     match tasks.as_ref() {
-      | Some(sender) => sender.send(task).map_err(|refused| RejectedExecution::new(refused.0)),
-      | None => Err(RejectedExecution::new(task)),
+      | Some(sender) => sender.send(task).map_err(|refused| RejectedExecution::new(refused.0).into()),
+      | None => Err(RejectedExecution::new(task).into()),
     }
   }
 

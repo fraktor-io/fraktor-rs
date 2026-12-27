@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
     DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const POOLED: &str = "pooled-dispatcher";
@@ -154,7 +154,7 @@ struct CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.inner.execute(task)
   }
 

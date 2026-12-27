@@ -48,7 +48,9 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -87,8 +89,8 @@ struct RejectingExec {
 }
 
 impl DispatcherExecutor for RejectingExec {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    Err(RejectedExecution::new(task))
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    Err(RejectedExecution::new(task).into())
   }
 
   fn shutdown(&self) {

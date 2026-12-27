@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_stream_kernel::{
   async_time::{SharedClock, StageTimerRegistry, TimerHandler, TimerKey},
   kernel::{
@@ -497,7 +497,7 @@ impl StepExecutor {
   }
 }
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push_back(task);
     Ok(())
   }
@@ -1114,7 +1114,7 @@ const INLINE: &str = "stream-test.inline-dispatcher";
 #[derive(Clone, Default)]
 struct InlineExecutor(Arc<AtomicUsize>);
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     task.run();
     self.0.fetch_add(1, SeqCst);
     Ok(())

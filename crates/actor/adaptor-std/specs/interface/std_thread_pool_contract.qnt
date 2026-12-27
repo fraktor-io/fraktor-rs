@@ -29,7 +29,11 @@
 //   - A thread that an exception ends is replaced at once, also when no task waits.
 //   - When the operating system refuses a thread, `execute` fails, also when the pool
 //     has other threads. The task does not run. Only a core of 0 keeps it in the
-//     queue, where it runs once the next task has brought a thread.
+//     queue, where it runs once the next task has brought a thread (#2629). A pool
+//     whose limited queue is full keeps nothing. The next task then gets a thread of
+//     its own, and runs before those that wait.
+//   - A shutdown while such a pool has no thread leaves the kept tasks in the queue,
+//     and the pool never ends.
 //   - When it refuses the thread after an exception, the pool has one thread less. A
 //     task that waits runs on another thread, or once the next task has brought one.
 //
@@ -43,8 +47,10 @@
 //   - `shutdown`, and dropping the pool, refuse new tasks. The tasks that the pool
 //     took still run, and then its threads end.
 //   - A task that panics ends its thread, and a new one takes its place.
-//   - When the operating system refuses a thread, `execute` hands the task back.
-//     When it refuses the one after a panic, the pool has one thread less.
+//   - When the operating system refuses a thread, `execute` fails. It hands the task
+//     back, unless the task is in the queue already, as in a pool with a core of 0:
+//     such a pool keeps it, and says so. When the system refuses the thread after a
+//     panic, the pool has one thread less.
 //   - A pool names its `n`-th thread `<name>-<n>`, counting from 1.
 //
 // No counterpart in Pekko's sources: the count `vacant`, the notices of the
@@ -53,11 +59,9 @@
 // compared only while its threads were at rest, so not in that moment.
 //
 // Not yet as in Pekko (#2399, recorded in `docs/pekko-differences/`):
-//   - A refused thread leaves the system as it is: `execute` hands the task back with
-//     the `io::Error`, and the kernel tries once more and then publishes an `Error`
-//     (#2647). In Pekko it is an `OutOfMemoryError`, which `Dispatcher` does not catch,
+//   - A refused thread leaves the system as it is: the kernel tries once more with a
+//     task that comes back, and publishes an `Error` (#2647). In Pekko it is an `OutOfMemoryError`, which `Dispatcher` does not catch,
 //     and which is fatal on a thread of the system (actor/ActorSystem.scala:875-898).
-//   - A core of 0 hands a refused task back too, and does not keep it (#2629).
 //   - Each pool counts its threads from 1. In Pekko the pools of a system count
 //     with the thread factory of the system
 //     (crates/actor/bundle/specs/thread_names.qnt).
@@ -84,7 +88,9 @@
 // One action is one section of the pool's lock, in which a thread may start, or a
 // notice, which the pool sends after it has let the lock go. A task is handed to
 // the thread that is started for it, so it may pass a task in the queue; that
-// happens only after the operating system refused the thread after a panic.
+// happens after the operating system refused a thread, or when a limited queue is
+// full. A pool without a core puts its first task into the queue instead, and the
+// thread it starts takes the oldest one.
 //
 // Rust-specific transitions:
 //   (1) in-flight / deferred : a thread that is started and has not taken the
@@ -113,6 +119,7 @@ module std_thread_pool {
     | RefusedSeatCounts       // (1) a refused replacement counts as a thread
     | RefusedThreadGoesOn     // (1) without a replacement the old thread goes on
     | RefusedTaskWaits        // a task whose thread is refused waits for another
+    | HandsKeptTaskBack       // a pool without a core hands the task back whose thread is refused
     | EmptyIsFree             // a pool without threads is not at full throttle
     | NoGrowthPastCore        // bounded queue full: runs on caller instead of growing to maxPool
     | RejectOnOverflow        // bounded queue and maxPool full: rejects instead of running on caller
@@ -141,7 +148,7 @@ module std_thread_pool {
     accepted: Set[int], done: Set[int], panicked: Set[int], rejected: Set[int],
     callerRan: Set[int],
     blocked: bool,
-    // Ghosts: whether tasks wait since the system refused the thread after a panic,
+    // Ghosts: whether tasks wait since the system refused a thread,
     // whether a task was taken after the shutdown, whether a timeout ended a
     // thread of the core, whether a task ran on caller before queue+maxPool were
     // full, and whether an open pool rejected a task on bounded overflow.
@@ -156,7 +163,6 @@ module std_thread_pool {
   pure val NOBODY: Thread = { phase: Gone, number: 0, task: 0, timed: false }
 
   // The pure decisions (`thread_pool_decision.rs`).
-  pure def startsThread(poolSize: int, core: int): bool = poolSize < core or poolSize == 0
   pure def mayExpire(poolSize: int, core: int, coreTimeout: bool): bool = coreTimeout or poolSize > core
   pure def isFull(vacant: int): bool = vacant == 0
   // The most threads of a pool whose queue takes every task.
@@ -164,16 +170,28 @@ module std_thread_pool {
   pure def threadLimit(st: State): int = if (st.queueCap < 0) limitOf(st.core) else st.maxPool
 
   // Bounded-queue overflow decision (`ThreadPoolState::submit`, #2399):
-  // returns "Rejected", "Started", "Queued", or "RunOnCaller".
+  // returns "Rejected", "Started", "QueuedAndStarted", "Queued", or "RunOnCaller".
+  // Below the core a task gets a thread of its own. After that it goes to the queue,
+  // where a pool without a thread starts one for it (#2629).
   // `queueCap < 0` represents an unbounded queue (`task-queue-size = -1`).
   pure def boundedSubmitOutcome(
     closed: bool, poolSize: int, core: int, maxPool: int, queued: int, queueCap: int
   ): str =
     if (closed) "Rejected"
-    else if (startsThread(poolSize, core)) "Started"
-    else if (queueCap < 0 or queued < queueCap) "Queued"
+    else if (poolSize < core) "Started"
+    else if (queueCap < 0 or queued < queueCap) { if (poolSize == 0) "QueuedAndStarted" else "Queued" }
     else if (poolSize < maxPool) "Started"
     else "RunOnCaller"
+
+  // What a vacant thread does that looks for a task (`ThreadPoolState::look`):
+  // "Run", "End", "SleepForKeepAlive", or "Sleep".
+  pure def lookOutcome(
+    waits: bool, closed: bool, timedOut: bool, poolSize: int, core: int, coreTimeout: bool
+  ): str =
+    if (waits) "Run"
+    else if (closed or (timedOut and mayExpire(poolSize, core, coreTimeout))) "End"
+    else if (mayExpire(poolSize, core, coreTimeout)) "SleepForKeepAlive"
+    else "Sleep"
 
   var s: State
 
@@ -238,9 +256,9 @@ module std_thread_pool {
     val base = boundedSubmitOutcome(st.closed, st.poolSize, st.core, st.maxPool, st.queue.length(), st.queueCap)
     if (st.closed and st.mode == AcceptAfterShutdown)
       boundedSubmitOutcome(false, st.poolSize, st.core, st.maxPool, st.queue.length(), st.queueCap)
-    else if (base == "Started" and st.mode == ReuseIdleBelowCore and st.vacant > 0 and startsThread(st.poolSize, st.core))
+    else if (base == "Started" and st.mode == ReuseIdleBelowCore and st.vacant > 0 and st.poolSize < st.core)
       "Queued"
-    else if (st.queueCap > 0 and st.queue.length() >= st.queueCap and not(st.closed) and not(startsThread(st.poolSize, st.core)))
+    else if (st.queueCap > 0 and st.queue.length() >= st.queueCap and not(st.closed) and st.poolSize >= st.core)
       if (st.mode == QueuePastCapacity) "Queued"
       else if (st.mode == NoGrowthPastCore and base == "Started") "RunOnCaller"
       else if (st.mode == RejectOnOverflow and base == "RunOnCaller") "Rejected"
@@ -248,12 +266,13 @@ module std_thread_pool {
       else base
     else base
 
-  pure def grows(st: State): bool = submitDecision(st) == "Started"
+  pure def grows(st: State): bool = Set("Started", "QueuedAndStarted").contains(submitDecision(st))
 
-  // `execute` starts a thread for the task `t`.
+  // `execute` starts a thread for the task `t`, or one that takes its task from the
+  // queue when `t` is 0.
   pure def growWith(st: State, t: int): State =
     val seat = if (phaseOf(st, 1) == Gone) 1 else if (phaseOf(st, 2) == Gone) 2 else 3
-    val counted = if (st.mode == CountAfterStart) 0 else 1
+    val counted = if (st.mode == CountAfterStart and t != 0) 0 else 1
     { ...st, poolSize: st.poolSize + counted, vacant: st.vacant + counted, newest: st.newest + 1,
       threads: st.threads.set(seat, { phase: Started, number: st.newest + 1, task: t, timed: false }) }
 
@@ -266,6 +285,12 @@ module std_thread_pool {
     val premature = st.queueCap < 0 or st.queue.length() < st.queueCap or st.poolSize < st.maxPool
     { ...st, done: st.done.union(Set(t)), callerRan: st.callerRan.union(Set(t)),
       prematureCallerRun: st.prematureCallerRun or premature }
+
+  // `execute` of a pool without a thread puts `t` into the queue and then asks for a
+  // thread. When the system refuses that, the task stays there.
+  pure def queueAndGrow(st: State, t: int, systemStarts: bool): State =
+    val queued = { ...st, queue: st.queue.append(t) }
+    if (systemStarts) growWith(queued, 0) else { ...queued, newest: st.newest + 1, leftBehind: true }
 
   // The next task comes to `execute`. `systemStarts` is the answer of the
   // operating system when the pool asks it for a thread. A refused thread uses up
@@ -281,6 +306,8 @@ module std_thread_pool {
       queueUp(taken, t)
     else if (decision == "RunOnCaller")
       runOnCaller(taken, t)
+    else if (decision == "QueuedAndStarted" and (systemStarts or st.mode != HandsKeptTaskBack))
+      queueAndGrow(taken, t, systemStarts)
     else if (systemStarts)
       growWith(taken, t)
     else if (st.mode == RefusedTaskWaits and st.poolSize > 0)
@@ -295,6 +322,12 @@ module std_thread_pool {
     { ...st, poolSize: st.poolSize - 1, vacant: st.vacant - 1, threads: st.threads.set(w, NOBODY),
       accepted: st.accepted.exclude(Set(t)), rejected: st.rejected.union(Set(t)) }
 
+  // `lookOutcome`, as the broken modes change it.
+  pure def lookDecision(st: State, timedOut: bool): str =
+    val waits = st.queue.length() > 0 and not(timedOut and st.mode == ExpireWithoutLook)
+    if (st.mode == NeverExpires) lookOutcome(waits, st.closed, timedOut, st.poolSize, st.poolSize, false)
+    else lookOutcome(waits, st.closed, timedOut, st.poolSize, st.core, st.coreTimeout or st.mode == CoreExpires)
+
   // The thread in seat `w` looks for a task. A busy one has just ended its own,
   // and counts as vacant from here on unless it finds the next.
   pure def looks(st: State, w: int): State =
@@ -302,21 +335,20 @@ module std_thread_pool {
     val freed = if (me.phase == Busy) 1 else 0
     val late = if (me.phase == Started and me.task != 0 and st.mode == CountAfterStart) 1 else 0
     val now = { ...st, poolSize: st.poolSize + late, vacant: st.vacant + late + freed }
-    val allowed = mayExpire(now.poolSize, now.core, now.coreTimeout)
-    val limited = (allowed or now.mode == CoreExpires) and now.mode != NeverExpires
+    val decision = lookDecision(now, me.phase == TimedOut)
     def runsTask(t, rest) = {
       ...now, vacant: now.vacant - 1, queue: rest, ranOn: now.ranOn.set(t, me.number),
       leftBehind: now.leftBehind and rest.length() > 0,
       threads: now.threads.set(w, { ...me, phase: Busy, task: t, timed: false }),
     }
     if (me.phase == Started and me.task != 0) runsTask(me.task, now.queue)
-    else if (now.queue.length() > 0 and not(me.phase == TimedOut and now.mode == ExpireWithoutLook))
+    else if (decision == "Run")
       runsTask(now.queue[0], now.queue.tail())
-    else if (now.closed or (me.phase == TimedOut and limited))
+    else if (decision == "End")
       { ...now, poolSize: now.poolSize - 1, vacant: now.vacant - 1, threads: now.threads.set(w, NOBODY),
-        undercut: now.undercut or not(now.closed or allowed) }
+        undercut: now.undercut or not(now.closed or mayExpire(now.poolSize, now.core, now.coreTimeout)) }
     else
-      { ...now, threads: now.threads.set(w, { ...me, phase: Waiting, task: 0, timed: limited }) }
+      { ...now, threads: now.threads.set(w, { ...me, phase: Waiting, task: 0, timed: decision == "SleepForKeepAlive" }) }
 
   pure def ended(st: State, w: int): State =
     looks({ ...st, done: st.done.union(Set(st.threads.get(w).task)) }, w)
@@ -397,7 +429,7 @@ module std_thread_pool {
   val acceptedIsNeverLost = s.accepted == s.done.union(s.panicked).union(setOf(s.queue)).union(held)
   // (2) a task submitted after the shutdown is rejected.
   val lateTaskIsRejected = not(s.lateAccepted)
-  // (1) queued work has a thread, unless the system refused the one after a panic.
+  // (1) queued work has a thread, unless the system refused one.
   val queueHasThread = s.queue.length() == 0 or alive(s) > 0 or s.leftBehind
   // While a thread waits, each queued task has a notice or a thread on its way.
   val noMissedWake =
@@ -411,6 +443,11 @@ module std_thread_pool {
   val overflowRunsOnCaller = not(s.overflowRejected)
   // A task waits only once the core is there, with the same exception.
   val growsBeforeQueueing = s.queue.length() == 0 or s.poolSize >= s.core or s.leftBehind
+  // A task goes back to its caller only after the shutdown, or when its thread was to
+  // run it at once. A pool without a core and with a queue without a limit never asks
+  // for such a thread, so while it is open it keeps every task (#2629).
+  val refusedTaskIsKept =
+    (s.core == 0 and s.queueCap < 0 and not(s.closed)) implies s.rejected == Set()
   // A timeout never takes a thread of the core that must stay.
   val floorIsKept = not(s.undercut)
   val countsMatch = s.poolSize == alive(s) and s.vacant == alive(s) - count(s, Busy)
@@ -433,7 +470,7 @@ module std_thread_pool {
   val invariant = and {
     acceptedIsNeverLost, lateTaskIsRejected, queueHasThread, noMissedWake, withinLimits,
     queueWithinCapacity, noPrematureCallerRun, overflowRunsOnCaller,
-    growsBeforeQueueing, floorIsKept, countsMatch, throttleMatches, quietPoolShrinks,
+    growsBeforeQueueing, refusedTaskIsKept, floorIsKept, countsMatch, throttleMatches, quietPoolShrinks,
     closedPoolEnds, reentryDoesNotBlock, panickedThreadEnds,
   }
 
@@ -500,6 +537,27 @@ module std_thread_pool {
       .then(finish(1)).then(submitRefused)
       .expect(alive(s) == 1 and s.queue == List() and s.rejected == Set(1, 3) and invariant)
       .then(submitTo(2)).expect(onThread(4, 4) and invariant)
+
+  // `execute` fails twice. The next task that finds a thread brings one for all three,
+  // which run in their order (#2629).
+  run coreOfZeroKeepsItsTasksTest =
+    initPool(Fixed, 0, true).then(submitRefused).then(submitRefused)
+      .expect(alive(s) == 0 and s.queue == List(1, 2) and s.rejected == Set() and atFullThrottle(s) and invariant)
+      .then(submitTo(1)).expect(onThread(1, 3) and s.queue == List(2, 3) and s.leftBehind and invariant)
+      .then(finish(1)).then(finish(1)).expect(onThread(3, 3) and not(s.leftBehind) and invariant)
+
+  // A full queue cannot keep the second task. The third one gets a thread of its own
+  // and passes the first.
+  run fullQueueKeepsNoMoreTasksTest =
+    initBoundedPool(Fixed, 0, 2, 1, true).then(submitRefused).then(submitRefused)
+      .expect(alive(s) == 0 and s.queue == List(1) and s.rejected == Set(2) and invariant)
+      .then(submitTo(1)).expect(onThread(3, 3) and s.queue == List(1) and invariant)
+      .then(finish(1)).expect(onThread(1, 3) and invariant)
+
+  // No thread is left to run the task or to end the pool.
+  run shutdownLeavesAKeptTaskTest =
+    initPool(Fixed, 0, true).then(submitRefused).then(closePool).then(submit)
+      .expect(alive(s) == 0 and s.queue == List(1) and s.rejected == Set(2) and s.ranOn.get(1) == 0 and invariant)
 
   run refusedReplacementLeavesTheOthersTest =
     initPool(Fixed, 2, true).then(submitTo(1)).then(submitTo(2)).then(submit).then(panicRefused(1))
@@ -590,6 +648,9 @@ module std_thread_pool {
   run refusedTaskWaitsViolatesTest =
     initPool(RefusedTaskWaits, 2, true).then(submitTo(1)).then(submitRefused)
       .expect(s.queue == List(2) and not(growsBeforeQueueing) and not(invariant))
+  run handsKeptTaskBackViolatesTest =
+    initPool(HandsKeptTaskBack, 0, true).then(submitRefused)
+      .expect(s.queue == List() and s.rejected == Set(1) and not(refusedTaskIsKept) and not(invariant))
   run emptyIsFreeViolatesTest =
     initPool(EmptyIsFree, 1, true).expect(not(throttleMatches) and not(invariant))
 
@@ -679,8 +740,9 @@ module std_thread_pool_replay {
   }
 
   action start = startMode(Fixed)
-  // The broken modes that differ between two inputs. The other five need a
-  // thread that the system refuses, or a task that comes during a timeout.
+  // The broken modes that differ between two inputs. The others need a thread that
+  // the system refuses, or a task that comes during a timeout.
+  // `std_thread_pool_sections` has those with a refused thread.
   action startBroken = {
     nondet mode = Set(
       DropQueuedOnShutdown, AcceptAfterShutdown, NoReplacementAfterPanic, ReentrantExecuteBlocks,
@@ -706,9 +768,11 @@ module std_thread_pool_replay {
   action replaySubmit = all { canSubmit, grows(s) or sleepersAlike, becomes(submitted(s, true)) }
   // Two tasks come before the first one has reached a thread. When the queue is
   // bounded, require no waiting thread so an idle worker cannot race the second
-  // submission and change whether the queue is full.
+  // submission and change whether the queue is full. The same holds for a pool
+  // without a core and without a thread, whose first thread empties the queue.
   action replayBurst = all {
-    canSubmit, s.next + 1 < LAST, s.queueCap < 0 or count(s, Waiting) == 0,
+    canSubmit, s.next + 1 < LAST,
+    s.queueCap < 0 or (count(s, Waiting) == 0 and submitDecision(s) != "QueuedAndStarted"),
     becomes(submitted(submitted(s, true), true)),
   }
   // The running task `t` submits the next one.
@@ -742,5 +806,82 @@ module std_thread_pool_replay {
   action replayStep = any {
     replaySubmit, replayBurst, replayReenter, replayRepeat, replayFinish, replayPanic,
     replayStay, replayClose, replayDrop,
+  }
+}
+
+// The replay on the state of the pool, one section of its lock at a time. The test
+// starts no thread. It gives the answer of the operating system itself, so a walk may
+// refuse any thread.
+module std_thread_pool_sections {
+  import std_thread_pool.*
+
+  type Section = {
+    // The numbers of the threads that have not ended.
+    threads: Set[int], full: bool, queued: int, taken: int, rejected: Set[int], callerRan: Set[int],
+    done: Set[int], panicked: Set[int],
+    // The number of each thread that runs a task, with the task.
+    running: Set[(int, int)],
+    // The numbers of the threads that sleep, with whether they do so for a limited time.
+    asleep: Set[(int, bool)],
+  }
+
+  var section: Section
+
+  pure def sectionOf(st: State): Section = {
+    threads: SEATS.filter(w => phaseOf(st, w) != Gone).map(w => st.threads.get(w).number),
+    full: atFullThrottle(st), queued: st.queue.length(), taken: st.accepted.size(),
+    rejected: st.rejected, callerRan: st.callerRan, done: st.done, panicked: st.panicked,
+    running: SEATS.filter(w => phaseOf(st, w) == Busy).map(w => (st.threads.get(w).number, st.threads.get(w).task)),
+    asleep: SEATS.filter(w => phaseOf(st, w) == Waiting)
+      .map(w => (st.threads.get(w).number, st.threads.get(w).timed)),
+  }
+
+  action becomes(st: State): bool = all { s' = st, section' = sectionOf(st) }
+
+  action beginMode(mode: Mode): bool = {
+    nondet core = Set(0, 1, 2).oneOf()
+    nondet queueCap = Set(-1, 1).oneOf()
+    nondet maxPool = (if (queueCap < 0) Set(limitOf(core)) else Set(limitOf(core), 2)).oneOf()
+    nondet coreTimeout = Set(true, false).oneOf()
+    becomes(poolWithBounded(mode, core, maxPool, queueCap, coreTimeout, 0, 0))
+  }
+  action begin = beginMode(Fixed)
+  // The broken modes in which the answer of the system leads to a wrong state.
+  action beginBroken = {
+    nondet mode = Set(HandsKeptTaskBack, RefusedTaskWaits, RefusedSeatCounts).oneOf()
+    beginMode(mode)
+  }
+
+  action sectionSubmit = all { canSubmit, becomes(submitted(s, true)) }
+  action sectionSubmitRefused = all { canSubmit, not(s.closed), grows(s), becomes(submitted(s, false)) }
+  action sectionWake = {
+    nondet w = SEATS.oneOf()
+    all { phaseOf(s, w) == Waiting, s.notices > 0, becomes(moved({ ...s, notices: s.notices - 1 }, w, Woken)) }
+  }
+  action sectionTimeOut = {
+    nondet w = SEATS.oneOf()
+    all { phaseOf(s, w) == Waiting, s.threads.get(w).timed, becomes(moved(s, w, TimedOut)) }
+  }
+  action sectionLook = {
+    nondet w = SEATS.oneOf()
+    all { Set(Started, Woken, TimedOut).contains(phaseOf(s, w)), becomes(looks(s, w)) }
+  }
+  action sectionFinish = {
+    nondet w = SEATS.oneOf()
+    all { runs(w), becomes(ended(s, w)) }
+  }
+  action sectionPanic = {
+    nondet w = SEATS.oneOf()
+    all { runs(w), becomes(panics(s, w, true)) }
+  }
+  action sectionPanicRefused = {
+    nondet w = SEATS.oneOf()
+    all { runs(w), becomes(panics(s, w, false)) }
+  }
+  action sectionClose = all { not(s.closed), s.next > 2, becomes(close(s)) }
+
+  action sectionStep = any {
+    sectionSubmit, sectionSubmitRefused, sectionWake, sectionTimeOut, sectionLook, sectionFinish,
+    sectionPanic, sectionPanicRefused, sectionClose,
   }
 }

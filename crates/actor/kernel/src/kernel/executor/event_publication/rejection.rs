@@ -23,12 +23,13 @@
 //! What the system publishes when an executor refuses a mailbox twice.
 
 use alloc::{
+  boxed::Box,
   format,
   string::{String, ToString},
 };
 use core::any;
 
-use fraktor_actor_port::RejectedExecution;
+use fraktor_actor_port::{thread::NoThread, RejectedExecution};
 
 use super::super::{
   dispatcher_execution_context::DISPATCHER_LOG_SOURCE,
@@ -36,6 +37,7 @@ use super::super::{
 };
 use super::FAILED_SEND;
 use crate::kernel::{
+  actor::supervision::ErrorCause,
   actor::{
     actor_ref::ActorRef,
     actor_system::configuration::{system_log_source, SYSTEM_LOG_CLASS},
@@ -58,6 +60,17 @@ impl SharedTables {
     let source = String::from(DISPATCHER_LOG_SOURCE);
     let message = "registerForExecution was rejected twice!";
     self.report_rejection(Self::rejection(refusal, source, ACTOR_LOG_CLASS, message));
+  }
+
+  /// Publishes that an executor keeps a mailbox without a thread to run it. The mailbox
+  /// stays scheduled, and its actor runs once a later task has brought a thread.
+  pub(in super::super) fn publish_kept_registration(&self, refused: NoThread) {
+    let source = String::from(DISPATCHER_LOG_SOURCE);
+    let cause = String::from(any::type_name::<NoThread>());
+    let message = "registerForExecution waits for a thread";
+    let error = Error::with_cause_and_message(cause, Some(refused.to_string()), source, ACTOR_LOG_CLASS, Some(message))
+      .with_captured_cause(ErrorCause::from_payload(Box::new(refused)));
+    self.report_rejection(error);
   }
 
   /// Reports that a send to `receiver` queued its message but an executor

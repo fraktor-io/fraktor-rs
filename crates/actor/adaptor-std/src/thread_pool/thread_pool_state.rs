@@ -24,11 +24,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, RejectedExecution};
+use fraktor_actor_port::{
+  thread::{NoThread, ThreadNumbers},
+  ExecutionFailure, RejectedExecution,
+};
 
 use super::{
-  submit_decision::SubmitDecision, thread_pool_config::ThreadPoolConfig, thread_pool_decision::ThreadCount,
-  worker_loop::Task,
+  look_decision::LookDecision, submit_decision::SubmitDecision, thread_pool_config::ThreadPoolConfig,
+  thread_pool_decision::ThreadCount, worker_loop::Task,
 };
 
 #[cfg(test)]
@@ -45,7 +48,7 @@ pub(super) enum Next {
 
 /// What happened to a submitted task under the pool's lock.
 pub(super) enum SubmitOutcome {
-  /// A new worker thread was started with this task handed to it.
+  /// A new worker thread was started. It has this task, or takes the oldest one of the queue.
   Started,
   /// The task was pushed to the queue; one sleeping worker should be notified.
   Queued,
@@ -113,12 +116,14 @@ impl ThreadPoolState {
   ///
   /// `start` starts the thread with the number it gets. When the operating system
   /// refuses that thread, the task goes back with the reason, also when the pool has
-  /// other threads.
+  /// other threads. A pool with a core of 0 has put the task into its queue before, so
+  /// it keeps the task there and says so. The next thread runs it first, as in the
+  /// published `pekko-actor` 2.0.0 (`AbstractDispatcher.scala:527-537, 582-593`).
   pub(super) fn submit(
     &mut self,
     task: Task,
     start: impl FnOnce(usize) -> io::Result<()>,
-  ) -> Result<SubmitOutcome, RejectedExecution> {
+  ) -> Result<SubmitOutcome, ExecutionFailure> {
     let queue_cap = self.config.task_queue_size().map(NonZeroUsize::get);
     match self.threads.decide_submit(
       self.shutdown,
@@ -127,8 +132,14 @@ impl ThreadPoolState {
       self.queue.len(),
       queue_cap,
     ) {
-      | SubmitDecision::Rejected => Err(RejectedExecution::new(task)),
+      | SubmitDecision::Rejected => Err(RejectedExecution::new(task).into()),
       | SubmitDecision::StartThread => self.spawn_with_task(task, start),
+      | SubmitDecision::QueueAndStartThread => {
+        self.queue.push_back(task);
+        start(self.numbers.next_number()).map_err(|error| NoThread::new(Box::new(error)))?;
+        self.threads = self.threads.added();
+        Ok(SubmitOutcome::Started)
+      },
       | SubmitDecision::Queue => {
         self.queue.push_back(task);
         Ok(SubmitOutcome::Queued)
@@ -141,18 +152,18 @@ impl ThreadPoolState {
     &mut self,
     task: Task,
     start: impl FnOnce(usize) -> io::Result<()>,
-  ) -> Result<SubmitOutcome, RejectedExecution> {
+  ) -> Result<SubmitOutcome, ExecutionFailure> {
     let number = self.numbers.next_number();
     if let Err(error) = start(number) {
-      return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
+      return Err(RejectedExecution::new(task).with_cause(Box::new(error)).into());
     }
     self.threads = self.threads.added();
     self.handed.insert(number, task);
     Ok(SubmitOutcome::Started)
   }
 
-  /// The thread `number` begins. One that takes the place of a panicked thread
-  /// has no task of its own.
+  /// The thread `number` begins. One that takes the place of a panicked thread, or the
+  /// first one of a pool with a core of 0, has no task of its own.
   pub(super) fn begin(&mut self, number: usize) -> Next {
     match self.handed.remove(&number) {
       | Some(task) => self.run(task),
@@ -169,15 +180,20 @@ impl ThreadPoolState {
   /// A thread without a task looks for one. `timed_out` says that it slept as
   /// long as it may.
   pub(super) fn look(&mut self, timed_out: bool) -> Next {
-    if let Some(task) = self.queue.pop_front() {
-      return self.run(task);
+    let waits = !self.queue.is_empty();
+    let (core, core_timeout) = (self.config.core(), self.config.allows_core_timeout());
+    match self.threads.decide_look(waits, self.shutdown, timed_out, core, core_timeout) {
+      | LookDecision::Run => {
+        let task = self.queue.pop_front().expect("a task waits");
+        self.run(task)
+      },
+      | LookDecision::End => {
+        self.threads = self.threads.removed();
+        Next::End
+      },
+      | LookDecision::SleepForKeepAlive => Next::Sleep(Some(self.config.keep_alive_time())),
+      | LookDecision::Sleep => Next::Sleep(None),
     }
-    let may_expire = self.threads.may_expire(self.config.core(), self.config.allows_core_timeout());
-    if self.shutdown || (timed_out && may_expire) {
-      self.threads = self.threads.removed();
-      return Next::End;
-    }
-    Next::Sleep(may_expire.then(|| self.config.keep_alive_time()))
   }
 
   fn run(&mut self, task: Task) -> Next {
