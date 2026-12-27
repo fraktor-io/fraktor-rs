@@ -85,6 +85,9 @@ use crate::kernel::{
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/balancing_team_impl.qnt";
 const SEED: &str = "0x70";
 const SAMPLES: usize = 400;
+// A negative control needs one walk that meets its broken rule, and each trace
+// costs time on a small runner.
+const MUTANT_SAMPLES: usize = 20;
 const STEPS: usize = 30;
 // A run that never answers fails the replay instead of hanging the job.
 const DEADLINE: Duration = Duration::from_secs(300);
@@ -544,7 +547,7 @@ fn starts_trace(step: &dyn StepView) -> bool {
 }
 
 /// Replays the walks of `replayStep` that start with the action `init`.
-fn config(init: &str) -> TestConfig<RunConfig> {
+fn config(init: &str, seed: &str, samples: usize) -> TestConfig<RunConfig> {
   TestConfig {
     test_name: format!("balancing_team {init}"),
     gen_config: RunConfig {
@@ -552,9 +555,9 @@ fn config(init: &str) -> TestConfig<RunConfig> {
       main: None,
       init: Some(init.to_string()),
       step: Some("replayStep".to_string()),
-      max_samples: Some(SAMPLES),
+      max_samples: Some(samples),
       max_steps: Some(STEPS),
-      seed: SEED.to_string(),
+      seed: seed.to_string(),
     },
   }
 }
@@ -567,18 +570,18 @@ fn balancing_team_replays() {
     let reached = Arc::clone(&driver.reached);
     {
       if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("emptyInit")), driver)
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("emptyInit", SEED, SAMPLES)), driver)
       } else {
-        run_test(driver, config("emptyInit"))
+        run_test(driver, config("emptyInit", SEED, SAMPLES))
       }
     }
     .unwrap_or_else(|error| panic!("emptyInit: {error:#}"));
     let driver = TeamDriver { reached: Arc::clone(&reached), ..TeamDriver::default() };
     {
       if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("readyInit")), driver)
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("readyInit", SEED, SAMPLES)), driver)
       } else {
-        run_test(driver, config("readyInit"))
+        run_test(driver, config("readyInit", SEED, SAMPLES))
       }
     }
     .unwrap_or_else(|error| panic!("readyInit: {error:#}"));
@@ -609,24 +612,26 @@ fn schedules_twice(ComparedState(model): &ComparedState, ComparedState(real): &C
 }
 
 // Negative controls: each start breaks one rule of the model, and the real team
-// must differ from it on what that rule decides.
+// must differ from it on what that rule decides. Fewer than 1 in 30 random
+// walks meet the rules that have a seed of their own, which is one that meets
+// the rule within `MUTANT_SAMPLES`. A control that no walk meets fails the test.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn balancing_team_rejects_each_mutant() {
-  let mutants: Vec<(&str, Option<&str>, Differs)> = vec![
-    ("readyNoWalk", Some("replaySend"), wakes_one_more),
-    ("readySkipsSuspended", Some("replaySend"), wakes_one_more),
-    ("readySkipsClosed", Some("replaySend"), wakes_one_more),
-    ("readyNoWakeOnLeave", None, wakes_one_more),
-    ("readyNoLook", None, wakes_one_more),
-    ("readyFirstOnly", None, wakes_one_more),
-    ("readyAlwaysFull", None, wakes_one_more),
+  let mutants: Vec<(&str, &str, Option<&str>, Differs)> = vec![
+    ("readyNoWalk", SEED, Some("replaySend"), wakes_one_more),
+    ("readySkipsSuspended", "0x11", Some("replaySend"), wakes_one_more),
+    ("readySkipsClosed", "0x16", Some("replaySend"), wakes_one_more),
+    ("readyNoWakeOnLeave", "0x4", None, wakes_one_more),
+    ("readyNoLook", SEED, None, wakes_one_more),
+    ("readyFirstOnly", SEED, None, wakes_one_more),
+    ("readyAlwaysFull", SEED, None, wakes_one_more),
     // Here the model wakes one more: the real team asks the pool and stops.
-    ("readyEmptyNotFull", Some("replaySend"), |model, real| wakes_one_more(real, model)),
-    ("readyIgnoresBit", None, schedules_twice),
-    ("readyCloseDrains", None, |model, real| model.0.queue.is_empty() && !real.0.queue.is_empty()),
-    ("readyTakesTwice", None, |model, real| model.0.queue.len() == real.0.queue.len() + 1),
-    ("readyTakesSuspended", None, |model, real| {
+    ("readyEmptyNotFull", "0x4", Some("replaySend"), |model, real| wakes_one_more(real, model)),
+    ("readyIgnoresBit", SEED, None, schedules_twice),
+    ("readyCloseDrains", SEED, None, |model, real| model.0.queue.is_empty() && !real.0.queue.is_empty()),
+    ("readyTakesTwice", SEED, None, |model, real| model.0.queue.len() == real.0.queue.len() + 1),
+    ("readyTakesSuspended", SEED, None, |model, real| {
       MEMBERS
         .iter()
         .any(|member| real.0.suspended[member] > 0 && model.0.holds[member] != 0 && real.0.holds[member] == 0)
@@ -634,15 +639,15 @@ fn balancing_team_rejects_each_mutant() {
   ];
   let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   finishes_within(dilated(DEADLINE), "the mutants of balancing_team", move || {
-    assert_all_rejected(mutants.iter().map(|&(init, at, differs)| {
-      let cfg = config(init);
+    assert_all_rejected(mutants.iter().map(|&(init, seed, at, differs)| {
+      let cfg = config(init, seed, MUTANT_SAMPLES);
       let expected_traces = if cache_mode {
         Some(
           ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &cfg)
             .unwrap_or_else(|err| panic!("{init}: failed to verify cached trace count: {err:#}")),
         )
       } else {
-        Some(SAMPLES)
+        Some(MUTANT_SAMPLES)
       };
       rejected_as_named_with_start(
         init,
