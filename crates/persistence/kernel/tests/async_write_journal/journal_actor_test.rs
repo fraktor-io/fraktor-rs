@@ -20,6 +20,7 @@
 //! `journal/WriteJournalBase.scala`, `Persistence.scala:319-326,346-352`.
 
 use std::{
+  borrow::Cow,
   sync::{Arc, Mutex},
   time::Duration,
 };
@@ -471,7 +472,7 @@ impl Serializer for PanicManifestSerializer {
 }
 
 impl SerializerWithStringManifest for PanicManifestSerializer {
-  fn manifest(&self, _message: &Message) -> String {
+  fn manifest(&self, _message: &Message) -> Cow<'static, str> {
     panic!("serializer manifest boom");
   }
 

@@ -144,7 +144,7 @@ impl RemoteSerializerPort<Message> for MessageSerializer {
   fn manifest<'a>(&'a self, message: &'a Message) -> Result<Cow<'a, str>, SerializationError> {
     let serialization = self.serialization()?;
     let serializer = serialization.find_serializer_for(message)?;
-    Serializers::manifest_for(serializer.as_ref(), message, serialization.types()).map(Cow::<str>::Owned)
+    Serializers::manifest_for(serializer.as_ref(), message, serialization.types())
   }
 
   fn serialize(&self, message: &Message, write: &mut dyn FnMut(&[u8])) -> Result<(), SerializationError> {

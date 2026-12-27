@@ -18,6 +18,7 @@
 //! paged replay, write coordination, configuration defaults, and plugin registry resolution.
 
 use std::{
+  borrow::Cow,
   future::{ready, Ready},
   num::{NonZeroU64, NonZeroUsize},
   sync::Arc,
@@ -565,8 +566,8 @@ impl Serializer for StrictStringManifestSerializer {
 }
 
 impl SerializerWithStringManifest for StrictStringManifestSerializer {
-  fn manifest(&self, _message: &Message) -> String {
-    "ser.string.v1".into()
+  fn manifest(&self, _message: &Message) -> Cow<'static, str> {
+    Cow::Borrowed("ser.string.v1")
   }
   fn deserialize_binary_with_manifest(
     &self,

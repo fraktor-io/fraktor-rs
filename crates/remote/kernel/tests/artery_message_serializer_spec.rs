@@ -20,6 +20,7 @@
 extern crate fraktor_remote_testkit;
 
 use core::fmt::Debug;
+use std::borrow::Cow;
 use std::sync::LazyLock;
 use std::time::Instant;
 use std::{
@@ -1055,5 +1056,13 @@ fn no_sender_stand_in_encodes_as_empty_representation_and_decodes_to_dead_letter
   assert_ne!(entries[5].0, system.dead_letters(), "ActorRef::ignore() itself is not no-sender");
   assert_eq!(entries[5].1, 5);
 
+  system.terminate();
+}
+
+#[test]
+fn borrows_static_manifests() {
+  let system = start_system(CompressionLimits::default());
+  let serializer = new_serializer(&system);
+  assert!(matches!(serializer.try_manifest(&Message::new(FlushAck::new(3))), Ok(Cow::Borrowed("p"))));
   system.terminate();
 }

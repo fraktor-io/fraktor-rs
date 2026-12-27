@@ -296,7 +296,7 @@ fn encode_snapshot(
   let serializer = serialization.find_serializer_for(payload)?;
   let bytes = serializer.to_binary(payload)?;
   let manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
-    string_manifest.manifest(payload)
+    string_manifest.manifest(payload).into_owned()
   } else {
     String::new()
   };

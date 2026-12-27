@@ -16,7 +16,7 @@
 
 //! The members a string-manifest async serializer supplies.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use super::{AsyncSerializer, SerializerId};
 use crate::kernel::message::Message;
@@ -33,6 +33,6 @@ pub trait AsyncSerializerWithStringManifest: AsyncSerializer {
   /// Returns the name used for diagnostics, Pekko's `getClass.getName`.
   fn class_name(&self) -> &str;
 
-  /// Returns the manifest to send with this message.
-  fn manifest(&self, message: &Message) -> String;
+  /// Returns a borrowed static manifest or an owned, dynamically computed one.
+  fn manifest(&self, message: &Message) -> Cow<'static, str>;
 }

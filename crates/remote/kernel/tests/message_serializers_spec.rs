@@ -104,7 +104,11 @@ impl Fixture {
     let bound = self.serialization.find_serializer_for(message).expect("a bound serializer");
     assert_eq!(bound.class_name(), serializer);
     let manifest = Serializers::manifest_for(bound.as_ref(), message, self.serialization.types()).expect("a manifest");
-    SerializedMessage::new(bound.to_binary(message).expect("serialized bytes"), bound.identifier(), manifest)
+    SerializedMessage::new(
+      bound.to_binary(message).expect("serialized bytes"),
+      bound.identifier(),
+      manifest.into_owned(),
+    )
   }
 
   fn deserialize(&self, message: &SerializedMessage) -> Message {

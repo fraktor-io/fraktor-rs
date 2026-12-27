@@ -17,6 +17,7 @@
 //! `ProtobufSerializer` (`ProtobufSerializer.scala:108-217`).
 
 use alloc::{
+  borrow::Cow,
   collections::BTreeMap,
   string::{String, ToString},
   vec::Vec,
@@ -172,12 +173,12 @@ impl Serializer for ProtobufSerializer {
 }
 
 impl SerializerWithStringManifest for ProtobufSerializer {
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     self.try_manifest(message).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
-    Ok(self.writer(message)?.name().to_string())
+  fn try_manifest(&self, message: &Message) -> Result<Cow<'static, str>, SerializationError> {
+    Ok(Cow::Owned(self.writer(message)?.name().to_string()))
   }
 
   fn deserialize_binary_with_manifest(

@@ -17,7 +17,7 @@
 //! Ported from Apache Pekko v2.0.0,
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/receptionist/ServiceKeySerializationSpec.scala`.
 
-use std::any::Any;
+use std::{any::Any, borrow::Cow};
 
 use fraktor_actor_kernel::kernel::{
   message::Message,
@@ -42,6 +42,7 @@ fn service_key_is_serialized_and_deserialized_by_service_key_serializer() {
   assert_eq!(serializer.identifier(), SERVICE_KEY_SERIALIZER_ID);
   let string_manifest = serializer.as_string_manifest().expect("ServiceKeySerializer uses string manifest");
   let manifest = string_manifest.manifest(&message);
+  assert!(matches!(manifest, Cow::Owned(_)));
   assert_eq!(manifest, obj.identity().protocol_name());
   let blob = serializer.to_binary(&message).expect("serialize ServiceKey");
   assert_eq!(blob, b"testKey");

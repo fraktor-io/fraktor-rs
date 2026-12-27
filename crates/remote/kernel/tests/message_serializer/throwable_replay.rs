@@ -289,7 +289,7 @@ impl Harness {
     let manifest = manifest.expect("a manifest");
     let bytes = serializer.to_binary(message).expect("bytes");
     let wire = written_wire(&manifest, &bytes);
-    self.send(wire, manifest, bytes);
+    self.send(wire, manifest.into_owned(), bytes);
   }
 
   fn write_failure(&mut self, class: &str, cause: &Variant) {

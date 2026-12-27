@@ -20,7 +20,7 @@
 //! `NotUsed`, the classic heartbeats, `RemoteScope`, and `RemoteRouterConfig`. `Config` is in
 //! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
 
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -345,4 +345,11 @@ fn reject_deserialization_with_invalid_manifest() {
     let read = fixture.serialization.deserialize(&[], MiscMessageSerializer::DEFAULT_ID, manifest);
     assert_eq!(read.expect_err("refused").kind(), SerializationErrorKind::NotSerializable, "{manifest}");
   }
+}
+
+#[test]
+fn borrows_static_manifests() {
+  let fixture = Fixture::new();
+  let serializer = MiscMessageSerializer::new(fixture.system.downgrade(), MiscMessageSerializer::DEFAULT_ID, None);
+  assert!(matches!(serializer.try_manifest(&Message::new(Kill)), Ok(Cow::Borrowed("K"))));
 }

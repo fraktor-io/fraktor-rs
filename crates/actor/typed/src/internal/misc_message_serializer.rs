@@ -16,7 +16,7 @@
 
 //! Serializer for typed [`ActorRef`] values.
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
 use core::{any::Any, convert::Infallible};
 
 use fraktor_actor_kernel::kernel::{
@@ -103,9 +103,9 @@ impl Serializer for MiscMessageSerializer {
 }
 
 impl SerializerWithStringManifest for MiscMessageSerializer {
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     if Self::is_actor_ref(message) {
-      String::from(Self::ACTOR_REF_MANIFEST)
+      Cow::Borrowed(Self::ACTOR_REF_MANIFEST)
     } else {
       panic!("Can't serialize object of type {} in [{}]", message.payload_type_name(), Self::NAME);
     }

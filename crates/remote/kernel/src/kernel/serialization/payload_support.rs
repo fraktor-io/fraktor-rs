@@ -56,7 +56,7 @@ impl<'a> PayloadSupport<'a> {
     let serializer = serialization.find_serializer_for(message)?;
     let bytes = serializer.to_binary(message)?;
     let manifest = Serializers::manifest_for(serializer.as_ref(), message, serialization.types())?;
-    Ok(SerializedMessage::new(bytes, serializer.identifier(), manifest))
+    Ok(SerializedMessage::new(bytes, serializer.identifier(), manifest.into_owned()))
   }
 
   pub(super) fn encode(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {

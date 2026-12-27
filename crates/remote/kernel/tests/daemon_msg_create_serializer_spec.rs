@@ -23,6 +23,7 @@
 extern crate fraktor_remote_testkit;
 
 use std::{
+  borrow::Cow,
   path::Path,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -133,8 +134,8 @@ impl Serializer for MarkerArgSerializer {
 }
 
 impl SerializerWithStringManifest for MarkerArgSerializer {
-  fn manifest(&self, _message: &Message) -> String {
-    String::from("M")
+  fn manifest(&self, _message: &Message) -> Cow<'static, str> {
+    Cow::Borrowed("M")
   }
 
   fn deserialize_binary_with_manifest(

@@ -17,7 +17,7 @@
 //! Ported from Apache Pekko v2.0.0,
 //! `actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/ActorRefSerializationSpec.scala`.
 
-use std::{any::Any, sync::Arc};
+use std::{any::Any, borrow::Cow, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
@@ -132,7 +132,7 @@ fn actor_ref_is_serialized_and_deserialized_by_misc_message_serializer() {
   assert_eq!(serializer.identifier(), MISC_MESSAGE_SERIALIZER_ID);
   let string_manifest = serializer.as_string_manifest().expect("MiscMessageSerializer uses string manifest");
   let manifest = string_manifest.manifest(&message);
-  assert_eq!(manifest, "a");
+  assert!(matches!(manifest, Cow::Borrowed("a")));
   let blob = serializer.to_binary(&message).expect("serialize ActorRef");
   let restored = serialization.deserialize(&blob, serializer.identifier(), &manifest).expect("deserialize ActorRef");
   let restored_ref = restored.downcast_ref::<ActorRef<Box<dyn Any + Send>>>().expect("deserialized ActorRef");

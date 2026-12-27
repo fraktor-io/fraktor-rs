@@ -17,6 +17,8 @@
 //! `MessageSerializer` has no spec of its own in Pekko. These cases follow `MessageSerializer.scala:27-114`;
 //! the replay of `remote_message_serializer_contract.qnt` covers what a connection does with it.
 
+use std::borrow::Cow;
+
 use fraktor_actor_kernel::kernel::{
   actor::Kill,
   message::Message,
@@ -117,4 +119,12 @@ fn received_bytes_are_read_by_the_serializer_of_the_identifier() {
   for (id, manifest, bytes) in [(4711, "", [].as_slice()), (16, "ZZ", &[]), (16, "A", &[0xff]), (19, "", &[1])] {
     assert!(read(id, manifest, bytes).is_none(), "{id} {manifest}");
   }
+}
+
+#[test]
+fn borrows_static_manifests() {
+  let fixture = Fixture::new();
+  let serializer = serializer(&fixture);
+  assert!(matches!(serializer.manifest(&Message::new(Kill)), Ok(Cow::Borrowed("K"))));
+  assert!(matches!(serializer.manifest(&Message::new(String::new())), Ok(Cow::Borrowed(""))));
 }

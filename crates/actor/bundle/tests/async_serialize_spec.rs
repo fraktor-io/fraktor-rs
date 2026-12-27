@@ -17,6 +17,7 @@
 //! Pekko v2.0.0 `serialization/AsyncSerializeSpec.scala`.
 
 use std::{
+  borrow::Cow,
   future::{ready, Future},
   pin::Pin,
   sync::{Arc, Weak},
@@ -89,11 +90,11 @@ impl AsyncSerializerWithStringManifest for TestAsyncSerializer {
     TEST_ASYNC_SERIALIZER
   }
 
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     if message.downcast_ref::<Message1>().is_some() {
-      String::from("1")
+      Cow::Borrowed("1")
     } else if message.downcast_ref::<Message2>().is_some() {
-      String::from("2")
+      Cow::Borrowed("2")
     } else {
       panic!("Unknown type {}", message.payload_type_name())
     }
@@ -165,7 +166,7 @@ fn find_async_serializers() {
   let manifest = serializer.as_string_manifest().expect("a string-manifest serializer").manifest(&o1);
   let async_serializer = serializer.as_async().expect("an async serializer");
   let binary = future_value(async_serializer.to_binary_async(&o1), patience).unwrap();
-  let back = future_value(async_serializer.deserialize_binary_async(binary, manifest), patience).unwrap();
+  let back = future_value(async_serializer.deserialize_binary_async(binary, manifest.into_owned()), patience).unwrap();
   assert_eq!(back.downcast_ref::<Message1>(), o1.downcast_ref::<Message1>());
 }
 
@@ -238,11 +239,12 @@ fn async_and_sync_operations_round_trip_every_payload() {
       assert_eq!(serializer.identifier(), SerializerId::new(9000));
       assert_eq!(serializer.class_name(), TEST_ASYNC_SERIALIZER);
       let manifest = serializer.as_string_manifest().expect("a string-manifest serializer").manifest(&message);
-      assert_eq!(Some(manifest.as_str()), payload(&message).map(|(manifest, _)| manifest));
+      assert_eq!(Some(manifest.as_ref()), payload(&message).map(|(manifest, _)| manifest));
       let async_serializer = serializer.as_async().expect("an async serializer");
       let binary = future_value(async_serializer.to_binary_async(&message), patience).unwrap();
       assert_eq!(binary, text.as_bytes());
-      let back = future_value(async_serializer.deserialize_binary_async(binary, manifest.clone()), patience).unwrap();
+      let back =
+        future_value(async_serializer.deserialize_binary_async(binary, manifest.to_string()), patience).unwrap();
       assert_eq!(payload(&back), payload(&message));
       let sync_back = ser.deserialize(&ser.serialize(&message).unwrap(), serializer.identifier(), &manifest).unwrap();
       assert_eq!(payload(&sync_back), payload(&message));

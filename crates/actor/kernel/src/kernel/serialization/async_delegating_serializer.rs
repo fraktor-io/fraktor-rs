@@ -16,7 +16,7 @@
 
 //! The synchronous calls of a string-manifest async serializer.
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
 use core::{
   future::Future,
   pin::Pin,
@@ -158,7 +158,7 @@ impl<S: AsyncSerializerWithStringManifest> Serializer for AsyncDelegatingSeriali
 }
 
 impl<S: AsyncSerializerWithStringManifest> SerializerWithStringManifest for AsyncDelegatingSerializer<S> {
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     self.serializer.manifest(message)
   }
 

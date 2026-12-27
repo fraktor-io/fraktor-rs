@@ -16,7 +16,7 @@
 
 //! `DaemonMsgCreateSerializer` (`DaemonMsgCreateSerializer.scala:36-322`, `WireFormats.proto:63-109`).
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{borrow::Cow, format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -147,14 +147,14 @@ impl DaemonMsgCreateSerializer {
     arg: &Message,
     serializer: &dyn Serializer,
     serialization: &Serialization,
-  ) -> Result<String, SerializationError> {
+  ) -> Result<Cow<'static, str>, SerializationError> {
     if let Some(serializer) = serializer.as_string_manifest() {
       return serializer.try_manifest(arg);
     }
     if NullSerializer::is_null_message(arg) {
-      return Ok(String::from("null"));
+      return Ok(Cow::Borrowed("null"));
     }
-    serialization.types().for_message(arg).map(|class| String::from(class.name())).ok_or_else(|| {
+    serialization.types().for_message(arg).map(|class| Cow::Owned(String::from(class.name()))).ok_or_else(|| {
       SerializationError::new(
         SerializationErrorKind::NotSerializable,
         format!("No registered serialization name for [{}]", arg.payload_type_name()),
