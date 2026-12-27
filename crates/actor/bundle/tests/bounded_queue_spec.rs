@@ -819,15 +819,13 @@ mod bounded_blocking_queue {
   }
 
   type StringBacking = VecDeque<Tagged<String>>;
+  type Constructed = Result<BoundedBlockingQueue<String, StringBacking>, BoundedBlockingQueueError>;
+  type Constructor = fn(NonZeroUsize, StringBacking, &dyn LockFactory, &dyn QueueConditionFactory) -> Constructed;
+  type Drain = fn(&TestQueue, &mut dyn DrainTarget<String>) -> Result<usize, QueueDrainError<String>>;
 
   // The constructor, by its type: a capacity that is not zero, and a backing
   // queue that is not an `Option`.
-  const CONSTRUCTOR: fn(
-    NonZeroUsize,
-    StringBacking,
-    &dyn LockFactory,
-    &dyn QueueConditionFactory,
-  ) -> Result<BoundedBlockingQueue<String, StringBacking>, BoundedBlockingQueueError> = BoundedBlockingQueue::new;
+  const CONSTRUCTOR: Constructor = BoundedBlockingQueue::new;
 
   // Constructor must: not accept a null backing Queue
   //
@@ -1107,8 +1105,7 @@ mod bounded_blocking_queue {
   // There is no null: `drain_to` takes a reference, not an `Option`.
   #[test]
   fn drain_to_does_not_accept_a_none_argument() {
-    let drain: fn(&TestQueue, &mut dyn DrainTarget<String>) -> Result<usize, QueueDrainError<String>> =
-      TestQueue::drain_to;
+    let drain: Drain = TestQueue::drain_to;
     let context = new_bounded_blocking_queue(1);
     assert_eq!(drain(&context.queue, &mut Vec::new()), Ok(0));
   }
@@ -1294,7 +1291,7 @@ mod bounded_blocking_queue {
     )
     .expect("a new backing queue is empty");
     assert_eq!(queue.poll(), None, "an empty queue answers the outer None");
-    queue.put(None);
+    queue.put(None).expect("the queue has room");
     assert_eq!(queue.poll(), Some(None), "the element None comes back inside Some");
     assert_eq!(queue.poll(), None);
   }
@@ -1330,7 +1327,7 @@ mod bounded_blocking_queue {
     settle();
     put.assert_not_completed();
     assert_eq!(context.queue.take().as_deref(), Ok("a"));
-    put.result();
+    put.result().expect("the backing queue takes the element");
     context.assert_events_in_sequence(&[
       QueueEvent::Offer(String::from("a")),
       QueueEvent::Poll,
