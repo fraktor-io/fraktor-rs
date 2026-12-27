@@ -94,6 +94,57 @@ fn a_task_that_the_dispatcher_drops_fails_its_future() {
   }
 }
 
+/// Panics before it takes a task, as an execution context of the user may.
+struct Panicking;
+
+impl TaskExecutor for Panicking {
+  fn execute(&self, _task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    panic!("the context takes no task");
+  }
+}
+
+#[test]
+fn a_panic_of_the_dispatcher_fails_the_future_and_does_not_reach_the_caller() {
+  let panicking: Arc<dyn TaskExecutor> = Arc::new(Panicking);
+  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerializedFileWork::new(Arc::clone(&panicking)));
+  for executor in [panicking, Arc::clone(&in_line), in_line] {
+    let refused = BlockingPortFuture::new(executor, || Ok::<usize, String>(7), Err);
+    let outcome = drive_port_future(refused, dilated(Duration::from_secs(2)));
+    assert_eq!(outcome, Some(Err(DROPPED_BY_DISPATCHER.to_owned())));
+  }
+}
+
+/// Queues its first task, and panics on every later one.
+#[derive(Default)]
+struct PanicsAfterFirst(Mutex<Option<Task>>, AtomicBool);
+
+impl TaskExecutor for PanicsAfterFirst {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
+    assert!(!self.1.swap(true, Ordering::AcqRel), "the context takes no other task");
+    *self.0.lock().expect("queue lock") = Some(task);
+    Ok(())
+  }
+}
+
+/// The end of a sweep submits the next one from a `drop`.
+#[test]
+fn a_panic_of_the_dispatcher_on_the_next_sweep_fails_the_futures_left() {
+  let dispatcher = Arc::new(PanicsAfterFirst::default());
+  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerializedFileWork::new(dispatcher.clone()));
+  let mut context = Context::from_waker(Waker::noop());
+  let mut futures: Vec<_> = (0..3)
+    .map(|value| BlockingPortFuture::new(Arc::clone(&in_line), move || Ok::<usize, String>(value), Err))
+    .collect();
+  for future in &mut futures {
+    assert!(Pin::new(future).poll(&mut context).is_pending());
+  }
+  let sweep = dispatcher.0.lock().expect("queue lock").take().expect("a queued sweep");
+  sweep();
+  let outcomes: Vec<_> = futures.iter_mut().map(|future| Pin::new(future).poll(&mut context)).collect();
+  let dropped = || Poll::Ready(Err(DROPPED_BY_DISPATCHER.to_owned()));
+  assert_eq!(outcomes, [Poll::Ready(Ok(0)), dropped(), dropped()]);
+}
+
 type Task = Box<dyn FnOnce() + Send>;
 
 /// Keeps its first task in a queue, and runs every later one on the calling thread.
