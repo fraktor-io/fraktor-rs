@@ -53,6 +53,7 @@ mod qnt_spec_lint;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
+mod release_notes;
 mod replay_pool;
 mod resource_report;
 mod retry_backoff;
@@ -208,6 +209,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "quint-shards" => Some(quint_shards::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "claude-review" => Some(claude_review::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "qnt-coverage" => Some(exit_on_err(qnt_coverage::execute(rest))),
+    | "release-notes" => Some(exit_on_err(release_notes::execute(rest))),
     | "quint-net" => Some(exit_on_err(quint_net::execute(rest))),
     | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "issue-labeler" => Some(exit_on_err(issue_labeler::execute(rest))),

@@ -181,7 +181,7 @@ structure heavy.hourly_verdicts.HourlyVerdicts where
   quint : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 32:0-45:1
+    Source: 'workflows-domain/src/lib.rs', lines 33:0-46:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -198,7 +198,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 98:0-103:1
+    Source: 'workflows-domain/src/lib.rs', lines 99:0-104:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -207,7 +207,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 107:0-117:1
+    Source: 'workflows-domain/src/lib.rs', lines 108:0-118:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -217,7 +217,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 136:0-140:1
+    Source: 'workflows-domain/src/lib.rs', lines 137:0-141:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -225,7 +225,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 144:0-152:1
+    Source: 'workflows-domain/src/lib.rs', lines 145:0-153:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -234,7 +234,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 169:0-176:1
+    Source: 'workflows-domain/src/lib.rs', lines 170:0-177:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -243,7 +243,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 192:0-198:1
+    Source: 'workflows-domain/src/lib.rs', lines 193:0-199:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where
@@ -295,6 +295,73 @@ inductive publisher_queue.PublisherQueueFault where
 | CancelsActive : publisher_queue.PublisherQueueFault
 | SilentRun : publisher_queue.PublisherQueueFault
 | LongJob : publisher_queue.PublisherQueueFault
+
+/-- [workflows_domain::release_tags::TagKind]
+    Source: 'workflows-domain/src/release_tags.rs', lines 9:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive release_tags.TagKind where
+| Milestone : release_tags.TagKind
+| Nightly : release_tags.TagKind
+
+/-- [workflows_domain::release_tags::ReleaseCategory]
+    Source: 'workflows-domain/src/release_tags.rs', lines 16:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive release_tags.ReleaseCategory where
+| Breaking : release_tags.ReleaseCategory
+| Features : release_tags.ReleaseCategory
+| Performance : release_tags.ReleaseCategory
+| BugFixes : release_tags.ReleaseCategory
+| Refactors : release_tags.ReleaseCategory
+| Other : release_tags.ReleaseCategory
+
+/-- [workflows_domain::release_tags::TagSite]
+    Source: 'workflows-domain/src/release_tags.rs', lines 27:0-32:1
+    Visibility: public -/
+structure release_tags.TagSite where
+  kind : Option release_tags.TagKind
+  depth : Option Std.Usize
+
+/-- [workflows_domain::release_tags::ParentLink]
+    Source: 'workflows-domain/src/release_tags.rs', lines 126:0-129:1
+    Visibility: public -/
+structure release_tags.ParentLink where
+  child : Std.Usize
+  parent : Std.Usize
+
+/-- [workflows_domain::release_tags::Header]
+    Source: 'workflows-domain/src/release_tags.rs', lines 261:0-270:1
+    Visibility: public -/
+structure release_tags.Header where
+  type_end : Std.Usize
+  scope_end : Option Std.Usize
+  breaking : Bool
+  description : Std.Usize
+
+/-- [workflows_domain::release_tags::Commit]
+    Source: 'workflows-domain/src/release_tags.rs', lines 274:0-278:1
+    Visibility: public -/
+structure release_tags.Commit where
+  header : Option release_tags.Header
+  category : release_tags.ReleaseCategory
+
+/-- [workflows_domain::release_tags::BodyLine]
+    Source: 'workflows-domain/src/release_tags.rs', lines 326:0-334:1
+    Visibility: public -/
+@[discriminant isize]
+inductive release_tags.BodyLine where
+| Blank : release_tags.BodyLine
+| Breaking : release_tags.BodyLine
+| Footer : release_tags.BodyLine
+| Text : release_tags.BodyLine
+
+/-- [workflows_domain::release_tags::Paragraph]
+    Source: 'workflows-domain/src/release_tags.rs', lines 372:0-379:1 -/
+structure release_tags.Paragraph where
+  ended : Bool
+  footers : Bool
+  breaking : Bool
 
 /-- [workflows_domain::routing::Event]
     Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1

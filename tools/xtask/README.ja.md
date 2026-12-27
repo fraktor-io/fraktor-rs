@@ -153,6 +153,14 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask src-hygiene [--root DIR]`: `cargo metadata --no-deps --offline` から `crates/` 配下の全ワークスペース製品クレートを解決し、`crates/` 配下に未登録の `Cargo.toml` がある場合や検査対象ファイルが 0 件のクレートがある場合はフェイルクローズで終了します。非テスト `src/` に対する `review-comment`・`let-underscore`・`allow-dead-or-unused`・`cfg-attr-allow-dead-or-unused` と、kernel テストを含む kernel ファイルに対する `kernel-names-adaptor` を検査します（#279, #931, #2184）。`scripts/check_fast_gates.sh` の `hygiene` ゲートで実行されます。
 
+## リリースノート
+
+- `xtask release-notes milestone <vX.Y.Z> --notes-file <file>`: 直前の `vX.Y.Z` タグ以降のコミットを Conventional Commits の種別で分類し、Markdown のノートを書きます。ナイトリーのタグは無視します。
+- `xtask release-notes nightly <rev> --at <YYYYMMDDHH> [--scheduled] --notes-file <file>`: 最新の `vX.Y.Z` またはナイトリーのタグ以降のコミットのノートを書き、作成するナイトリーのタグを出力します。対象のコミットが無いときや、`[workspace.package]` に `version` が無いときは、何も出力しません。`--scheduled` を付けると、時刻を 00 時か 12 時に切り下げます。
+- ノートの起点は、親をたどる回数が最も少ないタグです。side branch 上のタグが、より近いタグに優先することはありません。
+- 破壊的変更とみなすのは、ヘッダに `!` があるコミットと、フッターで宣言したコミットです。フッターは、空行の後に続く最後の段落のうち、1 行目がフッターの形をしているものです。その中に `BREAKING CHANGE:` か `BREAKING-CHANGE:` で始まる行があれば、破壊的変更とします（Conventional Commits 1.0.0）。ほかの段落にある引用は数えません。
+- タグの種類、ナイトリーのタグ、各コミットの距離、ノートの起点となるタグ、コミットのヘッダの各部分、フッター、コミットを載せる見出しは、`workflows-domain::release_tags` が決めます。`xtask` に残るのは Git の呼び出しと Markdown の生成だけです。`tools/lean/tooling/WorkflowsPolicy/ReleaseTags.lean` が、すべての入力についてこの判定を証明します。`tests/release_notes_mbt.rs` は、`specs/boundary/release_notes_boundary.qnt` を実際の Git リポジトリ上のコマンドで再生します。
+
 ## ドキュメントサイトの配信
 
 - `xtask docs-deploy api-index <rustdoc dir>`: 文書化した全クレートを並べた `index.html` を書き、Cargo の `.lock` を消します。`cargo doc` はワークスペース全体の `index.html` を作らないためです（#2229）。

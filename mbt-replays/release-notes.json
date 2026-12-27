@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+  "source": "tools/xtask/tests/release_notes_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/release_tags.rs",
+    "tools/xtask/xtask/src/release_notes.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "release-notes-ignores-bang-negative",
+    "release-notes-ignores-hyphen-negative",
+    "release-notes-reads-every-paragraph-negative",
+    "release-notes-prefers-side-tag-negative",
+    "release-notes-milestone-from-nightly-negative",
+    "release-notes-keeps-start-hour-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "release_notes_mbt",
+  "test": "replays_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Release notes domain MBT"
+}

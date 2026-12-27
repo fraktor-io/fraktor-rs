@@ -25232,6 +25232,74 @@
       "qnt_closure_hash": "86baf08a3b732b4a862e08149fae7a839d5880b732ff5ab711c18d6155501a83",
       "itf_json_hash": "f284374d14e4c3ba1c5240e8981404c954e2aef6b65e6a12d54b6085ae7f4097"
     },
+    "release_notes_boundary/footersTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/footersTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "footersTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "6ecdf67992407c3f90bbf96cabb479f8a62cd5a68dfec35135936949a1a964d2"
+    },
+    "release_notes_boundary/headersTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/headersTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "headersTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "dc53c1eadd83887cb74a509c54d623ad2ddafe287ae037c70f463942d07bf8ab"
+    },
+    "release_notes_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/init.itf.json",
+      "kind": "run",
+      "main": "release_notes_boundary",
+      "init": "init",
+      "seed": "0x3295",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "2070e2f029c60408e650f30cd666a5d8221bab87de7e30296c3d96a680abe41e"
+    },
+    "release_notes_boundary/mergeTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/mergeTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "mergeTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "26e10ef44be1a874fb4bdce7761652d928ce859773c765e4866aa286af4c9755"
+    },
+    "release_notes_boundary/releasesTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/releasesTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "releasesTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "fe021ae65888ceb3254f1c238033550235a0fb0bc9857c23be9b89a0ce285bad"
+    },
+    "release_notes_boundary/sideTagTest": {
+      "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+      "trace": "itf-cache/traces/release_notes_boundary/sideTagTest.itf.json",
+      "kind": "test",
+      "main": "release_notes_boundary",
+      "test": "sideTagTest",
+      "seed": "0x3295",
+      "max_samples": 1,
+      "qnt_closure_hash": "69c0f2fc5fce521e14808f069278fc8079e96f84e4d88c0e8466e4f771a843a3",
+      "itf_json_hash": "5cb7cc0ff85e3485164c2b864de4862f87ebf0a89b3955038709ca395a507867"
+    },
     "remote_actor_ref_resolve_cache_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt",
       "trace": "itf-cache/traces/remote_actor_ref_resolve_cache_contract/init.itf.json",

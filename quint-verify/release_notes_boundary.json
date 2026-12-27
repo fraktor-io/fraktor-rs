@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/boundary/release_notes_boundary.qnt",
+  "main": "release_notes_boundary",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 180
+}
