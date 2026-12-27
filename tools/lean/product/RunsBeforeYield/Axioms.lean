@@ -1,0 +1,8 @@
+import RunsBeforeYield
+#print axioms RunsBeforeYield.Proofs.a_new_worker_has_run_nothing
+#print axioms RunsBeforeYield.Proofs.end_run_spec
+#print axioms RunsBeforeYield.Proofs.a_new_worker_yields_in_time
+#print axioms RunsBeforeYield.Proofs.end_run_keeps_yields_in_time
+#print axioms RunsBeforeYield.Proofs.a_full_count_never_goes_on
+#print axioms RunsBeforeYield.Proofs.a_setting_of_zero_yields_after_every_run
+#print axioms RunsBeforeYield.Proofs.yields_after_each_multiple_of_the_setting

@@ -162,6 +162,17 @@ class CrateDependenciesTest(unittest.TestCase):
                         violations(metadata), [f"{name} depends on fraktor-actor-kernel ({kind or 'normal'})"]
                     )
 
+    def test_only_the_tokio_adaptor_reaches_the_kernel_domain(self) -> None:
+        for name, expected in (
+            ("fraktor-actor-adaptor-tokio", []),
+            ("fraktor-actor-adaptor-std", ["fraktor-actor-adaptor-std depends on fraktor-actor-kernel-domain (normal)"]),
+        ):
+            with self.subTest(name=name):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                adaptor = next(p for p in metadata["packages"] if p["name"] == name)
+                adaptor["dependencies"].append({"name": "fraktor-actor-kernel-domain", "kind": None})
+                self.assertEqual(violations(metadata), expected)
+
     def test_the_port_on_any_fraktor_crate_fails(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         port = package("fraktor-actor-port", ("fraktor-actor", "dev"))

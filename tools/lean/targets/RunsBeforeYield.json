@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/executor/runs_before_yield.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RunsBeforeYield.lean",
+    "tools/lean/product/RunsBeforeYield/*"
+  ],
+  "axioms_file": "product/RunsBeforeYield/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::executor::runs_before_yield::RunsBeforeYield::new,crate::executor::runs_before_yield::RunsBeforeYield::end_run",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RunsBeforeYield.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RunsBeforeYield/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RunsBeforeYield/Funs.lean"
+      }
+    ]
+  }
+}

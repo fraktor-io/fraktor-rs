@@ -29,6 +29,7 @@ use std::{
   sync::Arc,
 };
 
+use fraktor_actor_kernel_domain::executor::RunsBeforeYield;
 use fraktor_actor_port::Runnable;
 use tokio::sync::futures::OwnedNotified;
 
@@ -57,14 +58,13 @@ pub(super) struct Worker {
   pub(super) phase: Phase,
   /// Whether the queue still counts the last run.
   has_run: bool,
-  runs: u32,
-  runs_per_yield: NonZeroU32,
+  runs: RunsBeforeYield,
 }
 
 impl Worker {
   pub(super) fn new(queue: Arc<RunQueue>, runs_per_yield: NonZeroU32) -> Self {
     let call = Box::pin(queue.call());
-    Self { queue, call, phase: Phase::Looking, has_run: false, runs: 0, runs_per_yield }
+    Self { queue, call, phase: Phase::Looking, has_run: false, runs: RunsBeforeYield::new(runs_per_yield.get()) }
   }
 
   /// Runs tasks until the queue is closed and empty.
@@ -101,12 +101,11 @@ impl Worker {
       | Next::Leave => return Phase::Done,
     }
     self.has_run = true;
-    self.runs += 1;
-    if self.runs < self.runs_per_yield.get() {
-      return Phase::Looking;
+    if self.runs.end_run() {
+      Phase::Yielding
+    } else {
+      Phase::Looking
     }
-    self.runs = 0;
-    Phase::Yielding
   }
 }
 

@@ -4145,6 +4145,21 @@
     ],
     "scope": "A task runs at most once and is released exactly once, on a ThreadPoolExecutor and on a ForkJoinExecutor of one thread. The replay makes tasks with Runnable::new, from_boxed and from_raw, hands them over with execute and offer, takes a refused one back with the address and the functions it was handed over with, runs one on the thread that holds it, drops one that never ran, takes one apart and puts it together again, and shuts the pool down while tasks wait in its queue. A task may panic. No executor of the workspace has a bounded queue, so offer never returns a task here."
   },
+  "runs-before-yield": {
+    "lean": [
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#a_new_worker_has_run_nothing",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#end_run_spec",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#a_new_worker_yields_in_time",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#end_run_keeps_yields_in_time",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#a_full_count_never_goes_on",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#a_setting_of_zero_yields_after_every_run",
+      "tools/lean/product/RunsBeforeYield/Proofs.lean#yields_after_each_multiple_of_the_setting"
+    ],
+    "quint": [
+      "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_impl.qnt#yieldsInTime"
+    ],
+    "scope": "When a worker of the Tokio executor yields. Lean proves for every setting above zero and any number of runs that the worker yields after each multiple of the setting and after no other run, and that no pair of counters overflows."
+  },
   "scatter-gather-routing-logic": {
     "mbt": [
       "selection-cellless-anchor",

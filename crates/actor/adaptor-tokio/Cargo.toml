@@ -31,6 +31,7 @@ path = "tests/tokio_tick_driver_mbt_test.rs"
 workspace = true
 
 [dependencies]
+fraktor-actor-kernel-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 

@@ -392,6 +392,7 @@ dependencies = [
 name = "fraktor-actor-adaptor-tokio"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-testkit-itf",
  "itf",
