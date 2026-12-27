@@ -157,4 +157,6 @@ fn a_bypassed_write_that_never_completes_times_out_and_releases_the_responses_of
   assert!(cause.is::<TimeoutException>(), "{cause}");
   assert!(matches!(spec.spec.expect_msg_type(), WriteResponse::WriteMessagesSuccessful));
   assert_eq!(spec.receive_ids(1), [2]);
+  // Release storage only after the later reply passed the timed-out write.
+  spec.complete([1]);
 }

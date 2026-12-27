@@ -144,7 +144,8 @@ impl Replays {
     let Some(guard) = self.drain.accept() else { return Ok(()) };
     let reply_to = self.filtered(context, request.persistent_actor.clone())?;
     let (dispatcher, journal) = (context.dispatcher(), context.self_ref());
-    let highest = protected(&self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
+    let highest =
+      protected(Arc::clone(&guard), &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
     let (reader, range) = (self.reader.clone(), EventRange::of(request));
     let (receiver, on) = (reply_to.clone(), Arc::clone(&dispatcher));
     let call = async move {
@@ -155,12 +156,12 @@ impl Replays {
       if to > 0 && range.from <= to {
         let no_sender = receiver.no_sender();
         // The circuit breaker cannot protect a replay, which takes as long as it has events.
-        start(reader.replay(EventRange { to, ..range }, receiver, no_sender), on).await?;
+        start(guard, reader.replay(EventRange { to, ..range }, receiver, no_sender), on).await?;
       }
       Ok(highest)
     };
     let (request, stream) = (request.clone(), self.published_commands.clone());
-    complete_on(guard, dispatcher, call, move |ended| {
+    complete_on(dispatcher, call, move |ended| {
       let response = match ended {
         | Ok(highest_sequence_nr) => ReplayResponse::RecoverySuccess { highest_sequence_nr },
         | Err(cause) => ReplayResponse::ReplayMessagesFailure { cause },
@@ -187,9 +188,9 @@ impl Replays {
     self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay));
     context.watch(&persistent_actor)?;
     let dispatcher = context.dispatcher();
-    let highest = protected(&self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
+    let highest = protected(guard, &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
     let journal = context.self_ref();
-    complete_on(guard, dispatcher, highest, move |highest| {
+    complete_on(dispatcher, highest, move |highest| {
       Progress::of(replay_id, highest.map(|sequence_nr| Progress::Highest { replay_id, sequence_nr }))
         .report_to(&journal);
     });
@@ -236,8 +237,8 @@ impl Replays {
     let range = EventRange { persistence_id, from: events.next(), to: to_sequence_nr, max };
     let (dispatcher, journal) = (context.dispatcher(), context.self_ref());
     let batch = self.reader.replay(range, session.reply_to.clone(), journal.clone());
-    let batch = start(batch, Arc::clone(&dispatcher));
-    complete_on(guard, dispatcher, batch, move |replayed| {
+    let batch = start(guard, batch, Arc::clone(&dispatcher));
+    complete_on(dispatcher, batch, move |replayed| {
       let completed = replayed.map(|replayed| Progress::BatchCompleted { replay_id, to_sequence_nr, replayed });
       Progress::of(replay_id, completed).report_to(&journal);
     });

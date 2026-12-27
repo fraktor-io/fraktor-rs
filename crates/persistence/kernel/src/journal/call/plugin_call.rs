@@ -23,13 +23,20 @@ use core::{
   task::{Context, Poll},
 };
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_persistence_port::PortFuture;
+
+use crate::extension::termination_drain::AcceptedCallGuard;
 
 /// A call of a plugin on every target.
 ///
 /// `PortFuture` is `Send` except on `wasm32-unknown-unknown` without atomics, and
 /// a dispatcher asks for `Send` there too.
-pub(super) struct PluginCall<T>(Pin<Box<dyn PortFuture<Output = T>>>);
+pub(super) struct PluginCall<T> {
+  future: Pin<Box<dyn PortFuture<Output = T>>>,
+  // Drop the storage future before releasing admission, even when polling unwinds.
+  _guard: Arc<AcceptedCallGuard>,
+}
 
 // SAFETY: without atomics this target has one thread, so the call is created,
 // polled and dropped on it. `PortFuture` drops its `Send` bound under the same
@@ -39,8 +46,8 @@ pub(super) struct PluginCall<T>(Pin<Box<dyn PortFuture<Output = T>>>);
 unsafe impl<T> Send for PluginCall<T> {}
 
 impl<T> PluginCall<T> {
-  pub(super) fn new(call: impl PortFuture<Output = T> + 'static) -> Self {
-    Self(Box::pin(call))
+  pub(super) fn new(guard: Arc<AcceptedCallGuard>, call: impl PortFuture<Output = T> + 'static) -> Self {
+    Self { future: Box::pin(call), _guard: guard }
   }
 }
 
@@ -48,6 +55,6 @@ impl<T> Future for PluginCall<T> {
   type Output = T;
 
   fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<T> {
-    self.0.as_mut().poll(context)
+    self.future.as_mut().poll(context)
   }
 }

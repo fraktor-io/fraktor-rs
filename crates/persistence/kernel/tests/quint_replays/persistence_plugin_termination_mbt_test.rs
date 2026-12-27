@@ -19,22 +19,28 @@
 use std::{
   collections::BTreeMap,
   sync::{
-    mpsc::{channel, Receiver},
+    mpsc::{channel, Receiver, Sender},
     Arc,
   },
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   setup::{ActorSystemSetup, ClockSetup},
+  supervision::ActorError,
+  Actor, ActorContext, Props,
 };
-use fraktor_persistence_kernel::extension::Persistence;
+use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutException};
+use fraktor_persistence_kernel::{
+  extension::Persistence, journal::protocol::WriteResponse, snapshot::protocol::SaveSnapshotFailure,
+};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::gated_store::{submit, GatedStore};
+use crate::gated_store::{submit, submit_to, GatedStore, CLEANUP};
 use crate::{
   manual_system::{HandClock, ManualBoundary},
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
@@ -57,6 +63,8 @@ enum Status {
   Idle,
   Queued,
   Started,
+  TimedOut,
+  Cleaning,
   Completed,
 }
 
@@ -69,7 +77,25 @@ struct Observed {
   started_order: Vec<u64>,
 }
 
+struct Replies(Sender<bool>);
+
+impl Actor for Replies {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let cause = match message.downcast_ref::<WriteResponse>() {
+      | Some(WriteResponse::WriteMessagesFailed { cause, .. }) => Some(cause),
+      | _ => message.downcast_ref::<SaveSnapshotFailure>().map(|failure| &failure.cause),
+    };
+    if let Some(cause) = cause {
+      self.0.send(cause.is::<TimeoutException>()).expect("record failure");
+    }
+    Ok(())
+  }
+}
+
 struct Shutdown {
+  clock: HandClock,
+  listener: ActorRef,
+  timeouts: Receiver<bool>,
   system: ActorSystem,
   plugin: ActorRef,
   snapshot: bool,
@@ -84,9 +110,12 @@ impl Shutdown {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let store = GatedStore::new(started, finished);
-    let clock = ClockSetup::new(Arc::new(HandClock::default()));
-    let setup = ActorSystemSetup::empty().with_setup(store.setup()).with_setup(clock);
+    let clock = HandClock::default();
+    let setup =
+      ActorSystemSetup::empty().with_setup(store.setup()).with_setup(ClockSetup::new(Arc::new(clock.clone())));
     let mut system = ActorSystem::with_setup("PluginShutdown", Arc::new(ManualBoundary::new()), setup);
+    let (responses, timeouts) = channel();
+    let listener = system.actor_of(Props::new(move || Replies(responses.clone())));
     let plugins = Persistence::get(&system.downgrade()).expect("extension");
     let plugin = if snapshot { plugins.snapshot_store_for("snapshots") } else { plugins.journal_for("journal") };
     system.run_until_idle();
@@ -96,7 +125,7 @@ impl Shutdown {
       submitted_order: Vec::new(),
       started_order: Vec::new(),
     };
-    Self { system, plugin: plugin.expect("plugin"), snapshot, store, entries, returns, seen }
+    Self { clock, listener, timeouts, system, plugin: plugin.expect("plugin"), snapshot, store, entries, returns, seen }
   }
 
   fn observe_entry(&mut self) {
@@ -110,6 +139,32 @@ impl Shutdown {
     }
   }
 
+  fn timeout(&mut self) {
+    self.clock.pass(Duration::from_secs(10));
+    self.system.run_until_idle();
+    assert_eq!(self.timeouts.try_recv(), Ok(true), "the caller saw the timeout");
+    if self.snapshot {
+      assert_eq!(self.entries.try_recv(), Ok(CLEANUP), "timed-out save starts cleanup");
+      self.store.release(CLEANUP, true);
+      self.system.run_until_idle();
+      assert_eq!(self.returns.try_recv(), Ok(CLEANUP), "cleanup precedes the late save return");
+    }
+    assert!(self.returns.try_recv().is_err(), "storage is still pending");
+    self.seen.calls.insert(1, Status::TimedOut);
+  }
+
+  fn fail_save(&mut self) {
+    self.store.fail_save(1);
+    self.system.run_until_idle();
+    assert_eq!(self.returns.try_recv(), Ok(1), "failed save returned");
+    let status = match self.entries.try_recv() {
+      | Ok(CLEANUP) => Status::Cleaning,
+      | Ok(other) => panic!("unexpected storage entry {other}"),
+      | Err(_) => Status::Completed,
+    };
+    self.seen.calls.insert(1, status);
+  }
+
   fn complete(&mut self, id: u64) {
     self.store.release(id, true);
     let ended = loop {
@@ -118,7 +173,8 @@ impl Shutdown {
       }
       assert!(self.system.run_one(), "no runnable turn for the released call");
     };
-    self.seen.calls.insert(ended, Status::Completed);
+    assert_eq!(ended, id, "storage return");
+    self.seen.calls.insert(if ended == CLEANUP { 1 } else { ended }, Status::Completed);
   }
 }
 
@@ -129,6 +185,7 @@ impl Drop for Shutdown {
       for &id in self.seen.calls.keys() {
         self.store.release(id, true);
       }
+      self.store.release(CLEANUP, true);
       drop(self.system.terminate());
       self.system.run_until_idle();
     }
@@ -147,7 +204,7 @@ impl ReplayDriver for Shutdown {
       | "Init" => {},
       | "SubmitCall" => {
         let id = pick(step, "id");
-        submit(&self.plugin, id, self.snapshot);
+        submit_to(&self.plugin, id, self.snapshot, self.listener.clone());
         self.seen.submitted_order.push(id);
         self.seen.calls.insert(id, Status::Queued);
       },
@@ -160,6 +217,9 @@ impl ReplayDriver for Shutdown {
           self.seen.calls.insert(id, Status::Started);
         }
       },
+      | "ResponseTimeout" => self.timeout(),
+      | "FailSave" => self.fail_save(),
+      | "FinishCleanup" => self.complete(CLEANUP),
       | "CompleteCall" => self.complete(pick(step, "id")),
       | "RequestSystemTerminate" => {
         drop(self.system.terminate());
@@ -210,14 +270,23 @@ impl State<Shutdown> for Observed {
 #[ignore = "requires Quint or cached traces"]
 fn termination_matches_quint() {
   for snapshot in [false, true] {
-    replay_mbt(SPEC, &[("drainTest", 10), ("oneOpenTest", 10), ("closedAdmissionTest", 8)], || Shutdown::new(snapshot));
+    replay_mbt(
+      SPEC,
+      &[("drainTest", 10), ("oneOpenTest", 10), ("closedAdmissionTest", 8), ("timeoutDrainTest", 8)],
+      || Shutdown::new(snapshot),
+    );
   }
+  replay_mbt(SPEC, &[("failedSaveDrainTest", 8)], || Shutdown::new(true));
 }
 
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_rejects_mutants() {
   let cases = [
+    (
+      "releasedOnTimeoutTest",
+      r#"step 5 BeginPluginDrain.phase: expected {"tag":"Terminated"}, got {"tag":"DrainingPlugins"}"#,
+    ),
     (
       "earlyShutdownTest",
       r#"step 4 BeginPluginDrain.phase: expected {"tag":"Terminated"}, got {"tag":"DrainingPlugins"}"#,
@@ -230,4 +299,9 @@ fn termination_rejects_mutants() {
   for snapshot in [false, true] {
     assert_rejects_run_mutants(SPEC, &cases, || Shutdown::new(snapshot));
   }
+  let cleanup = [(
+    "skippedCleanupTest",
+    r#"step 5 FailSave.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,
+  )];
+  assert_rejects_run_mutants(SPEC, &cleanup, || Shutdown::new(true));
 }

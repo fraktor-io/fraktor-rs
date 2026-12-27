@@ -16,6 +16,7 @@
 
 //! The actor that runs a snapshot store plugin, and the messages it takes.
 
+mod failed_save;
 mod no_snapshot_store;
 #[doc(hidden)]
 pub mod protocol;

@@ -18,7 +18,6 @@
 
 use alloc::{boxed::Box, string::String};
 
-use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
   actor::{
     extension::ExtensionError,
@@ -38,13 +37,17 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 
+use super::failed_save::FailedSave;
 use super::protocol::{
   delete_many::{DeleteSnapshots, DeleteSnapshotsFailure, DeleteSnapshotsSuccess},
   DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, LoadSnapshot, LoadSnapshotFailed, LoadSnapshotResult,
   SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SelectedSnapshot, SnapshotMetadata,
 };
 use crate::{
-  extension::Persistence,
+  extension::{
+    termination_drain::{AcceptedCallGuard, CallDrainTracker},
+    Persistence,
+  },
   journal::call::{complete_on, protected},
 };
 
@@ -154,8 +157,8 @@ impl SnapshotStore {
         | Some(record) => decode_snapshot(&record, &serialization).map(Some),
       }
     };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(guard, dispatcher, call, move |result| match result {
+    let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, move |result| match result {
       | Ok(snapshot) => persistent_actor.tell(LoadSnapshotResult { snapshot, to_sequence_nr }, self_ref),
       | Err(cause) => persistent_actor.tell(LoadSnapshotFailed { cause }, self_ref),
     });
@@ -177,10 +180,19 @@ impl SnapshotStore {
       store.save_snapshot_erased(record).await?;
       Ok(())
     };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(guard, dispatcher, call, move |result| match result {
+    // A timeout can start cleanup while the save itself is still running.
+    let call = protected(Arc::clone(&guard), &self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, move |result| match result {
       | Ok(()) => self_ref.tell(SaveSnapshotSuccess { metadata: saved_metadata }, persistent_actor),
-      | Err(cause) => self_ref.tell(SaveSnapshotFailure { metadata: original_metadata, cause }, persistent_actor),
+      | Err(cause) => {
+        let failure = SaveSnapshotFailure { metadata: original_metadata, cause };
+        if self_ref.is_terminated() {
+          // A stopped store cannot run cleanup. Dead letters must not own the admission.
+          self_ref.tell(failure, persistent_actor);
+        } else {
+          self_ref.tell(FailedSave { failure, guard }, persistent_actor);
+        }
+      },
     });
   }
 
@@ -196,9 +208,9 @@ impl SnapshotStore {
       store.delete_snapshot_erased(&persistence_id, sequence_nr, timestamp).await?;
       Ok(())
     };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
     let (published, command) = (self.published_commands.clone(), request.clone());
-    complete_on(guard, dispatcher, call, move |result| {
+    complete_on(dispatcher, call, move |result| {
       match result {
         | Ok(()) => self_ref.tell(DeleteSnapshotSuccess { metadata }, persistent_actor),
         | Err(cause) => self_ref.tell(DeleteSnapshotFailure { metadata, cause }, persistent_actor),
@@ -219,9 +231,9 @@ impl SnapshotStore {
       store.delete_snapshots_erased(&persistence_id, criteria).await?;
       Ok(())
     };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
     let (published, command) = (self.published_commands.clone(), request.clone());
-    complete_on(guard, dispatcher, call, move |result| {
+    complete_on(dispatcher, call, move |result| {
       match result {
         | Ok(()) => self_ref.tell(DeleteSnapshotsSuccess { criteria }, persistent_actor),
         | Err(cause) => self_ref.tell(DeleteSnapshotsFailure { criteria, cause }, persistent_actor),
@@ -232,8 +244,29 @@ impl SnapshotStore {
     });
   }
 
-  fn cleanup_failed_save(&self, context: &ActorContext<'_>, metadata: &SnapshotMetadata) {
-    let Some(guard) = self.drain.accept() else { return };
+  fn on_save_failure(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    failure: &SaveSnapshotFailure,
+    guard: Arc<AcceptedCallGuard>,
+  ) -> Result<(), ActorError> {
+    let persistent_actor = context.sender();
+    let self_ref = context.self_ref();
+    let forwarded = Message::new(failure.clone());
+    let plugin_result = (self.receive_plugin_internal)(context, forwarded.clone());
+    if plugin_result.is_ok() {
+      self.cleanup_failed_save(context, &failure.metadata, guard);
+    }
+    persistent_actor.tell(forwarded, self_ref);
+    plugin_result.map(|_| ())
+  }
+
+  fn cleanup_failed_save(
+    &self,
+    context: &ActorContext<'_>,
+    metadata: &SnapshotMetadata,
+    guard: Arc<AcceptedCallGuard>,
+  ) {
     let dispatcher = context.dispatcher();
     let (store, persistence_id, sequence_nr) =
       (Arc::clone(&self.store), metadata.persistence_id.clone(), metadata.sequence_nr);
@@ -241,8 +274,8 @@ impl SnapshotStore {
       store.delete_snapshot_erased(&persistence_id, sequence_nr, None).await?;
       Ok(())
     };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(guard, dispatcher, call, |_| {});
+    let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
+    complete_on(dispatcher, call, |_| {});
   }
 
   fn forward_internal(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -262,28 +295,31 @@ impl SnapshotStore {
       self.load(context, request);
     } else if let Some(request) = message.downcast_ref::<SaveSnapshot>() {
       self.save(context, request);
-    } else if message.is::<SaveSnapshotSuccess>()
+    } else if let Some(request) = message.downcast_ref::<DeleteSnapshot>() {
+      self.delete_one(context, request);
+    } else if let Some(request) = message.downcast_ref::<DeleteSnapshots>() {
+      self.delete_many(context, request);
+    } else {
+      self.receive_plugin_message(context, message)?;
+    }
+    Ok(())
+  }
+
+  fn receive_plugin_message(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<SaveSnapshotSuccess>()
       || message.is::<DeleteSnapshotSuccess>()
       || message.is::<DeleteSnapshotFailure>()
       || message.is::<DeleteSnapshotsSuccess>()
       || message.is::<DeleteSnapshotsFailure>()
     {
       self.forward_internal(context, message)?;
+    } else if let Some(failed) = message.downcast_ref::<FailedSave>() {
+      self.on_save_failure(context, &failed.failure, Arc::clone(&failed.guard))?;
     } else if let Some(failure) = message.downcast_ref::<SaveSnapshotFailure>() {
-      let metadata = failure.metadata.clone();
-      let persistent_actor = context.sender();
-      let self_ref = context.self_ref();
-      let forwarded = message.clone();
-      let plugin_result = (self.receive_plugin_internal)(context, message);
-      if plugin_result.is_ok() {
-        self.cleanup_failed_save(context, &metadata);
+      // A failure sent directly to the store has no preceding local save.
+      if let Some(guard) = self.drain.accept() {
+        self.on_save_failure(context, failure, guard)?;
       }
-      persistent_actor.tell(forwarded, self_ref);
-      plugin_result.map(|_| ())?;
-    } else if let Some(request) = message.downcast_ref::<DeleteSnapshot>() {
-      self.delete_one(context, request);
-    } else if let Some(request) = message.downcast_ref::<DeleteSnapshots>() {
-      self.delete_many(context, request);
     } else if let Some(unknown) = (self.receive_plugin_internal)(context, message)? {
       context.unhandled(unknown);
     }

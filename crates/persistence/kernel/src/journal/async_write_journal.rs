@@ -192,17 +192,17 @@ impl AsyncWriteJournal {
       }
     };
     if let Some(results) = decided {
-      return complete_on(guard, dispatcher, ready(Ok(results)), respond);
+      return complete_on(dispatcher, ready(Ok(results)), respond);
     }
     let writes = prepared.unwrap_or_default();
     let call = store(Arc::clone(&self.journal), Arc::clone(&self.serialization), writes);
     let respond = move |stored: Result<Stored, ActorError>| respond(stored.and_then(Stored::into_results));
     if bypass {
       let limit = self.settings.circuit_breaker().call_timeout();
-      let call = unprotected(limit, context.scheduler(), Arc::clone(&dispatcher), call);
-      complete_on(guard, dispatcher, call, respond);
+      let call = unprotected(guard, limit, context.scheduler(), Arc::clone(&dispatcher), call);
+      complete_on(dispatcher, call, respond);
     } else {
-      complete_on(guard, Arc::clone(&dispatcher), protected(&self.breaker, dispatcher, call), respond);
+      complete_on(Arc::clone(&dispatcher), protected(guard, &self.breaker, dispatcher, call), respond);
     }
   }
 
@@ -213,9 +213,9 @@ impl AsyncWriteJournal {
     let (journal, persistence_id) = (Arc::clone(&self.journal), request.persistence_id.clone());
     let to_sequence_nr = request.to_sequence_nr;
     let call = async move { Ok(journal.delete_messages_to_erased(&persistence_id, to_sequence_nr).await?) };
-    let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
+    let call = protected(guard, &self.breaker, Arc::clone(&dispatcher), call);
     let (request, sender, stream) = (request.clone(), context.self_ref(), self.published_commands.clone());
-    complete_on(guard, dispatcher, call, move |deleted| {
+    complete_on(dispatcher, call, move |deleted| {
       match deleted {
         | Ok(()) => request.persistent_actor.tell(DeleteMessagesSuccess { to_sequence_nr }, sender),
         | Err(cause) => request.persistent_actor.tell(DeleteMessagesFailure { cause, to_sequence_nr }, sender),

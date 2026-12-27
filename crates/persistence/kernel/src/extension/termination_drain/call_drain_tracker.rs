@@ -41,9 +41,9 @@ impl CallDrainTracker {
     Self { plugin, coordinator, state: Arc::new(LendCell::new(RefCell::new(PluginDrainState::new()))) }
   }
 
-  pub(crate) fn accept(&self) -> Option<AcceptedCallGuard> {
+  pub(crate) fn accept(&self) -> Option<Arc<AcceptedCallGuard>> {
     let accepted = self.state.lend().expect("permanent tracker").borrow_mut().accept();
-    accepted.then(|| AcceptedCallGuard(self.clone()))
+    accepted.then(|| Arc::new(AcceptedCallGuard(self.clone())))
   }
 
   pub(crate) fn handle_marker(&self, message: &Message) -> bool {
