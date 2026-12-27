@@ -42,6 +42,7 @@ module kill_switch_bidi_contract {
     | SwitchShutsDown
     | SwitchAborts
     | StageHears
+    | Idle
 
   // fraktor-added: the one state variable.
   var state: State
@@ -165,10 +166,18 @@ module kill_switch_bidi_contract {
     state' = heardBy(state), lastAction' = StageHears,
   }
 
+  // fraktor-added: terminal stutter once both ways have ended and the switch has been used, so that Apalache
+  // reports no deadlock there.
+  action idle: bool = all {
+    state.seen.down.sender != Sending, state.seen.up.sender != Sending,
+    state.signal != Unset, not(state.pending),
+    state' = state, lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     downGives, downCompletes, downFails, downLeaves, upGives, upCompletes, upFails, upLeaves,
-    switchShutsDown, switchAborts, stageHears,
+    switchShutsDown, switchAborts, stageHears, idle,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/KillSwitch.scala:121-137

@@ -48,6 +48,7 @@ module blocking_io_dispatcher_contract {
     | RunDefault({ op: Operator })
     | RunOverridden({ op: Operator })
     | RunBlockingIsolation
+    | Idle
     | MutantUsesDefaultPool
     | MutantIgnoresOverride
     | MutantIgnoresAlias
@@ -163,6 +164,13 @@ module blocking_io_dispatcher_contract {
     lastAction' = RunBlockingIsolation,
   }
 
+  // fraktor-added: terminal stutter once the trace has used up its runs, so that Apalache reports no deadlock there.
+  action idle: bool = all {
+    state.runs == MAX_RUNS,
+    state' = state,
+    lastAction' = Idle,
+  }
+
   // fraktor-added: next-state relation over all valid contract actions.
   action step: bool = {
     nondet op = Set(FileSource, FileSink, InputStreamSource, OutputStreamSink, UnfoldResourceAsync).oneOf()
@@ -171,6 +179,7 @@ module blocking_io_dispatcher_contract {
       runDefault(op),
       runOverridden(op),
       runBlockingIsolation,
+      idle,
     }
   }
 
