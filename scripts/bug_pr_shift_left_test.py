@@ -419,6 +419,33 @@ class ShiftLeftTests(unittest.TestCase):
             [(21, True, None), (22, False, None)],
         )
 
+    def test_a_merge_group_behind_an_unsynthesized_entry_is_judged(self):
+        self.repo.write(CHECK, "changed\n")
+        head = self.repo.commit("pr 21")
+        body = PR_1320 + section("- 段 #1282: 静的検査", f"- 足す検査 #1282: `{CHECK}`")
+        pulls = {21: {**pull_request(21, body, [issue(1282)], "pr21"), "createdAt": "2026-12-07T00:00:00Z"}}
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                queue = [
+                    {
+                        "state": state,
+                        "baseCommit": {"oid": self.base},
+                        "headCommit": None,
+                        "pullRequest": {"number": 30, "commits": {"totalCount": 1}},
+                    },
+                    {
+                        "state": "AWAITING_CHECKS",
+                        "baseCommit": {"oid": self.base},
+                        "headCommit": {"oid": head},
+                        "pullRequest": {"number": 21, "commits": {"totalCount": 1}},
+                    },
+                ]
+                head_ref = f"refs/heads/gh-readonly-queue/main/pr-21-{self.base}"
+                [verdict] = bug_pr_shift_left.evaluate_merge_group(
+                    self.repo.root, FakeGitHub(pulls, queue), REPO, self.base, head, head_ref
+                )
+                self.assertEqual((verdict.number, verdict.passed, verdict.indeterminate), (21, True, None))
+
 
 if __name__ == "__main__":
     unittest.main()

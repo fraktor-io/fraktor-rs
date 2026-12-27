@@ -814,11 +814,12 @@ class BugPullRequestTests(unittest.TestCase):
         return bug_pr_mbt.evaluate_merge_group(self.repo.root, github, REPO, base_arg, parent, head_ref)
 
     @staticmethod
-    def queue_entry(number, base_commit, head_commit, commit_count):
+    def queue_entry(number, base_commit, head_commit, commit_count, **state):
         return {
             "baseCommit": {"oid": base_commit} if base_commit is not None else None,
             "headCommit": {"oid": head_commit} if head_commit is not None else None,
             "pullRequest": {"number": number, "commits": {"totalCount": commit_count}},
+            **state,
         }
 
     @classmethod
@@ -1051,6 +1052,110 @@ class BugPullRequestTests(unittest.TestCase):
 
         verdicts = self.merge_group([(21, lambda: None), (22, lambda: None)], missing_head_commit_field)
         self.assertIn("headCommit", verdicts[0].indeterminate)
+
+    def test_the_queue_query_reads_the_entry_state(self):
+        nodes = bug_pr_mbt_github.QUEUE_QUERY.split("nodes {", 1)[1]
+        self.assertIn("state", nodes.split())
+
+    def group_behind_a_null_head(self, *null_heads):
+        """Judge PR #22, the only PR with commits in the range, behind entries without a headCommit."""
+        self.setUp()
+        self.bodies = {22: ("", ())}
+        [verdict] = self.merge_group([(22, lambda: None)], lambda commits: [*null_heads, *self.chained(commits)])
+        return verdict
+
+    def test_unsynthesized_entries_before_the_head_are_skipped(self):
+        for states in (("UNMERGEABLE",), ("QUEUED",), ("UNMERGEABLE", "QUEUED")):
+            with self.subTest(states=states):
+                skipped = [
+                    self.queue_entry(number, self.base, None, 1, state=state)
+                    for number, state in enumerate(states, start=30)
+                ]
+                verdict = self.group_behind_a_null_head(*skipped)
+                self.assertIsNone(verdict.indeterminate)
+                self.assertEqual((verdict.number, verdict.passed), (22, True))
+
+    def test_an_unsynthesized_entry_between_grouped_prs_keeps_their_spans(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                self.setUp()
+                first = self.repo.commit("pr 21")
+                self.repo.commit("pr 22 (1/2)")
+                second = self.repo.commit("pr 22 (2/2)")
+                entries = [
+                    self.queue_entry(21, self.base, first, 1, state="AWAITING_CHECKS"),
+                    self.queue_entry(30, None, None, 1, state=state),
+                    self.queue_entry(22, first, second, 2, state="AWAITING_CHECKS"),
+                ]
+                group = bug_pr_mbt_github.group_pull_requests(self.repo.root, entries, self.base, second, 22)
+                self.assertEqual(group, [(21, self.base, first), (22, first, second)])
+
+    def test_unsynthesized_entries_around_a_stacked_range_are_skipped(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                self.setUp()
+                first = self.repo.commit("pr 21")
+                second = self.repo.commit("pr 22")
+                before = self.queue_entry(30, None, None, 1, state=state)
+                between = self.queue_entry(31, None, None, 1, state=state)
+                after = self.queue_entry(32, None, None, 1, state=state)
+                pr21 = self.queue_entry(21, self.base, first, 1, state="AWAITING_CHECKS")
+                pr22 = self.queue_entry(22, first, second, 1, state="AWAITING_CHECKS")
+                for entries in ([before, pr21, pr22, after], [before, pr21, between, pr22, after]):
+                    group = bug_pr_mbt_github.group_pull_requests(self.repo.root, entries, first, second, 22)
+                    self.assertEqual(group, [(22, first, second)])
+
+    def test_a_null_head_commit_of_any_other_state_is_indeterminate(self):
+        states = ({"state": state} for state in ("AWAITING_CHECKS", "MERGEABLE", "LOCKED", "FUTURE_STATE", None))
+        for state in ({}, *states):
+            with self.subTest(state=state):
+                verdict = self.group_behind_a_null_head(self.queue_entry(21, self.base, None, 1, **state))
+                self.assertIn("headCommit または pullRequest.number がない", verdict.indeterminate)
+
+    def test_an_unsynthesized_entry_without_a_pr_number_is_indeterminate(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            unnumbered = self.queue_entry(None, self.base, None, 1, state=state)
+            for entry in (unnumbered, {**unnumbered, "pullRequest": None}):
+                with self.subTest(entry=entry):
+                    verdict = self.group_behind_a_null_head(entry)
+                    self.assertIn("headCommit または pullRequest.number がない", verdict.indeterminate)
+
+    def test_a_skippable_state_with_a_head_commit_is_still_checked(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                verdict = self.group_behind_a_null_head(self.queue_entry(21, self.base, "a" * 40, 1, state=state))
+                self.assertIn("にない", verdict.indeterminate)
+
+    def test_skipping_an_entry_does_not_hand_its_commits_to_the_next_pr(self):
+        skipped_head = self.repo.commit("pr 21")
+        head = self.repo.commit("pr 22")
+        for next_base, message in ((skipped_head, "baseCommit"), (self.base, "差分コミット数")):
+            for state in ("UNMERGEABLE", "QUEUED"):
+                entries = [
+                    self.queue_entry(21, self.base, None, 1, state=state),
+                    self.queue_entry(22, next_base, head, 1, state="AWAITING_CHECKS"),
+                ]
+                with (
+                    self.subTest(state=state, message=message),
+                    self.assertRaisesRegex(bug_pr_mbt_github.Indeterminate, message),
+                ):
+                    bug_pr_mbt_github.group_pull_requests(self.repo.root, entries, self.base, head, 22)
+
+    def test_an_unsynthesized_entry_still_counts_as_a_duplicate_pr(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                verdict = self.group_behind_a_null_head(self.queue_entry(22, self.base, None, 1, state=state))
+                self.assertIn("重複した PR #22", verdict.indeterminate)
+
+    def test_a_group_whose_own_entry_is_unsynthesized_is_indeterminate(self):
+        head = self.repo.commit("pr 22")
+        for state in ("UNMERGEABLE", "QUEUED"):
+            entries = [self.queue_entry(22, self.base, None, 1, state=state)]
+            with (
+                self.subTest(state=state),
+                self.assertRaisesRegex(bug_pr_mbt_github.Indeterminate, f"マージキューの項目に {head} がない"),
+            ):
+                bug_pr_mbt_github.group_pull_requests(self.repo.root, entries, self.base, head, 22)
 
     def test_out_of_order_queue_entries_are_indeterminate(self):
         self.bodies = {21: ("", ()), 22: ("", ())}

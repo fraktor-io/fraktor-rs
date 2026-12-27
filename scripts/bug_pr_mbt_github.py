@@ -62,6 +62,7 @@ query($owner: String!, $name: String!, $branch: String!, $after: String) {
         totalCount
         pageInfo { hasNextPage endCursor }
         nodes {
+          state
           baseCommit { oid }
           headCommit { oid }
           pullRequest {
@@ -74,6 +75,9 @@ query($owner: String!, $name: String!, $branch: String!, $after: String) {
   }
 }
 """
+
+# GitHub builds no headCommit for an entry in these states, so the entry is in no merge group.
+_SKIPPABLE_NULL_HEAD_STATES = frozenset({"UNMERGEABLE", "QUEUED"})
 
 
 class Indeterminate(Exception):
@@ -316,6 +320,12 @@ def _parse_queue_entry(entry, queue_range, prev_index, prev_boundary, has_group)
     return pr_number, head_oid, index
 
 
+def _is_unsynthesized(entry):
+    head_oid = (entry.get("headCommit") or {}).get("oid")
+    pr_number = (entry.get("pullRequest") or {}).get("number")
+    return head_oid is None and pr_number is not None and entry.get("state") in _SKIPPABLE_NULL_HEAD_STATES
+
+
 def group_pull_requests(root, entries, base, head, last_number):
     """Map each queued PR of the merge group to its linear commit span `(pr_number, prev_boundary, head_commit)`."""
     base_sha = commit_id(root, base)
@@ -327,6 +337,8 @@ def group_pull_requests(root, entries, base, head, last_number):
 
     group, prev_boundary, prev_index, reached_head_at = [], base_sha, -1, None
     for entry_index, entry in enumerate(entries[start_index:], start=start_index):
+        if _is_unsynthesized(entry):
+            continue
         pr_number, head_oid, index = _parse_queue_entry(entry, queue_range, prev_index, prev_boundary, bool(group))
         group.append((pr_number, prev_boundary, head_oid))
         prev_boundary, prev_index = head_oid, index
