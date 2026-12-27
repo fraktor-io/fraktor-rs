@@ -28393,8 +28393,8 @@
       "max_samples": 30,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "3d704837e228597c3e391af85a46f351b8be6a94f3b67c5df41227583ac77f00",
-      "itf_json_hash": "7c63c519dd5326b3887f881fe20e121c0c89b6857b2fe1025bd4fe5e78539dd6"
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "0b2393be0d7e650da4139f27c323f6d667667b1f697aa50539a0b00cc84ddc07"
     },
     "remote_system_daemon_contract/mutantEarlyDoneStep": {
       "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
@@ -28406,8 +28406,21 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "3d704837e228597c3e391af85a46f351b8be6a94f3b67c5df41227583ac77f00",
-      "itf_json_hash": "77c2a4fdad5d1976fc2f137a5c4d84cbdaf840e1c56dc32cb8a394f2c6d04a86"
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "05056a219da46da5830706bfef32282ad1bf13c32cd2c447087beb3e47fd568a"
+    },
+    "remote_system_daemon_contract/mutantHookPassesStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantHookPassesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantHookPassesStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "595ecf045517f0c40eed439ab2f73e878fa45cbf91a0c218cbfe0ab5f6c9d040"
     },
     "remote_system_daemon_contract/mutantKeepWatchStep": {
       "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
@@ -28419,8 +28432,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "3d704837e228597c3e391af85a46f351b8be6a94f3b67c5df41227583ac77f00",
-      "itf_json_hash": "c9e6d9f1fa43f09c29584879127502387ce91bcf6d70caede6fd0d60ec515d32"
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "8324d85c1a98eae8904140329639b8ecb65b69d8033180c0aabee47ae8a87766"
     },
     "remote_system_daemon_contract/mutantTerminatingStep": {
       "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
@@ -28432,8 +28445,8 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "3d704837e228597c3e391af85a46f351b8be6a94f3b67c5df41227583ac77f00",
-      "itf_json_hash": "d8d5976b80fa5cdb306f9aafcb18186677542003bdb4f0f7afb849ffe01a5584"
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "e0322c0f9bb94edc735d7230ce9d1e0b40554d55b5ccaacfb4a3c298af64cec5"
     },
     "remote_system_daemon_contract/mutantUntrustedStep": {
       "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
@@ -28445,8 +28458,21 @@
       "max_samples": 10,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "3d704837e228597c3e391af85a46f351b8be6a94f3b67c5df41227583ac77f00",
-      "itf_json_hash": "02f47fdf1dd22123df2e3dca525df7d8428e790749ce638afd9b372be29e5ec7"
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "37cb7635517183b12cbf30ec30d6dbbce5cb2bf81f7e608061b336d224aa262f"
+    },
+    "remote_system_daemon_contract/mutantUnwindStep": {
+      "spec": "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt",
+      "trace": "itf-cache/traces/remote_system_daemon_contract/mutantUnwindStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantUnwindStep",
+      "seed": "0x453",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "9a2efa8dd93e1bf1f1bb706b5241336ea988d3810f2662ae3f0c76bbf54a2547",
+      "itf_json_hash": "61364875b19e9f68a74e167535bbb4a7b23f445e39ff5dcd382232c5cc33f95f"
     },
     "remote_system_message_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_system_message_contract.qnt",

@@ -24,15 +24,19 @@ mod support {
   mod test_host;
   #[expect(dead_code, reason = "other tests share this module and use the rest of it")]
   mod test_node;
+  mod test_time;
 
   pub(super) use test_host::TestSignals;
   pub(super) use test_node::TestNode;
+  pub(super) use test_time::TestTime;
 }
 
 mod remote_system_daemon {
   mod daemon_host;
   mod held_dispatcher;
+  mod mbt_support_test;
   mod messages;
+  mod open_creation;
   mod replay;
   mod shutdown;
   mod test_provider;
@@ -40,6 +44,7 @@ mod remote_system_daemon {
 
   use daemon_host::DaemonHost;
   use held_dispatcher::HeldDispatcher;
+  use open_creation::OpenCreation;
   use test_provider::TestProvider;
-  use view::{Outcome, Request, Supervisor, Trust, View};
+  use view::{Ending, Outcome, Request, Supervisor, Trust, View};
 }

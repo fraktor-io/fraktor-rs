@@ -1465,11 +1465,8 @@ pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::ad
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::remote_daemon::ChildMatch::of(requested_uid: i32, child_uid: i32) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::admit(self, request: CreateRequest) -> (Self, CreateVerdict)	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::end_creation(self) -> Self	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::is_hook_done(self, has_children: bool) -> bool	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::is_terminating(self) -> bool	remote-system-daemon
-pub const fn fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::terminate(self) -> Self	remote-system-daemon
+pub const fn fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::of(request: CreateRequest, is_terminating: bool) -> Self	remote-system-daemon
+pub const fn fraktor_remote_kernel_domain::remote_daemon::HookProgress::of(is_terminating: bool, has_children: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_added(is_known: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::on_removed(is_known: bool, has_children_left: bool) -> Self	remote-system-daemon
 pub const fn fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
@@ -2365,7 +2362,6 @@ pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-va
 pub const fraktor_remote_kernel_domain::framing::TlsRecordPart::HEADER: usize	remote-tls-record-boundary
 pub const fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
 pub const fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
-pub const fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle::RUNNING: Self	remote-system-daemon
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::ZERO: Self	data-value
 pub const fraktor_stream::dsl::Compression::MAX_BYTES_PER_CHUNK_DEFAULT: i32	data-value
@@ -2806,6 +2802,7 @@ pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-va
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
 pub enum fraktor_remote_kernel_domain::remote_daemon::ChildMatch	remote-system-daemon
 pub enum fraktor_remote_kernel_domain::remote_daemon::CreateVerdict	remote-system-daemon
+pub enum fraktor_remote_kernel_domain::remote_daemon::HookProgress	remote-system-daemon
 pub enum fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch	remote-system-daemon
 pub enum fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
 pub enum fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
@@ -10496,6 +10493,8 @@ pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Create	data-valu
 pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::OtherPath	data-value
 pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Terminating	data-value
 pub fraktor_remote_kernel_domain::remote_daemon::CreateVerdict::Untrusted	data-value
+pub fraktor_remote_kernel_domain::remote_daemon::HookProgress::Done	data-value
+pub fraktor_remote_kernel_domain::remote_daemon::HookProgress::Pending	data-value
 pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Keep	data-value
 pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Unwatch	data-value
 pub fraktor_remote_kernel_domain::remote_daemon::SupervisorWatch::Watch	data-value
@@ -12493,7 +12492,6 @@ pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-
 pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
 pub struct fraktor_remote_kernel_domain::outbound_stream::IdleAssociation	remote-idle-association
 pub struct fraktor_remote_kernel_domain::remote_daemon::CreateRequest	remote-system-daemon
-pub struct fraktor_remote_kernel_domain::remote_daemon::DaemonLifecycle	remote-system-daemon
 pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain

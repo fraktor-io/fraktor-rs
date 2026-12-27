@@ -48,7 +48,7 @@ use fraktor_remote_kernel::kernel::{
   serialization::remote_deployment::{ActorFactoryRegistry, DaemonMsgCreate, RemoteDeploymentAllowList},
 };
 
-use super::{HeldDispatcher, Outcome, Request, Supervisor, TestProvider, Trust, View};
+use super::{Ending, HeldDispatcher, OpenCreation, Outcome, Request, Supervisor, TestProvider, Trust, View};
 use crate::support::{TestNode, TestSignals};
 
 /// The children of the contract.
@@ -98,6 +98,9 @@ pub(crate) struct DaemonHost {
   children: BTreeMap<usize, ActorRef>,
   seen: Arc<Seen>,
   outcome: Outcome,
+  creation: Option<OpenCreation>,
+  /// A hook did not return after the creation that it waited for.
+  hook_is_stuck: bool,
 }
 
 fn factories() -> ActorFactoryRegistry {
@@ -151,7 +154,19 @@ impl DaemonHost {
     let is_untrusted = trust == Trust::Untrusted;
     let daemon = start(&system.downgrade(), terminator, allow_list, is_untrusted, provider.clone());
     let (factories, children, outcome) = (factories(), BTreeMap::new(), Outcome::Quiet);
-    Self { node, provider, daemon, factories, probe, held, children, seen, outcome }
+    Self {
+      node,
+      provider,
+      daemon,
+      factories,
+      probe,
+      held,
+      children,
+      seen,
+      outcome,
+      creation: None,
+      hook_is_stuck: false,
+    }
   }
 
   fn record_log(node: &mut TestNode, seen: &Arc<Seen>) {
@@ -201,12 +216,16 @@ impl DaemonHost {
     name.split('/').map(str::to_owned).collect()
   }
 
-  pub(crate) fn message(&self, child: usize, request: Request, uid: i32) -> DaemonMsgCreate {
+  pub(crate) fn message(&self, child: usize, request: Request) -> DaemonMsgCreate {
+    self.message_of(child, request, Self::supervisor(Self::supervisor_of(child)))
+  }
+
+  pub(crate) fn message_of(&self, child: usize, request: Request, supervisor: ActorRef) -> DaemonMsgCreate {
     let class = if request == Request::OtherClass { OTHER_CLASS } else { LISTED_CLASS };
     let props = self.factories.props(class, vec![Message::new(child)]).expect("a registered class");
     let place = if request == Request::Misplaced { "user" } else { "remote" };
-    let path = format!("pekko://daemon@here:2552/{place}/{}#{uid}", Self::elements(child).join("/"));
-    DaemonMsgCreate::new(props, Deploy::default(), path, Self::supervisor(Self::supervisor_of(child)))
+    let path = format!("pekko://daemon@here:2552/{place}/{}#41", Self::elements(child).join("/"));
+    DaemonMsgCreate::new(props, Deploy::default(), path, supervisor)
   }
 
   pub(crate) fn tell<M: Send + Sync + 'static>(&self, message: M) {
@@ -221,7 +240,11 @@ impl DaemonHost {
   pub(crate) fn deploy(&mut self, child: usize, request: Request) {
     let before = self.provider.created().len();
     let logged = self.log().len();
-    self.tell(self.message(child, request, 41));
+    self.tell(self.message(child, request));
+    self.note_deployment(child, before, logged);
+  }
+
+  fn note_deployment(&mut self, child: usize, before: usize, logged: usize) {
     self.settle();
     let created = self.provider.created().split_off(before);
     if let Some((_, actor)) = created.first() {
@@ -235,6 +258,25 @@ impl DaemonHost {
     };
   }
 
+  /// Sends a deployment whose creation stays open until [`Self::end_creation`].
+  pub(crate) fn start_creation(&mut self, child: usize) {
+    let message = self.message(child, Request::ListedClass);
+    self.creation = Some(OpenCreation::start(child, message, self.daemon.actor_ref(), &self.provider));
+    self.outcome = Outcome::Quiet;
+  }
+
+  pub(crate) fn end_creation(&mut self, ending: Ending) {
+    let creation = self.creation.take().expect("an open creation");
+    let (before, logged, child) = (self.provider.created().len(), self.log().len(), creation.child);
+    let (has_returned, hook_waits) = creation.finish(ending);
+    self.hook_is_stuck = hook_waits;
+    if has_returned {
+      self.note_deployment(child, before, logged);
+    } else {
+      self.outcome = Outcome::Unwound;
+    }
+  }
+
   fn refusal(line: &str) -> Option<Outcome> {
     if line.starts_with("debug: does not accept deployments (untrusted) for [") {
       Some(Outcome::RefusedUntrusted)
@@ -244,6 +286,8 @@ impl DaemonHost {
       Some(Outcome::RefusedPath)
     } else if line.starts_with("error: Skipping [") && line.ends_with(" while terminating") {
       Some(Outcome::RefusedTerminating)
+    } else if line.starts_with("error: exception while processing remote command [") {
+      Some(Outcome::Failed)
     } else {
       None
     }
@@ -285,7 +329,11 @@ impl DaemonHost {
   }
 
   pub(crate) fn hook(&mut self) {
-    self.tell(TerminationHook);
+    if let Some(creation) = &mut self.creation {
+      creation.hook(self.daemon.actor_ref());
+    } else {
+      self.tell(TerminationHook);
+    }
     self.settle();
     self.outcome = Outcome::Quiet;
   }
@@ -318,12 +366,6 @@ impl DaemonHost {
   /// The last actor that answered a probe.
   pub(crate) fn last_answer(&self) -> Option<ActorRef> {
     self.seen.answers.lock().expect("answers").last_key_value().and_then(|(_, answer)| answer.clone())
-  }
-
-  /// Counts the finished hooks from another place.
-  pub(crate) fn hook_dones_probe(&self) -> impl Fn() -> usize + Send + 'static {
-    let seen = Arc::clone(&self.seen);
-    move || seen.hook_dones.load(Ordering::SeqCst)
   }
 
   pub(crate) fn hook_dones(&self) -> usize {
@@ -359,11 +401,23 @@ impl DaemonHost {
     let watched = [Supervisor::West, Supervisor::East];
     let is_watched = |it: &Supervisor| self.provider.watched().contains(&Self::supervisor(*it));
     let watched = watched.into_iter().filter(is_watched).collect();
-    View { running, stopping, orphaned, watched, hook_dones: self.hook_dones(), outcome: self.outcome }
+    View {
+      running,
+      stopping,
+      orphaned,
+      creating: self.creation.iter().map(|creation| creation.child).collect(),
+      hook_waits: self.hook_is_stuck || self.creation.as_ref().is_some_and(OpenCreation::hook_waits),
+      watched,
+      hook_dones: self.hook_dones(),
+      outcome: self.outcome,
+    }
   }
 
   /// Lets every child end, and then the system.
   pub(crate) fn finish(&mut self) {
+    if self.creation.is_some() {
+      self.end_creation(Ending::Refused);
+    }
     drop(self.node.system.terminate());
     self.settle();
     for child in CHILDREN {

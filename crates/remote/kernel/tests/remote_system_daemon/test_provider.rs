@@ -17,7 +17,7 @@
 //! What the provider does for the daemon, on a real actor system.
 
 use std::sync::{
-  atomic::{AtomicUsize, Ordering},
+  atomic::{AtomicBool, AtomicUsize, Ordering},
   Arc, Mutex,
 };
 
@@ -38,6 +38,7 @@ pub(crate) struct TestProvider {
   created: Arc<Mutex<Vec<(ActorPath, ActorRef)>>>,
   watched: Arc<Mutex<Vec<ActorRef>>>,
   during_creation: Arc<Mutex<Option<CreationStep>>>,
+  refuses_unwatch: Arc<AtomicBool>,
 }
 
 impl TestProvider {
@@ -48,6 +49,7 @@ impl TestProvider {
       created: Arc::default(),
       watched: Arc::default(),
       during_creation: Arc::default(),
+      refuses_unwatch: Arc::default(),
     }
   }
 
@@ -63,6 +65,11 @@ impl TestProvider {
   /// The watch on a supervisor ends with the supervisor.
   pub(crate) fn end_supervisor(&self, supervisor: &ActorRef) {
     self.watched.lock().expect("supervisors").retain(|it| it != supervisor);
+  }
+
+  /// Lets the next end of a watch unwind.
+  pub(crate) fn unwind_next_unwatch(&self) {
+    self.refuses_unwatch.store(true, Ordering::SeqCst);
   }
 
   /// Runs `step` in the middle of the next creation, which fails when `step` does.
@@ -83,7 +90,10 @@ impl RemoteDaemonHost for TestProvider {
     Ok(actor)
   }
 
-  fn watch_supervisor(&self, supervisor: &ActorRef, _daemon: &ActorRef) {
+  fn watch_supervisor(&self, supervisor: &ActorRef, daemon: &ActorRef) {
+    if supervisor.is_local() {
+      self.system.watch(daemon, supervisor);
+    }
     let mut watched = self.watched.lock().expect("supervisors");
     assert!(!watched.contains(supervisor), "{supervisor} is watched twice");
     watched.push(supervisor.clone());
@@ -93,5 +103,7 @@ impl RemoteDaemonHost for TestProvider {
     let mut watched = self.watched.lock().expect("supervisors");
     let place = watched.iter().position(|it| it == supervisor).expect("a watched supervisor");
     watched.remove(place);
+    drop(watched);
+    assert!(!self.refuses_unwatch.swap(false, Ordering::SeqCst), "the provider unwinds");
   }
 }

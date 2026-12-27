@@ -22,8 +22,10 @@ use crate::kernel::serialization::remote_deployment::DaemonMsgCreate;
 
 /// The part of the provider that the remote daemon works with.
 ///
-/// The daemon calls it on the thread of whoever sent the message, and holds no lock meanwhile. The actor
-/// system holds the daemon, so a host holds no strong handle on the system.
+/// The daemon calls it on the thread of whoever sent the message. As in Pekko, it holds its `terminating`
+/// switch meanwhile (`RemoteDaemon.scala:147-165, 256-271`): the next creation, the end of a child or of a
+/// supervisor, and the termination hook wait on other threads, so a host must not wait for them. The
+/// actor system holds the daemon, so a host holds no strong handle on the system.
 pub trait RemoteDaemonHost: Send + Sync + 'static {
   /// Creates the actor of `create` at `path`, supervised by `create.supervisor()`, as `provider.actorOf`
   /// does (`RemoteDaemon.scala:257-266`). `path` is below `/remote` and has the uid that the other node

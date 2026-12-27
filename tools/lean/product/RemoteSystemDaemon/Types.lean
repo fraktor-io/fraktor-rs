@@ -37,7 +37,7 @@ structure remote_daemon.create_request.CreateRequest where
   is_remote_path : Bool
 
 /-- [fraktor_remote_kernel_domain::remote_daemon::create_verdict::CreateVerdict]
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/create_verdict.rs', lines 21:0-32:1
+    Source: 'crates/remote/kernel-domain/src/remote_daemon/create_verdict.rs', lines 23:0-34:1
     Visibility: public -/
 @[discriminant isize]
 inductive remote_daemon.create_verdict.CreateVerdict where
@@ -47,12 +47,13 @@ inductive remote_daemon.create_verdict.CreateVerdict where
 | Terminating : remote_daemon.create_verdict.CreateVerdict
 | Create : remote_daemon.create_verdict.CreateVerdict
 
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle]
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 26:0-29:1
+/-- [fraktor_remote_kernel_domain::remote_daemon::hook_progress::HookProgress]
+    Source: 'crates/remote/kernel-domain/src/remote_daemon/hook_progress.rs', lines 21:0-26:1
     Visibility: public -/
-structure remote_daemon.daemon_lifecycle.DaemonLifecycle where
-  is_terminating : Bool
-  creations : Std.U32
+@[discriminant isize]
+inductive remote_daemon.hook_progress.HookProgress where
+| Pending : remote_daemon.hook_progress.HookProgress
+| Done : remote_daemon.hook_progress.HookProgress
 
 /-- [fraktor_remote_kernel_domain::remote_daemon::supervisor_watch::SupervisorWatch]
     Source: 'crates/remote/kernel-domain/src/remote_daemon/supervisor_watch.rs', lines 21:0-28:1

@@ -45,9 +45,19 @@ pub(crate) enum Request {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(tag = "tag", content = "value")]
+pub(crate) enum Ending {
+  Made,
+  Refused,
+  Fatal,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(tag = "tag", content = "value")]
 pub(crate) enum Outcome {
   Quiet,
   Created,
+  Failed,
+  Unwound,
   RefusedUntrusted,
   RefusedClass,
   RefusedPath,
@@ -65,6 +75,10 @@ pub(crate) struct View {
   pub(crate) stopping: BTreeSet<usize>,
   /// The children that the daemon does not find, and that have not ended.
   pub(crate) orphaned: BTreeSet<usize>,
+  /// The child that the provider is creating.
+  pub(crate) creating: BTreeSet<usize>,
+  /// A termination hook of another thread has not returned.
+  pub(crate) hook_waits: bool,
   pub(crate) watched: BTreeSet<Supervisor>,
   pub(crate) hook_dones: usize,
   pub(crate) outcome: Outcome,

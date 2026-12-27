@@ -40,78 +40,40 @@ def remote_daemon.child_match.ChildMatch.of
     else ok remote_daemon.child_match.ChildMatch.Same
   else ok remote_daemon.child_match.ChildMatch.Same
 
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::RUNNING]
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 33:2-33:73
+/-- [fraktor_remote_kernel_domain::remote_daemon::create_verdict::{fraktor_remote_kernel_domain::remote_daemon::create_verdict::CreateVerdict}::of]:
+    Source: 'crates/remote/kernel-domain/src/remote_daemon/create_verdict.rs', lines 40:2-52:3
     Visibility: public -/
-@[global_simps, irreducible]
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.RUNNING
-  : remote_daemon.daemon_lifecycle.DaemonLifecycle :=
-  { is_terminating := false, creations := 0#u32 }
-
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::is_terminating]:
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 37:2-39:3
-    Visibility: public -/
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.impl.is_terminating
-  (self : remote_daemon.daemon_lifecycle.DaemonLifecycle) : Result Bool := do
-  ok self.is_terminating
-
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::admit]:
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 44:2-56:3
-    Visibility: public -/
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.admit
-  (self : remote_daemon.daemon_lifecycle.DaemonLifecycle)
-  (request : remote_daemon.create_request.CreateRequest) :
-  Result (remote_daemon.daemon_lifecycle.DaemonLifecycle ×
-    remote_daemon.create_verdict.CreateVerdict)
+def remote_daemon.create_verdict.CreateVerdict.of
+  (request : remote_daemon.create_request.CreateRequest)
+  (is_terminating : Bool) :
+  Result remote_daemon.create_verdict.CreateVerdict
   := do
   if request.is_untrusted
-  then ok (self, remote_daemon.create_verdict.CreateVerdict.Untrusted)
+  then ok remote_daemon.create_verdict.CreateVerdict.Untrusted
   else
     if request.is_class_allowed
     then
       if request.is_remote_path
       then
-        if self.is_terminating
-        then ok (self, remote_daemon.create_verdict.CreateVerdict.Terminating)
-        else
-          let i ← lift (core.num.U32.saturating_add self.creations 1#u32)
-          ok ({ is_terminating := false, creations := i },
-            remote_daemon.create_verdict.CreateVerdict.Create)
-      else ok (self, remote_daemon.create_verdict.CreateVerdict.OtherPath)
-    else ok (self, remote_daemon.create_verdict.CreateVerdict.ClassNotAllowed)
+        if is_terminating
+        then ok remote_daemon.create_verdict.CreateVerdict.Terminating
+        else ok remote_daemon.create_verdict.CreateVerdict.Create
+      else ok remote_daemon.create_verdict.CreateVerdict.OtherPath
+    else ok remote_daemon.create_verdict.CreateVerdict.ClassNotAllowed
 
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::end_creation]:
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 60:2-62:3
+/-- [fraktor_remote_kernel_domain::remote_daemon::hook_progress::{fraktor_remote_kernel_domain::remote_daemon::hook_progress::HookProgress}::of]:
+    Source: 'crates/remote/kernel-domain/src/remote_daemon/hook_progress.rs', lines 32:2-38:3
     Visibility: public -/
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.end_creation
-  (self : remote_daemon.daemon_lifecycle.DaemonLifecycle) :
-  Result remote_daemon.daemon_lifecycle.DaemonLifecycle
+def remote_daemon.hook_progress.HookProgress.of
+  (is_terminating : Bool) (has_children : Bool) :
+  Result remote_daemon.hook_progress.HookProgress
   := do
-  let i ← lift (core.num.U32.saturating_sub self.creations 1#u32)
-  ok { self with creations := i }
-
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::terminate]:
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 66:2-68:3
-    Visibility: public -/
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.terminate
-  (self : remote_daemon.daemon_lifecycle.DaemonLifecycle) :
-  Result remote_daemon.daemon_lifecycle.DaemonLifecycle
-  := do
-  ok { self with is_terminating := true }
-
-/-- [fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::{fraktor_remote_kernel_domain::remote_daemon::daemon_lifecycle::DaemonLifecycle}::is_hook_done]:
-    Source: 'crates/remote/kernel-domain/src/remote_daemon/daemon_lifecycle.rs', lines 72:2-74:3
-    Visibility: public -/
-def remote_daemon.daemon_lifecycle.DaemonLifecycle.is_hook_done
-  (self : remote_daemon.daemon_lifecycle.DaemonLifecycle) (has_children : Bool)
-  :
-  Result Bool
-  := do
-  if self.is_terminating
-  then if self.creations = 0#u32
-       then ok (¬ has_children)
-       else ok false
-  else ok false
+  if is_terminating
+  then
+    if has_children
+    then ok remote_daemon.hook_progress.HookProgress.Pending
+    else ok remote_daemon.hook_progress.HookProgress.Done
+  else ok remote_daemon.hook_progress.HookProgress.Pending
 
 /-- [fraktor_remote_kernel_domain::remote_daemon::supervisor_watch::{fraktor_remote_kernel_domain::remote_daemon::supervisor_watch::SupervisorWatch}::on_added]:
     Source: 'crates/remote/kernel-domain/src/remote_daemon/supervisor_watch.rs', lines 33:2-39:3

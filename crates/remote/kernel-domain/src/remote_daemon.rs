@@ -19,7 +19,7 @@
 mod child_match;
 mod create_request;
 mod create_verdict;
-mod daemon_lifecycle;
+mod hook_progress;
 mod supervisor_watch;
 
 #[cfg(test)]
@@ -29,5 +29,5 @@ mod tests;
 pub use child_match::ChildMatch;
 pub use create_request::CreateRequest;
 pub use create_verdict::CreateVerdict;
-pub use daemon_lifecycle::DaemonLifecycle;
+pub use hook_progress::HookProgress;
 pub use supervisor_watch::SupervisorWatch;

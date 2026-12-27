@@ -23,11 +23,9 @@
 
 mod child_record;
 mod daemon_core;
-mod daemon_effect;
 mod daemon_error;
 mod daemon_table;
-mod effect_turn;
-mod open_creation;
+mod panic_keeper;
 mod remote_daemon_host;
 mod remote_system_daemon;
 mod selection_target;

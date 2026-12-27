@@ -16,6 +16,8 @@
 
 //! What becomes of a deployment.
 
+use super::CreateRequest;
+
 /// The answer of the daemon to a `DaemonMsgCreate`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CreateVerdict {
@@ -29,4 +31,23 @@ pub enum CreateVerdict {
   Terminating,
   /// The actor is created.
   Create,
+}
+
+impl CreateVerdict {
+  /// Judges `request` in the order of Pekko (`RemoteDaemon.scala:173-193, 244-276`). `is_terminating` says
+  /// that a termination hook has arrived.
+  #[must_use]
+  pub const fn of(request: CreateRequest, is_terminating: bool) -> Self {
+    if request.is_untrusted {
+      Self::Untrusted
+    } else if !request.is_class_allowed {
+      Self::ClassNotAllowed
+    } else if !request.is_remote_path {
+      Self::OtherPath
+    } else if is_terminating {
+      Self::Terminating
+    } else {
+      Self::Create
+    }
+  }
 }
