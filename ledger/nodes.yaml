@@ -2366,6 +2366,21 @@ nodes:
     - test: a_byte_string_builder::result_hands_over_the_buffer_only_when_more_than_half_of_it_is_used
       kind: auxiliary
       reason: "#190 のビルダーの一時配列の増え方（16 から倍々）と、半分を超えたときだけ写さずに渡すこと（原典の ensureTempSize と clearTempForResult）を確かめる補助の試験。原典のケースではない（docs/design/issue-190-bytestring-cases.md）。"
+    - test: group1_properties::numeric_reads_match_the_flat_model_at_any_offset
+      kind: auxiliary
+      reason: "#3040 の数値の読み取りの境界（原典の checkReadBounds）を、平らな配列のモデルと任意の位置で比べるプロパティテスト。原典のケースではない。"
+    - test: group1_properties::broken_models_of_the_bounded_operations_are_told_apart
+      kind: auxiliary
+      reason: "#3040 の grouped・数値の読み取り・put_long_part のプロパティテストの負の対照。原典のケースではない。"
+    - test: a_byte_string_builder::writing::long_part_of_more_than_eight_bytes_repeats_the_bytes
+      kind: auxiliary
+      reason: "#3040 の putLongPart が8バイトを超えるとバイト列を繰り返すこと（Pekko 2.0.0 の出力）を確かめる補助の試験。原典のケースではない。"
+    - test: a_byte_string_builder::writing::long_part_of_any_length_matches_the_shifts_of_pekko
+      kind: auxiliary
+      reason: "#3040 の putLongPart を任意の長さで原典のシフト計算と比べるプロパティテスト。原典のケースではない。"
+    - test: a_byte_string_builder::writing::long_part_of_the_largest_length_ends_in_a_capacity_overflow
+      kind: auxiliary
+      reason: "#3040 の一時配列の増え方が最大の長さでも終わることを確かめる補助の試験。原典のケースではない。"
   goal: G0issue190
 - id: actor-tests/src/test/java/org/apache/pekko/util/ByteStringTest.java
   name: actor-tests:ByteStringTest
