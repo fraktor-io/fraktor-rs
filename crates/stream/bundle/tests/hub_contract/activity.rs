@@ -18,14 +18,23 @@
 //! run.
 
 use std::{
+  cell::Cell,
   result,
-  sync::{Arc, Condvar, Mutex, MutexGuard},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Condvar, Mutex, MutexGuard,
+  },
   time::Duration,
 };
 
 use fraktor_actor_port::{
   executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
+
+thread_local! {
+  /// The current thread is in a run that is counted.
+  static IN_RUN: Cell<bool> = const { Cell::new(false) };
+}
 
 #[derive(Default)]
 struct Work {
@@ -75,17 +84,37 @@ impl Activity {
     drop(work);
     assert!(!waited.timed_out(), "the pools never come to rest, {left} runs are left");
   }
+
+  /// Returns once the run that sets `ended` is over, or once a run waits for the walk.
+  fn await_end(&self, ended: &AtomicBool, limit: Duration) {
+    let (_work, waited) = self
+      .changed
+      .wait_timeout_while(self.work(), limit, |work| !ended.load(Ordering::SeqCst) && work.held == 0)
+      .expect("no thread panics while it counts");
+    assert!(!waited.timed_out(), "the run that this one has started never ends");
+  }
+}
+
+/// How a run goes on after it has started another one.
+#[derive(Clone, Copy)]
+pub(crate) enum Pace {
+  /// As the threads of the pools happen to run.
+  Free,
+  /// Only after the other run has ended, or while one waits for the walk. So whoever is woken
+  /// overtakes whoever wakes it. `limit` is for a run that never ends, which is an error.
+  Overtaken { limit: Duration },
 }
 
 /// Counts the runs of the executors that `pool` makes.
 pub(crate) struct CountingFactory {
   pub(crate) pool: Arc<dyn DispatcherExecutorFactory>,
   pub(crate) activity: Arc<Activity>,
+  pub(crate) pace: Pace,
 }
 
 impl CountingFactory {
   fn counting(&self, executor: Box<dyn DispatcherExecutor>) -> Box<dyn DispatcherExecutor> {
-    Box::new(CountingExecutor { executor, activity: self.activity.clone() })
+    Box::new(CountingExecutor { executor, activity: self.activity.clone(), pace: self.pace })
   }
 }
 
@@ -106,26 +135,39 @@ impl DispatcherExecutorFactory for CountingFactory {
 struct CountingExecutor {
   executor: Box<dyn DispatcherExecutor>,
   activity: Arc<Activity>,
+  pace: Pace,
 }
 
 impl CountingExecutor {
-  fn count(&self, run: Runnable) -> Runnable {
+  /// Returns the counted run and what tells that it is over.
+  fn count(&self, run: Runnable) -> (Runnable, Arc<AtomicBool>) {
     self.activity.update(|work| work.runs += 1);
-    let counted = CountedRun(self.activity.clone());
-    Runnable::new(move || {
+    let ended = Arc::new(AtomicBool::new(false));
+    let counted = CountedRun { activity: self.activity.clone(), ended: ended.clone() };
+    let run = Runnable::new(move || {
+      let outer = IN_RUN.replace(true);
       run.run();
+      IN_RUN.set(outer);
       drop(counted);
-    })
+    });
+    (run, ended)
   }
 }
 
 impl DispatcherExecutor for CountingExecutor {
   fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
-    self.executor.execute(self.count(task))
+    let (run, ended) = self.count(task);
+    self.executor.execute(run)?;
+    if let Pace::Overtaken { limit } = self.pace {
+      if IN_RUN.get() {
+        self.activity.await_end(&ended, limit);
+      }
+    }
+    Ok(())
   }
 
   fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, RejectedExecution> {
-    self.executor.offer(self.count(task))
+    self.executor.offer(self.count(task).0)
   }
 
   fn is_at_full_throttle(&self) -> bool {
@@ -138,10 +180,16 @@ impl DispatcherExecutor for CountingExecutor {
 }
 
 /// Is dropped when the run has ended, or when the executor gives it up.
-struct CountedRun(Arc<Activity>);
+struct CountedRun {
+  activity: Arc<Activity>,
+  ended: Arc<AtomicBool>,
+}
 
 impl Drop for CountedRun {
   fn drop(&mut self) {
-    self.0.update(|work| work.runs -= 1);
+    self.activity.update(|work| {
+      work.runs -= 1;
+      self.ended.store(true, Ordering::SeqCst);
+    });
   }
 }

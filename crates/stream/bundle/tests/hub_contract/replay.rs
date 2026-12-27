@@ -40,6 +40,9 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 pub(crate) trait Stage {
   type Observation: Observation;
 
+  /// Where the spec keeps what an observation is read from.
+  const STATE: &'static [&'static str] = &["s", "observed"];
+
   /// What the hub does by itself. All other actions are those of users.
   const HUB_ACTIONS: &'static [&'static str];
 
@@ -57,8 +60,8 @@ pub(crate) trait Stage {
 }
 
 /// What the users of a hub have seen so far.
-pub(crate) trait Observation: Clone + Debug + PartialEq + DeserializeOwned {
-  /// Names the parts in which the two differ.
+pub(crate) trait Observation: Clone + Debug + DeserializeOwned {
+  /// Names the parts in which the two differ. They agree if there is none.
   fn differences(&self, other: &Self) -> Vec<&'static str>;
 }
 
@@ -122,11 +125,12 @@ impl<O> Default for Log<O> {
 
 impl<O: Observation> Log<O> {
   fn compare(&mut self, expected: &O, seen: &O) {
-    if self.over || expected == seen {
+    let parts = expected.differences(seen);
+    if self.over || parts.is_empty() {
       return;
     }
     self.over = true;
-    let divergence = Divergence { action: self.current.clone(), parts: expected.differences(seen) };
+    let divergence = Divergence { action: self.current.clone(), parts };
     let walk = self.walk.join("\n  ");
     self
       .divergences
@@ -196,7 +200,7 @@ impl<O: Observation> PartialEq for Compared<O> {
     let (log, expected, seen) = match (&self.log, &other.log) {
       | (Some(log), _) => (log, &other.observation, &self.observation),
       | (None, Some(log)) => (log, &self.observation, &other.observation),
-      | (None, None) => return self.observation == other.observation,
+      | (None, None) => return self.observation.differences(&other.observation).is_empty(),
     };
     let mut log = log.0.borrow_mut();
     log.compare(expected, seen);
@@ -211,16 +215,16 @@ impl<S: Stage> State<Replay<S>> for Compared<S::Observation> {
   }
 }
 
-/// Where each spec keeps what can be seen from outside.
-pub(crate) fn observed() -> Config {
-  Config { state: &["s", "observed"], nondet: &[] }
+/// Where the spec of the stage `S` keeps what can be seen from outside.
+pub(crate) fn observed<S: Stage>() -> Config {
+  Config { state: S::STATE, nondet: &[] }
 }
 
 impl<S: Stage> ReplayDriver for Replay<S> {
   type State = Compared<S::Observation>;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &["s", "observed"], nondet: &[] }
+    ReplayConfig { state: S::STATE, nondet: &[] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {

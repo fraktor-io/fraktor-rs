@@ -24,16 +24,17 @@ use std::sync::{
 
 use fraktor_stream_kernel::kernel::{hub::partition::PartitionHubSource, stage::StageContext};
 use quint_connect::{runner::run_test, Config, Driver, Result, Step};
+use serde_json::json;
 
 use super::{
   activity::Activity,
-  audience::{run_hub, Call, Seen},
+  audience::{run_hub, Call, Downstream},
   island::{Host, Island, Peer},
-  partition_hub::{asking_hub, Answer, AskingIsland, Partition, PartitionHost, WALKS},
+  partition_hub::{asking_hub, Answer, AskingIsland, Look, Partition, PartitionHost, PartitionSeen, WALKS},
   pools::Pools,
   replay::{
-    assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Outcome,
-    Replay, SharedLog, Walks, AT_REST,
+    assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Observation,
+    Outcome, Replay, SharedLog, Stage, Walks, AT_REST,
   },
 };
 
@@ -101,10 +102,10 @@ impl Island for PooledHub {
 }
 
 impl Driver for Replay<Partition<Pools>> {
-  type State = Compared<Seen>;
+  type State = Compared<PartitionSeen>;
 
   fn config() -> Config {
-    observed()
+    observed::<Partition<Pools>>()
   }
 
   fn step(&mut self, step: &Step) -> Result {
@@ -113,46 +114,125 @@ impl Driver for Replay<Partition<Pools>> {
   }
 }
 
-fn replay(walks: Walks, pools: fn() -> Pools) -> Outcome<Seen> {
+fn replay(walks: Walks, pools: fn() -> Pools) -> Outcome<PartitionSeen> {
   if is_cache_mode() {
-    return replay_cached_walks(walks, || Partition::on(pools()));
+    return replay_cached_walks(walks, || Partition::on(pools(), Look::AtTheSameTime));
   }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
     if log.has_divergence() {
       return Ok(());
     }
-    run_test(Replay::new(Partition::on(pools()), walks, &log), run)
+    run_test(Replay::new(Partition::on(pools(), Look::AtTheSameTime), walks, &log), run)
   });
   live_outcome(walks, replayed, &log)
 }
 
+const ACTIONS: &[&str] = &[
+  "init",
+  "hubAttaches",
+  "hubRemoves",
+  "hubAsks",
+  "hubDelivers",
+  "hubConcludes",
+  "hubCancels",
+  "partitionerChooses",
+  "partitionerDrops",
+  "partitionerNamesStranger",
+  "partitionerThrows",
+  "producerGives",
+  "producerCompletes",
+  "producerFails",
+  "hubIsStopped",
+  "consumerJoins",
+  "cancelledConsumerJoins",
+  "consumerAsks",
+  "consumerCancels",
+  "consumerFails",
+  "nobodyActs",
+];
+
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_partition_hub_keeps_the_contract_on_multi_thread_actor_system() {
-  replay(WALKS, Pools::new).assert_agreement(&[
-    "init",
-    "hubAttaches",
-    "hubRemoves",
-    "hubAsks",
-    "hubDelivers",
-    "hubConcludes",
-    "hubCancels",
-    "partitionerChooses",
-    "partitionerDrops",
-    "partitionerNamesStranger",
-    "partitionerThrows",
-    "producerGives",
-    "producerCompletes",
-    "producerFails",
-    "hubIsStopped",
-    "consumerJoins",
-    "cancelledConsumerJoins",
-    "consumerAsks",
-    "consumerCancels",
-    "consumerFails",
-    "nobodyActs",
-  ]);
+  replay(WALKS, Pools::new).assert_agreement(ACTIONS);
+}
+
+/// Each consumer takes its element before the hub looks for room. Free threads do so by chance.
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn a_partition_hub_that_its_consumers_overtake_keeps_the_contract() {
+  replay(WALKS, Pools::overtaken).assert_agreement(ACTIONS);
+}
+
+/// What the spec shows after `overtaken_hub`, if the hub has room for `buffer` elements and has to
+/// ask as `demand` says.
+fn expected(buffer: usize, demand: &str) -> PartitionSeen {
+  serde_json::from_value(json!({
+    "observed": {
+      "producer": { "tag": "NotAsked" },
+      "call": {
+        "element": 1,
+        "consumers": [{ "id": 0, "queueSize": 1 }, { "id": 1, "queueSize": 0 }],
+        "ascending": true,
+      },
+      "received": [{ "who": 1, "place": 0, "element": 1 }],
+      "completed": [],
+      "failed": [],
+      "stopped": [],
+    },
+    "buffer": buffer,
+    "given": 2,
+    "partitioned": 2,
+    "attached": [0, 1],
+    "size": { "0": 1, "1": 0 },
+    "demand": { "tag": demand },
+  }))
+  .expect("a state of the spec")
+}
+
+/// The first element waits for a consumer that asks for nothing. The second one fills the buffer, and
+/// its consumer takes it before the hub looks for room.
+fn overtaken_hub(look: Look) -> Partition<Pools> {
+  let mut partition = Partition::on(Pools::overtaken(), look);
+  partition.open(0, 2, 0);
+  partition.audience().join(Downstream::Stays);
+  partition.audience().run();
+  partition.audience().ask(1, 1);
+  for who in [0, 1] {
+    partition.audience().run();
+    partition.audience().give();
+    partition.audience().run();
+    partition.answer(Answer::Choose(who));
+  }
+  partition
+}
+
+fn differences(partition: &mut Partition<Pools>, expected: &PartitionSeen) -> Vec<&'static str> {
+  partition.settle(expected);
+  expected.differences(&partition.observation())
+}
+
+#[test]
+fn a_hub_that_its_consumer_overtakes_asks_when_the_contract_lets_it() {
+  let mut partition = overtaken_hub(Look::AtTheSameTime);
+  assert_eq!(differences(&mut partition, &expected(2, "MayAsk")), [""; 0]);
+}
+
+/// Here the same demand breaks the contract, so the replay still has to see it.
+#[test]
+fn a_hub_that_asks_against_the_contract_differs_in_its_producer() {
+  let mut partition = overtaken_hub(Look::AtTheSameTime);
+  assert_eq!(differences(&mut partition, &expected(1, "MayAsk")), ["producer"], "no room");
+  assert_eq!(differences(&mut partition, &expected(2, "MustNotAsk")), ["producer"], "a demand that is forbidden");
+  assert_eq!(differences(&mut partition, &expected(2, "MustAsk")), ["producer"], "a demand that the spec forgets");
+}
+
+/// The one actor of the spec never asks here, so a replay by hand does not let the hub do so.
+#[test]
+fn a_hub_that_nobody_can_overtake_must_not_ask_early() {
+  let mut partition = overtaken_hub(Look::BeforeTheConsumer);
+  assert_eq!(differences(&mut partition, &expected(2, "MayAsk")), ["producer"]);
 }
 
 /// A callback is queued, but its actor is not woken. Nearly every walk first differs where the hub

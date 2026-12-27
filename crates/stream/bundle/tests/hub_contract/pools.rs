@@ -41,7 +41,7 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use super::{
-  activity::{Activity, CountingFactory},
+  activity::{Activity, CountingFactory, Pace},
   island::{connected, Host, Island, Peer},
   lost_wakes::WakeLosingMailboxes,
 };
@@ -62,7 +62,12 @@ pub(crate) struct Pools {
 
 impl Pools {
   pub(crate) fn new() -> Self {
-    Self::with_settings(DispatchSettings::new())
+    Self::with_settings(DispatchSettings::new(), Pace::Free)
+  }
+
+  /// Whoever is woken overtakes whoever wakes it, which on free threads happens by chance.
+  pub(crate) fn overtaken() -> Self {
+    Self::with_settings(DispatchSettings::new(), Pace::Overtaken { limit: TestTime::dilated(LIMIT) })
   }
 
   /// The actors of the streams do not hear when others wake them.
@@ -73,10 +78,10 @@ impl Pools {
       DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME,
       MailboxKind::Custom(mailboxes, MailboxSemantics::Unbounded),
     );
-    Self::with_settings(settings)
+    Self::with_settings(settings, Pace::Free)
   }
 
-  fn with_settings(settings: DispatchSettings) -> Self {
+  fn with_settings(settings: DispatchSettings, pace: Pace) -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
     let activity = Arc::new(Activity::default());
     let pools = [
@@ -84,7 +89,7 @@ impl Pools {
       (INTERNAL_DISPATCHER_ID, boundary.internal_dispatcher_executor_factory().expect("an internal pool")),
     ];
     let dispatchers = pools.into_iter().fold(Dispatchers::with_defaults(), |all, (id, pool)| {
-      all.with_executor(id, Arc::new(CountingFactory { pool, activity: activity.clone() }), Throughput::new(5))
+      all.with_executor(id, Arc::new(CountingFactory { pool, activity: activity.clone(), pace }), Throughput::new(5))
     });
     let setup =
       ActorSystemSetup::empty().with_setup(settings).with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
