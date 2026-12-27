@@ -2,7 +2,7 @@
 use check_domain::bench_report::Reading;
 use serde_json::json;
 
-use super::{cpu_model, in_unit, picoseconds, Case, SCENARIOS};
+use super::{cpu_model, in_unit, picoseconds, samples, Case, SCENARIOS};
 
 fn rounded(value: f64) -> String {
   format!("{value:.3}")
@@ -21,7 +21,7 @@ fn a_rate_swaps_the_bounds_of_the_time() {
   let reading =
     Reading::Measured { batch: 10_000, lower: 2_000_000_000, median: 2_500_000_000, upper: 4_000_000_000 };
   let shown = |scenario| {
-    let case = Case { implementation: "actix", scenario, reading, detail: String::new() };
+    let case = Case { implementation: "actix", scenario, reading, samples: Vec::new(), detail: String::new() };
     let cell = case.cell().unwrap();
     [cell.low, cell.median, cell.high].map(rounded)
   };
@@ -44,4 +44,34 @@ fn reads_the_first_cpu_model_of_proc_cpuinfo() {
               processor\t: 1\nmodel name\t: other\n";
   assert_eq!(cpu_model(text), Some("AMD EPYC 7763 64-Core Processor"));
   assert_eq!(cpu_model("processor\t: 0\nBogoMIPS\t: 50.00\n"), None);
+}
+
+#[test]
+fn computes_the_statistics_of_sample_json() {
+  // 10, 20, 30, 40 and 100 us per iteration, in no order.
+  let sample = json!({"iters": [1.0, 2.0, 1.0, 4.0, 1.0], "times": [40e3, 40e3, 100e3, 40e3, 30e3]});
+  let reading = Reading::Measured { batch: 10, lower: 1, median: 1, upper: 1 };
+  let row = |scenario| {
+    let samples = samples(&sample).unwrap();
+    let row = Case { implementation: "actix", scenario, reading, samples, detail: String::new() }.row().unwrap();
+    assert_eq!((row.total, row.ok), (5, 5));
+    (rounded(row.req_per_s.unwrap()), row.distribution.map(|figure| rounded(figure.unwrap())))
+  };
+  // Min, p50, p75, p90, p95, p99, max, mean and standard deviation of 1, 2, 3, 4 and 10 us per
+  // element.
+  let times = ["1.000", "3.000", "4.000", "7.600", "8.800", "9.760", "10.000", "4.000", "3.536"];
+  assert_eq!(row(&SCENARIOS[0]), ("250000.000".into(), times.map(String::from)));
+  // The same for 0.1, 0.25, 1/3, 0.5 and 1 M elements per second. The rate stays that of the mean
+  // time.
+  let rates = ["0.100", "0.333", "0.500", "0.800", "0.900", "0.980", "1.000", "0.437", "0.346"];
+  assert_eq!(row(&SCENARIOS[1]), ("250000.000".into(), rates.map(String::from)));
+}
+
+#[test]
+fn rejects_samples_without_a_time_per_iteration() {
+  let reason = |sample| samples(&sample).unwrap_err();
+  assert_eq!(reason(json!({"times": [1.0]})), "sample.json: no iters");
+  assert_eq!(reason(json!({"iters": [], "times": []})), "sample.json: 0 iters and 0 times");
+  assert_eq!(reason(json!({"iters": [1.0], "times": [1.0, 2.0]})), "sample.json: 1 iters and 2 times");
+  assert_eq!(reason(json!({"iters": [0.0], "times": [1.0]})), "sample.json: 0.0 in iters is not a positive number");
 }
