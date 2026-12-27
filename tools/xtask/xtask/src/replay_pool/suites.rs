@@ -519,6 +519,20 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    step:   "Crate layout domain MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "crate_layout_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
     step:   "Cluster domain MBT",
     args:   &[
       "--locked",

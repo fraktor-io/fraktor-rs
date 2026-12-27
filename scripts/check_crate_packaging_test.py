@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -422,6 +424,59 @@ publish = false
         self.assertTrue(err[0].startswith("warning[empty-legacy-domain-crates]: "), err[0])
         self.assertTrue(any("title=empty-legacy-domain-crates::" in line for line in out))
 
+    def test_package_name_that_is_no_text_rejected(self) -> None:
+        for name, found in (("name = 1", "1"), ("", "None")):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                _write_repo(root, cargo_toml=VALID_CARGO_TOML.replace('name = "fraktor-sample"', name))
+                violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
+                self.assertEqual([v.code for v in violations], ["package-name-mismatch"])
+                self.assertIn(f"'fraktor-sample', found {found}:", violations[0].message)
+
+    def test_no_verdict_is_no_pass(self) -> None:
+        accepted = {"code": None, "expected": None}
+        report = {"verdicts": [accepted], "stale_pinned": [], "stale_frozen": [], "freeze_notice": "empty-table"}
+        for case, returncode, stdout, reason in (
+            ("the command fails", 1, "", "no verdict today"),
+            ("no JSON", 0, "", "no layout report"),
+            ("a verdict is missing", 0, json.dumps({**report, "verdicts": []}), "1 known verdicts"),
+            ("a verdict too many", 0, json.dumps({**report, "verdicts": [accepted] * 2}), "1 known verdicts"),
+            ("an unknown code", 0, json.dumps({**report, "verdicts": [{"code": "ok"}]}), "1 known verdicts"),
+            ("no stale rows", 0, json.dumps({**report, "stale_frozen": None}), "1 known verdicts"),
+            ("an unknown notice", 0, json.dumps({**report, "freeze_notice": "none"}), "1 known verdicts"),
+            ("no notice", 0, json.dumps({k: v for k, v in report.items() if k != "freeze_notice"}), "freeze_notice"),
+        ):
+            completed = subprocess.CompletedProcess([], returncode, stdout, "no verdict today")
+            err = io.StringIO()
+            with (
+                self.subTest(case=case),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch.object(check_crate_packaging.subprocess, "run", return_value=completed),
+                contextlib.redirect_stderr(err),
+            ):
+                _write_repo(Path(tmp))
+                self.assertEqual(check_crate_packaging.main(["--root", tmp, "crates/sample/bundle"]), 2)
+                self.assertIn(reason, err.getvalue())
+
+    def test_the_verdict_of_the_command_decides(self) -> None:
+        # The tree is a good one, so only the answer of the command can reject it.
+        report = {
+            "verdicts": [{"code": "domain-role", "expected": None}],
+            "stale_pinned": [],
+            "stale_frozen": [],
+            "freeze_notice": "empty-table",
+        }
+        completed = subprocess.CompletedProcess([], 0, json.dumps(report), "")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(check_crate_packaging.subprocess, "run", return_value=completed) as run,
+        ):
+            root = Path(tmp)
+            _write_repo(root)
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
+        self.assertEqual([v.code for v in violations], ["domain-role"])
+        self.assertEqual(run.call_args.args[0][-1], "crate-layout")
+
     def test_dynamic_discovery_missing_workspace_manifest_returns_exit_2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -438,7 +493,7 @@ publish = false
 
 class RepositoryLayoutTests(unittest.TestCase):
     def test_repository_crates_follow_the_layout(self) -> None:
-        self.assertEqual(check_crate_packaging.check_layout(check_crate_packaging.ROOT), [])
+        self.assertEqual(check_crate_packaging.layout_report(check_crate_packaging.ROOT).violations, [])
 
     def test_freeze_of_domain_crates_never_grows(self) -> None:
         self.assertLessEqual(

@@ -7,7 +7,10 @@ at `crates/<group>/<role>/Cargo.toml`, and the path decides the package name:
 `crates/<group>/bundle` holds `fraktor-<group>`, and every other
 `crates/<group>/<role>` holds `fraktor-<group>-<role>`. A pure domain crate has the
 role `domain`. The crates in `LEGACY_DOMAIN_CRATES` still have another one, and
-every run warns about each of them until it has moved.
+every run warns about each of them until it has moved. This script finds the
+manifests, holds the two tables of exceptions, and words the messages. The verdicts
+come from `xtask crate-layout`, whose rules (`crate-boundary-domain::crate_layout`)
+are proven in `tools/lean/tooling/CrateLayout`.
 
 Uses offline Cargo metadata to identify all publishable crates under
 `crates/` and checks that each crate:
@@ -20,7 +23,9 @@ Uses offline Cargo metadata to identify all publishable crates under
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -51,8 +56,27 @@ LEGACY_DOMAIN_CRATES: tuple[str, ...] = (
     "crates/remote/kernel-domain",
     "crates/stream/kernel-domain",
 )
+# The words for each code of `xtask crate-layout`.
+LAYOUT_MESSAGES: dict[str, str] = {
+    "crate-layout": (
+        "{path}/Cargo.toml (package {name!r}) must be exactly two directories below crates/: "
+        f"{CRATE_LAYOUT}, with the bundle crate at crates/<group>/{BUNDLE_ROLE}"
+    ),
+    "domain-role": (
+        "{path}/Cargo.toml (package {name!r}): pure domain crates must be "
+        f"crates/<group>/{DOMAIN_ROLE} (fraktor-<group>-{DOMAIN_ROLE})"
+    ),
+    "package-name-mismatch": (
+        "{path}/Cargo.toml must hold package {expected!r}, found {name!r}: fraktor-<group> lives at "
+        f"crates/<group>/{BUNDLE_ROLE}, fraktor-<group>-<role> at crates/<group>/<role>"
+    ),
+}
 LICENSE_PLACEHOLDER_MARKERS: tuple[bytes, ...] = (b"[yyyy]", b"[name of copyright owner]")
 LICENSE_END_MARKER: bytes = b"END OF TERMS AND CONDITIONS"
+
+
+class LayoutVerdictError(Exception):
+    """`xtask crate-layout` gave no verdict."""
 
 
 @dataclass(frozen=True)
@@ -60,6 +84,12 @@ class Violation:
     crate: str
     code: str
     message: str
+
+
+@dataclass(frozen=True)
+class PackagingReport:
+    violations: list[Violation]
+    freeze_notice: str
 
 
 def discover_workspace_crates(root: Path) -> tuple[str, ...]:
@@ -118,57 +148,57 @@ def read_package(root: Path, crate_rel: str) -> dict | Violation:
     return package
 
 
-def expected_package_name(group: str, role: str) -> str:
-    return f"fraktor-{group}" if role == BUNDLE_ROLE else f"fraktor-{group}-{role}"
-
-
-def check_crate_layout(crate_rel: str, package_name: object) -> Violation | None:
-    parts = crate_rel.split("/")
-    if len(parts) != 3:
-        return Violation(
-            crate_rel,
-            "crate-layout",
-            f"{crate_rel}/Cargo.toml (package {package_name!r}) must be exactly two directories below crates/: "
-            f"{CRATE_LAYOUT}, with the bundle crate at crates/<group>/{BUNDLE_ROLE}",
+def judge_layout(names: dict[str, object], present: list[str]) -> dict:
+    """Ask the proved verdicts of `crate-boundary-domain` for `{crate directory: package name}`, in one call."""
+    request = {
+        "crates": [{"path": path, "name": name if isinstance(name, str) else None} for path, name in names.items()],
+        "present": present,
+        "pinned": [{"path": path, "name": name} for path, name in PINNED_PACKAGE_NAMES.items()],
+        "frozen": list(LEGACY_DOMAIN_CRATES),
+    }
+    command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(ROOT / "tools/xtask/Cargo.toml")]
+    command += ["-p", "xtask", "--", "crate-layout"]
+    completed = subprocess.run(command, input=json.dumps(request), capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise LayoutVerdictError(completed.stderr.strip() or f"xtask exited {completed.returncode}")
+    try:
+        report = json.loads(completed.stdout)
+        verdicts = report["verdicts"]
+        complete = len(verdicts) == len(names) and all(
+            verdict["code"] is None or verdict["code"] in LAYOUT_MESSAGES for verdict in verdicts
         )
-    _, group, role = parts
-    if crate_rel not in LEGACY_DOMAIN_CRATES and (group.endswith("-domain") or role.endswith("-domain")):
-        return Violation(
-            crate_rel,
-            "domain-role",
-            f"{crate_rel}/Cargo.toml (package {package_name!r}): pure domain crates must be "
-            f"crates/<group>/{DOMAIN_ROLE} (fraktor-<group>-{DOMAIN_ROLE})",
-        )
-    expected = PINNED_PACKAGE_NAMES.get(crate_rel) or expected_package_name(group, role)
-    if package_name != expected:
-        return Violation(
-            crate_rel,
-            "package-name-mismatch",
-            f"{crate_rel}/Cargo.toml must hold package {expected!r}, found {package_name!r}: fraktor-<group> lives at "
-            f"crates/<group>/{BUNDLE_ROLE}, fraktor-<group>-<role> at crates/<group>/<role>",
-        )
-    return None
+        complete = complete and report["freeze_notice"] in ("each-crate", "empty-table")
+        complete = complete and all(isinstance(report[key], list) for key in ("stale_pinned", "stale_frozen"))
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise LayoutVerdictError(f"xtask printed no layout report: {exc!r}") from exc
+    if not complete:
+        raise LayoutVerdictError(f"xtask must print {len(names)} known verdicts, the stale rows and the freeze notice")
+    return report
 
 
-def check_layout(root: Path) -> list[Violation]:
+def layout_report(root: Path) -> PackagingReport:
     """Read the file system, so that a crate missing from the workspace members is judged too."""
     violations: list[Violation] = []
-    for manifest_path in sorted((root / "crates").rglob("Cargo.toml")):
-        crate_rel = manifest_path.parent.relative_to(root).as_posix()
+    names: dict[str, object] = {}
+    present = [path.parent.relative_to(root).as_posix() for path in sorted((root / "crates").rglob("Cargo.toml"))]
+    for crate_rel in present:
         package = read_package(root, crate_rel)
-        violation = package if isinstance(package, Violation) else check_crate_layout(crate_rel, package.get("name"))
-        if violation is not None:
-            violations.append(violation)
-    for table, listed in (
-        ("PINNED_PACKAGE_NAMES", PINNED_PACKAGE_NAMES),
-        ("LEGACY_DOMAIN_CRATES", LEGACY_DOMAIN_CRATES),
-    ):
+        if isinstance(package, Violation):
+            violations.append(package)
+        else:
+            names[crate_rel] = package.get("name")
+    report = judge_layout(names, present)
+    for (crate_rel, name), verdict in zip(names.items(), report["verdicts"], strict=True):
+        code = verdict["code"]
+        if code is not None:
+            message = LAYOUT_MESSAGES[code].format(path=crate_rel, name=name, expected=verdict["expected"])
+            violations.append(Violation(crate_rel, code, message))
+    for table, stale in (("PINNED_PACKAGE_NAMES", "stale_pinned"), ("LEGACY_DOMAIN_CRATES", "stale_frozen")):
         violations.extend(
             Violation(crate_rel, "stale-layout-row", f"no crate is left here; delete its row from {table}")
-            for crate_rel in listed
-            if not (root / crate_rel / "Cargo.toml").is_file()
+            for crate_rel in report[stale]
         )
-    return violations
+    return PackagingReport(violations, report["freeze_notice"])
 
 
 def legacy_domain_message(crate_rel: str) -> str:
@@ -178,13 +208,12 @@ def legacy_domain_message(crate_rel: str) -> str:
     )
 
 
-def warn_legacy_domain_crates() -> None:
+def warn_legacy_domain_crates(freeze_notice: str) -> None:
     """Print one diagnostic per crate on stderr, and its GitHub Actions annotation on stdout."""
-    warnings = [("empty-legacy-domain-crates", "LEGACY_DOMAIN_CRATES has 0 rows; delete it and the code that reads it")]
-    if LEGACY_DOMAIN_CRATES:
-        warnings = [
-            ("legacy-domain-crate-name", legacy_domain_message(crate_rel)) for crate_rel in LEGACY_DOMAIN_CRATES
-        ]
+    warnings = [("legacy-domain-crate-name", legacy_domain_message(crate_rel)) for crate_rel in LEGACY_DOMAIN_CRATES]
+    if freeze_notice == "empty-table":
+        message = "LEGACY_DOMAIN_CRATES has 0 rows; delete it and the code that reads it"
+        warnings = [("empty-legacy-domain-crates", message)]
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
     for rule, message in warnings:
         sys.stderr.write(f"warning[{rule}]: {message}\n")
@@ -274,13 +303,18 @@ def check_root_license(root_files: dict[str, bytes]) -> list[Violation]:
 
 
 def check_all(root: Path, crates: Sequence[str] | None = None) -> list[Violation]:
+    return full_report(root, crates).violations
+
+
+def full_report(root: Path, crates: Sequence[str] | None = None) -> PackagingReport:
     target_crates = discover_workspace_crates(root) if crates is None else crates
     root_files = load_root_files(root)
-    violations: list[Violation] = [*check_root_license(root_files), *check_layout(root)]
+    layout = layout_report(root)
+    violations: list[Violation] = [*check_root_license(root_files), *layout.violations]
     for crate_rel in target_crates:
         violations.extend(check_crate(root, crate_rel, root_files))
     # The layout and the packaging check both report a manifest that cannot be read.
-    return list(dict.fromkeys(violations))
+    return PackagingReport(list(dict.fromkeys(violations)), layout.freeze_notice)
 
 
 def format_violation(violation: Violation) -> str:
@@ -296,12 +330,13 @@ def main(argv: list[str] | None = None) -> int:
     root = args.root.resolve()
     try:
         crates: Sequence[str] = tuple(args.crates) if args.crates else discover_workspace_crates(root)
-        violations = check_all(root, crates)
-    except (FileNotFoundError, TypeError, ValueError, OSError) as exc:
+        report = full_report(root, crates)
+    except (FileNotFoundError, TypeError, ValueError, OSError, LayoutVerdictError) as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 2
 
-    warn_legacy_domain_crates()
+    warn_legacy_domain_crates(report.freeze_notice)
+    violations = report.violations
     for violation in violations:
         sys.stderr.write(f"{format_violation(violation)}\n")
     print(f"crate packaging: checked {len(crates)} crate(s), {len(violations)} violation(s)")

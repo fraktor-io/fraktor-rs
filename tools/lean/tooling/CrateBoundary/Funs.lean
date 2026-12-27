@@ -1173,7 +1173,7 @@ def cluster_family.edge_verdict
       ok cluster_verdict.ClusterVerdict.Allowed
 
 /-- [crate_boundary_domain::boundary_verdict]:
-    Source: 'crate-boundary-domain/src/lib.rs', lines 36:0-59:1
+    Source: 'crate-boundary-domain/src/lib.rs', lines 40:0-63:1
     Visibility: public -/
 def boundary_verdict
   (package : package_family.PackageFamily)

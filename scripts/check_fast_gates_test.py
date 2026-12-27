@@ -239,6 +239,8 @@ class DeclaredInputsTest(unittest.TestCase):
             "crates/actor/port/LICENSE-APACHE",
             "crates/actor/port/NOTICE",
             "crates/actor/port/Cargo.toml",
+            "tools/xtask/crate-boundary-domain/src/crate_layout.rs",
+            "tools/xtask/xtask/src/crate_layout.rs",
         ):
             with self.subTest(path=path):
                 self.assertTrue(
