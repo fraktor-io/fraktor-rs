@@ -492,6 +492,10 @@ name = "malformed_selection_mbt_test"
 path = "tests/malformed_selection_mbt_test.rs"
 
 [[test]]
+name = "fsm_transition_handler_failure_mbt_test"
+path = "tests/fsm_transition_handler_failure_mbt_test.rs"
+
+[[test]]
 name = "function_ref_cell_mbt_test"
 path = "tests/function_ref_cell_mbt_test.rs"
 

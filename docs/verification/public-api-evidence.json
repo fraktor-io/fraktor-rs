@@ -658,12 +658,14 @@
   },
   "classic-fsm-transition": {
     "mbt": [
-      "fsm-transition"
+      "fsm-transition",
+      "fsm-transition-handler-failure"
     ],
     "quint": [
-      "crates/actor/kernel/specs/interface/fsm_transition_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/fsm_transition_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/fsm_transition_handler_failure_contract.qnt#invariant"
     ],
-    "scope": "FsmState goto, stay, using, and replying decide the next state of a classic FSM. goto notifies on_transition and on_transition_with_data handlers and the SubscribeTransitionCallBack listeners with Transition even for the same state, stay does not, a new subscriber gets CurrentState, and UnsubscribeTransitionCallBack removes it. The fsm-transition MBT replay runs fsm_transition.qnt against a real Fsm."
+    "scope": "FsmState goto, stay, using, and replying decide the next state of a classic FSM. goto notifies on_transition and on_transition_with_data handlers and the SubscribeTransitionCallBack listeners with Transition even for the same state, stay does not, a new subscriber gets CurrentState, and UnsubscribeTransitionCallBack removes it. The fsm-transition MBT replay runs fsm_transition.qnt against a real Fsm. The fsm-transition-handler-failure replay covers an on_transition_with_view handler that returns an error, in a move and in Fsm::initialize."
   },
   "classic-fsm-unhandled": {
     "mbt": [
