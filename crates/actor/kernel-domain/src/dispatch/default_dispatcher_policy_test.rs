@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::time::Duration;
+
 use super::{ActorExecutorPlacement, DefaultDispatcherPolicy, DispatcherKindTag, ExecutionContextTarget};
 
 #[test]
@@ -88,5 +90,30 @@ fn pinned_non_default_without_slot_selects_pinned_dedicated() {
         );
       }
     }
+  }
+}
+
+/// `Dispatchers.scala:218-232`, `AbstractDispatcher.scala:372`: the first time that is
+/// given is the setting, and it is a deadline from one millisecond on.
+#[test]
+fn own_throughput_deadline_precedes_the_default_one_and_zero_turns_it_off() {
+  let below = Duration::from_nanos(999_999);
+  let least = Duration::from_millis(1);
+  let long = Duration::from_millis(20);
+
+  for (own, default_own, expected) in [
+    (None, None, None),
+    (None, Some(Duration::ZERO), None),
+    (None, Some(below), None),
+    (None, Some(least), Some(least)),
+    (Some(least), None, Some(least)),
+    (Some(least), Some(long), Some(least)),
+    (Some(long), Some(Duration::ZERO), Some(long)),
+    (Some(Duration::MAX), Some(long), Some(Duration::MAX)),
+    (Some(Duration::ZERO), Some(long), None),
+    (Some(below), Some(long), None),
+  ] {
+    let found = DefaultDispatcherPolicy::resolve_throughput_deadline(own, default_own);
+    assert_eq!(found, expected, "own {own:?}, default {default_own:?}");
   }
 }

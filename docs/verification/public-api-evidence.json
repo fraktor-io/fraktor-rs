@@ -1125,13 +1125,19 @@
     "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88), also when the boundary runs the default dispatcher without a registration (#2298). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
   },
   "dispatcher-throughput-deadline": {
+    "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#resolve_throughput_deadline_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#unset_throughput_deadline_is_inherited",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#zero_throughput_deadline_turns_inherited_off",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#refutes_mutant_zero_is_not_a_setting"
+    ],
     "mbt": [
       "mailbox-throughput-deadline"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/mailbox_throughput_deadline_contract.qnt#invariant"
     ],
-    "scope": "The `throughput-deadline-time` of a dispatcher ends a mailbox run after the message during which it passed. A dispatcher takes the time of the default dispatcher when it names none, and zero turns the deadline off. Verified by replaying the model on two actors that share one pool thread (#2397)."
+    "scope": "The `throughput-deadline-time` of a dispatcher ends a mailbox run after the message during which it passed. A dispatcher takes the time of the default dispatcher when it names none, and zero turns the deadline off. Verified by Lean 4 proofs of the choice between the two times, and by replaying the model on two actors that share one pool thread (#2397)."
   },
   "dispatcher-interceptor": {
     "lean": [

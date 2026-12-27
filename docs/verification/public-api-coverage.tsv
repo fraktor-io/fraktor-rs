@@ -310,6 +310,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::exe
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::kind_after_registration(is_default_id: bool, existing: Option<DispatcherKindTag>, pinned: bool) -> DispatcherKindTag	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_fallback_throughput(own: Option<u32>, builtin: Option<u32>, default_own: Option<u32>, default_registered: Option<u32>, manual_default: u32) -> u32	dispatcher-fallback-executor
 pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_kind(is_default_id: bool, is_builtin_non_default: bool, configured: Option<DispatcherKindTag>) -> Option<DispatcherKindTag>	gap-actor-domain
+pub const fn fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy::resolve_throughput_deadline(own: Option<Duration>, default_own: Option<Duration>) -> Option<Duration>	dispatcher-throughput-deadline
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::inhabitants(&self) -> u64	dispatcher-lifecycle
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::is_live(&self) -> bool	dispatcher-lifecycle
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::new() -> Self	dispatcher-lifecycle

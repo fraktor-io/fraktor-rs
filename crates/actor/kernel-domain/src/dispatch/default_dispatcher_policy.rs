@@ -16,7 +16,10 @@
 
 //! Pure policy for default-dispatcher registration, kind lookup, bootstrap
 //! override, and actor placement when `default-dispatcher` is `Pinned`
-//! (`Dispatchers.scala:270`, #1566).
+//! (`Dispatchers.scala:270`, #1566), and for the settings that a dispatcher
+//! takes from the default one.
+
+use core::time::Duration;
 
 use super::{ActorExecutorPlacement, DispatcherKindTag, ExecutionContextTarget};
 
@@ -30,6 +33,10 @@ mod tests;
 pub struct DefaultDispatcherPolicy;
 
 impl DefaultDispatcherPolicy {
+  /// The shortest `throughput-deadline-time` that counts as a deadline, in
+  /// nanoseconds: one millisecond (`AbstractDispatcher.scala:372`).
+  const MIN_THROUGHPUT_DEADLINE_NANOS: u128 = 1_000_000;
+
   /// Returns the resulting [`DispatcherKindTag`] after registering an executor
   /// (`pinned = true` for `with_pinned`, `pinned = false` for `with_executor`).
   ///
@@ -183,6 +190,23 @@ impl DefaultDispatcherPolicy {
       value
     } else {
       manual_default
+    }
+  }
+
+  /// Resolves the `throughput-deadline-time` of a dispatcher that shares its
+  /// executor, or none when its runs have no deadline.
+  ///
+  /// The time of the dispatcher itself (`own`) goes ahead of the one of the
+  /// default dispatcher (`default_own`, `Dispatchers.scala:218-232`). Only the
+  /// chosen time is judged: one under a millisecond is no deadline
+  /// (`AbstractDispatcher.scala:372`), so an `own` of zero turns the deadline of
+  /// the default dispatcher off.
+  #[must_use]
+  pub const fn resolve_throughput_deadline(own: Option<Duration>, default_own: Option<Duration>) -> Option<Duration> {
+    let chosen = if own.is_some() { own } else { default_own };
+    match chosen {
+      | Some(time) if time.as_nanos() >= Self::MIN_THROUGHPUT_DEADLINE_NANOS => Some(time),
+      | _ => None,
     }
   }
 }

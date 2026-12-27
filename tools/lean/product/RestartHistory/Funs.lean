@@ -3572,7 +3572,7 @@ def dispatch.creation_join.CreationJoin.of
         else ok dispatch.creation_join.CreationJoin.Race
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::clone]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:9-28:14
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:9-31:14
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCloneClone.clone
@@ -3582,7 +3582,7 @@ def
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:9-28:14 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:9-31:14 -/
 @[reducible]
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCloneClone
@@ -3593,7 +3593,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:16-28:20 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:16-31:20 -/
 @[reducible]
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreMarkerCopy
@@ -3604,7 +3604,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy> for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:22-28:31
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:22-31:31
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCmpPartialEqDefaultDispatcherPolicy.eq
@@ -3615,7 +3615,7 @@ def
   ok true
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy> for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:22-28:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:22-31:31 -/
 @[reducible]
 impl_def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCmpPartialEqDefaultDispatcherPolicy
@@ -3629,7 +3629,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:22-28:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:22-31:31 -/
 @[reducible]
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreMarkerStructuralPartialEq
@@ -3638,7 +3638,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 28:33-28:35 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 31:33-31:35 -/
 @[reducible]
 impl_def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCmpEq :
@@ -3649,8 +3649,16 @@ impl_def
     dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::MIN_THROUGHPUT_DEADLINE_NANOS]
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 38:2-38:56 -/
+@[global_simps, irreducible]
+def
+  dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS
+  : Std.U128 :=
+  1000000#u128
+
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::kind_after_registration]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 40:2-58:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 47:2-65:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.kind_after_registration
@@ -3685,7 +3693,7 @@ def
         ok dispatch.dispatcher_kind_tag.DispatcherKindTag.CallingThread
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_kind]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 65:2-82:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 72:2-89:3
     Visibility: public -/
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_kind
   (is_default_id : Bool) (is_builtin_non_default : Bool)
@@ -3703,7 +3711,7 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_kind
   | some _ => ok configured
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::allows_bootstrap_override]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 91:2-103:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 98:2-110:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.allows_bootstrap_override
@@ -3718,7 +3726,7 @@ def
        else ok (¬ has_shared_executor)
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::actor_placement]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 108:2-116:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 115:2-123:3
     Visibility: public -/
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
   (has_shared_executor : Bool) (has_pinned_executor : Bool) :
@@ -3735,7 +3743,7 @@ def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.actor_placement
     else ok dispatch.actor_executor_placement.ActorExecutorPlacement.Manual
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::execution_context_target]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 127:2-157:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 134:2-164:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.execution_context_target
@@ -3839,7 +3847,7 @@ def
               dispatch.execution_context_target.ExecutionContextTarget.NoExecutor
 
 /-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_fallback_throughput]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 169:2-187:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 176:2-194:3
     Visibility: public -/
 def
   dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_fallback_throughput
@@ -3860,6 +3868,27 @@ def
       | some value => ok value
     | some value => ok value
   | some value => ok value
+
+/-- [fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::{fraktor_actor_kernel_domain::dispatch::default_dispatcher_policy::DefaultDispatcherPolicy}::resolve_throughput_deadline]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs', lines 205:2-211:3
+    Visibility: public -/
+def
+  dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.resolve_throughput_deadline
+  (own : Option core.time.Duration) (default_own : Option core.time.Duration) :
+  Result (Option core.time.Duration)
+  := do
+  let b := core.option.Option.is_some own
+  let chosen ← if b
+                 then ok own
+                 else ok default_own
+  match chosen with
+  | none => ok none
+  | some time =>
+    let i ← core.time.Duration.as_nanos time
+    if i >=
+      dispatch.default_dispatcher_policy.DefaultDispatcherPolicy.MIN_THROUGHPUT_DEADLINE_NANOS
+    then ok chosen
+    else ok none
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 22:9-22:14
