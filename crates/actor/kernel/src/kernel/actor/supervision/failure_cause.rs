@@ -17,7 +17,7 @@
 //! The value a failure raised, as a supervisor sees it.
 
 use alloc::{string::String, vec::Vec};
-use core::any::{Any, TypeId};
+use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use fraktor_actor_kernel_domain::event::{CauseClass, CausePayload, StackTraceDecision};
@@ -213,16 +213,33 @@ impl FailureCause {
   /// Returns whether a log event leaves out the stack trace of this cause, as
   /// `Logging.stackTraceFor` does for a `NoStackTrace` (Logging.scala:1165-1174).
   pub(crate) fn leaves_out_stack_trace(&self) -> bool {
-    StackTraceDecision::leaves_out(self.cause_type().map(str::as_bytes), self.kind().to_domain(), self.payload())
+    StackTraceDecision::leaves_out(self.kind().to_domain(), self.payload())
   }
 
-  /// Returns which of the kernel's own exceptions the value of this cause is.
+  /// Returns which of the kernel's own exceptions the value of this cause is, or
+  /// the recorded type where the value itself was not kept.
   fn payload(&self) -> CausePayload {
     if self.is::<ActorKilledError>() {
       CausePayload::ActorKilled
     } else if self.is::<DeathPactException>() {
       CausePayload::DeathPact
     } else if self.is::<AskTimeoutException>() {
+      CausePayload::AskTimeout
+    } else {
+      self.cause_type().map_or(CausePayload::Other, Self::payload_of_type)
+    }
+  }
+
+  /// Returns which of the kernel's own exceptions the Rust type `type_name` is.
+  ///
+  /// The whole path is compared, so a type of an application that only shares
+  /// the last segment is another one.
+  pub(crate) fn payload_of_type(type_name: &str) -> CausePayload {
+    if type_name == any::type_name::<ActorKilledError>() {
+      CausePayload::ActorKilled
+    } else if type_name == any::type_name::<DeathPactException>() {
+      CausePayload::DeathPact
+    } else if type_name == any::type_name::<AskTimeoutException>() {
       CausePayload::AskTimeout
     } else {
       CausePayload::Other

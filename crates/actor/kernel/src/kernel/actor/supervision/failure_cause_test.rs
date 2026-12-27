@@ -20,7 +20,7 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::{error::Error, iter};
+use core::{any, error::Error, iter};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
@@ -232,9 +232,16 @@ fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
 }
 
 #[test]
-fn a_recorded_type_name_is_the_class_before_the_kind_and_the_value() {
-  for (type_name, leaves_out) in [("my::Boom", false), ("my::AskTimeoutException", true)] {
-    let link = CauseLink::thrown_with_type(FailureKind::Killed, None, Some(type_name), None);
+fn a_recorded_type_tells_the_exception_by_its_whole_path() {
+  for (type_name, leaves_out) in [
+    ("app::Boom", false),
+    ("app::AskTimeoutException", false),
+    ("app::ActorKilledError", false),
+    (any::type_name::<AskTimeoutException>(), true),
+    (any::type_name::<ActorKilledError>(), true),
+    (any::type_name::<DeathPactException>(), true),
+  ] {
+    let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, None, Some(type_name), None);
     let cause = FailureCause::from_chain(vec![link]);
     assert_eq!((cause.class_name(), cause.leaves_out_stack_trace()), (Some(type_name), leaves_out));
   }

@@ -3851,12 +3851,15 @@
   "stack-trace-decision": {
     "lean": [
       "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
-      "tools/lean/product/LogStackTrace/Proofs.lean#class_of_a_path",
+      "tools/lean/product/LogStackTrace/Proofs.lean#a_path_is_no_class",
       "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
       "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
       "tools/lean/product/LogStackTrace/Proofs.lean#name_decides_as_the_class"
     ],
-    "scope": "For every byte slice the decision is whether the class that the text names, the last segment of its leading path, is Error.NoCause, ActorKilledException (or the Rust name of its value), DeathPactException, or AskTimeoutException, the NoStackTrace causes of Pekko that a log event can carry. The class depends neither on the module before it nor on the text after it. For every recorded type name or none, every SupervisionFailureKind, and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor: a recorded name decides alone, or else the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace."
+    "quint": [
+      "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
+    ],
+    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly Error.NoCause, ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
   },
   "std-out-logger-format": {
     "pbt": [

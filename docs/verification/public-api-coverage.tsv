@@ -378,6 +378,7 @@ pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_warn(
 pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::after_dissociation(self, removed_classifier: bool) -> Self	actor-event-bus-notifications
 pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::emits_unregister_debug(self, debug_enabled: bool) -> bool	actor-event-bus-notifications
 pub const fn fraktor_actor_kernel_domain::event::NotificationSequence::processes_notifications(self) -> bool	actor-event-bus-notifications
+pub const fn fraktor_actor_kernel_domain::event::StackTraceDecision::leaves_out(kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::from_epoch_millis(timestamp: i64) -> Self	utc-from-epoch
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::hours(&self) -> i64	stored-value
 pub const fn fraktor_actor_kernel_domain::event::UtcTimeOfDay::millis(&self) -> i64	stored-value
@@ -4422,8 +4423,7 @@ pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule_refu
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::shutdown_timer_fired(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
-pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::is_no_stack_trace(cause: &[u8]) -> bool	stack-trace-decision
-pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::leaves_out(type_name: Option<&[u8]>, kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
+pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::is_no_stack_trace(name: &[u8]) -> bool	stack-trace-decision
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order

@@ -19,10 +19,11 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
-use core::any::{Any, TypeId};
+use core::any::{self, Any, TypeId};
 use core::fmt;
 
 use fraktor_actor_kernel_domain::event::StackTraceDecision;
+use fraktor_actor_kernel_domain::supervision::SupervisionFailureKind;
 use fraktor_actor_port::execution_host;
 
 use crate::kernel::actor::logging::empty_mdc;
@@ -32,7 +33,7 @@ use crate::kernel::actor::logging::log_level::LogLevel;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
-use crate::kernel::actor::supervision::{CauseReadBusy, ErrorCause, FailureCause};
+use crate::kernel::actor::supervision::{ActorError, CauseReadBusy, ErrorCause, FailureCause};
 use crate::kernel::sync::Arc;
 
 /// An error event.
@@ -100,13 +101,14 @@ impl Error {
   /// Creates an error event whose cause is `cause`.
   ///
   /// Mirrors `Error(cause, logSource, logClass, message)`; the name of the
-  /// cause stands in for the `Throwable` itself.
+  /// cause stands in for the `Throwable` itself. The type of `cause` decides
+  /// whether the event has a stack trace, and its `Debug` text does not.
   pub fn with_cause<C>(cause: C, log_source: String, log_class: i32, message: &str) -> Self
   where
     C: fmt::Debug,
   {
     let cause_name = format!("{:?}", cause);
-    let cause_stack_trace = stack_trace_of(&cause_name);
+    let cause_stack_trace = stack_trace_of(any::type_name::<C>());
     Self {
       origin: EventOrigin::now(),
       cause: Some(cause_name),
@@ -196,7 +198,7 @@ impl Error {
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
     let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
     let cause_message = cause.message().map(ToString::to_string);
-    let cause_stack_trace = if cause.leaves_out_stack_trace() { None } else { capture_stack_trace() };
+    let cause_stack_trace = stack_trace_of_failure(cause);
     Self {
       origin: EventOrigin::now(),
       cause: cause_name,
@@ -225,7 +227,11 @@ impl Error {
     C: fmt::Debug + fmt::Display + Send + Sync + 'static,
   {
     let cause_name = format!("{:?}", cause);
-    let cause_stack_trace = stack_trace_of(&cause_name);
+    let value: &(dyn Any + Send + Sync) = cause.as_ref();
+    let cause_stack_trace = match value.downcast_ref::<ActorError>() {
+      | Some(error) => stack_trace_of_failure(&FailureCause::from_actor_error(error.clone())),
+      | None => stack_trace_of(any::type_name::<C>()),
+    };
     let nested_cause = ErrorCause::own_cause(cause.as_ref()).cloned().map(FailureCause::from_actor_error);
     Self {
       origin: EventOrigin::now(),
@@ -406,11 +412,23 @@ impl LogEvent for Error {
   }
 }
 
-/// Captures the caller's stack for the cause named `cause`, or returns `None`
-/// for a cause whose class is a `NoStackTrace` in Pekko, and on a host that
-/// cannot walk its stack.
-fn stack_trace_of(cause: &str) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
-  if StackTraceDecision::is_no_stack_trace(cause.as_bytes()) {
+/// Captures the caller's stack for a cause of the class `name`, the simple name
+/// of an exception of Pekko or the full name of a Rust type, or returns `None`
+/// for a `NoStackTrace` of Pekko, and on a host that cannot walk its stack.
+fn stack_trace_of(name: &str) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
+  let payload = FailureCause::payload_of_type(name);
+  if StackTraceDecision::is_no_stack_trace(name.as_bytes())
+    || StackTraceDecision::leaves_out(SupervisionFailureKind::MessageHandling, payload)
+  {
+    return None;
+  }
+  capture_stack_trace()
+}
+
+/// Captures the caller's stack for `cause`, or returns `None` as
+/// [`stack_trace_of`] does.
+fn stack_trace_of_failure(cause: &FailureCause) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
+  if cause.leaves_out_stack_trace() {
     return None;
   }
   capture_stack_trace()
