@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Owned payload delivery through actor reference sources with and without backpressure.
+
 extern crate fraktor_actor;
 
 #[allow(dead_code, reason = "the actor interop tests share helpers and each uses only a part of them")]

@@ -87,6 +87,9 @@ impl StreamError {
   /// (`ExecutionHost::catch`, design §2.3).
   ///
   /// On hosts that cannot unwind (`no_std`), a panic is not caught and aborts as usual.
+  ///
+  /// # Errors
+  /// Returns the panic as a stream error if the host catches it, or an error if the host skips the function.
   pub fn catching<R>(body: impl FnOnce() -> R) -> Result<R, Self> {
     let mut body = Some(body);
     let mut result = None;

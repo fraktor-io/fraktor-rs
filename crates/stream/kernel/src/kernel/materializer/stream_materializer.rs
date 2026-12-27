@@ -311,6 +311,9 @@ impl StreamMaterializer {
   /// with an isolated [`StageTimerRegistry`]. If hosting any island fails midway through
   /// materialization, every previously spawned island actor is stopped and every island's timer
   /// registry is cleared before returning the error.
+  ///
+  /// # Errors
+  /// Returns an error if an island cannot start, a boundary cannot attach, or the materialized value has the wrong type.
   pub fn materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError> {
     let value = self.run_islands(graph.traversal(), graph.attributes(), graph.root_attributes(), None)?;
     ClosedGraph::typed(value)
@@ -622,6 +625,9 @@ impl StreamMaterializer {
   /// Creates and retains a [`FanoutPublisherBridge`] configured from merged attributes
   /// (`self.default_attributes().and(attrs)`), wiring both materializer `shutdown()` abort
   /// and `advance_subscription_timeouts` monitoring.
+  ///
+  /// # Errors
+  /// Returns an error if the buffer sizes are invalid or the materializer has shut down.
   pub fn create_fanout_publisher<T: Clone + Send + Sync + 'static>(
     &self,
     attrs: &Attributes,

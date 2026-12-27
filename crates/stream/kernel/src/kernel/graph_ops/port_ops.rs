@@ -36,22 +36,34 @@ impl<'a, T> PortOps<'a, T> {
   }
 
   /// Wires the outlet to `inlet` (`~>`).
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
   pub fn to(self, inlet: Inlet<T>) -> Result<(), GraphWiringError> {
     self.builder.connect(self.outlet, inlet)
   }
 
   /// Wires the outlet through a flow and continues at its output.
+  ///
+  /// # Errors
+  /// Returns a wiring error if either port is unknown or already connected.
   pub fn via<O>(self, flow: &FlowShape<T, O>) -> Result<PortOps<'a, O>, GraphWiringError> {
     self.builder.connect(self.outlet, flow.inlet())?;
     Ok(PortOps::new(self.builder, flow.outlet()))
   }
 
   /// Wires the outlet to the lowest free inlet of `junction` (`~>` on a fan-in shape).
+  ///
+  /// # Errors
+  /// Returns a wiring error if no inlet is free or the outlet cannot connect to it.
   pub fn to_fan_in(self, junction: &UniformFanInShape<T>) -> Result<Inlet<T>, GraphWiringError> {
     self.builder.connect_to_fan_in(self.outlet, junction)
   }
 
   /// Rejects attributes on chained port operations (`Graph.scala:1944-1951`).
+  ///
+  /// # Errors
+  /// Always returns `GraphWiringError::PortOpsAttributes`.
   pub fn with_attributes(self, _attributes: Attributes) -> Result<Self, GraphWiringError> {
     Err(GraphWiringError::PortOpsAttributes)
   }

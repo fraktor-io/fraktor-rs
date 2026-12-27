@@ -22,15 +22,24 @@ use crate::kernel::error::StreamError;
 /// Callbacks invoked on a stage's input port (`stage/GraphStage.scala`).
 pub trait InHandler: Send {
   /// Invoked when an upstream element has been pushed and is ready to be grabbed.
+  ///
+  /// # Errors
+  /// Returns a stream error if the handler cannot process the incoming element.
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError>;
 
   /// Invoked when upstream completes normally.
+  ///
+  /// # Errors
+  /// Returns a stream error if the handler cannot finish after upstream completion.
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     cx.complete_stage();
     Ok(())
   }
 
   /// Invoked when upstream fails with `error`.
+  ///
+  /// # Errors
+  /// Returns a stream error if the handler itself fails while processing the upstream error.
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
     cx.fail_stage(error);
     Ok(())

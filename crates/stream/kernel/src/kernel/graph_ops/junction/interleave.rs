@@ -47,6 +47,9 @@ pub struct Interleave<T> {
 
 impl<T> Interleave<T> {
   /// Creates an interleave with `input_ports` inputs (`Interleave.apply`, `Graph.scala:449-454`).
+  ///
+  /// # Errors
+  /// Returns an error if the input count or segment size is zero or exceeds `u32::MAX`.
   pub fn new(input_ports: usize, segment_size: usize, eager_close: bool) -> Result<Self, JunctionConfigError> {
     let ports = u32::try_from(input_ports).map_err(|_| JunctionConfigError::TooManyPorts(input_ports))?;
     let segment = u32::try_from(segment_size).map_err(|_| JunctionConfigError::SegmentSizeTooLarge(segment_size))?;

@@ -93,6 +93,9 @@ impl IslandTracking {
 
   /// Exits the current child island and adds its consumed slots to the parent's `skipped_slots`
   /// (`PhasedFusingActorMaterializer.scala:260-273`).
+  ///
+  /// # Errors
+  /// Returns an error if there is no child island to exit or the parent's skipped slot count overflows.
   pub fn exit_island(&mut self) -> Result<IslandCursor, StreamError> {
     if self.stack.len() <= 1 {
       return Err(StreamError::from_message("cannot exit root island"));
@@ -110,6 +113,9 @@ impl IslandTracking {
 
   /// Assigns the next global inlet slot to the current island and returns its local slot index
   /// (`PhasedFusingActorMaterializer.scala:275-322`).
+  ///
+  /// # Errors
+  /// Returns an error if the global offset precedes the next local slot.
   pub fn wire_in(&mut self) -> Result<u32, StreamError> {
     let cursor = self.current_island();
     let local_slot =
@@ -123,6 +129,9 @@ impl IslandTracking {
 
   /// Wires an outlet in the current island to `target_global_slot` and returns `true` iff
   /// both endpoints belong to the same island and fuse directly.
+  ///
+  /// # Errors
+  /// Returns an error if no island owns the target slot yet.
   pub fn wire_out_is_fused(&mut self, target_global_slot: u32) -> Result<bool, StreamError> {
     Ok(self.wire_out(target_global_slot)? == WireLocality::SameIslandFused)
   }
@@ -130,6 +139,9 @@ impl IslandTracking {
   /// Wires an outlet in the current island to a target global slot, classifying whether
   /// the connection fuses directly or requires an async boundary
   /// (`PhasedFusingActorMaterializer.scala:332-405`).
+  ///
+  /// # Errors
+  /// Returns an error if no island owns the target slot yet.
   pub fn wire_out(&mut self, target_global_slot: u32) -> Result<WireLocality, StreamError> {
     self.wire_between(self.current_island().island_id, target_global_slot)
   }

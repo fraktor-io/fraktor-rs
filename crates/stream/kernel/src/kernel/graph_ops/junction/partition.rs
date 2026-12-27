@@ -52,6 +52,9 @@ pub struct Partition<T> {
 
 impl<T: Send + 'static> Partition<T> {
   /// Creates a partition with `output_ports` outputs (`Partition.apply`, `Graph.scala:849`).
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn new(
     output_ports: usize,
     partitioner: impl Fn(&T) -> i64 + Send + Sync + 'static,
@@ -60,6 +63,9 @@ impl<T: Send + 'static> Partition<T> {
   }
 
   /// Creates a partition whose partitioner may fail; failures go through the supervision decider.
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn try_new(
     output_ports: usize,
     partitioner: impl Fn(&T) -> Result<i64, StreamError> + Send + Sync + 'static,

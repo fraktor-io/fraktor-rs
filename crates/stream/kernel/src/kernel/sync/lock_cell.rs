@@ -51,6 +51,9 @@ impl<T> LockCell<T> {
   }
 
   /// Runs `section` with exclusive access to the inner value and returns its result.
+  ///
+  /// # Panics
+  /// Panics if the lock returns without running the critical section.
   pub fn with<R>(&self, section: impl FnOnce(&mut T) -> R) -> R {
     let mut section = Some(section);
     let mut result = None;

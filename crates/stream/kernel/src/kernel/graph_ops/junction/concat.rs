@@ -45,6 +45,9 @@ pub struct Concat<T> {
 
 impl<T> Concat<T> {
   /// Creates a concat with `input_ports` inputs (`Concat(inputPorts, detachedInputs = false)`).
+  ///
+  /// # Errors
+  /// Returns an error if the port count is zero or exceeds `u32::MAX`.
   pub fn new(input_ports: usize) -> Result<Self, JunctionConfigError> {
     JunctionConfigError::port_count(input_ports)?;
     Ok(Self { input_ports, _marker: PhantomData })

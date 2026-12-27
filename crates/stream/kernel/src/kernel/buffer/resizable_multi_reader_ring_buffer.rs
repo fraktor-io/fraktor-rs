@@ -124,6 +124,9 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
 
   /// Attempts to write `elem` into the ring buffer, doubling capacity and rebasing cursors
   /// if needed. Returns `Err(elem)` without dropping `elem` when full at `max_size`.
+  ///
+  /// # Errors
+  /// Returns the element if the ring is full at its maximum capacity.
   pub fn try_write(&mut self, elem: T) -> Result<(), T> {
     let cap = self.slots.len();
     if self.len() == cap {
@@ -148,6 +151,9 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
 
   /// Reads the next element for `cursor` and returns `(element, reclaimed_slots)` so callers
   /// holding a lock can drop reclaimed elements after releasing the lock.
+  ///
+  /// # Errors
+  /// Returns an error if the cursor is unknown or has no element to read.
   pub fn read_reclaiming(&mut self, cursor: RingCursor) -> Result<(T, Vec<T>), StreamError>
   where
     T: Clone,
@@ -172,6 +178,9 @@ impl<T> ResizableMultiReaderRingBuffer<T> {
   }
 
   /// Reads the next element for `cursor` and advances `read_ix` to the oldest active cursor.
+  ///
+  /// # Errors
+  /// Returns an error if the cursor is unknown or has no element to read.
   pub fn read(&mut self, cursor: RingCursor) -> Result<T, StreamError>
   where
     T: Clone,

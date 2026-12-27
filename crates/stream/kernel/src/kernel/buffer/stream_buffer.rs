@@ -53,6 +53,9 @@ pub trait StreamBuffer<T>: Send {
   fn capacity(&self) -> usize;
 
   /// Appends `elem` to the tail of the buffer, failing if full.
+  ///
+  /// # Errors
+  /// Returns an error if the buffer cannot accept another element.
   fn enqueue(&mut self, elem: T) -> Result<(), StreamError>;
 
   /// Removes and returns the head element, or `None` if empty.
