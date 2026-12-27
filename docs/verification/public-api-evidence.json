@@ -6620,7 +6620,7 @@
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
     ],
-    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, defer and defer_async, a rejected write, a full internal stash, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
+    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, persist_all, persist_all_async, defer and defer_async, a rejected write, a full internal stash, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
   },
   "persistence-classic-context-operations": {
     "pbt": [

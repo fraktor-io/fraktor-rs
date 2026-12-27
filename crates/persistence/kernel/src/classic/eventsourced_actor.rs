@@ -30,7 +30,7 @@ use fraktor_persistence_domain::effector::EventsourcedMode;
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{
-  pending_handler_invocation::PendingHandlerInvocation,
+  pending_handler_invocation::{ActiveHandler, PendingHandlerInvocation},
   runtime_state::{RecoveryTick, RedeliveryTickMessage, RuntimeState},
   CommandContext, EventsourcedError, PersistentActorBehavior, RecoveryContext, RecoveryEvent, RecoveryTimedOutError,
 };
@@ -317,6 +317,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         });
         self.state.cancel_all_timers();
         self.state.mode = EventsourcedMode::Stopped;
+        self.state.clear_pending_invocations();
         let self_ref = context.self_ref();
         context.stop(&self_ref);
         called
@@ -348,20 +349,35 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   /// Runs the handler of the front invocation. A panic becomes an error, so that the caller completes
   /// the invocation before it fails, as the `catch` of Pekko does (`Eventsourced.scala:886-891,913-918`).
   fn invoke_front_handler(&mut self, context: &mut ActorContext<'_>, payload: Message) -> Result<(), ActorError> {
-    let handler = self.state.pending_invocations.front_mut().and_then(PendingHandlerInvocation::take_handler);
-    handler.map_or(Ok(()), |handler| {
-      catch_panic(|| handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload))
-    })
+    let Some(active) = self.state.pending_invocations.front_mut().and_then(PendingHandlerInvocation::take_handler)
+    else {
+      return Ok(());
+    };
+    // Catch inside the invocation so even a panic reaches flush and completion
+    // before supervision (Eventsourced.scala:855-857,881-892,909-918).
+    match active {
+      | ActiveHandler::Once(handler) => {
+        catch_panic(|| handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload))
+      },
+      | ActiveHandler::Shared(mut handler) => {
+        let res =
+          catch_panic(|| handler(&mut self.behavior, &mut CommandContext::new(context, &mut self.state), payload));
+        if let Some(front) = self.state.pending_invocations.front_mut() {
+          front.restore_shared(handler);
+        }
+        res
+      },
+    }
   }
 
-  /// Pops the front invocation. `processingCommands` only unstashes after it
+  /// Completes one event of the front invocation. `processingCommands` only unstashes after it
   /// (`Eventsourced.scala:961-964`): a stashing invocation that an async handler added takes effect
   /// with the next command (`Eventsourced.scala:954-959`). `persistingEvents` counts the stashing
   /// invocations down and unstashes when none is left (`Eventsourced.scala:979-993`).
   fn on_write_message_complete(&mut self, context: &mut ActorContext<'_>, err: bool) {
-    let invocation = self.state.pending_invocations.pop_front();
+    let was_stashing = self.state.complete_front_invocation();
     if self.state.mode == EventsourcedMode::PersistingEvents {
-      if invocation.is_some_and(|invocation| invocation.is_stashing()) {
+      if was_stashing {
         self.state.pending_stashing_persist_invocations =
           EventsourcedMode::on_stashing_complete(self.state.pending_stashing_persist_invocations);
       }
@@ -524,6 +540,7 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
     self.state.unstash_internally(context, true);
     context.unstash_all();
     self.state.flush_journal_batch(context);
+    self.state.clear_pending_invocations();
     let message = message.map(restart_message);
     self.behavior.pre_restart(context, reason, message.as_ref())
   }
@@ -538,6 +555,7 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
     self.state.return_recovery_permit(context);
     self.state.unstash_internally(context, true);
     context.unstash_all();
+    self.state.clear_pending_invocations();
     self.behavior.post_stop(context)
   }
 }
