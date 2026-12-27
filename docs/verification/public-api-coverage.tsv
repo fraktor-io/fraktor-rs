@@ -410,6 +410,9 @@ pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::d
 pub const fn fraktor_actor_kernel_domain::executor::WorkerCountDecision::decide(input: WorkerCountInput) -> Self	worker-count
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
+pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
+pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
+pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
 pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerFailureClass::allowlist_class(self) -> Option<&'a str>	circuit-breaker-registry-allowlist
 pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::failure_count(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::max_failures(&self) -> u32	data-value
@@ -4247,15 +4250,15 @@ pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::o
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::settings(&self) -> CircuitBreakerSettings	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::succeed(&self)	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_exponential_backoff(&self, max_reset_timeout: Duration) -> Self	circuit-breaker
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_random_factor(&self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::with_random_factor(&self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError::completion(cause: Option<Self>) -> Self	circuit-breaker-registry-allowlist
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerFailureError::new<E: Error + Send + Sync + 'static>(error: E) -> Self	circuit-breaker-registry-allowlist
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::message(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::new(remaining_duration: Duration) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenError::with_message(remaining_duration: Duration, message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::backoff_candidate(&self, current: Duration, draw: f64) -> Option<Duration>	circuit-breaker
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff_factor(mut self, factor: f64) -> Result<Self, CircuitBreakerSettingsError>	data-value
-pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	data-value
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff_factor(mut self, factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
+pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_random_factor(mut self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError>	circuit-breaker-factors
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersConfig::with_section(mut self, id: impl Into<String>, config: CircuitBreakerConfig) -> Self	circuit-breaker-registry-configuration
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker::upgrade(&self) -> Option<CircuitBreaker>	circuit-breaker-weak-handle
 pub fn fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture::on_complete(self, callback: impl FnOnce(Result<T, ActorError>) + Send + 'static, executor: Arc<dyn TaskExecutor>)	detached-future
@@ -4515,7 +4518,7 @@ pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::pipe(self) -> AskPipe
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::reply(&mut self) -> AskCompletionAction	ask-lifecycle
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::settled(outcome: AskOutcomeKind) -> Self	ask-lifecycle-settled
 pub fn fraktor_actor_kernel_domain::pattern::AskLifecycle::terminate_system(&mut self) -> bool	ask-lifecycle
-pub fn fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::resolve(configured: Option<Self>, min_backoff: Duration, max_backoff: Duration, random_factor_bits: u64) -> Result<Self, BackoffOptionsRejection>	backoff-options
+pub fn fraktor_actor_kernel_domain::pattern::BackoffResetPolicy::resolve(configured: Option<Self>, min_backoff: Duration, max_backoff: Duration, random_factor: BackoffFactor) -> Result<Self, BackoffOptionsRejection>	backoff-options
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::admit(&mut self) -> bool	circuit-breaker-machine
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_failed(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
 pub fn fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine::call_succeeded(&mut self, origin: CircuitBreakerPhase) -> Option<CircuitBreakerPhase>	circuit-breaker-machine
@@ -11480,6 +11483,7 @@ pub struct fraktor_actor_kernel_domain::fsm::FsmMachineState	fsm-transition
 pub struct fraktor_actor_kernel_domain::fsm::FsmTerminationDecision	fsm-transition
 pub struct fraktor_actor_kernel_domain::fsm::FsmTransitionDecision	fsm-transition
 pub struct fraktor_actor_kernel_domain::pattern::AskLifecycle	ask-lifecycle
+pub struct fraktor_actor_kernel_domain::pattern::BackoffFactor	backoff-factor-range
 pub struct fraktor_actor_kernel_domain::pattern::CircuitBreakerMachine	circuit-breaker-machine
 pub struct fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff	circuit-breaker-backoff
 pub struct fraktor_actor_kernel_domain::receive_timeout::ReceiveTimeoutState	gap-actor-domain

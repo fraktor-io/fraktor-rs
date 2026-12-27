@@ -1,0 +1,20 @@
+import BackoffFactorRange.Proofs
+
+#print axioms BackoffFactorRange.Proofs.unit_interval_iff_bits
+#print axioms BackoffFactorRange.Proofs.from_one_upwards_iff_bits
+#print axioms BackoffFactorRange.Proofs.is_random_factor_returns
+#print axioms BackoffFactorRange.Proofs.is_exponential_backoff_factor_returns
+#print axioms BackoffFactorRange.Proofs.is_random_factor_refines
+#print axioms BackoffFactorRange.Proofs.is_exponential_backoff_factor_refines
+#print axioms BackoffFactorRange.Proofs.from_bits_keeps_the_bits
+#print axioms BackoffFactorRange.Proofs.nan_is_no_factor
+#print axioms BackoffFactorRange.Proofs.one_is_the_largest_random_factor
+#print axioms BackoffFactorRange.Proofs.minus_zero_is_a_random_factor
+#print axioms BackoffFactorRange.Proofs.one_is_the_smallest_exponential_backoff_factor
+#print axioms BackoffFactorRange.Proofs.infinity_is_an_exponential_backoff_factor
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_excludes_one_as_random_factor
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_refuses_minus_zero
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_accepts_not_a_number_as_random_factor
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_excludes_one
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_refuses_infinity
+#print axioms BackoffFactorRange.Proofs.refutes_mutant_accepts_not_a_number

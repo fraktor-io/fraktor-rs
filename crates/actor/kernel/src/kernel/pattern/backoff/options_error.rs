@@ -20,7 +20,7 @@ use core::error::Error;
 use core::fmt;
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::pattern::{BackoffOptionsRejection, BackoffResetPolicy};
+use fraktor_actor_kernel_domain::pattern::{BackoffFactor, BackoffOptionsRejection, BackoffResetPolicy};
 
 /// The options of a backoff supervisor break one of its preconditions.
 ///
@@ -60,15 +60,14 @@ impl BackoffOptionsError {
     max_backoff: Duration,
     random_factor: f64,
   ) -> Result<BackoffResetPolicy, Self> {
-    BackoffResetPolicy::resolve(configured, min_backoff, max_backoff, random_factor.to_bits()).map_err(|rejection| {
-      match rejection {
-        | BackoffOptionsRejection::ZeroMinBackoff => Self::ZeroMinBackoff,
-        | BackoffOptionsRejection::MaxBackoffBelowMin => Self::MaxBackoffBelowMin { min_backoff, max_backoff },
-        | BackoffOptionsRejection::RandomFactorOutOfRange => Self::RandomFactorOutOfRange(random_factor),
-        | BackoffOptionsRejection::ResetBackoffOutOfRange(reset_backoff) => {
-          Self::ResetBackoffOutOfRange { reset_backoff, min_backoff, max_backoff }
-        },
-      }
+    let factor = BackoffFactor::from_bits(random_factor.to_bits());
+    BackoffResetPolicy::resolve(configured, min_backoff, max_backoff, factor).map_err(|rejection| match rejection {
+      | BackoffOptionsRejection::ZeroMinBackoff => Self::ZeroMinBackoff,
+      | BackoffOptionsRejection::MaxBackoffBelowMin => Self::MaxBackoffBelowMin { min_backoff, max_backoff },
+      | BackoffOptionsRejection::RandomFactorOutOfRange => Self::RandomFactorOutOfRange(random_factor),
+      | BackoffOptionsRejection::ResetBackoffOutOfRange(reset_backoff) => {
+        Self::ResetBackoffOutOfRange { reset_backoff, min_backoff, max_backoff }
+      },
     })
   }
 }

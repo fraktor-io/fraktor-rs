@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::pattern::BackoffFactor;
+
 use super::CircuitBreakerSettingsError;
 
 /// The settings of a circuit breaker.
@@ -90,7 +92,7 @@ impl CircuitBreakerSettings {
   /// when the factor is below 1.0 or NaN, as Pekko's constructor `require`s
   /// (`CircuitBreaker.scala:145`).
   pub fn with_exponential_backoff_factor(mut self, factor: f64) -> Result<Self, CircuitBreakerSettingsError> {
-    if factor.is_nan() || factor < 1.0 {
+    if !BackoffFactor::from_bits(factor.to_bits()).is_exponential_backoff_factor() {
       return Err(CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(factor));
     }
     self.exponential_backoff_factor = factor;
@@ -107,7 +109,7 @@ impl CircuitBreakerSettings {
   /// factor is outside 0.0 to 1.0 or NaN, as Pekko's constructor `require`s
   /// (`CircuitBreaker.scala:146`).
   pub fn with_random_factor(mut self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError> {
-    if !(0.0..=1.0).contains(&random_factor) {
+    if !BackoffFactor::from_bits(random_factor.to_bits()).is_random_factor() {
       return Err(CircuitBreakerSettingsError::RandomFactorOutOfRange(random_factor));
     }
     self.random_factor = random_factor;

@@ -10115,6 +10115,138 @@ def pattern.awaiter_poll.AwaiterPoll.Insts.CoreCmpEq {W : Type _}
     corecmpEqInst
 }
 
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::ONE_BITS]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 25:0-25:44 -/
+@[global_simps, irreducible]
+def pattern.backoff_factor.ONE_BITS : Std.U64 := 4607182418800017408#u64
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::INFINITY_BITS]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 29:0-29:49 -/
+@[global_simps, irreducible]
+def pattern.backoff_factor.INFINITY_BITS : Std.U64 := 9218868437227405312#u64
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::NEGATIVE_ZERO_BITS]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 32:0-32:54 -/
+@[global_simps, irreducible]
+def pattern.backoff_factor.NEGATIVE_ZERO_BITS : Std.U64 :=
+  9223372036854775808#u64
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::clone]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:9-39:14
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.Insts.CoreCloneClone.clone
+  (self : pattern.backoff_factor.BackoffFactor) :
+  Result pattern.backoff_factor.BackoffFactor
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:9-39:14 -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor.Insts.CoreCloneClone :
+  core.clone.Clone pattern.backoff_factor.BackoffFactor := {
+  clone := pattern.backoff_factor.BackoffFactor.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:16-39:20 -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor.Insts.CoreMarkerCopy :
+  core.marker.Copy pattern.backoff_factor.BackoffFactor := {
+  cloneInst := pattern.backoff_factor.BackoffFactor.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:22-39:27
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.Insts.CoreFmtDebug.fmt
+  (self : pattern.backoff_factor.BackoffFactor) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr "BackoffFactor") dyn
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:22-39:27 -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor.Insts.CoreFmtDebug : core.fmt.Debug
+  pattern.backoff_factor.BackoffFactor := {
+  fmt := pattern.backoff_factor.BackoffFactor.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor> for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:29-39:38
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.Insts.CoreCmpPartialEqBackoffFactor.eq
+  (self : pattern.backoff_factor.BackoffFactor)
+  (other : pattern.backoff_factor.BackoffFactor) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor> for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:29-39:38 -/
+@[reducible]
+impl_def
+  pattern.backoff_factor.BackoffFactor.Insts.CoreCmpPartialEqBackoffFactor :
+  core.cmp.PartialEq pattern.backoff_factor.BackoffFactor
+  pattern.backoff_factor.BackoffFactor := {
+  eq :=
+    pattern.backoff_factor.BackoffFactor.Insts.CoreCmpPartialEqBackoffFactor.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    pattern.backoff_factor.BackoffFactor.Insts.CoreCmpPartialEqBackoffFactor
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:29-39:38 -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq pattern.backoff_factor.BackoffFactor := {
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:40-39:42
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : pattern.backoff_factor.BackoffFactor) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_factor::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 39:40-39:42 -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor.Insts.CoreCmpEq : core.cmp.Eq
+  pattern.backoff_factor.BackoffFactor := {
+  partialEqInst :=
+    pattern.backoff_factor.BackoffFactor.Insts.CoreCmpPartialEqBackoffFactor
+  assert_fields_are_eq :=
+    pattern.backoff_factor.BackoffFactor.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::from_bits]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 45:2-47:3
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.from_bits
+  (bits : Std.U64) : Result pattern.backoff_factor.BackoffFactor := do
+  ok bits
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::is_random_factor]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 53:2-55:3
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.is_random_factor
+  (self : pattern.backoff_factor.BackoffFactor) : Result Bool := do
+  if self <= pattern.backoff_factor.ONE_BITS
+  then ok true
+  else ok (self = pattern.backoff_factor.NEGATIVE_ZERO_BITS)
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::{fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor}::is_exponential_backoff_factor]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 61:2-63:3
+    Visibility: public -/
+def pattern.backoff_factor.BackoffFactor.is_exponential_backoff_factor
+  (self : pattern.backoff_factor.BackoffFactor) : Result Bool := do
+  if pattern.backoff_factor.ONE_BITS <= self
+  then ok (self <= pattern.backoff_factor.INFINITY_BITS)
+  else ok false
+
 /-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}::clone]:
     Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:9-26:14
     Visibility: public -/
@@ -10278,19 +10410,8 @@ def pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpEq :
     pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
-/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::ONE_BITS]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 29:0-29:44 -/
-@[global_simps, irreducible]
-def pattern.backoff_reset_policy.ONE_BITS : Std.U64 := 4607182418800017408#u64
-
-/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::NEGATIVE_ZERO_BITS]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 32:0-32:54 -/
-@[global_simps, irreducible]
-def pattern.backoff_reset_policy.NEGATIVE_ZERO_BITS : Std.U64 :=
-  9223372036854775808#u64
-
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::clone]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:9-38:14
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:9-31:14
     Visibility: public -/
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone.clone
   (self : pattern.backoff_reset_policy.BackoffResetPolicy) :
@@ -10299,7 +10420,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:9-38:14 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:9-31:14 -/
 @[reducible]
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone :
   core.clone.Clone pattern.backoff_reset_policy.BackoffResetPolicy := {
@@ -10308,7 +10429,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:16-38:20 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:16-31:20 -/
 @[reducible]
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreMarkerCopy :
   core.marker.Copy pattern.backoff_reset_policy.BackoffResetPolicy := {
@@ -10317,7 +10438,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreMarkerCopy :
 }
 
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::fmt]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:22-38:27
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:22-31:27
     Visibility: public -/
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug.fmt
   (self : pattern.backoff_reset_policy.BackoffResetPolicy)
@@ -10334,7 +10455,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug.fmt
     core.fmt.Formatter.debug_struct_field1_finish f (toStr "Auto") __self_01
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:22-38:27 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:22-31:27 -/
 @[reducible]
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug :
   core.fmt.Debug pattern.backoff_reset_policy.BackoffResetPolicy := {
@@ -10342,7 +10463,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug :
 }
 
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy> for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::eq]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:29-31:38
     Visibility: public -/
 def
   pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy.eq
@@ -10364,7 +10485,7 @@ def
   else ok false
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy> for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:29-31:38 -/
 @[reducible]
 impl_def
   pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy
@@ -10377,7 +10498,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:29-31:38 -/
 @[reducible]
 def
   pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreMarkerStructuralPartialEq
@@ -10386,7 +10507,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::assert_fields_are_eq]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:40-38:42
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:40-31:42
     Visibility: public -/
 def
   pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq.assert_fields_are_eq
@@ -10394,7 +10515,7 @@ def
   ok ()
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:40-38:42 -/
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 31:40-31:42 -/
 @[reducible]
 def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq :
   core.cmp.Eq pattern.backoff_reset_policy.BackoffResetPolicy := {
@@ -10404,21 +10525,13 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq :
     pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq.assert_fields_are_eq
 }
 
-/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::is_unit_factor]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 87:2-89:3 -/
-def pattern.backoff_reset_policy.BackoffResetPolicy.is_unit_factor
-  (bits : Std.U64) : Result Bool := do
-  if bits <= pattern.backoff_reset_policy.ONE_BITS
-  then ok true
-  else ok (bits = pattern.backoff_reset_policy.NEGATIVE_ZERO_BITS)
-
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::resolve]:
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 58:2-84:3
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 48:2-74:3
     Visibility: public -/
 def pattern.backoff_reset_policy.BackoffResetPolicy.resolve
   (configured : Option pattern.backoff_reset_policy.BackoffResetPolicy)
   (min_backoff : core.time.Duration) (max_backoff : core.time.Duration)
-  (random_factor_bits : Std.U64) :
+  (random_factor : pattern.backoff_factor.BackoffFactor) :
   Result (core.result.Result pattern.backoff_reset_policy.BackoffResetPolicy
     pattern.backoff_options_rejection.BackoffOptionsRejection)
   := do
@@ -10438,8 +10551,7 @@ def pattern.backoff_reset_policy.BackoffResetPolicy.resolve
         pattern.backoff_options_rejection.BackoffOptionsRejection.MaxBackoffBelowMin)
     else
       let b2 ←
-        pattern.backoff_reset_policy.BackoffResetPolicy.is_unit_factor
-          random_factor_bits
+        pattern.backoff_factor.BackoffFactor.is_random_factor random_factor
       if b2
       then
         match configured with

@@ -1,16 +1,11 @@
 import BackoffOptions.Proofs
 
-#print axioms BackoffOptions.Proofs.unit_interval_iff_bits
-#print axioms BackoffOptions.Proofs.is_unit_factor_refines
-#print axioms BackoffOptions.Proofs.one_is_the_largest_factor
-#print axioms BackoffOptions.Proofs.negative_zero_is_a_factor
 #print axioms BackoffOptions.Proofs.resolve_refines
 #print axioms BackoffOptions.Proofs.outcome_unique
 #print axioms BackoffOptions.Proofs.default_resets_after_the_minimum_backoff
 #print axioms BackoffOptions.Proofs.default_reset_is_never_refused
 #print axioms BackoffOptions.Proofs.manual_reset_is_kept
 #print axioms BackoffOptions.Proofs.manual_reset_is_never_refused
-#print axioms BackoffOptions.Proofs.refutes_mutant_factor_first
-#print axioms BackoffOptions.Proofs.refutes_mutant_manual_default
-#print axioms BackoffOptions.Proofs.refutes_mutant_exclusive_one
-#print axioms BackoffOptions.Proofs.refutes_mutant_refuses_negative_zero
+#print axioms BackoffOptions.Proofs.refutes_mutant_checks_factor_first
+#print axioms BackoffOptions.Proofs.refutes_mutant_defaults_to_manual_reset
+#print axioms BackoffOptions.Proofs.refutes_mutant_ignores_reset_bounds
