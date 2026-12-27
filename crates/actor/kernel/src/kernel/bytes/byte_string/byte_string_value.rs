@@ -41,7 +41,7 @@ pub(crate) struct ByteChunk {
   len: usize,
 }
 
-// The array under a chunk: a shared array, or the buffer a builder handed over
+// The array under a chunk: a shared array, or an owned buffer handed over
 // without copying, whose capacity can pass the bytes it holds.
 #[derive(Clone, Debug)]
 enum Backing {
@@ -135,6 +135,23 @@ impl ByteChunk {
 pub struct ByteString {
   // Never holds an empty chunk.
   chunks: Vec<ByteChunk>,
+}
+
+impl From<Vec<u8>> for ByteString {
+  /// Takes ownership of the buffer without copying its bytes.
+  ///
+  /// An empty buffer yields an empty byte string. Otherwise the bytes share
+  /// the original allocation, including any spare capacity.
+  /// Where Pekko's `ByteString.fromArrayUnsafe` relies on the caller to stop mutating the array
+  /// (`ByteString.scala:96,120,560`), Rust transfers ownership, and spare capacity in a non-empty
+  /// buffer makes [`Self::is_compact`] false. [`Self::compact`] returns an exact copy in that case.
+  fn from(buffer: Vec<u8>) -> Self {
+    if buffer.is_empty() {
+      Self::empty()
+    } else {
+      Self { chunks: vec![ByteChunk::from_buffer(buffer)] }
+    }
+  }
 }
 
 impl ByteString {

@@ -128,7 +128,7 @@ impl TcpConnectionPort for RecordingTcpPort {
 
 #[derive(Debug, Default)]
 struct EndpointRecord {
-  chunks: Vec<Vec<u8>>,
+  chunks: Vec<ByteString>,
   outlet_completed: bool,
   downstream_cancelled: bool,
   failed: bool,
@@ -158,7 +158,7 @@ struct ProbeSink {
 impl InHandler for ProbeSink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let bytes = cx.grab::<ByteString>(IN)?;
-    self.endpoints.lock().unwrap().chunks.push(bytes.to_vec());
+    self.endpoints.lock().unwrap().chunks.push(bytes);
     Ok(())
   }
 
@@ -466,7 +466,7 @@ impl Harness {
       finished,
       resumes: rec.resume_readings,
       polls: rec.polls,
-      chunks: self.endpoints.lock().unwrap().chunks.clone(),
+      chunks: self.endpoints.lock().unwrap().chunks.iter().map(ByteString::to_vec).collect(),
       writes: rec.writes.clone(),
       closes: rec.closes.iter().map(|command| format!("{command:?}")).collect(),
     }
@@ -504,6 +504,22 @@ fn replay_demand(fixture: &str) -> Result<(), Box<(usize, DemandOutput, DemandOu
     }
   }
   Ok(())
+}
+
+#[test]
+fn io_tcp_delivers_the_received_allocation_to_the_sink() {
+  let mut harness = Harness::new(true);
+  harness.apply_action("connected");
+  harness.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
+  harness.drain();
+
+  let buffer = b"payload".to_vec();
+  let original = buffer.as_ptr();
+  harness.poll_batch([TcpConnectionEvent::Received(buffer)]);
+  let sink = harness.endpoints.lock().unwrap();
+  let bytes = sink.chunks[0].as_byte_slices().next().unwrap();
+  assert_eq!(bytes.as_ptr(), original);
+  assert_eq!(bytes, b"payload");
 }
 
 #[test]

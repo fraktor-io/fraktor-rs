@@ -352,7 +352,7 @@ impl TlsStageCore {
     let mut alert = Vec::new();
     let sent = self.codec.as_mut().is_some_and(|codec| port_call(|| codec.wrap(&[], &mut alert)).is_ok());
     if sent && !alert.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
-      if let Err(refused) = cx.emit(CIPHER_OUT, ByteString::from_array(&alert, 0, alert.len())) {
+      if let Err(refused) = cx.emit(CIPHER_OUT, ByteString::from(alert)) {
         return cx.fail_stage(StreamError::from_protocol(refused));
       }
     }

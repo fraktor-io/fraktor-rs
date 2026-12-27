@@ -169,7 +169,7 @@ impl TcpConnectionCore {
             conn.resume_reading();
           }
         } else if cx.is_available_out(OUT) {
-          let bytes = ByteString::from_array(&data, 0, data.len());
+          let bytes = ByteString::from(data);
           cx.push(OUT, bytes).map_err(StreamError::from_protocol)?;
         }
       },
