@@ -627,6 +627,16 @@ impl WeakActorSystem {
     Executor::lend(&self.upgrade(), |executor| executor.unwatch(watcher, target));
   }
 
+  /// Tells every actor of this system that has remote references that the node at `address` is
+  /// gone.
+  ///
+  /// Mirrors `AddressTerminatedTopic(system).publish`, which the remote and the cluster watcher
+  /// call (`RemoteWatcher.scala:205-208`). As in Pekko this is internal.
+  #[doc(hidden)]
+  pub fn publish_address_terminated(&self, address: Address) {
+    Executor::lend(&self.upgrade(), |executor| executor.publish_address_terminated(address));
+  }
+
   /// Asks `target` to stop. Its watchers are told once it has stopped.
   ///
   /// Mirrors `ActorSystem.stop` reached through a non-owning handle, which is

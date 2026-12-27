@@ -240,6 +240,9 @@ impl SharedTables {
         }
       }
     }
+    let watchers = watched_by.iter().map(|(_, watcher)| watcher);
+    let released = watching.iter().chain(&outside_watching).chain(watchers);
+    self.maintain_address_terminated(reference, fn_state.remote_references(), released);
     self.release_function_ref_watches(reference, outside_watching, watching);
     self.tell_non_cell_watchers(reference, watched_by, true, false);
     self.run_termination_callbacks(reference);

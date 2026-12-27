@@ -29,13 +29,6 @@ use crate::kernel::{
 };
 
 impl SharedTables {
-  /// Returns whether this executor created the function reference `watcher`
-  /// and has since stopped it. A function reference from another executor is
-  /// never judged stopped here, since only its owner knows.
-  pub(in super::super) fn is_stopped_own_function(&self, watcher: &ActorRef) -> bool {
-    watcher.owner_executor() == Some(self.id) && watcher.function_ref_state().is_some_and(|state| !state.is_live())
-  }
-
   /// Runs `work` on the tables of the system that owns `watcher`, where its
   /// system routes live, so the strong, weak and context handles of every
   /// system share one registration. A call on the owner's own run stays on it;
@@ -67,6 +60,7 @@ impl SharedTables {
     let watcher = watcher.as_actor_ref();
     if let Some(fn_state) = watcher.function_ref_state() {
       fn_state.watch_own(&watcher, target);
+      self.maintain_address_terminated(&watcher, fn_state.remote_references(), [target]);
     }
     self.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
     target.clone()
@@ -81,7 +75,11 @@ impl SharedTables {
 
   fn function_ref_unwatch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    let still_watched = watcher.function_ref_state().is_some_and(|state| state.unwatch_own(&watcher, target));
+    let still_watched = watcher.function_ref_state().is_some_and(|state| {
+      let still_watched = state.unwatch_own(&watcher, target);
+      self.maintain_address_terminated(&watcher, state.remote_references(), [target]);
+      still_watched
+    });
     if !still_watched {
       self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
     }

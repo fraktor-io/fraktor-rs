@@ -25,6 +25,7 @@ pub(crate) mod actor_ref_provider;
 pub mod actor_selection;
 pub mod actor_system;
 pub mod address;
+mod address_terminated;
 mod behavior_stack;
 mod classic_actor_system_provider;
 pub mod dead_letter;
@@ -65,6 +66,7 @@ mod watch_with_stash_mbt_test;
 
 pub use actor_context::ActorContext;
 pub use actor_identity::ActorIdentity;
+pub(crate) use address_terminated::AddressTerminated;
 pub(crate) use behavior_stack::BehaviorStack;
 pub(crate) use behavior_stack::Running;
 pub use classic_actor_system_provider::ClassicActorSystemProvider;

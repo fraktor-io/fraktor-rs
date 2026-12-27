@@ -131,6 +131,15 @@
     ],
     "scope": "\u505c\u6b62\u958b\u59cb\u3068\u505c\u6b62\u5b8c\u4e86\u3092\u533a\u5225\u3057\u3001\u516c\u958b\u72b6\u614b\u3068\u7d42\u4e86 Future \u3092\u5404\u30b9\u30c6\u30c3\u30d7\u3067\u7167\u5408\u3059\u308b\u3002\u30eb\u30fc\u30c8\u30ac\u30fc\u30c7\u30a3\u30a2\u30f3\u304c\u5931\u6557\u3057\u305f\u5f8c\u306f\u7d42\u4e86 Future \u304c\u5b8c\u4e86\u305b\u305a\u3001\u505c\u6b62\u3057\u305f\u5f8c\u306f\u5b8c\u4e86\u3059\u308b\u3053\u3068\u3082\u3001\u7d42\u4e86\u306e\u5951\u7d04\u306e\u30e2\u30c7\u30eb\u3068\u7167\u5408\u3059\u308b\uff08#2688\uff09\u3002"
   },
+  "address-terminated-topic": {
+    "mbt": [
+      "address-terminated"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/address_terminated_impl.qnt#invariant"
+    ],
+    "scope": "publish_address_terminated tells every actor and function reference that watches a remote reference, or is watched by one, that the node at an address is gone. A watcher ends each watch on that node with at most one Terminated, confirms only the end of a child, forgets its watchers there, and is no subscriber any more once it has no remote reference."
+  },
   "ask-awaiter": {
     "lean": [
       "tools/lean/product/AskAwaiter/Proofs.lean#poll_refines",

@@ -1455,6 +1455,54 @@
       "qnt_closure_hash": "ba842397d867c25d413b8e7548067744f1478f3d410a5c32a8253c63871855cc",
       "itf_json_hash": "6d48bd8103da622d16ed72dee838a8c3f8d2a171da56536276fc4656867be595"
     },
+    "address_terminated_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "c1cb40137fb51ce52d546c7b15b61c103458fbf84379e8d02df99592b5d9c1e4"
+    },
+    "address_terminated_impl/address_terminated_rejects_each_mutant_dead-watcher-stays": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_dead-watcher-stays.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "4dbc8f9a2af641f0f94a06b08166a72270d5e66b59c2e77ef040959829a5dabd"
+    },
+    "address_terminated_impl/address_terminated_rejects_each_mutant_child-is-not-confirmed": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_child-is-not-confirmed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "24abaaf1cae088aaaf79e90d33596e1b1105ebeb36a24bd29c59f2c1b64ddd30"
+    },
+    "address_terminated_impl/address_terminated_rejects_each_mutant_stopped-watcher-stays-subscribed": {
+      "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+      "trace": "itf-cache/traces/address_terminated_impl/address_terminated_rejects_each_mutant_stopped-watcher-stays-subscribed.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x37848",
+      "max_samples": 25,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "cba92c9ce394065cb40c54efb839d2ad6dc96234f6c22726eaa7c493075ccf3f",
+      "itf_json_hash": "896924de2d7e9cd6f1c0786f9f47f3aeaff0abbb60456710a442192076a04146"
+    },
     "after_timeout_contract/afterDroppedRunningTest": {
       "spec": "crates/actor/kernel/specs/interface/after_timeout_contract.qnt",
       "trace": "itf-cache/traces/after_timeout_contract/afterDroppedRunningTest.itf.json",

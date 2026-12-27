@@ -23,6 +23,7 @@ mod all_for_one_children;
 mod cell_setup;
 mod creation_failure;
 mod frame;
+mod remote_references;
 mod supervision_sends;
 mod watching;
 
@@ -31,5 +32,6 @@ pub(super) use all_for_one_children::AllForOneChildren;
 pub(super) use cell_setup::CellSetup;
 pub(super) use creation_failure::CreationFailure;
 pub(crate) use frame::CellFrame;
+pub(crate) use remote_references::RemoteReferences;
 pub(super) use supervision_sends::SupervisionSends;
 pub(crate) use watching::{Registration, Watching};

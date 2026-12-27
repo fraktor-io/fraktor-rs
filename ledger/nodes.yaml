@@ -1618,7 +1618,7 @@ nodes:
     module: actor-tests
     class: AddressTerminatedTopicBenchSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -1629,14 +1629,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
-  goal: null
+    crate: fraktor-actor
+    test_file: crates/actor/bundle/tests/address_terminated_topic_bench_spec.rs
+  goal: AddressTerminatedTopicBenchSpec
+  verified_against: v2.0.0
 - id: actor-tests/src/test/java/org/apache/pekko/actor/AddressTest.java
   name: actor-tests:AddressTest
   kind: test

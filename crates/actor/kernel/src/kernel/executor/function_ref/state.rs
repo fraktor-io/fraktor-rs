@@ -19,11 +19,13 @@
 use alloc::vec::Vec;
 use core::mem;
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::watch_outcome::FunctionWatchOutcome;
 use super::watch_state::{FunctionStopWatches, FunctionWatchState};
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::executor::cell::RemoteReferences;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
 
@@ -39,12 +41,22 @@ mod tests;
 /// handles outside the lock.
 pub(crate) struct FunctionRefState {
   watch: LockCell<FunctionWatchState>,
+  /// Counts all tables of `watch`, inside its lock.
+  remote: RemoteReferences,
 }
 
 impl FunctionRefState {
   /// Creates live watch state for a newly created `FunctionRef`.
   pub(crate) fn new(locks: &dyn LockFactory) -> Self {
-    Self { watch: LockCell::new(locks.new_lock(), "FunctionRefState::watch", FunctionWatchState::new()) }
+    Self {
+      watch: LockCell::new(locks.new_lock(), "FunctionRefState::watch", FunctionWatchState::new()),
+      remote: RemoteReferences::new(),
+    }
+  }
+
+  /// Returns how many remote references this one watches or is watched by.
+  pub(in super::super) const fn remote_references(&self) -> &RemoteReferences {
+    &self.remote
   }
 
   /// Returns whether this function reference has not yet been taken by stop.
@@ -70,6 +82,7 @@ impl FunctionRefState {
         state.watching_self = true;
       } else if !state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)) {
         state.watching.push(target.clone());
+        self.remote.add(target);
       }
     });
   }
@@ -82,6 +95,7 @@ impl FunctionRefState {
       state.watching_self &= !is_self;
       let dropped: Vec<_> =
         state.watching.extract_if(.., |watched| SharedTables::same_watch_target(watched, target)).collect();
+      dropped.iter().for_each(|watched| self.remote.remove(watched));
       let still_watched = state.outside_watching.iter().any(|watched| SharedTables::same_watch_target(watched, target));
       (dropped, still_watched)
     });
@@ -103,6 +117,7 @@ impl FunctionRefState {
         return false;
       }
       state.outside_watching.push(target.clone());
+      self.remote.add(target);
       true
     })
   }
@@ -114,6 +129,7 @@ impl FunctionRefState {
     let (dropped, still_watched) = self.watch.with(|state| {
       let dropped: Vec<_> =
         state.outside_watching.extract_if(.., |watched| SharedTables::same_watch_target(watched, target)).collect();
+      dropped.iter().for_each(|watched| self.remote.remove(watched));
       let still_watched = state.is_watching(target, is_self);
       (dropped, still_watched)
     });
@@ -142,6 +158,7 @@ impl FunctionRefState {
             .iter()
             .any(|(held, held_watcher)| SharedTables::same_watch_target(held, &watchee) && held_watcher == &watcher)
           {
+            self.remote.add(&watcher);
             state.watched_by.push((watchee, watcher));
           }
           FunctionWatchOutcome::Done
@@ -157,6 +174,7 @@ impl FunctionRefState {
             .iter()
             .any(|(held, held_watcher)| SharedTables::same_watch_target(held, &watchee) && held_watcher == &watcher)
         {
+          self.remote.add(&watcher);
           state.watched_by.push((watchee, watcher));
         }
         FunctionWatchOutcome::Done
@@ -190,6 +208,7 @@ impl FunctionRefState {
       let mut dropped = Vec::new();
       for pair in mem::take(&mut state.watched_by) {
         if SharedTables::same_watch_target(&pair.0, watchee) && &pair.1 == watcher {
+          self.remote.remove(&pair.1);
           dropped.push(pair);
         } else {
           kept.push(pair);
@@ -210,6 +229,7 @@ impl FunctionRefState {
       let through_function = state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, actor));
       let position = state.outside_watching.iter().position(|watched| SharedTables::same_watch_target(watched, actor));
       let removed = position.map(|index| state.outside_watching.remove(index));
+      removed.iter().for_each(|watched| self.remote.remove(watched));
       (state.live, through_function, removed)
     });
     let had_outside = removed.is_some();
@@ -220,6 +240,23 @@ impl FunctionRefState {
   /// Atomically marks this function reference stopped and extracts all watches
   /// and watchers to release and notify outside the lock (`Take`).
   pub(crate) fn take_on_stop(&self) -> Option<FunctionStopWatches> {
-    self.watch.with(FunctionWatchState::take_on_stop)
+    self.watch.with(|state| {
+      let taken = state.take_on_stop()?;
+      let (watching, outside_watching, watched_by) = &taken;
+      let watchers = watched_by.iter().map(|(_, watcher)| watcher);
+      watching.iter().chain(outside_watching).chain(watchers).for_each(|reference| self.remote.remove(reference));
+      Some(taken)
+    })
+  }
+
+  /// Takes the watchers on the node at `address`, which is gone, and returns them with every
+  /// target on it (`ActorRef.scala:936-950`).
+  pub(in super::super) fn address_terminated(&self, address: &Address) -> (Vec<(ActorRef, ActorRef)>, Vec<ActorRef>) {
+    self.watch.with(|state| {
+      let dead: Vec<_> = state.watched_by.extract_if(.., |(_, watcher)| watcher.is_at(address)).collect();
+      dead.iter().for_each(|(_, watcher)| self.remote.remove(watcher));
+      let targets = state.outside_watching.iter().chain(&state.watching);
+      (dead, targets.filter(|target| target.is_at(address)).cloned().collect())
+    })
   }
 }

@@ -30,6 +30,7 @@ use core::{
   time::Duration,
 };
 
+use fraktor_actor_kernel_domain::actor::Address;
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::{Clock, DeadLetterTrampoline};
@@ -294,6 +295,13 @@ impl ActorSystem {
   /// `ask` reply address.
   pub fn watch(&mut self, watcher: &ActorRef, target: &ActorRef) {
     Executor::lend(&self.executor, |executor| executor.watch(watcher, target));
+  }
+
+  /// Tells every actor of this system that has remote references that the node at `address` is
+  /// gone, as [`WeakActorSystem::publish_address_terminated`] does.
+  #[doc(hidden)]
+  pub fn publish_address_terminated(&self, address: Address) {
+    Executor::lend(&self.executor, |executor| executor.publish_address_terminated(address));
   }
 
   /// Returns whether the actor behind `target` has ended.

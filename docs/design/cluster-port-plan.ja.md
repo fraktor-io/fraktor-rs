@@ -260,7 +260,7 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 | remote のシリアライザ | ほとんどがある | 残りは #2803 と #445 |
 | 配置の scope | `Scope` の種類は `Local` の 1 つだけ（`crates/actor/kernel/src/kernel/actor/deploy/scope.rs:27-31`） | #445 の Sub-issue の #2501：scope を開き、直列化する。#455：それに従って動く |
 | typed の receptionist | typed のシステムは、`ReceptionistSetup` で差し替えない限り、ローカルのものを始める（`Receptionist::create`） | #2502：`ReceptionistSetup`。Pekko が試験用と書いている差し替えである。provider に応じて `ClusterReceptionist` を選ぶこと（`internal/receptionist/ReceptionistImpl.scala:27-51`）と、receptionist のメッセージを使えるようにすることは、T3（9 節）で行う |
-| `AddressTerminated` | actor の kernel には `Terminated` の印はあるが、メッセージ、トピック、購読が無い | #2503 |
+| `AddressTerminated` | actor の kernel は、遠隔のアクターを監視する者を購読させ、アドレスが公開されると監視を終わらせる（`ActorSystem::publish_address_terminated`）。公開する者がまだいない | #2804：公開する遠隔の監視役 |
 | 遠隔の監視者 | 判定と配り分けはあるが（`crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs:142-196`）、それを動かす actor が無い | #2804。Draft の #3267 が、この actor を足す |
 | 隔離のイベント | `ThisActorSystemQuarantinedEvent` は、戻り値かクロージャへの引数として渡るだけで（`crates/remote/kernel/src/kernel/quarantine/inbound_quarantined_handler.rs:51-70`）、event stream には誰も出さない。このシステムが相手を隔離したときの、Pekko の `QuarantinedEvent` は無い | #453 が 1 つ目のイベントを出す（[コメント](https://github.com/fraktor-io/fraktor-rs/issues/453#issuecomment-7978025006)）。2 つ目も #453 が出す（[コメント](https://github.com/fraktor-io/fraktor-rs/issues/453#issuecomment-7985566060)）。split brain resolver が 1 つ目を、cluster daemon が 2 つ目を購読する |
 | 遠隔のノードの識別 | `UniqueAddress` の uid は `u64` で、順序が無い（`crates/remote/kernel/src/kernel/control/unique_address.rs:28-31`） | クラスタはこの型を使い、順序を足す（6.1 節） |

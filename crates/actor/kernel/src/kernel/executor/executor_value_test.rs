@@ -49,6 +49,8 @@ use crate::kernel::tests::UnwindCatcher;
 
 mod actor_creation_mbt_test;
 mod actor_liveness_mbt_test;
+mod address_terminated_mbt_test;
+mod address_terminated_test;
 #[cfg(all(feature = "test-support", feature = "blocking-api"))]
 mod balancing_notice_mbt_test;
 mod boundary_turn_mbt_test;
@@ -198,7 +200,7 @@ impl SharedTables {
   }
 
   /// Returns whether `watcher` watches `target`, by the table of the actor in
-  /// its slot, the per-`FunctionRef` state, or the table of non-cell references.
+  /// its slot or the per-`FunctionRef` state.
   pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
     let key = target.watch_key();
     if let Some(mailbox) = watcher.mailbox_endpoint() {
@@ -207,11 +209,7 @@ impl SharedTables {
     if let Some(fn_state) = watcher.function_ref_state() {
       return self.owns(watcher) && fn_state.is_watching_outside(target);
     }
-    self.inner.with(|s| {
-      s.non_cell_watching
-        .iter()
-        .any(|entry| &entry.watcher == watcher && Self::same_watch_target(&entry.watchee, target))
-    })
+    false
   }
 
   fn notify_non_cell_watchers(&self, target: &ActorRef, existence_confirmed: bool, address_terminated: bool) {
@@ -5224,7 +5222,7 @@ mod stage4a {
   }
 
   #[test]
-  fn inline_decide_queries_parent_non_cell_watching_rather_than_failed_child_cell() {
+  fn inline_decide_queries_parent_watching_rather_than_failed_child_cell() {
     let mut system = with_catcher("InlineDecideWatching");
     let observed = Arc::new(Mutex::new(Vec::<bool>::new()));
     let observed_in_decider = Arc::clone(&observed);
@@ -5263,7 +5261,7 @@ mod stage4a {
     system.run_until_idle();
     assert_eq!(*observed.lock().unwrap(), vec![false]);
 
-    // Now parent (/system) watches child via non_cell_watching -> must report true.
+    // Now parent (/system) watches child -> must report true.
     system.executor_for_test().watch(&guardian, &child);
     system.run_until_idle();
     child.tell("boom", child.clone());

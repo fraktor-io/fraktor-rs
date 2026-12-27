@@ -21,7 +21,7 @@ use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::test_support::ActorControl;
 use crate::kernel::actor::{
   timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg},
-  Identify, Kill, PoisonPill, Terminated,
+  AddressTerminated, Identify, Kill, PoisonPill, Terminated,
 };
 use crate::kernel::message::{AutoReceivedKind, Message};
 
@@ -59,6 +59,9 @@ impl MessageKind {
   pub(super) fn of_type(payload_type: TypeId) -> Self {
     if payload_type == TypeId::of::<Terminated>() {
       return Self::AutoReceived(AutoReceivedKind::Terminated);
+    }
+    if payload_type == TypeId::of::<AddressTerminated>() {
+      return Self::AutoReceived(AutoReceivedKind::AddressTerminated);
     }
     if payload_type == TypeId::of::<Kill>() {
       return Self::AutoReceived(AutoReceivedKind::Kill);

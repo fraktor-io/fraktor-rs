@@ -22,8 +22,10 @@ use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::mem;
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
 
+use super::RemoteReferences;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::executor::{TerminatedNotice, WatchKey};
 use crate::kernel::message::Message;
@@ -63,11 +65,18 @@ pub(crate) enum Registration {
 /// What a method takes out is dropped by its caller, outside the lock.
 pub(crate) struct Watching {
   tables: SetOnce<LockCell<WatchTables>>,
+  /// Counts the watched actors of `tables`, inside its lock, and the watchers of the cell.
+  remote: RemoteReferences,
 }
 
 impl Watching {
   pub(crate) const fn new() -> Self {
-    Self { tables: SetOnce::new() }
+    Self { tables: SetOnce::new(), remote: RemoteReferences::new() }
+  }
+
+  /// Returns how many remote references the actor watches or is watched by.
+  pub(crate) const fn remote_references(&self) -> &RemoteReferences {
+    &self.remote
   }
 
   /// Returns the tables, which the first caller makes. Of two that come at the same time
@@ -93,6 +102,7 @@ impl Watching {
       | Entry::Vacant(slot) => {
         if let Some(watched) = watched.take() {
           slot.insert(watched);
+          self.remote.add(watchee);
         }
         Registration::New
       },
@@ -100,15 +110,35 @@ impl Watching {
     })
   }
 
+  /// Takes the watch of `key` out of `tables`, and counts it out.
+  fn take(&self, tables: &mut WatchTables, key: &WatchKey) -> Option<Watched> {
+    tables.watching.remove(key).inspect(|(watchee, _)| self.remote.remove(watchee))
+  }
+
   /// Takes the watch of `key` out.
   pub(crate) fn remove(&self, key: &WatchKey) -> Option<Watched> {
-    self.tables.get()?.with(|tables| tables.watching.remove(key))
+    self.tables.get()?.with(|tables| self.take(tables, key))
   }
 
   /// Takes every watch out.
   pub(crate) fn take_all(&self) -> Vec<Watched> {
-    let watching = self.tables.get().map(|tables| tables.with(|tables| mem::take(&mut tables.watching)));
+    let watching = self.tables.get().map(|tables| {
+      tables.with(|tables| {
+        tables.watching.values().for_each(|(watchee, _)| self.remote.remove(watchee));
+        mem::take(&mut tables.watching)
+      })
+    });
     watching.unwrap_or_default().into_values().collect()
+  }
+
+  /// Returns the watched actors on the node at `address`.
+  pub(crate) fn watched_at(&self, address: &Address) -> Vec<ActorRef> {
+    let watched = self.tables.get().map(|tables| {
+      tables.with(|tables| {
+        tables.watching.values().map(|(watchee, _)| watchee).filter(|watchee| watchee.is_at(address)).cloned().collect()
+      })
+    });
+    watched.unwrap_or_default()
   }
 
   /// Moves the watch of `key` to the notices that are not taken yet, in one step. So an
@@ -116,7 +146,7 @@ impl Watching {
   /// returns the watched actor with a message of its own that is not needed.
   pub(crate) fn begin_termination(&self, key: WatchKey) -> Option<Watched> {
     self.tables.get()?.with(|tables| {
-      let mut watched = tables.watching.remove(&key)?;
+      let mut watched = self.take(tables, &key)?;
       tables.terminated_queued.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(watched.1.take()));
       Some(watched)
     })
@@ -127,7 +157,7 @@ impl Watching {
     let taken = self
       .tables
       .get()
-      .map(|tables| tables.with(|tables| (tables.watching.remove(key), tables.terminated_queued.remove(key))));
+      .map(|tables| tables.with(|tables| (self.take(tables, key), tables.terminated_queued.remove(key))));
     taken.unwrap_or_default()
   }
 

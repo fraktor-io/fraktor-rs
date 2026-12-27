@@ -29,7 +29,7 @@ use crate::kernel::{
     actor_ref::next_actor_ref,
     actor_selection::ActorSelectionMessage,
     timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerMsgHeader, TimerOwnerId},
-    Identify, Kill, PoisonPill, Terminated,
+    AddressTerminated, Identify, Kill, PoisonPill, Terminated,
   },
   executor::NoOpBoundary,
   message::{AutoReceivedKind, Message},
@@ -44,13 +44,14 @@ fn auto_received<M: Any + Send + Sync>(payload: M) -> Option<AutoReceivedKind> {
   }
 }
 
-/// The cases of `ActorCell.scala:591-597`, but for `AddressTerminated`, which
-/// the kernel has no message for.
+/// The cases of `ActorCell.scala:591-597`.
 #[test]
 fn the_cell_handles_what_pekko_auto_receives() {
   let path = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "kinds"))).with_child("stopped");
   let terminated = Terminated::new(next_actor_ref(path, Arc::new(NoOpBoundary)), true, false);
 
+  let address_terminated = AddressTerminated::new(Address::new("fraktor", "peer"));
+  assert_eq!(auto_received(address_terminated), Some(AutoReceivedKind::AddressTerminated));
   assert_eq!(auto_received(PoisonPill), Some(AutoReceivedKind::PoisonPill));
   assert_eq!(auto_received(Kill), Some(AutoReceivedKind::Kill));
   assert_eq!(auto_received(Identify::new(7_i32)), Some(AutoReceivedKind::Identify));

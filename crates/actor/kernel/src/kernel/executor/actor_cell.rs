@@ -49,6 +49,7 @@ use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure, Watching}
 use super::timing::NotInfluenceSnapshot;
 use alloc::vec;
 use core::mem;
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::PanicPayload;
 
@@ -194,17 +195,33 @@ impl DeathWatch {
 
   /// Records `watcher` as watching this cell and returns the previous handle.
   pub(crate) fn insert_watched_by(&mut self, key: WatchKey, watcher: ActorRef) -> Option<ActorRef> {
-    self.watched_by.insert(key, watcher)
+    let remote = self.activity.watching().remote_references();
+    remote.add(&watcher);
+    self.watched_by.insert(key, watcher).inspect(|previous| remote.remove(previous))
   }
 
   /// Removes `key` from the watchers of this cell and returns its handle.
   pub(crate) fn remove_watched_by(&mut self, key: &WatchKey) -> Option<ActorRef> {
-    self.watched_by.remove(key)
+    self.watched_by.remove(key).inspect(|watcher| self.activity.watching().remote_references().remove(watcher))
+  }
+
+  /// Takes the watchers on the node at `address`, which is gone.
+  pub(crate) fn remove_watchers_at(&mut self, address: &Address) -> Vec<ActorRef> {
+    let dead: Vec<_> =
+      self.watched_by.extract_if(.., |_, watcher| watcher.is_at(address)).map(|(_, watcher)| watcher).collect();
+    self.count_out(&dead);
+    dead
+  }
+
+  fn count_out(&self, watchers: &[ActorRef]) {
+    watchers.iter().for_each(|watcher| self.activity.watching().remote_references().remove(watcher));
   }
 
   /// Takes every watcher, leaving none.
   pub(crate) fn take_watchers(&mut self) -> vec::Vec<ActorRef> {
-    mem::take(&mut self.watched_by).into_values().collect()
+    let watchers: Vec<_> = mem::take(&mut self.watched_by).into_values().collect();
+    self.count_out(&watchers);
+    watchers
   }
 }
 

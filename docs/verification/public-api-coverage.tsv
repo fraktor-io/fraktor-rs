@@ -3180,6 +3180,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::lookup_di
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::monotonic_clock(&self) -> Option<Arc<dyn Clock>>	stream-actor-graph-interpreter-driver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::publish_address_terminated(&self, address: Address)	address-terminated-topic
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_control_message<T: Any + ControlMessage>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
@@ -3243,6 +3244,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_ac
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::is_initialized(&self) -> bool	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::monotonic_clock(&self) -> Option<Arc<dyn Clock>>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::on_termination<F>(&self, callback: F) where F: Fn(&ActorRef) + Send + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::publish_address_terminated(&self, address: Address)	address-terminated-topic
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_failed_directly(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::read_setup<R>(&self, read: impl FnOnce(&ActorSystemSetup) -> R) -> Option<R>	restart-stash-capacity-setting
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome	gap-actor-executor
