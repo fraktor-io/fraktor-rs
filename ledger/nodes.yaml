@@ -32159,6 +32159,13 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/flow_flat_map_prefix_spec.rs
+    tests_not_counted:
+    - test: a_nested_flow_that_pulls_as_it_starts_gets_the_elements_behind_the_prefix
+      kind: auxiliary
+      reason: 'Verifies nested port storage before sub-fusing materialization when the nested flow pulls in pre_start (#1132).'
+    - test: a_nested_flow_that_cancels_as_it_starts_keeps_its_own_cause
+      kind: auxiliary
+      reason: 'Verifies nested port storage before sub-fusing materialization when the nested flow cancels in pre_start (#1132).'
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   name: stream-tests:FlowFlattenMergeSpec
