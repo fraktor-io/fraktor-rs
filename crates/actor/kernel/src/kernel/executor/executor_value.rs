@@ -2927,14 +2927,8 @@ impl SharedTables {
   /// that did not (`RoutedActorCell.scala:114-130`). Every other parent stops its
   /// children (`dungeon/FaultHandling.scala:188`, `dungeon/Children.scala:132-146`).
   fn leave_children_of_refused_head(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
-    let left: Vec<_> = children.iter().filter(|child| self.is_local(child)).cloned().collect();
     for child in self.release_leftover_children(children, &fn_refs) {
       Self::leave_running_without_parent(&child);
-    }
-    // An end of the system closes the routes before it takes `orphaned_stopping`. So it either
-    // finds the children that were recorded above, or is seen here (#3052).
-    if self.is_terminated() {
-      self.close_left_behind_end(&left);
     }
   }
 
@@ -2959,19 +2953,23 @@ impl SharedTables {
     drop(deferred);
   }
 
-  /// Records `children` in `orphaned_stopping` before any callback runs, stops
-  /// `fn_refs`, leaves a child whose start was refused as it is and aborts one that
-  /// never starts. Returns the children that have started.
-  fn release_leftover_children(&self, children: Vec<ActorRef>, fn_refs: &[ActorRef]) -> Vec<ActorRef> {
-    let (started, unstarted): (Vec<_>, Vec<_>) =
-      children.into_iter().filter(|child| self.is_local(child)).partition(Self::has_started);
-    if !started.is_empty() || !unstarted.is_empty() {
-      self.inner.with(|s| {
-        for child in started.iter().chain(unstarted.iter()) {
-          self.record_orphaned_stopping_in(s, child);
-        }
-      });
+  /// Records `children`, which no parent holds any more, in `orphaned_stopping` before any
+  /// callback runs, stops `fn_refs`, leaves a child whose start was refused as it is and
+  /// aborts one that never starts. Returns the children that have started and go on.
+  ///
+  /// Behind an end of the system nobody goes on: all of them are closed here.
+  fn release_leftover_children(&self, mut children: Vec<ActorRef>, fn_refs: &[ActorRef]) -> Vec<ActorRef> {
+    children.retain(|child| self.is_local(child));
+    if !children.is_empty() {
+      self.inner.with(|s| children.iter().for_each(|child| self.record_orphaned_stopping_in(s, child)));
+      // An end of the system closes the routes before it takes `orphaned_stopping`. So it
+      // either finds the children that were recorded above, or is seen here (#3144, #3148).
+      if self.is_terminated() {
+        self.close_left_behind_end(&children);
+        children.clear();
+      }
     }
+    let (started, unstarted): (Vec<_>, Vec<_>) = children.into_iter().partition(Self::has_started);
     for reference in fn_refs {
       self.stop_function_ref(reference);
     }
