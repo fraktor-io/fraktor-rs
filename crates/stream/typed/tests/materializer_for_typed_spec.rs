@@ -262,14 +262,14 @@ fn from_system_after_termination_returns_error() {
 
   let error = TypedMaterializer::from_system(kit.system()).err().expect("lookup after termination fails");
   assert!(
-    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::IllegalState(_))),
+    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::Spawn(_))),
     "unexpected error: {error:?}"
   );
   let error = TypedMaterializer::from_system_with_attributes(kit.system(), Attributes::name("late"))
     .err()
     .expect("lookup after termination fails");
   assert!(
-    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::IllegalState(_))),
+    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::Spawn(_))),
     "unexpected error: {error:?}"
   );
 }

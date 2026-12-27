@@ -2269,6 +2269,7 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxRequirem
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorCreationError	data-value
+pub enum fraktor_actor_kernel::kernel::actor::error::ActorSpawnError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
@@ -8135,10 +8136,12 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Finite(
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Immediate	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Infinite	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Configuration(ConfigurationError)	data-value
-pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::IllegalState(IllegalStateException)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::InvalidName(InvalidActorNameError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::RejectedExecution(RejectedExecutionError)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Spawn(ActorSpawnError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationError)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::NotAnActor { parent: ActorPath }	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::Terminating	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value

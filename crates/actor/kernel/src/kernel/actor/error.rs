@@ -21,6 +21,7 @@
 mod actor_creation_error;
 mod actor_initialization_error;
 mod actor_killed_error;
+mod actor_spawn_error;
 mod configuration_error;
 mod illegal_argument_exception;
 mod illegal_state_exception;
@@ -36,6 +37,7 @@ mod tests;
 pub use actor_creation_error::ActorCreationError;
 pub use actor_initialization_error::ActorInitializationError;
 pub use actor_killed_error::ActorKilledError;
+pub use actor_spawn_error::ActorSpawnError;
 pub use configuration_error::ConfigurationError;
 pub use illegal_argument_exception::IllegalArgumentException;
 pub use illegal_state_exception::IllegalStateException;

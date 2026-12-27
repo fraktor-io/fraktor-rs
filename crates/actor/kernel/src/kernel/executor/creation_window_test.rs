@@ -973,7 +973,7 @@ fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
 
     match refusal {
       | Err(ActorCreationError::Configuration(_)) if start_fails => {},
-      | Err(ActorCreationError::IllegalState(_)) if !start_fails => {},
+      | Err(ActorCreationError::Spawn(_)) if !start_fails => {},
       | other => panic!("{what}: {other:?}"),
     }
     let routee = made.lock().unwrap().take().expect("the pool has made its routee");

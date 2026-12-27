@@ -789,7 +789,7 @@ fn reliably_denies_creation_of_actors_while_shutting_down() {
           thread::sleep(yield_sleep);
         }
       },
-      | Err(ActorCreationError::IllegalState(_)) => {
+      | Err(ActorCreationError::Spawn(_)) => {
         failing = true;
       },
       | Err(other) => {

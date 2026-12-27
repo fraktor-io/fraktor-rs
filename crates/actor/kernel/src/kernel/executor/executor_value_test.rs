@@ -3446,6 +3446,7 @@ mod stage4a {
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::error::ActorCreationError;
   use crate::kernel::actor::error::ActorInitializationError;
+  use crate::kernel::actor::error::ActorSpawnError;
   use crate::kernel::actor::error::InvalidActorNameError;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
@@ -5128,8 +5129,9 @@ mod stage4a {
     let kid = || Node::new("kid", &log).props();
     for parent in [of_an_actor, below_system, system.dead_letters()] {
       let refusal = format!("{} is not an actor, so it cannot have children", parent.path());
-      let refused = weak.try_spawn_child(&parent, kid(), name, strategy());
-      assert_eq!(refused.unwrap_err().to_string(), refusal);
+      let refused = weak.try_spawn_child(&parent, kid(), name, strategy()).unwrap_err();
+      assert_eq!(refused.to_string(), refusal);
+      assert_eq!(refused, ActorCreationError::Spawn(ActorSpawnError::NotAnActor { parent: parent.path() }));
       let panicked = std_panic::AssertUnwindSafe(|| weak.spawn_child(&parent, kid(), name, strategy()));
       let payload = std_panic::catch_unwind(panicked).unwrap_err();
       assert_eq!(payload.downcast_ref::<String>(), Some(&refusal));
@@ -5150,7 +5152,7 @@ mod stage4a {
       system.run_until_idle();
       let refused =
         system.downgrade().try_spawn_child(&parent, Props::empty(), None, SupervisorStrategy::default_strategy());
-      assert_eq!(refused.unwrap_err().to_string(), "cannot create children while terminating or terminated");
+      assert_eq!(refused, Err(ActorCreationError::Spawn(ActorSpawnError::Terminating)));
     }
   }
 
@@ -8555,8 +8557,8 @@ fn function_ref_removal_checks_the_parent_incarnation() {
 mod actor_creation_configuration {
   use super::*;
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
+  use crate::kernel::actor::error::ActorSpawnError;
   use crate::kernel::actor::error::ConfigurationError;
-  use crate::kernel::actor::error::IllegalStateException;
   use crate::kernel::actor::setup::ActorSystemSetup;
 
   fn assert_no_actor_scheduled(executor: &Executor, actor_count: usize) {
@@ -8927,12 +8929,12 @@ mod actor_creation_configuration {
     system.run_until_idle();
     assert_eq!(
       weak.try_spawn_child(&existing, invalid, None, SupervisorStrategy::default_strategy()),
-      Err(ActorCreationError::IllegalState(IllegalStateException::terminating())),
+      Err(ActorCreationError::Spawn(ActorSpawnError::Terminating)),
     );
   }
 
   #[test]
-  fn weak_try_spawn_child_on_stopped_parent_returns_illegal_state_for_named_and_unnamed() {
+  fn weak_try_spawn_child_on_stopped_parent_is_refused_for_named_and_unnamed() {
     let mut system = ActorSystem::new("StoppedParentWeakSpawn", Arc::new(ChannelBoundary::new()));
     let parent = system.actor_of(Props::empty());
     system.run_until_idle();
@@ -8944,8 +8946,8 @@ mod actor_creation_configuration {
       let error = weak
         .try_spawn_child(&parent, Props::empty(), name, SupervisorStrategy::default_strategy())
         .expect_err("stopped parent must refuse child creation");
-      assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
-      assert!(error.is::<IllegalStateException>());
+      assert_eq!(error, ActorCreationError::Spawn(ActorSpawnError::Terminating));
+      assert!(error.is::<ActorSpawnError>());
       assert!(!error.is::<InvalidActorNameError>());
       assert!(!error.is::<ConfigurationError>());
       assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
@@ -9146,10 +9148,7 @@ mod actor_creation_configuration {
       Err(ActorCreationError::InvalidName(InvalidActorNameError::name_taken("occupied"))),
     );
     system.terminate_and_run();
-    assert_eq!(
-      system.actor_of_named(router, "free"),
-      Err(ActorCreationError::IllegalState(IllegalStateException::terminating())),
-    );
+    assert_eq!(system.actor_of_named(router, "free"), Err(ActorCreationError::Spawn(ActorSpawnError::Terminating)),);
   }
 
   #[cfg(feature = "test-support")]
@@ -9838,7 +9837,7 @@ mod stage4c2_tests {
       ActorRefKind::Child,
       true,
     );
-    assert!(matches!(rejected, Err(ActorCreationError::IllegalState(_))));
+    assert!(matches!(rejected, Err(ActorCreationError::Spawn(_))));
     assert_eq!(
       commit_reject_drops.load(Ordering::SeqCst),
       1,
@@ -9847,7 +9846,7 @@ mod stage4c2_tests {
     assert!(parent.child_by_name("after-stop").is_none());
     // 3. Drafting against an already-stopped parent is rejected immediately at reservation.
     let after_stop_draft = executor.draft(parent.path().with_child("after-stop"), Props::empty(), Some(&parent));
-    assert!(matches!(after_stop_draft, Err(ActorCreationError::IllegalState(_))));
+    assert!(matches!(after_stop_draft, Err(ActorCreationError::Spawn(_))));
   }
 
   #[test]
@@ -9871,7 +9870,7 @@ mod stage4c2_tests {
       ActorRefKind::Child,
       true,
     );
-    assert!(matches!(result, Err(ActorCreationError::IllegalState(_))));
+    assert!(matches!(result, Err(ActorCreationError::Spawn(_))));
     assert!(!executor.has_parent_entry(&parent), "rejected commit must not recreate a deleted ParentEntry");
     assert!(parent.child_by_name("orphan").is_none());
   }

@@ -27,7 +27,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::ActorSpawnError;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -150,8 +150,8 @@ fn system_actor_of_is_refused_once_the_system_has_terminated() {
   assert!(system.is_terminated());
 
   let refused = system.system_actor_of(Recorder::props("late", &log), "late");
-  assert!(matches!(&refused, Err(ActorCreationError::IllegalState(_))), "{refused:?}");
-  assert!(refused.expect_err("refused").is::<IllegalStateException>());
+  assert!(matches!(&refused, Err(ActorCreationError::Spawn(_))), "{refused:?}");
+  assert!(refused.expect_err("refused").is::<ActorSpawnError>());
   assert!(log.entries().is_empty());
 }
 

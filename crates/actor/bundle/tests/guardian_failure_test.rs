@@ -68,8 +68,8 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
+use fraktor_actor_kernel::kernel::actor::error::ActorSpawnError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
@@ -356,8 +356,8 @@ fn a_top_level_actor_is_refused_while_the_user_guardian_is_going_down() {
   match refused {
     | Ok(late) => panic!("{} was started while /user was going down", late.path()),
     | Err(error) => {
-      assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
-      assert!(error.is::<IllegalStateException>());
+      assert_eq!(error, ActorCreationError::Spawn(ActorSpawnError::Terminating));
+      assert!(error.is::<ActorSpawnError>());
       assert!(!error.is::<InvalidActorNameError>());
       assert!(!error.is::<ConfigurationError>());
       assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
@@ -376,7 +376,7 @@ fn a_weak_system_child_is_refused_while_the_user_guardian_is_going_down() {
     .downgrade()
     .try_spawn_child(&world.user_guardian(), Props::empty(), Some("late"), SupervisorStrategy::default_strategy())
     .expect_err("the weak system started a child while /user was going down");
-  assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
+  assert_eq!(error, ActorCreationError::Spawn(ActorSpawnError::Terminating));
 
   world.system.run_until_idle();
   assert!(world.system.is_terminated(), "the system did not end after /user stopped");
@@ -391,7 +391,7 @@ fn a_test_actor_is_refused_while_the_user_guardian_is_going_down() {
     .downgrade()
     .try_spawn_test_actor(None, Props::empty(), None, ActorHandle::new())
     .expect_err("a test actor started while /user was going down");
-  assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
+  assert_eq!(error, ActorCreationError::Spawn(ActorSpawnError::Terminating));
 
   world.system.run_until_idle();
   assert!(world.system.is_terminated(), "the system did not end after /user stopped");
