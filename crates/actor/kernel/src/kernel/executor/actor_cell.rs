@@ -22,6 +22,7 @@ use alloc::format;
 use alloc::vec::Vec;
 #[cfg(feature = "test-support")]
 use core::any::Any;
+use core::cmp::Ordering;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
@@ -29,6 +30,7 @@ use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactExc
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::{
+  actor::actor_path::ActorPath,
   actor::actor_ref::ActorRef,
   actor::dispatch_settings::CapacityLimit,
   actor::BeforeInstallToken,
@@ -97,19 +99,41 @@ impl CellLocalState {
   }
 }
 
-/// The key of one watched actor: its identifier, generation, and the address
-/// of its delivery endpoint.
-///
-/// The endpoint identity keeps a detached no-op reference with the same
-/// identifier and generation as a stopped actor distinct from the stopped
-/// actor itself, which is what the UID-clash case needs.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub(crate) struct WatchKey(u64, u32, usize);
+/// The key of one watched or watching actor. Pekko keys its watches by the
+/// equality of `ActorRef`, which is path and uid (`ActorRef.scala:181-184`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub(crate) enum WatchKey {
+  /// An actor of a system in this process: its identifier, generation, and the
+  /// address of its delivery endpoint.
+  ///
+  /// The endpoint identity keeps a detached no-op reference with the same
+  /// identifier and generation as a stopped actor distinct from the stopped
+  /// actor itself, which is what the UID-clash case needs.
+  Local(u64, u32, usize),
+  /// A remote actor: its path and uid. Each time a remote path is resolved, the
+  /// reference gets an identifier and an endpoint of its own, so neither names
+  /// the actor.
+  Remote(ActorPath, i32),
+}
 
-impl WatchKey {
-  /// Builds the key of one watched actor.
-  pub(crate) fn new(id: u64, generation: u32, endpoint: usize) -> Self {
-    Self(id, generation, endpoint)
+impl Ord for WatchKey {
+  fn cmp(&self, other: &Self) -> Ordering {
+    match (self, other) {
+      | (Self::Local(id, generation, endpoint), Self::Local(other_id, other_generation, other_endpoint)) => {
+        (id, generation, endpoint).cmp(&(other_id, other_generation, other_endpoint))
+      },
+      | (Self::Remote(path, uid), Self::Remote(other_path, other_uid)) => {
+        uid.cmp(other_uid).then_with(|| path.identity_cmp(other_path))
+      },
+      | (Self::Local(..), Self::Remote(..)) => Ordering::Less,
+      | (Self::Remote(..), Self::Local(..)) => Ordering::Greater,
+    }
+  }
+}
+
+impl PartialOrd for WatchKey {
+  fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+    Some(self.cmp(other))
   }
 }
 

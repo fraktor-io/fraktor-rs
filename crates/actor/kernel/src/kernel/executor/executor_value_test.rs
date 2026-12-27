@@ -87,6 +87,7 @@ mod pool_drain_idle_mbt_test;
 mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
+mod remote_watch_test;
 mod router_mailbox_selection_mbt_test;
 mod started_head_leaves_mbt_test;
 mod started_head_leaves_test;
