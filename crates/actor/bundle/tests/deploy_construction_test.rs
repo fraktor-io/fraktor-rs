@@ -41,7 +41,7 @@ fn a_deployment_is_built_with_into_and_default() {
     ..Deploy::default()
   };
 
-  let props = Props::empty().with_deploy(&deploy);
+  let props = Props::empty().with_deploy(&deploy).expect("the routers layer");
   let layered = props.deploy();
 
   assert_eq!(layered.scope, LocalScope.into());
@@ -54,11 +54,14 @@ fn a_deployment_is_built_with_into_and_default() {
 
 #[test]
 fn an_empty_name_is_unset_and_an_explicit_default_is_written() {
-  let props = Props::empty().with_dispatcher("props-dispatcher").with_deploy(&Deploy {
-    dispatcher: "".into(),
-    section: DeploymentSection { within: Duration::from_secs(5).into(), ..DeploymentSection::empty() },
-    ..Deploy::default()
-  });
+  let props = Props::empty()
+    .with_dispatcher("props-dispatcher")
+    .with_deploy(&Deploy {
+      dispatcher: "".into(),
+      section: DeploymentSection { within: Duration::from_secs(5).into(), ..DeploymentSection::empty() },
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
 
   assert_eq!(props.dispatcher(), Some("props-dispatcher"));
   assert_eq!(props.deploy().section.within.given(), Some(&Duration::from_secs(5)), "the default value, written");
@@ -72,7 +75,9 @@ fn a_partial_resizer_object_is_written_key_by_key() {
   };
   let props = Props::empty()
     .with_deploy(&resizer(ResizerSection { upper_bound: 9.into(), ..ResizerSection::empty() }))
-    .with_deploy(&resizer(ResizerSection { lower_bound: 2.into(), ..ResizerSection::empty() }));
+    .expect("the routers layer")
+    .with_deploy(&resizer(ResizerSection { lower_bound: 2.into(), ..ResizerSection::empty() }))
+    .expect("the routers layer");
 
   let section = props.deploy().section;
   let layered = section.resizer.given().expect("the resizer object is held");

@@ -730,7 +730,7 @@ impl SharedTables {
     let routees = (0_u64..).take(count).map(|number| {
       let path = head_path.child(ChildNames::child_name(number));
       let deployed =
-        self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher));
+        self.resolve_deployed_props_with_parent_dispatcher(routee_props.clone(), &path, Some(head_dispatcher))?;
       self
         .verify_configuration(&deployed, &path)
         .and_then(|plan| {

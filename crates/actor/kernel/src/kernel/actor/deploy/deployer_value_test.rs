@@ -273,7 +273,7 @@ fn a_section_pool_keeps_its_pool_dispatcher_and_takes_the_unset_values_of_the_pr
     RouterConfig::new(PoolKind::RoundRobin, 12).with_resizer(resizer.clone()).with_supervisor_strategy(stopping()),
   );
 
-  let routed = config_pool(None).routed_props(props);
+  let routed = config_pool(None).routed_props(props).expect("the routers layer");
 
   let router = routed.router().expect("the section pool is the router");
   assert_eq!(router.pool, PoolKind::Random);
@@ -289,7 +289,7 @@ fn a_section_pool_keeps_its_own_resizer() {
   let props = Props::empty()
     .with_router(RouterConfig::new(PoolKind::RoundRobin, 12).with_resizer(super::DefaultResizer::defaults()));
 
-  let routed = config_pool(Some(own.clone())).routed_props(props);
+  let routed = config_pool(Some(own.clone())).routed_props(props).expect("the routers layer");
 
   assert_eq!(
     routed.router().expect("routed").resizer().and_then(|resizer| resizer.downcast_ref::<DefaultResizer>()),
@@ -304,7 +304,7 @@ fn a_section_pool_takes_the_unset_values_of_from_config() {
   let props = Props::empty()
     .with_from_config(FromConfig::default().with_resizer(resizer.clone()).with_supervisor_strategy(stopping()));
 
-  let routed = config_pool(None).routed_props(props);
+  let routed = config_pool(None).routed_props(props).expect("the routers layer");
 
   let router = routed.router().expect("the section pool is the router");
   assert_eq!(router.resizer().and_then(|resizer| resizer.downcast_ref::<DefaultResizer>()), Some(&resizer));

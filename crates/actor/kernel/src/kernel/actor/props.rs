@@ -21,6 +21,7 @@
 use alloc::{boxed::Box, collections::BTreeSet, string::String};
 
 use crate::kernel::actor::dispatch_settings::MailboxRequirement;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::actor::Actor;
@@ -509,14 +510,13 @@ impl Props {
   /// At the spawn, the deployment section of the actor's path is layered
   /// over the result in turn, so the section still wins.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `deploy` names a consistent-hashing router and this recipe's
+  /// Returns [`ConfigurationError`] when `deploy` names a consistent-hashing router and this recipe's
   /// router is neither `NoRouter`, `FromConfig` nor the same consistent-hashing
   /// kind, as `ConsistentHashingPool.withFallback` and `ConsistentHashingGroup.withFallback`
   /// throw `IllegalArgumentException` (`ConsistentHashing.scala:357-361, 427-431`).
-  #[must_use]
-  pub fn with_deploy(self, deploy: &Deploy) -> Self {
+  pub fn with_deploy(self, deploy: &Deploy) -> Result<Self, ConfigurationError> {
     deploy.layered_over(self)
   }
 
@@ -531,10 +531,8 @@ impl Props {
   pub fn with_replaced_deploy(mut self, deploy: &Deploy) -> Self {
     self.dispatcher = deploy.dispatcher.clone().name().given().map(|name| Arc::from(name.as_str()));
     self.mailbox = deploy.mailbox.clone().name().given().map(|name| Arc::from(name.as_str()));
-    self.router = DeployedRouter::NoRouter;
-    deploy
-      .router
-      .layered_over(self)
+    self
+      .with_deployed_router(deploy.router.clone())
       .with_placement(&deploy.path, deploy.scope.clone(), deploy.section.clone())
       .with_tags(deploy.tags.clone())
   }

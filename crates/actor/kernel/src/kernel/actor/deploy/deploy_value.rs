@@ -26,6 +26,7 @@ use fraktor_actor_kernel_domain::{
 use super::deployed_router::DeployedRouter;
 use super::deployment_section::DeploymentSection;
 use super::scope::Scope;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::Props;
 use crate::kernel::dispatch::{DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::sync::Arc;
@@ -116,8 +117,13 @@ impl Deploy {
   /// `Props.withDeploy` does with `d.withFallback(props.deploy)`
   /// (`Props.scala:203`, `Deployer.scala:109-117`). A `..` dispatcher is kept
   /// as written and resolved at the spawn.
-  pub(crate) fn layered_over(&self, props: Props) -> Props {
-    let props = self.router.layered_over(props);
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when the routers do not layer
+  /// ([`DeployedRouter::layered_over`]).
+  pub(crate) fn layered_over(&self, props: Props) -> Result<Props, ConfigurationError> {
+    let props = self.router.layered_over(props)?;
     let section = self.section.clone().with_fallback(props.deploy_section());
     let scope = match self.scope.given() {
       | Some(scope) => scope.with_fallback(props.scope().given()).map_or(DeploySetting::NotGiven, DeploySetting::Given),
@@ -135,7 +141,7 @@ impl Deploy {
       | None => props,
     };
     // Deploy.withFallback builds a six-argument Deploy with empty tags.
-    props.with_tags(BTreeSet::new())
+    Ok(props.with_tags(BTreeSet::new()))
   }
 
   /// Returns `props` with the dispatcher and mailbox this deployment
@@ -165,11 +171,20 @@ impl Deploy {
 
   /// Returns `props` as this deployment overrides them, resolving `..` against
   /// `parent_dispatcher` when `props` has no router.
-  pub(crate) fn applied_props_with_parent(&self, props: Props, parent_dispatcher: Option<&str>) -> Props {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when `props` has a router that this
+  /// deployment's does not layer over ([`routed_props`](Self::routed_props)).
+  pub(crate) fn applied_props_with_parent(
+    &self,
+    props: Props,
+    parent_dispatcher: Option<&str>,
+  ) -> Result<Props, ConfigurationError> {
     if props.has_router() {
       self.routed_props(props)
     } else {
-      self.override_props_with_parent(props, parent_dispatcher)
+      Ok(self.override_props_with_parent(props, parent_dispatcher))
     }
   }
 
@@ -182,16 +197,15 @@ impl Deploy {
   /// section-built routers read none. A pool size below zero creates no
   /// routees, as `RoutedActorCell.start` does.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the section's router is a consistent-hashing one and the
+  /// Returns [`ConfigurationError`] when the section's router is a consistent-hashing one and the
   /// router of `props` is neither `NoRouter`, `FromConfig` nor the same
   /// consistent-hashing kind, as `ConsistentHashingPool.withFallback` and
   /// `ConsistentHashingGroup.withFallback` throw `IllegalArgumentException`
-  /// (`ConsistentHashing.scala:357-361, 427-431`) out of `actorOf`, outside
-  /// the `try` that turns other failures into `ConfigurationException`
+  /// (`ConsistentHashing.scala:357-361, 427-431`) out of `actorOf`
   /// (`ActorRefProvider.scala:728-731`).
-  pub(crate) fn routed_props(&self, props: Props) -> Props {
+  pub(crate) fn routed_props(&self, props: Props) -> Result<Props, ConfigurationError> {
     self.router.layered_over(props)
   }
 }

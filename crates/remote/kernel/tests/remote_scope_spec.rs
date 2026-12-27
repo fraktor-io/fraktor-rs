@@ -33,18 +33,23 @@ fn on(host: &str) -> RemoteScope {
 #[test]
 fn a_remote_scope_wins_over_every_scope_before_it() {
   for before in [LocalScope.into(), on("host2").into(), DeploySetting::NotGiven] {
-    let recipe = Props::empty().with_deploy(&Deploy { scope: before, ..Deploy::default() });
-    let layered = recipe.with_deploy(&Deploy { scope: on("host1").into(), ..Deploy::default() });
+    let recipe = Props::empty().with_deploy(&Deploy { scope: before, ..Deploy::default() }).expect("the routers layer");
+    let layered =
+      recipe.with_deploy(&Deploy { scope: on("host1").into(), ..Deploy::default() }).expect("the routers layer");
     assert_eq!(layered.deploy().scope, on("host1").into());
   }
 }
 
 #[test]
 fn a_remote_scope_gives_way_to_a_local_one_and_stays_under_none() {
-  let recipe = Props::empty().with_deploy(&Deploy { scope: on("host1").into(), ..Deploy::default() });
-  assert_eq!(recipe.clone().with_deploy(&Deploy::default()).deploy().scope, on("host1").into());
+  let recipe =
+    Props::empty().with_deploy(&Deploy { scope: on("host1").into(), ..Deploy::default() }).expect("the routers layer");
+  assert_eq!(
+    recipe.clone().with_deploy(&Deploy::default()).expect("the routers layer").deploy().scope,
+    on("host1").into()
+  );
   let local = Deploy { scope: LocalScope.into(), ..Deploy::default() };
-  assert_eq!(recipe.with_deploy(&local).deploy().scope, LocalScope.into());
+  assert_eq!(recipe.with_deploy(&local).expect("the routers layer").deploy().scope, LocalScope.into());
 }
 
 #[test]

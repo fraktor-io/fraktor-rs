@@ -315,7 +315,7 @@ impl SharedTables {
       let parent_dispatcher = Some(parent).filter(|parent| self.is_local(parent)).and_then(|parent| {
         parent.actor_node().filter(|node| node.is_active()).and_then(|node| node.dispatcher_id().map(str::to_string))
       });
-      Self::overridden_props(props, deploy, parent_dispatcher.as_deref())
+      Self::overridden_props(props, deploy, parent_dispatcher.as_deref())?
     };
     let mailbox = self.verify_configuration(&props, name.path())?;
     Ok(Draft { name, props, mailbox })

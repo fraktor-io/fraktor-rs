@@ -88,8 +88,8 @@ where
       sink: sink.clone(),
       tasks: Vec::new(),
     })
+    .with_replaced_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() })
     .with_dispatcher(INTERNAL_DISPATCHER_ID)
-    .with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() })
   }
 
   fn change_watch(

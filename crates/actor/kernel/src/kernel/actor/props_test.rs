@@ -108,12 +108,15 @@ fn a_context_recipe_is_send_sync_cloneable_and_chainable() {
 fn a_deployment_names_the_dispatcher_and_mailbox_it_gives_and_keeps_the_others() {
   let props = Props::new(|| NoOp).with_dispatcher("props-dispatcher").with_mailbox("props-mailbox");
 
-  let given = props.clone().with_deploy(&Deploy {
-    dispatcher: DeploySetting::Given("deploy-dispatcher".into()),
-    mailbox: DeploySetting::Given("deploy-mailbox".into()),
-    ..Deploy::default()
-  });
-  let kept = props.with_deploy(&Deploy::default());
+  let given = props
+    .clone()
+    .with_deploy(&Deploy {
+      dispatcher: DeploySetting::Given("deploy-dispatcher".into()),
+      mailbox: DeploySetting::Given("deploy-mailbox".into()),
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
+  let kept = props.with_deploy(&Deploy::default()).expect("the routers layer");
 
   assert_eq!((given.dispatcher(), given.mailbox()), (Some("deploy-dispatcher"), Some("deploy-mailbox")));
   assert_eq!((kept.dispatcher(), kept.mailbox()), (Some("props-dispatcher"), Some("props-mailbox")));
@@ -135,8 +138,8 @@ fn a_deployment_router_replaces_the_router_of_the_recipe_unless_it_names_none() 
     ..Deploy::default()
   };
 
-  let replaced = props.clone().with_deploy(&pool);
-  let kept = props.with_deploy(&Deploy::default());
+  let replaced = props.clone().with_deploy(&pool).expect("the routers layer");
+  let kept = props.with_deploy(&Deploy::default()).expect("the routers layer");
 
   assert_eq!(replaced.router().map(|router| (&router.pool, router.nr_of_instances)), Some((&PoolKind::RoundRobin, 12)));
   assert_eq!(kept.router().map(|router| (&router.pool, router.nr_of_instances)), Some((&PoolKind::Random, 3)));
@@ -164,7 +167,11 @@ fn the_deployment_reads_back_what_was_layered() {
   let second =
     Deploy { path: String::from("/second"), mailbox: DeploySetting::Given(String::from("m2")), ..Deploy::default() };
 
-  let props = Props::new(|| NoOp).with_deploy(&first).with_deploy(&second);
+  let props = Props::new(|| NoOp)
+    .with_deploy(&first)
+    .expect("the routers layer")
+    .with_deploy(&second)
+    .expect("the routers layer");
   let deploy = props.deploy();
 
   assert_eq!(deploy.path, "/second");
@@ -178,10 +185,15 @@ fn the_deployment_reads_back_what_was_layered() {
 // (`NoScopeGiven.withFallback(other) = other`, `Deployer.scala:214`).
 #[test]
 fn an_unset_scope_keeps_the_scope_given_before() {
-  let local = Props::new(|| NoOp).with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() });
+  let local = Props::new(|| NoOp)
+    .with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() })
+    .expect("the routers layer");
 
-  assert_eq!(local.with_deploy(&Deploy::default()).deploy().scope, LocalScope.into());
-  assert_eq!(Props::new(|| NoOp).with_deploy(&Deploy::default()).deploy().scope, DeploySetting::NotGiven);
+  assert_eq!(local.with_deploy(&Deploy::default()).expect("the routers layer").deploy().scope, LocalScope.into());
+  assert_eq!(
+    Props::new(|| NoOp).with_deploy(&Deploy::default()).expect("the routers layer").deploy().scope,
+    DeploySetting::NotGiven
+  );
 }
 
 /// A scope of a user that counts the scopes below it, and is unset over none.
@@ -208,7 +220,8 @@ impl Scope for StackedScope {
 #[test]
 fn a_given_scope_decides_what_it_makes_of_the_scope_before() {
   let stacked = |count| DeploySetting::Given(Arc::new(StackedScope(count)) as Arc<dyn Scope>);
-  let layered = |props: Props, scope| props.with_deploy(&Deploy { scope, ..Deploy::default() });
+  let layered =
+    |props: Props, scope| props.with_deploy(&Deploy { scope, ..Deploy::default() }).expect("the routers layer");
   let scope = |props: &Props| props.deploy().scope;
 
   let over_none = layered(Props::new(|| NoOp), stacked(0));
@@ -233,10 +246,13 @@ fn an_empty_dispatcher_or_mailbox_name_is_unset() {
     ..Deploy::default()
   };
 
-  let layered = props.with_deploy(&empty);
+  let layered = props.with_deploy(&empty).expect("the routers layer");
 
   assert_eq!((layered.dispatcher(), layered.mailbox()), (Some("props-dispatcher"), Some("props-mailbox")));
-  assert_eq!(Props::new(|| NoOp).with_deploy(&empty).deploy().dispatcher, DeploySetting::NotGiven);
+  assert_eq!(
+    Props::new(|| NoOp).with_deploy(&empty).expect("the routers layer").deploy().dispatcher,
+    DeploySetting::NotGiven
+  );
 }
 
 #[test]
@@ -257,16 +273,18 @@ fn a_recipe_without_a_deployment_reads_back_the_empty_deployment() {
 // read, whose 5s is the default it filled in (`Deployer.scala:271`), gives 5s.
 #[test]
 fn a_configuration_key_is_taken_from_the_deployment_that_holds_it() {
-  let props = Props::new(|| NoOp).with_deploy(&within(DeploySetting::Given(Duration::from_secs(9))));
+  let props =
+    Props::new(|| NoOp).with_deploy(&within(DeploySetting::Given(Duration::from_secs(9)))).expect("the routers layer");
   let parsed = Deployer::from_sections([(String::from("/svc"), DeploymentSection::empty())])
     .expect("an empty section is valid")
     .lookup_path("/svc")
     .expect("deployed")
     .clone();
 
-  let empty = props.clone().with_deploy(&Deploy::default());
-  let written = props.clone().with_deploy(&within(DeploySetting::Given(Duration::from_secs(5))));
-  let filled = props.with_deploy(&parsed);
+  let empty = props.clone().with_deploy(&Deploy::default()).expect("the routers layer");
+  let written =
+    props.clone().with_deploy(&within(DeploySetting::Given(Duration::from_secs(5)))).expect("the routers layer");
+  let filled = props.with_deploy(&parsed).expect("the routers layer");
 
   assert_eq!(empty.deploy().section.within, DeploySetting::Given(Duration::from_secs(9)));
   assert_eq!(written.deploy().section.within, DeploySetting::Given(Duration::from_secs(5)));
@@ -286,8 +304,11 @@ fn a_setting_key_is_taken_from_the_deployment_that_holds_it() {
 
   let props = Props::new(|| NoOp)
     .with_deploy(&Deploy { section: lower, ..Deploy::default() })
+    .expect("the routers layer")
     .with_deploy(&Deploy { section: upper, ..Deploy::default() })
-    .with_deploy(&Deploy::default());
+    .expect("the routers layer")
+    .with_deploy(&Deploy::default())
+    .expect("the routers layer");
   let section = props.deploy().section;
 
   assert_eq!(section.settings.get("a").map(DeploymentValue::as_text), Some(Ok(Some("props"))));
@@ -304,6 +325,7 @@ fn a_replaced_deployment_leaves_nothing_of_the_old_one() {
   section.settings.insert(String::from("a"), "old".into());
   let old = Props::new(|| NoOp)
     .with_deploy(&Deploy { path: String::from("old"), section, ..Deploy::default() })
+    .expect("the routers layer")
     .with_router(RouterConfig::new(PoolKind::RoundRobin, 5))
     .with_dispatcher("old")
     .with_mailbox("old")
@@ -320,14 +342,20 @@ fn a_replaced_deployment_leaves_nothing_of_the_old_one() {
 #[test]
 fn a_replaced_deployment_keeps_a_scope_that_is_unset_over_none() {
   let stacked = |count| DeploySetting::Given(Arc::new(StackedScope(count)) as Arc<dyn Scope>);
-  let local = Props::new(|| NoOp).with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() });
-  let accumulated = local.clone().with_deploy(&Deploy { scope: stacked(0), ..Deploy::default() }).deploy();
+  let local = Props::new(|| NoOp)
+    .with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() })
+    .expect("the routers layer");
+  let accumulated =
+    local.clone().with_deploy(&Deploy { scope: stacked(0), ..Deploy::default() }).expect("the routers layer").deploy();
   assert_eq!(accumulated.scope, stacked(1));
 
   for recipe in [Props::new(|| NoOp), local] {
     assert_eq!(recipe.with_replaced_deploy(&accumulated).deploy(), accumulated);
   }
-  assert_eq!(Props::new(|| NoOp).with_deploy(&accumulated).deploy().scope, DeploySetting::NotGiven);
+  assert_eq!(
+    Props::new(|| NoOp).with_deploy(&accumulated).expect("the routers layer").deploy().scope,
+    DeploySetting::NotGiven
+  );
 }
 
 // `config.hasPath("pool-dispatcher")` holds when either configuration has it.
@@ -338,8 +366,16 @@ fn a_pool_dispatcher_of_either_configuration_is_kept() {
     ..Deploy::default()
   };
 
-  let lower = Props::new(|| NoOp).with_deploy(&with_pool_dispatcher).with_deploy(&Deploy::default());
-  let upper = Props::new(|| NoOp).with_deploy(&Deploy::default()).with_deploy(&with_pool_dispatcher);
+  let lower = Props::new(|| NoOp)
+    .with_deploy(&with_pool_dispatcher)
+    .expect("the routers layer")
+    .with_deploy(&Deploy::default())
+    .expect("the routers layer");
+  let upper = Props::new(|| NoOp)
+    .with_deploy(&Deploy::default())
+    .expect("the routers layer")
+    .with_deploy(&with_pool_dispatcher)
+    .expect("the routers layer");
 
   assert!(lower.deploy().section.pool_dispatcher_given);
   assert!(upper.deploy().section.pool_dispatcher_given);
@@ -362,7 +398,7 @@ fn a_negative_section_size_survives_the_fallback() {
     ..Deploy::default()
   };
 
-  let layered = props.with_deploy(&negative);
+  let layered = props.with_deploy(&negative).expect("the routers layer");
   let router = layered.router().expect("the deployment names a pool");
 
   assert_eq!((router.nr_of_instances, router.negative_nr_of_instances()), (0, Some(-1)));
@@ -377,12 +413,16 @@ fn from_config_given_in_code_replaces_a_pool_and_a_pool_fills_from_it() {
   let from_config = FromConfig::default().with_supervisor_strategy(stopping());
   let pool = Props::new(|| NoOp).with_router(RouterConfig::new(PoolKind::Random, 3));
 
-  let replaced =
-    pool.with_deploy(&Deploy { router: DeployedRouter::FromConfig(from_config.clone()), ..Deploy::default() });
-  let filled = replaced.clone().with_deploy(&Deploy {
-    router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::RoundRobin, 12)),
-    ..Deploy::default()
-  });
+  let replaced = pool
+    .with_deploy(&Deploy { router: DeployedRouter::FromConfig(from_config.clone()), ..Deploy::default() })
+    .expect("the routers layer");
+  let filled = replaced
+    .clone()
+    .with_deploy(&Deploy {
+      router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::RoundRobin, 12)),
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
 
   assert_eq!(replaced.router_from_config(), Some(&from_config));
   let router = filled.router().expect("the pool replaces FromConfig");
@@ -398,10 +438,12 @@ fn a_balancing_pool_given_in_code_takes_no_resizer() {
       .with_supervisor_strategy(stopping()),
   );
 
-  let layered = props.with_deploy(&Deploy {
-    router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::Balancing, 2)),
-    ..Deploy::default()
-  });
+  let layered = props
+    .with_deploy(&Deploy {
+      router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::Balancing, 2)),
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
   let router = layered.router().expect("balancing pool");
 
   assert!(router.resizer().is_none());
@@ -438,16 +480,20 @@ fn with_resizer(resizer: ResizerSection) -> Deploy {
 #[test]
 fn the_resizer_objects_are_layered_key_by_key() {
   let props = Props::new(|| NoOp)
-    .with_deploy(&with_resizer(ResizerSection { upper_bound: DeploySetting::Given(9), ..ResizerSection::empty() }));
+    .with_deploy(&with_resizer(ResizerSection { upper_bound: DeploySetting::Given(9), ..ResizerSection::empty() }))
+    .expect("the routers layer");
 
   let lower_only = props
     .clone()
-    .with_deploy(&with_resizer(ResizerSection { lower_bound: DeploySetting::Given(2), ..ResizerSection::empty() }));
-  let both = props.with_deploy(&with_resizer(ResizerSection {
-    lower_bound: DeploySetting::Given(2),
-    upper_bound: DeploySetting::Given(10),
-    ..ResizerSection::empty()
-  }));
+    .with_deploy(&with_resizer(ResizerSection { lower_bound: DeploySetting::Given(2), ..ResizerSection::empty() }))
+    .expect("the routers layer");
+  let both = props
+    .with_deploy(&with_resizer(ResizerSection {
+      lower_bound: DeploySetting::Given(2),
+      upper_bound: DeploySetting::Given(10),
+      ..ResizerSection::empty()
+    }))
+    .expect("the routers layer");
 
   let bounds = |props: &Props| {
     let section = props.deploy().section;
@@ -465,7 +511,8 @@ fn the_resizer_objects_are_layered_key_by_key() {
 fn a_resizer_in_the_configuration_is_not_a_resizer_of_the_router() {
   let props = Props::new(|| NoOp)
     .with_router(RouterConfig::new(PoolKind::Random, 3))
-    .with_deploy(&with_resizer(ResizerSection { enabled: DeploySetting::Given(true), ..ResizerSection::empty() }));
+    .with_deploy(&with_resizer(ResizerSection { enabled: DeploySetting::Given(true), ..ResizerSection::empty() }))
+    .expect("the routers layer");
 
   assert!(props.router().expect("the pool is kept").resizer().is_none());
   assert_eq!(
@@ -530,11 +577,13 @@ fn the_exploring_resizer_objects_are_layered_key_by_key() {
       upper_bound: DeploySetting::Given(9),
       ..OptimalSizeExploringResizerSection::empty()
     }))
+    .expect("the routers layer")
     .with_deploy(&exploring(OptimalSizeExploringResizerSection {
       enabled: DeploySetting::Given(true),
       lower_bound: DeploySetting::Given(2),
       ..OptimalSizeExploringResizerSection::empty()
-    }));
+    }))
+    .expect("the routers layer");
 
   let section = props.deploy().section;
   let layered = section.optimal_size_exploring_resizer.given().expect("the object is held");
@@ -552,10 +601,12 @@ fn an_empty_routees_list_is_written_and_an_unset_one_keeps_the_paths() {
     section: DeploymentSection { routees_paths: paths, ..DeploymentSection::empty() },
     ..Deploy::default()
   };
-  let props = Props::new(|| NoOp).with_deploy(&paths(DeploySetting::Given(vec![String::from("/user/a")])));
+  let props = Props::new(|| NoOp)
+    .with_deploy(&paths(DeploySetting::Given(vec![String::from("/user/a")])))
+    .expect("the routers layer");
 
-  let kept = props.clone().with_deploy(&paths(DeploySetting::NotGiven));
-  let emptied = props.with_deploy(&paths(DeploySetting::Given(Vec::new())));
+  let kept = props.clone().with_deploy(&paths(DeploySetting::NotGiven)).expect("the routers layer");
+  let emptied = props.with_deploy(&paths(DeploySetting::Given(Vec::new()))).expect("the routers layer");
 
   assert_eq!(kept.deploy().section.routees_paths, DeploySetting::Given(vec![String::from("/user/a")]));
   assert_eq!(emptied.deploy().section.routees_paths, DeploySetting::Given(Vec::new()));
@@ -565,29 +616,36 @@ fn an_empty_routees_list_is_written_and_an_unset_one_keeps_the_paths() {
 // keys keeps it, and one that writes it replaces it.
 #[test]
 fn the_tail_chopping_interval_survives_other_keys() {
-  let props = Props::new(|| NoOp).with_deploy(&Deploy {
-    section: DeploymentSection {
-      tail_chopping_interval: DeploySetting::Given(Duration::from_millis(30)),
-      ..DeploymentSection::empty()
-    },
-    ..Deploy::default()
-  });
+  let props = Props::new(|| NoOp)
+    .with_deploy(&Deploy {
+      section: DeploymentSection {
+        tail_chopping_interval: DeploySetting::Given(Duration::from_millis(30)),
+        ..DeploymentSection::empty()
+      },
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
 
-  let other_keys = props.clone().with_deploy(&Deploy {
-    section: DeploymentSection {
-      within: DeploySetting::Given(Duration::from_secs(2)),
-      router: DeploySetting::Given(RouterSelection::TailChoppingPool),
-      ..DeploymentSection::empty()
-    },
-    ..Deploy::default()
-  });
-  let replaced = props.with_deploy(&Deploy {
-    section: DeploymentSection {
-      tail_chopping_interval: DeploySetting::Given(Duration::from_millis(50)),
-      ..DeploymentSection::empty()
-    },
-    ..Deploy::default()
-  });
+  let other_keys = props
+    .clone()
+    .with_deploy(&Deploy {
+      section: DeploymentSection {
+        within: DeploySetting::Given(Duration::from_secs(2)),
+        router: DeploySetting::Given(RouterSelection::TailChoppingPool),
+        ..DeploymentSection::empty()
+      },
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
+  let replaced = props
+    .with_deploy(&Deploy {
+      section: DeploymentSection {
+        tail_chopping_interval: DeploySetting::Given(Duration::from_millis(50)),
+        ..DeploymentSection::empty()
+      },
+      ..Deploy::default()
+    })
+    .expect("the routers layer");
 
   assert_eq!(other_keys.deploy().section.tail_chopping_interval, DeploySetting::Given(Duration::from_millis(30)));
   assert_eq!(other_keys.deploy().section.within, DeploySetting::Given(Duration::from_secs(2)));
@@ -625,9 +683,9 @@ fn deploy_tags_round_trip_through_props_and_affect_equality() {
 fn explicit_with_deploy_clears_both_tag_sets() {
   let props = Props::new(|| NoOp).with_tags(BTreeSet::from([String::from("a")]));
   let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
-  assert!(props.clone().with_deploy(&deploy).deploy().tags.is_empty());
-  assert!(props.with_deploy(&Deploy::default()).deploy().tags.is_empty());
-  assert!(Props::new(|| NoOp).with_deploy(&deploy).deploy().tags.is_empty());
+  assert!(props.clone().with_deploy(&deploy).expect("the routers layer").deploy().tags.is_empty());
+  assert!(props.with_deploy(&Deploy::default()).expect("the routers layer").deploy().tags.is_empty());
+  assert!(Props::new(|| NoOp).with_deploy(&deploy).expect("the routers layer").deploy().tags.is_empty());
 }
 
 #[test]
@@ -635,7 +693,7 @@ fn deployment_lookup_preserves_props_tags() {
   let tags = BTreeSet::from([String::from("a")]);
   let props = Props::new(|| NoOp).with_tags(tags.clone());
   let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
-  assert_eq!(deploy.applied_props_with_parent(props, None).deploy().tags, tags);
+  assert_eq!(deploy.applied_props_with_parent(props, None).expect("the routers layer").deploy().tags, tags);
 }
 
 #[test]
@@ -643,7 +701,7 @@ fn router_lookup_preserves_head_and_routee_tags() {
   let tags = BTreeSet::from([String::from("a")]);
   let props = Props::new(|| NoOp).with_tags(tags.clone()).with_router(RouterConfig::new(PoolKind::Random, 2));
   let deploy = Deploy::default().with_tags(BTreeSet::from([String::from("b")]));
-  let routed = deploy.applied_props_with_parent(props, None);
+  let routed = deploy.applied_props_with_parent(props, None).expect("the routers layer");
   assert_eq!(routed.for_router_head("head", || NoOp).deploy().tags, tags);
   assert_eq!(routed.without_router().deploy().tags, tags);
 }

@@ -99,8 +99,8 @@ impl SystemMaterializer {
   fn guardian_props(default_attributes: Attributes, system_materializer: Option<Arc<MaterializerPromise>>) -> Props {
     let local_deploy = Deploy { scope: LocalScope.into(), ..Deploy::default() };
     Props::new(move || MaterializerGuardian::new(default_attributes.clone(), system_materializer.clone()))
+      .with_replaced_deploy(&local_deploy)
       .with_dispatcher(INTERNAL_DISPATCHER_ID)
-      .with_deploy(&local_deploy)
   }
 
   fn create_with_attributes(system: &WeakActorSystem, default_attributes: Attributes) -> Result<Self, ExtensionError> {

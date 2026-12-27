@@ -379,7 +379,8 @@ fn be_overridable_in_explicit_deployment() {
     let deliveries = Arc::clone(&deliveries);
     move || CountingRoutee(Arc::clone(&deliveries))
   });
-  let props = routee.with_from_config(FromConfig::default()).with_deploy(&round_robin_pool_of_12());
+  let props =
+    routee.with_from_config(FromConfig::default()).with_deploy(&round_robin_pool_of_12()).expect("the routers layer");
   assert_eq!(props.deploy().router, round_robin_pool_of_12().router);
   let actor = system.actor_of_named(props, "someOther").expect("the code deployment names a router");
   system.run_until_idle();
@@ -409,7 +410,8 @@ fn be_overridable_in_explicit_deployment_read_from_a_section() {
     },
     ..Deploy::default()
   };
-  let props = Props::new(|| Echo).with_from_config(FromConfig::default()).with_deploy(&read);
+  let props =
+    Props::new(|| Echo).with_from_config(FromConfig::default()).with_deploy(&read).expect("the routers layer");
   assert_eq!(props.deploy().router, round_robin_pool_of_12().router);
   let actor = system.actor_of_named(props, "someOther").expect("the code deployment names a router");
   system.run_until_idle();
@@ -424,7 +426,10 @@ fn be_overridable_in_explicit_deployment_read_from_a_section() {
 #[test]
 fn be_overridable_in_config_even_with_explicit_deployment() {
   let mut system = system();
-  let props = Props::new(|| Echo).with_from_config(FromConfig::default()).with_deploy(&round_robin_pool_of_12());
+  let props = Props::new(|| Echo)
+    .with_from_config(FromConfig::default())
+    .with_deploy(&round_robin_pool_of_12())
+    .expect("the routers layer");
   assert_eq!(props.deploy().router, round_robin_pool_of_12().router);
   let actor = system.actor_of_named(props, "config").unwrap();
   system.run_until_idle();

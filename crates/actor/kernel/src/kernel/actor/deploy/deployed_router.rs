@@ -21,6 +21,7 @@ use alloc::{borrow::Cow, format, string::String, vec::Vec};
 use fraktor_actor_kernel_domain::routing::{RouterFallback, RouterFamily};
 
 use super::{deployed_resizer::DeployedResizer, group_kind::GroupKind};
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::Props;
 use crate::kernel::routing::router_config::CustomRouterConfig;
 use crate::kernel::routing::router_config::FromConfig;
@@ -124,21 +125,22 @@ impl DeployedRouter {
   /// `Props.withDeploy` (`Deployer.scala:113`) and for the section of the
   /// path at the spawn (`ActorRefProvider.scala:729-731`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when this router is a consistent-hashing one and the router of
+  /// Returns [`ConfigurationError`] when this router is a consistent-hashing one and the router of
   /// `props` is neither `NoRouter`, `FromConfig` nor the same
   /// consistent-hashing kind, as `ConsistentHashingPool.withFallback` and
   /// `ConsistentHashingGroup.withFallback` throw `IllegalArgumentException`
   /// (`ConsistentHashing.scala:357-361, 427-431`).
-  pub(crate) fn layered_over(&self, props: Props) -> Props {
+  pub(crate) fn layered_over(&self, props: Props) -> Result<Props, ConfigurationError> {
     let code = self.in_code();
     let layered = match (RouterFallback::decide(code.family(), props.deployed_router().family()), code) {
-      | (RouterFallback::TakeFallback, _) => return props,
+      | (RouterFallback::TakeFallback, _) => return Ok(props),
       | (RouterFallback::Refuse, code) => {
         let expected =
           if matches!(code, Self::PoolConfig(_)) { "ConsistentHashingPool" } else { "ConsistentHashingGroup" };
-        panic!("Expected {expected}, got [{}]", props.deployed_router().described())
+        let actual = props.deployed_router().described();
+        return Err(ConfigurationError::new(format!("Expected {expected}, got [{actual}]")));
       },
       | (RouterFallback::FillUnset { resizer, hash_mapping }, Self::PoolConfig(pool)) => {
         Self::PoolConfig(fill_unset(pool, props.deployed_router(), resizer, hash_mapping))
@@ -149,7 +151,7 @@ impl DeployedRouter {
       }),
       | (_, code) => code,
     };
-    props.with_deployed_router(layered)
+    Ok(props.with_deployed_router(layered))
   }
 
   fn described(&self) -> String {

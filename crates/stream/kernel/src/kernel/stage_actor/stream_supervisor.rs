@@ -234,7 +234,7 @@ impl StreamSupervisor {
     let guard = UnstartedSupervisorGuard::new(String::from(dispatcher), aborts, have_shut_down, retained_registry);
     let local_deploy = Deploy { scope: LocalScope.into(), ..Deploy::default() };
     Props::new(move || guard.start_actor())
-      .with_deploy(&local_deploy)
+      .with_replaced_deploy(&local_deploy)
       .with_dispatcher(dispatcher)
       .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME)
   }
