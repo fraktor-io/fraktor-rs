@@ -26675,6 +26675,9 @@ nodes:
     - test: other_messages_are_refused
       kind: auxiliary
       reason: 'MessageContainerSerializer.scala:36-41, the refusal of other objects (#2803).'
+    - test: a_malformed_element_from_the_wire_arrives_intact_and_fails_only_its_receiver
+      kind: auxiliary
+      reason: 'MessageContainerSerializer.scala:83-92 and ActorCell.scala:603-607, a malformed selection element from another system fails the actor that receives it (#3040).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/MessageLoggingSpec.scala
   name: remote:MessageLoggingSpec
