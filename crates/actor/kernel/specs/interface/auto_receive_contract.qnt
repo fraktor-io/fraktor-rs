@@ -37,13 +37,10 @@
 //   `preRestart` gets the current message.
 //
 // The model is simpler than Pekko in two places: an `unwatch` before the notice
-// arrives leaves no notice, and a cancelled timer has ended. It leaves out a
-// `watchWith` that brings an `Identify`, which Pekko takes: the message of
-// `watch_with` needs a `PartialEq`, and an `Identify` has none (#2604,
-// docs/pekko-differences/2604-watch-with-equality.yaml). It leaves three more
-// cases to the tests in tests/auto_receive: a `watchWith` that brings a
-// `Terminated`, an ordinary message that leaves the timeout alone, and the
-// timers of an FSM (FSM.scala:141-145).
+// arrives leaves no notice, and a cancelled timer has ended. It leaves four
+// cases to the tests in tests/auto_receive: a `watchWith` that brings an
+// `Identify` or a `Terminated`, an ordinary message that leaves the timeout
+// alone, and the timers of an FSM (FSM.scala:141-145).
 module auto_receive {
   // A timer brings its message in an envelope: `Tick`, or `QuietTick` for one
   // that leaves the receive timeout alone.

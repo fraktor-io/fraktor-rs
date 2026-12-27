@@ -86,6 +86,8 @@ impl ActorContext<u32> for NoopContext {
 
   fn watch_ref_with(&mut self, _other: &ActorRef<Infallible>, _message: u32) {}
 
+  fn watch_ref_with_any(&mut self, _other: &ActorRef<Infallible>, _message: u32) {}
+
   fn set_receive_timeout(&mut self, _timeout: Duration, _message: u32) {}
 
   fn cancel_receive_timeout(&mut self) {}

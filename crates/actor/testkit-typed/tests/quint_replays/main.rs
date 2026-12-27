@@ -39,6 +39,7 @@ mod typed_pipe_to_self_contract_mbt_test;
 mod typed_pipe_to_self_tasks_mbt_test;
 mod typed_stateful_behavior_mbt_test;
 mod walks;
+mod watch_with_failure_text_mbt_test;
 mod worker_pool;
 mod worker_pool_test;
 mod worker_system;

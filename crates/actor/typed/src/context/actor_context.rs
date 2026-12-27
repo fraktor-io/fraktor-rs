@@ -232,6 +232,12 @@ pub trait ActorContext<T: 'static> {
     self.watch_ref_with(other, message);
   }
 
+  /// Watches `other`, to be sent `message` of a type without an equality when
+  /// it stops.
+  ///
+  /// Behaviors call [`watch_with_any`](#method.watch_with_any).
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T);
+
   /// Sends `message` to this actor once no other message has been received
   /// for `timeout`, and again after each such period, until the timeout is
   /// set anew or cancelled.
@@ -573,6 +579,23 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
     T: PartialEq + fmt::Debug,
   {
     self.watch_ref_with_debug(&other.to_nothing(), message);
+  }
+
+  /// Watches `other` as [`watch_with`](#method.watch_with) does, with a
+  /// `message` whose type has no `PartialEq`.
+  ///
+  /// Mirrors `ActorContext.watchWith` for a class that does not define
+  /// `equals`: such an object is equal only to itself. This method takes the
+  /// message by value, so no two calls give it one object, and a second call
+  /// for `other` fails the actor until [`unwatch`](#method.unwatch). A type
+  /// with `PartialEq` belongs to `watch_with`.
+  ///
+  /// # Panics
+  ///
+  /// Fails the actor as `watch_with` does, and renders the message by the name
+  /// of `T`.
+  pub fn watch_with_any<U: 'static>(&mut self, other: &ActorRef<U>, message: T) {
+    self.watch_ref_with_any(&other.to_nothing(), message);
   }
 
   /// Schedules `message` to be sent to `target` after `delay` and returns a

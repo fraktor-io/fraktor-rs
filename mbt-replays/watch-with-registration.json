@@ -1,6 +1,6 @@
 {
   "spec": "crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt",
-  "source": "crates/actor/kernel/src/kernel/actor/watch_with_registration_mbt_test.rs",
+  "source": "crates/actor/bundle/tests/watch_with_registration_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "positive",
@@ -8,9 +8,9 @@
   "negative_controls": [
     "watch-with-registration-mutants"
   ],
-  "manifest": "tools/kernel-source-tests/Cargo.toml",
-  "target": "kernel_source_tests",
+  "target": "watch_with_registration_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::watch_with_registration_mbt_test::a_second_watch_keeps_an_equal_registration_and_fails_on_another_mbt"
+  "step": "Actor bundle MBT",
+  "test": "a_second_watch_keeps_an_equal_registration_and_fails_on_another_mbt",
+  "package": "fraktor-actor"
 }

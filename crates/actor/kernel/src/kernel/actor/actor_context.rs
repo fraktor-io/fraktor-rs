@@ -792,6 +792,29 @@ impl<'a> ActorContext<'a> {
     self.watch_inner(target, Some(WatchNotice::with_display(message)))
   }
 
+  /// Watches `target` as [`watch_with`](Self::watch_with) does, with a
+  /// `message` whose type has no `PartialEq`.
+  ///
+  /// Mirrors `ActorContext.watchWith(ref, message: Any)` for a class that does
+  /// not define `equals` (`DeathWatch.scala:52-66`): such an object is equal
+  /// only to itself. Each value given to this method is an object of its own,
+  /// so a second one is refused, whatever it holds. To repeat a registration,
+  /// give clones of one [`Message`]: they are one object, and `receive` gets
+  /// the value inside. A type with `PartialEq` belongs to `watch_with`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`watch_with`](Self::watch_with) does. The failure renders the
+  /// message by the name of its type, or by its `Display` text when it is a
+  /// `Message` made by [`Message::with_display`].
+  pub fn watch_with_any<M: Any + Send + Sync>(
+    &mut self,
+    target: &ActorRef,
+    message: M,
+  ) -> Result<ActorRef, WatchMessageMismatchError> {
+    self.watch_inner(target, Some(WatchNotice::by_identity(message)))
+  }
+
   fn watch_inner(
     &mut self,
     target: &ActorRef,

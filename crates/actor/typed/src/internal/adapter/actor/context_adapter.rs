@@ -337,6 +337,16 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
     );
   }
 
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: T) {
+    ErasedActorContext::watch_ref_with_described(
+      self,
+      other,
+      Box::new(message),
+      ErasedWatchMessage::never_equal,
+      ErasedWatchMessage::describe_type::<T>,
+    );
+  }
+
   /// Mirrors `ActorContextImpl.log`, whose `loggingContext` makes the logger
   /// the first time it is asked for.
   fn log(&self) -> &dyn ActorLogger {
@@ -562,10 +572,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   }
 
   fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>) {
-    fn never_eq(_: &(dyn Any + Send), _: &(dyn Any + Send)) -> bool {
-      false
-    }
-    self.watch_ref_with_eq(other, message, never_eq);
+    self.watch_ref_with_eq(other, message, ErasedWatchMessage::never_equal);
   }
 
   fn watch_ref_with_eq(

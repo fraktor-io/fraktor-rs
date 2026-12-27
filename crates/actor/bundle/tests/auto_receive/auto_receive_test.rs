@@ -102,6 +102,11 @@ fn the_message_of_a_watch_with_goes_to_receive_whatever_it_is() {
     |context, target| context.watch_with(target, PoisonPill).expect("a first watch is accepted"),
     "receive PoisonPill from target",
   );
+  // An `Identify` has no `PartialEq`.
+  receives(
+    |context, target| context.watch_with_any(target, identify()).expect("a first watch is accepted"),
+    "receive Identify from target",
+  );
 }
 
 // The kill is a message like any other until the subject takes it out of its

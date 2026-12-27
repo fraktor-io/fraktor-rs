@@ -283,6 +283,10 @@ impl ActorContext<&'static str> for SignalCaptureContext {
     self.inner.watch_ref_with(other, message);
   }
 
+  fn watch_ref_with_any(&mut self, other: &ActorRef<Infallible>, message: &'static str) {
+    self.inner.watch_ref_with_any(other, message);
+  }
+
   fn set_receive_timeout(&mut self, timeout: Duration, message: &'static str) {
     self.inner.set_receive_timeout(timeout, message);
   }

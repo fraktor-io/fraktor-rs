@@ -1,196 +1,296 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
+// spec-version: 0.2.0
 //
-// Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
+// The termination message that one watcher registers for one target, and what a
+// second `watch` or `watchWith` for the same target does to it (#1468).
 //
-//   https://www.apache.org/licenses/LICENSE-2.0
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-132
+// spec: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:206-371
+// Differences: none.
 //
-// This file is part of the Apache Pekko project, which was derived from Akka.
+// `checkWatchingSame` compares the registered and the requested message with
+// `!=`, which calls `equals`. So it depends on the class of the message what
+// the same message is (#2604):
 //
-// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
-//
-// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
-// at the repository root.
-//
-// This file has been modified from the Apache Pekko original.
-
-// The termination message one watcher registers for one target, and what a
-// second watch or watchWith for the same target does to it (#1468).
-//
-// Correspondence with Apache Pekko v2.0.0:
-//
-// | Model action            | Pekko v2.0.0 source                                   | fraktor-actor                         |
-// |-------------------------|-------------------------------------------------------|---------------------------------------|
-// | watch / watchWith*      | dungeon/DeathWatch.scala:40-62 (watch, watchWith)     | ActorContext::watch / watch_with      |
-// | (second registration)   | dungeon/DeathWatch.scala:126-131 (checkWatchingSame)  | WatchNotice::check_watching_same      |
-// | unwatch                 | dungeon/DeathWatch.scala:68-80 (unwatch)              | ActorContext::unwatch                 |
-// | stopTarget              | dungeon/DeathWatch.scala:82-124 (receivedTerminated,  | the notice the watcher receives       |
-// |                         | watchedActorTerminated)                               |                                       |
-//
-// checkWatchingSame compares the registered and the requested message with
-// `!=`: two custom messages are the same only when they are equal, so First
-// and Second, two values of one type in the replay, are different. A
-// different request throws IllegalStateException in the watcher, which the
-// replay counts as a failure; the registration stays as it was. The default
-// supervisor restarts the watcher, and a restart keeps the registration.
-//
-// `prior` keeps the registration and the failure count before the last
-// action, so the invariant can say what each action must have done with them:
-// a second request keeps the registration and fails exactly when it differs,
-// and stopping the target delivers the notice of the registration it had
-// (DeathWatch.scala:100-112, receivedTerminated at 82-94).
+// - `First` and `Second` are values of one class with `equals`. Each request
+//   makes the value anew, and an equal value is the same message.
+// - `Object` and `OtherObject` are two objects of one class without `equals`,
+//   which hold the same. Each is the same message only as itself, so a request
+//   for `Object` brings the one object again.
 //
 // Out of scope: watching itself, the user guardian, and the system messages
-// (death_watch.qnt models those).
-module watch_with_registration {
-  type Registration = NotWatching | WatchingPlain | WatchingFirst | WatchingSecond
-  type Received = NothingYet | GotTerminated | GotFirst | GotSecond
-  type Action = Init | Watch | WatchWithFirst | WatchWithSecond | Unwatch | StopTarget
-  type WatchState = { targetAlive: bool, watching: bool, failures: int, received: Received }
-  type Prior = { registration: Registration, failures: int }
+// (death_watch_impl.qnt has those).
+module watch_with_registration_rules {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:52
+  type Message = First | Second | Object | OtherObject
 
-  var s: WatchState
-  var registration: Registration
-  var lastAction: Action
-  var prior: Prior
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:26-30
+  type Request = Plain | Custom(Message)
 
-  action init: bool = all {
-    s' = { targetAlive: true, watching: false, failures: 0, received: NothingYet },
-    registration' = NotWatching,
-    lastAction' = Init,
-    prior' = { registration: NotWatching, failures: 0 },
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:30
+  type Registration = NotWatching | Watching(Request)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-94
+  type Received = NothingYet | GotTerminated | Got(Message)
+
+  // fraktor-added: what the watcher and the log of its system show.
+  type Observation = { targetAlive: bool, watching: bool, failures: int, received: Received }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-94
+  pure def noticeOf(registration: Registration): Received =
+    match registration {
+      | NotWatching => NothingYet
+      | Watching(request) => match request {
+          | Plain => GotTerminated
+          | Custom(message) => Got(message)
+        }
+    }
+
+  // The watcher gets a notice only when the target has stopped, and then it no
+  // longer watches it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-116
+  pure def contractHolds(seen: Observation): bool = and {
+    seen.targetAlive implies seen.received == NothingYet,
+    seen.watching implies seen.targetAlive,
+  }
+}
+
+module watch_with_registration_contract {
+  import watch_with_registration_rules.*
+
+  // fraktor-added: the last step, for the rules that compare two states.
+  type Last = Started | Requested(Request) | Unwatched | TargetStopped
+
+  // fraktor-added: what the state was before the last step.
+  type Before = { registration: Registration, failures: int }
+
+  // fraktor-added: one record for the registration, and for what it lets a user see.
+  type State = { registration: Registration, seen: Observation, last: Last, before: Before }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:30-32
+  pure val initial: State = {
+    registration: NotWatching,
+    seen: { targetAlive: true, watching: false, failures: 0, received: NothingYet },
+    last: Started,
+    before: { registration: NotWatching, failures: 0 },
   }
 
-  action keepPrior: bool = prior' = { registration: registration, failures: s.failures }
+  // fraktor-added: the state after a step, which remembers the state before it.
+  pure def after(s: State, last: Last): State =
+    { ...s, last: last, before: { registration: s.registration, failures: s.seen.failures } }
 
-  /// checkWatchingSame: `previous != newMessage` throws.
-  pure def sameMessage(registered: Registration, requested: Registration): bool = registered == requested
-
-  /// The comparison before the #1468 fix, which took First and Second, two
-  /// values of one type, for the same message. Only the negative control
-  /// `bugAcceptsAnotherValueTest` uses it.
-  pure def sameMessageByTypeOnly(registered: Registration, requested: Registration): bool =
-    sameMessage(registered, requested)
-      or (registered == WatchingFirst and requested == WatchingSecond)
-      or (registered == WatchingSecond and requested == WatchingFirst)
-
-  action requestJudged(same: bool, requested: Registration, label: Action): bool = all {
-    s.targetAlive,
-    if (registration == NotWatching) all {
-      registration' = requested,
-      s' = { ...s, watching: true },
-    } else if (same) all {
-      registration' = registration,
-      s' = s,
-    } else all {
-      registration' = registration,
-      s' = { ...s, failures: s.failures + 1 },
-    },
-    lastAction' = label,
-    keepPrior,
+  // A request for a watched target changes nothing when `same` says that the
+  // message is the registered one, and fails the watcher otherwise.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:52-66
+  pure def requested(s: State, request: Request, same: bool): State = {
+    val told = after(s, Requested(request))
+    match s.registration {
+      | NotWatching => { ...told, registration: Watching(request), seen: { ...s.seen, watching: true } }
+      | Watching(_) => if (same) told else { ...told, seen: { ...s.seen, failures: s.seen.failures + 1 } }
+    }
   }
 
-  action request(requested: Registration, label: Action): bool =
-    requestJudged(sameMessage(registration, requested), requested, label)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  pure def isRegistered(s: State, request: Request): bool = s.registration == Watching(request)
 
-  action watch: bool = request(WatchingPlain, Watch)
-  action watchWithFirst: bool = request(WatchingFirst, WatchWithFirst)
-  action watchWithSecond: bool = request(WatchingSecond, WatchWithSecond)
-  action watchWithSecondByTypeOnly: bool =
-    requestJudged(sameMessageByTypeOnly(registration, WatchingSecond), WatchingSecond, WatchWithSecond)
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:30-32
+  action init: bool = state' = initial
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-50
+  action watch: bool = all {
+    state.seen.targetAlive,
+    state' = requested(state, Plain, isRegistered(state, Plain)),
+  }
+
+  // fraktor-added: a `watchWith` of one message, for the scenarios.
+  action watchWithMessage(message: Message): bool = all {
+    state.seen.targetAlive,
+    state' = requested(state, Custom(message), isRegistered(state, Custom(message))),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:52-66
+  action watchWith: bool = {
+    nondet message = Set(First, Second, Object, OtherObject).oneOf()
+    watchWithMessage(message)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-80
   action unwatch: bool = all {
-    s.targetAlive,
-    registration' = NotWatching,
-    s' = { ...s, watching: false },
-    lastAction' = Unwatch,
-    keepPrior,
+    state.seen.targetAlive,
+    state' = {
+      ...after(state, Unwatched),
+      registration: NotWatching,
+      seen: { ...state.seen, watching: false },
+    },
   }
 
-  pure def noticeOf(r: Registration): Received =
-    if (r == WatchingPlain) GotTerminated
-    else if (r == WatchingFirst) GotFirst
-    else if (r == WatchingSecond) GotSecond
-    else NothingYet
-
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-116
   action stopTarget: bool = all {
-    s.targetAlive,
-    registration' = NotWatching,
-    s' = { ...s, targetAlive: false, watching: false, received: noticeOf(registration) },
-    lastAction' = StopTarget,
-    keepPrior,
+    state.seen.targetAlive,
+    state' = {
+      ...after(state, TargetStopped),
+      registration: NotWatching,
+      seen: { ...state.seen, targetAlive: false, watching: false, received: noticeOf(state.registration) },
+    },
   }
 
-  action step: bool = any { watch, watchWithFirst, watchWithSecond, unwatch, stopTarget }
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { watch, watchWith, unwatch, stopTarget }
 
-  pure def requestedBy(a: Action): Registration =
-    if (a == Watch) WatchingPlain
-    else if (a == WatchWithFirst) WatchingFirst
-    else if (a == WatchWithSecond) WatchingSecond
-    else NotWatching
+  // fraktor-added: negative control, a second registration that never fails.
+  action mutantNeverFails: bool = {
+    nondet message = Set(First, Second, Object, OtherObject).oneOf()
+    all {
+      state.seen.targetAlive,
+      state' = requested(state, Custom(message), true),
+    }
+  }
 
-  /// watch / watchWith (DeathWatch.scala:38-62) and checkWatchingSame
-  /// (126-131): the first request registers its message; a later one keeps
-  /// the registration, and fails exactly when its message differs.
+  // fraktor-added: negative control, the comparison by type alone from before #1468.
+  action mutantComparesByTypeOnly: bool = {
+    nondet message = Set(First, Second).oneOf()
+    all {
+      state.seen.targetAlive,
+      state' = requested(
+        state,
+        Custom(message),
+        isRegistered(state, Custom(First)) or isRegistered(state, Custom(Second))
+      ),
+    }
+  }
+
+  // fraktor-added: negative control, another object without `equals` that counts as the registered one (#2604).
+  action mutantTakesAnotherObjectForTheSame: bool = {
+    nondet message = Set(Object, OtherObject).oneOf()
+    all {
+      state.seen.targetAlive,
+      state' = requested(
+        state,
+        Custom(message),
+        isRegistered(state, Custom(Object)) or isRegistered(state, Custom(OtherObject))
+      ),
+    }
+  }
+
+  // fraktor-added: negative control, an object without `equals` that is not even equal to itself (#2604).
+  action mutantRefusesTheSameObject: bool = {
+    nondet message = Set(Object, OtherObject).oneOf()
+    all {
+      state.seen.targetAlive,
+      state' = requested(state, Custom(message), false),
+    }
+  }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepNeverFails: bool = any { step, mutantNeverFails }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepComparesByTypeOnly: bool = any { step, mutantComparesByTypeOnly }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepTakesAnotherObjectForTheSame: bool = any { step, mutantTakesAnotherObjectForTheSame }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepRefusesTheSameObject: bool = any { step, mutantRefusesTheSameObject }
+
+  // The first request registers its message. A later one keeps the
+  // registration, and fails exactly when its message is another one.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
   val requestKeepsOrFails: bool =
-    val requested = requestedBy(lastAction)
-    requested != NotWatching implies (
-      if (prior.registration == NotWatching)
-        registration == requested and s.failures == prior.failures
-      else all {
-        registration == prior.registration,
-        s.failures == prior.failures + (if (prior.registration != requested) 1 else 0),
-      }
-    )
+    match state.last {
+      | Requested(request) =>
+          if (state.before.registration == NotWatching) and {
+            state.registration == Watching(request),
+            state.seen.failures == state.before.failures,
+          } else and {
+            state.registration == state.before.registration,
+            state.seen.failures == state.before.failures
+              + (if (state.before.registration == Watching(request)) 0 else 1),
+          }
+      | _ => state.seen.failures == state.before.failures
+    }
 
-  /// watchedActorTerminated and receivedTerminated (DeathWatch.scala:82-112):
-  /// the watcher receives the notice of the registration it had.
+  // The watcher receives the notice of the registration that it had.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-116
   val stopDeliversTheRegisteredNotice: bool =
-    lastAction == StopTarget implies s.received == noticeOf(prior.registration)
+    if (state.last == TargetStopped) state.seen.received == noticeOf(state.before.registration)
+    else state.seen.received == NothingYet
 
-  val invariant: bool = all {
-    s.watching == (registration != NotWatching),
-    s.targetAlive implies s.received == NothingYet,
-    s.failures >= 0,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:82-132
+  val invariant: bool = and {
+    contractHolds(state.seen),
+    state.seen.watching == (state.registration != NotWatching),
     requestKeepsOrFails,
     stopDeliversTheRegisteredNotice,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:206-214
   run watchTwiceIsIdempotentTest = init
     .then(watch)
-    .then(watch).expect(s.failures == 0 and s.watching)
-    .then(stopTarget).expect(s.received == GotTerminated and invariant)
+    .then(watch).expect(state.seen.failures == 0 and invariant)
+    .then(stopTarget).expect(state.seen.received == GotTerminated and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:241-250
   run watchWithAnEqualMessageIsIdempotentTest = init
-    .then(watchWithFirst)
-    .then(watchWithFirst).expect(s.failures == 0 and s.watching)
-    .then(stopTarget).expect(s.received == GotFirst and invariant)
+    .then(watchWithMessage(First))
+    .then(watchWithMessage(First)).expect(state.seen.failures == 0 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(First) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:349-360
   run watchWithAnotherValueFailsTest = init
-    .then(watchWithFirst)
-    .then(watchWithSecond).expect(s.failures == 1 and s.watching)
-    .then(stopTarget).expect(s.received == GotFirst and invariant)
+    .then(watchWithMessage(First))
+    .then(watchWithMessage(Second)).expect(state.seen.failures == 1 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(First) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:336-347
   run watchAfterWatchWithFailsTest = init
-    .then(watchWithFirst)
-    .then(watch).expect(s.failures == 1)
-    .then(stopTarget).expect(s.received == GotFirst and invariant)
+    .then(watchWithMessage(First))
+    .then(watch).expect(state.seen.failures == 1 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(First) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:361-371
   run watchWithAfterWatchFailsTest = init
     .then(watch)
-    .then(watchWithFirst).expect(s.failures == 1)
-    .then(stopTarget).expect(s.received == GotTerminated and invariant)
+    .then(watchWithMessage(First)).expect(state.seen.failures == 1 and invariant)
+    .then(stopTarget).expect(state.seen.received == GotTerminated and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:282-308
   run redefinitionAfterUnwatchTest = init
-    .then(watchWithFirst)
-    .then(unwatch).expect(not(s.watching))
-    .then(watchWithSecond).expect(s.failures == 0 and s.watching)
-    .then(stopTarget).expect(s.received == GotSecond and invariant)
+    .then(watchWithMessage(First))
+    .then(unwatch).expect(state.registration == NotWatching and invariant)
+    .then(watchWithMessage(Second)).expect(state.seen.failures == 0 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(Second) and invariant)
 
-  // Negative control (#1798): the #1468 comparison accepts Second over
-  // First without a failure, which the invariant rejects.
+  // The case of a class without `equals`, which the original takes too.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  run watchWithTheSameObjectIsIdempotentTest = init
+    .then(watchWithMessage(Object))
+    .then(watchWithMessage(Object)).expect(state.seen.failures == 0 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(Object) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  run watchWithAnotherObjectFailsTest = init
+    .then(watchWithMessage(Object))
+    .then(watchWithMessage(OtherObject)).expect(state.seen.failures == 1 and invariant)
+    .then(stopTarget).expect(state.seen.received == Got(Object) and invariant)
+
+  // fraktor-added: the negative control of #1468 breaks the invariant (#1798).
   run bugAcceptsAnotherValueTest = init
-    .then(watchWithFirst)
-    .then(watchWithSecondByTypeOnly).expect(s.failures == 0 and not(invariant))
+    .then(watchWithMessage(First))
+    .then(state' = requested(state, Custom(Second), true)).expect(state.seen.failures == 0 and not(invariant))
+
+  // fraktor-added: the negative control of #2604 breaks the invariant.
+  run bugTakesAnotherObjectForTheSameTest = init
+    .then(watchWithMessage(Object))
+    .then(state' = requested(state, Custom(OtherObject), true)).expect(state.seen.failures == 0 and not(invariant))
+
+  // fraktor-added: the negative control of #2604 breaks the invariant.
+  run bugRefusesTheSameObjectTest = init
+    .then(watchWithMessage(Object))
+    .then(state' = requested(state, Custom(Object), false)).expect(state.seen.failures == 1 and not(invariant))
 }
