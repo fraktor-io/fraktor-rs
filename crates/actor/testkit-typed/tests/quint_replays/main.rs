@@ -41,3 +41,4 @@ mod typed_stateful_behavior_mbt_test;
 mod walks;
 mod worker_pool;
 mod worker_pool_test;
+mod worker_system;
