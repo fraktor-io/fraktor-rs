@@ -32,8 +32,8 @@
 
 サンプルを追加する手順:
 
-1. `examples/examples/<group>/<role>/<example-name>.rs` を作る。
-2. 期待する標準出力を `examples/expected/<group>/<role>/<example-name>.out` に置く。
+1. `examples/examples/<group>/<role>/<example-name>.rs`（`remote/`・`config/`・`edge/`・`coordination/`・`cluster/`・`wasm/` のようにロール階層が無いグループでは `examples/examples/<group>/<example-name>.rs`）を作る。
+2. 期待する標準出力を同じ相対パスの `examples/expected/<group>/<role>/<example-name>.out`（ロール階層が無いグループでは `examples/expected/<group>/<example-name>.out`）に置く。
 3. `examples/Cargo.toml` に、`name` と `path` を書いた `[[example]]` を追加する。Cargo はサンプルを自動では見つけない（`autoexamples = false`）。
 4. 新しいフォルダなら、`examples/tests/example_pair_matrix.rs` の `FOLDERS` に加える。Classic か Typed のサンプルなら、[ペア一覧](#ペア一覧)にも加える。
 

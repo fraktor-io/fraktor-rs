@@ -32,8 +32,8 @@ These folders are planned. Create each one together with its first example.
 
 To add an example:
 
-1. Create `examples/examples/<group>/<role>/<example-name>.rs`.
-2. Put its expected stdout in `examples/expected/<group>/<role>/<example-name>.out`.
+1. Create `examples/examples/<group>/<role>/<example-name>.rs` (or `examples/examples/<group>/<example-name>.rs` for role-less groups such as `remote/`, `config/`, `edge/`, `coordination/`, `cluster/`, and `wasm/`).
+2. Put its expected stdout in the matching path `examples/expected/<group>/<role>/<example-name>.out` (or `examples/expected/<group>/<example-name>.out` for role-less groups).
 3. Add an `[[example]]` entry with `name` and `path` to `examples/Cargo.toml`. Cargo does not discover examples by itself (`autoexamples = false`).
 4. Add a new folder to `FOLDERS` in `examples/tests/example_pair_matrix.rs`. Add a Classic or Typed example to the [pair matrix](#pair-matrix) as well.
 
