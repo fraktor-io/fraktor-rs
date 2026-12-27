@@ -36,6 +36,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
 use fraktor_actor_kernel::kernel::actor::Identify;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 use fraktor_actor_kernel::kernel::event::EventStream;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::sync::SharedU64;
@@ -353,11 +354,26 @@ impl StreamSupervisor {
 
   /// Waits until the supervisor has its cell (`StageActor.localCell`, `GraphStage.scala:315-336`).
   ///
-  /// Where only the caller can run what starts the supervisor, it does so here (#2773). Otherwise it
-  /// asks the supervisor to identify itself, and blocks up to the creation timeout of the actor system.
+  /// It asks the supervisor to identify itself, and blocks up to the creation timeout of the actor system.
+  /// A parent that ends on its thread before it starts the supervisor changes nothing: the question stays
+  /// in the `UnstartedCell` (`RepointableActorRef.scala:259-281`), and the caller gives up at the limit.
+  ///
+  /// `no_std` constraint: on a host without threads, or in a system that is driven by hand, no other
+  /// thread can run the parent while the caller waits. So the caller runs it here first (#2773), and a
+  /// supervisor that has ended without a cell is refused at once, because a wait could not change that.
   fn await_cell(&self) -> Result<(), StreamError> {
     if self.system.drive_until_started(&self.actor) {
       return Ok(());
+    }
+    if self.system.event_stream().is_none() {
+      // Nothing of the system is left, not even its settings.
+      return Err(StreamError::from_error(MaterializerError::ShutDown));
+    }
+    // The parent of a supervisor without a cell is `/system` or a guardian on the same dispatcher.
+    let parent_has_thread = self.system.dispatcher_has_executor(INTERNAL_DISPATCHER_ID);
+    let never_starts = || !parent_has_thread && self.actor.is_terminated();
+    if never_starts() {
+      return Err(self.without_cell());
     }
     let Some(answered) = MaterializerPromise::new() else {
       return Err(self.without_cell());
@@ -374,21 +390,23 @@ impl StreamSupervisor {
     let question = Identify::new(Option::<()>::None);
     self.actor.ask_with_timeout(question, Timeout::new(timeout)).into_on_complete(move |_| answer.complete(()));
     loop {
-      let has_answer = answered.await_started(timeout.min(CELL_POLL)).is_some();
+      // The answer only ends the sleep early. What counts is the cell.
+      answered.await_started(timeout.min(CELL_POLL));
       // Another caller may drive the system by hand, and nobody then runs the answer.
       if self.system.drive_until_started(&self.actor) {
         return Ok(());
       }
+      if never_starts() {
+        return Err(self.without_cell());
+      }
       if host.wait_time().unwrap_or(Duration::MAX).saturating_sub(begun) >= timeout {
         return Err(StreamError::from_error(StageActorError::SupervisorTimedOut(timeout)));
-      }
-      if has_answer {
-        return Err(self.without_cell());
       }
     }
   }
 
-  /// Why a supervisor without a cell hosts no stage: it has ended before it started, or it waits.
+  /// Why a supervisor without a cell hosts no stage where nobody can wait for it: it has ended before it
+  /// started, or its parent has not started it yet.
   fn without_cell(&self) -> StreamError {
     if self.actor.is_terminated() {
       StreamError::from_error(MaterializerError::ShutDown)
