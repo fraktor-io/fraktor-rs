@@ -53,7 +53,11 @@ module remote_actor_ref_provider_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:779-783
   type Watcher = OrdinaryActor | RemoteWatcher
 
-  // fraktor-added: the last call of a caller. The rules below speak about it.
+  // What the envelope carries that a transport drops after it took it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:134-152
+  type Payload = OrdinaryPayload | WatchPayload | UnwatchPayload | TerminatePayload
+
+  // fraktor-added: the last call of a caller, or what the transport did. The rules below speak about it.
   type Call =
     | NoCall
     | ResolveText(Text)
@@ -64,10 +68,12 @@ module remote_actor_ref_provider_contract {
     | TellWhileTransportFails
     | Watch(Watcher)
     | Unwatch(Watcher)
+    | TransportDrops(Payload)
 
-  // Where the last thing went that a remote reference was sent.
+  // Where the last thing went that a remote reference was sent, or that the transport dropped.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:785-813
   type Delivery = NothingSent | OnWire | ToRemoteWatcher | DroppedWithWarning | DroppedSilently | ToDeadLettersWithError
+    | ToDeadLetters | WatcherIsTold | SuppressedDeadLetter
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1090-1112
   type System = NotStarted | Up | StartFailed | Stopping | Ended
@@ -166,6 +172,15 @@ module remote_actor_ref_provider_contract {
   pure def watchDelivery(s: State, watcher: Watcher, dropped: Delivery): Delivery =
     if (not(s.watches)) dropped else if (watcher == RemoteWatcher) OnWire else ToRemoteWatcher
 
+  // The dead letters open the envelope. They tell the watcher of a watch that the actor is gone, and ignore an unwatch.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:664-724
+  pure def droppedDelivery(payload: Payload): Delivery = match payload {
+    | OrdinaryPayload => ToDeadLetters
+    | WatchPayload => WatcherIsTold
+    | UnwatchPayload => DroppedSilently
+    | TerminatePayload => SuppressedDeadLetter
+  }
+
   // fraktor-added: something was sent to a remote reference.
   pure def sent(s: State, call: Call, delivery: Delivery): State = { ...called(s, call, NoAnswer, false), delivery: delivery }
 
@@ -254,6 +269,13 @@ module remote_actor_ref_provider_contract {
     }
   }
 
+  // The transport takes an envelope, and drops it later.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:121-152
+  action transportDropsEnvelope: bool = {
+    nondet payload = oneOf(Set(OrdinaryPayload, WatchPayload, UnwatchPayload, TerminatePayload))
+    all { state.system == Up, state' = sent(state, TransportDrops(payload), droppedDelivery(payload)) }
+  }
+
   // The terminator holds the system back until the transport is down.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:81-94
   action terminate: bool = all {
@@ -280,7 +302,8 @@ module remote_actor_ref_provider_contract {
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     start, failToBind, resolveText, resolvePath, selectAt, askExternalAddress, tellRemote,
-    tellRemoteWhileTransportFails, watchRemote, unwatchRemote, terminate, transportEnds,
+    tellRemoteWhileTransportFails, watchRemote, unwatchRemote, transportDropsEnvelope, terminate,
+    transportEnds,
   }
 
   // fraktor-added: negative control, a cache that keeps the reference of a path without an actor.
@@ -353,6 +376,15 @@ module remote_actor_ref_provider_contract {
   // fraktor-added: next-state relation with `mutantTransportBindFailureStartsSystem`.
   action mutantTransportBindFailureStartsSystemStep: bool = any { start, mutantTransportBindFailureStartsSystem }
 
+  // fraktor-added: negative control, a dropped watch that is published like a message, so that its watcher waits for ever.
+  action mutantPublishesDroppedWatch: bool = all {
+    state.system == Up,
+    state' = sent(state, TransportDrops(WatchPayload), ToDeadLetters),
+  }
+
+  // fraktor-added: next-state relation with `mutantPublishesDroppedWatch`.
+  action mutantPublishesDroppedWatchStep: bool = any { start, mutantPublishesDroppedWatch }
+
   // A path at an address of this system never leads to a remote reference (#2500).
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:592-593
   val ownAddressIsLocal: bool = match state.call {
@@ -397,6 +429,11 @@ module remote_actor_ref_provider_contract {
     | TellWhileTransportFails => state.delivery == ToDeadLettersWithError
     | Watch(watcher) => state.delivery != DroppedSilently and (watcher == RemoteWatcher implies state.delivery == OnWire)
     | Unwatch(watcher) => watcher == RemoteWatcher implies state.delivery == OnWire
+    | TransportDrops(payload) => and {
+        payload == WatchPayload iff state.delivery == WatcherIsTold,
+        payload == OrdinaryPayload iff state.delivery == ToDeadLetters,
+        payload == TerminatePayload iff state.delivery == SuppressedDeadLetter,
+      }
     | _ => state.delivery == NothingSent
   }
 
@@ -483,4 +520,7 @@ module remote_actor_ref_provider_contract {
   // fraktor-added: the negative control breaks the invariant.
   run mutantTransportBindFailureStartsSystemTest =
     init.then(mutantTransportBindFailureStartsSystem).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantPublishesDroppedWatchTest = init.then(startWith(true)).then(mutantPublishesDroppedWatch).expect(not(invariant))
 }
