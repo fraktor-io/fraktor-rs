@@ -175,3 +175,38 @@ fn a_sweep_refused_at_the_end_of_another_one_is_reported_as_a_task_failure() {
   assert_eq!(failures, [Some(String::from("the executor refused the task"))]);
   assert_eq!(sec.size(), 1);
 }
+
+/// Runs its first sweep inside `execute`, and refuses the ones after it.
+#[derive(Default)]
+struct InlineThenRefusing {
+  submissions: AtomicUsize,
+}
+
+impl TaskExecutor for InlineThenRefusing {
+  fn execute(&self, sweep: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    if self.submissions.fetch_add(1, Ordering::SeqCst) > 0 {
+      return Err(RejectedExecution::new(Runnable::from_boxed(sweep)).into());
+    }
+    sweep();
+    Ok(())
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {
+    panic!("the caller has the failure");
+  }
+}
+
+/// The throw at the end of `run` passes through a context that runs its tasks in place, and
+/// so reaches the caller whose `attach` submitted the first sweep.
+#[test]
+fn a_sweep_refused_behind_one_that_ran_in_place_is_the_error_of_the_call() {
+  let context = Arc::new(InlineThenRefusing::default());
+  let sec = SerializedSuspendableExecutionContext::new(NonZeroUsize::MIN, context.clone());
+  sec.suspend();
+  for _ in 0..2 {
+    sec.execute(Box::new(|| {})).expect("a suspended context submits nothing");
+  }
+  assert!(matches!(sec.resume(), Err(ExecutionFailure::Rejected(_))));
+  assert_eq!((sec.to_string().as_str(), sec.size()), ("On", 1), "the second task stays queued");
+  assert_eq!(context.submissions.load(Ordering::SeqCst), 2);
+}

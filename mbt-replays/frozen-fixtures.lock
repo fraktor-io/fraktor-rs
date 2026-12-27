@@ -530,8 +530,6 @@ mbt-replays/segmented-recency-list-mutants.json
 mbt-replays/segmented-recency-list.json
 mbt-replays/serialization-extension-creation-mutants.json
 mbt-replays/serialization-extension-creation.json
-mbt-replays/serialized-suspendable-execution-context-mutants.json
-mbt-replays/serialized-suspendable-execution-context.json
 mbt-replays/shutdown-handler-setup-controls.json
 mbt-replays/shutdown-handler-setup.json
 mbt-replays/signal-policy-negative.json
