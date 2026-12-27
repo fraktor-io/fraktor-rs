@@ -27,6 +27,10 @@
 // a lookout, a thread outside the runtime, wakes the runtime while a task waits.
 // It dozes while the queue is empty.
 //
+// The proof is by induction: `init` offers every state that keeps `invariant`, and one
+// step from there keeps it (`quint-verify/tokio_dispatcher_impl.json`). A replay walks
+// from `start`.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171, actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:60-72
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:332-345, actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/ActorModelSpec.scala:480-495
@@ -121,8 +125,82 @@ module tokio_dispatcher_impl {
     if (s.workers.get(w).runs < RUNS_PER_YIELD) moved(s, w, Looking)
     else { ...s, workers: s.workers.set(w, { ...s.workers.get(w), phase: Yielding, runs: 0 }) }
 
+  // What the promises of the executor rest on, so that every step keeps them. It says nothing of `counted`,
+  // which no promise reads.
+  // fraktor-added: the part of `invariant` that makes it inductive.
+  pure def inductive(s: State): bool = and {
+    s.workers.keys() == WORKERS,
+    WORKERS.contains(s.first),
+    s.waiting >= 0,
+    s.seen.started >= 0,
+    s.seen.dropped >= 0,
+    s.seen.refused >= 0,
+    s.seen.taken + s.seen.refused <= MAX_TASKS,
+    // Only a broken executor leaves a worker in a slot.
+    count(s, Set(InSlot)) == 0,
+    // A worker that has run its number of tasks yields before it does anything else.
+    WORKERS.forall(w => {
+      val me = s.workers.get(w)
+      me.runs >= 0 and me.runs <= (if (me.phase == Running) RUNS_PER_YIELD else RUNS_PER_YIELD - 1)
+    }),
+    // A worker leaves only an empty queue that takes nothing more.
+    count(s, Set(Left)) > 0 implies (s.closed and s.waiting == 0),
+    s.closed implies count(s, Set(Resting)) == 0,
+    s.waiting > 0 implies s.watched,
+  }
+
   // fraktor-added: the executor starts.
-  action init: bool = state' = initial
+  action start: bool = state' = initial
+
+  // fraktor-added: any state that keeps the invariant, reachable or not. The counts must be in range before the other
+  // choices: the simulator tries every value of a finite set until the rest holds, but an integer once. So a simulation
+  // gives this up and walks from `start`.
+  action anywhere: bool = {
+    nondet waiting = Int.oneOf()
+    nondet started = Int.oneOf()
+    nondet dropped = Int.oneOf()
+    nondet refused = Int.oneOf()
+    all {
+      Set(waiting, started, dropped, refused).forall(tasks => tasks >= 0 and tasks <= MAX_TASKS),
+      {
+        nondet phase1 = Set(Looking, Idle, Resting, Rung, InSlot, Running, Yielding, Stranded, Left).oneOf()
+        nondet phase2 = Set(Looking, Idle, Resting, Rung, InSlot, Running, Yielding, Stranded, Left).oneOf()
+        nondet runs1 = 0.to(RUNS_PER_YIELD).oneOf()
+        nondet runs2 = 0.to(RUNS_PER_YIELD).oneOf()
+        nondet counted1 = Set(false, true).oneOf()
+        nondet counted2 = Set(false, true).oneOf()
+        nondet longest = WORKERS.oneOf()
+        nondet closed = Set(false, true).oneOf()
+        nondet watched = Set(false, true).oneOf()
+        val s = {
+          workers: WORKERS.mapBy(w =>
+            if (w == 1) { phase: phase1, runs: runs1, counted: counted1 }
+            else { phase: phase2, runs: runs2, counted: counted2 }),
+          first: longest,
+          waiting: waiting,
+          closed: closed,
+          watched: watched,
+          seen: {
+            taken: started + dropped + waiting,
+            refused: refused,
+            started: started,
+            dropped: dropped,
+            takenAfterClose: false,
+            refusedWhileOpen: false,
+            droppedBesideWorker: false,
+          },
+        }
+        all {
+          contract::contractHolds(s.seen, s.waiting, asleepIn(s), comingIn(s)),
+          inductive(s),
+          state' = s,
+        }
+      },
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from. A simulation walks from `start`.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
   action submit: bool = all {
@@ -348,82 +426,86 @@ module tokio_dispatcher_impl {
     yieldsInTime,
     closedWakesAll,
     waitingIsWatched,
+    inductive(state),
   }
 
+  // fraktor-added: the start is one of the states that the induction covers.
+  run startIsCoveredTest = start.expect(invariant)
+
   // fraktor-added: a task that arrives between the look and the rest.
-  run submitBetweenLooksTest = init
+  run submitBetweenLooksTest = start
     .then(look(1)).then(submit).then(settle(1))
     .expect(phaseOf(state, 1) == Looking and invariant)
 
   // fraktor-added: one task rings one worker, and two tasks ring both.
-  run eachTaskRingsOneWorkerTest = init
+  run eachTaskRingsOneWorkerTest = start
     .then(look(1)).then(settle(1)).then(look(2)).then(settle(2))
     .then(submit).expect(phaseOf(state, 1) == Rung and phaseOf(state, 2) == Resting and invariant)
     .then(submit).expect(phaseOf(state, 2) == Rung and invariant)
 
   // fraktor-added: a task that waits for the one it submits gets it run by the other worker.
-  run submitInsideWakesPeerTest = init
+  run submitInsideWakesPeerTest = start
     .then(submit).then(look(1)).then(look(2)).then(settle(2))
     .then(submitInside(1)).then(wake(2)).then(look(2))
     .expect(count(state, Set(Running)) == 2 and state.waiting == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-139
-  run closedExecutorRunsWhatItTookTest = init
+  run closedExecutorRunsWhatItTookTest = start
     .then(submit).then(close).then(submit).then(look(1))
     .expect(state.seen.refused == 1 and phaseOf(state, 1) == Running and invariant)
     .then(finish(1)).then(look(1)).then(look(2))
     .expect(count(state, Set(Left)) == 2 and invariant)
 
   // fraktor-added: the workers go with their runtime, and so do the tasks that wait.
-  run endOfRuntimeDropsTasksTest = init
+  run endOfRuntimeDropsTasksTest = start
     .then(submit).then(submit).then(endRuntime)
     .expect(state.seen.dropped == 2 and invariant)
     .then(submit).expect(state.seen.refused == 1 and invariant)
 
   // fraktor-added: a yield comes after the runs of the setting.
-  run yieldAfterRunsTest = init
+  run yieldAfterRunsTest = start
     .then(submit).then(submit).then(look(1)).then(finish(1)).then(look(1)).then(panicIn(1))
     .expect(phaseOf(state, 1) == Yielding and invariant)
 
   // fraktor-added: the lookout gets the second worker to a thread (#3321).
-  run lookoutRescuesStrandedWorkerTest = init
+  run lookoutRescuesStrandedWorkerTest = start
     .then(submit).then(submit).then(fallAsleep)
     .expect(phaseOf(state, 2) == Stranded and state.waiting == 1 and invariant)
     .then(rescue(2)).then(look(2))
     .expect(count(state, Set(Running)) == 2 and state.waiting == 0 and invariant)
 
   // fraktor-added: a task that comes while the lookout dozes wakes it.
-  run submitWakesLookoutTest = init
+  run submitWakesLookoutTest = start
     .then(submit).then(fallAsleep).then(doze)
     .expect(not(state.watched) and invariant)
     .then(submit).expect(state.watched and invariant)
     .then(rescue(2)).then(look(2)).expect(count(state, Set(Running)) == 2 and invariant)
 
   // fraktor-added: nobody comes for the task beside a stranded worker.
-  run mutantSubmitUnwatchedTest = init
+  run mutantSubmitUnwatchedTest = start
     .then(submit).then(fallAsleep).then(doze).then(mutantSubmitUnwatched)
     .expect(not(contractKept) and not(waitingIsWatched))
 
   // fraktor-added: the worker rests beside a task.
-  run mutantSettleBlindlyTest = init
+  run mutantSettleBlindlyTest = start
     .then(look(1)).then(submit).then(look(2)).then(submit).then(mutantSettleBlindly(1))
     .expect(not(contractKept))
 
   // fraktor-added: the peer cannot get to the task.
-  run mutantRingIntoSlotTest = init
+  run mutantRingIntoSlotTest = start
     .then(submit).then(look(1)).then(look(2)).then(settle(2)).then(mutantRingIntoSlot(1))
     .expect(not(contractKept))
 
   // fraktor-added: nobody comes for the task.
-  run mutantSubmitSilentlyTest = init
+  run mutantSubmitSilentlyTest = start
     .then(look(1)).then(settle(1)).then(look(2)).then(settle(2)).then(mutantSubmitSilently)
     .expect(not(contractKept))
 
   // fraktor-added: the task is taken too late.
-  run mutantTakeAfterCloseTest = init.then(close).then(mutantTakeAfterClose).expect(not(contractKept))
+  run mutantTakeAfterCloseTest = start.then(close).then(mutantTakeAfterClose).expect(not(contractKept))
 
   // fraktor-added: the worker is past its number of runs.
-  run mutantFinishWithoutYieldTest = init
+  run mutantFinishWithoutYieldTest = start
     .then(submit).then(submit).then(submit)
     .then(look(1)).then(finish(1)).then(look(1)).then(mutantFinishWithoutYield(1)).then(look(1))
     .expect(not(yieldsInTime))

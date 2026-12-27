@@ -283,7 +283,7 @@ impl FreeScene {
 
   fn play(&mut self, action: &str) {
     match action {
-      | "init" => *self = Self::new(self.host, Rc::clone(&self.watch)),
+      | "start" => *self = Self::new(self.host, Rc::clone(&self.watch)),
       | "submit" | "mutantSubmitUnwatched" => {
         let taken = submit(&self.executor, &self.reports);
         self.count(taken);
@@ -326,7 +326,7 @@ impl ReplayDriver for FreeScene {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     let action = step.action_taken();
     action.clone_into(&mut self.watch.borrow_mut().action);
-    if action == "init" || !self.over {
+    if action == "start" || !self.over {
       self.play(action);
     }
     Ok(())
