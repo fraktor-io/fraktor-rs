@@ -23,7 +23,7 @@ use alloc::{boxed::Box, format};
 use core::ops::ControlFlow;
 use std::vec::Vec;
 
-use super::Mailbox;
+use super::{Mailbox, MailboxQueue};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
@@ -738,7 +738,7 @@ fn the_priority_function_runs_outside_the_gate() {
   assert!(mailbox.enqueue(envelope(2)).is_ok());
   assert!(mailbox.enqueue(envelope(1)).is_ok());
 
-  assert_eq!(mailbox.queue.drain().iter().map(number).collect::<Vec<_>>(), [1, 2]);
+  assert_eq!(mailbox.shared_queue().drain().iter().map(number).collect::<Vec<_>>(), [1, 2]);
 }
 
 // A payload whose drop reaches the mailbox it was sent to.
@@ -788,7 +788,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
     Mailbox::send_first(&mailbox, vec![envelope(1), envelope(2)]).expect_err("partial enqueue returns victims");
   assert_eq!(refused.iter().map(number).collect::<Vec<_>>(), [1]);
   assert!(ManualExecutor::pop(&manual).is_some(), "partial send_first must schedule the mailbox");
-  assert_eq!(mailbox.queue.drain().iter().map(number).collect::<Vec<_>>(), [2, 10]);
+  assert_eq!(mailbox.shared_queue().drain().iter().map(number).collect::<Vec<_>>(), [2, 10]);
 
   let manual_full = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
   let queue_full = Arc::new(BoundedQueue::new(1, &CheckedLocks));
@@ -1075,10 +1075,23 @@ impl<C: MailboxCell> Mailbox<C> {
     self.cell.with_cell_mut(change)
   }
 
+  /// Returns the queue behind the mailbox.
+  pub(crate) fn shared_queue(&self) -> &dyn MessageQueue {
+    let MailboxQueue::Shared { queue, .. } = &self.queue;
+    &**queue
+  }
+
   /// Creates the mailbox of `cell` with a queue of its own and no way back to
   /// a dispatcher. Closing the mailbox takes what the queue still holds.
   pub(crate) fn new(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits) -> Self {
-    Self::with_queue(Some(boxed::Box::new(cell)), queue, None, limits, Weak::new(), Self::recording_refused_route())
+    Self::with_queue(
+      Some(boxed::Box::new(cell)),
+      MailboxQueue::shared(queue),
+      None,
+      limits,
+      Weak::new(),
+      Self::recording_refused_route(),
+    )
   }
 
   /// Creates the mailbox of `cell` in `team`. Closing the mailbox leaves the
@@ -1086,7 +1099,7 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn of_team(cell: C, team: Arc<BalancingTeam<C>>, limits: RunLimits) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
-      Arc::clone(team.queue()),
+      MailboxQueue::shared(Arc::clone(team.queue())),
       Some(team),
       limits,
       Weak::new(),

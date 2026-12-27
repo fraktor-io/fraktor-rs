@@ -24,7 +24,7 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    mailbox::{Mailbox, MailboxCell, Refused},
+    mailbox::{Mailbox, MailboxCell, MailboxQueue, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
     pool::SecondRefusal,
   },
@@ -85,7 +85,10 @@ impl<C: MailboxCell> Mailbox<C> {
     match &self.team {
       | Some(team) => team.take_late(),
       | None if self.queue.closes_on_drain() => Vec::new(),
-      | None => self.final_drain.take_late(&*self.queue),
+      | None => {
+        let MailboxQueue::Shared { queue, .. } = &self.queue;
+        self.final_drain.take_late(&**queue)
+      },
     }
   }
 
@@ -114,7 +117,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands the envelope back when one of these does not hold, or when the
   /// queue has closed. [`send`](Self::send) then does all of it.
   pub(crate) fn push_plainly(&self, envelope: Envelope) -> Result<bool, Envelope> {
-    let is_plain = self.has_plain_queue
+    let is_plain = self.queue.is_plain()
       && !self.observer.is_bound()
       && self.routing.is_open()
       && self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled());

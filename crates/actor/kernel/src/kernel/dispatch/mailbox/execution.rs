@@ -21,7 +21,7 @@ mod task;
 use alloc::vec::Vec;
 use core::mem;
 
-use super::{CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};
+use super::{CloseDrain, Mailbox, MailboxCell, MailboxQueue, Next, ProcessingGuard};
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
 
@@ -54,7 +54,8 @@ impl<C: MailboxCell> Mailbox<C> {
     let messages = if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
-      self.final_drain.run(&*self.queue)
+      let MailboxQueue::Shared { queue, .. } = &self.queue;
+      self.final_drain.run(&**queue)
     };
     // The run goes after the closed bit is up, so a sender that leaves
     // one later finds the mailbox closed and takes it back.

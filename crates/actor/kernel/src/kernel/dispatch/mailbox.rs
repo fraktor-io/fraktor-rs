@@ -27,6 +27,7 @@ mod final_drain;
 mod handled_run;
 mod next;
 mod offer;
+mod own_queue;
 mod processing_guard;
 mod refused;
 mod reservation_tracker;
@@ -71,6 +72,7 @@ pub(crate) use final_drain::FinalDrain;
 pub(crate) use handled_run::HandledRun;
 pub(crate) use next::Next;
 use offer::Offer;
+use own_queue::MailboxQueue;
 use processing_guard::ProcessingGuard;
 pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
@@ -156,14 +158,11 @@ pub(crate) struct Mailbox<C> {
   /// The last drain of the queue, by [`close`](Self::close).
   final_drain: FinalDrain,
   system: AtomicList<SystemMessage>,
-  queue: Arc<dyn MessageQueue>,
+  queue: MailboxQueue,
   /// The balancing team that `queue` belongs to.
   team: Option<Arc<BalancingTeam<C>>>,
   is_logger_queue: bool,
   has_bounded_deque: bool,
-  /// Whether `queue` is this mailbox's own and takes an envelope without
-  /// running anything of the user's ([`push_plainly`](Self::push_plainly)).
-  has_plain_queue: bool,
   /// The executor of the mailbox's dispatcher among the executors of a
   /// system whose dispatchers run on pools, or `None` when the caller
   /// drives the mailbox by hand (#256).
@@ -232,12 +231,12 @@ impl<C: MailboxCell> Mailbox<C> {
     executor: Weak<ManualExecutor<C>>,
     refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
   ) -> Self {
-    Self::with_queue(None, queue, None, limits, executor, refused_route)
+    Self::with_queue(None, MailboxQueue::shared(queue), None, limits, executor, refused_route)
   }
 
   fn with_queue(
     cell: Option<Box<C>>,
-    queue: Arc<dyn MessageQueue>,
+    queue: MailboxQueue,
     team: Option<Arc<BalancingTeam<C>>>,
     limits: RunLimits,
     executor: Weak<ManualExecutor<C>>,
@@ -259,7 +258,6 @@ impl<C: MailboxCell> Mailbox<C> {
       team,
       is_logger_queue: false,
       has_bounded_deque: false,
-      has_plain_queue: false,
       pool_slot: None,
       link: CellSlot::new(None),
       observer: DispatcherObserver::default(),
@@ -496,7 +494,7 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(super) fn with_calling_enqueue_admission<R>(&self, work: impl FnOnce() -> R) -> R {
     let context = self.queue.calling_context_key();
     if self.queue.is_calling_context_admitted(context) {
-      let _guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &*self.queue, context);
+      let _guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &self.queue, context);
       return work();
     }
     loop {
@@ -505,7 +503,7 @@ impl<C: MailboxCell> Mailbox<C> {
         hint::spin_loop();
         continue;
       }
-      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &*self.queue, context);
+      let guard = CallingEnqueueGuard::enter(&self.calling_enqueues, &self.queue, context);
       let owner = self.resume_owner.load(Ordering::SeqCst);
       if owner != usize::MAX && owner != context {
         drop(guard);
@@ -862,7 +860,8 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Says whether the queue is this mailbox's own and runs nothing of the
   /// user's when it takes an envelope.
   pub(crate) fn with_plain_queue(mut self, has_plain_queue: bool) -> Self {
-    self.has_plain_queue = has_plain_queue;
+    let MailboxQueue::Shared { is_plain, .. } = &mut self.queue;
+    *is_plain = has_plain_queue;
     self
   }
 
@@ -1001,12 +1000,12 @@ impl Drop for UnstartOnUnwind<'_> {
 /// waiting on `resume_owner`.
 struct CallingEnqueueGuard<'a> {
   counter: &'a AtomicUsize,
-  queue: &'a dyn MessageQueue,
+  queue: &'a MailboxQueue,
   context: usize,
 }
 
 impl<'a> CallingEnqueueGuard<'a> {
-  fn enter(counter: &'a AtomicUsize, queue: &'a dyn MessageQueue, context: usize) -> Self {
+  fn enter(counter: &'a AtomicUsize, queue: &'a MailboxQueue, context: usize) -> Self {
     counter.fetch_add(1, Ordering::SeqCst);
     queue.enter_calling_admission(context);
     Self { counter, queue, context }
