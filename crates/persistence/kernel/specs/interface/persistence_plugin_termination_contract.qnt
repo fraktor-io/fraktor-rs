@@ -16,7 +16,7 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: observations at the mailbox, store entry and return.
   type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected | FailureQueued | StoreStopped | Discarded
-    | ReadingHighest | FirstBatch | AwaitingAck | SecondBatch | ReplayFailed | ReplayCancelled | ProgressRefused
+    | ReadingHighest | FirstBatch | AwaitingAck | SecondBatch | ReplayFailed | ReplayCancelled | DeliveryRefused
 
   // fraktor-added: track the submitted prefix independently of the observed store entries.
   type State = { phase: SystemPhase, calls: int -> CallStatus, submittedOrder: List[int], startedOrder: List[int] }
@@ -27,7 +27,7 @@ module persistence_plugin_termination_contract {
     | FillMailbox | StopWithFullMailbox | DispatchQueued | RejectFullStart({ panics: bool })
     | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
     | RetryCleanup | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
-    | RequestReplay | ReadHighest | FinishFirstBatch | AcknowledgeBatch | FinishReplay | FailReplay | CancelReplay | LookupTimeout | RefuseProgress
+    | RequestReplay | ReadHighest | FinishFirstBatch | AcknowledgeBatch | FinishReplay | FailReplay | CancelReplay | LookupTimeout | RefuseDelivery({ byRelay: bool })
     | RestartStore | FailAfterRestart
     | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
@@ -44,11 +44,11 @@ module persistence_plugin_termination_contract {
   // fraktor-added: all preceding messages have reached the store.
   pure def caughtUp(s: State): bool = s.startedOrder.length() == s.submittedOrder.length()
 
-  // fraktor-added: the calls 1 to `last`, which are numbered in the order of their submission. A literal keeps the lists short for the checker.
+  // fraktor-added: the calls 1 to `last`, which are numbered in the order of their submission.
   pure def callsUpTo(last: int): List[int] = if (last == 1) [1] else [1, 2]
 
   // fraktor-added: outstanding work includes queued messages.
-  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded, ReplayFailed, ReplayCancelled, ProgressRefused)))
+  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded, ReplayFailed, ReplayCancelled, DeliveryRefused)))
 
   // fraktor-added: a replay moves on while the plugin serves its mailbox, also after admission has closed.
   pure def replayMoves(s: State, from: CallStatus): bool = s.phase.in(Set(Running, DrainingPlugins)) and s.calls.get(1) == from
@@ -282,11 +282,14 @@ module persistence_plugin_termination_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:201-225
-  // fraktor-added: the mailbox of the journal is full when a call ends. As in Pekko nobody sends the message again and the replay
-  // stops there, so it gives its admission back.
-  action refuseProgress = all {
-    state.phase.in(Set(Running, DrainingPlugins)), state.calls.get(1).in(Set(ReadingHighest, FirstBatch, SecondBatch)),
-    state' = { ...state, calls: state.calls.set(1, ProgressRefused) }, lastAction' = RefuseProgress,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:389-411
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:561-575
+  // fraktor-added: a full mailbox refuses what the replay needs next. The journal refuses its own progress or the acknowledgement,
+  // the relay the end of a batch or of the replay. As in Pekko nobody sends the message again and the replay stops there, so it
+  // gives its admission back.
+  action refuseDelivery(byRelay: bool): bool = all {
+    state.phase.in(Set(Running, DrainingPlugins)), state.calls.get(1).in(Set(ReadingHighest, FirstBatch, AwaitingAck, SecondBatch)),
+    state' = { ...state, calls: state.calls.set(1, DeliveryRefused) }, lastAction' = RefuseDelivery({ byRelay: byRelay }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:217-224
@@ -311,6 +314,7 @@ module persistence_plugin_termination_contract {
   }
 
   // fraktor-added: termination is absorbing.
+  // Who refuses a delivery changes only the label, so one of the two is enough here. The runs name both.
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
     any { submitCall(i), startCall(i), completeCall(i) },
@@ -320,7 +324,7 @@ module persistence_plugin_termination_contract {
     fillPriorityMailbox, stopWithPriorityMailbox, dispatchPastMarker,
     fillMailbox, stopWithFullMailbox, dispatchQueued,
     retryCleanup, queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
-    requestReplay, readHighest, finishFirstBatch, acknowledgeBatch, finishReplay, failReplay, cancelReplay, lookupTimeout, refuseProgress,
+    requestReplay, readHighest, finishFirstBatch, acknowledgeBatch, finishReplay, failReplay, cancelReplay, lookupTimeout, refuseDelivery(false),
     restartStore, failAfterRestart,
     queueDuringStartup, stopDuringStartup, factoryReady,
     responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
@@ -378,18 +382,33 @@ module persistence_plugin_termination_contract {
     .then(completeCall(1)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
 
   // fraktor-added: the end of the lookup is lost before shutdown, and the replay does not hold the system.
-  run refusedLookupDrainTest = init.then(requestReplay).then(refuseProgress).then(requestSystemTerminate)
+  run refusedLookupDrainTest = init.then(requestReplay).then(refuseDelivery(false)).then(requestSystemTerminate)
     .then(beginPluginDrain).expect(invariant and drained(state))
     .then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
 
   // fraktor-added: the end of a batch is lost after admission has closed.
   run refusedBatchDrainTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
     .then(readHighest).expect(invariant and not(drained(state)))
-    .then(refuseProgress).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+    .then(refuseDelivery(false)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: nobody acknowledges the first batch, because the journal refused to hear of it.
+  run refusedAckDrainTest = init.then(requestReplay).then(readHighest).then(finishFirstBatch)
+    .then(refuseDelivery(false)).then(requestSystemTerminate).then(beginPluginDrain).expect(invariant and drained(state))
+    .then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: the relay refuses the end of a batch, which is the end of the replay when no event is left.
+  run refusedRelayDrainTest = init.then(requestReplay).then(readHighest).then(refuseDelivery(true))
+    .then(requestSystemTerminate).then(beginPluginDrain).expect(invariant and drained(state))
+    .then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for an admission that waits for a relay which never hears of the end.
+  run retainedRelayTest = init.then(requestReplay).then(readHighest).then(refuseDelivery(true))
+    .then(requestSystemTerminate).then(beginPluginDrain).then(all { state' = state, lastAction' = FinishSystemTerminate })
+    .expect(drained(state) and state.phase == DrainingPlugins)
 
   // fraktor-added: negative control for a replay that keeps its admission after its progress was refused.
   run retainedAdmissionTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
-    .then(refuseProgress).then(all { state' = state, lastAction' = FinishSystemTerminate })
+    .then(refuseDelivery(false)).then(all { state' = state, lastAction' = FinishSystemTerminate })
     .expect(drained(state) and state.phase == DrainingPlugins)
 
   // fraktor-added: negative control for a second admission check behind the lookup, which abandons the replay.

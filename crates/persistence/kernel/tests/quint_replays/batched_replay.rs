@@ -32,7 +32,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    dead_letter::DeadLetter,
+    dead_letter::{DeadLetter, SuppressedDeadLetter},
+    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout},
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, PoisonPill, Props,
@@ -42,6 +43,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::circuit_breaker::CircuitBreakerSettings,
   serialization::SerializationExtension,
+  sync::Arc as KernelArc,
 };
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
@@ -118,6 +120,13 @@ impl JournalPort for ReplayStore {
   }
 }
 
+/// Whether a replay goes no further when nobody takes `message`.
+fn ends_a_step(message: &Message) -> bool {
+  let batch = message.downcast_ref::<ReplayBatchResponse>().map(|batch| &batch.response);
+  let response = batch.or_else(|| message.downcast_ref::<ReplayResponse>());
+  response.is_some_and(|response| !matches!(response, ReplayResponse::ReplayedMessage(_)))
+}
+
 struct RefusalListener {
   journal: ActorRef,
   tell: Sender<()>,
@@ -125,11 +134,14 @@ struct RefusalListener {
 
 impl Actor for RefusalListener {
   fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
-      if letter.recipient() == &self.journal && !letter.message().is::<Filler>() {
-        // The test may have ended already.
-        self.tell.send(()).ok();
-      }
+    let refused = if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      letter.recipient() == &self.journal && !letter.message().is::<Filler>()
+    } else {
+      message.downcast_ref::<SuppressedDeadLetter>().is_some_and(|letter| ends_a_step(letter.message()))
+    };
+    if refused {
+      // The test may have ended already.
+      self.tell.send(()).ok();
     }
     Ok(())
   }
@@ -144,30 +156,34 @@ struct Requester {
   pause: Pause,
 }
 
-/// Where the requester waits when the last event arrives.
-type Pause = Arc<Mutex<Option<Receiver<()>>>>;
+/// Where the receiver of the responses waits, and at which event.
+type Pause = Arc<Mutex<Option<(u64, Receiver<()>)>>>;
+
+fn hear(heard: &Sender<ReplayResponse>, pause: &Pause, message: &Message) {
+  let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() else { return };
+  // The test may have ended already.
+  heard.send(batch.response.clone()).ok();
+  let ReplayResponse::ReplayedMessage(event) = &batch.response else { return };
+  let gate = pause.lock().expect("pause").take_if(|(at, _)| *at == event.sequence_nr);
+  if let Some((_, gate)) = gate {
+    gate.recv_timeout(wait()).expect("the test goes on");
+  }
+}
 
 impl Actor for Requester {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let heard = Mutex::new(self.heard.clone());
     let pause = Arc::clone(&self.pause);
     let asker = context.add_function_ref(move |_, message| {
-      if let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() {
-        // The test may have ended already.
-        heard.lock().expect("responses").send(batch.response.clone()).ok();
-        if matches!(&batch.response, ReplayResponse::ReplayedMessage(event) if event.sequence_nr == 3) {
-          let gate = pause.lock().expect("pause").take();
-          if let Some(gate) = gate {
-            gate.recv_timeout(wait()).expect("the test goes on");
-          }
-        }
-      }
+      let heard = heard.lock().expect("responses").clone();
+      hear(&heard, &pause, &message);
     });
     self.lend.send(asker.as_actor_ref()).expect("the test waits");
     Ok(())
   }
 
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    hear(&self.heard, &self.pause, &message);
     Ok(())
   }
 
@@ -179,6 +195,35 @@ impl Actor for Requester {
 
 struct HoldTurn;
 struct Filler;
+
+const DEFAULT_MAILBOX: &str = "pekko.actor.default-mailbox";
+const UNBOUNDED_MAILBOX: &str = "pekko.actor.mailbox.unbounded-queue-based";
+/// The places of a small default mailbox. A burst of three events and their end fits.
+const PLACES: usize = 4;
+/// An event of no storage call, which makes its receiver wait.
+const HELD_EVENT: u64 = 99;
+
+/// Whose mailbox the test can fill.
+#[derive(Clone, Copy, PartialEq)]
+enum Small {
+  Nobody,
+  Journal,
+  Children,
+  Requester,
+}
+
+struct Shape {
+  manual: bool,
+  filter: ReplayFilterSettings,
+  small: Small,
+  batch_size: u64,
+}
+
+impl Shape {
+  fn new(filter: ReplayFilterMode, small: Small) -> Self {
+    Self { manual: false, filter: ReplayFilterSettings::new().with_mode(filter), small, batch_size: 2 }
+  }
+}
 
 pub(crate) struct BatchedReplay {
   system: ActorSystem,
@@ -196,25 +241,44 @@ pub(crate) struct BatchedReplay {
   refusals: Receiver<()>,
   replay_id: u64,
   pause: Pause,
+  small: Small,
+  paused: Option<Sender<()>>,
 }
 
 impl BatchedReplay {
   /// Every turn runs in the calls of the test.
   pub(crate) fn manual() -> Self {
-    Self::build(true, ReplayFilterMode::RepairByDiscardOld, None)
+    Self::build(Shape { manual: true, ..Shape::new(ReplayFilterMode::RepairByDiscardOld, Small::Nobody) })
   }
 
   /// Runs on two threads.
   pub(crate) fn threaded(filter: ReplayFilterMode) -> Self {
-    Self::build(false, filter, None)
+    Self::build(Shape::new(filter, Small::Nobody))
   }
 
   /// Runs on two threads, and the mailbox of the journal has two places.
   pub(crate) fn bounded(filter: ReplayFilterMode) -> Self {
-    Self::build(false, filter, Some("bounded-capacity:2"))
+    Self::build(Shape::new(filter, Small::Journal))
   }
 
-  fn build(manual: bool, filter: ReplayFilterMode, mailbox: Option<&'static str>) -> Self {
+  /// Runs on two threads with a small default mailbox, which the relay and the filter have.
+  /// The first batch ends the replay when it takes all three events.
+  pub(crate) fn small_relay(filter: ReplayFilterMode, batch_size: u64) -> Self {
+    Self::build(Shape { batch_size, ..Shape::new(filter, Small::Children) })
+  }
+
+  /// The same with a filter that lets an event go as soon as the next one comes.
+  pub(crate) fn small_failing_relay() -> Self {
+    let shape = Shape::new(ReplayFilterMode::Fail, Small::Children);
+    Self::build(Shape { filter: shape.filter.with_window_size(1), ..shape })
+  }
+
+  /// Runs on two threads, and the requester is an actor with a small mailbox.
+  pub(crate) fn small_requester() -> Self {
+    Self::build(Shape::new(ReplayFilterMode::Off, Small::Requester))
+  }
+
+  fn build(Shape { manual, filter, small, batch_size }: Shape) -> Self {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let (hold, held) = channel();
@@ -224,8 +288,8 @@ impl BatchedReplay {
     let store = ReplayStore { gates: gates.clone(), events: Arc::default() };
     let events = Arc::clone(&store.events);
     let settings = JournalSettings::new()
-      .with_replay_batch_size(2)
-      .with_replay_filter(ReplayFilterSettings::new().with_mode(filter))
+      .with_replay_batch_size(batch_size)
+      .with_replay_filter(filter)
       .with_circuit_breaker(CircuitBreakerSettings::new(10, CALL_TIMEOUT, Duration::from_secs(30)));
     let plugin = PluginSettings::new(move |_, _| {
       let (store, hold, released) = (store.clone(), hold.clone(), Arc::clone(&released));
@@ -240,13 +304,18 @@ impl BatchedReplay {
           Ok((!message.is::<Filler>()).then_some(message))
         },
       );
-      Ok(match mailbox {
-        | Some(id) => props.with_mailbox(id),
-        | None => props,
-      })
+      Ok(props.with_mailbox(if small == Small::Journal { "bounded-capacity:2" } else { UNBOUNDED_MAILBOX }))
     })
     .with_journal(settings);
     let setup = ActorSystemSetup::empty().with_setup(PersistenceSetup::new().with_plugin("journal", plugin));
+    let setup = if matches!(small, Small::Children | Small::Requester) {
+      let places = MailboxDefinition::new(Some(CapacityLimit::from_count(PLACES)), None);
+      let mut mailboxes = DispatchSettings::new();
+      mailboxes.define_mailbox(DEFAULT_MAILBOX, places.with_push_timeout(PushTimeout::ZERO));
+      setup.with_setup(mailboxes)
+    } else {
+      setup
+    };
     let clock = manual.then(HandClock::default);
     let mut system = if let Some(clock) = &clock {
       let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
@@ -276,6 +345,7 @@ impl BatchedReplay {
       system.run_until_idle();
     }
     let asker = lent.recv_timeout(wait()).expect("the requester has started");
+    let asker = if small == Small::Requester { requester.clone() } else { asker };
     Self {
       system,
       clock,
@@ -292,12 +362,13 @@ impl BatchedReplay {
       refusals,
       replay_id: 0,
       pause,
+      small,
+      paused: None,
     }
   }
 
-  fn events(system: &ActorSystem) -> Vec<JournalRecord> {
-    let serialization = system.downgrade().extension(&SerializationExtension).expect("serialization");
-    let event = |sequence_nr: u64| PersistentRepr {
+  fn event(sequence_nr: u64) -> PersistentRepr {
+    PersistentRepr {
       persistence_id: "entity".into(),
       sequence_nr,
       writer_uuid: "w".into(),
@@ -307,19 +378,24 @@ impl BatchedReplay {
       deleted: false,
       payload: Message::new(format!("event-{sequence_nr}")),
       sender: None,
-    };
-    (1..=3).map(|number| event(number).to_journal_record(&serialization).expect("a record")).collect()
+    }
   }
 
-  /// Hears of every message that the journal did not take, except the ones that fill its mailbox.
+  fn events(system: &ActorSystem) -> Vec<JournalRecord> {
+    let serialization = system.downgrade().extension(&SerializationExtension).expect("serialization");
+    (1..=3).map(|number| Self::event(number).to_journal_record(&serialization).expect("a record")).collect()
+  }
+
+  /// Hears of every message that the journal did not take, except the ones that fill its mailbox, and of
+  /// every response other than an event that nobody took.
   fn watch_refusals(system: &ActorSystem, journal: &ActorRef) -> Receiver<()> {
     let (tell, refusals) = channel();
     let journal = journal.clone();
-    let listener = system
-      .downgrade()
-      .system_actor_of(Props::new(move || RefusalListener { journal: journal.clone(), tell: tell.clone() }), "refusals")
-      .expect("listener");
-    system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+    let props = Props::new(move || RefusalListener { journal: journal.clone(), tell: tell.clone() });
+    let listener =
+      system.downgrade().system_actor_of(props.with_mailbox(UNBOUNDED_MAILBOX), "refusals").expect("listener");
+    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+    system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>());
     refusals
   }
 
@@ -420,30 +496,75 @@ impl BatchedReplay {
     self.journal.tell(PoisonPill, self.journal.no_sender());
   }
 
-  /// Keeps the journal in a turn that the test ends, and fills its mailbox behind that turn.
-  pub(crate) fn hold_full(&self) {
-    self.journal.tell(HoldTurn, self.journal.no_sender());
-    self.held.recv_timeout(wait()).expect("the journal is in its turn");
-    for _ in 0..2 {
-      self.journal.tell(Filler, self.journal.no_sender());
+  pub(crate) fn has_small_relay(&self) -> bool {
+    self.small == Small::Children
+  }
+
+  /// Keeps the owner of the small mailbox in a turn that the test ends, and fills its mailbox behind that turn.
+  pub(crate) fn hold_full(&mut self) {
+    match self.small {
+      | Small::Nobody => panic!("no mailbox of this world is small"),
+      | Small::Journal => {
+        self.journal.tell(HoldTurn, self.journal.no_sender());
+        self.held.recv_timeout(wait()).expect("the journal is in its turn");
+        for _ in 0..2 {
+          self.journal.tell(Filler, self.journal.no_sender());
+        }
+      },
+      | Small::Children => {
+        let children = self.system.actor_selection_from_string("/system/journal/*");
+        let response = ReplayResponse::ReplayedMessage(KernelArc::new(Self::event(HELD_EVENT)));
+        self.pause_at(HELD_EVENT);
+        children.tell(response, self.journal.no_sender());
+        self.await_held_event();
+        for _ in 0..PLACES {
+          children.tell(Filler, self.journal.no_sender());
+        }
+      },
+      | Small::Requester => {
+        let response = ReplayResponse::ReplayedMessage(KernelArc::new(Self::event(HELD_EVENT)));
+        self.pause_at(HELD_EVENT);
+        self.asker.tell(ReplayBatchResponse { actor_instance_id: 1, response }, self.asker.no_sender());
+        self.await_held_event();
+        for _ in 0..PLACES {
+          self.asker.tell(Filler, self.asker.no_sender());
+        }
+      },
     }
   }
 
-  /// Waits until the full mailbox has refused what the journal tells itself.
+  fn await_held_event(&self) {
+    while !matches!(self.heard.recv_timeout(wait()).expect("the held event"),
+      ReplayResponse::ReplayedMessage(event) if event.sequence_nr == HELD_EVENT)
+    {}
+  }
+
+  /// Waits until the full mailbox has refused a message that the replay needs.
   pub(crate) fn await_refusal(&self) {
-    self.refusals.recv_timeout(wait()).expect("the full mailbox refused the end of the call");
+    self.refusals.recv_timeout(wait()).expect("the full mailbox refused the message");
   }
 
   /// Ends the turn that `hold_full` has begun.
-  pub(crate) fn go_on(&self) {
-    self.resume.send(()).expect("the journal waits");
+  pub(crate) fn go_on(&mut self) {
+    let gate = self.paused.take();
+    gate.as_ref().unwrap_or(&self.resume).send(()).expect("the actor waits");
+  }
+
+  fn pause_at(&mut self, sequence_nr: u64) {
+    let (go_on, gate) = channel();
+    *self.pause.lock().expect("pause") = Some((sequence_nr, gate));
+    self.paused = Some(go_on);
   }
 
   /// Makes the relay wait with the last event, so that the end of the replay is queued behind it.
-  pub(crate) fn pause_at_last_event(&self) -> Sender<()> {
-    let (go_on, gate) = channel();
-    *self.pause.lock().expect("pause") = Some(gate);
-    go_on
+  pub(crate) fn pause_at_last_event(&mut self) -> Sender<()> {
+    self.pause_at(3);
+    self.paused.take().expect("the relay waits")
+  }
+
+  /// Tells the journal that a new incarnation of the requester wants a replay.
+  pub(crate) fn ask_again(&mut self) {
+    self.request();
   }
 
   pub(crate) fn begin_shutdown(&self) {

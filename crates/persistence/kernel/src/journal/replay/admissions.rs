@@ -16,74 +16,137 @@
 
 //! The admissions of the replays in batches of one journal.
 
-use alloc::collections::BTreeMap;
-use core::cell::RefCell;
-
 use fraktor_actor_kernel::kernel::{
-  actor::{dead_letter::DeadLetter, supervision::ActorError, ActorContext, FunctionRef},
+  actor::{
+    actor_ref::ActorRef,
+    dead_letter::{DeadLetter, SuppressedDeadLetter},
+    supervision::ActorError,
+    ActorContext, FunctionRef, Terminated,
+  },
   event::EventClass,
-  sync::{Arc, LendCell},
+  message::Message,
+  sync::Arc,
 };
 
-use super::progress::Progress;
-use crate::extension::termination_drain::AcceptedCallGuard;
+use super::{
+  open_replays::{Admission, OpenReplays},
+  progress::Progress,
+  replay_end::ReplayEnd,
+};
+use crate::{
+  extension::termination_drain::AcceptedCallGuard,
+  journal::protocol::{ReplayBatchResponse, ReplayControl, ReplayMessages, ReplayResponse},
+};
 
-type Guards = LendCell<RefCell<BTreeMap<u64, Arc<AcceptedCallGuard>>>>;
-
-/// Holds the one admission of each replay, from the request to the end and also between two
-/// batches. It never leaves the journal in a message, so nobody who keeps a dead letter can keep it.
+/// Holds the one admission of each replay, from the request until its relay has handed the last
+/// response on. It never leaves the journal in a message, so nobody who keeps a dead letter can
+/// keep it.
 ///
-/// A mailbox that is full or closed can refuse the [`Progress`] of a replay. `tell` does not say
-/// so, but the message becomes a dead letter. As in Pekko nobody sends it again, and the replay
-/// goes no further, so the listener gives its admission back.
+/// A mailbox that is full or closed can refuse any message that takes a replay to its next step.
+/// `tell` does not say so, but the message becomes a dead letter. As in Pekko nobody sends it
+/// again, and the replay goes no further, so the listener gives its admission back. A refused
+/// event is no such message, because the replay goes on without it.
 pub(super) struct Admissions {
-  guards: Arc<Guards>,
+  open: Arc<OpenReplays>,
   listener: Option<FunctionRef>,
 }
 
 impl Admissions {
   pub(super) fn new(context: &mut ActorContext<'_>) -> Self {
-    let guards: Arc<Guards> = Arc::new(LendCell::new(RefCell::new(BTreeMap::new())));
+    let open = Arc::new(OpenReplays::new());
     let listener = context.event_stream().map(|stream| {
-      let watched = Arc::downgrade(&guards);
+      let (watched, journal) = (Arc::downgrade(&open), context.self_ref());
       let listener = context.add_function_ref(move |_, message| {
-        let Some(letter) = message.downcast_ref::<DeadLetter>() else { return };
-        let Some(progress) = letter.message().downcast_ref::<Progress>() else { return };
-        if let Some(guards) = watched.upgrade() {
-          drop(Self::take_from(&guards, progress.replay_id()));
+        let Some(open) = watched.upgrade() else { return };
+        if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+          Self::refused(&open, letter.message());
+          if letter.recipient() == &journal {
+            Self::refused_by_journal(&open, letter.message(), letter.sender());
+          }
+        } else if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
+          Self::refused(&open, letter.message());
         }
       });
       stream.subscribe(Some(listener.as_actor_ref()), EventClass::of::<DeadLetter>());
+      stream.subscribe(Some(listener.as_actor_ref()), EventClass::of::<SuppressedDeadLetter>());
       listener
     });
-    Self { guards, listener }
+    Self { open, listener }
   }
 
-  pub(super) fn insert(&self, replay_id: u64, guard: Arc<AcceptedCallGuard>) {
-    if let Some(guards) = self.guards.lend() {
-      guards.borrow_mut().insert(replay_id, guard);
+  /// Handles a message that tells by itself which replay it is about. A suppressed dead letter
+  /// does not name its recipient.
+  fn refused(open: &OpenReplays, message: &Message) {
+    if let Some(progress) = message.downcast_ref::<Progress>() {
+      open.release(progress.replay_id());
+    } else if let Some(response) = message.downcast_ref::<ReplayResponse>() {
+      Self::refused_response(open, response);
+    } else if let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() {
+      Self::refused_response(open, &batch.response);
+    } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      let gone = terminated.target();
+      open.release_if(|_, replay| replay.relay == *gone || replay.persistent_actor == *gone);
     }
   }
 
-  /// Returns the admission for one more call. A replay whose progress was refused has none.
+  fn refused_response(open: &OpenReplays, response: &ReplayResponse) {
+    match response {
+      | ReplayResponse::ReplayedMessage(_) => {},
+      // Nobody will acknowledge the batch.
+      | ReplayResponse::ReplayBatchReady { replay_id } => open.release(*replay_id),
+      // The relay will not stop by itself. It ends with the journal.
+      | ReplayResponse::RecoverySuccess { .. } | ReplayResponse::ReplayMessagesFailure { .. } => {
+        open.release_if(|_, replay| replay.ends_with(response));
+      },
+    }
+  }
+
+  /// Handles what `sender` wanted from the journal, which would have gone on with a replay or
+  /// ended it.
+  fn refused_by_journal(open: &OpenReplays, message: &Message, sender: &ActorRef) {
+    match message.downcast_ref::<ReplayControl>() {
+      | Some(ReplayControl::BatchAck { replay_id }) => {
+        open.release_if(|id, replay| id == *replay_id && replay.persistent_actor == *sender);
+      },
+      | Some(ReplayControl::BatchCancel { replay_id }) => {
+        open.release_if(|id, replay| id == *replay_id && replay.reply_to == *sender);
+      },
+      | Some(ReplayControl::Cancel | ReplayControl::WithBatching { .. }) => {
+        open.release_if(|_, replay| replay.persistent_actor == *sender);
+      },
+      | None => {
+        if message.downcast_ref::<ReplayMessages>().is_some_and(|request| request.persistent_actor == *sender) {
+          open.release_if(|_, replay| replay.persistent_actor == *sender);
+        }
+      },
+    }
+  }
+
+  pub(super) fn insert(&self, replay_id: u64, admission: Admission) {
+    self.open.insert(replay_id, admission);
+  }
+
+  /// Returns the admission for one more call. A replay that lost a message has none.
   pub(super) fn share(&self, replay_id: u64) -> Option<Arc<AcceptedCallGuard>> {
-    self.guards.lend()?.borrow().get(&replay_id).cloned()
+    self.open.share(replay_id)
   }
 
-  /// Takes the admission of a replay that has ended.
-  pub(super) fn take(&self, replay_id: u64) -> Option<Arc<AcceptedCallGuard>> {
-    Self::take_from(&self.guards, replay_id)
+  pub(super) fn end_of(&self, replay_id: u64) -> ReplayEnd {
+    ReplayEnd::new(replay_id, &self.open)
   }
 
-  /// The caller drops the admission after the cell is free again, because the last one tells the
-  /// termination hook.
-  fn take_from(guards: &Guards, replay_id: u64) -> Option<Arc<AcceptedCallGuard>> {
-    guards.lend()?.borrow_mut().remove(&replay_id)
+  pub(super) fn release(&self, replay_id: u64) {
+    self.open.release(replay_id);
+  }
+
+  /// Gives the admission back whose replay `relay` has handed on to the end.
+  pub(super) fn release_relay(&self, relay: &ActorRef) {
+    self.open.release_if(|_, replay| replay.relay == *relay);
   }
 
   /// Gives back every admission for good.
   pub(super) fn release_all(&self) {
-    drop(self.guards.take());
+    self.open.stop();
   }
 
   pub(super) fn stop_listening(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
