@@ -1,4 +1,0 @@
-# Sites of `IllegalArgumentException` and `IllegalStateException` in production code (#3040).
-# The rule generic-exception-usage requires each count to equal the sites of the file. The total only goes down.
-# Lower or delete a row in the change that converts its sites to domain errors.
-# Removal: when no row is left, delete this file and the warn-first path as notes/generic-exception-usage.md describes.

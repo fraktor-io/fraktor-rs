@@ -111,7 +111,7 @@ pub(crate) fn is_production_crate_source(path: &Path) -> bool {
 }
 
 /// Whether the path has a `src` directory somewhere below a `crates` directory.
-pub(crate) fn is_crate_source(path: &Path) -> bool {
+fn is_crate_source(path: &Path) -> bool {
   let mut components = path.components().map(|component| component.as_os_str());
   components.any(|name| name == "crates") && components.any(|name| name == "src")
 }

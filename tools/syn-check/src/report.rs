@@ -3,22 +3,15 @@ use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
-  generic_exception_lock,
   layout::Layout,
   parse_failure::ParseFailure,
-  rules::{exception_type_name, function_complexity, generic_exception_usage, type_per_file::TYPE_FILE_NAME_ID},
+  rules::{exception_type_name, function_complexity, type_per_file::TYPE_FILE_NAME_ID},
   violation::Violation,
 };
 
 /// The warn-first rules, and what their count means.
-const DEBT: [(&str, &str); 3] = [
-  (generic_exception_lock::EMPTY_ID, "lock has no rows left (#3040)"),
-  (exception_type_name::ID, "type definitions under crates/ still end in `Exception` (#3038)"),
-  (
-    generic_exception_usage::ID,
-    "sites under crates/ still use a generic IllegalArgumentException or IllegalStateException (#3040); the string tags of crates/actor/testkit/src/event_filter/cause_hierarchy.rs are exempt",
-  ),
-];
+const DEBT: [(&str, &str); 1] =
+  [(exception_type_name::ID, "type definitions under crates/ still end in `Exception` (#3038)")];
 
 /// The result of one run.
 #[derive(Debug)]
@@ -102,7 +95,7 @@ impl Report {
     text
   }
 
-  /// The debt of the warn-first rules for stderr: a count per rule, then one line per finding (#3038, #3040).
+  /// The debt of the warn-first rules for stderr: a count per rule, then one line per finding (#3038).
   /// `annotate` adds GitHub Actions annotations. Empty when there is no debt.
   ///
   /// All counts come first because GitHub shows only the first ten warning annotations of a step.

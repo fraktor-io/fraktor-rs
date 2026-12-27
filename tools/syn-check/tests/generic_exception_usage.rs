@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `generic-exception-usage` warns on generic exceptions and caps them per file by a lock (#3040).
+//! `generic-exception-usage` rejects generic exceptions in production code (#3040).
 use std::{
   env, fs,
   path::PathBuf,
@@ -9,12 +9,10 @@ use std::{
 
 use serde_json::Value;
 
-const LOCK: &str = "tools/syn-check/generic-exception.lock";
 const SOURCE: &str = "crates/x/src/a.rs";
 const TAG: &str = "const A: &str = \"IllegalStateException\";\n";
 const TAG_MESSAGE: &str =
   "the string tag `IllegalStateException` stands for a typed error; return a domain error (#3040)";
-const SUMMARY: &str = "sites under crates/ still use a generic IllegalArgumentException or IllegalStateException (#3040); the string tags of crates/actor/testkit/src/event_filter/cause_hierarchy.rs are exempt";
 
 /// Runs the real binary on `scan` in a checkout with the given files.
 fn run(files: &[(&str, &str)], scan: &str, format: &str, github_actions: bool) -> Output {
@@ -40,34 +38,25 @@ fn stderr(output: &Output) -> String {
   String::from_utf8(output.stderr.clone()).unwrap()
 }
 
-fn findings(output: &Output, kind: &str) -> Vec<(String, u64, String)> {
+/// The violations of the run. The rule never warns.
+fn findings(output: &Output) -> Vec<(String, u64, String)> {
   let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| panic!("{error}: {output:?}"));
   let text = |finding: &Value, key: &str| finding[key].as_str().unwrap().to_string();
-  let found = report[kind].as_array().unwrap();
+  assert_eq!(report["warnings"], Value::Array(Vec::new()), "{output:?}");
+  let found = report["violations"].as_array().unwrap();
   found.iter().map(|f| (text(f, "path"), f["line"].as_u64().unwrap(), text(f, "message"))).collect()
 }
 
 /// The line and the first quoted name of each site in `source`.
 fn sites(path: &str, source: &str) -> Vec<(u64, String)> {
   let output = run(&[(path, source)], ".", "json", false);
-  let found = findings(&output, "warnings");
+  let found = findings(&output);
+  assert_eq!(output.status.code(), Some(i32::from(!found.is_empty())), "{output:?}");
   found.into_iter().map(|(_, line, message)| (line, message.split('`').nth(1).unwrap().to_string())).collect()
 }
 
 fn site(line: u64, name: &str) -> (u64, String) {
   (line, name.to_string())
-}
-
-/// The violations of a checkout with `lock` and one source file. Asserts the exit status that belongs to them.
-fn violations(lock: &str, source: &str) -> Vec<(String, u64, String)> {
-  let output = run(&[(LOCK, lock), (SOURCE, source)], ".", "json", false);
-  let found = findings(&output, "violations");
-  assert_eq!(output.status.code(), Some(i32::from(!found.is_empty())), "{output:?}");
-  found
-}
-
-fn violation(path: &str, line: u64, message: &str) -> Vec<(String, u64, String)> {
-  vec![(path.to_string(), line, message.to_string())]
 }
 
 #[test]
@@ -164,104 +153,14 @@ fn only_the_string_tags_of_the_cause_hierarchy_are_exempt() {
 }
 
 #[test]
-fn a_matching_lock_passes_and_still_prints_each_site() {
-  let files = [(LOCK, "# comment\n\ncrates/x/src/a.rs 1\n"), (SOURCE, TAG)];
-  let summary = format!("warning[generic-exception-usage]: 1 {SUMMARY}\n");
-  let item = format!("warning[generic-exception-usage]: {SOURCE}:1: {TAG_MESSAGE}\n");
+fn each_site_fails_the_run_and_is_annotated_by_no_warning() {
+  let failed = run(&[(SOURCE, TAG)], ".", "text", true);
+  assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+  assert_eq!(stderr(&failed), "");
+  let text = String::from_utf8(failed.stdout).unwrap();
+  assert!(text.contains(&format!("{SOURCE}:1:")) && text.contains(TAG_MESSAGE), "{text}");
 
-  let local = run(&files, ".", "text", false);
-  assert_eq!(local.status.code(), Some(0), "{local:?}");
-  assert_eq!(stderr(&local), format!("{summary}{item}"));
-
-  let ci = run(&files, ".", "text", true);
-  assert_eq!(ci.status.code(), Some(0), "{ci:?}");
-  assert_eq!(
-    stderr(&ci),
-    format!(
-      "{summary}::warning title=generic-exception-usage::1 {SUMMARY}\n{item}::warning file={SOURCE},line=1,title=generic-exception-usage::{TAG_MESSAGE}\n"
-    )
-  );
-}
-
-#[test]
-fn a_file_without_a_row_fails() {
-  let message = format!("1 generic exception sites, but the file has no row in `{LOCK}` (#3040)");
-  assert_eq!(violations("crates/x/src/b.rs 1\n", TAG).len(), 2);
-  assert_eq!(violations("# no rows\n", TAG), violation(SOURCE, 1, &message));
-
-  let without_lock = run(&[(SOURCE, TAG)], ".", "json", false);
-  assert_eq!(without_lock.status.code(), Some(1));
-  assert_eq!(findings(&without_lock, "violations"), violation(SOURCE, 1, &message));
-}
-
-#[test]
-fn more_sites_than_the_cap_fail() {
-  let message = format!("2 generic exception sites exceed the cap 1 in `{LOCK}` (#3040)");
-  assert_eq!(violations("crates/x/src/a.rs 1\n", &TAG.repeat(2)), violation(SOURCE, 1, &message));
-}
-
-#[test]
-fn a_row_above_the_number_of_sites_fails_until_it_is_lowered_or_deleted() {
-  let lower = "`crates/x/src/a.rs` has only 1 generic exception sites left; lower its cap 2 to 1 (#3040)";
-  assert_eq!(violations("# comment\ncrates/x/src/a.rs 2\n", TAG), violation(LOCK, 2, lower));
-
-  let delete = "`crates/x/src/a.rs` has no generic exception site left; delete its row with the cap 2 (#3040)";
-  assert_eq!(violations("crates/x/src/a.rs 2\n", "struct A;\n"), violation(LOCK, 1, delete));
-
-  let gone = "`crates/x/src/gone.rs` has no generic exception site left; delete its row with the cap 1 (#3040)";
-  assert_eq!(violations("crates/x/src/gone.rs 1\n", "struct A;\n"), violation(LOCK, 1, gone));
-}
-
-#[test]
-fn a_run_on_part_of_the_checkout_does_not_judge_the_other_files() {
-  let files = [(LOCK, "crates/x/src/a.rs 1\ncrates/y/src/a.rs 1\n"), (SOURCE, TAG), ("crates/y/src/a.rs", TAG)];
-  let output = run(&files, "crates/x", "json", false);
-  assert_eq!(output.status.code(), Some(0), "{output:?}");
-  assert_eq!(findings(&output, "warnings").len(), 1);
-}
-
-#[test]
-fn a_total_above_the_lock_of_the_checker_fails() {
-  let rows = include_str!("../generic-exception.lock").lines().filter(|line| !line.starts_with('#'));
-  let base: usize = rows.map(|row| row.rsplit(' ').next().unwrap().parse::<usize>().unwrap()).sum();
-  let total = base + 1;
-  assert_eq!(
-    violations(&format!("crates/x/src/a.rs {total}\n"), &TAG.repeat(total)),
-    violation(LOCK, 1, &format!("the lock allows {total} sites, but the lock of the checker allows {base} (#3040)"))
-  );
-  if base > 0 {
-    assert_eq!(violations(&format!("crates/x/src/a.rs {base}\n"), &TAG.repeat(base)), []);
-  }
-}
-
-#[test]
-fn an_empty_lock_asks_for_its_deletion() {
-  let id = "empty-generic-exception-lock";
-  let message = "the lock has no rows left; delete it and the warn-first path of `generic-exception-usage` (#3040)";
-  let output = run(&[(LOCK, "# no rows\n"), (SOURCE, "struct A;\n")], ".", "text", true);
-  assert_eq!(output.status.code(), Some(0), "{output:?}");
-  assert_eq!(
-    stderr(&output),
-    format!(
-      "warning[{id}]: 1 lock has no rows left (#3040)\n::warning title={id}::1 lock has no rows left (#3040)\nwarning[{id}]: {LOCK}:1: {message}\n::warning file={LOCK},line=1,title={id}::{message}\n"
-    )
-  );
-
-  let deleted = run(&[(SOURCE, "struct A;\n")], ".", "text", true);
-  assert_eq!(deleted.status.code(), Some(0), "{deleted:?}");
-  assert_eq!(stderr(&deleted), "");
-}
-
-#[test]
-fn a_malformed_lock_stops_the_run() {
-  for (lock, why) in [
-    ("crates/x/src/a.rs\n", "line 1: expected `<path> <count>`"),
-    ("crates/x/src/a.rs one\n", "line 1: the count is not a number"),
-    ("# b\ncrates/x/src/b.rs 1\ncrates/x/src/a.rs 1\n", "line 3: the paths must be sorted and unique"),
-    ("crates/x/src/a.rs 1\ncrates/x/src/a.rs 1\n", "line 2: the paths must be sorted and unique"),
-  ] {
-    let output = run(&[(LOCK, lock), (SOURCE, TAG)], ".", "text", false);
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    assert!(stderr(&output).ends_with(&format!("{LOCK}: {why}\n")), "{output:?}");
-  }
+  let clean = run(&[(SOURCE, "struct A;\n")], ".", "text", true);
+  assert_eq!(clean.status.code(), Some(0), "{clean:?}");
+  assert_eq!(stderr(&clean), "");
 }
