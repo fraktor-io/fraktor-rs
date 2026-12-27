@@ -149,7 +149,7 @@ impl LinkedMailbox {
     )
     .with_reservations(Arc::clone(&reservations))
     .with_pinned_slot(slot);
-    mailbox.put_back_cell(Box::new(Idler));
+    mailbox.install_cell(Idler);
     mailbox.enter_table();
     let mailbox = Arc::new(mailbox);
     assert!(mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");

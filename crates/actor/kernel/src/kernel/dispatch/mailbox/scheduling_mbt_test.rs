@@ -82,7 +82,7 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{AcquireCell, HandledRun, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
+    mailbox::{own_queue::Seat, AcquireCell, HandledRun, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
     pool::{DispatcherPool, ExecutorLink, HandOverFailure, SlotRunner},
     RunLimits, SystemMessage, Throughput,
@@ -377,7 +377,7 @@ fn probed_mailbox(pool: &Pool) -> (Arc<Mailbox<Probe>>, Arc<DropLog>) {
     )
     .with_pool_slot(Some(0)),
   );
-  mailbox.put_back_cell(boxed::Box::new(probe));
+  mailbox.install_cell(probe);
   mailbox.enter_table();
   *log.mailbox.lock() = Arc::downgrade(&mailbox);
   (mailbox, log)
@@ -394,9 +394,9 @@ struct SchedulingDriver {
   log: Arc<DropLog>,
   // The actor while a run holds it, once the driver owes its drop, and while
   // it is being dropped.
-  run_cell: Option<Box<Probe>>,
-  owed: Option<Box<Probe>>,
-  dropping: Option<Box<Probe>>,
+  run_cell: Option<Box<Seat<Probe>>>,
+  owed: Option<Box<Seat<Probe>>>,
+  dropping: Option<Box<Seat<Probe>>>,
   // Local system-message batch currently held by an active drain.
   draining: Vec<SystemMessage>,
   // How many reservations the status let through, so the test can tell that

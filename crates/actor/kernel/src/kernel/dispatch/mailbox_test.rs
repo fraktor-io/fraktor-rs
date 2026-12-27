@@ -23,7 +23,7 @@ use alloc::{boxed::Box, format};
 use core::ops::ControlFlow;
 use std::vec::Vec;
 
-use super::{Mailbox, MailboxQueue};
+use super::{own_queue::Seat, Mailbox, MailboxQueue};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
@@ -643,7 +643,7 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
     Arc::downgrade(&executor),
     Mailbox::<BurstCell>::recording_refused_route(),
   ));
-  mailbox.put_back_cell(Box::new(BurstCell));
+  mailbox.install_cell(BurstCell);
   for _ in 0..BURST_SIZE - 2 {
     mailbox.system_enqueue(SystemMessage::Suspend).expect("open");
   }
@@ -780,7 +780,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
     Arc::downgrade(&manual),
     Mailbox::<Keeper>::recording_refused_route(),
   ));
-  mailbox.put_back_cell(boxed::Box::new(Keeper::default()));
+  mailbox.install_cell(Keeper::default());
   assert!(mailbox.enqueue(envelope(10)).is_ok());
   assert!(ManualExecutor::pop(&manual).is_none(), "enqueue alone does not schedule the mailbox");
 
@@ -798,7 +798,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
     Arc::downgrade(&manual_full),
     Mailbox::<Keeper>::recording_refused_route(),
   ));
-  mailbox_full.put_back_cell(boxed::Box::new(Keeper::default()));
+  mailbox_full.install_cell(Keeper::default());
   assert!(mailbox_full.enqueue(envelope(10)).is_ok());
 
   let refused_all =
@@ -845,7 +845,7 @@ mod routed_startup_mbt_test {
       )
       .with_deferred_start(true);
       head.mark_routing_head();
-      head.put_back_cell(Box::new(Keeper::default()));
+      head.install_cell(Keeper::default());
       Self {
         dispatcher,
         head: Arc::new(head),
@@ -1066,13 +1066,13 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   pub(crate) fn with_cell<R>(&self, read: impl FnOnce(&C) -> R) -> Option<R> {
-    self.cell.with_cell_mut(|cell| read(cell))
+    self.cell.with_cell_mut(|seat| read(seat), drop)
   }
 
   /// Changes the actor in its slot, or returns `None` when it is out or
   /// closed.
   pub(crate) fn with_cell_mut<R>(&self, change: impl FnOnce(&mut C) -> R) -> Option<R> {
-    self.cell.with_cell_mut(change)
+    self.cell.with_cell_mut(|seat| change(seat), drop)
   }
 
   /// Returns the queue behind the mailbox.
@@ -1085,7 +1085,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// a dispatcher. Closing the mailbox takes what the queue still holds.
   pub(crate) fn new(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits) -> Self {
     Self::with_queue(
-      Some(boxed::Box::new(cell)),
+      Some(cell),
       MailboxQueue::shared(queue),
       None,
       limits,
@@ -1098,7 +1098,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// queue to the rest of the team.
   pub(crate) fn of_team(cell: C, team: Arc<BalancingTeam<C>>, limits: RunLimits) -> Self {
     Self::with_queue(
-      Some(boxed::Box::new(cell)),
+      Some(cell),
       MailboxQueue::shared(Arc::clone(team.queue())),
       Some(team),
       limits,
@@ -1148,7 +1148,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Takes the actor out of its slot, panicking when it is absent.
-  pub(crate) fn take_cell(&self) -> boxed::Box<C> {
+  pub(crate) fn take_cell(&self) -> boxed::Box<Seat<C>> {
     let super::AcquireCell::Acquired(cell) = self.acquire_cell_for_run() else {
       panic!("two runs of one mailbox at once (invariant I1)");
     };

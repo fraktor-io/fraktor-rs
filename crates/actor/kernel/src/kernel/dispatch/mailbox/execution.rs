@@ -21,7 +21,7 @@ mod task;
 use alloc::vec::Vec;
 use core::mem;
 
-use super::{CloseDrain, Mailbox, MailboxCell, MailboxQueue, Next, ProcessingGuard};
+use super::{own_queue::MailboxQueue, CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
 

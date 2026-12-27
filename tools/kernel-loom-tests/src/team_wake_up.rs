@@ -3,7 +3,6 @@
 //! The messages of a balancing team, whose members look at one queue and at
 //! each other's scheduled bits without a common lock (#70).
 
-use alloc::boxed::Box;
 
 use loom::thread;
 
@@ -110,7 +109,7 @@ fn member(team: &Arc<BalancingTeam<Worker>>) -> Arc<Mailbox<Worker>> {
     Arc::new(|_refused: Envelope| {}),
   )
   .with_team(Some(Arc::clone(team)));
-  mailbox.put_back_cell(Box::new(Worker));
+  mailbox.install_cell(Worker);
   let mailbox = Arc::new(mailbox);
   Mailbox::attach(&mailbox);
   mailbox

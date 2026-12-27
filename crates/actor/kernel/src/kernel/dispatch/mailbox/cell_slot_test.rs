@@ -81,7 +81,7 @@ fn close_while_cell_is_out_causes_release_to_return_cell() {
 }
 
 #[test]
-fn close_while_borrowed_does_not_wait_and_borrower_drops_cell() {
+fn close_while_borrowed_does_not_wait_and_the_borrower_gets_the_cell() {
   let drops = Arc::new(AtomicUsize::new(0));
   let slot = Arc::new(CellSlot::new(Some(Box::new(Tracked { id: 3, drops: Arc::clone(&drops) }))));
   let (entered_tx, entered_rx) = mpsc::channel();
@@ -90,11 +90,16 @@ fn close_while_borrowed_does_not_wait_and_borrower_drops_cell() {
   let borrower = {
     let slot = Arc::clone(&slot);
     thread::spawn(move || {
-      slot.with_cell_mut(|cell| {
-        entered_tx.send(cell.id).unwrap();
-        release_rx.recv().unwrap();
-        cell.id
-      })
+      let mut orphan = None;
+      let id = slot.with_cell_mut(
+        |cell| {
+          entered_tx.send(cell.id).unwrap();
+          release_rx.recv().unwrap();
+          cell.id
+        },
+        |cell| orphan = Some(cell),
+      );
+      (id, orphan)
     })
   };
 
@@ -106,7 +111,10 @@ fn close_while_borrowed_does_not_wait_and_borrower_drops_cell() {
   assert_eq!(drops.load(Ordering::SeqCst), 0);
 
   release_tx.send(()).unwrap();
-  assert_eq!(borrower.join().unwrap(), Some(3));
+  let (id, orphan) = borrower.join().unwrap();
+  assert_eq!(id, Some(3));
+  assert_eq!(drops.load(Ordering::SeqCst), 0, "the borrower has the cell");
+  assert_eq!(orphan.expect("the closer did not get the cell").id, 3);
   assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
 
@@ -116,11 +124,11 @@ fn unwind_inside_with_cell_mut_restores_slot() {
   let slot = CellSlot::new(Some(Box::new(Tracked { id: 11, drops: Arc::clone(&drops) })));
 
   let unwound = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-    slot.with_cell_mut(|_| panic!("boom"));
+    slot.with_cell_mut(|_| panic!("boom"), drop);
   }));
   assert!(unwound.is_err());
   assert!(slot.has_cell());
-  assert_eq!(slot.with_cell_mut(|cell| cell.id), Some(11));
+  assert_eq!(slot.with_cell_mut(|cell| cell.id, drop), Some(11));
   assert_eq!(drops.load(Ordering::SeqCst), 0);
   drop(slot);
   assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -145,7 +153,7 @@ fn zero_sized_cells_round_trip_cleanly() {
   assert!(!slot.has_cell());
   assert!(slot.release(cell).is_none());
   assert!(slot.has_cell());
-  assert!(slot.with_cell_mut(|_| 42) == Some(42));
+  assert!(slot.with_cell_mut(|_| 42, drop) == Some(42));
   let closed = slot.close().expect("closing returns ZST cell");
   assert!(!DROPPED.load(Ordering::SeqCst));
   drop(closed);

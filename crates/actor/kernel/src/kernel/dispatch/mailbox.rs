@@ -27,7 +27,7 @@ mod final_drain;
 mod handled_run;
 mod next;
 mod offer;
-mod own_queue;
+pub(crate) mod own_queue;
 mod processing_guard;
 mod refused;
 mod reservation_tracker;
@@ -72,7 +72,7 @@ pub(crate) use final_drain::FinalDrain;
 pub(crate) use handled_run::HandledRun;
 pub(crate) use next::Next;
 use offer::Offer;
-use own_queue::MailboxQueue;
+use own_queue::{MailboxQueue, Seat};
 use processing_guard::ProcessingGuard;
 pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
@@ -152,7 +152,7 @@ pub(crate) struct Mailbox<C> {
   /// `is_suspended` observation.
   calling_enqueues: AtomicUsize,
   /// Lock-free atomic slot owning the actor cell while no run holds it.
-  cell: CellSlot<C>,
+  cell: CellSlot<Seat<C>>,
   /// Lock-free startup cutover state for a router head mailbox.
   routing: RoutingStartup,
   /// The last drain of the queue, by [`close`](Self::close).
@@ -235,7 +235,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   fn with_queue(
-    cell: Option<Box<C>>,
+    cell: Option<C>,
     queue: MailboxQueue,
     team: Option<Arc<BalancingTeam<C>>>,
     limits: RunLimits,
@@ -250,7 +250,7 @@ impl<C: MailboxCell> Mailbox<C> {
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
       resume_owner: AtomicUsize::new(usize::MAX),
       calling_enqueues: AtomicUsize::new(0),
-      cell: CellSlot::new(cell),
+      cell: CellSlot::new(cell.map(|cell| Box::new(Seat::new(cell)))),
       routing: RoutingStartup::open(),
       final_drain: FinalDrain::new(),
       system: AtomicList::new(),
@@ -957,17 +957,23 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Acquires the actor cell for a run atomically without a lock,
   /// distinguishing a closed mailbox from an invariant I1 collision.
-  pub(crate) fn acquire_cell_for_run(&self) -> AcquireCell<C> {
+  pub(crate) fn acquire_cell_for_run(&self) -> AcquireCell<Seat<C>> {
     if self.status.is_closed() {
       return AcquireCell::Closed;
     }
     self.cell.acquire()
   }
 
+  /// Puts the actor into its slot for the first time, before anybody else
+  /// knows the mailbox, or drops it if the mailbox has closed.
+  pub(crate) fn install_cell(&self, cell: C) {
+    self.put_back_cell(Box::new(Seat::new(cell)));
+  }
+
   /// Returns the actor cell to its atomic slot. If the mailbox closed while
   /// the cell was out, leaves the slot closed and hands the cell back so the
   /// caller drops it.
-  pub(crate) fn release_cell(&self, cell: Box<C>) -> Option<Box<C>> {
+  pub(crate) fn release_cell(&self, cell: Box<Seat<C>>) -> Option<Box<Seat<C>>> {
     self.cell.release(cell)
   }
 
@@ -977,7 +983,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Puts the actor back after a run, or drops it if the mailbox has closed.
-  pub(crate) fn put_back_cell(&self, cell: Box<C>) {
+  pub(crate) fn put_back_cell(&self, cell: Box<Seat<C>>) {
     drop(self.release_cell(cell));
   }
 

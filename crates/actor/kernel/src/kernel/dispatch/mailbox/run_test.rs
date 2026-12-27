@@ -372,7 +372,6 @@ fn a_deadline_under_one_millisecond_counts_as_none() {
 // `panicInvoke` and `panicSystem` of `specs/mailbox_scheduling.qnt`).
 mod unwind {
   use crate::kernel::message;
-  use std::boxed;
   use std::panic;
   use std::sync::Mutex;
   use std::vec::Vec;
@@ -469,11 +468,7 @@ mod unwind {
         }),
       ));
       let seen = Arc::new(Mutex::new(Vec::new()));
-      mailbox.put_back_cell(boxed::Box::new(Fragile {
-        seen: Arc::clone(&seen),
-        system_seen: Vec::new(),
-        enqueue_during_failure: false,
-      }));
+      mailbox.install_cell(Fragile { seen: Arc::clone(&seen), system_seen: Vec::new(), enqueue_during_failure: false });
       Self { executor, mailbox, seen }
     }
 
@@ -694,7 +689,7 @@ mod single_system {
         Arc::downgrade(&executor),
         Arc::new(|_| panic!("unexpected normal message rejection")),
       ));
-      mailbox.put_back_cell(Box::new(CellUnderTest(action)));
+      mailbox.install_cell(CellUnderTest(action));
       assert!(mailbox.enqueue(envelope(1)).is_ok());
       assert!(Mailbox::system_send(&mailbox, SystemMessage::Create { failure: None }).is_ok());
       Self { executor, mailbox, events: Vec::new() }
@@ -1017,7 +1012,7 @@ mod close_cell_race {
       Arc::new(|_| {}),
     ));
     let dropped = StdArc::new(AtomicBool::new(false));
-    mailbox.put_back_cell(Box::new(TrackedCell { dropped: StdArc::clone(&dropped), on_invoke: None }));
+    mailbox.install_cell(TrackedCell { dropped: StdArc::clone(&dropped), on_invoke: None });
     assert!(mailbox.enqueue(envelope(1)).is_ok());
     let run = Mailbox::try_schedule(&mailbox).expect("work is queued");
 
@@ -1043,12 +1038,12 @@ mod close_cell_race {
     ));
     let dropped = StdArc::new(AtomicBool::new(false));
     let mailbox_for_invoke = Arc::clone(&mailbox);
-    mailbox.put_back_cell(Box::new(TrackedCell {
+    mailbox.install_cell(TrackedCell {
       dropped: StdArc::clone(&dropped),
       on_invoke: Some(Box::new(move || {
         fatal_close_on_other_thread(&mailbox_for_invoke);
       })),
-    }));
+    });
     assert!(mailbox.enqueue(envelope(1)).is_ok());
     let run = Mailbox::try_schedule(&mailbox).expect("work is queued");
 
@@ -1073,7 +1068,7 @@ mod close_cell_race {
         .with_reservations(Arc::clone(&tracker)),
     );
     let dropped = StdArc::new(AtomicBool::new(false));
-    mailbox.put_back_cell(Box::new(TrackedCell { dropped, on_invoke: None }));
+    mailbox.install_cell(TrackedCell { dropped, on_invoke: None });
     assert!(mailbox.enqueue(envelope(1)).is_ok());
     assert!(mailbox.enqueue(envelope(2)).is_ok());
 
