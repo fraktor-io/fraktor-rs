@@ -158,6 +158,10 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.meta.lock().phase.lifecycle().catches_teardown_failure()
   }
 
+  pub(crate) fn is_persisting_events(&self) -> bool {
+    matches!(self.meta.lock().phase, EffectorPhaseState::PersistingEvents { .. })
+  }
+
   pub(crate) fn is_replaying_events(&self) -> bool {
     matches!(self.meta.lock().phase, EffectorPhaseState::ReplayingEvents { .. })
   }

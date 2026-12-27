@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `persistence_typed_effector.qnt` and the specifications that import it against an
-//! aggregate, its hidden store actor, and a journal in a real actor system.
+//! Replays the effector, signal and stash contracts against an aggregate and a journal in a real actor system.
 
 use fraktor_actor_typed::{actor_ref::ActorRef, adapter::typed::TypedActorRefOps};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
@@ -28,10 +27,10 @@ use crate::{
     Entry, HeldJournal, Kind, Log, Lost, Reaction, TestKit, Watched,
   },
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
+  signals_driver::SignalsDriver,
 };
 
 const SPEC: &str = "specs/interface/persistence_typed_effector_contract.qnt";
-/// These two import [`SPEC`].
 const SIGNALS_SPEC: &str = "specs/interface/persistence_typed_effector_signals_contract.qnt";
 const STASH_SPEC: &str = "specs/interface/persistence_typed_effector_stash_contract.qnt";
 
@@ -344,8 +343,23 @@ fn effector_with_signals_replays_all_runs() {
     ("unhandledTerminationTest", 5),
     ("switchBySignalTest", 3),
     ("switchBySignalDuringWriteTest", 5),
+    ("recoveryFailureNotifiesHandlerFirstTest", 2),
+    ("recoveryFailureHandlerErrorLoggedNotReplacingCauseTest", 2),
+    ("rejectedWriteNotifiesHandlerBeforeFailureTest", 4),
+    ("failedWriteNotifiesHandlerBeforeFailureTest", 4),
+    ("writeHandlerErrorReplacesRejectedErrorTest", 4),
+    ("writeHandlerErrorReplacesFailedErrorTest", 4),
+    ("noHandlerFailsIdenticallyTest", 4),
+    ("signalDuringRecoveryDeliveredBeforeCompletionAndFailureTest", 3),
+    ("signalDuringRecoveryThenFailRecoveryTest", 3),
+    ("unhandledTerminationDuringRecoveryDeathPactTest", 2),
+    ("actorSignalErrorDuringRecoveryTest", 3),
+    ("resumeFailedBatchTest", 4),
+    ("resumeRejectedBatchTest", 4),
+    ("restartFailedWriteTest", 6),
+    ("restartRejectedWriteTest", 6),
   ];
-  replay_mbt(SIGNALS_SPEC, &runs, Effector::start);
+  replay_mbt(SIGNALS_SPEC, &runs, SignalsDriver::default);
 }
 
 #[test]
@@ -355,59 +369,103 @@ fn effector_with_signals_rejects_broken_traces() {
     Mutant {
       name: "BugSignalWaits",
       run: "signalDuringWriteTest",
-      edits: &[(
-        "if (kind == \"Ignore\") stopAfterFailure(a)",
-        "if (a.phase == \"Persisting\") a\n    else if (kind == \"Ignore\") stopAfterFailure(a)",
-      )],
+      edits: &[("else { ...s, log: s.log.append(entry(Noted)) }", "else if (s.phase == Persisting) s else { ...s, log: s.log.append(entry(Noted)) }")],
       violates: ("signalsAreHandledAtOnce", "signal"),
       diverges: "signalDuringWriteTest step 4 Signal.log: expected [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"}], got [{\"id\":0,\"what\":\"noted\"},{\"id\":1,\"what\":\"handled\"},{\"id\":0,\"what\":\"noted\"}]",
     },
     Mutant {
       name: "BugIgnoreTerminationDuringWrite",
       run: "unhandledTerminationTest",
-      edits: &[(
-        "if (kind == \"Ignore\") stopAfterFailure(a)",
-        "if (kind == \"Ignore\") (if (a.phase == \"Persisting\") a else stopAfterFailure(a))",
-      )],
+      edits: &[("if (reaction == Ignore) failed(s, DeathPact)", "if (reaction == Ignore) (if (s.phase == Persisting) s else failed(s, DeathPact))")],
       violates: ("signalsAreHandledAtOnce", "signal"),
-      diverges: "unhandledTerminationTest step 4 Signal.stopped: expected false, got true",
+      diverges: "unhandledTerminationTest step 4 Signal.failure: expected \"NoFailure\", got \"DeathPact\"",
     },
     Mutant {
       name: "BugAcceptBehaviorOfSignal",
       run: "switchBySignalDuringWriteTest",
-      edits: &[(
-        "stopAfterFailure({ ...a, log: a.log.append({ what: \"switched\", id: 0 }) })",
-        "{ ...a, log: a.log.append({ what: \"switched\", id: 0 }) }",
-      )],
+      edits: &[("failed({ ...s, log: s.log.append(entry(Switched)) }, ChangedBySignal)", "{ ...s, log: s.log.append(entry(Switched)) }")],
       violates: ("signalsKeepTheBehavior", "signal"),
-      diverges: "switchBySignalDuringWriteTest step 4 Signal.stopped: expected false, got true",
+      diverges: "switchBySignalDuringWriteTest step 4 Signal.failure: expected \"NoFailure\", got \"ChangedBySignal\"",
     },
     Mutant {
       name: "BugStopCutsWriteOff",
       run: "stopRequestDuringWriteTest",
-      edits: &[("phase: if (a.phase == \"Ready\") \"Stopped\" else a.phase,", "phase: \"Stopped\",")],
+      edits: &[("phase: if (s.phase == Ready) Stopped else s.phase", "phase: Stopped")],
       violates: ("stopFollowsTheWrite", "signal"),
-      diverges: "stopRequestDuringWriteTest step 3 Signal.stopped: expected true, got false",
+      diverges: "stopRequestDuringWriteTest step 3 Signal.phase: expected \"Stopped\", got \"Persisting\"",
     },
     Mutant {
       name: "BugForgetStop",
       run: "stopBySignalDuringWriteTest",
-      edits: &[("else if (a.phase == \"Ready\" and a.stopAfter > 0) { ...a, phase: \"Stopped\" }", "else if (false) a")],
+      edits: &[("else if (s.stopAfter > 0) { ...done, phase: Stopped }", "else if (false) done")],
       violates: ("stopIsKept", "store"),
-      diverges: "stopBySignalDuringWriteTest step 8 Store.stopped: expected false, got true",
+      diverges: "stopBySignalDuringWriteTest step 8 Store.phase: expected \"Ready\", got \"Stopped\"",
     },
     Mutant {
       name: "BugWaitAfterStop",
       run: "stopBySignalDuringWriteTest",
-      edits: &[(
-        "refuses(a: Aggregate): bool = a.phase == \"Persisting\" and a.stopAfter > 0",
-        "refuses(a: Aggregate): bool = false",
-      )],
+      edits: &[("if (refuses(s)) { ...s, unhandled: s.unhandled + 1 }", "if (refuses(s)) { ...s, waiting: s.waiting.append(s.sent) }")],
       violates: ("stopIsKept", "send"),
       diverges: "stopBySignalDuringWriteTest step 5 Send.unhandled: expected 0, got 1",
     },
+    Mutant {
+      name: "BugFailBeforeRecoverySignal",
+      run: "recoveryFailureNotifiesHandlerFirstTest",
+      edits: &[("if (s.mode == NoHandler) s else {", "if (s.mode != FailOnRecoverySignal) s else {")],
+      violates: ("failureSignalsPrecededFailure", "failRecovery"),
+      diverges: "recoveryFailureNotifiesHandlerFirstTest step 1 FailRecovery.failureSignalsDelivered: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugFailBeforeWriteSignal",
+      run: "rejectedWriteNotifiesHandlerBeforeFailureTest",
+      edits: &[("if (s.mode == NoHandler) failed(s, cause)", "if (s.mode == NoHandler or (rejected and s.mode == ObserveOnly)) failed(s, cause)")],
+      violates: ("failureSignalsPrecededFailure", "reject"),
+      diverges: "rejectedWriteNotifiesHandlerBeforeFailureTest step 3 Reject.failureSignalsDelivered: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugReplaceRecoveryErrorWithHandlerError",
+      run: "recoveryFailureHandlerErrorLoggedNotReplacingCauseTest",
+      edits: &[("handlerErrorLogged: true }, RecoveryCause)", "handlerErrorLogged: true }, HandlerReplaced)")],
+      violates: ("recoveryHandlerErrorNeverReplacesCause", "failRecovery"),
+      diverges: "recoveryFailureHandlerErrorLoggedNotReplacingCauseTest step 1 FailRecovery.failure: expected \"HandlerReplaced\", got \"RecoveryCause\"",
+    },
+    Mutant {
+      name: "BugSwallowWriteHandlerError",
+      run: "writeHandlerErrorReplacesFailedErrorTest",
+      edits: &[("entry(PersistHandlerFailed)) }, HandlerReplaced)", "entry(PersistHandlerFailed)) }, if (rejected) HandlerReplaced else PersistFailed)")],
+      violates: ("writeHandlerErrorReplacesCause", "failWrite"),
+      diverges: "writeHandlerErrorReplacesFailedErrorTest step 3 FailWrite.failure: expected \"PersistFailed\", got \"HandlerReplaced\"",
+    },
+    Mutant {
+      name: "BugDeferSignalDuringRecovery",
+      run: "signalDuringRecoveryThenFailRecoveryTest",
+      edits: &[("else { ...s, log: s.log.append(entry(RecoverySignal)) }", "else s")],
+      violates: ("recoverySignalsImmediate", "signal"),
+      diverges: "signalDuringRecoveryThenFailRecoveryTest step 1 Signal.log: expected [], got [{\"id\":0,\"what\":\"recoverysignal\"}]",
+    },
+    Mutant {
+      name: "BugIgnoreTerminationDuringRecovery",
+      run: "unhandledTerminationDuringRecoveryDeathPactTest",
+      edits: &[("if (reaction == Ignore or s.mode == NoHandler) failed(s, DeathPact)", "if (reaction == Ignore or s.mode == NoHandler) s")],
+      violates: ("recoverySignalsImmediate", "signal"),
+      diverges: "unhandledTerminationDuringRecoveryDeathPactTest step 1 Signal.failure: expected \"NoFailure\", got \"DeathPact\"",
+    },
+    Mutant {
+      name: "BugDuplicateBatchFailureSignal",
+      run: "resumeFailedBatchTest",
+      edits: &[("entry(signalKind)), failureSignalsDelivered: 1", "entry(signalKind)), failureSignalsDelivered: if (rejected) 1 else s.writingBatchSize")],
+      violates: ("failureSignalDeliveredOnce", "failWrite"),
+      diverges: "resumeFailedBatchTest step 3 FailWrite.failureSignalsDelivered: expected 2, got 1",
+    },
+    Mutant {
+      name: "BugClearStashOnRestart",
+      run: "restartFailedWriteTest",
+      edits: &[("{ ...notified, phase: BackingOff }", "{ ...notified, phase: BackingOff, waiting: [] }")],
+      violates: ("restartKeepsWaiting", "restart"),
+      diverges: "restartFailedWriteTest step 5 Restart.log: expected [{\"id\":1,\"what\":\"handled\"},{\"id\":0,\"what\":\"persistfailedsignal\"}], got [{\"id\":1,\"what\":\"handled\"},{\"id\":0,\"what\":\"persistfailedsignal\"},{\"id\":2,\"what\":\"handled\"}]",
+    },
   ];
-  assert_rejects_mutants(SIGNALS_SPEC, &mutants, Effector::start);
+  assert_rejects_mutants(SIGNALS_SPEC, &mutants, SignalsDriver::default);
 }
 
 #[test]

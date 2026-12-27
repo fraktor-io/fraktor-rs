@@ -455,16 +455,16 @@ where
     cause: &ActorError,
     actor_instance_id: i32,
   ) -> Result<Behavior<M>, ActorError> {
-    if actor_instance_id != self.cell.setup.writer.instance_id {
+    if actor_instance_id != self.cell.setup.writer.instance_id || !self.cell.is_persisting_events() {
       return Ok(Behaviors::same());
     }
     let signal = EffectorSignal::Persistence(EventSourcedSignal::JournalPersistRejected(cause.clone()));
     if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
-      return self.fail(ctx, handler_err, true);
+      return self.fail_write(ctx, handler_err);
     }
     let err =
       EventRejectedError::new(self.cell.setup.config.persistence.persistence_id.clone(), sequence_nr, cause.clone());
-    self.fail(ctx, ActorError::from(err).with_cause(cause.clone()), true)
+    self.fail_write(ctx, ActorError::from(err).with_cause(cause.clone()))
   }
 
   fn on_write_message_failure(
@@ -474,17 +474,22 @@ where
     cause: &ActorError,
     actor_instance_id: i32,
   ) -> Result<Behavior<M>, ActorError> {
-    if actor_instance_id != self.cell.setup.writer.instance_id {
+    if actor_instance_id != self.cell.setup.writer.instance_id || !self.cell.is_persisting_events() {
       return Ok(Behaviors::same());
     }
     let signal = EffectorSignal::Persistence(EventSourcedSignal::JournalPersistFailed(cause.clone()));
     if let Err(handler_err) = deliver_failed_write_signal(ctx, &self.cell, &signal) {
-      return self.fail(ctx, handler_err, true);
+      return self.fail_write(ctx, handler_err);
     }
     let err =
       JournalFailureError::persist(&self.cell.setup.config.persistence.persistence_id, sequence_nr, cause.clone());
-    let clear_stash = self.cell.setup.config.on_persist_failure.is_none();
-    self.fail(ctx, ActorError::from(err).with_cause(cause.clone()), clear_stash)
+    self.fail_write(ctx, ActorError::from(err).with_cause(cause.clone()))
+  }
+
+  // The supervisor sees the error that escaped the signal handler, which can replace the journal error.
+  fn fail_write(&self, ctx: &mut dyn ActorContext<M>, error: ActorError) -> Result<Behavior<M>, ActorError> {
+    let restart = self.cell.setup.config.on_persist_failure.is_some() && error.is::<JournalFailureError>();
+    self.fail(ctx, error, !restart)
   }
 
   /// Phase 4c (`Running.scala:912-981`).
