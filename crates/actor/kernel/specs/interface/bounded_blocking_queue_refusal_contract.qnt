@@ -306,7 +306,7 @@ module bounded_blocking_queue_refusal_contract {
   // Every element is in one place: the queue, a waiting caller, or out.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/util/BoundedBlockingQueueSpec.scala:566-574
   val noElementIsLost: bool = and {
-    elementsOf(state.queue).union(elementsOf(state.putters)).union(state.out) == 0.to(state.nextElement - 1),
+    elementsOf(state.queue).union(elementsOf(state.putters)).union(state.out) == 0.to(MOST - 1).filter(element => element < state.nextElement),
     state.queue.length() + state.putters.length() + state.out.size() == state.nextElement,
   }
 
