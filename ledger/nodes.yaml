@@ -24389,10 +24389,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorInterceptorSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorInterceptorSpec.scala:68-123 has three cases.'
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24400,14 +24400,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_interceptor_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/java/org/apache/pekko/persistence/typed/javadsl/EventSourcedBehaviorJavaDslTest.java
   name: persistence-typed-tests:EventSourcedBehaviorJavaDslTest
   kind: test
@@ -24570,10 +24571,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorSignalSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorSignalSpec.scala:153-213 has three cases.'
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24581,14 +24582,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_signal_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorSpec
   kind: test
@@ -24648,10 +24650,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorTimersSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorTimersSpec.scala:88-126 has three cases.'
   needs:
     testkit: ['actor-test-kit', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -24659,14 +24661,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_timers_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedBehaviorWatchSpec.scala
   name: persistence-typed-tests:EventSourcedBehaviorWatchSpec
   kind: test
@@ -24674,10 +24677,10 @@ nodes:
     module: persistence-typed-tests
     class: EventSourcedBehaviorWatchSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'EventSourcedBehaviorWatchSpec.scala:93-224 has four cases.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24685,14 +24688,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/event_sourced_behavior_watch_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/scaladsl/EventSourcedEventAdapterSpec.scala
   name: persistence-typed-tests:EventSourcedEventAdapterSpec
   kind: test
