@@ -1,0 +1,18 @@
+{
+  "issue": 3224,
+  "behavior": "A PartitionHub may ask its producer early when a consumer takes its element before the hub looks for room",
+  "spec": "crates/stream/kernel/specs/interface/partition_hub_contract.qnt",
+  "module": "partition_hub_contract",
+  "run": "hubFindsRoomInARaceTest",
+  "replay": "stream-partition-hub-contract-mt-overtaken",
+  "evidence": {
+    "operation": "Play every walk on a schedule in which a consumer that is woken runs before the hub goes on",
+    "observation": "The hub asks its producer where the spec says MayAsk and has room, and it differs from the spec in nothing else",
+    "pending": {
+      "quint": "Locally, quint test passes hubFindsRoomInARaceTest. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, the positive replay passes its 1,000 walks. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "Locally, a_hub_that_asks_against_the_contract_differs_in_its_producer names the field in which a demand against the contract differs. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "Locally, the old comparison fails on this schedule with the walk of the issue: at rest, the producer differs. There is no CI record of it"
+    }
+  }
+}
