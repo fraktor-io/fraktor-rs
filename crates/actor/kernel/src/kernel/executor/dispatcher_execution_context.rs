@@ -371,9 +371,33 @@ impl DispatcherExecutionContext {
     })
   }
 
-  /// Logs that an executor refused a task twice without panicking.
-  pub(super) fn log_reject_twice(&self) {
-    let refusal = RejectedExecution::new(Runnable::new(|| {}));
+  /// Hands `task` to the executor, which gets it a second time when it refuses it.
+  ///
+  /// # Errors
+  ///
+  /// Returns the first refusal when the executor refused twice.
+  fn submit(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+    let resolved = self.resolve_executor();
+    let invocation = self.invocation(task);
+    match resolved {
+      | ResolvedExecutor::PoolSlot(manual, slot) => match manual.pool() {
+        | Some(pool) => pool.execute_on(slot, invocation),
+        | None => Ok(()),
+      },
+      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute(invocation),
+      | ResolvedExecutor::Gone => Err(RejectedExecution::new(invocation)),
+      | ResolvedExecutor::Inline => {
+        invocation.run();
+        Ok(())
+      },
+    }
+  }
+
+  /// Logs that an executor refused a task twice without panicking. `first` is the
+  /// refusal of the first attempt, as in Pekko (`Dispatcher.scala:112`).
+  fn log_reject_twice(&self, first: RejectedExecution) {
+    let (task, refusal) = first.split_task();
+    drop(task);
     let error = Error::with_cause_and_message(
       String::from(any::type_name::<RejectedExecution>()),
       Some(refusal.to_string()),
@@ -389,55 +413,21 @@ impl DispatcherExecutionContext {
   /// Returns `false` after logging `executeTask was rejected twice!` if the
   /// executor refused the task twice (`Dispatcher.scala:103-118`, design §4.4).
   pub(crate) fn try_execute_termination_task(&self, task: Box<dyn FnOnce() + Send>) -> bool {
-    let resolved = self.resolve_executor();
-    let invocation = self.invocation(task);
-    let refused = match resolved {
-      | ResolvedExecutor::PoolSlot(manual, slot) => match manual.pool() {
-        | Some(pool) => pool.execute_on(slot, invocation).err(),
-        | None => None,
-      },
-      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute(invocation).err(),
-      | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
-      | ResolvedExecutor::Inline => {
-        invocation.run();
-        None
-      },
-    };
-    if let Some(refused) = refused {
-      drop(refused);
-      self.log_reject_twice();
-      return false;
-    }
-    true
+    self.submit(task).map_err(|first| self.log_reject_twice(first)).is_ok()
   }
 
   /// Logs that an executor refused a task twice and panics, as
   /// `Dispatcher.executeTask` logs and throws (`Dispatcher.scala:103-118`).
-  pub(super) fn reject_twice(&self) -> ! {
-    self.log_reject_twice();
+  pub(super) fn reject_twice(&self, first: RejectedExecution) -> ! {
+    self.log_reject_twice(first);
     panic!("{EXECUTE_TASK_REJECTED_TWICE}");
   }
 }
 
 impl TaskExecutor for DispatcherExecutionContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    let resolved = self.resolve_executor();
-    let invocation = self.invocation(task);
-    let refused = match resolved {
-      | ResolvedExecutor::PoolSlot(manual, slot) => match manual.pool() {
-        | Some(pool) => pool.execute_on(slot, invocation).err(),
-        | None => None,
-      },
-      | ResolvedExecutor::Dispatcher(dispatcher) => dispatcher.execute(invocation).err(),
-      | ResolvedExecutor::Gone => Some(RejectedExecution::new(invocation)),
-      | ResolvedExecutor::Inline => {
-        invocation.run();
-        None
-      },
-    };
-    if let Some(refused) = refused {
-      drop(refused);
-      self.reject_twice();
+    if let Err(first) = self.submit(task) {
+      self.reject_twice(first);
     }
   }
 

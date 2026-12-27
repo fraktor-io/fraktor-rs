@@ -645,8 +645,8 @@ fn creation_started_before_termination_cannot_install_an_executor() {
   let pool_weak = Arc::downgrade(&pool);
   *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));
 
-  assert!(!pool.dispatch(0, Runnable::new(|| {})), "the ticket raced with pool shutdown");
-  assert!(!pool.dispatch(0, Runnable::new(|| {})), "mailbox admission stays closed");
+  assert!(pool.dispatch(0, Runnable::new(|| {})).is_err(), "the ticket raced with pool shutdown");
+  assert!(pool.dispatch(0, Runnable::new(|| {})).is_err(), "mailbox admission stays closed");
   assert_eq!(rig.factory.shutdowns(), 1);
   assert!(rig.dispatcher.current_executor().is_none());
 }

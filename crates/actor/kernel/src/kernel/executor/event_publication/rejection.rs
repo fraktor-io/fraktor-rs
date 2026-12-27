@@ -53,10 +53,12 @@ use crate::kernel::{
 impl SharedTables {
   /// Publishes that an executor refused a mailbox twice, as Pekko's
   /// `Dispatcher.registerForExecution` publishes
-  /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`.
-  pub(in super::super) fn publish_rejected_registration(&self) {
+  /// `Error(e, getClass.getName, getClass, "registerForExecution was rejected twice!")`
+  /// (`Dispatcher.scala:163`). `refusal` is the one of the second attempt.
+  pub(in super::super) fn publish_rejected_registration(&self, refusal: RejectedExecution) {
     let source = String::from(DISPATCHER_LOG_SOURCE);
-    self.report_rejection(Self::rejection(source, ACTOR_LOG_CLASS, "registerForExecution was rejected twice!"));
+    let message = "registerForExecution was rejected twice!";
+    self.report_rejection(Self::rejection(refusal, source, ACTOR_LOG_CLASS, message));
   }
 
   /// Reports that a send to `receiver` queued its message but an executor
@@ -64,7 +66,7 @@ impl SharedTables {
   /// own report (`Error(e, self.path.toString, clazz(actor), message)`,
   /// `actor/dungeon/Dispatch.scala:136-149`).
   pub(crate) fn report_rejected_send(&self, receiver: &ActorRef) {
-    let error = Self::rejection(receiver.path().to_string(), ACTOR_LOG_CLASS, FAILED_SEND)
+    let error = Self::rejection(Self::unknown_refusal(), receiver.path().to_string(), ACTOR_LOG_CLASS, FAILED_SEND)
       .with_diagnostics(empty_mdc(), self.actor_log_class(receiver));
     self.report_rejection(error);
   }
@@ -87,7 +89,8 @@ impl SharedTables {
       return;
     }
     let thread = execution_host::current_thread_name().unwrap_or_default();
-    let error = Self::rejection(source, SYSTEM_LOG_CLASS, &format!("Uncaught error from thread [{thread}]"));
+    let message = format!("Uncaught error from thread [{thread}]");
+    let error = Self::rejection(Self::unknown_refusal(), source, SYSTEM_LOG_CLASS, &message);
     self.publish_event(error.clone());
     let sink = self.event_sink.with(|sink| sink.clone());
     if let Some(sink) = sink {
@@ -95,9 +98,15 @@ impl SharedTables {
     }
   }
 
-  /// An error of `source` whose cause is the executor's refusal.
-  fn rejection(source: String, log_class: i32, message: &str) -> Error {
-    let refusal = RejectedExecution::new(Runnable::new(|| {}));
+  /// The refusal in a report whose caller learns only that the run was refused.
+  /// It does not say why
+  /// (`docs/pekko-differences/3051-refusal-cause-after-the-dispatcher.yaml`).
+  fn unknown_refusal() -> RejectedExecution {
+    RejectedExecution::new(Runnable::new(|| {}))
+  }
+
+  /// An error of `source` whose cause is the executor's `refusal`.
+  fn rejection(refusal: RejectedExecution, source: String, log_class: i32, message: &str) -> Error {
     let cause = String::from(any::type_name::<RejectedExecution>());
     Error::with_cause_and_message(cause, Some(refusal.to_string()), source, log_class, Some(message))
       .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)))

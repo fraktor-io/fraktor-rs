@@ -72,3 +72,28 @@ fn a_refusal_keeps_its_cause() {
   assert!(refused.source().is_some_and(|cause| cause.is::<NoThread>()));
   assert_eq!(refused.to_string(), "the executor refused the task", "a report prints the source by itself");
 }
+
+/// The kernel tries the task again and reports the first refusal
+/// (`Dispatcher.scala:103-118`).
+#[test]
+fn a_refusal_splits_from_its_task_and_takes_another_one() {
+  let runs = Arc::new(AtomicUsize::new(0));
+  let counted = || {
+    let count = Arc::clone(&runs);
+    Runnable::new(move || {
+      count.fetch_add(1, Ordering::Relaxed);
+    })
+  };
+  let refused = RejectedExecution::new(counted()).with_cause(Box::new(NoThread));
+
+  let (task, refusal) = refused.split_task();
+
+  assert!(refusal.cause().is_some_and(|cause| cause.is::<NoThread>()));
+  refusal.into_task().run();
+  assert_eq!(runs.load(Ordering::Relaxed), 0, "the refusal has no task left");
+  task.run();
+  let again = RejectedExecution::new(Runnable::new(|| {})).with_cause(Box::new(NoThread)).with_task(counted());
+  assert!(again.cause().is_some());
+  again.into_task().run();
+  assert_eq!(runs.load(Ordering::Relaxed), 2);
+}

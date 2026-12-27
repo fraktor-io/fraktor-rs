@@ -35,6 +35,7 @@ use fraktor_actor_kernel_domain::dispatch::{
 };
 use fraktor_actor_port::{
   execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory, PanicPayload,
+  RejectedExecution,
 };
 
 use super::{
@@ -559,11 +560,11 @@ impl SharedTables {
     } else {
       None
     };
-    let rejected = Box::new(move |report: bool| {
+    let rejected = Box::new(move |refusal: Option<RejectedExecution>| {
       if let Some(gate) = gate.upgrade() {
         Executor::lend(&gate, |executor| {
-          if report {
-            executor.publish_rejected_registration();
+          if let Some(refusal) = refusal {
+            executor.publish_rejected_registration(refusal);
           }
         });
       }

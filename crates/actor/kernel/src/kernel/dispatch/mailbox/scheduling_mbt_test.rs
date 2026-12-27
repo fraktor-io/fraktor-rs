@@ -342,8 +342,8 @@ impl Pool {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(move |report| {
-        counted.fetch_add(i64::from(report), Ordering::Relaxed);
+      boxed::Box::new(move |refusal: Option<RejectedExecution>| {
+        counted.fetch_add(i64::from(refusal.is_some()), Ordering::Relaxed);
       }),
       &SpinLockFactory,
     );

@@ -17,12 +17,13 @@
 //! The table of a [`DispatcherPool`] holds only the executors that run (#1565).
 
 use alloc::boxed::Box;
+use alloc::string::ToString;
 
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use portable_atomic::{AtomicUsize, Ordering};
 
-use super::{DispatcherPool, PoolSlot};
+use super::{DispatcherPool, PoolSlot, RejectionHandler};
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 // Replays specs/dispatcher_pool_slots.qnt traces on the pool (#1565).
@@ -35,11 +36,11 @@ use std::thread;
 impl DispatcherPool {
   /// A pool of `executors` made once, whose slot `default_slot` runs the
   /// work that belongs to no mailbox. `rejected` hears of every task an
-  /// executor refused twice, and whether that is reported.
+  /// executor refused twice, and gets the refusal that is reported.
   pub(crate) fn new(
     executors: Vec<Arc<dyn DispatcherExecutor>>,
     default_slot: Option<usize>,
-    rejected: Box<dyn Fn(bool) + Send + Sync>,
+    rejected: RejectionHandler,
     locks: &dyn LockFactory,
   ) -> Self {
     let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
@@ -102,10 +103,42 @@ fn a_slot_is_never_given_to_a_second_executor() {
   let second: Arc<Counting> = Arc::new(Counting::default());
   let next = pool.add(second.clone());
   assert_ne!(next, slot, "a new pinned actor gets a new slot");
-  assert!(!pool.dispatch(slot, Runnable::new(|| {})), "a ticket for the removed slot reaches no executor");
+  assert!(pool.dispatch(slot, Runnable::new(|| {})).is_err(), "a ticket for the removed slot reaches no executor");
   assert_eq!(second.executed.load(Ordering::Acquire), 0, "nor the executor added after it");
-  assert!(pool.dispatch(next, Runnable::new(|| {})));
+  assert!(pool.dispatch(next, Runnable::new(|| {})).is_ok());
   assert_eq!(second.executed.load(Ordering::Acquire), 1);
+}
+
+/// Refuses every task, and says how many it has refused.
+#[derive(Default)]
+struct Refusing {
+  refused: AtomicUsize,
+}
+
+impl DispatcherExecutor for Refusing {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    let refusal = self.refused.fetch_add(1, Ordering::AcqRel) + 1;
+    Err(RejectedExecution::new(task).with_cause(refusal.to_string().into()))
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// `Dispatcher.executeTask` keeps the exception of its first attempt
+/// (`Dispatcher.scala:103-118`).
+#[test]
+fn a_task_refused_twice_comes_back_with_the_first_refusal() {
+  let pool = pool();
+  let slot = pool.add(Arc::new(Refusing::default()));
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+
+  let refused = pool.execute_on(slot, Runnable::new(move || drop(count.fetch_add(1, Ordering::AcqRel))));
+
+  let refused = refused.expect_err("the executor refuses");
+  assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("1"));
+  refused.into_task().run();
+  assert_eq!(ran.load(Ordering::Acquire), 1, "the task comes back too");
 }
 
 #[test]

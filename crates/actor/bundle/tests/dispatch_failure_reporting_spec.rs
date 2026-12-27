@@ -260,6 +260,7 @@ fn keep_concurrent_reports_and_their_nested_stdout_output_isolated() {
 }
 
 const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
+const TASK_REJECTED_TWICE: &str = "executeTask was rejected twice!";
 const SWALLOWING: &str = "swallowing exception during message send";
 const UNCAUGHT: &str = "Uncaught error from thread";
 const DISPATCHER: &str = "org.apache.pekko.dispatch.Dispatcher";
@@ -272,6 +273,7 @@ const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
 struct Rejecting {
   rejecting: Arc<AtomicBool>,
   pending_tasks: Arc<AtomicUsize>,
+  refusals: Arc<AtomicUsize>,
 }
 
 impl Rejecting {
@@ -295,7 +297,8 @@ struct RejectingExecutor {
 impl DispatcherExecutor for RejectingExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     if self.switch.rejecting.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      let refusal = self.switch.refusals.fetch_add(1, Ordering::SeqCst) + 1;
+      return Err(RejectedExecution::new(task).with_cause(format!("refusal {refusal}").into()));
     }
     self.switch.pending_tasks.fetch_add(1, Ordering::SeqCst);
     let pending = PendingTask(Arc::clone(&self.switch.pending_tasks));
@@ -480,6 +483,56 @@ fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
   rejecting.set(false);
 
   assert_eq!(*reports.lock().unwrap(), rejected_send(&actor));
+}
+
+/// Why the executor refused, as the cause of each report with `text` says.
+fn record_reasons(system: &mut ActorSystem, text: &'static str) -> Arc<Mutex<Vec<Option<String>>>> {
+  let reasons = Arc::new(Mutex::new(Vec::new()));
+  let recorder = {
+    let reasons = Arc::clone(&reasons);
+    system.function_ref("reasons", move |_, message| {
+      let Some(error) = message.downcast_ref::<Error>().filter(|error| error.message() == Some(text)) else { return };
+      let reason = error.with_cause_ref(|refused: &RejectedExecution| refused.cause().map(ToString::to_string));
+      reasons.lock().unwrap().push(reason.expect("nobody else reads the cause").flatten());
+    })
+  };
+  subscribe(&system.event_stream(), &recorder);
+  reasons
+}
+
+/// The report of a mailbox carries the refusal of the second attempt, and why the
+/// executor refused (`Dispatcher.scala:159-165`).
+#[test]
+fn a_rejected_run_reports_why_the_executor_refused_it_the_second_time() {
+  let rejecting = Rejecting::default();
+  let mut system = rejecting_system(&rejecting);
+  let reasons = record_reasons(&mut system, REJECTED_TWICE);
+  let (actor, _) = echo_actor(&mut system, &rejecting);
+
+  rejecting.set(true);
+  actor.tell("hello", system.dead_letters());
+  actor.tell("hello again", system.dead_letters());
+  rejecting.set(false);
+
+  let expected = ["refusal 2", "refusal 4"].map(|reason| Some(reason.to_string()));
+  assert_eq!(*reasons.lock().unwrap(), expected);
+}
+
+/// The report of a task carries the refusal of the first attempt
+/// (`Dispatcher.scala:103-118`).
+#[test]
+fn a_rejected_task_reports_why_the_executor_refused_it_the_first_time() {
+  let rejecting = Rejecting::default();
+  let mut system = rejecting_system(&rejecting);
+  let reasons = record_reasons(&mut system, TASK_REJECTED_TWICE);
+  let context = system.execution_context();
+
+  rejecting.set(true);
+  let refused = panic::catch_unwind(AssertUnwindSafe(|| context.execute(Box::new(|| {}))));
+  rejecting.set(false);
+
+  assert!(refused.is_err(), "the refusal reaches the caller");
+  assert_eq!(*reasons.lock().unwrap(), [Some("refusal 1".to_string())]);
 }
 
 /// Holds its first message until the test lets it go, and names the thread it

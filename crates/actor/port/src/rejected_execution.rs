@@ -60,6 +60,18 @@ impl RejectedExecution {
     self.task
   }
 
+  /// Returns the refused task, and the same refusal without it. The refusal can
+  /// then go into a report while the task is tried again.
+  pub fn split_task(self) -> (Runnable, Self) {
+    (self.task, Self { task: Runnable::new(|| {}), cause: self.cause })
+  }
+
+  /// Returns this refusal for `task`, in place of the task it has.
+  #[must_use]
+  pub fn with_task(self, task: Runnable) -> Self {
+    Self { task, ..self }
+  }
+
   /// Returns why the executor refused, if it said so.
   pub fn cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
     self.cause.as_deref()
