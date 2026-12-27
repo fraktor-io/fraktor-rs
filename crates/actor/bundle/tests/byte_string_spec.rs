@@ -1533,10 +1533,10 @@ mod group1_properties {
       let accepts = offset.checked_add(3).is_some_and(|end| end <= bs.len());
       loose_bound += usize::from(bs.value.read_int_be(offset).is_ok() != accepts);
       // Writes at most the eight bytes of the number once.
-      let n = input.random.next_u64() as u8;
+      let n = input.choose(0, 1024);
       let mut builder = ByteString::new_builder();
       builder.put_long_part(1, n, ByteOrder::BigEndian);
-      cut_part += usize::from(builder.len() != usize::from(n.min(8)));
+      cut_part += usize::from(builder.len() != n.min(8));
     });
     assert!(short_group > 0, "no input tells a dropped short group apart");
     assert!(loose_bound > 0, "no input tells a bound that is one byte too loose apart");
@@ -4545,7 +4545,6 @@ mod a_byte_string_builder {
       let (data, from, until) = array_slice(input, |g: &mut Gen| g.random.next_u64() as i64);
       let data = &data[from..until];
       let n_bytes = input.choose(0, 8);
-      let n = u8::try_from(n_bytes).expect("at most 8 bytes");
       let reference: Vec<u8> = data
         .iter()
         .flat_map(|v| {
@@ -4558,7 +4557,7 @@ mod a_byte_string_builder {
         .collect();
       let mut builder = ByteString::new_builder();
       for &v in data {
-        builder.put_long_part(v, n, order);
+        builder.put_long_part(v, n_bytes, order);
       }
       assert_eq!(builder.result().to_vec(), reference);
     }
@@ -4618,8 +4617,8 @@ mod a_byte_string_builder {
     fn long_part_of_any_length_matches_the_shifts_of_pekko() {
       check("putLongPart of any length matches the shifts of Pekko", |input| {
         let x = input.random.next_u64() as i64;
-        let n = input.random.next_u64() as u8;
-        let len = u32::from(n);
+        let n = input.choose(0, 1024);
+        let len = u32::try_from(n).expect("a length up to 1024");
         for order in [ByteOrder::BigEndian, ByteOrder::LittleEndian] {
           let shifts = (0..len).map(|i| match order {
             | ByteOrder::BigEndian => len * 8 - 8 - 8 * i,
@@ -4631,6 +4630,15 @@ mod a_byte_string_builder {
           assert_eq!(builder.result().to_vec(), expected, "x={x:#x} n={n} order={order:?}");
         }
       });
+    }
+
+    // The largest length ends in the capacity check of `Vec` before anything is
+    // allocated, not in an endless doubling of the buffer.
+    #[test]
+    #[should_panic(expected = "capacity overflow")]
+    fn long_part_of_the_largest_length_ends_in_a_capacity_overflow() {
+      let mut builder = ByteString::new_builder();
+      builder.put_byte(0xAA).put_long_part(1, usize::MAX, ByteOrder::BigEndian);
     }
 
     // "have correct empty info" when (L3527), "is nonEmpty" (L3533)

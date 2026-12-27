@@ -121,10 +121,13 @@ impl ByteStringBuilder {
   ///
   /// Corresponds to Pekko's `putLongPart(x, n)(byteOrder)`. As there, `n` can be
   /// more than 8: the eight bytes of `x` then repeat, because the JVM takes a
-  /// `Long` shift distance modulo 64. `n` is a `u8`, so every value of it is
-  /// valid and no call can ask for an unbounded buffer.
-  pub fn put_long_part(&mut self, x: i64, n: u8, byte_order: ByteOrder) -> &mut Self {
-    let n = usize::from(n);
+  /// `Long` shift distance modulo 64.
+  ///
+  /// # Panics
+  ///
+  /// Panics, as [`Vec::reserve`] does, when the pending bytes and `n` more need
+  /// more than `isize::MAX` bytes.
+  pub fn put_long_part(&mut self, x: i64, n: usize, byte_order: ByteOrder) -> &mut Self {
     let bytes = x.to_le_bytes();
     self.ensure_pending_capacity(n);
     match byte_order {
@@ -285,16 +288,17 @@ impl ByteStringBuilder {
   }
 
   // Makes room for `additional` more pending bytes, growing the buffer as
-  // Pekko's `ensureTempSize` does: from 16 bytes, doubling until it fits.
+  // Pekko's `ensureTempSize` does: from 16 bytes, doubling until it fits. The
+  // sizes saturate, so the doubling ends for every length.
   fn ensure_pending_capacity(&mut self, additional: usize) {
-    let needed = self.pending.len() + additional;
+    let needed = self.pending.len().saturating_add(additional);
     let capacity = self.pending.capacity();
     if capacity >= needed && capacity != 0 {
       return;
     }
-    let mut new_capacity = if capacity == 0 { 16 } else { capacity * 2 };
+    let mut new_capacity = if capacity == 0 { 16 } else { capacity.saturating_mul(2) };
     while new_capacity < needed {
-      new_capacity *= 2;
+      new_capacity = new_capacity.saturating_mul(2);
     }
     self.pending.reserve_exact(new_capacity - self.pending.len());
   }
