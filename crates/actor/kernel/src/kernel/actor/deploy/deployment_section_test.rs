@@ -222,5 +222,5 @@ fn with_fallback_merges_an_object_that_is_one_setting_by_its_keys() {
   let layered = stored.with_fallback(section(&[("a.c", "z".into()), ("a.f", "z".into())]));
   let flat = [("a.c", "x".into()), ("a.\"d.\\\"\\u000a\".e", "y".into()), ("a.f", "z".into())];
   assert_eq!(layered.settings, settings(&flat));
-  assert_eq!(layered.clone().with_fallback(section(&[("a", b())])).settings.len(), 1, "the paths are read again");
+  assert_eq!(layered.with_fallback(section(&[("a", b())])).settings.len(), 1, "the paths are read again");
 }
