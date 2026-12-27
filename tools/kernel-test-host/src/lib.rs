@@ -17,10 +17,16 @@
 //! builds without the standard library (`NoopExecutionHost`,
 //! `EmbassyExecutionHost`). The kernel's source names no host, so a unit test
 //! asks for such a host by the name of its thread.
+//!
+//! A test may also take over the blocking waits of one thread with
+//! [`with_wait_hook`], and read what one thread prints with
+//! [`capture_standard_out`].
 
+use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::AssertUnwindSafe;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -39,6 +45,46 @@ static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
 thread_local! {
   static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
   static CATCHES: bool = thread::current().name() != Some("catches-nothing");
+  static WAIT_HOOK: RefCell<Option<Rc<dyn WaitHook>>> = const { RefCell::new(None) };
+  static PRINTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// The blocking waits of one thread, as a test sees and steers them.
+pub trait WaitHook {
+  /// The thread reads the wait clock, which stands at `now`. Returns the
+  /// reading that the thread gets.
+  fn wait_time(&self, now: Duration) -> Duration;
+
+  /// The thread is about to sleep on a wait signal for at most `max`. Returns
+  /// how long it may sleep. The call may block.
+  fn before_sleep(&self, max: Duration) -> Duration;
+}
+
+/// Runs `body` with `hook` on the blocking waits of the calling thread.
+pub fn with_wait_hook<R>(hook: Rc<dyn WaitHook>, body: impl FnOnce() -> R) -> R {
+  struct Unhook(Option<Rc<dyn WaitHook>>);
+
+  impl Drop for Unhook {
+    fn drop(&mut self) {
+      WAIT_HOOK.set(self.0.take());
+    }
+  }
+
+  let _unhook = Unhook(WAIT_HOOK.replace(Some(hook)));
+  body()
+}
+
+/// The hook of the calling thread. A thread that ends has none any more.
+fn wait_hook() -> Option<Rc<dyn WaitHook>> {
+  WAIT_HOOK.try_with(|hook| hook.borrow().clone()).ok().flatten()
+}
+
+/// Runs `body`, and returns the lines that the calling thread writes to the
+/// standard output meanwhile.
+pub fn capture_standard_out(body: impl FnOnce()) -> Vec<String> {
+  let outer = PRINTED.replace(Some(Vec::new()));
+  body();
+  PRINTED.replace(outer).unwrap_or_default()
 }
 
 /// The instant the process first read the wait clock; `wait_time` counts
@@ -61,6 +107,7 @@ impl WakeSignal for TestWaitSignal {
   }
 
   fn wait(&self, max: Duration) -> bool {
+    let max = wait_hook().map_or(max, |hook| hook.before_sleep(max));
     let deadline = Instant::now() + max;
     let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     while !*raised {
@@ -123,7 +170,12 @@ impl ExecutionHost for KernelTestHost {
   }
 
   fn wait_time(&self) -> Option<Duration> {
-    Some(WAIT_CLOCK_ORIGIN.get_or_init(Instant::now).elapsed())
+    let now = WAIT_CLOCK_ORIGIN.get_or_init(Instant::now).elapsed();
+    Some(wait_hook().map_or(now, |hook| hook.wait_time(now)))
+  }
+
+  fn write_standard_out(&self, line: &str) {
+    PRINTED.with_borrow_mut(|printed| printed.as_mut().map(|lines| lines.push(line.to_owned())));
   }
 
   /// Draws from the standard library's per-process random keys, as the std

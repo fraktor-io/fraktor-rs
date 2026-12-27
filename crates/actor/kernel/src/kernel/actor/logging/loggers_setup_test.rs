@@ -56,6 +56,60 @@ use core::error;
 use core::slice;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::supervision::RunOutcome;
+
+/// Tells the threads of a pool when the thread that starts a system finds no
+/// work: it is about to sleep in its wait.
+#[cfg(feature = "blocking-api")]
+#[derive(Default)]
+struct StartupIdle {
+  /// How often the starting thread went to sleep, and whether its start is over.
+  sleeps: std::sync::Mutex<(usize, bool)>,
+  changed: std::sync::Condvar,
+}
+
+#[cfg(feature = "blocking-api")]
+impl StartupIdle {
+  /// Runs `start`, whose sleeps the pool's threads hear of.
+  fn watch<R>(self: &Arc<Self>, start: impl FnOnce() -> R) -> R {
+    let started = kernel_test_host::with_wait_hook(std::rc::Rc::new(IdleHook(Arc::clone(self))), start);
+    self.change(|(_, is_over)| *is_over = true);
+    started
+  }
+
+  fn change(&self, change: impl FnOnce(&mut (usize, bool))) {
+    change(&mut self.sleeps.lock().expect("no thread panics with the count"));
+    self.changed.notify_all();
+  }
+
+  /// Waits until the starting thread has found no work after this call began,
+  /// or its start is over.
+  fn wait_for_the_next(&self) {
+    let sleeps = self.sleeps.lock().expect("no thread panics with the count");
+    let before = sleeps.0;
+    drop(
+      self
+        .changed
+        .wait_while(sleeps, |(count, is_over)| *count == before && !*is_over)
+        .expect("no thread panics with the count"),
+    );
+  }
+}
+
+#[cfg(feature = "blocking-api")]
+struct IdleHook(Arc<StartupIdle>);
+
+#[cfg(feature = "blocking-api")]
+impl kernel_test_host::WaitHook for IdleHook {
+  fn wait_time(&self, now: Duration) -> Duration {
+    now
+  }
+
+  fn before_sleep(&self, max: Duration) -> Duration {
+    self.0.change(|(count, _)| *count += 1);
+    max
+  }
+}
+
 struct RecordingLogger {
   answer: Option<&'static str>,
   started: Arc<spin::Mutex<Vec<String>>>,
@@ -413,15 +467,15 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
     }
   }
 
-  struct PooledDelegatingLogger;
+  struct PooledDelegatingLogger(Arc<StartupIdle>);
   impl Actor for PooledDelegatingLogger {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       if message.is::<InitializeLogger>() {
         let reply_to = context.sender();
-        // Yield briefly on the worker thread so the startup thread observes an
-        // initially empty caller-driven list before this logger queues work on
-        // the caller-driven default dispatcher.
-        thread::sleep(dilated(Duration::from_millis(15)));
+        // The startup thread waits for this logger from before it got the
+        // message. Its next sleep shows that it found the caller-driven list
+        // empty before this logger queues work there.
+        self.0.wait_for_the_next();
         let helper = context
           .actor_of(Props::new(|| CallerDrivenReplier).with_dispatcher(DEFAULT_DISPATCHER_ID), "reply-helper")
           .expect("caller-driven helper must be created");
@@ -431,6 +485,11 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
     }
   }
 
+  let idle = Arc::new(StartupIdle::default());
+  let logger = Props::new({
+    let idle = Arc::clone(&idle);
+    move || PooledDelegatingLogger(Arc::clone(&idle))
+  });
   let dispatchers = Dispatchers::with_defaults().with_executor(
     "logger-pool",
     Arc::from(Box::new(ThreadPerTaskFactory) as Box<dyn DispatcherExecutorFactory>),
@@ -443,10 +502,11 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
     .and(
       LoggersSetup::defaults()
         .with_loggers_dispatcher("logger-pool")
-        .with_loggers(vec![LoggerSpec::new("PooledDelegating", Props::new(|| PooledDelegatingLogger))]),
+        .with_loggers(vec![LoggerSpec::new("PooledDelegating", logger)]),
     );
 
-  let system = ActorSystem::try_with_setup("MixedDispatcherLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
+  let system = idle
+    .watch(|| ActorSystem::try_with_setup("MixedDispatcherLoggerBoot", Arc::new(ChannelBoundary::new()), setup))
     .expect("mixed-dispatcher startup must drive caller-driven work while waiting for loggers");
   drop(system.terminate());
 }
@@ -475,14 +535,14 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
     }
   }
 
-  struct ThreadPerTaskContext;
+  struct ThreadPerTaskContext(Arc<StartupIdle>);
   impl TaskExecutor for ThreadPerTaskContext {
     fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      let idle = Arc::clone(&self.0);
       thread::spawn(move || {
-        // Yield briefly on the default pool worker so the startup thread
-        // observes an empty manual queue before `/system` schedules the
-        // `ByHand` pinned logger.
-        thread::sleep(dilated(Duration::from_millis(15)));
+        // The startup thread finds its manual queue empty before `/system`
+        // schedules the `ByHand` pinned logger.
+        idle.wait_for_the_next();
         task();
       });
     }
@@ -506,18 +566,20 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
     }),
   );
 
+  let idle = Arc::new(StartupIdle::default());
   let dispatchers = Dispatchers::with_defaults().with_config_if_absent(DispatcherConfig {
     id: String::from("pinned-logger-dispatcher"),
     kind: DispatcherKind::Pinned,
   });
   let setup = ActorSystemSetup::empty()
     .and(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
-    .and(BootstrapSetup::new().with_default_execution_context(Arc::new(ThreadPerTaskContext)))
+    .and(BootstrapSetup::new().with_default_execution_context(Arc::new(ThreadPerTaskContext(Arc::clone(&idle)))))
     .and(dispatchers)
     .and(LoggingSettings::defaults().with_logger_startup_timeout(dilated(Duration::from_millis(500))))
     .and(LoggersSetup::defaults().with_loggers_dispatcher("pinned-logger-dispatcher").with_loggers(vec![logger]));
 
-  let system = ActorSystem::try_with_setup("DefaultPoolByHandLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
+  let system = idle
+    .watch(|| ActorSystem::try_with_setup("DefaultPoolByHandLoggerBoot", Arc::new(ChannelBoundary::new()), setup))
     .expect("startup must drive ByHand pinned logger when default dispatcher is pool-backed");
   assert_eq!(started.lock().as_slice(), ["log1-PinnedByHandLogger"]);
   drop(system.terminate());
