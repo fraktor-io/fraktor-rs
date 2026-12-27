@@ -17860,6 +17860,96 @@
       "qnt_closure_hash": "fd25567c29e87935a6b433dfe20a702ffe77a5bb5760afd6aa9904eeff4aa772",
       "itf_json_hash": "7dfbb8237657c55368b0a53ced0c6c70a31dc611305990134f1c038a43be2b7d"
     },
+    "pending_islands_timer_pruning_impl/droppedHandlePrunesTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/droppedHandlePrunesTest.itf.json",
+      "kind": "test",
+      "test": "droppedHandlePrunesTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "797ab52bb9b4b92a648f2cd77ebe41a3826c79da9972b5758961747667839d41"
+    },
+    "pending_islands_timer_pruning_impl/mutantDropRegistryHandleTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/mutantDropRegistryHandleTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropRegistryHandleTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "2d16061b767e8890a96698d6933bc11ec11e675040cf7678861d32c2b93c47bc"
+    },
+    "pending_islands_timer_pruning_impl/mutantDropScheduledTimerTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/mutantDropScheduledTimerTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropScheduledTimerTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "9430b10fe0235f324ab9e3afc25268d84536b3b12f52f24a958e7b8d07fa3281"
+    },
+    "pending_islands_timer_pruning_impl/mutantDropTimersHandleTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/mutantDropTimersHandleTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropTimersHandleTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "873eb1c7ee47c22194dcb462bd84262b7f66463c07dc07b1518d2d8410e7aede"
+    },
+    "pending_islands_timer_pruning_impl/mutantKeepUnusedTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/mutantKeepUnusedTest.itf.json",
+      "kind": "test",
+      "test": "mutantKeepUnusedTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "76ccdeb742bf1d72e7a283f1aa27d79f0d5f8ab4cd785831d8a53da7180bd323"
+    },
+    "pending_islands_timer_pruning_impl/noHandlePrunesTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/noHandlePrunesTest.itf.json",
+      "kind": "test",
+      "test": "noHandlePrunesTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "3ea0f830db8327ffcff84c4a7e714c53277a7c9d7f7e27515d4d16db30cc4833"
+    },
+    "pending_islands_timer_pruning_impl/registryHandleSurvivesUntilPreStartTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/registryHandleSurvivesUntilPreStartTest.itf.json",
+      "kind": "test",
+      "test": "registryHandleSurvivesUntilPreStartTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "fac4cad7423e71ce573c7a8bdde962f618ba8977a15c31401547e0410cc6f20a"
+    },
+    "pending_islands_timer_pruning_impl/scheduledTimerIsKeptTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/scheduledTimerIsKeptTest.itf.json",
+      "kind": "test",
+      "test": "scheduledTimerIsKeptTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "32094d6288309b2a43c1bcf19079d9d70811aa4f35d8241b753abf59a8b11bca"
+    },
+    "pending_islands_timer_pruning_impl/timersHandleSurvivesUntilPreStartTest": {
+      "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+      "trace": "itf-cache/traces/pending_islands_timer_pruning_impl/timersHandleSurvivesUntilPreStartTest.itf.json",
+      "kind": "test",
+      "test": "timersHandleSurvivesUntilPreStartTest",
+      "seed": "0x3323",
+      "max_samples": 1,
+      "qnt_closure_hash": "84fe5d295049afc53472fa2934af10eb070e8980b099d85e908e8dce3c62cd2e",
+      "itf_json_hash": "947fd995bd6a2701dcd805e0b8e929e04283fd55358cbfdff009afdeb111b9c4"
+    },
     "persistence_classic_eventsourced_contract/asyncAndDeferTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
       "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/asyncAndDeferTest.itf.json",
