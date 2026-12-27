@@ -17,7 +17,7 @@
 //! Tests for the link name of the execution host, and for the context a binary
 //! links with `define_execution_host!(Host)`.
 
-use alloc::format;
+use alloc::{format, vec::Vec};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPayload};
@@ -26,8 +26,42 @@ use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPay
 fn the_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
   let source = include_str!("execution_host.rs");
-  let name = format!("\"__fraktor_actor_port_execution_host_v{version}\"");
+  let name = format!("\"__fraktor_actor_port_execution_host_v{version}_context_life\"");
   assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
+}
+
+/// The methods that `_context_life` in the link name stands for, in their order.
+const METHODS_OF_CONTEXT_LIFE: [&str; 13] = [
+  "catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>",
+  "resume(&self, payload: PanicPayload) -> !",
+  "context_id(&self) -> Option<usize>",
+  "is_context_live(&self, _context_id: usize) -> Option<bool>",
+  "wait_time(&self) -> Option<Duration>",
+  "new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>",
+  "new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>>",
+  "write_standard_out(&self, _line: &str)",
+  "write_standard_err(&self, _line: &str)",
+  "random_u64(&self) -> u64",
+  "wall_clock_millis(&self) -> Option<i64>",
+  "current_thread_name(&self) -> Option<String>",
+  "utc_offset_seconds(&self, _epoch_millis: i64) -> Option<i32>",
+];
+
+/// Two revisions of one version may meet in a binary, and a host answers through a
+/// vtable whose slots follow the methods. Whoever changes a method here has to give
+/// both symbols of `linked_execution_host` a new name as well (#2882).
+#[test]
+fn the_link_name_changes_with_the_methods_of_the_host() {
+  let source = include_str!("execution_host.rs");
+  let (_, host) = source.split_once("pub trait ExecutionHost: Send + Sync {").expect("the trait of the host");
+  let (host, _) = host.split_once("\n}\n").expect("the end of the trait");
+  let methods: Vec<&str> = host
+    .lines()
+    .filter_map(|line| line.strip_prefix("  fn "))
+    .map(|method| method.trim_end_matches([';', '{', '}', ' ']))
+    .collect();
+
+  assert_eq!(methods, METHODS_OF_CONTEXT_LIFE, "a new shape of the host needs a new link name");
 }
 
 #[test]
