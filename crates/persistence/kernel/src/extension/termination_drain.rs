@@ -22,6 +22,7 @@ mod drain_accepted_calls;
 mod drain_accepted_calls_done;
 mod drain_coordinator;
 mod plugin_registry;
+mod plugin_start;
 
 pub(crate) use accepted_call_guard::AcceptedCallGuard;
 pub(crate) use call_drain_tracker::CallDrainTracker;
@@ -29,3 +30,4 @@ use drain_accepted_calls::DrainAcceptedCalls;
 use drain_accepted_calls_done::DrainAcceptedCallsDone;
 use drain_coordinator::DrainCoordinator;
 pub(super) use plugin_registry::PluginRegistry;
+pub(super) use plugin_start::PluginStart;

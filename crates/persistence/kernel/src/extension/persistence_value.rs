@@ -39,7 +39,7 @@ use super::{
   lazy_value::LazyValue,
   plugin_holder::PluginHolder,
   plugin_holder_extension_id::PluginHolderExtensionId,
-  termination_drain::{CallDrainTracker, PluginRegistry},
+  termination_drain::{CallDrainTracker, PluginRegistry, PluginStart},
   PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginLookupError, PluginSettings, SliceRangeError,
 };
 use crate::{
@@ -416,18 +416,14 @@ impl Persistence {
     plugin_type: &'static str,
     additional_config: Option<&PluginSettings>,
   ) -> Result<ActorRef, PluginLookupError> {
-    self.start(&*self.holder_for_with_config(config_path, plugin_type, additional_config)?, config_path)
+    let holder = self.holder_for_with_config(config_path, plugin_type, additional_config)?;
+    Ok(self.start(&holder, config_path)?.actor.clone())
   }
 
-  fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<ActorRef, PluginLookupError> {
-    let actor = holder.actor(&self.system, config_path, |factory| {
+  fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<Arc<PluginStart>, ExtensionError> {
+    holder.actor(&self.system, &self.drains, config_path, |factory| {
       self.log(LogLevel::Debug, "Create plugin: {} {}", &[config_path, factory]);
-    })?;
-    Ok(actor)
-  }
-
-  pub(crate) fn track_plugin(&self, actor: ActorRef) -> Result<CallDrainTracker, ExtensionError> {
-    self.drains.register(actor)
+    })
   }
 
   pub(crate) const fn publishes_plugin_commands(&self) -> bool {
@@ -443,11 +439,21 @@ impl Persistence {
   /// starts, and one that cannot be created fails every plugin behind it.
   /// Pekko walks more than four paths in the order of a hash table. Here the
   /// order is always that of the lookups.
-  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<Arc<PluginHolder>, PluginLookupError> {
+  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<(Arc<PluginHolder>, CallDrainTracker), PluginLookupError> {
     for id in self.with_looked_up(|ids| ids.clone()) {
+      // Once the hook owns the starts, finish the published actor's construction
+      // without creating an unrelated actor for an earlier adapters-only lookup.
+      let other = id.config_path() != actor.path().name();
+      if other && self.drains.closed() {
+        continue;
+      }
       let holder = self.holder(&id)?;
-      if self.start(&holder, id.config_path())? == *actor {
-        return Ok(holder);
+      let slot = match self.start(&holder, id.config_path()) {
+        | Err(_) if other && self.drains.closed() => continue,
+        | result => result?,
+      };
+      if slot.actor == *actor {
+        return Ok((holder, self.drains.participate(&slot)));
       }
     }
     Err(PluginLookupError::UnknownPluginActor { actor: actor.to_string() })

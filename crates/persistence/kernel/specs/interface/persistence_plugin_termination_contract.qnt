@@ -12,16 +12,17 @@ module persistence_plugin_termination_contract {
   pure val CALL_IDS = Set(1, 2)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  type SystemPhase = Running | StoppingUser | DrainingPlugins | Terminated
+  type SystemPhase = Running | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Terminated
 
   // fraktor-added: observations at the mailbox, store entry and return.
-  type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed
+  type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected
 
   // fraktor-added: track the submitted prefix independently of the observed store entries.
   type State = { phase: SystemPhase, calls: int -> CallStatus, submittedOrder: List[int], startedOrder: List[int] }
 
   // fraktor-added: replay labels.
   type Action = Init | SubmitCall({ id: int }) | StartCall({ id: int }) | CompleteCall({ id: int })
+    | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
     | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
 
@@ -38,7 +39,7 @@ module persistence_plugin_termination_contract {
   pure def caughtUp(s: State): bool = s.startedOrder.length() == s.submittedOrder.length()
 
   // fraktor-added: outstanding work includes queued messages.
-  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i) == Idle or s.calls.get(i) == Completed)
+  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected)))
 
   // fraktor-added: start with an empty mailbox.
   action init: bool = all { state' = initial, lastAction' = Init }
@@ -53,7 +54,7 @@ module persistence_plugin_termination_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:238-326
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:62-128
   action startCall(i: int): bool = all {
-    state.calls.get(i) == Queued,
+    state.phase.in(Set(Running, StoppingUser)), state.calls.get(i) == Queued,
     if (caughtUp(state)) false else state.submittedOrder[state.startedOrder.length()] == i,
     state' = { ...state, calls: state.calls.set(i, Started), startedOrder: state.startedOrder.append(i) },
     lastAction' = StartCall({ id: i }),
@@ -108,10 +109,38 @@ module persistence_plugin_termination_contract {
     state' = state, lastAction' = RejectLateCall({ id: i }),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:409-424
+  // fraktor-added: pause the first construction with a request already addressed to its actor.
+  action queueDuringStartup = all {
+    state == initial,
+    state' = { ...state, phase: StartingPlugin, calls: state.calls.set(1, Queued), submittedOrder: [1] },
+    lastAction' = QueueDuringStartup,
+  }
+
+  // fraktor-added: the user guardian has stopped while the plugin factory is still running.
+  action stopDuringStartup = all {
+    state.phase == StartingPlugin,
+    state' = { ...state, phase: WaitingForFactory }, lastAction' = StopDuringStartup,
+  }
+
+  // fraktor-added: the queued call reaches storage before the mailbox marker.
+  action factoryReady = all {
+    state.phase == WaitingForFactory,
+    state' = { ...state, phase: DrainingPlugins, calls: state.calls.set(1, Started), startedOrder: [1] },
+    lastAction' = FactoryReady,
+  }
+
+  // fraktor-added: a failed constructor stops the actor without admitting a storage call.
+  action factoryFailed(panics: bool): bool = all {
+    state.phase == WaitingForFactory,
+    state' = { ...state, phase: Terminated, calls: state.calls.set(1, Rejected) }, lastAction' = FactoryFailed({ panics: panics }),
+  }
+
   // fraktor-added: termination is absorbing.
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
     any { submitCall(i), startCall(i), completeCall(i), rejectLateCall(i) },
+    queueDuringStartup, stopDuringStartup, factoryReady, factoryFailed(false), factoryFailed(true),
     responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
     all { state.phase == Terminated, state' = state, lastAction' = Rest },
   }
@@ -123,10 +152,36 @@ module persistence_plugin_termination_contract {
   val terminationLosesNoAcceptedCall = state.phase != Terminated or drained(state)
 
   // fraktor-added: the drain seals the prefix.
-  val noLateStartAfterDrain = (state.phase == DrainingPlugins or state.phase == Terminated) implies caughtUp(state)
+  val noLateStartAfterDrain = (state.phase == DrainingPlugins or state.phase == Terminated) implies
+    (caughtUp(state) or (state.calls.get(1) == Rejected and state.submittedOrder == [1] and state.startedOrder == []))
 
-  // fraktor-added: check the three properties together.
-  val invariant: bool = startOrderMatchesSubmission and terminationLosesNoAcceptedCall and noLateStartAfterDrain
+  // fraktor-added: a rejected request never reached storage.
+  val rejectedBeforeEntry = state.startedOrder.indices().forall(i => state.calls.get(state.startedOrder[i]) != Rejected)
+
+  // fraktor-added: check the properties together.
+  val invariant: bool = startOrderMatchesSubmission and terminationLosesNoAcceptedCall and noLateStartAfterDrain and rejectedBeforeEntry
+
+  // fraktor-added: a successful factory must serve the request queued before shutdown.
+  run pendingStartTest = init.then(queueDuringStartup).then(stopDuringStartup).then(factoryReady)
+    .expect(invariant and not(drained(state))).then(completeCall(1)).then(finishSystemTerminate).expect(invariant)
+
+  // fraktor-added: death watch retires a failed startup.
+  run failedStartTest = init.then(queueDuringStartup).then(stopDuringStartup).then(factoryFailed(false))
+    .expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: unwinding the factory must release the same pending entry.
+  run panickingStartTest = init.then(queueDuringStartup).then(stopDuringStartup).then(factoryFailed(true))
+    .expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for losing a queued call when registration closes too early.
+  run lostPendingCallTest = init.then(queueDuringStartup).then(stopDuringStartup)
+    .then(all { state' = { ...state, phase: Terminated }, lastAction' = FactoryReady })
+    .expect(not(terminationLosesNoAcceptedCall))
+
+  // fraktor-added: negative control for retaining a failed factory in the hook.
+  run strandedFactoryTest = init.then(queueDuringStartup).then(stopDuringStartup)
+    .then(all { state' = { ...state, calls: state.calls.set(1, Rejected) }, lastAction' = FactoryFailed({ panics: false }) })
+    .expect(state.phase == WaitingForFactory)
 
   // fraktor-added: shut down with two queued calls and complete the second one first.
   run drainTest = init.then(submitCall(1)).then(submitCall(2)).then(requestSystemTerminate)

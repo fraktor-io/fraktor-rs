@@ -128,7 +128,7 @@ impl AsyncWriteJournal {
   ) -> Result<Self, ActorError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
-    let plugin = persistence.plugin_of(&context.self_ref())?;
+    let (plugin, drain) = persistence.plugin_of(&context.self_ref())?;
     let settings = plugin.settings().journal().clone();
     let clock = system
       .monotonic_clock()
@@ -146,7 +146,6 @@ impl AsyncWriteJournal {
     let (journal, receive_plugin_internal) = create(context)?;
     let adapters = plugin.adapters();
     let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
-    let drain = persistence.track_plugin(context.self_ref())?;
     let replays = Replays::new(drain.clone(), reader, breaker.clone(), settings.clone(), published_commands.clone());
     Ok(Self {
       journal,

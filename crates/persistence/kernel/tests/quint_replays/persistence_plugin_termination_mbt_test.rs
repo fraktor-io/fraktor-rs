@@ -18,6 +18,7 @@
 
 use std::{
   collections::BTreeMap,
+  num::NonZeroUsize,
   sync::{
     mpsc::{channel, Receiver, Sender},
     Arc,
@@ -25,6 +26,8 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
@@ -32,15 +35,18 @@ use fraktor_actor_kernel::kernel::actor::{
   supervision::ActorError,
   Actor, ActorContext, Props,
 };
+use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput};
 use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutException};
 use fraktor_persistence_kernel::{
-  extension::Persistence, journal::protocol::WriteResponse, snapshot::protocol::SaveSnapshotFailure,
+  extension::{Persistence, PersistenceSetup},
+  journal::protocol::WriteResponse,
+  snapshot::protocol::SaveSnapshotFailure,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::gated_store::{submit, submit_to, GatedStore, CLEANUP};
+use crate::gated_store::{submit, submit_to, wait, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 use crate::{
   manual_system::{HandClock, ManualBoundary},
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt},
@@ -52,6 +58,8 @@ const SPEC: &str = "specs/interface/persistence_plugin_termination_contract.qnt"
 #[serde(tag = "tag")]
 enum Phase {
   Running,
+  StartingPlugin,
+  WaitingForFactory,
   StoppingUser,
   DrainingPlugins,
   Terminated,
@@ -66,6 +74,7 @@ enum Status {
   TimedOut,
   Cleaning,
   Completed,
+  Rejected,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -92,7 +101,16 @@ impl Actor for Replies {
   }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Startup {
+  Ready,
+  InFactory,
+  BeforeFactory,
+}
+
 struct Shutdown {
+  worker: Option<Sender<()>>,
+  factory: Option<FactoryGate>,
   clock: HandClock,
   listener: ActorRef,
   timeouts: Receiver<bool>,
@@ -107,16 +125,42 @@ struct Shutdown {
 
 impl Shutdown {
   fn new(snapshot: bool) -> Self {
+    Self::build(snapshot, Startup::Ready)
+  }
+
+  fn build(snapshot: bool, startup: Startup) -> Self {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let store = GatedStore::new(started, finished);
     let clock = HandClock::default();
-    let setup =
-      ActorSystemSetup::empty().with_setup(store.setup()).with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
+    let (setup, factory) = if startup != Startup::Ready {
+      // Only the factory dispatcher has a worker. The replay controls every guardian turn.
+      let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::MIN));
+      let dispatchers = Dispatchers::with_defaults().with_executor("factory-dispatcher", threads, Throughput::new(1));
+      let (gate, plugin) = FactoryGate::plugin(&store, snapshot);
+      let id = if snapshot { "snapshots" } else { "journal" };
+      (
+        setup
+          .with_setup(std_dispatcher_prerequisites())
+          .with_setup(dispatchers)
+          .with_setup(PersistenceSetup::new().with_plugin("unused", plugin.clone()).with_plugin(id, plugin)),
+        Some(gate),
+      )
+    } else {
+      (setup.with_setup(store.setup()), None)
+    };
     let mut system = ActorSystem::with_setup("PluginShutdown", Arc::new(ManualBoundary::new()), setup);
+    if factory.is_some() {
+      system.attach_wait_driver();
+    }
+    let worker = (startup == Startup::BeforeFactory).then(|| Self::occupy_worker(&system));
     let (responses, timeouts) = channel();
     let listener = system.actor_of(Props::new(move || Replies(responses.clone())));
     let plugins = Persistence::get(&system.downgrade()).expect("extension");
+    if worker.is_some() {
+      plugins.adapters_for("unused").expect("only adapters requested");
+    }
     let plugin = if snapshot { plugins.snapshot_store_for("snapshots") } else { plugins.journal_for("journal") };
     system.run_until_idle();
     let seen = Observed {
@@ -125,7 +169,71 @@ impl Shutdown {
       submitted_order: Vec::new(),
       started_order: Vec::new(),
     };
-    Self { clock, listener, timeouts, system, plugin: plugin.expect("plugin"), snapshot, store, entries, returns, seen }
+    Self {
+      worker,
+      factory,
+      clock,
+      listener,
+      timeouts,
+      system,
+      plugin: plugin.expect("plugin"),
+      snapshot,
+      store,
+      entries,
+      returns,
+      seen,
+    }
+  }
+
+  fn occupy_worker(system: &ActorSystem) -> Sender<()> {
+    let dispatcher = system.dispatcher_execution_context("factory-dispatcher").expect("dispatcher");
+    let (entered, waiting) = channel();
+    let (release, gate) = channel();
+    dispatcher.execute(Box::new(move || {
+      entered.send(()).expect("observe worker");
+      gate.recv_timeout(wait()).expect("release worker");
+    }));
+    waiting.recv_timeout(wait()).expect("worker occupied");
+    release
+  }
+
+  fn queue_during_startup(&mut self) {
+    if self.worker.is_none() {
+      self.factory.as_ref().expect("pending factory").wait_for_entry();
+    }
+    submit(&self.plugin, 1, self.snapshot);
+    self.seen.submitted_order.push(1);
+    self.seen.calls.insert(1, Status::Queued);
+    self.seen.phase = Phase::StartingPlugin;
+  }
+
+  fn stop_during_startup(&mut self) {
+    drop(self.system.terminate());
+    self.system.run_until_idle();
+    assert!(self.system.is_actor_terminated(&self.system.guardian()), "user guardian still running");
+    self.seen.phase = Phase::WaitingForFactory;
+  }
+
+  fn resume_factory(&mut self, outcome: FactoryResult) {
+    let factory = self.factory.as_ref().expect("pending factory");
+    if let Some(worker) = self.worker.take() {
+      worker.send(()).expect("worker available");
+      factory.wait_for_entry();
+    }
+    if matches!(outcome, FactoryResult::Start) {
+      factory.finish(outcome);
+      let id = self.entries.recv_timeout(wait()).expect("queued operation reached storage");
+      self.seen.started_order.push(id);
+      self.seen.calls.insert(id, Status::Started);
+      self.system.run_until_idle();
+      self.seen.phase = Phase::DrainingPlugins;
+    } else {
+      factory.finish(outcome);
+      self.system.when_terminated().await_result(wait());
+      assert!(self.plugin.is_terminated(), "failed plugin stopped");
+      assert!(self.entries.try_recv().is_err(), "failed start reached storage");
+      self.seen.calls.insert(1, Status::Rejected);
+    }
   }
 
   fn observe_entry(&mut self) {
@@ -167,11 +275,15 @@ impl Shutdown {
 
   fn complete(&mut self, id: u64) {
     self.store.release(id, true);
-    let ended = loop {
-      if let Ok(ended) = self.returns.try_recv() {
-        break ended;
+    let ended = if self.factory.is_some() {
+      self.returns.recv_timeout(wait()).expect("storage return on the factory dispatcher")
+    } else {
+      loop {
+        if let Ok(ended) = self.returns.try_recv() {
+          break ended;
+        }
+        assert!(self.system.run_one(), "no runnable turn for the released call");
       }
-      assert!(self.system.run_one(), "no runnable turn for the released call");
     };
     assert_eq!(ended, id, "storage return");
     self.seen.calls.insert(if ended == CLEANUP { 1 } else { ended }, Status::Completed);
@@ -202,6 +314,13 @@ impl ReplayDriver for Shutdown {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Init" => {},
+      | "QueueDuringStartup" => self.queue_during_startup(),
+      | "StopDuringStartup" => self.stop_during_startup(),
+      | "FactoryReady" => self.resume_factory(FactoryResult::Start),
+      | "FactoryFailed" => {
+        let outcome = if pick(step, "panics") { FactoryResult::Panic } else { FactoryResult::Fail };
+        self.resume_factory(outcome);
+      },
       | "SubmitCall" => {
         let id = pick(step, "id");
         submit_to(&self.plugin, id, self.snapshot, self.listener.clone());
@@ -231,7 +350,11 @@ impl ReplayDriver for Shutdown {
         self.seen.phase = Phase::DrainingPlugins;
       },
       | "FinishSystemTerminate" => {
-        self.system.run_until_idle();
+        if self.factory.is_some() {
+          self.system.when_terminated().await_result(wait());
+        } else {
+          self.system.run_until_idle();
+        }
         assert!(self.system.when_terminated().is_completed(), "termination has not resolved");
         self.seen.phase = Phase::Terminated;
       },
@@ -270,6 +393,11 @@ impl State<Shutdown> for Observed {
 #[ignore = "requires Quint or cached traces"]
 fn termination_matches_quint() {
   for snapshot in [false, true] {
+    for startup in [Startup::InFactory, Startup::BeforeFactory] {
+      replay_mbt(SPEC, &[("pendingStartTest", 6), ("failedStartTest", 4), ("panickingStartTest", 4)], || {
+        Shutdown::build(snapshot, startup)
+      });
+    }
     replay_mbt(
       SPEC,
       &[("drainTest", 10), ("oneOpenTest", 10), ("closedAdmissionTest", 8), ("timeoutDrainTest", 8)],
@@ -282,6 +410,16 @@ fn termination_matches_quint() {
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_rejects_mutants() {
+  let startup = [
+    (
+      "lostPendingCallTest",
+      r#"step 3 FactoryReady.calls: expected {"1":{"tag":"Queued"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Started"},"2":{"tag":"Idle"}}"#,
+    ),
+    (
+      "strandedFactoryTest",
+      r#"step 3 FactoryFailed.phase: expected {"tag":"WaitingForFactory"}, got {"tag":"Terminated"}"#,
+    ),
+  ];
   let cases = [
     (
       "releasedOnTimeoutTest",
@@ -297,6 +435,7 @@ fn termination_rejects_mutants() {
     ),
   ];
   for snapshot in [false, true] {
+    assert_rejects_run_mutants(SPEC, &startup, || Shutdown::build(snapshot, Startup::InFactory));
     assert_rejects_run_mutants(SPEC, &cases, || Shutdown::new(snapshot));
   }
   let cleanup = [(

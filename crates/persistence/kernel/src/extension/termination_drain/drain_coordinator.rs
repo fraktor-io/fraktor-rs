@@ -20,52 +20,99 @@ use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     supervision::ActorError,
     system_guardian::{TerminationHook, TerminationHookDone},
-    Actor, ActorContext, Terminated,
+    Actor, ActorContext, ActorIdentity, Identify, Terminated,
   },
   message::Message,
+  sync::Arc,
 };
 
-use super::{plugin_registry::Started, CallDrainTracker, DrainAcceptedCalls, DrainAcceptedCallsDone};
+use super::{plugin_registry::Started, DrainAcceptedCalls, DrainAcceptedCallsDone, PluginStart};
 
 pub(super) struct DrainCoordinator {
   started: Started,
-  waiting: Vec<CallDrainTracker>,
+  waiting: Vec<Arc<PluginStart>>,
 }
 
 impl DrainCoordinator {
   pub(super) const fn new(started: Started) -> Self {
     Self { started, waiting: Vec::new() }
   }
+
+  fn finished(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) {
+    context.unwatch(actor);
+    self.waiting.retain(|slot| &slot.actor != actor);
+    self.notify_if_done(context);
+  }
+
+  fn notify_if_done(&self, context: &mut ActorContext<'_>) {
+    if self.waiting.is_empty() {
+      context.tell(&context.parent(), TerminationHookDone);
+    }
+  }
+
+  fn stopped(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) {
+    let Some(slot) = self.waiting.iter().find(|slot| &slot.actor == actor) else {
+      return;
+    };
+    // A failed start may never bind a tracker. A stopped backend can still
+    // have detached storage work that must release its own admission.
+    if let Some(tracker) = slot.tracker() {
+      tracker.drain();
+    } else {
+      self.finished(context, actor);
+    }
+  }
+
+  fn begin(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let Some(started) = self.started.lend().expect("permanent registry").borrow_mut().take() else {
+      return Ok(());
+    };
+    self.waiting = started;
+    for slot in &self.waiting {
+      context.watch(&slot.actor)?;
+      if slot.tracker().is_some() {
+        context.tell(&slot.actor, DrainAcceptedCalls);
+      } else {
+        // Identify runs after construction and before user receive (ActorCell.scala:597).
+        // This distinguishes an unstarted storage actor from a custom plugin.
+        context.tell(&slot.actor, Identify::new(DrainAcceptedCalls));
+      }
+    }
+    self.notify_if_done(context);
+    Ok(())
+  }
+
+  fn identified(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) {
+    if let Some(slot) = self.waiting.iter().find(|slot| &slot.actor == actor) {
+      if slot.tracker().is_some() {
+        context.tell(actor, DrainAcceptedCalls);
+      } else {
+        self.finished(context, actor);
+      }
+    }
+  }
 }
 
 impl Actor for DrainCoordinator {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<TerminationHook>() {
-      let Some(started) = self.started.lend().expect("permanent registry").borrow_mut().take() else {
+      self.begin(context)?;
+    } else if let Some(identity) = message.downcast_ref::<ActorIdentity>() {
+      if !identity.correlation_id().is::<DrainAcceptedCalls>() {
         return Ok(());
-      };
-      self.waiting = started;
-      for tracker in &self.waiting {
-        context.watch(&tracker.plugin)?;
-        context.tell(&tracker.plugin, DrainAcceptedCalls);
+      }
+      if let Some(actor) = identity.actor_ref() {
+        self.identified(context, actor);
       }
     } else if message.is::<DrainAcceptedCallsDone>() {
-      let sender = context.sender();
-      context.unwatch(&sender);
-      self.waiting.retain(|tracker| tracker.plugin != sender);
+      self.finished(context, &context.sender());
     } else if let Some(stopped) = message.downcast_ref::<Terminated>() {
-      if let Some(tracker) = self.waiting.iter().find(|tracker| &tracker.plugin == stopped.target()) {
-        tracker.drain();
-      }
-      return Ok(());
+      self.stopped(context, stopped.target());
     } else {
       context.unhandled(message);
-      return Ok(());
-    }
-    if self.waiting.is_empty() {
-      context.tell(&context.parent(), TerminationHookDone);
     }
     Ok(())
   }

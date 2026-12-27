@@ -24,10 +24,10 @@
 mod quint_replays {
   mod gated_store;
 
-  pub(super) use gated_store::{submit, submit_to, GatedStore, CLEANUP};
+  pub(super) use gated_store::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 }
 
-use quint_replays::{submit, submit_to, GatedStore, CLEANUP};
+use quint_replays::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -531,4 +531,75 @@ fn snapshot_timeout_keeps_both_storage_futures_until_the_last_return() {
     }
     term.await_result(factor.dilated(Duration::from_secs(5)));
   }
+}
+
+fn factory_system(setup: PersistenceSetup) -> ActorSystem {
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two factory threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor("factory-dispatcher", threads, Throughput::new(1));
+  system(2, dispatchers, setup)
+}
+
+#[test]
+fn shutdown_waits_for_queued_work_on_both_starting_plugins() {
+  let (started, entries) = channel();
+  let (finished, returns) = channel();
+  let store = GatedStore::new(started, finished);
+  let (writes, journal) = FactoryGate::plugin(&store, false);
+  let (saves, snapshots) = FactoryGate::plugin(&store, true);
+  let system = factory_system(PersistenceSetup::new().with_plugin("writes", journal).with_plugin("saves", snapshots));
+  let plugins = persistence(&system);
+  let journal = plugins.journal_for("writes").expect("starting journal");
+  let snapshots = plugins.snapshot_store_for("saves").expect("starting snapshot store");
+  writes.wait_for_entry();
+  saves.wait_for_entry();
+  submit(&journal, 1, false);
+  submit(&snapshots, 2, true);
+  let term = system.terminate();
+  let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(150));
+  assert!(term.try_await_result(pause).is_err());
+  for (gate, id) in [(saves, 2), (writes, 1)] {
+    gate.finish(FactoryResult::Start);
+    assert_eq!(arrives(&entries, "request queued before termination"), id);
+    assert!(term.try_await_result(pause).is_err(), "storage call {id} still open");
+    store.release(id, true);
+    assert_eq!(arrives(&returns, "storage return"), id);
+  }
+  term.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+}
+
+#[test]
+fn failed_or_panicking_factory_does_not_strand_the_hook() {
+  let factor = TestTimeFactor::from_env();
+  for snapshot in [false, true] {
+    for outcome in [FactoryResult::Fail, FactoryResult::Panic] {
+      let (started, entries) = channel();
+      let (finished, _returns) = channel();
+      let store = GatedStore::new(started, finished);
+      let (gate, plugin) = FactoryGate::plugin(&store, snapshot);
+      let system = factory_system(PersistenceSetup::new().with_plugin("starting", plugin));
+      let plugins = persistence(&system);
+      let actor = if snapshot { plugins.snapshot_store_for("starting") } else { plugins.journal_for("starting") };
+      let actor = actor.expect("plugin handle");
+      gate.wait_for_entry();
+      submit(&actor, 1, snapshot);
+      let term = system.terminate();
+      assert!(term.try_await_result(factor.dilated(Duration::from_millis(100))).is_err());
+      gate.finish(outcome);
+      term.await_result(factor.dilated(Duration::from_secs(5)));
+      assert!(actor.is_terminated());
+      assert!(entries.try_recv().is_err(), "a failed factory cannot serve queued work");
+    }
+  }
+}
+
+#[test]
+fn rejected_spawn_and_custom_plugin_leave_no_drain_obligation() {
+  let setup = PersistenceSetup::new()
+    .with_plugin("unknown", idle().with_dispatcher("absent-dispatcher"))
+    .with_plugin("ordinary", idle());
+  let system = on_one_thread(setup);
+  let plugins = persistence(&system);
+  assert!(plugins.journal_for("unknown").is_err());
+  plugins.snapshot_store_for("ordinary").expect("custom actor");
+  system.terminate().await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
 }
