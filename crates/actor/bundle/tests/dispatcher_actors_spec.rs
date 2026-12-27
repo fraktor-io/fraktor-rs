@@ -18,10 +18,10 @@
 //! (`actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatcherActorsSpec.scala`).
 //!
 //! The original runs both actors on the default dispatcher, a fork-join
-//! pool with throughput 5. Stage 5a of #234 (#256) runs them on a pool of
-//! threads one mailbox run at a time under the system's permit; the
-//! throughput still hands the fast actor its turn between the slow actor's
-//! runs. Stage 5c (#1224) lets the runs overlap.
+//! pool with throughput 5, and so does the port. The throughput alone would
+//! hand the fast actor its turn between the slow actor's runs, so
+//! `fast_actor_finishes_inside_one_run_of_the_slow_actor` proves that the runs
+//! overlap on distinct worker threads.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::num::NonZeroUsize;
@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatcher
 use fraktor_actor_kernel::kernel::message::Message;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use std::thread;
+use std::thread::{self, ThreadId};
 const AWAIT_LIMIT: Duration = Duration::from_secs(30);
 
 /// Mirrors `java.util.concurrent.CountDownLatch`.
@@ -127,6 +127,82 @@ fn not_block_fast_actors_by_slow_actors() {
   assert!(s_finished.count() > 0, "the slow actor was still busy when the fast one finished");
   s_finished.await_zero();
   assert_eq!(s_finished.count(), 0);
+  system.stop(&f);
+  system.stop(&s);
+}
+
+/// Holds its mailbox run until `release` opens.
+struct HeldActor {
+  started: CountDownLatch,
+  release: CountDownLatch,
+  finished: CountDownLatch,
+  thread: Arc<Mutex<Option<ThreadId>>>,
+}
+
+impl Actor for HeldActor {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.downcast_ref::<i32>().is_some() {
+      *self.thread.lock().unwrap() = Some(thread::current().id());
+      self.started.count_down();
+      self.release.await_zero();
+      self.finished.count_down();
+    };
+    Ok(())
+  }
+}
+
+/// A `FastActor` that records the thread it runs on.
+struct RecordingFastActor {
+  fast: FastActor,
+  thread: Arc<Mutex<Option<ThreadId>>>,
+}
+
+impl Actor for RecordingFastActor {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    *self.thread.lock().unwrap() = Some(thread::current().id());
+    self.fast.receive(context, message)
+  }
+}
+
+/// Not an upstream case. The slow actor stays inside one `receive` until the
+/// fast one has finished, which a dispatcher that runs one mailbox at a time
+/// cannot reach.
+#[test]
+fn fast_actor_finishes_inside_one_run_of_the_slow_actor() {
+  let mut system = spec_system();
+  let started = CountDownLatch::new(1);
+  let release = CountDownLatch::new(1);
+  let s_finished = CountDownLatch::new(1);
+  let f_finished = CountDownLatch::new(10);
+  let slow_thread = Arc::new(Mutex::new(None));
+  let fast_thread = Arc::new(Mutex::new(None));
+  let s = system.actor_of(Props::new({
+    let (started, release, finished) = (started.clone(), release.clone(), s_finished.clone());
+    let thread = Arc::clone(&slow_thread);
+    move || HeldActor {
+      started: started.clone(),
+      release: release.clone(),
+      finished: finished.clone(),
+      thread: Arc::clone(&thread),
+    }
+  }));
+  let f = system.actor_of(Props::new({
+    let (finished, thread) = (f_finished.clone(), Arc::clone(&fast_thread));
+    move || RecordingFastActor { fast: FastActor(finished.clone()), thread: Arc::clone(&thread) }
+  }));
+  s.tell(1_i32, system.dead_letters());
+  started.await_zero();
+  for i in 1..=10_i32 {
+    f.tell(i, system.dead_letters());
+  }
+  f_finished.await_zero();
+  assert_eq!(s_finished.count(), 1, "the slow actor is still inside its run");
+  release.count_down();
+  s_finished.await_zero();
+  let slow_thread = slow_thread.lock().unwrap().expect("the slow actor ran");
+  let fast_thread = fast_thread.lock().unwrap().expect("the fast actor ran");
+  assert_ne!(slow_thread, fast_thread, "the overlapping runs are on two worker threads");
+  assert!(![slow_thread, fast_thread].contains(&thread::current().id()), "the sender ran no mailbox");
   system.stop(&f);
   system.stop(&s);
 }
