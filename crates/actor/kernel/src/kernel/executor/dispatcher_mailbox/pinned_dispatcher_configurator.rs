@@ -45,15 +45,17 @@ const CONFIGURATOR: &str = "PinnedDispatcherConfigurator";
 pub(in super::super) struct PinnedDispatcherConfigurator {
   id: String,
   factory: Arc<dyn DispatcherExecutorFactory>,
-  /// The section of the dispatcher, when `factory` makes a thread pool of it.
-  /// Without one the thread is as in `ThreadPoolConfig()`.
-  thread_pool: Option<ExecutorSettings>,
+  /// The section of the dispatcher, whichever executor it names.
+  settings: ExecutorSettings,
   shutdown_timeout: Duration,
 }
 
 impl SharedTables {
   /// Returns the configurator of the dispatcher `id`, or `None` when it is not a
   /// pinned one with threads. `has_slot` says whether it has a shared executor.
+  ///
+  /// The caller holds the lock of `state`, so this only copies: the factory comes
+  /// from the user and may look dispatchers up when it is asked something.
   pub(in super::super) fn pinned_configurator_in(
     &self,
     state: &ExecutorState,
@@ -65,10 +67,9 @@ impl SharedTables {
       let inherits = !has_slot && kind == Some(DispatcherKind::Pinned);
       inherits.then(|| state.default_executor_factory.as_ref()?.2.clone()).flatten()
     })?;
-    let settings = pinned_settings(self, state, id);
     Some(PinnedDispatcherConfigurator {
       id: id.to_string(),
-      thread_pool: factory.makes_thread_pool(&settings).then_some(settings),
+      settings: pinned_settings(self, state, id),
       factory,
       shutdown_timeout: state.dispatchers.shutdown_timeout_of(id),
     })
@@ -80,11 +81,15 @@ impl SharedTables {
   /// The first one of an id publishes the warning for an executor other than the
   /// `thread-pool-executor`, because Pekko makes the configurator of an id once,
   /// when it is first looked up (`Dispatchers.scala:159-179, 383-393`).
+  ///
+  /// Asks the factory of the user, so the caller must hold no lock.
   pub(in super::super) fn make_pinned(
     &self,
     configurator: PinnedDispatcherConfigurator,
   ) -> Arc<LazyDispatcherExecutor> {
-    let PinnedDispatcherConfigurator { id, factory, thread_pool, shutdown_timeout } = configurator;
+    let PinnedDispatcherConfigurator { id, factory, settings, shutdown_timeout } = configurator;
+    // Without a thread pool the thread is as in `ThreadPoolConfig()`.
+    let thread_pool = factory.makes_thread_pool(&settings).then_some(settings);
     if thread_pool.is_none() && self.is_first_pinned(&id) {
       let text =
         format!("PinnedDispatcher [{id}] not configured to use ThreadPoolExecutor, falling back to default config.");
