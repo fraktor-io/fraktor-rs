@@ -1,0 +1,18 @@
+category: 一時的（原典どおりに戻す）
+topic: The cause in the two reports that follow the one of the dispatcher when a mailbox is refused twice
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:159-165,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:136-149 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:875-880
+current_behavior: >-
+  Pekko's registerForExecution publishes the exception of the second attempt and throws the same one. The
+  cell of the receiver then reports it with "swallowing exception during message send", and the uncaught
+  exception handler reports it when the run was reserved at the end of another one. In fraktor the event of
+  the dispatcher, "registerForExecution was rejected twice!", carries the RejectedExecution of the executor.
+  The hand-over tells its caller only that the run was refused, so the two later events carry a
+  RejectedExecution that does not say why (RejectedExecution::cause). Text, source, and order are the same.
+issue: '#3051'
+resolution_plan: >-
+  The second pull request of #3051, which changes executor_value.rs, hands the refusal on to the callers of
+  MailboxRun::hand_over.
+status: open

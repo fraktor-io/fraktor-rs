@@ -5,6 +5,8 @@
 // read from Pekko v2.0.0:
 // - `ActorSystem.executionContext` (`actor-typed/.../ActorSystem.scala:111`)
 // - `Dispatcher.executeTask` (`actor/.../dispatch/Dispatcher.scala:103-113`)
+// - `Dispatcher.registerForExecution` (`actor/.../dispatch/Dispatcher.scala:146-171`), whose
+//   exception the cell of the receiver catches (`actor/.../actor/dungeon/Dispatch.scala:136-149`)
 // - `TaskInvocation.run` (`actor/.../dispatch/AbstractDispatcher.scala:58-64`)
 // - `MessageDispatcher.reportFailure` (`actor/.../dispatch/AbstractDispatcher.scala:220-224`)
 //
@@ -28,7 +30,10 @@
 // A report or a task panic without a message logs an Error whose message is
 // missing, as `getMessage` is `null` (#1408): `lastLogMessageMissing` keeps it
 // apart from a message that is empty text. `lastLogCauseMessage` and
-// `lastLogCauseMessageMissing` track the cause's own message the same way.
+// `lastLogCauseMessageMissing` track the cause's own message the same way. For a
+// refusal they track why the executor refused. A task that is refused twice reports
+// the exception of the first attempt (`Dispatcher.scala:112`), and the run of a
+// mailbox that of the second one (`Dispatcher.scala:163`).
 module dispatcher_execution_context {
   var executorMode: str
   var shutDown: bool
@@ -75,6 +80,9 @@ module dispatcher_execution_context {
   action initBugNoRejectionCause = initWith("no-rejection-cause")
   action initBugRepeatingUsesDispatcher = initWith("repeating-uses-dispatcher")
   action initBugReportUsesDispatcherId = initWith("report-uses-dispatcher-id")
+
+  action initBugTaskReportsSecondRefusal = initWith("task-reports-second-refusal")
+  action initBugRunReportsFirstRefusal = initWith("run-reports-first-refusal")
 
   action setMode(mode: str): bool = all {
     lastOutcome == "",
@@ -176,7 +184,9 @@ module dispatcher_execution_context {
       lastLogMessage' = "executeTask was rejected twice!",
       lastLogMessageMissing' = false,
       lastLogHasCause' = bug != "no-rejection-cause",
-      lastLogCauseMessage' = if (bug == "no-rejection-cause") "" else "rejected",
+      lastLogCauseMessage' = if (bug == "no-rejection-cause") ""
+        else if (bug == "task-reports-second-refusal") "second refusal"
+        else "first refusal",
       lastLogCauseMessageMissing' = bug == "no-rejection-cause",
       lastRanOffCaller' = false,
       lastOutcome' = "rejected-twice",
@@ -205,6 +215,31 @@ module dispatcher_execution_context {
       retired' = retired,
       bug' = bug,
     }
+  }
+
+  // A message to an idle actor of the default dispatcher whose run is refused twice.
+  // The sender goes on.
+  action sendRefusedTwice: bool = all {
+    executorMode == "pool",
+    pendingRejections == 2,
+    executorMode' = executorMode,
+    shutDown' = shutDown,
+    pendingRejections' = 0,
+    callerBlocked' = false,
+    callerPanicked' = false,
+    lastLogSource' = "org.apache.pekko.dispatch.Dispatcher",
+    lastLogMessage' = "registerForExecution was rejected twice!",
+    lastLogMessageMissing' = false,
+    lastLogHasCause' = true,
+    lastLogCauseMessage' = if (bug == "run-reports-first-refusal") "first refusal" else "second refusal",
+    lastLogCauseMessageMissing' = false,
+    lastRanOffCaller' = false,
+    lastOutcome' = "run-rejected-twice",
+    executorLive' = executorLive,
+    executors' = executors,
+    lastRanOn' = lastRanOn,
+    retired' = retired,
+    bug' = bug,
   }
 
   action reportFailure: bool = report("report-failure", false, false)
@@ -267,6 +302,7 @@ module dispatcher_execution_context {
     executeTaskPanicking,
     executeTaskPanickingWithoutMessage,
     executeRepeatingTaskPanicking,
+    sendRefusedTwice,
     reportFailure,
     reportFailureWithEmptyMessage,
     reportFailureWithoutMessage,
@@ -304,7 +340,12 @@ module dispatcher_execution_context {
     lastOutcome == "rejected-twice" implies all {
       lastLogHasCause,
       not(lastLogCauseMessageMissing),
-      lastLogCauseMessage == "rejected",
+      lastLogCauseMessage == "first refusal",
+    },
+    lastOutcome == "run-rejected-twice" implies all {
+      lastLogHasCause,
+      not(lastLogCauseMessageMissing),
+      lastLogCauseMessage == "second refusal",
     },
     lastOutcome == "report-failure" implies (
       if (lastLogHasCause) all {
@@ -335,6 +376,11 @@ module dispatcher_execution_context {
       lastLogSource == "org.apache.pekko.dispatch.Dispatcher",
       lastLogMessage == "executeTask was rejected twice!",
     },
+    lastOutcome == "run-rejected-twice" implies all {
+      not(callerPanicked),
+      lastLogSource == "org.apache.pekko.dispatch.Dispatcher",
+      lastLogMessage == "registerForExecution was rejected twice!",
+    },
     lastRanOn <= executors,
     lastOutcome == "report-failure" implies all {
       not(callerPanicked),
@@ -361,8 +407,23 @@ module dispatcher_execution_context {
         and callerPanicked
         and lastLogSource == "org.apache.pekko.dispatch.Dispatcher"
         and lastLogHasCause
-        and lastLogCauseMessage == "rejected"
+        and lastLogCauseMessage == "first refusal"
     )
+
+  run refusedRunReportsTheSecondRefusalTest = init
+    .then(armRejections(2))
+    .then(sendRefusedTwice)
+    .expect(invariant and not(callerPanicked) and lastLogCauseMessage == "second refusal")
+
+  run taskReportsSecondRefusalViolatesTest = initBugTaskReportsSecondRefusal
+    .then(armRejections(2))
+    .then(executeTask(false))
+    .expect(not(causeMessageMatchesCause))
+
+  run runReportsFirstRefusalViolatesTest = initBugRunReportsFirstRefusal
+    .then(armRejections(2))
+    .then(sendRefusedTwice)
+    .expect(not(causeMessageMatchesCause))
 
   run repeatingTaskPanicUsesTaskInvocationTest = init
     .then(executeRepeatingTaskPanicking)

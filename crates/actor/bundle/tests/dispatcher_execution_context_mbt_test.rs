@@ -29,10 +29,10 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
-    mpsc, Arc,
+    mpsc, Arc, Mutex,
   },
   thread::{self, ThreadId},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 #[cfg(feature = "tokio")]
@@ -41,16 +41,19 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_ref::ActorRef,
     actor_system::ActorSystem,
-    logging::{EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup},
+    logging::{Error, EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup},
     scheduler::{FnSchedulerTask, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup},
-    Props,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
   execution_context::SerializedSuspendableExecutionContext,
   executor::ShardBoundary,
-  message::Envelope,
+  message::{Envelope, Message},
   pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerSettings},
 };
 use fraktor_actor_port::{
@@ -200,6 +203,32 @@ impl ShardBoundary for InlineOnlyBoundary {
   }
 }
 
+/// A task that an executor has taken, until it ends or is dropped.
+struct TakenTask(Arc<AtomicUsize>);
+
+impl TakenTask {
+  fn count(taken: &Arc<AtomicUsize>) -> Self {
+    taken.fetch_add(1, Ordering::AcqRel);
+    Self(Arc::clone(taken))
+  }
+}
+
+impl Drop for TakenTask {
+  fn drop(&mut self) {
+    self.0.fetch_sub(1, Ordering::AcqRel);
+  }
+}
+
+/// Tells of each message that it handles.
+struct Telling(mpsc::Sender<()>);
+
+impl Actor for Telling {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
+    self.0.send(()).unwrap_or(());
+    Ok(())
+  }
+}
+
 /// Makes executors that refuse while armed, each with an id of its own, and
 /// keeps the id of the executor that took the last task.
 ///
@@ -211,6 +240,7 @@ struct ArmableFactory {
   refused_thread: Option<ThreadId>,
   made: AtomicUsize,
   accepted: Arc<AtomicUsize>,
+  taken: Arc<AtomicUsize>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
@@ -220,6 +250,7 @@ struct ArmableExecutor {
   refused_thread: Option<ThreadId>,
   id: usize,
   accepted: Arc<AtomicUsize>,
+  taken: Arc<AtomicUsize>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
 }
 
@@ -232,6 +263,7 @@ impl ArmableFactory {
       refused_thread: self.refused_thread,
       id,
       accepted: Arc::clone(&self.accepted),
+      taken: Arc::clone(&self.taken),
       shutdown_tx: self.shutdown_tx.clone(),
     })
   }
@@ -248,19 +280,27 @@ impl DispatcherExecutorFactory for ArmableFactory {
 }
 
 impl ArmableExecutor {
-  /// Takes one of the armed refusals, if the task comes from a thread that they are for.
-  fn refuses_next(&self) -> bool {
-    self.refused_thread.is_none_or(|refused| refused == thread::current().id())
-      && self.refusals.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).is_ok()
+  /// Takes one of the armed refusals, if the task comes from a thread that they are for,
+  /// and returns why the executor refuses.
+  fn refuses_next(&self) -> Option<&'static str> {
+    if self.refused_thread.is_some_and(|refused| refused != thread::current().id()) {
+      return None;
+    }
+    let armed = self.refusals.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).ok()?;
+    Some(if armed == 2 { "first refusal" } else { "second refusal" })
   }
 }
 
 impl DispatcherExecutor for ArmableExecutor {
   fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
-    if self.refuses_next() {
-      return Err(RejectedExecution::new(task));
+    if let Some(reason) = self.refuses_next() {
+      return Err(RejectedExecution::new(task).with_cause(reason.into()));
     }
-    let taken = self.inner.execute(task);
+    let counted = TakenTask::count(&self.taken);
+    let taken = self.inner.execute(Runnable::new(move || {
+      let _counted = counted;
+      task.run();
+    }));
     if taken.is_ok() {
       self.accepted.store(self.id, Ordering::Release);
     }
@@ -282,10 +322,29 @@ struct LoggedError {
   cause_name: Option<String>,
   cause_message: Option<String>,
   cause_type_id: Option<TypeId>,
+  refused_because: Option<String>,
+}
+
+/// The reason of the last refusal that the event stream has published.
+type LastRefusal = Arc<Mutex<Option<String>>>;
+
+/// Follows the event stream, which publishes an error before the sink gets it. Only
+/// the event itself has the refusal.
+fn follow_refusals(system: &mut ActorSystem) -> LastRefusal {
+  let last = LastRefusal::default();
+  let heard = Arc::clone(&last);
+  let follower = system.function_ref("refusals", move |_, message| {
+    let Some(error) = message.downcast_ref::<Error>() else { return };
+    let reason = error.with_cause_ref(|refused: &RejectedExecution| refused.cause().map(ToString::to_string));
+    *heard.lock().unwrap() = reason.expect("nobody else reads the cause").flatten();
+  });
+  assert!(system.event_stream().subscribe(Some(follower), EventClass::of::<Error>()), "the subscription is new");
+  last
 }
 
 struct ErrorChannelSink {
   tx: mpsc::Sender<LoggedError>,
+  refusals: LastRefusal,
 }
 
 impl EventSink for ErrorChannelSink {
@@ -297,6 +356,7 @@ impl EventSink for ErrorChannelSink {
         cause_name: event.cause_name().map(String::from),
         cause_message: event.cause_message().map(String::from),
         cause_type_id: event.cause_type_id(),
+        refused_because: self.refusals.lock().unwrap().take(),
       });
     }
   }
@@ -308,10 +368,12 @@ impl EventSink for ErrorChannelSink {
 
 struct Harness {
   system: ActorSystem,
+  actor: ActorRef,
   clock: Arc<ManualClock>,
   mode: String,
   refusals: Arc<AtomicUsize>,
   accepted: Arc<AtomicUsize>,
+  taken: Arc<AtomicUsize>,
   ran_on: Vec<usize>,
   last_ran_on: i64,
   errors: mpsc::Receiver<LoggedError>,
@@ -332,10 +394,11 @@ impl Harness {
   fn new(mode: &str) -> Self {
     let refusals = Arc::new(AtomicUsize::new(0));
     let accepted = Arc::new(AtomicUsize::new(0));
+    let taken = Arc::new(AtomicUsize::new(0));
     let (shutdown_tx, shutdowns) = mpsc::channel();
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
     let clock_setup = ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>);
-    let system = if mode == "inline" {
+    let mut system = if mode == "inline" {
       ActorSystem::with_setup(
         "mbt-ec-inline",
         Arc::new(InlineOnlyBoundary { inner: ChannelBoundary::new() }),
@@ -348,6 +411,7 @@ impl Harness {
         refused_thread: Some(thread::current().id()),
         made: AtomicUsize::new(0),
         accepted: Arc::clone(&accepted),
+        taken: Arc::clone(&taken),
         shutdown_tx: Some(shutdown_tx),
       });
       let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
@@ -359,13 +423,22 @@ impl Harness {
       ActorSystem::with_setup("mbt-ec-pool", Arc::new(ChannelBoundary::new()), setup)
     };
     let (tx, rx) = mpsc::channel();
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    let reasons = follow_refusals(&mut system);
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: reasons }));
+    let (handled_tx, handled) = mpsc::channel();
+    let actor = system.actor_of(Props::new(move || Telling(handled_tx.clone())));
+    if mode == "pool" {
+      actor.tell("started", system.dead_letters());
+      handled.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("the actor has started");
+    }
     Self {
       system,
+      actor,
       clock,
       mode: mode.to_owned(),
       refusals,
       accepted,
+      taken,
       ran_on: Vec::new(),
       last_ran_on: 0,
       errors: rx,
@@ -389,7 +462,7 @@ impl Harness {
     self.last_log_message = error.message.unwrap_or_default();
     self.last_log_has_cause = error.cause_name.is_some();
     let canonical_cause = if error.cause_type_id == Some(TypeId::of::<RejectedExecution>()) {
-      Some(String::from("rejected"))
+      Some(error.refused_because.unwrap_or_else(|| String::from("rejected")))
     } else {
       error.cause_message
     };
@@ -483,6 +556,25 @@ impl Harness {
     }
   }
 
+  /// Sends a message to an idle actor while the executor refuses twice. The cell of
+  /// the actor reports the refusal after the dispatcher has.
+  fn send_refused_twice(&mut self) {
+    let limit = Instant::now() + TestTimeFactor::from_env().dilated(WAIT);
+    while self.taken.load(Ordering::Acquire) > 0 {
+      assert!(Instant::now() < limit, "the actor is idle");
+      thread::yield_now();
+    }
+    let (actor, sender) = (self.actor.clone(), self.system.dead_letters());
+    let sent = panic::catch_unwind(AssertUnwindSafe(|| actor.tell("refused", sender)));
+    self.caller_blocked = false;
+    self.caller_panicked = sent.is_err();
+    self.last_ran_off_caller = false;
+    let [by_dispatcher, by_cell] = [(); 2]
+      .map(|()| self.errors.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("a refused run emits Error"));
+    assert_eq!(by_cell.source, self.actor.path().to_string(), "the cell reports second");
+    self.logged(by_dispatcher);
+  }
+
   fn execute_repeating_panicking_task(&mut self) {
     let caller = thread::current().id();
     let (ran_tx, ran_rx) = mpsc::channel();
@@ -520,7 +612,7 @@ impl Harness {
 
   fn step(&mut self, action: &str) -> Result {
     match action {
-      | "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId" => {},
+      | init if init.starts_with("init") => {},
       | "setModeInline" => *self = Self::new("inline"),
       | "armOneRejection" => {
         self.refusals.store(1, Ordering::Release);
@@ -565,6 +657,7 @@ impl Harness {
       | "executeTaskOk" => self.execute_task(TaskEnd::Return),
       | "executeTaskPanicking" => self.execute_task(TaskEnd::Panic),
       | "executeTaskPanickingWithoutMessage" => self.execute_task(TaskEnd::PanicWithoutMessage),
+      | "sendRefusedTwice" => self.send_refused_twice(),
       | "executeRepeatingTaskPanicking" => self.execute_repeating_panicking_task(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -714,10 +807,7 @@ impl ReplayDriver for EcDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     let action = step.action_taken();
-    if matches!(
-      action,
-      "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId"
-    ) {
+    if action.starts_with("init") {
       self.harness = Some(Harness::new("pool"));
       self.walks.borrow_mut().diverged = false;
     }
@@ -780,6 +870,7 @@ fn dispatcher_execution_context_replays_every_run_of_the_spec() {
     "executeTaskPanicking",
     "executeRepeatingTaskPanicking",
     "armTwoRejections",
+    "sendRefusedTwice",
     "reportFailure",
     "shutdown",
   ] {
@@ -787,10 +878,12 @@ fn dispatcher_execution_context_replays_every_run_of_the_spec() {
   }
 }
 
-const MUTANTS: [(&str, (&str, &str)); 3] = [
+const MUTANTS: [(&str, (&str, &str)); 5] = [
   ("initBugNoRejectionCause", ("executeTaskOk", "lastLogHasCause")),
   ("initBugRepeatingUsesDispatcher", ("executeRepeatingTaskPanicking", "lastLogSource")),
   ("initBugReportUsesDispatcherId", ("reportFailure", "lastLogSource")),
+  ("initBugTaskReportsSecondRefusal", ("executeTaskOk", "lastLogCauseMessage")),
+  ("initBugRunReportsFirstRefusal", ("sendRefusedTwice", "lastLogCauseMessage")),
 ];
 
 #[test]
@@ -820,6 +913,7 @@ fn a_task_from_another_thread_leaves_the_refusals_to_the_walk() {
     refused_thread: Some(thread::current().id()),
     made: AtomicUsize::new(0),
     accepted: Arc::new(AtomicUsize::new(0)),
+    taken: Arc::new(AtomicUsize::new(0)),
     shutdown_tx: None,
   };
   let executor = factory.create("refusals-of-the-walk");
@@ -848,7 +942,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
     let mut system = ActorSystem::with_setup("RepeatingPanicSource", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
     let task: Arc<dyn SchedulerTask> = Arc::new(FnSchedulerTask::new(|| panic!("repeat-boom")));
     let handle = system
       .scheduler()
@@ -871,7 +965,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
     let mut system = ActorSystem::with_setup("DefaultTaskExecutorSource", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
 
     let sec = SerializedSuspendableExecutionContext::new(NonZeroUsize::new(4).unwrap(), system.default_task_executor());
     sec.execute(Box::new(|| panic!("sec-boom")));
@@ -906,6 +1000,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       refused_thread: Some(thread::current().id()),
       made: AtomicUsize::new(0),
       accepted,
+      taken: Arc::new(AtomicUsize::new(0)),
       shutdown_tx: None,
     });
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
@@ -915,7 +1010,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       .with_setup(dispatchers);
     let mut system = ActorSystem::with_setup("TaskRejectedTwiceCause", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
     refusals.store(2, Ordering::Release);
     let exec = system.execution_context();
     let result = panic::catch_unwind(AssertUnwindSafe(move || exec.execute(Box::new(|| {}))));
@@ -938,6 +1033,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       refused_thread: None,
       made: AtomicUsize::new(0),
       accepted,
+      taken: Arc::new(AtomicUsize::new(0)),
       shutdown_tx: None,
     });
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
@@ -946,7 +1042,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
       .with_setup(dispatchers);
     let mut system = ActorSystem::with_setup("MailboxRejectedTwiceCause", Arc::new(ChannelBoundary::new()), setup);
     let (tx, rx) = mpsc::channel();
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
     let target = system.actor_of(Props::empty());
     system.run_until_idle();
     // Arm enough refusals so both registerForExecution attempts fail.
@@ -979,7 +1075,7 @@ fn pool_backed_system_without_boundary_factory_runs_tasks_off_the_caller_after_d
       Arc::new(InlineOnlyBoundary { inner: ChannelBoundary::new() }),
       setup,
     );
-    system.set_event_sink(Arc::new(ErrorChannelSink { tx }));
+    system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
     let exec = system.execution_context();
     let ended = system.terminate_and_run();
     assert!(ended.is_completed(), "system terminated");

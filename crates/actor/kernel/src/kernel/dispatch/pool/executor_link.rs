@@ -108,17 +108,18 @@ impl<C: MailboxCell> ExecutorLink<C> {
       return true;
     };
     let dispatcher = mailbox.executor();
-    let refused = match dispatcher.as_ref().and_then(|dispatcher| dispatcher.link(&mailbox)) {
+    let refusal = match dispatcher.as_ref().and_then(|dispatcher| dispatcher.link(&mailbox)) {
       | Some(link) => match link.executor.execute(task) {
         | Ok(()) => return true,
-        | Err(refused) => refused.into_task(),
+        | Err(refusal) => refusal,
       },
-      | None => task,
+      | None => RejectedExecution::new(task),
     };
     // The refused task gives its run up while the mailbox is still scheduled.
     // Once it is idle, a sender may leave a newer run that the task would take.
-    drop(refused);
+    let (task, refusal) = refusal.split_task();
+    drop(task);
     mailbox.set_as_idle();
-    dispatcher.is_none_or(|dispatcher| dispatcher.finish_refusal(&mailbox))
+    dispatcher.is_none_or(|dispatcher| dispatcher.finish_refusal(&mailbox, refusal))
   }
 }

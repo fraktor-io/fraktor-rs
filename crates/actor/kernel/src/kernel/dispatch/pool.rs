@@ -24,6 +24,7 @@ mod executor_link;
 mod lazy_dispatcher_executor;
 mod lazy_dispatcher_prerequisites;
 mod pool_attachment;
+mod refused_task;
 mod slot_runner;
 
 pub(crate) use dispatcher_executor_registration::DispatcherExecutorRegistration;

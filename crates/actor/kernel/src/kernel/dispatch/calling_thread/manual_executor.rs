@@ -45,8 +45,8 @@ use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SetOnce;
 use crate::kernel::sync::{Arc, Weak};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::Runnable;
 use fraktor_actor_port::WakeSignal;
+use fraktor_actor_port::{RejectedExecution, Runnable};
 
 #[cfg(test)]
 #[path = "manual_executor_test.rs"]
@@ -321,7 +321,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
         // The run waits nowhere, so nobody takes a newer one by mistake.
         mailbox.set_as_idle();
         drop(run);
-        self.finish_refusal(&mailbox)
+        self.finish_refusal(&mailbox, RejectedExecution::new(Runnable::new(|| {})))
       },
     }
   }
@@ -338,7 +338,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     Some(link)
   }
 
-  /// Does what the second refusal of `mailbox` owes, and returns whether
+  /// Does what `refusal`, the second one of `mailbox`, owes, and returns whether
   /// nothing was lost by it.
   ///
   /// The refusal is not reported once nothing is left to run, because the
@@ -347,10 +347,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// that was closes only in its own run (`dungeon/FaultHandling.scala:247-276`,
   /// `AbstractDispatcher.scala:279-285`). Here a forced end closes the mailboxes
   /// itself (#2628).
-  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>) -> bool {
+  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: RejectedExecution) -> bool {
     let is_over = mailbox.is_closed_after_leave() || self.has_closed();
     if let Some(pool) = self.pool() {
-      pool.finish_rejection(!is_over);
+      pool.finish_rejection((!is_over).then_some(refusal));
     }
     is_over
   }
@@ -428,17 +428,23 @@ impl<C: MailboxCell> ManualExecutor<C> {
     };
     let runner = Arc::clone(runner);
     let ticket = Runnable::new(move || runner.run_ticket(slot));
-    let accepted = {
+    let handed = {
       let mut handing = ParkUnlessTaken { pool, slot, accepted: false };
-      handing.accepted = pool.dispatch(slot, ticket);
-      handing.accepted
+      let handed = pool.dispatch(slot, ticket);
+      handing.accepted = handed.is_ok();
+      handed
     };
-    if accepted {
+    let Err(refused) = handed else {
       return Handed::Taken;
+    };
+    let (ticket, refusal) = refused.split_task();
+    drop(ticket);
+    if self.has_closed() {
+      pool.finish_rejection(None);
+      return Handed::Unneeded;
     }
-    let handed = if self.has_closed() { Handed::Unneeded } else { Handed::Refused };
-    pool.finish_rejection(handed == Handed::Refused);
-    handed
+    pool.finish_rejection(Some(refusal));
+    Handed::Refused
   }
 
   /// Returns whether the list takes no more work.

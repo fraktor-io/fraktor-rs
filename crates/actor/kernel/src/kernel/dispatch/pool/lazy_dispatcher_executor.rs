@@ -32,7 +32,7 @@ use fraktor_actor_port::{
 };
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::LazyDispatcherPrerequisites;
+use super::{refused_task::execute_twice, LazyDispatcherPrerequisites};
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::sync::{Arc, LockCell, Weak};
@@ -346,7 +346,7 @@ impl LazyDispatcherExecutor {
   /// # Errors
   ///
   /// Returns the task when the executor cannot be obtained or refuses it
-  /// twice. Its inhabitant leaves before `Err` is returned.
+  /// twice, with the cause of the first refusal. Its inhabitant leaves before `Err` is returned.
   pub(crate) fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     // Only the drop of the dispatcher itself finds it gone. The task is refused
     // then, before it counts as an inhabitant that nothing would remove.
@@ -366,10 +366,7 @@ impl LazyDispatcherExecutor {
       | Some(key) => invocation.with_affinity_key(key),
       | None => invocation,
     };
-    let result = match self.try_execute(invocation) {
-      | Ok(()) => Ok(()),
-      | Err(refused) => self.try_execute(refused.into_task()),
-    };
+    let result = execute_twice(invocation, |invocation| self.try_execute(invocation));
     if result.is_ok() {
       submit_guard.disarm();
     }

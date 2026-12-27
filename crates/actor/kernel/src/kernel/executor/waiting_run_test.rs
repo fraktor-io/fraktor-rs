@@ -165,7 +165,7 @@ impl HandOver {
   }
 
   /// The runs go to `executor`, and `rejected` hears of its refusals.
-  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
+  fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(Option<RejectedExecution>) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let pool = DispatcherPool::new(vec![executor], None, rejected, &SpinLockFactory);
@@ -240,7 +240,7 @@ fn a_refusal_is_reported_unless_the_mailbox_or_the_system_has_closed() {
   let refused_after = |close: fn(&HandOver)| {
     let (executor, reports) = (Arc::new(RefusesAfter::default()), Arc::new(Mutex::new(Vec::new())));
     let heard = Arc::clone(&reports);
-    let record = Box::new(move |report| heard.lock().unwrap().push(report));
+    let record = Box::new(move |refusal: Option<RejectedExecution>| heard.lock().unwrap().push(refusal.is_some()));
     let system = Arc::new(HandOver::on(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>, record));
     let closing = Arc::clone(&system);
     *executor.0.lock().unwrap() = Some(Box::new(move || close(&closing)));

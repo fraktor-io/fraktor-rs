@@ -100,10 +100,7 @@ impl TaskExecutor for PoolSlotExecutor {
     };
     match pool.execute_on(self.slot, self.dispatcher.invocation(task)) {
       | Ok(()) => {},
-      | Err(refused) if pool.has_executor(self.slot) => {
-        drop(refused);
-        self.dispatcher.reject_twice();
-      },
+      | Err(refused) if pool.has_executor(self.slot) => self.dispatcher.reject_twice(refused),
       | Err(left) => {
         let task = left.into_task();
         self.default.execute(Box::new(move || task.run()));
