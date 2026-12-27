@@ -368,7 +368,7 @@ All but the first begin with `warning[spec-kind]`, and in GitHub Actions they ar
 | The host | Tested only: the replay of `spec_kind.qnt` writes in-crate sources directly in `src/`, two directories down and in `src/tests/` |
 | What an API spec and its replay show | Tested only: `an_api_spec_shows_what_no_user_can_see`, `an_internal_spec_has_no_further_duty` |
 | The forms of section 4 | Tested only: `a_boundary_spec_checks_its_contract`, `a_contract_that_promises_nothing_ties_no_model`, `a_model_may_keep_its_contract_in_these_forms`, `a_model_that_is_not_tied_says_which_piece_is_missing` |
-| What the registration and the texts say about a proof part of section 4.4 | Tested only: `tools/xtask/tests/proof_part.rs`, for both commands. The verdict on it, `judge_part` in `spec-kind-domain::proof_part`, is proved in `tools/lean/tooling/SpecKind/ProofPart.lean` |
+| What the registration and the texts say about a proof part of section 4.4 | Tested only: the replay of `proof_part_boundary.qnt` and `tools/xtask/tests/proof_part.rs`, both on both commands. The verdict on it, `judge_part` in `spec-kind-domain::proof_part`, is proved in `tools/lean/tooling/SpecKind/ProofPart.lean` |
 | The lines of the list, and the base | Tested only: the replay of `spec_separation.qnt`, `every_line_of_the_list_is_a_path_or_a_path_with_a_reason`, `ci_needs_a_base_to_compare_the_list_with` |
 | What a run prints | Tested only: the replay of `spec_separation.qnt` (the rows), `a_run_prints_every_row_and_the_totals`, `a_change_of_a_listed_spec_is_named`, `an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -791,6 +791,15 @@ The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundar
 | `accept_edited_move_diverges` | the row of a spec that changed while it moved |
 
 The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on them. `tools/xtask/tests/proof_part.rs` does so for section 4.4.
+
+`tools/xtask/specs/boundary/proof_part_boundary.qnt` models which specs are proof parts by section 4.4 and which broken rule a rejection names. `tools/xtask/tests/proof_part_mbt.rs` replays it with quint-connect, live and from the ITF cache. At each step it writes the registrations and the texts to a repository, runs `xtask qnt-spec-lint` and `xtask spec-kind` on them, and compares the answer of each command. The runs show every answer. Each negative control changes one command and names the step where the replay departs:
+
+| Negative control | What the command does wrong |
+|---|---|
+| `lint_accepts_two_steps_diverges` | `qnt-spec-lint` accepts a part with `max_steps: 2` |
+| `kind_accepts_own_declaration_diverges` | `spec-kind` accepts a part with a `var` of its own |
+| `lint_rejects_absent_full_steps_diverges` | `qnt-spec-lint` rejects a part without `full_max_steps` |
+| `kind_rejects_shared_state_diverges` | `spec-kind` rejects a part for a state that its parent imports as well |
 
 ### 9.6 `CAUTION` notes and the recorded differences (#3014)
 

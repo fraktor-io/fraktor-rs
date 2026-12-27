@@ -22044,6 +22044,74 @@
       "qnt_closure_hash": "ceca9db43f1853bb64b68d0cb7aef611ba3e9690cdd06fd51a9c4b8bd4fe2fcb",
       "itf_json_hash": "7a608034bb928e7267c6ea12a6c647dede74fb481e4e4c49d54228471971ef33"
     },
+    "proof_part_boundary/eligibleTest": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/eligibleTest.itf.json",
+      "kind": "test",
+      "main": "proof_part_boundary",
+      "test": "eligibleTest",
+      "seed": "0x3212",
+      "max_samples": 1,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "2a52a8f116b03e1f16af8bacace3a1ee4a2906230a37e11663e03fdd7cc5a628"
+    },
+    "proof_part_boundary/entryTest": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/entryTest.itf.json",
+      "kind": "test",
+      "main": "proof_part_boundary",
+      "test": "entryTest",
+      "seed": "0x3212",
+      "max_samples": 1,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "a4217313e8ec565c3f8ca79cdf4f8068cc7102b1be51fa0f675484fba779c951"
+    },
+    "proof_part_boundary/firstRuleTest": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/firstRuleTest.itf.json",
+      "kind": "test",
+      "main": "proof_part_boundary",
+      "test": "firstRuleTest",
+      "seed": "0x3212",
+      "max_samples": 1,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "dd3675d93ae0a4b2f50a90a0b9314b170a75fa096333343f444231e462633f76"
+    },
+    "proof_part_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/init.itf.json",
+      "kind": "run",
+      "main": "proof_part_boundary",
+      "init": "init",
+      "seed": "0x3212",
+      "max_samples": 10,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "2c8fdb6978c88e3c9db9c0258f8a172db43137719c4887b86a76a16ba61bd642"
+    },
+    "proof_part_boundary/parentTest": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/parentTest.itf.json",
+      "kind": "test",
+      "main": "proof_part_boundary",
+      "test": "parentTest",
+      "seed": "0x3212",
+      "max_samples": 1,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "cf1d4dd23d1d3abec9cdea83aff2b1e9a5ea4b04a6e74317a755f71ddfcf0a11"
+    },
+    "proof_part_boundary/sourceTest": {
+      "spec": "tools/xtask/specs/boundary/proof_part_boundary.qnt",
+      "trace": "itf-cache/traces/proof_part_boundary/sourceTest.itf.json",
+      "kind": "test",
+      "main": "proof_part_boundary",
+      "test": "sourceTest",
+      "seed": "0x3212",
+      "max_samples": 1,
+      "qnt_closure_hash": "cb6f4cc68420992bb1c3070ce95502d2ef66fefed6a39e6b4471dc6ba2db3b13",
+      "itf_json_hash": "5f50b6d965205a892f262026bd9d7d6214ffbf93f39c3792a8eceed136858e68"
+    },
     "qnt_spec_lint_version_boundary/faultsTest": {
       "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
       "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/faultsTest.itf.json",

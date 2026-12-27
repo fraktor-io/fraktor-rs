@@ -347,6 +347,20 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    step:   "Proof part domain MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "proof_part_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
     step:   "Evidence audit MBT",
     args:   &[
       "--locked",
