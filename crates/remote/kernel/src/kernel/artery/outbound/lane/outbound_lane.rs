@@ -16,6 +16,12 @@
 
 //! The queue and the run of one outbound stream (`Association.scala:77-120`, `205`).
 
+use alloc::vec::Vec;
+use core::{
+  mem::take,
+  task::{Poll, Waker},
+};
+
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_kernel_domain::framing::StreamId;
@@ -50,12 +56,24 @@ pub(crate) enum LaneQueue<T> {
   Removed,
 }
 
+/// The starts of a lane that have a claim and have not settled, and who waits for them.
+///
+/// [`LaneQueue::Starting`] does not tell it, because a removal replaces the queue while the stream starts. It is a
+/// number, because the next claim may come before the previous one drops.
+#[derive(Default)]
+struct StartsInFlight {
+  count: usize,
+  waiting: Vec<Waker>,
+}
+
 /// One outbound stream.
 pub(crate) struct OutboundLane<T> {
   pub(crate) stream: StreamId,
   pub(crate) capacity: usize,
   pub(crate) queue: LockCell<LaneQueue<T>>,
   pub(crate) run: LockCell<Option<OutboundRun>>,
+  /// Taken inside of `queue`, never around it.
+  starts: LockCell<StartsInFlight>,
 }
 
 impl<T> OutboundLane<T> {
@@ -66,7 +84,49 @@ impl<T> OutboundLane<T> {
       capacity,
       queue: LockCell::new(SpinLockFactory.new_lock(), queue),
       run: LockCell::new(SpinLockFactory.new_lock(), None),
+      starts: LockCell::new(SpinLockFactory.new_lock(), StartsInFlight::default()),
     }
+  }
+
+  /// Counts a start. The caller holds the lock of `queue`, in which it has looked at the shutdown and makes the
+  /// queue [`LaneQueue::Starting`].
+  pub(crate) fn begin_start(&self) {
+    self.starts.with(|starts| starts.count += 1);
+  }
+
+  /// The run of a start is in `run` now, or there will be none.
+  pub(crate) fn settle_start(&self) {
+    let waiting = self.starts.with(|starts| {
+      starts.count -= 1;
+      if starts.count == 0 {
+        take(&mut starts.waiting)
+      } else {
+        Vec::new()
+      }
+    });
+    waiting.into_iter().for_each(Waker::wake);
+  }
+
+  /// Ready when nobody starts the stream.
+  ///
+  /// It looks under the lock of `queue`. A caller that has read there that no shutdown has begun has counted its
+  /// start by then, so after the shutdown has begun, no start comes behind a ready answer.
+  pub(crate) fn poll_settled(&self, waker: &Waker) -> Poll<()> {
+    let waker = waker.clone();
+    let (poll, unused) = self.queue.with(|_| {
+      self.starts.with(|starts| {
+        if starts.count == 0 {
+          return (Poll::Ready(()), Some(waker));
+        }
+        if starts.waiting.iter().any(|registered| registered.will_wake(&waker)) {
+          return (Poll::Pending, Some(waker));
+        }
+        starts.waiting.push(waker);
+        (Poll::Pending, None)
+      })
+    });
+    drop(unused);
+    poll
   }
 
   /// Aborts the run through its kill switch. Returns whether there was one to abort.

@@ -17,7 +17,7 @@
 //! The control, ordinary and large streams of one association (`Association.scala:772-1165`).
 
 use alloc::{boxed::Box, format, vec::Vec};
-use core::mem::replace;
+use core::{future::poll_fn, mem::replace};
 
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor,
@@ -170,6 +170,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
         | Err(message) => Offered::Done(Err((OutboundOfferError::Full, message))),
         | Ok(()) => {
           *queue = LaneQueue::Starting(replace(buffer, SendQueueBuffer::new(0)));
+          lane.begin_start();
           Offered::Starts
         },
       },
@@ -241,9 +242,13 @@ impl<T: Send + 'static> OutboundStreams<T> {
   }
 
   /// Waits for the end of every stream that has run, whether it failed or not
-  /// (`streamsCompleted`, `Association.scala:1139-1147`). Only a shutdown can trust it, because a stream may
-  /// start again.
+  /// (`streamsCompleted`, `Association.scala:1139-1147`). A stream that somebody starts at the moment counts, too.
+  /// Only a shutdown can trust it, because a stream may start again.
   pub async fn streams_completed(&self) {
+    // A start leaves its run in the lane before it settles, so the runs are read afterwards.
+    for lane in &self.lanes {
+      poll_fn(|context| lane.poll_settled(context.waker())).await;
+    }
     let completions: Vec<SinkCompletion> =
       self.lanes.iter().filter_map(|lane| lane.run.with(|run| run.as_ref().map(|run| run.completed.clone()))).collect();
     for completed in completions {

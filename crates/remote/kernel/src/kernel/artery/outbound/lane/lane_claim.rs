@@ -27,7 +27,7 @@ use crate::kernel::artery::{
 /// The right to start the stream of a lane that is [`LaneQueue::Starting`]. One caller at a time has it.
 ///
 /// When it drops before the stream runs, a panic included, the lane goes back to where it was and keeps its
-/// messages.
+/// messages. The start has settled then, however it went (see [`OutboundLane::poll_settled`]).
 pub(crate) struct LaneClaim<'a, T> {
   pub(crate) lane: &'a OutboundLane<T>,
   /// Makes the queue to go back to. `None` once the lane has left [`LaneQueue::Starting`].
@@ -50,13 +50,15 @@ impl<'a, T> LaneClaim<'a, T> {
         return Err(TransportShutdownError);
       }
       *queue = LaneQueue::Starting(replace(buffer, SendQueueBuffer::new(0)));
+      lane.begin_start();
       Ok(true)
     })?;
     // A claim that is made and dropped here would release the one of the other caller.
     Ok(is_claimed.then(|| Self { lane, release: Some(LaneQueue::Waiting) }))
   }
 
-  /// The claim of the caller whose message has just made a lazy lane [`LaneQueue::Starting`].
+  /// The claim of the caller whose message has just made a lazy lane [`LaneQueue::Starting`] and has counted the
+  /// start.
   pub(crate) const fn restarted(lane: &'a OutboundLane<T>) -> Self {
     Self { lane, release: Some(LaneQueue::Lazy) }
   }
@@ -87,11 +89,13 @@ impl<T: Send + 'static> LaneClaim<'_, T> {
 
 impl<T> Drop for LaneClaim<'_, T> {
   fn drop(&mut self) {
-    let Some(release) = self.release else { return };
-    self.lane.queue.with(|queue| {
-      if let LaneQueue::Starting(buffer) = queue {
-        *queue = release(replace(buffer, SendQueueBuffer::new(0)));
-      }
-    });
+    if let Some(release) = self.release {
+      self.lane.queue.with(|queue| {
+        if let LaneQueue::Starting(buffer) = queue {
+          *queue = release(replace(buffer, SendQueueBuffer::new(0)));
+        }
+      });
+    }
+    self.lane.settle_start();
   }
 }
