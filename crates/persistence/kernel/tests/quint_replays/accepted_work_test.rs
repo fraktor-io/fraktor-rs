@@ -25,8 +25,6 @@ use std::{
     mpsc::channel,
     Arc,
   },
-  thread,
-  time::Duration,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -48,7 +46,7 @@ use fraktor_persistence_kernel::{
   replay::ReplayFilterMode,
   snapshot::SnapshotStore,
 };
-use fraktor_testkit::{test_kit::TestProbe, test_kit_extension::TestTimeFactor};
+use fraktor_testkit::test_kit::TestProbe;
 
 use super::{
   batched_replay::{BatchedReplay, FIRST_BATCH, LOOKUP, SECOND_BATCH},
@@ -266,27 +264,25 @@ fn a_refused_word_of_the_requester_does_not_hold_the_system() {
 #[test]
 fn a_refused_notice_of_an_end_does_not_hold_the_system() {
   let mut world = await_acknowledgement(ReplayFilterMode::Off);
-  world.hold_full();
+  world.hold_every_turn();
   world.await_requester_end();
-  world.go_on();
+  assert!(world.await_refused_end(), "the requester has ended");
   world.begin_shutdown();
   assert!(world.terminated(), "the journal never heard of the end of the requester");
 
   // The relay ends while the journal cannot take the notice of that.
-  let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(100));
   let mut world = await_acknowledgement(ReplayFilterMode::Off);
   let relay = world.pause_at_last_event();
   world.acknowledge();
   assert_eq!(world.next_call(), Some(SECOND_BATCH));
   world.end_call(SECOND_BATCH, true);
-  thread::sleep(pause);
-  world.hold_full();
+  world.await_end_at_relay();
+  world.hold_every_turn();
   relay.send(()).expect("the relay waits");
   let (events, answer) = world.next_answer();
   assert_eq!(events, [3]);
   assert!(matches!(answer, ReplayResponse::RecoverySuccess { .. }), "the replay succeeds");
-  thread::sleep(pause);
-  world.go_on();
+  assert!(!world.await_refused_end(), "the relay has ended");
   world.begin_shutdown();
   assert!(world.terminated(), "the journal never heard of the end of the relay");
 }

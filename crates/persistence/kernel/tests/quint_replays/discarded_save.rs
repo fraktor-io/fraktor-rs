@@ -135,6 +135,7 @@ pub(crate) struct DiscardedSave {
   stop: Sender<()>,
   observed: Receiver<()>,
   starts: Arc<AtomicUsize>,
+  bounded: bool,
 }
 
 /// What the store does at the end of a turn that the test held, and where it keeps its messages.
@@ -240,7 +241,21 @@ impl DiscardedSave {
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
     let mut watcher = TestProbe::new(&mut system);
     watcher.watch(&actor);
-    Self { system, actor, store, entries, returns, queued, held, stop, observed, letters, watcher, starts }
+    Self {
+      system,
+      actor,
+      store,
+      entries,
+      returns,
+      queued,
+      held,
+      stop,
+      observed,
+      letters,
+      watcher,
+      starts,
+      bounded: shape.bounded,
+    }
   }
 
   pub(crate) fn submit_save(&mut self) {
@@ -289,8 +304,14 @@ impl DiscardedSave {
   pub(crate) fn restart_after_failure(&mut self) {
     self.hold_turn();
     self.actor.tell(Crash, self.actor.no_sender());
+    // The storage returns before the failure is sent, so wait for the failure itself. The signals
+    // of earlier messages, `Crash` included, have come by now and do not count.
+    let failure = if self.bounded { &self.observed } else { &self.queued };
+    failure.try_iter().for_each(drop);
     self.store.fail_save(1);
     assert_eq!(self.returns.recv_timeout(wait()), Ok(1), "failed storage returned");
+    failure.recv_timeout(wait()).expect("the failure is queued or refused before the restart");
+    assert_eq!(self.retained(), self.bounded, "only the full mailbox refuses the failure");
     self.stop.send(()).expect("end the turn");
     self.expect_cleanup_and_answer();
     assert_eq!(self.starts.load(Ordering::Relaxed), 2, "the store has restarted once");

@@ -24,12 +24,16 @@
 mod quint_replays {
   mod full_mailbox;
   mod gated_store;
+  mod observed_completions;
 
   pub(super) use full_mailbox::FullMailbox;
   pub(super) use gated_store::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
+  pub(super) use observed_completions::one_place_by_default;
 }
 
-use quint_replays::{submit, submit_to, FactoryGate, FactoryResult, FullMailbox, GatedStore, CLEANUP};
+use quint_replays::{
+  one_place_by_default, submit, submit_to, FactoryGate, FactoryResult, FullMailbox, GatedStore, CLEANUP,
+};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -47,7 +51,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
-    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout},
+    dispatch_settings::DispatchSettings,
     extension::ExtensionError,
     setup::{ActorSystemSetup, Setup},
     supervision::ActorError,
@@ -673,9 +677,7 @@ fn a_bounded_default_mailbox_loses_no_plugin_completion() {
   let (started, entries) = channel();
   let (finished, returns) = channel();
   let store = GatedStore::new(started, finished);
-  let mut mailboxes = DispatchSettings::new();
-  let one = MailboxDefinition::new(Some(CapacityLimit::from_count(1)), None).with_push_timeout(PushTimeout::ZERO);
-  mailboxes.define_mailbox("pekko.actor.default-mailbox", one);
+  let (attempt, completions) = channel();
   // The hook runs on the default dispatcher, and the plugins do not.
   let one_thread = || Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::MIN));
   let dispatchers = Dispatchers::with_defaults()
@@ -686,7 +688,7 @@ fn a_bounded_default_mailbox_loses_no_plugin_completion() {
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
     .with_setup(dispatchers)
-    .with_setup(mailboxes)
+    .with_setup(one_place_by_default(&attempt))
     .with_setup(PersistenceSetup::new().with_plugin("writes", journal).with_plugin("saves", snapshots));
   let system = ActorSystem::with_setup("Plugins", Arc::new(ChannelBoundary::new()), setup);
   let plugins = persistence(&system);
@@ -713,7 +715,9 @@ fn a_bounded_default_mailbox_loses_no_plugin_completion() {
     store.release(call, true);
     assert_eq!(arrives(&returns, "storage return"), call);
   }
-  thread::sleep(factor.dilated(Duration::from_millis(100)));
+  // The storage returns before its plugin tells the hook, so wait for both messages.
+  let taken = [arrives(&completions, "a completion"), arrives(&completions, "the other completion")];
+  assert_eq!(taken, [true, true], "the mailbox of the hook has a place for both");
   resume.send(()).expect("the thread waits");
   term.await_result(limit);
 }
