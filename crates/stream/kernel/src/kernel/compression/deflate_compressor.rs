@@ -50,7 +50,7 @@ impl DeflateCompressor {
   fn deflate(&mut self, input: &[u8], flush: DeflateFlush) -> Result<ByteString, StreamError> {
     let mut output = Vec::new();
     codec_call(|| self.deflater.deflate(input, flush, &mut output))?;
-    Ok(ByteString::from_array(&output, 0, output.len()))
+    Ok(ByteString::from(output))
   }
 
   fn compress_input(&mut self, input: &ByteString) -> Result<ByteString, StreamError> {

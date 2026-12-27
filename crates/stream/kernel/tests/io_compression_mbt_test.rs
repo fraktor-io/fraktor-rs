@@ -31,6 +31,7 @@ use std::{
   collections::{BTreeMap, VecDeque},
   error::Error,
   fmt::Debug,
+  mem::take,
   sync::{Arc, Mutex},
 };
 
@@ -40,7 +41,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   compression::{
     zstd::{ZstdCompressionSettings, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
-    Compressor, CompressorStage, InflateDecoderStep, ZipError,
+    Compressor, CompressorStage, DeflateCompressor, InflateDecoderStep, ZipError,
   },
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
@@ -58,7 +59,9 @@ use fraktor_stream_port::zstd::progress::{ZstdCompressProgress, ZstdDecompressPr
 use fraktor_stream_port::zstd::{
   ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
 };
-use fraktor_stream_port::{InflateProgress, InflaterPort, IoErrorKind, PortIoError};
+use fraktor_stream_port::{
+  DeflateCodecFactoryPort, DeflateFlush, DeflaterPort, InflateProgress, InflaterPort, IoErrorKind, PortIoError,
+};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;
@@ -284,6 +287,7 @@ struct PortLog {
   panic_on_push: bool,
   panic_on_finish: bool,
   inflater_ends: usize,
+  deflate_output: Vec<u8>,
   zstd_steps: VecDeque<(bool, bool, bool)>,
   zstd_calls: usize,
   fail_dict_load: bool,
@@ -434,10 +438,12 @@ impl ZstdCompressContextPort for ScriptedContext {
   fn compress_stream(
     &mut self,
     input: &[u8],
-    _output: &mut [u8],
+    output: &mut [u8],
     _directive: ZstdEndDirective,
   ) -> Result<ZstdCompressProgress, PortIoError> {
-    Ok(ZstdCompressProgress { consumed: input.len(), produced: 0, flushed: true })
+    let count = input.len().min(output.len());
+    output[..count].copy_from_slice(&input[..count]);
+    Ok(ZstdCompressProgress { consumed: count, produced: count, flushed: count == input.len() })
   }
 
   fn close(&mut self) {
@@ -472,6 +478,53 @@ impl ZstdDecompressContextPort for ScriptedContext {
 }
 
 struct ScriptedFactory(Log);
+
+struct ScriptedDeflater(Log);
+
+impl DeflaterPort for ScriptedDeflater {
+  fn deflate(&mut self, _: &[u8], _: DeflateFlush, output: &mut Vec<u8>) -> Result<(), PortIoError> {
+    *output = take(&mut self.0.lock().unwrap().deflate_output);
+    Ok(())
+  }
+
+  fn end(&mut self) {}
+}
+
+impl DeflateCodecFactoryPort for ScriptedFactory {
+  fn new_deflater(&self, _: i32, _: bool) -> Result<Box<dyn DeflaterPort>, PortIoError> {
+    Ok(Box::new(ScriptedDeflater(self.0.clone())))
+  }
+
+  fn new_inflater(&self, _: bool) -> Box<dyn InflaterPort> {
+    Box::new(ScriptedInflater { log: self.0.clone(), pending: false })
+  }
+}
+
+#[test]
+fn deflate_hands_the_codec_output_to_the_byte_string() {
+  let output = b"compressed".to_vec();
+  let original = output.as_ptr();
+  let log = PortLog { deflate_output: output, ..PortLog::default() };
+  let factory = ScriptedFactory(Arc::new(Mutex::new(log)));
+  let mut compressor = DeflateCompressor::new(&factory, 1, false).unwrap();
+  let compressed = compressor.compress(&ByteString::from_string("input")).unwrap();
+  let bytes = compressed.as_byte_slices().next().unwrap();
+  assert_eq!(bytes.as_ptr(), original);
+  assert_eq!(bytes, b"compressed");
+  assert!(compressor.finish().unwrap().is_empty());
+}
+
+#[test]
+fn zstd_keeps_previous_output_when_the_codec_reuses_its_buffer() {
+  let mut compressor = ZstdCompressor::with_defaults(&ScriptedFactory(Log::default())).unwrap();
+  let input = ByteString::from_string("ab").concat(&ByteString::from_string("cd"));
+  let first = compressor.compress(&input).unwrap();
+  let second = compressor.compress(&ByteString::from_string("xy")).unwrap();
+  assert_eq!(first.to_vec(), b"abcd");
+  assert_eq!(second.to_vec(), b"xy");
+  assert!(compressor.finish().unwrap().is_empty());
+  compressor.close();
+}
 
 impl ZstdCodecFactoryPort for ScriptedFactory {
   fn new_compress_context(&self) -> Box<dyn ZstdCompressContextPort> {

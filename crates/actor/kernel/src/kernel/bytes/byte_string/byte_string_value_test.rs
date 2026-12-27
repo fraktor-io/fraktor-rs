@@ -30,6 +30,50 @@ fn bytes(string: &ByteString) -> Vec<u8> {
 }
 
 #[test]
+fn from_vec_discards_empty_buffers_even_with_spare_capacity() {
+  for buffer in [Vec::new(), Vec::with_capacity(32)] {
+    let value = ByteString::from(buffer);
+    assert_eq!(value, ByteString::empty());
+    assert_eq!(value.chunk_count(), 0);
+  }
+}
+
+#[test]
+fn from_vec_keeps_the_allocation_and_exposes_only_initialized_bytes() {
+  for capacity in [3, 64] {
+    let mut buffer = Vec::with_capacity(capacity);
+    buffer.extend_from_slice(&[0, 128, 255]);
+    let original = buffer.as_ptr() as usize;
+    let expected_compact = buffer.capacity() == buffer.len();
+    let value = ByteString::from(buffer);
+
+    assert_eq!(value.is_compact(), expected_compact);
+    assert_eq!(slices(&value), vec![(original, 3)]);
+    assert_eq!(bytes(&value), vec![0, 128, 255]);
+  }
+}
+
+#[test]
+fn from_vec_views_and_concatenation_share_the_immutable_bytes() {
+  let buffer = b"abcdef".to_vec();
+  let original = buffer.as_ptr() as usize;
+  let value = ByteString::from(buffer);
+  let prefix = value.take(2);
+  let middle = value.slice(2, 4);
+  let suffix = value.drop(4);
+  let joined = suffix.concat(&prefix);
+
+  assert_eq!(bytes(&value), b"abcdef");
+  assert_eq!(bytes(&middle), b"cd");
+  assert_eq!(slices(&middle), vec![(original + 2, 2)]);
+  drop(value);
+  assert_eq!(bytes(&prefix), b"ab");
+  assert_eq!(bytes(&suffix), b"ef");
+  assert_eq!(bytes(&joined), b"efab");
+  assert_eq!(slices(&joined), vec![(original + 4, 2), (original, 2)]);
+}
+
+#[test]
 fn from_string_encodes_as_utf8() {
   assert_eq!(bytes(&ByteString::from_string("é")), "é".as_bytes());
 }

@@ -127,7 +127,7 @@ impl ZstdCompressor {
     if input.is_empty() && directive != ZstdEndDirective::Continue {
       self.compress_buffer(&[], directive, &mut builder)?;
     }
-    Ok(ByteString::from_array(&builder, 0, builder.len()))
+    Ok(ByteString::from(builder))
   }
 
   fn compress_buffer(
