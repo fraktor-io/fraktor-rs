@@ -935,11 +935,6 @@ mbt-replays/typed-event-stream-forwarder-adds-outside-mailbox.json
 mbt-replays/typed-event-stream-forwarder-clears-ahead-of-queue.json
 mbt-replays/typed-event-stream-forwarder-delivers-per-topic.json
 mbt-replays/typed-event-stream-forwarder.json
-mbt-replays/typed-event-subclass-links-drops-self-reaches.json
-mbt-replays/typed-event-subclass-links-keeps-self-routes.json
-mbt-replays/typed-event-subclass-links-skips-above.json
-mbt-replays/typed-event-subclass-links-skips-below.json
-mbt-replays/typed-event-subclass-links.json
 mbt-replays/typed-extensions-ignores-setup-override.json
 mbt-replays/typed-extensions-retries-failed-creation.json
 mbt-replays/typed-extensions.json
