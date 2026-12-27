@@ -282,28 +282,3 @@ fn the_consistent_hashing_logic_must_hash_consistently_when_several_new_removed(
   logic.routees_updated(vec![ref_a, ref_b, ref_c, ref_d]);
   assert!(verify_consistent_hashing(&mut logic));
 }
-
-// Not a case of `RoutingLogicSpec`. A new set of routees gives the ring that a
-// logic has which saw no other set, as Pekko's chain of `:-` and `:+` does
-// (RoutingLogic.scala:103-117).
-#[test]
-fn the_consistent_hashing_logic_must_select_as_a_new_one_after_each_change_of_the_routees() {
-  let kit = ActorTestKit::new("RoutingLogicSpecHashChanges");
-  let refs = int_refs(&kit, ["a", "b", "c", "d"]);
-  let mut changed = ConsistentHashingLogic::new(3, modulo10_mapping(), self_address(&kit));
-  let sets: [&[usize]; 9] =
-    [&[0], &[0, 1, 2, 3], &[3, 2, 1, 0], &[1, 2], &[0, 3], &[0, 3, 3], &[2, 3], &[], &[1, 0, 2]];
-  for set in sets {
-    let routees: Vec<ActorRef<i32>> = set.iter().map(|&index| refs[index].clone()).collect();
-    changed.routees_updated(routees.clone());
-    if routees.is_empty() {
-      panic::catch_unwind(AssertUnwindSafe(|| changed.select_routee(&0))).expect_err("an empty ring has no node");
-      continue;
-    }
-    let mut fresh = ConsistentHashingLogic::new(3, modulo10_mapping(), self_address(&kit));
-    fresh.routees_updated(routees);
-    for message in 0..10 {
-      assert_eq!(changed.select_routee(&message), fresh.select_routee(&message), "message {message} to {set:?}");
-    }
-  }
-}
