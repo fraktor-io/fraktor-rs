@@ -19,6 +19,7 @@
 
 use alloc::{string::String, vec::Vec};
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::{
   compression_table::TableVersion,
   envelope_header::{ControlManifest, FixedHeader},
@@ -244,7 +245,7 @@ impl ControlCodec {
     max_entries: usize,
   ) -> Result<CompressionMessage, EnvelopeError> {
     let (from, origin_uid, version, entries) =
-      ArteryMessageSerializer::decode_compression_advertisement(payload, max_entries, |text| String::from(text))
+      ArteryMessageSerializer::decode_compression_advertisement(payload, max_entries, |text| Arc::from(text))
         .map_err(|_| EnvelopeError::InvalidControlPayload)?;
     let table = CompressionTable::new(origin_uid, Self::table_version(version)?, entries);
     Ok(CompressionMessage::Advertisement { kind, from, table })

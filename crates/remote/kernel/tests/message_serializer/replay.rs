@@ -192,7 +192,7 @@ impl Harness {
     match damage {
       | "nothing" => {},
       | "identifier" => header.serializer = 4711,
-      | "manifest" => header.manifest = HeaderRef::Literal("ZZ".to_owned()),
+      | "manifest" => header.manifest = HeaderRef::Literal("ZZ".into()),
       | other => panic!("unknown damage `{other}`"),
     }
     if damage != "nothing" {
@@ -236,7 +236,7 @@ impl Replayed for Harness {
   fn observe(&self) -> Value {
     let (serializer, manifest) = match &self.frame {
       | Some((_, header)) => match &header.manifest {
-        | HeaderRef::Literal(manifest) => (header.serializer, manifest.as_str()),
+        | HeaderRef::Literal(manifest) => (header.serializer, manifest.as_ref()),
         | other => panic!("no table is in use: {other:?}"),
       },
       | None => (0, ""),

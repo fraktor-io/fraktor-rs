@@ -17,7 +17,7 @@
 //! The compression tables of one association (`Association.scala:204-233`,
 //! `InboundCompressions.scala:112-205`).
 
-use alloc::string::String;
+use fraktor_actor_kernel::kernel::sync::Arc;
 
 use super::{
   counted_compression::CountedCompression, CompressionMessage, CompressionSettings, PeerCompression, TableKind,
@@ -53,23 +53,23 @@ impl AssociationCompression {
 
   /// The actor-ref tables.
   #[must_use]
-  pub const fn actor_refs(&self) -> &PeerCompression<String> {
+  pub const fn actor_refs(&self) -> &PeerCompression<Arc<str>> {
     &self.actor_refs.tables
   }
 
   /// The actor-ref tables, mutably.
-  pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<String> {
+  pub const fn actor_refs_mut(&mut self) -> &mut PeerCompression<Arc<str>> {
     &mut self.actor_refs.tables
   }
 
   /// The class-manifest tables.
   #[must_use]
-  pub const fn manifests(&self) -> &PeerCompression<String> {
+  pub const fn manifests(&self) -> &PeerCompression<Arc<str>> {
     &self.manifests.tables
   }
 
   /// The class-manifest tables, mutably.
-  pub const fn manifests_mut(&mut self) -> &mut PeerCompression<String> {
+  pub const fn manifests_mut(&mut self) -> &mut PeerCompression<Arc<str>> {
     &mut self.manifests.tables
   }
 

@@ -974,10 +974,10 @@ pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_e
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
-pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs(&self) -> &PeerCompression<String>	stored-value
-pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<String>	stored-value
-pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<String>	stored-value
-pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests_mut(&mut self) -> &mut PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs(&self) -> &PeerCompression<Arc<str>>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<Arc<str>>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<Arc<str>>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests_mut(&mut self) -> &mut PeerCompression<Arc<str>>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::settings(&self) -> &CompressionValues	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
@@ -2564,7 +2564,7 @@ pub enum fraktor_remote_kernel::kernel::control_junction::OutboundControlAction<
 pub enum fraktor_remote_kernel::kernel::envelope::DecodeResult	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::DecoderPhase	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
-pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef<T = String>	data-value
+pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef<T = Arc<str>>	data-value
 pub enum fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError	data-value
 pub enum fraktor_remote_kernel::kernel::flush::FlushItem	remote-duplicate-flush
 pub enum fraktor_remote_kernel::kernel::flush::FlushOnShutdownError	data-value
@@ -5960,7 +5960,7 @@ pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weig
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
-pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress<Q: ?Sized>(&self, entry: &Q) -> Option<u32> where T: PartialEq<Q>	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress<Q>(&self, entry: &Q) -> Option<u32> where T: Borrow<Q>, Q: PartialEq + ?Sized	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
 pub fn fraktor_remote_kernel::kernel::compression::DecompressionTable::entries(&self) -> &[T]	stored-value
@@ -5978,7 +5978,7 @@ pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::receive_time
 pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::restart(&mut self)	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::compression::InboundSampling::stop(&mut self)	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::begin_install(&mut self, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
-pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress<Q: ?Sized>(&self, entry: &Q) -> (TableVersion, Option<u32>) where T: PartialEq<Q>	remote-compression-runtime
+pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::compress<Q>(&self, entry: &Q) -> (TableVersion, Option<u32>) where T: Borrow<Q>, Q: PartialEq + ?Sized	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_install(&mut self) -> Option<TableVersion>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement_ack(&mut self, from_uid: u64, version: TableVersion)	remote-compression-drop
@@ -9559,7 +9559,7 @@ pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensi
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Ack { kind: TableKind, from: UniqueAddress, version: TableVersion }	data-value
-pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Advertisement { kind: TableKind, from: UniqueAddress, table: CompressionTable<String> }	data-value
+pub fraktor_remote_kernel::kernel::compression::CompressionMessage::Advertisement { kind: TableKind, from: UniqueAddress, table: CompressionTable<Arc<str>> }	data-value
 pub fraktor_remote_kernel::kernel::compression::TableKind::ActorRef	data-value
 pub fraktor_remote_kernel::kernel::compression::TableKind::Manifest	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
@@ -11574,7 +11574,7 @@ pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunct
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer	remote-envelope-buffer-pool
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool	remote-envelope-buffer-pool
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
-pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader<T = String>	data-value
+pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader<T = Arc<str>>	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::OutboundEnvelope<M>	data-value
 pub struct fraktor_remote_kernel::kernel::event_log::RollingEventLog	remote-rolling-event-log

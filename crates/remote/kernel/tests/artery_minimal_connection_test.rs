@@ -699,7 +699,7 @@ fn malformed_envelope_and_control_bytes_are_rejected_without_panicking() {
     serializer: 99,
     sender: None,
     recipient: None,
-    manifest: HeaderRef::Literal("m".to_owned()),
+    manifest: HeaderRef::Literal("m"),
     metadata: Some(vec![1, 2, 3]),
   };
   let mut huge_metadata = Vec::new();
@@ -736,7 +736,7 @@ fn literal_lengths_are_read_as_signed_shorts() {
   // Pekko v2.0.0 EnvelopeBufferPool.scala:528-536 reads with getShort, 547-558 writes up to 65535.
   let readable = literal_frame(32_767);
   let (header, _) = EnvelopeHeader::decode(&readable[4..]).expect("32767 is the longest readable literal");
-  assert_eq!(header.manifest, HeaderRef::Literal("s".repeat(32_767)));
+  assert_eq!(header.manifest, HeaderRef::Literal("s".repeat(32_767).into()));
   let negative = literal_frame(32_768);
   assert_eq!(negative[4 + 28 + 4..4 + 28 + 6], [0x00, 0x80], "two empty literals, then the length");
   assert_eq!(EnvelopeHeader::decode(&negative[4..]), Err(EnvelopeError::InvalidLiteral));
@@ -791,7 +791,7 @@ fn an_absent_sender_and_recipient_are_empty_literals() {
   assert_eq!(frame[4 + 28..4 + 28 + 6], [0, 0, 0, 0, 0, 0]);
   let (header, _) = EnvelopeHeader::decode(&frame[4..]).expect("a header");
   assert_eq!((header.sender, header.recipient), (None, None));
-  assert_eq!(header.manifest, HeaderRef::Literal(String::new()));
+  assert_eq!(header.manifest, HeaderRef::Literal("".into()));
 }
 
 #[test]
@@ -802,7 +802,7 @@ fn literal_bytes_widen_as_signed_java_bytes() {
   assert_eq!(frame[manifest_byte], b's');
   frame[manifest_byte] = 0xE9;
   let (header, _) = EnvelopeHeader::decode(&frame[4..]).expect("a non-ASCII byte is read");
-  assert_eq!(header.manifest, HeaderRef::Literal("\u{ffe9}".to_owned()));
+  assert_eq!(header.manifest, HeaderRef::Literal("\u{ffe9}".into()));
 }
 
 #[test]
@@ -861,7 +861,7 @@ fn control_messages_match_pekko_wire() {
     let (header, offset) = EnvelopeHeader::decode(envelope).expect("control header");
     assert_eq!(header.origin_uid, origin);
     assert_eq!(header.serializer, 17);
-    assert_eq!(header.manifest, HeaderRef::Literal(manifest.to_owned()));
+    assert_eq!(header.manifest, HeaderRef::Literal(manifest.into()));
     assert_eq!(&envelope[offset..], expected);
   }
 
@@ -871,7 +871,7 @@ fn control_messages_match_pekko_wire() {
   assert_eq!(encoded[..4], (envelope.len() as u32).to_le_bytes());
   let (header, offset) = EnvelopeHeader::decode(envelope).expect("quarantined header");
   assert_eq!((header.origin_uid, header.serializer), (a.uid(), 17));
-  assert_eq!(header.manifest, HeaderRef::Literal("a".to_owned()));
+  assert_eq!(header.manifest, HeaderRef::Literal("a".into()));
   assert_eq!(&envelope[offset..], quarantined_bytes.as_slice());
   assert_eq!(Quarantined::decode(&envelope[offset..]), Ok(notice.clone()));
 
@@ -949,7 +949,7 @@ fn assert_dropped_then_next_sent(broken: &str) {
   let frame_length = u32::from_le_bytes(written[header.len()..header.len() + 4].try_into().expect("a length")) as usize;
   assert_eq!(written.len(), header.len() + 4 + frame_length, "exactly one frame was written");
   let (decoded, _) = EnvelopeHeader::decode(&written[header.len() + 4..]).expect("the next message is framed");
-  assert_eq!(decoded.manifest, HeaderRef::Literal("next".to_owned()));
+  assert_eq!(decoded.manifest, HeaderRef::Literal("next".into()));
 }
 
 #[test]

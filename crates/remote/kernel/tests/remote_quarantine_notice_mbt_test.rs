@@ -175,7 +175,7 @@ impl System {
   fn table(&mut self, origin: u64, stream: StreamId) -> (CompressionMessage, Received) {
     self.tables += 1;
     let version = TableVersion::new(self.tables).expect("a valid version");
-    let table = CompressionTable::new(LOCAL_UID, version, vec![("m".to_owned(), 0)]);
+    let table = CompressionTable::new(LOCAL_UID, version, vec![("m".into(), 0)]);
     let message = CompressionMessage::Advertisement { kind: TableKind::Manifest, from: peer(origin), table };
     let frame = ControlCodec::encode_compression(&message, origin).expect("an encodable table");
     (message, self.receive_on(stream, &frame))

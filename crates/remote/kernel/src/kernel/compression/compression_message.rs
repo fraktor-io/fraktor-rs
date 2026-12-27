@@ -16,8 +16,7 @@
 
 //! The control messages that share compression tables (`CompressionProtocol.scala:27-73`).
 
-use alloc::string::String;
-
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
 use super::{CompressionTable, TableKind};
@@ -33,7 +32,7 @@ pub enum CompressionMessage {
     /// The system that built the table and decompresses with it.
     from: UniqueAddress,
     /// The table; its origin UID names the system that is to use it.
-    table: CompressionTable<String>,
+    table: CompressionTable<Arc<str>>,
   },
   /// `from` uses table `version` from now on.
   Ack {

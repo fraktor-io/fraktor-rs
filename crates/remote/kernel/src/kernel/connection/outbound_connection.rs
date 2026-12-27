@@ -22,7 +22,7 @@ mod tests;
 
 use core::marker::PhantomData;
 
-use alloc::{string::String, vec::Vec};
+use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
@@ -187,7 +187,7 @@ where
 
   /// The id of `text` in `table`, or its literal; `None` when the literal cannot fit the frame.
   fn reference<'a>(
-    table: Option<&OutboundCompression<String>>,
+    table: Option<&OutboundCompression<Arc<str>>>,
     text: &'a str,
     limit: usize,
   ) -> Option<HeaderRef<&'a str>> {

@@ -16,8 +16,7 @@
 
 //! The tables of one kind and the counts that fill the next one (`InboundCompressions.scala:383-592`).
 
-use alloc::{string::String, vec::Vec};
-
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
 
 use super::{CompressionTable, PeerCompression};
@@ -25,7 +24,7 @@ use crate::kernel::{artery::artery_settings::HeavyHitterSketch, compress::HitCou
 
 /// The tables of one kind that an association shares with its peer, and which entries the peer uses.
 pub(super) struct CountedCompression {
-  pub(super) tables: PeerCompression<String>,
+  pub(super) tables: PeerCompression<Arc<str>>,
   /// The checked table size (`0` disables counting and advertisements).
   capacity: HeavyHitterCapacity,
   /// Configured frequency sketch implementation.
@@ -50,7 +49,7 @@ impl CountedCompression {
 
   /// The advertisement timer fired: the table on offer again, or a new one of the entries counted
   /// most (`runNextTableAdvertisement`). `may_offer` is whether a new table may start.
-  pub(super) fn next_advertisement(&mut self, may_offer: bool) -> Option<CompressionTable<String>> {
+  pub(super) fn next_advertisement(&mut self, may_offer: bool) -> Option<CompressionTable<Arc<str>>> {
     if self.capacity.is_disabled() {
       return None;
     }
@@ -59,8 +58,8 @@ impl CountedCompression {
         return None;
       }
     } else {
-      let entries: Vec<String> = self.hits.as_mut().filter(|_| may_offer)?.take_hitters()?;
-      self.tables.inbound_mut().advertise(entries)?;
+      let entries = self.hits.as_mut().filter(|_| may_offer)?.take_hitters()?;
+      self.tables.inbound_mut().advertise(entries.into_iter().map(Arc::from).collect())?;
     }
     let table = self.tables.inbound().advertised()?;
     let dictionary = table.entries().iter().cloned().zip(0..).collect();

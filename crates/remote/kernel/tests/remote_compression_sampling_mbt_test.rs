@@ -128,9 +128,9 @@ fn encode_user_frame_of(origin_uid: u64, sender: &str, recipient: &str, manifest
     manifest_table_version: 0,
     origin_uid,
     serializer: 99,
-    sender: Some(HeaderRef::Literal(sender.to_owned())),
-    recipient: Some(HeaderRef::Literal(recipient.to_owned())),
-    manifest: HeaderRef::Literal(manifest.to_owned()),
+    sender: Some(HeaderRef::Literal(sender)),
+    recipient: Some(HeaderRef::Literal(recipient)),
+    manifest: HeaderRef::Literal(manifest),
     metadata: None,
   };
   let mut body = Vec::new();
@@ -517,7 +517,7 @@ fn offered_manifests(peer: &mut Harness) -> Option<Vec<String>> {
   let CompressionMessage::Advertisement { table, .. } = offer else {
     panic!("expected an advertisement");
   };
-  let mut manifests: Vec<String> = table.dictionary().iter().map(|(manifest, _)| manifest.clone()).collect();
+  let mut manifests: Vec<String> = table.dictionary().iter().map(|(manifest, _)| manifest.to_string()).collect();
   manifests.sort();
   Some(manifests)
 }
@@ -632,7 +632,7 @@ fn a_table_above_the_default_size_is_advertised_and_installed() {
     let installed = |harness: &Harness| {
       let compression = harness.association.compression().expect("peer");
       let tables = if kind == TableKind::ActorRef { compression.actor_refs() } else { compression.manifests() };
-      tables.outbound().table().compress(last.as_str())
+      tables.outbound().table().compress(last.as_ref())
     };
 
     harness.receive(StreamId::Control, &frame);

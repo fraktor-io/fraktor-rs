@@ -17,6 +17,7 @@
 //! The outbound dictionary of a table version (`CompressionTable.scala`).
 
 use alloc::vec::Vec;
+use core::borrow::Borrow;
 
 use fraktor_remote_kernel_domain::compression_table::{CompressionIndex, TableVersion};
 
@@ -63,11 +64,12 @@ impl<T: PartialEq> CompressionTable<T> {
 
   /// The compressed id of `entry`, if the table holds it.
   #[must_use]
-  pub fn compress<Q: ?Sized>(&self, entry: &Q) -> Option<u32>
+  pub fn compress<Q>(&self, entry: &Q) -> Option<u32>
   where
-    T: PartialEq<Q>,
+    T: Borrow<Q>,
+    Q: PartialEq + ?Sized,
   {
-    self.dictionary.iter().find(|(known, _)| known == entry).map(|(_, id)| *id)
+    self.dictionary.iter().find(|(known, _)| known.borrow() == entry).map(|(_, id)| *id)
   }
 
   /// The decompression table (`invert`).

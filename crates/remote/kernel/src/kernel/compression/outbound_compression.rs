@@ -17,6 +17,8 @@
 //! The outbound table of one association and one kind (`OutboundCompressions.scala`,
 //! `ArteryTransport.scala:528-578`).
 
+use core::borrow::Borrow;
+
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
 use super::CompressionTable;
@@ -76,9 +78,10 @@ impl<T: PartialEq> OutboundCompression<T> {
 
   /// The table version and the compressed id of `entry`, from one snapshot of the table in use.
   #[must_use]
-  pub fn compress<Q: ?Sized>(&self, entry: &Q) -> (TableVersion, Option<u32>)
+  pub fn compress<Q>(&self, entry: &Q) -> (TableVersion, Option<u32>)
   where
-    T: PartialEq<Q>,
+    T: Borrow<Q>,
+    Q: PartialEq + ?Sized,
   {
     (self.table.version(), self.table.compress(entry))
   }

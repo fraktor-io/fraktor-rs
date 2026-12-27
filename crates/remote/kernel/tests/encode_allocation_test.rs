@@ -125,7 +125,7 @@ fn a_header_is_written_in_place() {
 #[test]
 fn a_refused_literal_leaves_the_buffer_as_it_was() {
   for text in ["x".repeat(65_536), String::from("\u{e4}")] {
-    let refused = EnvelopeHeader { manifest: HeaderRef::Literal(text), ..header() };
+    let refused = EnvelopeHeader { manifest: HeaderRef::Literal(text.into()), ..header() };
     let mut out = b"before".to_vec();
     assert_eq!(refused.encode(&mut out), Err(EnvelopeError::InvalidLiteral));
     assert_eq!(out, b"before");
