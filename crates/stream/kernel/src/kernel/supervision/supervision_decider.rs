@@ -22,35 +22,47 @@ use fraktor_stream_kernel_domain::supervision::{SupervisionDirective, Supervisio
 
 use crate::kernel::{error::StreamError, sync::Arc};
 
+type DeciderFn = dyn Fn(&StreamError) -> SupervisionDirective + Send + Sync;
+
+/// The built-in deciders are values, as Pekko has one instance of each for all streams
+/// (`Supervision.scala:70,83,96`); only a user decider is on the heap.
+#[derive(Clone)]
+enum DeciderKind {
+  Stop,
+  Resume,
+  Restart,
+  Custom(Arc<DeciderFn>),
+}
+
 /// Decider mapping a [`StreamError`] to a [`SupervisionDirective`] (`Supervision.scala:65-99`).
 #[derive(Clone)]
 pub struct SupervisionDecider {
-  inner: Arc<dyn Fn(&StreamError) -> SupervisionDirective + Send + Sync>,
+  kind: DeciderKind,
 }
 
 impl SupervisionDecider {
   /// Wraps a user decider closure.
   #[must_use]
   pub fn new(decider: impl Fn(&StreamError) -> SupervisionDirective + Send + Sync + 'static) -> Self {
-    Self { inner: Arc::from(Box::new(decider) as Box<dyn Fn(&StreamError) -> SupervisionDirective + Send + Sync>) }
+    Self { kind: DeciderKind::Custom(Arc::from(Box::new(decider) as Box<DeciderFn>)) }
   }
 
   /// Returns the Pekko `Supervision.stoppingDecider` (`Supervision.scala:70`).
   #[must_use]
-  pub fn stopping() -> Self {
-    Self::new(|_| SupervisionDirective::Stop)
+  pub const fn stopping() -> Self {
+    Self { kind: DeciderKind::Stop }
   }
 
   /// Returns the Pekko `Supervision.resumingDecider` (`Supervision.scala:83`).
   #[must_use]
-  pub fn resuming() -> Self {
-    Self::new(|_| SupervisionDirective::Resume)
+  pub const fn resuming() -> Self {
+    Self { kind: DeciderKind::Resume }
   }
 
   /// Returns the Pekko `Supervision.restartingDecider` (`Supervision.scala:96`).
   #[must_use]
-  pub fn restarting() -> Self {
-    Self::new(|_| SupervisionDirective::Restart)
+  pub const fn restarting() -> Self {
+    Self { kind: DeciderKind::Restart }
   }
 
   /// Returns the decider installed by `onErrorContinue` (`Flow.scala:1021-1059`): matching
@@ -73,7 +85,17 @@ impl SupervisionDecider {
   /// Evaluates the decider on `error`.
   #[must_use]
   pub fn decide(&self, error: &StreamError) -> SupervisionDirective {
-    (self.inner)(error)
+    match &self.kind {
+      | DeciderKind::Stop => SupervisionDirective::Stop,
+      | DeciderKind::Resume => SupervisionDirective::Resume,
+      | DeciderKind::Restart => SupervisionDirective::Restart,
+      | DeciderKind::Custom(decider) => decider(error),
+    }
+  }
+
+  /// Returns whether this is the built-in [`stopping`](Self::stopping) decider, which holds nothing.
+  pub(crate) const fn is_stopping(&self) -> bool {
+    matches!(self.kind, DeciderKind::Stop)
   }
 
   /// Evaluates the decider and resolves it to a deterministic [`SupervisionOutcome`].

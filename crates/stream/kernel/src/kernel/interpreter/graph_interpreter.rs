@@ -41,7 +41,10 @@ use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
-  stage::{AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, StageContext, StageLogic},
+  stage::{
+    AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, InHandler, OutHandler, StageContext,
+    StageLogic,
+  },
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
 };
@@ -282,8 +285,16 @@ impl GraphInterpreter {
       self.stages[stage_id].bind_async(binding, self.supervisor.clone(), self.sub_fusing_materializer.clone());
       self.stages[stage_id].mark_started();
       self.initialized_stages = stage_id + 1;
-      if let Some(hook) = self.stages[stage_id].take_pre_start() {
-        let outcome = self.run_stage_action(stage_id, |cx| hook(cx));
+      let mut handler = self.stages[stage_id].take_in_out_handler();
+      let hook = self.stages[stage_id].take_pre_start();
+      if handler.is_some() || hook.is_some() {
+        let outcome = self.run_stage_action(stage_id, |cx| {
+          handler.as_mut().map_or(Ok(()), |handler| handler.pre_start(cx))?;
+          hook.map_or(Ok(()), |hook| hook(cx))
+        });
+        if let Some(handler) = handler {
+          self.stages[stage_id].restore_in_out_handler(handler);
+        }
         if let Err(error) = outcome {
           self.error_log.report(StageMoment::Starting, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
           self.fail_active_stage(stage_id, error);

@@ -68,8 +68,7 @@ impl<T: Send + 'static> SinkStage for ForeachSink<T> {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let effective = cx.inherited().and(&self.attributes);
     let completion = SinkCompletion::new();
-    let completion_cb = completion.clone();
-    let callback = CompletionCallback::new(move |outcome| completion_cb.complete(outcome));
+    let callback = CompletionCallback::from_sink(completion.clone());
     let logic = draining_logic::<T>(in_conn, "foreachSink", &effective, callback, Some(self.f.clone()));
     Ok((logic, completion))
   }

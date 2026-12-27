@@ -16,30 +16,30 @@
 
 //! Single-owner `Send + Sync` transport cell for `!Sync` stream elements (`stream-port-plan.md` §2.16).
 
-use crate::kernel::sync::LockCell;
+use fraktor_actor_kernel::kernel::sync::LendCell;
 
 /// Wraps a `T: Send + 'static` (without requiring `Sync`) so it can cross async island
 /// boundaries that require `Send + Sync` messages, with zero additional `unsafe` code.
 pub struct SendBox<T: Send> {
-  cell: LockCell<Option<T>>,
+  cell: LendCell<T>,
 }
 
 impl<T: Send> SendBox<T> {
   /// Wraps `value` into a `Send + Sync` single-owner box.
   #[must_use]
-  pub fn new(value: T) -> Self {
-    Self { cell: LockCell::new(Some(value)) }
+  pub const fn new(value: T) -> Self {
+    Self { cell: LendCell::new(value) }
   }
 
   /// Takes ownership of the contained value, returning `None` if already consumed.
   #[must_use]
   pub fn take(&self) -> Option<T> {
-    self.cell.with(Option::take)
+    self.cell.take()
   }
 
   /// Returns `true` if the value has not yet been taken.
   #[must_use]
   pub fn is_present(&self) -> bool {
-    self.cell.with(|slot| slot.is_some())
+    self.cell.lend().is_some()
   }
 }
