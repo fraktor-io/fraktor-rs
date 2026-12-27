@@ -200,7 +200,10 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
     self.add_attributes(Attributes::async_boundary())
   }
 
-  pub(crate) const fn graph(&self) -> &GraphFragment<Inlet<In>, Mat> {
+  /// Returns the graph of this sink, to import it into a
+  /// [`GraphDsl`](crate::kernel::graph_ops::GraphDsl) (`Sink` is a `Graph[SinkShape]`).
+  #[must_use]
+  pub const fn graph(&self) -> &GraphFragment<Inlet<In>, Mat> {
     &self.graph
   }
 }
