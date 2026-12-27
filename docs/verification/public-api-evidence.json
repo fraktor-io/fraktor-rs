@@ -3255,8 +3255,7 @@
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#quarantined_origin_never_forwarded",
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#non_handshake_dropped_before_completion",
       "tools/lean/product/ArteryHandshakeStages/Proofs.lean#gate_obligations",
-      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#notice_suppression",
-      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#live_peer_survives_late_handshake"
+      "tools/lean/product/ArteryHandshakeStages/Proofs.lean#notice_suppression"
     ],
     "mbt": [
       "remote-artery-handshake-stages"
@@ -3325,6 +3324,12 @@
     ],
     "scope": "Stable 64-bit Artery system UID generation, test-only-uid override, local-only generation, and longAddressUid projection."
   },
+  "remote-association-removal": {
+    "pbt": [
+      "crates/remote/kernel/tests/remote_association_mbt_test.rs#a_removed_association_gives_back_the_messages_that_wait"
+    ],
+    "scope": "An association that is removed after its quarantine gives back every message that still waits in it, so that the caller sends them to the dead letters."
+  },
   "remote-association-state": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#association_incarnation_initial_registration",
@@ -3332,9 +3337,10 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#association_incarnation_replacement_and_delayed_old_uid",
       "tools/lean/product/RemoteDomain/Proofs.lean#association_uid_state_classification",
       "tools/lean/product/RemoteDomain/Proofs.lean#uid_registration_decision_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_requires_owner_active_uid_and_not_quarantined",
-      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_collision_halts_colliding_peer_preserves_owner",
-      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_always_dropped"
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_iff_registered_and_not_quarantined",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_unknown_iff_unregistered",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_quarantined_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#inbound_delivery_is_delivered_iff"
     ],
     "mbt": [
       "remote-association"
@@ -3349,7 +3355,12 @@
       "crates/remote/kernel/specs/interface/remote_association_contract.qnt#collisionSendsQuarantined",
       "crates/remote/kernel/specs/interface/remote_association_contract.qnt#uidOwnershipSticky",
       "crates/remote/kernel/specs/interface/remote_association_contract.qnt#localUidAdmittedOnDistinctAddr",
-      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#quarantinedUidNeverDelivered"
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#quarantinedUidNeverDelivered",
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#deliversExactlyKnownUids",
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#unregisteredUidIsUnknown",
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#uidStaysWithItsOwner",
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#currentUidIsOwned",
+      "crates/remote/kernel/specs/interface/remote_association_contract.qnt#quarantinedUidIsOwned"
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
@@ -3871,11 +3882,8 @@
   "remote-handshake-admission": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#completion_requires_peer_and_destination",
-      "tools/lean/product/RemoteDomain/Proofs.lean#retired_uid_never_delivered",
       "tools/lean/product/RemoteDomain/Proofs.lean#response_records_use",
-      "tools/lean/product/RemoteDomain/Proofs.lean#renews_only_on_replacement",
-      "tools/lean/product/RemoteDomain/Proofs.lean#unregistered_peer_never_delivered",
-      "tools/lean/product/RemoteDomain/Proofs.lean#delivers_exact_peer"
+      "tools/lean/product/RemoteDomain/Proofs.lean#renews_only_on_replacement"
     ],
     "mbt": [
       "remote-handshake"

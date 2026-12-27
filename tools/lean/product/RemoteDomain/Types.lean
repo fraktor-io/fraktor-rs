@@ -90,15 +90,13 @@ inductive association_state.incarnation_transition.IncarnationTransition where
   association_state.incarnation_transition.IncarnationTransition
 
 /-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision]
-    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 25:0-38:1
+    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 28:0-38:1
     Visibility: public -/
 @[discriminant isize]
 inductive association_state.inbound_delivery_decision.InboundDeliveryDecision
   where
 | Deliver : association_state.inbound_delivery_decision.InboundDeliveryDecision
 | DropUnknownOrigin :
-  association_state.inbound_delivery_decision.InboundDeliveryDecision
-| DropUidOwnerMismatch :
   association_state.inbound_delivery_decision.InboundDeliveryDecision
 | DropQuarantined :
   association_state.inbound_delivery_decision.InboundDeliveryDecision

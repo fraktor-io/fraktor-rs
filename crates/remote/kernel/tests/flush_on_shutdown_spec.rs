@@ -127,7 +127,7 @@ fn a_quarantined_association_is_not_waited_for() {
   let mut registry = AssociationRegistry::new(local(), HandshakeTransportSettings::DEFAULT.control_lane());
   let id = registry.ensure_association(peer.address().clone(), 0);
   registry.receive_handshake_rsp(&HandshakeRsp::new(peer.clone()), 0);
-  registry.quarantine_uid(id, peer.uid(), false);
+  registry.quarantine_uid(id, peer.uid(), false, 0);
   let association = Arc::new(Association { registry: Arc::new(Mutex::new(registry)), id });
 
   let mut node = TestNode::driven("local");

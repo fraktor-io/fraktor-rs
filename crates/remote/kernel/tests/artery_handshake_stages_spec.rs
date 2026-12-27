@@ -214,7 +214,7 @@ fn actor_interpreter_retries_and_fails_on_its_own_threads() {
 }
 
 #[test]
-fn delayed_handshake_cannot_displace_the_live_incarnation() {
+fn a_delayed_handshake_takes_the_association_back() {
   for quarantine in [None, Some(false), Some(true)] {
     for request in [false, true] {
       let mut lane = fresh();
@@ -244,27 +244,39 @@ fn delayed_handshake_cannot_displace_the_live_incarnation() {
       assert_eq!((seen.inbound, seen.unknown), (1, 0), "quarantine={quarantine:?}, request={request}");
       assert_eq!(seen.responses, 1 + usize::from(request));
       lane.tick(1);
-      // Any response on the control stream counts as use, before its UID is looked at
-      // (Handshake.scala:255-259). A request does not.
-      assert_eq!(lane.probe.seen().requests, if request { 2 } else { 1 }, "request={request}");
+      // The new incarnation starts a new timestamp (ArteryTransport.scala:203-209), so no probe is due.
+      assert_eq!(lane.probe.seen().requests, 1, "request={request}");
+      // Only the current incarnation can be quarantined (Association.scala:554-600). The displaced one stays
+      // registered and is delivered. One that was quarantined before stays so.
+      lane.peer.quarantine(&live, false);
+      lane.peer.quarantine(&first, false);
+      lane.send_from(live.uid(), Message::new(43), false, false);
+      lane.send_from(first.uid(), Message::new(44), false, false);
+      let seen = lane.probe.seen();
+      assert_eq!(seen.inbound, 2, "quarantine={quarantine:?}, request={request}");
+      assert_eq!(seen.notices, usize::from(quarantine != Some(true)), "quarantine={quarantine:?}, request={request}");
     }
   }
 }
 
 #[test]
-fn a_quarantine_inherited_from_the_association_blocks_registration() {
-  let mut state = AssociationState::with_peer(0);
+fn a_quarantine_inherited_from_the_association_outlives_a_new_registration() {
+  let mut state = AssociationState::with_peer(remote().uid());
   state.retire_peer();
-  state.register(remote().uid());
+  state.register(0);
   let mut lane = Streams::new(state);
-  let retired = UniqueAddress::new(remote().address().clone(), 0);
-  lane.send_from(0, Message::new(HandshakeRsp::new(retired)), true, false);
-  lane.send(Message::new(42), false, false);
-  assert_eq!(lane.probe.seen().inbound, 1);
+  let inherited = UniqueAddress::new(remote().address().clone(), 0);
+  lane.send(Message::new(HandshakeRsp::new(remote())), true, false);
+  lane.send_from(0, Message::new(42), false, false);
+  lane.send(Message::new(43), false, false);
+  assert_eq!((lane.probe.seen().inbound, lane.probe.seen().notices), (1, 1));
+  lane.peer.quarantine(&inherited, false);
+  lane.send_from(0, Message::new(44), false, false);
+  assert_eq!(lane.probe.seen().inbound, 2, "the inherited peer is no longer the current one");
 }
 
 #[test]
-fn queued_completion_cannot_release_a_lane_for_a_replaced_peer() {
+fn the_first_completion_releases_a_waiting_lane_whatever_follows_it() {
   let mut lane = fresh();
   lane.start();
   let live = UniqueAddress::new(remote().address().clone(), 3);
@@ -274,10 +286,19 @@ fn queued_completion_cannot_release_a_lane_for_a_replaced_peer() {
   assert_eq!(lane.probe.seen().inbound, 1, "admission of the replaced peer is a separate matter");
   lane.out.run_async_inputs(1, 100);
   lane.out.execute(100);
-  assert!(!lane.probe.seen().pulled, "the first callback has been superseded");
-  lane.out.run_async_inputs(1, 100);
+  // The callback does not look at the UID (Handshake.scala:82-88).
+  assert!(lane.probe.seen().pulled, "the first completion releases the lane");
+}
+
+#[test]
+fn a_quarantine_before_the_completion_callback_does_not_hold_the_lane_back() {
+  let mut lane = fresh();
+  lane.start();
+  lane.receive(remote().uid(), Message::new(HandshakeRsp::new(remote())), true, false);
+  lane.peer.quarantine(&remote(), false);
+  lane.out.run_async_inputs(100, 100);
   lane.out.execute(100);
-  assert!(lane.probe.seen().pulled, "the live callback releases the lane");
+  assert!(lane.probe.seen().pulled);
 }
 
 #[test]

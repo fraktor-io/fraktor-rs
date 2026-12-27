@@ -72,11 +72,11 @@ fn be_retried_during_handshake_timeout_without_message_loss() {
   };
   assert_eq!(flushed, vec!["hello"]);
 
-  let b_assoc_for_a = system_b.association_by_address(addr_a.address()).expect("B knows A").id();
-  assert_eq!(system_b.evaluate_inbound(b_assoc_for_a, addr_a.uid()), InboundDeliveryDecision::Deliver);
+  assert!(system_b.association_by_address(addr_a.address()).is_some(), "B knows A");
+  assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 
   // Subsequent "ping" is delivered immediately.
   let ping = system_a.send(addr_b.address().clone(), "ping", clock.now_nanos());
   assert_eq!(ping.delivered(), &["ping"]);
-  assert_eq!(system_b.evaluate_inbound(b_assoc_for_a, addr_a.uid()), InboundDeliveryDecision::Deliver);
+  assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 }

@@ -251,8 +251,8 @@ fn run_real_alias_exchange(
   let active = if flushed_ok && !orphaned {
     let next = reg_a.send(dialed_addr, "follow-up", after_timeout + 1);
     assert!(next.handshake_req().is_none() && next.delivered() == ["follow-up"]);
-    let b_assoc = reg_b.association_by_address(peer_a_local.address()).expect("B knows A").id();
-    assert_eq!(reg_b.evaluate_inbound(b_assoc, peer_a_local.uid()), InboundDeliveryDecision::Deliver);
+    assert!(reg_b.association_by_address(peer_a_local.address()).is_some(), "B knows A");
+    assert_eq!(reg_b.evaluate_inbound(peer_a_local.uid()), InboundDeliveryDecision::Deliver);
     Some(ActiveExchange { reg_a, canonical, next_nanos: after_timeout + 2 })
   } else {
     None
@@ -586,9 +586,9 @@ fn assert_complete_alias_exchange(
   let via_canonical = reg_a.send(responder_local.address().clone(), "after-canonical", 11);
   assert!(via_canonical.handshake_req().is_none() && via_canonical.delivered() == ["after-canonical"]);
 
-  let b_assoc = reg_b.association_by_address(initiator_local.address()).expect("B knows A").id();
-  assert_eq!(reg_b.evaluate_inbound(b_assoc, initiator_local.uid()), InboundDeliveryDecision::Deliver);
-  assert_eq!(reg_a.evaluate_inbound(first.association_id(), responder_local.uid()), InboundDeliveryDecision::Deliver);
+  assert!(reg_b.association_by_address(initiator_local.address()).is_some(), "B knows A");
+  assert_eq!(reg_b.evaluate_inbound(initiator_local.uid()), InboundDeliveryDecision::Deliver);
+  assert_eq!(reg_a.evaluate_inbound(responder_local.uid()), InboundDeliveryDecision::Deliver);
 }
 
 #[test]

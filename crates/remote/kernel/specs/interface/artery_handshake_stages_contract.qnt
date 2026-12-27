@@ -18,7 +18,7 @@ module artery_handshake_stages_contract {
   type Phase = Start | Waiting | Active | TimedOut
 
   // fraktor-added: observations on an inbound lane and its reply channel.
-  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery | OrdinaryUsed | ProbeSkipped | EarlierDelivery
+  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | TakenBack | LiveDelivery | OrdinaryUsed | ProbeSkipped | EarlierDelivery
 
   // fraktor-added: delivery, replies and scheduled work observed for one peer.
   type State = {
@@ -104,8 +104,9 @@ module artery_handshake_stages_contract {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-937
+  // The hint counts for the current incarnation, also for one that took the association back.
   action control: bool = all {
-    state.event == Replied,
+    state.event == Replied or state.event == TakenBack,
     state' = { ...state, event: ControlHint, replies: 1, scheduled: true },
   }
 
@@ -170,18 +171,21 @@ module artery_handshake_stages_contract {
     }
   }
 
-  // fraktor-added: deliver an earlier incarnation's delayed request or control response.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+  // A delayed request or control response of the earlier incarnation starts a new incarnation with that
+  // identifier. A quarantined one becomes the current one as well, and stays quarantined.
   action lateHandshake: bool = {
     nondet isRequest = Set(true, false).oneOf()
     all {
       state.event == Restarted or state.event == RetiredRestarted,
-      state' = { ...state, event: LateFrame, replies: if (isRequest) 1 else 0 },
+      state' = { ...state, event: if (state.event == Restarted) TakenBack else LateFrame, replies: if (isRequest) 1 else 0 },
     }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  // The displaced incarnation stays registered, so its messages are still delivered.
   action livePayload: bool = all {
-    state.event == LateFrame,
+    state.event == LateFrame or state.event == TakenBack,
     state' = { ...state, event: LiveDelivery, replies: 0, forwarded: true },
   }
 
@@ -248,9 +252,36 @@ module artery_handshake_stages_contract {
     idle,
   }
 
+  // fraktor-added: the peer that took the association back announces its end, so a replay reaches the quarantine.
+  action takenBackStep: bool = any {
+    unknown,
+    request,
+    mutantReplacePeer,
+    lateHandshake,
+    all { state.event == TakenBack, control },
+    expire,
+    idle,
+  }
+
+  // fraktor-added: the late handshake is ignored, so the hint of its incarnation quarantines nothing.
+  action mutantIgnoreLate: bool = all {
+    state.event == ControlHint,
+    state' = { ...state, event: Expired, replies: 0, scheduled: false, harmless: false },
+  }
+
+  // fraktor-added: reach the deadline of the incarnation that took the association back.
+  action mutantStepIgnoreLate: bool = any {
+    unknown,
+    request,
+    mutantReplacePeer,
+    lateHandshake,
+    all { state.event == TakenBack, control },
+    mutantIgnoreLate,
+  }
+
   // fraktor-added: a stale completion displaces the live origin and its next payload is lost.
   action mutantDropLive: bool = all {
-    state.event == LateFrame,
+    state.event == LateFrame or state.event == TakenBack,
     state' = { ...state, event: LiveDelivery, replies: 0, forwarded: false },
   }
 
@@ -325,6 +356,16 @@ module artery_handshake_stages_contract {
   // fraktor-added: check payload delivery across a delayed handshake.
   run liveAfterRestartTest = init.then(unknown).then(request).then(restartPeer).then(lateHandshake).then(livePayload)
     .expect(state.forwarded and invariant)
+
+  // fraktor-added: the earlier incarnation is the current one again, so its hint quarantines it.
+  run takenBackTest = init.then(unknown).then(request).then(mutantReplacePeer).then(lateHandshake)
+    .expect(state.event == TakenBack and invariant).then(control).then(expire)
+    .expect(state.harmless and invariant)
+
+  // fraktor-added: an ignored late handshake leaves the other incarnation the current one.
+  run ignoredLateTest = init.then(unknown).then(request).then(mutantReplacePeer).then(lateHandshake)
+    .then(control).then(mutantIgnoreLate)
+    .expect(not(invariant))
 
   // fraktor-added: a message of the replaced incarnation is delivered.
   run earlierPayloadTest = init.then(unknown).then(request).then(mutantReplacePeer).then(earlierPayload)

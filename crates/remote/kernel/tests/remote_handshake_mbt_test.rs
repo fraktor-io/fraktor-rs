@@ -14,21 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_handshake_contract.qnt` against
-//! `ArteryAssociation` (#2404). The fake outlet, timers, and clock record the effects the
+//! `quint-connect` replay of `specs/interface/remote_handshake_contract.qnt` against `ArteryAssociation`
+//! (#2404, #2497). The fake outlet, timers, and clock record the effects the
 //! association has on its ports.
 
 extern crate fraktor_remote_testkit;
 
-mod support {
-  mod remote_mbt;
-
-  pub(super) use remote_mbt::{call, load, mismatch};
-}
-
 use std::{
   cell::{Cell, RefCell},
   collections::BTreeSet,
+  fmt,
+  path::Path,
   rc::Rc,
   time::Duration,
 };
@@ -44,8 +40,15 @@ use fraktor_remote_kernel::kernel::{
 };
 use fraktor_remote_kernel_domain::{framing::StreamId, handshake::HandshakePhase};
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, TestConfig},
+  Config, Driver, Result as QuintResult, State, Step,
+};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use support::{call, load, mismatch};
+
+const SEED: &str = "0x2497";
 
 #[derive(Default)]
 struct Recorded {
@@ -118,7 +121,6 @@ type Association = ArteryAssociation<u32, Outlet, Timers, Clock>;
 
 const LOCAL_UID: u64 = 11;
 const REMOTE_UID: u64 = 21;
-const REPLACEMENT_UID: u64 = 22;
 
 fn address(system: &str) -> Address {
   Address::with_host_port("akka", system, "host", 2552)
@@ -133,52 +135,66 @@ fn peer(unique: &UniqueAddress) -> Value {
 }
 
 fn unit(tag: &str) -> Value {
-  json!({ "tag": tag, "value": { "#tup": [] } })
+  json!({ "tag": tag, "value": null })
 }
 
 fn tagged(tag: &str, value: Value) -> Value {
   json!({ "tag": tag, "value": value })
 }
 
-fn handshake(arg: &str) -> HandshakeMessage {
-  let remote = UniqueAddress::new(address("remote"), REMOTE_UID);
-  match arg {
-    | "ResponseFrom(remote)" => HandshakeMessage::Response(HandshakeRsp::new(remote)),
-    | "ResponseFrom(zeroPeer)" => {
-      HandshakeMessage::Response(HandshakeRsp::new(UniqueAddress::new(address("remote"), 0)))
-    },
-    | "ResponseFrom({ ...remote, uid: local.uid })" => {
-      HandshakeMessage::Response(HandshakeRsp::new(UniqueAddress::new(address("remote"), LOCAL_UID)))
-    },
-    | "ResponseFrom(replacement)" => {
-      HandshakeMessage::Response(HandshakeRsp::new(UniqueAddress::new(address("remote"), REPLACEMENT_UID)))
-    },
-    | "RequestFrom(inboundRequest)" => HandshakeMessage::Request(HandshakeReq::new(remote, address("local"))),
-    | "RequestFrom({ ...inboundRequest, from: replacement })" => HandshakeMessage::Request(HandshakeReq::new(
-      UniqueAddress::new(address("remote"), REPLACEMENT_UID),
-      address("local"),
-    )),
-    | "RequestFrom({ ...inboundRequest, to: \"wrong\" })" => {
-      HandshakeMessage::Request(HandshakeReq::new(remote, address("wrong")))
-    },
-    | "RequestFrom({ from: local, to: local.address })" => {
-      HandshakeMessage::Request(HandshakeReq::new(UniqueAddress::new(address("local"), LOCAL_UID), address("local")))
-    },
-    | other => panic!("unexpected handshake message: {other}"),
+/// A peer of the spec. The spec names an address by its system.
+#[derive(Clone, Debug, Deserialize)]
+struct ModelPeer {
+  address: String,
+  uid: u64,
+}
+
+impl ModelPeer {
+  fn unique(&self) -> UniqueAddress {
+    UniqueAddress::new(address(&self.address), self.uid)
+  }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum ModelHandshake {
+  RequestFrom { from: ModelPeer, to: String },
+  ResponseFrom(ModelPeer),
+}
+
+impl ModelHandshake {
+  fn message(&self) -> HandshakeMessage {
+    match self {
+      | Self::RequestFrom { from, to } => HandshakeMessage::Request(HandshakeReq::new(from.unique(), address(to))),
+      | Self::ResponseFrom(from) => HandshakeMessage::Response(HandshakeRsp::new(from.unique())),
+    }
+  }
+}
+
+/// A step of the spec with what its `lastAction` holds.
+#[derive(Clone, Debug)]
+struct Call {
+  action: String,
+  message: Option<ModelHandshake>,
+  control_lane: bool,
+  uid: u64,
+}
+
+impl Call {
+  fn of(step: &dyn StepView) -> Self {
+    let pick = |name| step.nondet_pick(name).cloned();
+    Self {
+      action: step.action_taken().to_owned(),
+      message: pick("message").map(|message| ModelHandshake::deserialize(message).expect("a handshake message")),
+      control_lane: pick("controlLane").is_some_and(|lane| bool::deserialize(lane).expect("a flag")),
+      uid: pick("uid").map_or(0, |uid| u64::deserialize(uid).expect("a UID")),
+    }
   }
 }
 
 /// The model's `unregistered` (-1) for no peer UID, the UID otherwise.
 fn model_uid(uid: Option<u64>) -> i64 {
   uid.map_or(-1, |uid| i64::try_from(uid).expect("a model UID"))
-}
-
-fn uid(arg: &str) -> u64 {
-  match arg {
-    | "remote.uid" => REMOTE_UID,
-    | "replacement.uid" => REPLACEMENT_UID,
-    | literal => literal.parse().expect("a UID"),
-  }
 }
 
 fn message_value(message: &HandshakeMessage) -> Value {
@@ -203,7 +219,7 @@ struct Harness {
   responded_since_idle: bool,
   inject_ticked: bool,
   admissible_receipt: bool,
-  history: Vec<String>,
+  history: Vec<Call>,
   held_during_probe: bool,
   origin_was_known: bool,
   completion_dropped: bool,
@@ -258,22 +274,16 @@ impl Harness {
     self.inject_ticked = false;
   }
 
-  fn apply(&mut self, action: &str) -> Value {
-    self.step(action);
-    self.history.push(action.to_owned());
-    self.observe()
-  }
-
-  fn step(&mut self, action: &str) {
-    let (name, args) = call(action);
+  fn step(&mut self, call: &Call) {
+    let name = call.action.as_str();
     match name {
-      | "init" => *self = Self::new(AssociationState::new()),
-      | "initKnown" => *self = Self::new(AssociationState::with_peer(REMOTE_UID)),
-      | "firstPull" | "nextPull" | "reentrantPull" | "reenterWith" | "pullStoppedLane" => self.association.pull(),
-      | "retryTick" => self.association.on_timer(TimerKey::HandshakeRetry),
-      | "offerUser" => self.association.offer(7).expect("the lane takes the offer"),
-      | "sendUser" | "sendUserWith" => self.association.push_next(),
-      | "acceptProbedInput" | "acceptProbedInputWith" => {
+      | "Init" => *self = Self::new(AssociationState::new()),
+      | "InitKnown" => *self = Self::new(AssociationState::with_peer(REMOTE_UID)),
+      | "FirstPull" | "NextPull" | "ReentrantPull" | "PullStoppedLane" => self.association.pull(),
+      | "RetryTick" => self.association.on_timer(TimerKey::HandshakeRetry),
+      | "OfferUser" => self.association.offer(7).expect("the lane takes the offer"),
+      | "SendUser" => self.association.push_next(),
+      | "AcceptProbedInput" => {
         let rearm = self.association.injection_due();
         self.association.push_next();
         self.held_during_probe = self.association.has_pending();
@@ -281,26 +291,26 @@ impl Harness {
           assert!(self.timers.0.borrow().contains(&TimerKey::InjectHandshake), "injection timer rearmed");
         }
       },
-      | "injectTick" => {
+      | "InjectTick" => {
         self.timers.0.borrow_mut().remove(&TimerKey::InjectHandshake);
         self.association.on_timer(TimerKey::InjectHandshake);
         self.inject_ticked = true;
       },
-      | "idleElapsed" => {
+      | "IdleElapsed" => {
         let interval = HandshakeTransportSettings::DEFAULT.liveness_probe_interval().as_nanos();
         self.clock.0.set(self.clock.0.get() + u64::try_from(interval).expect("interval"));
         self.responded_since_idle = false;
       },
-      | "livenessTick" => self.association.on_timer(TimerKey::LivenessProbe),
-      | "receiveHandshake" | "receiveWith" | "rejectLocalUid" => {
-        let message = handshake(args[0]);
-        let control = args[1] == "true";
+      | "LivenessTick" => self.association.on_timer(TimerKey::LivenessProbe),
+      | "ReceiveHandshake" => {
+        let message = call.message.as_ref().expect("the step has a handshake").message();
+        let control = call.control_lane;
         let responded = control
           && matches!(&message, HandshakeMessage::Response(response) if response.from().address() == &address("remote"));
         self.admissible_receipt = self.association.receive_handshake(message, control);
         self.responded_since_idle |= responded;
       },
-      | "completeHandshake" | "completeKeepingDeferred" => {
+      | "CompleteHandshake" => {
         let requests = self.outlet.0.borrow().requests;
         let idle = self.association.idle_long_enough();
         let peer = model_uid(self.association.state().peer_uid());
@@ -327,20 +337,20 @@ impl Harness {
         }
         self.admissible_receipt = false;
       },
-      | "finishCallback" | "finishCallbackWith" => self.association.finish_callback(),
-      | "receiveUser" | "receiveUserWith" | "receiveUserChecking" => {
-        let origin = uid(args[0]);
+      | "FinishCallback" => self.association.finish_callback(),
+      | "ReceiveUser" => {
+        let origin = call.uid;
         self.origin_was_known = self.association.state().is_known_origin(origin);
         self.incoming =
           if self.association.admit_user(origin) { tagged("Delivered", json!(origin)) } else { unit("Dropped") };
       },
-      | "timeout" => self.association.on_timer(TimerKey::HandshakeTimeout),
-      | "cancelLane" => self.association.cancel(),
-      | "restartLane" => {
+      | "Timeout" => self.association.on_timer(TimerKey::HandshakeTimeout),
+      | "CancelLane" => self.association.cancel(),
+      | "RestartLane" => {
         self.association.restart_lane();
         self.fresh_lane();
       },
-      | "retirePeer" => {
+      | "RetirePeer" => {
         self.association.quarantine_peer();
         self.fresh_lane();
       },
@@ -348,7 +358,7 @@ impl Harness {
     }
     if !self.association.phase().is_running()
       || self.association.has_demand()
-      || matches!(name, "restartLane" | "retirePeer")
+      || matches!(name, "RestartLane" | "RetirePeer")
     {
       self.held_during_probe = false;
     }
@@ -363,8 +373,8 @@ impl Harness {
   // cannot consume the next action of the trace.
   fn probe_lane(&self) -> (bool, bool) {
     let mut probe = Self::new(AssociationState::new());
-    for action in &self.history {
-      probe.step(action);
+    for call in &self.history {
+      probe.step(call);
     }
     let lane = &mut probe.association;
     if lane.in_callback() {
@@ -398,9 +408,9 @@ impl Harness {
     let deferred = association
       .deferred()
       .map_or_else(|| unit("NoCompletion"), |message| tagged("Completing", message_value(message)));
+    let known: Vec<u64> = association.state().known().iter().copied().collect();
     let retired: Vec<u64> = association.state().retired().iter().copied().collect();
     json!({
-      "association": {
         "phase": phase,
         "inputAfterProbe": input_after_probe,
         "heldDuringProbe": self.held_during_probe,
@@ -408,7 +418,8 @@ impl Harness {
         "originWasKnown": self.origin_was_known,
         "completionDropped": self.completion_dropped,
         "peerUid": model_uid(association.state().peer_uid()),
-        "retired": { "#set": retired },
+        "known": known,
+        "retired": retired,
         "timeoutArmed": timers.contains(&TimerKey::HandshakeTimeout),
         "retryArmed": timers.contains(&TimerKey::HandshakeRetry),
         "demand": association.has_demand(),
@@ -431,166 +442,205 @@ impl Harness {
         "respondedSinceIdle": self.responded_since_idle,
         "injectTicked": self.inject_ticked,
         "admissibleReceipt": self.admissible_receipt,
-      }
     })
   }
 }
 
+/// `value` as the trace holds it: every number is a text.
+fn in_trace(value: Value) -> Value {
+  match value {
+    | Value::Number(number) => Value::String(number.to_string()),
+    | Value::Array(values) => values.into_iter().map(in_trace).collect(),
+    | Value::Object(fields) => fields.into_iter().map(|(name, value)| (name, in_trace(value))).collect(),
+    | other => other,
+  }
+}
+
+/// What a test reads after the runner has consumed the driver.
+#[derive(Clone, Default)]
+struct Log {
+  steps: Rc<Cell<usize>>,
+  action: Rc<RefCell<String>>,
+  divergence: Rc<RefCell<Option<String>>>,
+}
+
+impl fmt::Debug for Log {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "step {} {}", self.steps.get(), self.action.borrow())
+  }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(from = "Value")]
+struct ComparedState {
+  association: Value,
+  log: Option<Log>,
+}
+
+impl From<Value> for ComparedState {
+  fn from(association: Value) -> Self {
+    Self { association, log: None }
+  }
+}
+
+impl PartialEq for ComparedState {
+  /// Records every field that differs as `field: spec value, implementation value`.
+  fn eq(&self, other: &Self) -> bool {
+    let (implementation, spec) = if self.log.is_some() { (self, other) } else { (other, self) };
+    let expected = spec.association.as_object().expect("the association is a record");
+    let actual = implementation.association.as_object().expect("the association is a record");
+    assert!(expected.keys().eq(actual.keys()), "the driver observes every field of the spec");
+    let differing: Vec<String> = expected
+      .iter()
+      .filter(|(field, want)| &actual[*field] != *want)
+      .map(|(field, want)| format!("{field}: {want} is {}", actual[field]))
+      .collect();
+    if differing.is_empty() {
+      return true;
+    }
+    let log = implementation.log.as_ref().expect("one side is the implementation");
+    let step = log.steps.get().saturating_sub(1);
+    *log.divergence.borrow_mut() = Some(format!("{step} {}, {}", log.action.borrow(), differing.join(", ")));
+    false
+  }
+}
+
+struct HandshakeDriver {
+  harness: Harness,
+  log: Log,
+}
+
+impl ReplayDriver for HandshakeDriver {
+  type State = ComparedState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["association"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let call = Call::of(step);
+    self.log.steps.set(self.log.steps.get() + 1);
+    call.action.clone_into(&mut self.log.action.borrow_mut());
+    self.harness.step(&call);
+    self.harness.history.push(call);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(ComparedState { association: in_trace(self.harness.observe()), log: Some(self.log.clone()) })
+  }
+}
+
+impl State<HandshakeDriver> for ComparedState {
+  fn from_driver(driver: &HandshakeDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for HandshakeDriver {
+  type State = ComparedState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays `run`: nothing, or where the implementation left it.
+fn replay(run: &str) -> Result<(), String> {
+  let log = Log::default();
+  let driver = HandshakeDriver { harness: Harness::new(AssociationState::new()), log: log.clone() };
+  let result = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      &format!("remote_handshake_contract/{run}"),
+      driver,
+    ),
+    | ReplayMode::Live => {
+      let config = TestRunner {
+        test_name: run.into(),
+        gen_config: TestConfig {
+          spec: "specs/interface/remote_handshake_contract.qnt".into(),
+          main: Some("remote_handshake".into()),
+          test: run.into(),
+          max_samples: Some(1),
+          seed: SEED.into(),
+        },
+      };
+      run_test(driver, config)
+    },
+  };
+  assert!(log.steps.get() > 0, "{run}: the replay takes a step");
+  match (result, log.divergence.take()) {
+    | (Ok(()), None) => Ok(()),
+    | (Err(_), Some(divergence)) => Err(divergence),
+    | (other, _) => panic!("{run}: the replay stopped without a divergence: {other:?}"),
+  }
+}
+
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_handshake_runs_replay() {
-  for (run, rows) in load::<Value>(include_str!("remote_handshake_traces.json")) {
-    let mut harness = Harness::new(AssociationState::new());
-    let diff = mismatch(&rows, |action| harness.apply(action));
-    assert!(diff.is_none(), "{run}: {diff:#?}");
+  for run in [
+    "firstPullSendsRequestTest",
+    "waitAndRetryTest",
+    "firstPullDuringCallbackTest",
+    "requestCompletesAndRespondsTest",
+    "quarantinedRequestRepliesTest",
+    "quarantinedHandshakeCompletesTest",
+    "earlierUidIsDeliveredTest",
+    "earlierQuarantinedUidIsDroppedTest",
+    "requestTimestampsTest",
+    "requestAfterQuarantineRenewsTest",
+    "responseFromLocalUidTouchesTest",
+    "injectBeforeCompletionTest",
+    "injectDuringCallbackTest",
+    "injectThenLivenessProbeTest",
+    "inputAfterLivenessProbeTest",
+    "callbackDeadlineTest",
+    "stoppedLaneUserDeliveryTest",
+    "stoppedLaneStillRegistersTest",
+    "stoppedLaneAdmitsRequestTest",
+    "stoppedLaneCompletionTest",
+    "zeroUidPeerTest",
+    "timeoutAndCancellationTest",
+    "deadlineBeforeFirstPullTest",
+    "injectThenDrainPendingTest",
+    "idleLivenessProbeTest",
+  ] {
+    assert_eq!(replay(run), Ok(()), "{run}");
   }
 }
 
-fn divergence(fixture: &str, run: &str) -> (usize, String, Value, Value) {
-  let traces = load::<Value>(fixture);
-  let mut harness = Harness::new(AssociationState::new());
-  let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("the mutant diverges");
-  (diff.step, diff.action, diff.actual["association"].clone(), diff.expected["association"].clone())
-}
-
-fn with(actual: &Value, changes: Value) -> Value {
-  let mut expected = actual.clone();
-  for (key, value) in changes.as_object().expect("changes") {
-    expected[key] = value.clone();
-  }
-  expected
-}
-
+/// These runs of the spec take the broken step themselves. The replay must stop there, on these fields only.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_handshake_rejects_each_mutant() {
-  rejects_callback_and_lane_mutants();
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_reject_local_uid_traces.json"), "bugRejectLocalUidTest");
-  assert_eq!((step, action.as_str()), (1, "rejectLocalUid(ResponseFrom({ ...remote, uid: local.uid }), true)"));
-  assert_eq!(actual["deferred"]["tag"], json!("Completing"));
-  assert_eq!(expected, with(&actual, json!({ "deferred": unit("NoCompletion") })));
-
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_bug_deliver_to_unregistered_zero_traces.json"),
-    "bugDeliverToUnregisteredZeroTest",
-  );
-  assert_eq!((step, action.as_str()), (1, "receiveUserWith(0, true)"));
-  assert_eq!(
-    (actual["incoming"].clone(), expected["incoming"].clone()),
-    (unit("Dropped"), tagged("Delivered", json!(0)))
-  );
-
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_bug_keep_deferred_after_completion_traces.json"),
-    "bugKeepDeferredAfterCompletionTest",
-  );
-  assert_eq!((step, action.as_str()), (3, "completeKeepingDeferred"));
-  assert_eq!(
-    (actual["deferred"]["tag"].clone(), expected["deferred"]["tag"].clone()),
-    (json!("NoCompletion"), json!("Completing"))
-  );
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_ignore_while_stopped_traces.json"), "stoppedLaneAdmitsRequestTest");
-  assert_eq!((step, action.as_str()), (3, "receiveHandshake(RequestFrom(inboundRequest), false)"));
-  assert_eq!(expected, with(&actual, json!({ "deferred": unit("NoCompletion") })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_notify_stopped_lane_traces.json"), "stoppedLaneCompletionTest");
-  assert_eq!((step, action.as_str()), (4, "completeHandshake"));
-  assert_eq!(expected, with(&actual, json!({ "inCallback": true })));
-
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_bug_send_user_before_response_traces.json"),
-    "bugSendUserBeforeResponseTest",
-  );
-  assert_eq!(
-    (step, action.as_str(), actual["users"].clone(), expected["users"].clone()),
-    (4, "sendUserWith(false)", json!(0), json!(1))
-  );
-
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_bug_accept_wrong_destination_traces.json"),
-    "bugAcceptWrongDestinationTest",
-  );
-  assert_eq!(
-    (step, action.as_str()),
-    (1, "receiveWith(RequestFrom({ ...inboundRequest, to: \"wrong\" }), true, false)")
-  );
-  assert_eq!(
-    (actual["deferred"]["tag"].clone(), expected["deferred"]["tag"].clone()),
-    (json!("NoCompletion"), json!("Completing"))
-  );
-
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_bug_send_request_from_callback_traces.json"),
-    "bugSendRequestFromCompletionCallbackTest",
-  );
-  assert_eq!((step, action.as_str()), (4, "reenterWith(false)"));
-  assert_eq!(expected, with(&actual, json!({ "requests": 2, "output": expected["output"].clone(), "demand": false })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_skip_known_peer_request_traces.json"), "firstPullSendsRequestTest");
-  assert_eq!((step, action.as_str()), (3, "firstPull"));
-  assert_eq!(expected, with(&actual, json!({ "requests": 0, "output": unit("NothingSent") })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_reject_retired_uid_traces.json"), "quarantinedRequestRepliesTest");
-  assert_eq!((step, action.as_str(), actual["replies"].clone()), (4, "completeHandshake", json!(1)));
-  assert_eq!((&actual["peerUid"], &expected["peerUid"]), (&json!(REMOTE_UID), &json!(REMOTE_UID)));
-  assert_eq!((&actual["completionDropped"], &expected["completionDropped"]), (&json!(false), &json!(true)));
-  assert_eq!(
-    (actual["inCallback"].clone(), expected["replies"].clone(), expected["inCallback"].clone()),
-    (json!(true), json!(0), json!(false)),
-    "the quarantined UID handshake is rejected only in the mutant"
-  );
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_keep_deadline_traces.json"), "waitAndRetryTest");
-  assert_eq!((step, action.as_str(), actual["timeoutArmed"].clone()), (6, "completeHandshake", json!(false)));
-  assert_eq!(expected, with(&actual, json!({ "timeoutArmed": true })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_keep_lane_state_at_timeout_traces.json"), "timeoutAndCancellationTest");
-  assert_eq!((step, action.as_str()), (4, "timeout"));
-  assert_eq!(expected["phase"], json!("TimedOut"));
-  assert_eq!(actual["timeoutArmed"], json!(false));
-  assert_eq!(expected["timeoutArmed"], json!(true));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_renew_every_registration_traces.json"), "requestTimestampsTest");
-  assert_eq!((step, action.as_str(), actual["idleLongEnough"].clone()), (3, "completeHandshake", json!(true)));
-  assert_eq!(expected, with(&actual, json!({ "idleLongEnough": false, "renewedAtCallback": true })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_drop_early_inject_traces.json"), "injectBeforeCompletionTest");
-  assert_eq!((step, action.as_str(), actual["injectionDue"].clone()), (2, "injectTick", json!(true)));
-  assert_eq!(expected, with(&actual, json!({ "injectionDue": false })));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_skip_response_touch_traces.json"), "quarantinedHandshakeCompletesTest");
-  assert_eq!(
-    (step, action.as_str(), actual["idleLongEnough"].clone()),
-    (12, "receiveHandshake(ResponseFrom(remote), true)", json!(false))
-  );
-  assert_eq!(expected, with(&actual, json!({ "idleLongEnough": true })));
-}
-
-fn rejects_callback_and_lane_mutants() {
-  let (step, action, actual, expected) = divergence(
-    include_str!("remote_handshake_hold_input_after_probe_traces.json"),
-    "bugWaitForAnotherPullAfterProbeTest",
-  );
-  assert_eq!((step, action.as_str()), (7, "acceptProbedInputWith(false)"));
-  assert_eq!((actual["pending"].as_bool(), expected["pending"].as_bool()), (Some(true), Some(false)));
-  assert_eq!((actual["injectionDue"].as_bool(), expected["injectionDue"].as_bool()), (Some(false), Some(true)));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_drop_callback_deadline_traces.json"), "bugDiscardCallbackDeadlineTest");
-  assert_eq!((step, action.as_str()), (4, "finishCallbackWith(false)"));
-  assert_eq!((&actual["phase"], &expected["phase"]), (&json!("TimedOut"), &json!("Start")));
-
-  let (step, action, actual, expected) =
-    divergence(include_str!("remote_handshake_drop_known_while_stopped_traces.json"), "bugDropKnownWhileStoppedTest");
-  assert_eq!((step, action.as_str()), (4, "receiveUserChecking(remote.uid, false, true)"));
-  assert_eq!((&actual["incoming"], &expected["incoming"]), (&tagged("Delivered", json!(REMOTE_UID)), &unit("Dropped")));
+  for (run, divergence) in [
+    ("bugSendUserBeforeResponseTest", r#"4 SendUser, demand: false is true, offer: false is true, output: {"tag":"UserSent","value":null} is {"tag":"RequestSent","value":{"from":{"address":"local","uid":"11"},"to":"remote"}}, users: "1" is "0""#),
+    ("bugAcceptWrongDestinationTest", r#"1 ReceiveHandshake, admissibleReceipt: true is false, deferred: {"tag":"Completing","value":{"tag":"RequestFrom","value":{"from":{"address":"remote","uid":"21"},"to":"wrong"}}} is {"tag":"NoCompletion","value":null}"#),
+    ("bugSendRequestFromCompletionCallbackTest", r#"4 ReentrantPull, demand: false is true, requests: "2" is "1""#),
+    ("bugDeliverToUnregisteredZeroTest", r#"1 ReceiveUser, incoming: {"tag":"Delivered","value":"0"} is {"tag":"Dropped","value":null}"#),
+    ("bugRejectLocalUidTest", r#"1 ReceiveHandshake, deferred: {"tag":"NoCompletion","value":null} is {"tag":"Completing","value":{"tag":"ResponseFrom","value":{"address":"remote","uid":"11"}}}"#),
+    ("bugKeepDeferredAfterCompletionTest", r#"3 CompleteHandshake, deferred: {"tag":"Completing","value":{"tag":"ResponseFrom","value":{"address":"remote","uid":"21"}}} is {"tag":"NoCompletion","value":null}"#),
+    ("bugWaitForAnotherPullAfterProbeTest", "7 AcceptProbedInput, idleLongEnough: true is false, injectTicked: true is false, injectionDue: true is false, inputAfterProbe: true is false, offer: true is false, pending: false is true"),
+    ("bugDiscardCallbackDeadlineTest", r#"4 FinishCallback, deferredDeadline: true is false, phase: "Start" is "TimedOut", timeoutArmed: true is false"#),
+    ("bugDropKnownWhileStoppedTest", r#"4 ReceiveUser, incoming: {"tag":"Dropped","value":null} is {"tag":"Delivered","value":"21"}"#),
+    ("bugForgetEarlierUidTest", r#"3 ReceiveUser, incoming: {"tag":"Dropped","value":null} is {"tag":"Delivered","value":"21"}"#),
+    ("bugSkipFirstRequestForKnownPeerTest", r#"1 FirstPull, output: {"tag":"NothingSent","value":null} is {"tag":"RequestSent","value":{"from":{"address":"local","uid":"11"},"to":"remote"}}, requests: "0" is "1""#),
+    ("bugRejectRetiredUidTest", r#"3 CompleteHandshake, completionDropped: true is false, inCallback: false is true, peerAtCallback: "-1" is "21", replies: "0" is "1", reply: {"address":"","uid":"0"} is {"address":"local","uid":"11"}"#),
+    ("bugKeepLaneStateAtTimeoutTest", "3 Timeout, retryArmed: true is false, timeoutArmed: true is false"),
+    ("bugKeepDeadlineAfterLaneCompletesTest", "3 CompleteHandshake, timeoutArmed: true is false"),
+    ("bugRenewEveryRegistrationTest", "3 CompleteHandshake, idleLongEnough: false is true, renewedAtCallback: true is false"),
+    ("bugSkipResponseTouchTest", "3 ReceiveHandshake, idleLongEnough: true is false"),
+    ("bugDropEarlyInjectTest", "2 InjectTick, injectionDue: false is true"),
+    ("bugIgnoreWhileStoppedTest", r#"3 ReceiveHandshake, deferred: {"tag":"NoCompletion","value":null} is {"tag":"Completing","value":{"tag":"RequestFrom","value":{"from":{"address":"remote","uid":"21"},"to":"local"}}}"#),
+    ("bugNotifyStoppedLaneTest", "4 CompleteHandshake, inCallback: true is false"),
+  ] {
+    let actual = replay(run);
+    assert_eq!(actual, Err(divergence.to_owned()), "{run}");
+  }
 }

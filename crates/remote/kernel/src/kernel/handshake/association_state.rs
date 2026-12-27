@@ -18,18 +18,26 @@
 
 use alloc::collections::BTreeSet;
 
-use fraktor_remote_kernel_domain::handshake::HandshakeAcceptance;
+use fraktor_remote_kernel_domain::{
+  association_state::{InboundDeliveryDecision, UidQuarantineStatus},
+  handshake::HandshakeAcceptance,
+};
 
 use super::{last_used::LastUsed, RefusedOrigin};
 
-/// The peer UID the handshake established, the UIDs quarantine retired, and when the
-/// association was last used.
+/// The current UID of the peer, every UID it completed a handshake with, the UIDs quarantine retired,
+/// and when the association was last used.
 ///
-/// A clone keeps its own peer and retired UIDs, but stands for the same association: a use that one
+/// The peer stays known by its earlier UIDs (`Association.scala:1178-1205`) for as long as this state
+/// lives. When the transport removes an unused association (`Association.scala:1240-1264`), its owner
+/// drops the state, and all UIDs are unknown to the association that replaces it.
+///
+/// A clone keeps its own UIDs, but stands for the same association: a use that one
 /// clone records is seen by all of them (`ArteryTransport.scala:223-229`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AssociationState {
   peer_uid: Option<u64>,
+  known: BTreeSet<u64>,
   retired: BTreeSet<u64>,
   last_used: LastUsed,
 }
@@ -44,13 +52,19 @@ impl AssociationState {
   /// An association that already knows its peer's UID (`uniqueRemoteAddress` completed).
   #[must_use]
   pub fn with_peer(uid: u64) -> Self {
-    Self { peer_uid: Some(uid), ..Self::default() }
+    Self { peer_uid: Some(uid), known: BTreeSet::from([uid]), ..Self::default() }
   }
 
   /// The peer's UID, once a handshake completed.
   #[must_use]
   pub const fn peer_uid(&self) -> Option<u64> {
     self.peer_uid
+  }
+
+  /// Every UID that completed a handshake, the current one and the earlier ones, retired or not.
+  #[must_use]
+  pub const fn known(&self) -> &BTreeSet<u64> {
+    &self.known
   }
 
   /// The UIDs quarantine retired.
@@ -75,9 +89,11 @@ impl AssociationState {
     self.last_used.set_if_unused(now_nanos);
   }
 
-  /// Registers `uid` as the peer (`completeHandshake`, `Association.scala:289-330`).
-  pub const fn register(&mut self, uid: u64) {
+  /// Registers `uid` as the current one of the peer (`completeHandshake`, `Association.scala:289-330`).
+  /// The earlier UIDs stay known (`setUID`, `Association.scala:1184-1205`).
+  pub fn register(&mut self, uid: u64) {
     self.peer_uid = Some(uid);
+    self.known.insert(uid);
   }
 
   /// Whether registering `uid` replaces an earlier peer, retired or not, and so renews the
@@ -95,21 +111,37 @@ impl AssociationState {
     }
   }
 
-  /// Whether a user message from `origin_uid` comes from the registered peer (`isKnownOrigin`).
-  #[must_use]
-  pub fn is_known_origin(&self, origin_uid: u64) -> bool {
-    HandshakeAcceptance::delivers(origin_uid, self.peer_uid, self.retired.contains(&origin_uid))
+  /// Whether `uid` is the current one of the peer and not retired.
+  pub(crate) fn is_live_peer(&self, uid: u64) -> bool {
+    self.peer_uid == Some(uid) && !self.retired.contains(&uid)
   }
 
-  /// Why a user message from `origin_uid` is not delivered; `None` when it is.
+  /// Whether a message from `origin_uid`, other than one of the handshake, is delivered: the peer has or
+  /// had this UID (`isKnownOrigin`, `Handshake.scala:330-335`), and it is not retired
+  /// (`InboundQuarantineCheck.scala:43-76`).
+  #[must_use]
+  pub fn is_known_origin(&self, origin_uid: u64) -> bool {
+    self.delivery(origin_uid).is_delivered()
+  }
+
+  fn delivery(&self, origin_uid: u64) -> InboundDeliveryDecision {
+    let status = if self.retired.contains(&origin_uid) {
+      UidQuarantineStatus::Quarantined
+    } else {
+      UidQuarantineStatus::NotQuarantined
+    };
+    InboundDeliveryDecision::evaluate(self.known.contains(&origin_uid).then_some(status))
+  }
+
+  /// Why a message from `origin_uid` is not delivered; `None` when it is.
   #[must_use]
   pub(crate) fn refusal(&self, origin_uid: u64) -> Option<RefusedOrigin> {
-    if self.is_known_origin(origin_uid) {
-      None
-    } else if self.retired.contains(&origin_uid) {
-      Some(RefusedOrigin::Quarantined)
-    } else {
-      Some(RefusedOrigin::Unknown)
+    match self.delivery(origin_uid) {
+      | InboundDeliveryDecision::Deliver => None,
+      | InboundDeliveryDecision::DropUnknownOrigin => Some(RefusedOrigin::Unknown),
+      | InboundDeliveryDecision::DropQuarantined | InboundDeliveryDecision::DropHarmlessQuarantined => {
+        Some(RefusedOrigin::Quarantined)
+      },
     }
   }
 }

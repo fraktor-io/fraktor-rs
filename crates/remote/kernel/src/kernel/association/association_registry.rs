@@ -17,19 +17,20 @@
 //! Sans-IO `AssociationRegistry` coordinating remote associations, UID ownership,
 //! handshake admission, UID-collision `Quarantined` notices, retries, timeouts,
 //! and inbound delivery checks (`ArteryTransport.scala:107-221,775-800`,
-//! `Association.scala:289-330,1184-1204`).
+//! `Association.scala:289-330,1178-1264`).
 
 use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
+use core::{mem::take, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, UidQuarantineStatus, UidRegistrationDecision},
+  association_state::{InboundDeliveryDecision, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
 };
 
 use super::{
-  HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, RoutedSend, RoutedSendOutcome,
-  TickOutcome,
+  remote_association::duration_nanos, HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch,
+  RemoteAssociation, RoutedSend, RoutedSendOutcome, TickOutcome,
 };
 use crate::kernel::{
   artery::artery_settings::ArterySettings,
@@ -207,7 +208,8 @@ impl<M> AssociationRegistry<M> {
     self.associations.get(id)
   }
 
-  /// Looks up the remote association that currently owns `uid`.
+  /// Looks up the remote association whose peer has or had `uid` (`associationsByUid`,
+  /// `Association.scala:1178-1179`).
   #[must_use]
   pub fn association_by_uid(&self, uid: u64) -> Option<&RemoteAssociation<M>> {
     let id = self.uid_owners.get(&uid)?;
@@ -301,6 +303,11 @@ impl<M> AssociationRegistry<M> {
     if !self.accepts_protocol(rsp_addr.protocol()) {
       return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
     }
+    // The response shows that the other system is alive, before its UID is looked at (`Handshake.scala:255-259`).
+    let (association_id, _) = self.resolve_inbound_association(rsp_addr, now_nanos);
+    if let Some(association) = self.associations.get_mut(&association_id) {
+      association.touch(now_nanos);
+    }
     let (completion, flushed, quarantined_notice) = self.complete_handshake(rsp.from(), now_nanos);
     if completion.registration().permits_completion() {
       HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
@@ -309,27 +316,44 @@ impl<M> AssociationRegistry<M> {
     }
   }
 
-  /// Marks `uid` as quarantined (optionally harmless) on `association_id`.
-  pub fn quarantine_uid(&mut self, association_id: u32, uid: u64, harmless: bool) {
+  /// Quarantines `uid` (optionally harmless) on `association_id`. As in Pekko, this has an effect only when
+  /// `uid` is the current one of the peer: an earlier UID stays admitted unless it was quarantined before it
+  /// was replaced (`Association.scala:554-620`).
+  pub fn quarantine_uid(&mut self, association_id: u32, uid: u64, harmless: bool, now_nanos: u64) {
     if let Some(assoc) = self.associations.get_mut(&association_id) {
-      assoc.quarantine_uid(uid, harmless);
+      assoc.quarantine_uid(uid, harmless, now_nanos);
     }
   }
 
-  /// Evaluates whether a normal inbound message from `origin_uid` arriving on `association_id`
-  /// may be delivered, delegating to [`InboundDeliveryDecision::evaluate`].
+  /// Removes every association that was not used for `after` and whose current UID is quarantined or unknown,
+  /// and returns the removed ones (`removeUnusedQuarantined`, `Association.scala:1210-1264`).
+  ///
+  /// All UIDs of a removed association go with it, the earlier ones too. Their messages are then of an unknown
+  /// origin, and each UID may be registered anew, also for another address. The caller sends the messages that
+  /// still wait in a returned association to the dead letters.
+  pub fn remove_unused_quarantined(&mut self, now_nanos: u64, after: Duration) -> Vec<RemoteAssociation<M>> {
+    let after_nanos = duration_nanos(after);
+    let (removed, kept) = take(&mut self.associations)
+      .into_iter()
+      .partition::<BTreeMap<_, _>, _>(|(_, association)| association.is_unused(now_nanos, after_nanos));
+    self.associations = kept;
+    self.address_to_id.retain(|_, id| !removed.contains_key(id));
+    self.uid_owners.retain(|_, id| !removed.contains_key(id));
+    self.endpoint_ids.retain(|_, ids| {
+      ids.retain(|id| !removed.contains_key(id));
+      !ids.is_empty()
+    });
+    removed.into_values().collect()
+  }
+
+  /// Evaluates whether an inbound message from `origin_uid`, other than one of the handshake, may be
+  /// delivered, delegating to [`InboundDeliveryDecision::evaluate`]. The association is looked up by the UID
+  /// alone, whichever connection carried the message (`Codecs.scala:428`). An earlier UID of the peer counts
+  /// as well (`Handshake.scala:330-335`).
   #[must_use]
-  pub fn evaluate_inbound(&self, association_id: u32, origin_uid: u64) -> InboundDeliveryDecision {
-    let assoc = self.associations.get(&association_id);
-    let peer_uid = assoc.and_then(RemoteAssociation::peer_uid);
-    let status = assoc.map_or(UidQuarantineStatus::NotQuarantined, |a| a.quarantine_status(origin_uid));
-    InboundDeliveryDecision::evaluate(
-      origin_uid,
-      association_id,
-      self.uid_owners.get(&origin_uid).copied(),
-      peer_uid,
-      status,
-    )
+  pub fn evaluate_inbound(&self, origin_uid: u64) -> InboundDeliveryDecision {
+    let owner = self.association_by_uid(origin_uid);
+    InboundDeliveryDecision::evaluate(owner.map(|association| association.quarantine_status(origin_uid)))
   }
 
   /// Offers an outbound user message to `remote`, starting or lazily restarting the outbound

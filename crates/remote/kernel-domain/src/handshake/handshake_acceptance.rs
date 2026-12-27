@@ -59,14 +59,4 @@ impl HandshakeAcceptance {
       | None => false,
     }
   }
-
-  /// Whether a user message from `origin_uid` is delivered (`isKnownOrigin`): it must come from
-  /// the registered, non-retired peer UID; nothing is delivered before a peer is registered.
-  #[must_use]
-  pub const fn delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool {
-    match peer_uid {
-      | Some(peer) => origin_uid == peer && !origin_retired,
-      | None => false,
-    }
-  }
 }

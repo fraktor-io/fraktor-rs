@@ -247,20 +247,27 @@ fn malformed_envelopes() -> Vec<Vec<u8>> {
 
 /// On every stream the serializer reads the message once, whoever sent it, and the caller gets it once
 /// with the UID and the check that refused it (`Handshake.scala:318-335`,
-/// `InboundQuarantineCheck.scala:43-76`).
+/// `InboundQuarantineCheck.scala:43-76`). A UID that the peer had before counts as known.
 #[test]
 fn a_message_that_is_not_admitted_is_decoded_and_handed_over_as_refused() {
   const OTHER: u64 = 9;
   for stream in [StreamId::Control, StreamId::Ordinary, StreamId::Large] {
-    let restarted = || {
-      let mut receiver = Receiver::new(Origin::Admitted, stream);
+    let restarted = |origin| {
+      let mut receiver = Receiver::new(origin, stream);
       receiver.handshake_of(OTHER);
       receiver
     };
     for (case, mut receiver, uid, refused) in [
       ("before the handshake", Receiver::new(Origin::BeforeHandshake, stream), PEER, Some(RefusedOrigin::Unknown)),
       ("another UID", Receiver::new(Origin::Admitted, stream), OTHER, Some(RefusedOrigin::Unknown)),
-      ("an earlier incarnation", restarted(), PEER, Some(RefusedOrigin::Unknown)),
+      ("an earlier incarnation", restarted(Origin::Admitted), PEER, None),
+      (
+        "an earlier incarnation that was quarantined",
+        restarted(Origin::Quarantined),
+        PEER,
+        Some(RefusedOrigin::Quarantined),
+      ),
+      ("the incarnation after a quarantined one", restarted(Origin::Quarantined), OTHER, None),
       ("quarantined", Receiver::new(Origin::Quarantined, stream), PEER, Some(RefusedOrigin::Quarantined)),
       (
         "another UID than the quarantined",

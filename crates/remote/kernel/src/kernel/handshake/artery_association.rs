@@ -17,7 +17,10 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
-use alloc::collections::VecDeque;
+use alloc::{
+  collections::{BTreeMap, VecDeque},
+  vec::Vec,
+};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
@@ -53,6 +56,11 @@ use crate::kernel::{
 /// stage counts the messages of all peers, so it is no part of an association
 /// ([`InboundSampling`](crate::kernel::compression::InboundSampling)).
 ///
+/// The inbound compression tables belong to one UID each, and the earlier UIDs of the peer may have some, too:
+/// a message of theirs creates them on demand, as in Pekko (`InboundCompressions.scala:122-145`). The tables of
+/// the current UID are closed when another UID replaces it or it is quarantined
+/// (`Association.scala:313-322,585-586`).
+///
 /// Each enabled table kind remembers every origin that looked up a compressed identifier
 /// before its handshake. A matching handshake activates the counter. The next timer tick
 /// for that kind expires any origins still waiting for a handshake.
@@ -63,6 +71,8 @@ pub struct ArteryAssociation<M, O, T, C> {
   compression_settings: CompressionSettings,
   state: AssociationState,
   compression: Option<AssociationCompression>,
+  /// The inbound tables that messages of the earlier UIDs opened. Nothing is installed in their outbound half.
+  earlier_compression: BTreeMap<u64, AssociationCompression>,
   pending_lookups: PendingLookups,
   pending_advertisements: VecDeque<CompressionMessage>,
   inbound_running: bool,
@@ -134,6 +144,7 @@ where
       compression_settings,
       state,
       compression,
+      earlier_compression: BTreeMap::new(),
       pending_lookups: PendingLookups::default(),
       pending_advertisements: VecDeque::new(),
       inbound_running: true,
@@ -250,9 +261,8 @@ where
     if !self.inbound_running {
       return;
     }
-    if let Some(message) = self.advertise_used(kind) {
-      self.pending_advertisements.push_back(message);
-    }
+    let advertisements = self.advertise_used(kind);
+    self.pending_advertisements.extend(advertisements);
   }
 
   /// An inbound stream received a handshake message (`InboundHandshake.onPush`). An admitted one
@@ -331,8 +341,8 @@ where
     }
   }
 
-  /// Whether a message from `origin_uid`, other than a handshake, is delivered (`isKnownOrigin`);
-  /// others are dropped.
+  /// Whether a message from `origin_uid`, other than a handshake, is delivered: the peer has or had this
+  /// UID, and it is not quarantined ([`AssociationState::is_known_origin`]). Others are dropped.
   #[must_use]
   pub fn admit_user(&self, origin_uid: u64) -> bool {
     self.state.is_known_origin(origin_uid)
@@ -431,13 +441,13 @@ where
     self.pending_advertisements.pop_front()
   }
 
-  /// The compression tables shared with the peer; `None` until a handshake completed.
+  /// The compression tables shared with the current UID of the peer; `None` until a handshake completed.
   #[must_use]
   pub const fn compression(&self) -> Option<&AssociationCompression> {
     self.compression.as_ref()
   }
 
-  /// The compression tables shared with the peer, mutably; `None` until a handshake completed.
+  /// The compression tables shared with the current UID of the peer, mutably; `None` until a handshake completed.
   pub const fn compression_mut(&mut self) -> Option<&mut AssociationCompression> {
     self.compression.as_mut()
   }
@@ -447,25 +457,29 @@ where
   /// Origins still waiting for a handshake lose both counters when their timer fires.
   /// A running lane may start a new offer for a used peer. A pending offer is resent up to
   /// three times (`InboundCompressions.scala:159-205,523-575`).
+  ///
+  /// Pekko offers a table to every UID that is known and not quarantined, so a UID that was replaced but
+  /// still sends gets one as well. The current incarnation of the peer ignores it, because it names the
+  /// other UID (`ArteryTransport.scala:528-560`).
   #[must_use]
-  pub fn advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage> {
+  pub fn advertise_used(&mut self, kind: TableKind) -> Vec<CompressionMessage> {
     self.pending_lookups.expire(kind);
     let lane_running = self.phase.is_running();
-    let (compression, local) = self.live_compression()?;
-    compression.next_advertisement(kind, local, lane_running)
-  }
-
-  /// The tables shared with a peer that is known and not quarantined, and the local address.
-  fn live_compression(&mut self) -> Option<(&mut AssociationCompression, &UniqueAddress)> {
-    let peer = self.state.peer_uid()?;
-    if !self.admit_user(peer) {
-      return None;
-    }
-    Some((self.compression.as_mut()?, &self.local))
+    let is_live = self.state.peer_uid().is_some_and(|uid| self.state.is_live_peer(uid));
+    let current = self.compression.as_mut().filter(|_| is_live);
+    current
+      .into_iter()
+      .chain(self.earlier_compression.values_mut())
+      .filter_map(|tables| tables.next_advertisement(kind, &self.local, lane_running))
+      .collect()
   }
 
   /// Applies a compression message of `origin_uid` and returns the acknowledgement to send. A
   /// message of an unknown or quarantined origin, or one naming another address, changes nothing.
+  ///
+  /// A table is installed only when it comes from the current UID (`ArteryTransport.scala:531-533,562-564`).
+  /// An acknowledgement counts for the tables of the UID that it names, if they are open
+  /// (`InboundCompressions.scala:147-152,180-185`).
   pub(crate) fn receive_compression(
     &mut self,
     origin_uid: u64,
@@ -475,14 +489,18 @@ where
     if from.address() != &self.remote || !self.admit_user(origin_uid) {
       return None;
     }
-    self.compression.as_mut()?.receive(message, &self.local)
+    let earlier = match &message {
+      | CompressionMessage::Ack { from, .. } => self.earlier_compression.get_mut(&from.uid()),
+      | CompressionMessage::Advertisement { .. } => None,
+    };
+    earlier.or(self.compression.as_mut())?.receive(message, &self.local)
   }
 
   /// A lookup precedes admission. Unknown origins have no tables to decode with yet.
   pub(crate) fn look_up(&mut self, origin_uid: u64, kind: TableKind) {
     match self.state.refusal(origin_uid) {
       | None => {
-        if let Some(compression) = &mut self.compression {
+        if let Some(compression) = self.admitted_compression(origin_uid) {
           compression.look_up(kind);
         }
       },
@@ -492,12 +510,17 @@ where
   }
 
   /// The tables for a user message from `origin_uid`; `None` when it is not admitted
-  /// ([`Self::admit_user`]).
+  /// ([`Self::admit_user`]). An earlier UID whose tables are closed starts from empty ones
+  /// (`InboundCompressions.scala:128-129,144-145`), so no id resolves that the closed tables held.
   pub(crate) fn admitted_compression(&mut self, origin_uid: u64) -> Option<&mut AssociationCompression> {
-    if self.admit_user(origin_uid) {
+    if !self.admit_user(origin_uid) {
+      None
+    } else if self.state.is_live_peer(origin_uid) {
       self.compression.as_mut()
     } else {
-      None
+      let settings = self.compression_settings;
+      let tables = self.earlier_compression.entry(origin_uid);
+      Some(tables.or_insert_with(|| AssociationCompression::new(origin_uid, settings)))
     }
   }
 
@@ -571,11 +594,12 @@ where
     let replaced = self.state.is_replaced_by(uid);
     self.state.register(uid);
     if replaced {
+      // This closes the tables of the replaced UID, and no other ones (`Association.scala:313-322`).
       self.pending_advertisements.clear();
+      self.compression = self.earlier_compression.remove(&uid);
     }
     let compression =
       self.compression.get_or_insert_with(|| AssociationCompression::new(uid, self.compression_settings));
-    compression.on_handshake(uid);
     self.pending_lookups.on_handshake(uid, compression);
   }
 

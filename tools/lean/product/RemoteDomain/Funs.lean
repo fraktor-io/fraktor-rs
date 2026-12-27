@@ -127,51 +127,60 @@ def
         current)
 
 /-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::{fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision}::evaluate]:
-    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 44:2-63:3
+    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 48:2-55:3
     Visibility: public -/
 def
   association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-  (origin_uid : Std.U64) (connection_association : Std.U32)
-  (registered_owner : Option Std.U32) (peer_uid : Option Std.U64)
-  (quarantine_status :
+  (owner_status : Option
   association_state.uid_quarantine_status.UidQuarantineStatus) :
   Result association_state.inbound_delivery_decision.InboundDeliveryDecision
   := do
-  match registered_owner with
+  match owner_status with
   | none =>
     ok
       association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
-  | some owner =>
-    if owner != connection_association
-    then
+  | some uqs =>
+    match uqs with
+    |
+      association_state.uid_quarantine_status.UidQuarantineStatus.NotQuarantined
+      =>
       ok
-        association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUidOwnerMismatch
-    else
-      match quarantine_status with
-      |
-        association_state.uid_quarantine_status.UidQuarantineStatus.NotQuarantined
-        =>
-        match peer_uid with
-        | none =>
-          ok
-            association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
-        | some peer =>
-          if peer = origin_uid
-          then
-            ok
-              association_state.inbound_delivery_decision.InboundDeliveryDecision.Deliver
-          else
-            ok
-              association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
-      |
-        association_state.uid_quarantine_status.UidQuarantineStatus.HarmlessQuarantined
-        =>
-        ok
-          association_state.inbound_delivery_decision.InboundDeliveryDecision.DropHarmlessQuarantined
-      | association_state.uid_quarantine_status.UidQuarantineStatus.Quarantined
-        =>
-        ok
-          association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
+        association_state.inbound_delivery_decision.InboundDeliveryDecision.Deliver
+    |
+      association_state.uid_quarantine_status.UidQuarantineStatus.HarmlessQuarantined
+      =>
+      ok
+        association_state.inbound_delivery_decision.InboundDeliveryDecision.DropHarmlessQuarantined
+    | association_state.uid_quarantine_status.UidQuarantineStatus.Quarantined
+      =>
+      ok
+        association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
+
+/-- [fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::{fraktor_remote_kernel_domain::association_state::inbound_delivery_decision::InboundDeliveryDecision}::is_delivered]:
+    Source: 'crates/remote/kernel-domain/src/association_state/inbound_delivery_decision.rs', lines 59:2-61:3
+    Visibility: public -/
+def
+  association_state.inbound_delivery_decision.InboundDeliveryDecision.is_delivered
+  (self : association_state.inbound_delivery_decision.InboundDeliveryDecision)
+  :
+  Result Bool
+  := do
+  match self with
+  | association_state.inbound_delivery_decision.InboundDeliveryDecision.Deliver
+    =>
+    ok true
+  |
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.DropUnknownOrigin
+    =>
+    ok false
+  |
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.DropQuarantined
+    =>
+    ok false
+  |
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.DropHarmlessQuarantined
+    =>
+    ok false
 
 /-- [fraktor_remote_kernel_domain::association_state::outbound_message_kind::{fraktor_remote_kernel_domain::association_state::outbound_message_kind::OutboundMessageKind}::pierces_quarantine]:
     Source: 'crates/remote/kernel-domain/src/association_state/outbound_message_kind.rs', lines 44:2-52:3
@@ -2490,19 +2499,6 @@ def handshake.handshake_acceptance.HandshakeAcceptance.renews
   match registered_uid with
   | none => ok false
   | some registered => ok (registered != uid)
-
-/-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::delivers]:
-    Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 66:2-71:3
-    Visibility: public -/
-def handshake.handshake_acceptance.HandshakeAcceptance.delivers
-  (origin_uid : Std.U64) (peer_uid : Option Std.U64) (origin_retired : Bool) :
-  Result Bool
-  := do
-  match peer_uid with
-  | none => ok false
-  | some peer => if origin_uid = peer
-                 then ok (¬ origin_retired)
-                 else ok false
 
 /-- [fraktor_remote_kernel_domain::handshake::handshake_phase::{fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase}::deadline_armed]:
     Source: 'crates/remote/kernel-domain/src/handshake/handshake_phase.rs', lines 40:2-42:3

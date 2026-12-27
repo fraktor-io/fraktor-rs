@@ -1164,8 +1164,8 @@ pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::phase(
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::state(&self) -> &AssociationState	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::timers(&self) -> &T	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_replaced_by(&self, uid: u64) -> bool	remote-handshake-runtime
+pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::known(&self) -> &BTreeSet<u64>	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::peer_uid(&self) -> Option<u64>	stored-value
-pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::register(&mut self, uid: u64)	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::AssociationState::retired(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_finished(&self) -> bool	remote-instruments
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
@@ -1362,13 +1362,12 @@ pub const fn fraktor_remote_kernel_domain::artery_control_stage::route_unsequenc
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::decide_inbound_gate(handshake_complete: bool, is_handshake_msg: bool, is_quarantined: bool, _in_control_stream: bool) -> InboundGateAction	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::notify_quarantine(harmless: bool, propagate: bool, heartbeat: bool, notice: bool) -> bool	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::on_termination_hint(in_control_stream: bool, has_sender: bool) -> TerminationHintAction	remote-artery-handshake-stages
-pub const fn fraktor_remote_kernel_domain::artery_handshake_stage::registration_candidate(uid: u64, superseded: bool, quarantined: bool) -> Option<u64>	remote-artery-handshake-stages
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::peer_uid(&self) -> Option<u64>	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::uid_state(&self, quarantine_status: UidQuarantineStatus) -> RemoteUidState	remote-association-state
-pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(origin_uid: u64, connection_association: u32, registered_owner: Option<u32>, peer_uid: Option<u64>, quarantine_status: UidQuarantineStatus) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(owner_status: Option<UidQuarantineStatus>) -> Self	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::OutboundMessageKind::pierces_quarantine(self) -> bool	remote-unified-association
@@ -1447,7 +1446,6 @@ pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::next(left: us
 pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::record_length(length: [u8; 2]) -> usize	remote-tls-record-boundary
 pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::taken(self) -> usize	remote-tls-record-boundary
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
-pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::records_use(kind: HandshakeKind, control_stream: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::renews(registered_uid: Option<u64>, uid: u64) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::callback_action(self, demand: bool, deferred_deadline: bool) -> CallbackAction	remote-handshake-phase
@@ -6350,17 +6348,19 @@ pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::associat
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::complete_handshake(&mut self, peer: &UniqueAddress, now_nanos: u64) -> (HandshakeCompletion, Vec<M>, Option<Quarantined>)	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::complete_handshake_by_id(&mut self, association_id: u32, uid: u64, now_nanos: u64) -> (HandshakeCompletion, Vec<M>)	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::ensure_association(&mut self, remote: Address, now_nanos: u64) -> u32	remote-association-state
-pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::evaluate_inbound(&self, association_id: u32, origin_uid: u64) -> InboundDeliveryDecision	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::evaluate_inbound(&self, origin_uid: u64) -> InboundDeliveryDecision	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::on_tick(&mut self, now_nanos: u64) -> TickOutcome<M>	remote-association-state
-pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::quarantine_uid(&mut self, association_id: u32, uid: u64, harmless: bool)	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::quarantine_uid(&mut self, association_id: u32, uid: u64, harmless: bool, now_nanos: u64)	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::remove_unused_quarantined(&mut self, now_nanos: u64, after: Duration) -> Vec<RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send_routed(&mut self, remote: Address, send: RoutedSend<'_, M>, now_nanos: u64) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>>	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::with_artery_settings(mut self, artery_settings: &ArterySettings) -> Self	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::new(number_of_lanes: usize) -> Self	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::route<M>(&self, registry: &AssociationRegistry<M>, association_id: u32, lane: usize, item: RoutedHandshakeItem<M>) -> Vec<(RoutedHandshakeItem<M>, usize)>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::OutboundDispatch::delivered(&self) -> &[M]	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::drain_waiting(&mut self) -> Vec<M>	remote-association-removal
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::is_quarantined(&self) -> bool	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_control(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_system_messages(&self) -> usize	remote-unified-association
@@ -6533,7 +6533,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::new(accepted: 
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::offer(&mut self, chunk: &[u8]) -> Result<ChunkOutcome, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::poll_frame(&mut self) -> Result<Option<InboundFrame<'_>>, FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::admit_user(&self, origin_uid: u64) -> bool	remote-handshake-runtime
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage>	remote-compression-advertise
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::advertise_used(&mut self, kind: TableKind) -> Vec<CompressionMessage>	remote-compression-advertise
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::cancel(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::complete_handshake(&mut self) -> Option<HandshakeReply>	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callback(&mut self)	remote-handshake-runtime
@@ -6554,6 +6554,7 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::with_compres
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::last_used_nanos(&self) -> u64	stored-value
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::new() -> Self	data-value
+pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::register(&mut self, uid: u64)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::touch(&self, now_nanos: u64)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::with_peer(uid: u64) -> Self	data-value
@@ -10459,7 +10460,6 @@ pub fraktor_remote_kernel_domain::artery_handshake_stage::TerminationHintAction:
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
-pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUidOwnerMismatch	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropUnknownOrigin	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state

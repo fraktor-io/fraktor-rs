@@ -69,30 +69,22 @@ fn uid_registration_and_inbound_delivery_decisions() {
     (col, col.permits_completion(), col.sends_quarantined()),
     (UidRegistrationDecision::Collision { existing_owner: 1 }, false, true,)
   );
+}
 
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 1, Some(1), Some(10), UidQuarantineStatus::NotQuarantined),
-    InboundDeliveryDecision::Deliver
-  );
-  assert!(InboundDeliveryDecision::Deliver.is_delivered());
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 2, Some(1), Some(10), UidQuarantineStatus::NotQuarantined),
-    InboundDeliveryDecision::DropUidOwnerMismatch
-  );
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 1, None, Some(10), UidQuarantineStatus::NotQuarantined),
-    InboundDeliveryDecision::DropUnknownOrigin
-  );
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 1, Some(1), Some(20), UidQuarantineStatus::NotQuarantined),
-    InboundDeliveryDecision::DropUnknownOrigin
-  );
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 1, Some(1), Some(10), UidQuarantineStatus::Quarantined),
-    InboundDeliveryDecision::DropQuarantined
-  );
-  assert_eq!(
-    InboundDeliveryDecision::evaluate(10, 1, Some(1), Some(10), UidQuarantineStatus::HarmlessQuarantined),
-    InboundDeliveryDecision::DropHarmlessQuarantined
-  );
+/// `Handshake.scala:318-335` and `InboundQuarantineCheck.scala:43-76`: the UID has to be registered and
+/// not quarantined. Whether it is the current UID of the peer is no question.
+#[test]
+fn inbound_delivery_asks_for_the_registration_and_then_for_the_quarantine() {
+  use InboundDeliveryDecision::{Deliver, DropHarmlessQuarantined, DropQuarantined, DropUnknownOrigin};
+  use UidQuarantineStatus::{HarmlessQuarantined, NotQuarantined, Quarantined};
+
+  for (owner_status, expected) in [
+    (Some(NotQuarantined), Deliver),
+    (Some(Quarantined), DropQuarantined),
+    (Some(HarmlessQuarantined), DropHarmlessQuarantined),
+    (None, DropUnknownOrigin),
+  ] {
+    let decision = InboundDeliveryDecision::evaluate(owner_status);
+    assert_eq!((decision, decision.is_delivered()), (expected, expected == Deliver), "{owner_status:?}");
+  }
 }

@@ -14,23 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure inbound normal-message delivery decision combining registry UID ownership,
-//! association peer UID, and quarantine state (`Association.scala:1184-1204`,
-//! `InboundQuarantineCheck.scala:31-55`, `Handshake.scala:318-335`).
+//! Pure delivery decision for every inbound message that is not part of the handshake
+//! (`Handshake.scala:318-335`, `InboundQuarantineCheck.scala:43-76`, `Association.scala:1178-1205`).
 
 use super::UidQuarantineStatus;
 
-/// Whether an inbound user message from `origin_uid` on `connection_association` is delivered.
+/// Whether an inbound message, other than one of the handshake, is delivered.
+///
+/// Pekko knows an association by every UID that its peer has completed a handshake with, until the
+/// registry removes the association. A message of an earlier UID is therefore delivered like one of
+/// the current UID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InboundDeliveryDecision {
-  /// The UID is owned by `connection_association`, matches the active `peer_uid`, and is not
-  /// quarantined.
+  /// The UID is registered for an association and is not quarantined there.
   Deliver,
-  /// The UID is not registered in `associationsByUid`, or does not match the active `peer_uid`
-  /// (for example before handshake completion or after an incarnation update).
+  /// The UID is not registered in `associationsByUid`: its handshake is not completed, or its
+  /// association was removed.
   DropUnknownOrigin,
-  /// The UID is owned by a different remote association (cross-association UID collision).
-  DropUidOwnerMismatch,
   /// The UID is quarantined (`harmless = false`).
   DropQuarantined,
   /// The UID is harmlessly quarantined (`harmless = true`).
@@ -38,27 +38,19 @@ pub enum InboundDeliveryDecision {
 }
 
 impl InboundDeliveryDecision {
-  /// Evaluates whether a normal inbound message from `origin_uid` arriving on
-  /// `connection_association` may be delivered.
+  /// Decides about a message from its origin UID alone (`Codecs.scala:428`).
+  ///
+  /// `owner_status` is the quarantine status of that UID on the association that `associationsByUid` holds
+  /// for it, or `None` when there is no such association. The UID need not be the current one of the peer,
+  /// and the connection that carried the message is no input. The registration is checked before the
+  /// quarantine, as `InboundHandshake` comes before `InboundQuarantineCheck` (`ArteryTransport.scala:961-969`).
   #[must_use]
-  pub const fn evaluate(
-    origin_uid: u64,
-    connection_association: u32,
-    registered_owner: Option<u32>,
-    peer_uid: Option<u64>,
-    quarantine_status: UidQuarantineStatus,
-  ) -> Self {
-    match registered_owner {
+  pub const fn evaluate(owner_status: Option<UidQuarantineStatus>) -> Self {
+    match owner_status {
       | None => Self::DropUnknownOrigin,
-      | Some(owner) if owner != connection_association => Self::DropUidOwnerMismatch,
-      | Some(_) => match quarantine_status {
-        | UidQuarantineStatus::Quarantined => Self::DropQuarantined,
-        | UidQuarantineStatus::HarmlessQuarantined => Self::DropHarmlessQuarantined,
-        | UidQuarantineStatus::NotQuarantined => match peer_uid {
-          | Some(peer) if peer == origin_uid => Self::Deliver,
-          | _ => Self::DropUnknownOrigin,
-        },
-      },
+      | Some(UidQuarantineStatus::NotQuarantined) => Self::Deliver,
+      | Some(UidQuarantineStatus::HarmlessQuarantined) => Self::DropHarmlessQuarantined,
+      | Some(UidQuarantineStatus::Quarantined) => Self::DropQuarantined,
     }
   }
 

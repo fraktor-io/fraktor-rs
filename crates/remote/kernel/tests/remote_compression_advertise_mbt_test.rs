@@ -378,8 +378,8 @@ fn a_repeated_handshake_keeps_the_counts() {
   assert_eq!(entries(&receiver.tick().expect("a table")), BTreeSet::from(["a".to_owned()]));
 }
 
-/// A frame is decoded before its origin is checked, but only the current peer may fill the tables that
-/// are offered to it.
+/// A frame is decoded before its origin is checked, but only an admitted origin fills the tables that are
+/// offered to it.
 #[test]
 fn only_the_frames_of_the_current_peer_are_counted() {
   let before_handshake = || {
@@ -393,18 +393,8 @@ fn only_the_frames_of_the_current_peer_are_counted() {
     receiver.between_from(99, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
     receiver
   };
-  let earlier_incarnation = || {
-    let mut receiver = Receiver::unassociated();
-    receiver.handshake_of(PEER - 1, StreamId::Control);
-    receiver.handshake(StreamId::Control);
-    receiver.between_from(PEER - 1, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
-    receiver
-  };
-  let cases: [(&str, &dyn Fn() -> Receiver); 3] = [
-    ("before the handshake", &before_handshake),
-    ("another UID", &other_uid),
-    ("the UID of an earlier incarnation", &earlier_incarnation),
-  ];
+  let cases: [(&str, &dyn Fn() -> Receiver); 2] =
+    [("before the handshake", &before_handshake), ("another UID", &other_uid)];
   for (origin, receiver) in cases {
     let mut receiver = receiver();
     for kind in [TableKind::ActorRef, TableKind::Manifest] {
@@ -417,6 +407,35 @@ fn only_the_frames_of_the_current_peer_are_counted() {
       assert_eq!(entries(&table), expected.iter().map(|&entry| entry.to_owned()).collect(), "{origin}: {kind:?}");
     }
   }
+}
+
+/// The tables belong to the origin UID (`InboundCompressions.scala:122-146`). An earlier UID that is not
+/// quarantined still gets a table when it sends (`InboundCompressions.scala:159-205`), and its entries stay
+/// out of the table of the current one.
+#[test]
+fn an_earlier_incarnation_is_counted_on_its_own() {
+  let mut receiver = Receiver::new();
+  receiver.replace_peer();
+  receiver.between_from(PEER, StreamId::Ordinary, Some("pekko://x/user/a"), Some("pekko://x/user/b"));
+  receiver.user(StreamId::Ordinary, "new");
+  receiver.association.on_timer(TimerKey::AdvertiseManifests);
+  let mut offered = Vec::new();
+  while let Some(message) = receiver.association.take_advertisement() {
+    let CompressionMessage::Advertisement { table, .. } = message else { panic!("not a table: {message:?}") };
+    offered.push((table.origin_uid(), entries(&table)));
+  }
+  let one = |manifest: &str| BTreeSet::from([manifest.to_owned()]);
+  assert_eq!(offered, [(PEER + 1, one("new")), (PEER, one("m"))]);
+
+  receiver.association.quarantine_peer();
+  receiver.association.on_timer(TimerKey::AdvertiseManifests);
+  let CompressionMessage::Advertisement { table, .. } =
+    receiver.association.take_advertisement().expect("the table of the earlier UID is offered again")
+  else {
+    panic!("a tick offers a table")
+  };
+  assert_eq!(table.origin_uid(), PEER, "the quarantine is of the current UID only");
+  assert_eq!(receiver.association.take_advertisement(), None);
 }
 
 #[test]

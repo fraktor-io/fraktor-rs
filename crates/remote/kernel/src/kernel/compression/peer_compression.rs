@@ -14,14 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The compression state of one association's current peer incarnation.
+//! The compression state of one association and one UID of its peer.
 
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
 use super::{CompressionTable, InboundCompression, OutboundCompression};
 
-/// The inbound and outbound tables of the peer the association talks to; a new incarnation of
-/// the peer starts from empty tables (`HandshakeShouldDropCompressionTableSpec`).
+/// The inbound and outbound tables of one UID of the peer; a new incarnation of the peer starts from
+/// empty tables (`HandshakeShouldDropCompressionTableSpec`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerCompression<T> {
   peer_uid: u64,

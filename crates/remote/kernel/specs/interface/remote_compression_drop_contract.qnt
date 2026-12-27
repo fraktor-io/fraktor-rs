@@ -13,9 +13,9 @@
 // - Codecs.scala:430-487              -> `receiveFrame` (an id without a table drops the message)
 //
 // Deliberate differences from Pekko:
-// - The association holds the tables of its current peer only. Pekko keeps them by origin UID and
-//   closes those of the earlier UID after the handshake of the new one, so an id of that UID resolves
-//   for as long as the table is open. See docs/pekko-differences/446-earlier-incarnations.yaml.
+// - The new handshake closes the tables of the replaced UID in the same step. Pekko does so in an
+//   asynchronous callback of the `Decoder` (Association.scala:313-322, InboundCompressions.scala:217-220).
+//   A message of the replaced UID is still admitted afterwards, but none of its ids resolves.
 // - `receiveTable` and `finishInstall` are the two halves of the callback that hands a table to the
 //   encoder stages. The kernel has no stage, and the owner of the lane runs the second half.
 // - A quarantine starts the lane again. The streams of Pekko run on until they were idle for a while.

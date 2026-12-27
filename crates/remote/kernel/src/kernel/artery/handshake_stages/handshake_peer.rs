@@ -23,10 +23,7 @@ use alloc::{
 use fraktor_actor_kernel::kernel::{message::Message, sync::SpinLockFactory};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::{
-  artery_handshake_stage::registration_candidate,
-  handshake::{HandshakeAcceptance, HandshakeKind},
-};
+use fraktor_remote_kernel_domain::handshake::{HandshakeAcceptance, HandshakeKind};
 use fraktor_stream_kernel::{async_time::SharedClock, kernel::stage::callback::AsyncCallback};
 
 use super::HandshakeEvents;
@@ -38,10 +35,9 @@ use crate::kernel::{
 
 #[derive(Default)]
 struct PeerState {
+  // It keeps replaced identities for its lifetime. They stay admitted, and a handshake makes one current again.
+  // Replacement alone does not warrant sending a Quarantined notice.
   association: AssociationState,
-  // Keep replaced identities for this association's lifetime. They stay admitted but cannot take
-  // the lane back. Replacement alone does not warrant sending a Quarantined notice.
-  superseded: BTreeSet<u64>,
   harmless: BTreeSet<u64>,
   next: u64,
   listeners: BTreeMap<u64, AsyncCallback<u64>>,
@@ -96,17 +92,13 @@ impl HandshakePeer {
   /// registered (Association.scala:1178-1205, Handshake.scala:330-335), so its messages in flight pass.
   /// Quarantine is a separate check, in [`Self::isolation`].
   pub(super) fn known(&self, uid: u64) -> bool {
-    self.state.with(|s| {
-      s.association.peer_uid() == Some(uid) || s.superseded.contains(&uid) || s.association.retired().contains(&uid)
-    })
+    self.state.with(|s| s.association.known().contains(&uid))
   }
 
-  /// Recheck notifications that were already queued when a different lane
-  /// completed a newer handshake.
-  pub(super) fn is_current(&self, uid: u64) -> bool {
-    self.state.with(|s| s.association.is_known_origin(uid))
-  }
-
+  /// Registers the sender of an admitted handshake as the current incarnation, whether its UID is new, was
+  /// replaced, or is quarantined (Association.scala:289-330). Quarantine outlives the registration, as
+  /// `newIncarnation` keeps the quarantined UIDs (ArteryTransport.scala:203-209). Only the first completion
+  /// reaches the waiting lanes (ArteryTransport.scala:172-181).
   pub(super) fn complete(&self, message: &HandshakeMessage, control: bool) {
     let (kind, from, target) = match message {
       | HandshakeMessage::Request(req) => (HandshakeKind::Request, req.from(), req.to() == self.local.address()),
@@ -124,23 +116,21 @@ impl HandshakePeer {
       if HandshakeAcceptance::records_use(kind, control, peer) {
         s.association.touch(now);
       }
-      let Some(candidate) =
-        registration_candidate(uid, s.superseded.contains(&uid), s.association.retired().contains(&uid))
-      else {
-        return Vec::new();
-      };
-      if let Some(previous) = s.association.peer_uid().filter(|previous| *previous != candidate) {
-        s.superseded.insert(previous);
+      let first = s.association.peer_uid().is_none();
+      if s.association.is_replaced_by(uid) {
         s.association.touch(now);
       }
-      s.association.register(candidate);
-      s.listeners.values().cloned().collect::<Vec<_>>()
+      s.association.register(uid);
+      if first {
+        s.listeners.values().cloned().collect()
+      } else {
+        Vec::new()
+      }
     });
     for listener in listeners {
       listener.invoke(uid);
     }
-    // A correctly addressed request still needs its control reply, even
-    // when its origin no longer owns the lane (Handshake.scala:282-287).
+    // Every completed request gets its control reply (Handshake.scala:282-287).
     if matches!(kind, HandshakeKind::Request) {
       self.events.send_control(Message::new(HandshakeRsp::new(self.local.clone())));
     }

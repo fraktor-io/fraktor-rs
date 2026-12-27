@@ -62,9 +62,6 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.user_input_disposition
 #print axioms RemoteDomain.Proofs.stopped_lane_ends
 #print axioms RemoteDomain.Proofs.completion_requires_peer_and_destination
-#print axioms RemoteDomain.Proofs.retired_uid_never_delivered
-#print axioms RemoteDomain.Proofs.unregistered_peer_never_delivered
-#print axioms RemoteDomain.Proofs.delivers_exact_peer
 #print axioms RemoteDomain.Proofs.liveness_probe_interval_max
 #print axioms RemoteDomain.Proofs.liveness_probe_only_on_control
 #print axioms RemoteDomain.Proofs.renews_only_on_replacement
@@ -95,9 +92,10 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.association_incarnation_replacement_and_delayed_old_uid
 #print axioms RemoteDomain.Proofs.association_uid_state_classification
 #print axioms RemoteDomain.Proofs.uid_registration_decision_spec
-#print axioms RemoteDomain.Proofs.inbound_delivery_requires_owner_active_uid_and_not_quarantined
-#print axioms RemoteDomain.Proofs.inbound_delivery_collision_halts_colliding_peer_preserves_owner
-#print axioms RemoteDomain.Proofs.inbound_delivery_quarantined_always_dropped
+#print axioms RemoteDomain.Proofs.inbound_delivery_iff_registered_and_not_quarantined
+#print axioms RemoteDomain.Proofs.inbound_delivery_unknown_iff_unregistered
+#print axioms RemoteDomain.Proofs.inbound_delivery_quarantined_iff
+#print axioms RemoteDomain.Proofs.inbound_delivery_is_delivered_iff
 #print axioms RemoteDomain.Proofs.sketch_dimensions_new_valid
 #print axioms RemoteDomain.Proofs.sketch_dimensions_bucket_in_bounds
 #print axioms RemoteDomain.Proofs.heavy_hitter_capacity_new_valid
