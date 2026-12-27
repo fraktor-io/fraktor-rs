@@ -55,6 +55,8 @@ pub mod loom_wait_signal;
 #[cfg(loom)]
 mod numbered_envelope;
 #[cfg(loom)]
+pub mod own_queue;
+#[cfg(loom)]
 pub mod quiet_host;
 #[cfg(loom)]
 pub mod reentrant_wait;

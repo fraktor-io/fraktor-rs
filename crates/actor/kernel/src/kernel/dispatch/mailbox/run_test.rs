@@ -768,7 +768,7 @@ mod single_system_allocation {
   use std::thread_local;
 
   use crate::kernel::dispatch::{
-    mailbox::{Mailbox, MailboxCell, Next, RunOutcome},
+    mailbox::{own_queue::Seat, Mailbox, MailboxCell, Next, RunOutcome},
     message_queue::UnboundedQueue,
     RunLimits, SystemMessage, Throughput,
   };
@@ -928,7 +928,7 @@ mod single_system_allocation {
     }
     assert_eq!((env.suspend, env.resume), (10_101, 10_101));
 
-    let mut cell = SystemOnlyCell;
+    let mut cell = Seat::new(SystemOnlyCell, None);
     let ((), empty) = measure(|| {
       for _ in 0..20_000 {
         assert!(Mailbox::try_schedule(&mailbox).is_none());

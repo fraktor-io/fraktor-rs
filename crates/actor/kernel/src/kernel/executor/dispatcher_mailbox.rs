@@ -59,7 +59,7 @@ use crate::kernel::{
   },
   dispatch::{
     balancing_dispatcher::BalancingTeam,
-    mailbox::Mailbox,
+    mailbox::{own_queue::OwnQueue, Mailbox},
     message_queue::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
@@ -943,6 +943,15 @@ impl SharedTables {
       MailboxKind::Bounded | MailboxKind::BoundedDeque | MailboxKind::Custom(_, MailboxSemantics::BoundedDeque)
     );
     let has_plain_queue = kind.queues_plainly() && team.is_none() && !calling_thread;
+    // The queue of an attached actor changes at its start, so it stays behind the trait.
+    if has_plain_queue && !attached {
+      let queue = OwnQueue::new(!matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));
+      let route = Arc::clone(&self.refused_route);
+      let mailbox = Mailbox::for_actor_with_own_queue(queue, limits, Arc::downgrade(&self.manual), route);
+      let mailbox = self.finish_mailbox(Self::with_place(mailbox, pool), deferred, is_logger_queue, has_bounded_deque);
+      mailbox.enter_table();
+      return Ok((CellSetup { capacities, wrong_queue: None }, mailbox));
+    }
     let control = Arc::clone(&self.control_messages);
     let locks = Arc::clone(&self.locks);
     let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> =
@@ -1006,13 +1015,17 @@ impl SharedTables {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
       | None => mailbox,
     };
-    let mailbox = match pool {
-      | Some((slot, _, true)) => mailbox.with_pinned_slot(slot),
-      | place => mailbox.with_pool_slot(place.map(|(slot, _, _)| slot)),
-    };
-    let mailbox = self.finish_mailbox(mailbox, deferred, is_logger_queue, has_bounded_deque);
+    let mailbox = self.finish_mailbox(Self::with_place(mailbox, pool), deferred, is_logger_queue, has_bounded_deque);
     mailbox.enter_table();
     Ok((CellSetup { capacities, wrong_queue: None }, mailbox))
+  }
+
+  /// Puts a new mailbox on its dispatcher among the pools.
+  fn with_place(mailbox: Mailbox<ActorCell>, pool: Option<PoolPlace>) -> Mailbox<ActorCell> {
+    match pool {
+      | Some((slot, _, true)) => mailbox.with_pinned_slot(slot),
+      | place => mailbox.with_pool_slot(place.map(|(slot, _, _)| slot)),
+    }
   }
 
   /// Builds the queue a mailbox of `kind` names. A queue factory of the

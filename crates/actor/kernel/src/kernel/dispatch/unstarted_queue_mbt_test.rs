@@ -619,7 +619,7 @@ impl ReplayDriver for MoveDriver {
       | "Close" => self.close()?,
       | "Drain" => self.drain()?,
       | "Take" => {
-        let taken = self.mailbox.queue.dequeue().ok_or_else(|| mismatch("the real queue is empty".into()))?;
+        let taken = self.mailbox.queue.dequeue(None).ok_or_else(|| mismatch("the real queue is empty".into()))?;
         self.handled.push(i64::from(number(&taken)));
       },
       | other => return Err(mismatch(format!("unexpected action `{other}` of the unstarted queue")).into()),

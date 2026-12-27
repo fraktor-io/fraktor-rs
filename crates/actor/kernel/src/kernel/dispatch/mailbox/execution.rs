@@ -21,7 +21,10 @@ mod task;
 use alloc::vec::Vec;
 use core::mem;
 
-use super::{own_queue::MailboxQueue, CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};
+use super::{
+  own_queue::{MailboxQueue, Seat},
+  CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard,
+};
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
 use crate::kernel::execution_host;
 
@@ -50,12 +53,15 @@ impl<C: MailboxCell> Mailbox<C> {
     // No later close comes this far, so an unwind has to detach as well.
     let detach = DetachOnUnwind(self);
     let system = self.system.close();
-    let cell = self.cell.close();
+    let mut cell = self.cell.close();
+    let lent = self.lent.close();
     let messages = if self.has_team() {
       self.unstarted.as_ref().map_or_else(Vec::new, |unstarted| unstarted.drain())
     } else {
-      let MailboxQueue::Shared { queue, .. } = &self.queue;
-      self.final_drain.run(&**queue)
+      match &self.queue {
+        | MailboxQueue::Own(own) => own.close(cell.as_mut().and_then(|seat| seat.take_consumer()).or(lent)),
+        | MailboxQueue::Shared { queue, .. } => self.final_drain.run(&**queue),
+      }
     };
     // The run goes after the closed bit is up, so a sender that leaves
     // one later finds the mailbox closed and takes it back.
@@ -100,8 +106,18 @@ impl<C: MailboxCell> Mailbox<C> {
   /// call unwinds, the remaining messages in the local batch are dropped as in
   /// Pekko (`Mailbox.scala:305-318`), while any newer messages that arrived on
   /// the list stay for the next run.
-  pub(crate) fn process_all_system_messages(&self, cell: &mut C, env: &mut C::Env<'_>) {
+  ///
+  /// The mailbox has the consumer of its own queue meanwhile. So when one of the messages
+  /// stops the actor, the close drains the buffer too, in the order of the queue, as
+  /// `cleanUp` does inside the actor's own run (`FaultHandling.scala:250-265`,
+  /// `AbstractDispatcher.scala:279-284`).
+  pub(crate) fn process_all_system_messages(&self, seat: &mut Seat<C>, env: &mut C::Env<'_>) {
     let mut batch = self.system.take().reversed();
+    if batch.is_empty() {
+      return;
+    }
+    let lending = LendingRun::new(self, seat);
+    let cell = &mut **lending.seat;
     while !self.status.is_closed() {
       let Some(message) = batch.next() else { break };
       cell.system_invoke(env, self, message);
@@ -119,18 +135,18 @@ impl<C: MailboxCell> Mailbox<C> {
   /// that arrive after each one (Pekko's `processMailbox`). A message after
   /// which the actor yields ends the run there. Returns how many messages it
   /// took.
-  pub(crate) fn process_mailbox(&self, cell: &mut C, env: &mut C::Env<'_>, budget: Option<Throughput>) -> usize {
+  pub(crate) fn process_mailbox(&self, seat: &mut Seat<C>, env: &mut C::Env<'_>, budget: Option<Throughput>) -> usize {
     let mut left = budget.unwrap_or(self.limits.throughput()).messages();
     let deadline = self.limits.deadline_from_now();
     let mut delivered = 0;
     while self.status.should_process_message() {
-      let Some(envelope) = self.queue.dequeue() else { break };
+      let Some(envelope) = self.queue.dequeue(seat.consumer_mut()) else { break };
       let next = {
         let _processing = ProcessingGuard::enter(&self.processing);
-        cell.invoke(env, self, envelope)
+        seat.invoke(env, self, envelope)
       };
       delivered += 1;
-      self.process_all_system_messages(cell, env);
+      self.process_all_system_messages(seat, env);
       if next == Next::Yield {
         break;
       }
@@ -145,6 +161,26 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
+  }
+}
+
+// A run that handles system messages and has lent its consumer to the mailbox. It takes
+// the consumer back at the end, also when a handler unwinds.
+struct LendingRun<'a, C: MailboxCell> {
+  mailbox: &'a Mailbox<C>,
+  seat: &'a mut Seat<C>,
+}
+
+impl<'a, C: MailboxCell> LendingRun<'a, C> {
+  fn new(mailbox: &'a Mailbox<C>, seat: &'a mut Seat<C>) -> Self {
+    mailbox.lend_consumer(seat);
+    Self { mailbox, seat }
+  }
+}
+
+impl<C: MailboxCell> Drop for LendingRun<'_, C> {
+  fn drop(&mut self) {
+    self.mailbox.take_consumer_back(self.seat);
   }
 }
 

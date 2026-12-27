@@ -85,9 +85,9 @@ impl<C: MailboxCell> Mailbox<C> {
     match &self.team {
       | Some(team) => team.take_late(),
       | None if self.queue.closes_on_drain() => Vec::new(),
-      | None => {
-        let MailboxQueue::Shared { queue, .. } = &self.queue;
-        self.final_drain.take_late(&**queue)
+      | None => match &self.queue {
+        | MailboxQueue::Own(_) => Vec::new(),
+        | MailboxQueue::Shared { queue, .. } => self.final_drain.take_late(&**queue),
       },
     }
   }

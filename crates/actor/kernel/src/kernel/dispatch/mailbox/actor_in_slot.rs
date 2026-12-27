@@ -25,22 +25,25 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::SupervisorStrategy;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::dispatch::mailbox::Mailbox;
+use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell};
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::executor::ActorCell;
+
+impl<C: MailboxCell> Mailbox<C> {
+  /// Runs `change` on the actor in the slot. When the mailbox closes meanwhile, the actor
+  /// is dropped once the borrow has ended, and what is left in the buffer beside it goes
+  /// to dead letters.
+  pub(crate) fn with_cell_in_slot<R>(&self, change: impl FnOnce(&mut C) -> R) -> Option<R> {
+    self.cell.with_cell_mut(|seat| change(seat), |mut seat| self.route_rest(&mut seat))
+  }
+}
 
 // What the executor reads and changes on the actor while it is in its slot.
 // Each method answers `None` when the actor is out or closed. Values that
 // leave the slot are handed back to the caller, which drops them after the
 // borrow ends.
 impl Mailbox<ActorCell> {
-  /// Runs `change` on the actor in the slot. When the mailbox closes meanwhile,
-  /// the actor is dropped once the borrow has ended.
-  fn with_cell_in_slot<R>(&self, change: impl FnOnce(&mut ActorCell) -> R) -> Option<R> {
-    self.cell.with_cell_mut(|seat| change(seat), drop)
-  }
-
   /// Whether the actor in the slot has been created.
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_is_created(&self) -> Option<bool> {

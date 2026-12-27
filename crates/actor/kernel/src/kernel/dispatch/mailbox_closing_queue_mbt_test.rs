@@ -324,7 +324,7 @@ impl ClosingDriver {
 
   fn take_message(&mut self) {
     self.runner = Runner::Running;
-    let Some(envelope) = self.mailbox.queue.dequeue() else {
+    let Some(envelope) = self.mailbox.queue.dequeue(None) else {
       self.reached.drained_under_the_run.fetch_add(self.drained.len(), Ordering::Relaxed);
       return;
     };

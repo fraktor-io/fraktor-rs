@@ -151,6 +151,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
+use crate::kernel::dispatch::mailbox::Refused;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
@@ -6991,5 +6992,13 @@ impl MailboxCell for ActorCell {
   ) {
     let recipient = self.self_ref();
     shared.route_drained_system_message(message, recipient);
+  }
+
+  fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
+    let recipient = self.self_ref();
+    match mailbox.executor().and_then(|executor| executor.system_tables()) {
+      | Some(shared) => shared.publish_envelopes_to_dead_letters(rest, &recipient),
+      | None => mailbox.route_refused_all(Refused::Late(rest), &recipient),
+    }
   }
 }

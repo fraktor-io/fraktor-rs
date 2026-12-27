@@ -52,6 +52,7 @@ use crate::kernel::{
     pool::{DispatcherPool, ExecutorLink, LazyDispatcherExecutor, PoolAttachment, SecondRefusal},
     RunLimits, SystemMessage,
   },
+  execution_host,
   executor::children::ActorNode,
   message::Envelope,
   sync::{
@@ -72,7 +73,7 @@ pub(crate) use final_drain::FinalDrain;
 pub(crate) use handled_run::HandledRun;
 pub(crate) use next::Next;
 use offer::Offer;
-use own_queue::{MailboxQueue, Seat};
+use own_queue::{MailboxQueue, OwnConsumer, OwnQueue, Seat};
 use processing_guard::ProcessingGuard;
 pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
@@ -153,6 +154,9 @@ pub(crate) struct Mailbox<C> {
   calling_enqueues: AtomicUsize,
   /// Lock-free atomic slot owning the actor cell while no run holds it.
   cell: CellSlot<Seat<C>>,
+  /// The consumer of the mailbox's own queue while the run handles system messages.
+  /// One of these may stop the actor, and the close then drains the buffer as well.
+  lent: CellSlot<OwnConsumer>,
   /// Lock-free startup cutover state for a router head mailbox.
   routing: RoutingStartup,
   /// The last drain of the queue, by [`close`](Self::close).
@@ -234,6 +238,16 @@ impl<C: MailboxCell> Mailbox<C> {
     Self::with_queue(None, MailboxQueue::shared(queue), None, limits, executor, refused_route)
   }
 
+  /// The same with a default queue that the mailbox shares with nobody.
+  pub(crate) fn for_actor_with_own_queue(
+    queue: OwnQueue,
+    limits: RunLimits,
+    executor: Weak<ManualExecutor<C>>,
+    refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+  ) -> Self {
+    Self::with_queue(None, MailboxQueue::Own(queue), None, limits, executor, refused_route)
+  }
+
   fn with_queue(
     cell: Option<C>,
     queue: MailboxQueue,
@@ -250,7 +264,8 @@ impl<C: MailboxCell> Mailbox<C> {
       ctd_lock: super::calling_thread::CallingThreadLock::new(),
       resume_owner: AtomicUsize::new(usize::MAX),
       calling_enqueues: AtomicUsize::new(0),
-      cell: CellSlot::new(cell.map(|cell| Box::new(Seat::new(cell)))),
+      cell: CellSlot::new(cell.map(|cell| Box::new(Seat::new(cell, queue.take_consumer())))),
+      lent: CellSlot::new(None),
       routing: RoutingStartup::open(),
       final_drain: FinalDrain::new(),
       system: AtomicList::new(),
@@ -857,11 +872,12 @@ impl<C: MailboxCell> Mailbox<C> {
     self
   }
 
-  /// Says whether the queue is this mailbox's own and runs nothing of the
-  /// user's when it takes an envelope.
+  /// Says whether a queue behind [`MessageQueue`] is this mailbox's own all the same and
+  /// runs nothing of the user's when it takes an envelope. An [`OwnQueue`] always is.
   pub(crate) fn with_plain_queue(mut self, has_plain_queue: bool) -> Self {
-    let MailboxQueue::Shared { is_plain, .. } = &mut self.queue;
-    *is_plain = has_plain_queue;
+    if let MailboxQueue::Shared { is_plain, .. } = &mut self.queue {
+      *is_plain = has_plain_queue;
+    }
     self
   }
 
@@ -967,14 +983,41 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Puts the actor into its slot for the first time, before anybody else
   /// knows the mailbox, or drops it if the mailbox has closed.
   pub(crate) fn install_cell(&self, cell: C) {
-    self.put_back_cell(Box::new(Seat::new(cell)));
+    self.put_back_cell(Box::new(Seat::new(cell, self.queue.take_consumer())));
   }
 
   /// Returns the actor cell to its atomic slot. If the mailbox closed while
-  /// the cell was out, leaves the slot closed and hands the cell back so the
-  /// caller drops it.
+  /// the cell was out, leaves the slot closed, takes what is left in the buffer
+  /// to dead letters, and hands the cell back so the caller drops it.
   pub(crate) fn release_cell(&self, cell: Box<Seat<C>>) -> Option<Box<Seat<C>>> {
-    self.cell.release(cell)
+    let mut seat = self.cell.release(cell)?;
+    self.route_rest(&mut seat);
+    Some(seat)
+  }
+
+  /// Takes what is left in the buffer beside the actor of a closed mailbox to dead
+  /// letters. The close drained the lists alone, because the actor was out: in a run, or
+  /// with somebody who borrowed it (`Mailbox.scala:354-370`).
+  fn route_rest(&self, seat: &mut Seat<C>) {
+    let rest = seat.take_consumer().map(|consumer| consumer.into_rest()).unwrap_or_default();
+    if !rest.is_empty() {
+      execution_host::ignore_unwind(|| seat.route_closed_messages(self, rest));
+    }
+  }
+
+  /// Lends the consumer in `seat` to the mailbox, where a close finds it. A mailbox that
+  /// has closed already leaves it in the seat.
+  fn lend_consumer(&self, seat: &mut Seat<C>) {
+    if let Some(unlent) = seat.take_consumer().and_then(|consumer| self.lent.release(consumer)) {
+      seat.put_consumer(unlent);
+    }
+  }
+
+  /// Takes the consumer back, unless a close has it.
+  fn take_consumer_back(&self, seat: &mut Seat<C>) {
+    if let AcquireCell::Acquired(consumer) = self.lent.acquire() {
+      seat.put_consumer(consumer);
+    }
   }
 
   /// Returns whether the actor is in its slot.

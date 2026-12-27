@@ -16,6 +16,8 @@
 
 //! What a mailbox runs: the actor's side of a run.
 
+use alloc::vec::Vec;
+
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::SystemMessage;
@@ -55,5 +57,11 @@ pub(crate) trait MailboxCell: Send + Sized + 'static {
     message: SystemMessage,
   ) {
     drop(message);
+  }
+
+  /// Takes to dead letters what a run had taken off its mailbox's queue and not handled
+  /// when somebody else closed the mailbox.
+  fn route_closed_messages(&mut self, mailbox: &Mailbox<Self>, rest: Vec<Envelope>) {
+    rest.into_iter().for_each(|envelope| mailbox.route_refused(envelope));
   }
 }

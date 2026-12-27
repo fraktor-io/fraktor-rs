@@ -370,7 +370,7 @@ impl AdmissionDriver {
     if !self.mailbox.status.should_process_message() {
       return Err(io::Error::other("the model takes a message the status refuses").into());
     }
-    let envelope = self.mailbox.queue.dequeue().ok_or_else(|| io::Error::other("the real queue is empty"))?;
+    let envelope = self.mailbox.queue.dequeue(None).ok_or_else(|| io::Error::other("the real queue is empty"))?;
     let who = named(&envelope)?;
     if self.queue.first() != Some(&who) {
       return Err(io::Error::other(format!("the real queue handed out {who} out of order")).into());
