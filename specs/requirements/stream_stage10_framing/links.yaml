@@ -432,8 +432,6 @@ source_cases:
   case: respect backpressure
   scenarios:
   - SCN-SFR-004
-  gaps:
-  - GAP-SFR-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/ByteStringParserSpec.scala
   case: continue parsing with multistep parsing logic if step doesn't produce element
   scenarios:
@@ -450,8 +448,4 @@ source_cases:
   case: fail eagerly on truncation
   scenarios:
   - SCN-SFR-004
-gaps:
-- id: GAP-SFR-003
-  kind: cross-issue-dependency
-  issue: '#75'
-  note: respect backpressure は Source.repeat と throttle（ThrottleMode.Enforcing・Shaping）を使う。段 6（#1893）の後で移植する
+gaps: []

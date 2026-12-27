@@ -16,6 +16,10 @@
 
 //! Materialized value combinators (`Materialization.scala:23-32`).
 
+use core::any::Any;
+
+use fraktor_stream_kernel_domain::traversal::KeepKind;
+
 use super::NotUsed;
 
 /// Standard materialized-value combination functions (`Keep.left`, `Keep.right`, `Keep.both`, `Keep.none`).
@@ -45,5 +49,24 @@ impl Keep {
   #[must_use]
   pub fn none<L, R>(_left: L, _right: R) -> NotUsed {
     NotUsed
+  }
+
+  /// Returns which of the functions above `combine` is, or `None` for any other function
+  /// (`combine eq Keep.left`, `BidiFlow.scala:75-90`).
+  ///
+  /// A function item has a type of its own, so its type tells which function it is.
+  pub(crate) fn kind_of<L: 'static, R: 'static>(combine: &impl Any) -> Option<KeepKind> {
+    let id = combine.type_id();
+    if id == Self::left::<L, R>.type_id() {
+      Some(KeepKind::Left)
+    } else if id == Self::right::<L, R>.type_id() {
+      Some(KeepKind::Right)
+    } else if id == Self::both::<L, R>.type_id() {
+      Some(KeepKind::Both)
+    } else if id == Self::none::<L, R>.type_id() {
+      Some(KeepKind::None)
+    } else {
+      None
+    }
   }
 }

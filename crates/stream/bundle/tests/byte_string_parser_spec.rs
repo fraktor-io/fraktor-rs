@@ -16,21 +16,26 @@
 
 //! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/ByteStringParserSpec.scala`
 //! (#1900).
-//!
-//! `respect backpressure` (`ByteStringParserSpec.scala:38`) needs `Source.repeat` and `throttle`
-//! (#1893); it is not ported (`GAP-SFR-003`).
 
 extern crate fraktor_actor;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  io::{ByteReader, ByteStringParserStage, IllegalStateError, NextParseStep, ParseError, ParseResult, ParseStep},
+use fraktor_stream_kernel::{
+  async_time::throttle::{RateExceededError, ThrottleMode, ThrottleStage},
+  kernel::{
+    attributes::Attributes,
+    error::StreamError,
+    io::{ByteReader, ByteStringParserStage, IllegalStateError, NextParseStep, ParseError, ParseResult, ParseStep},
+    operators::FlowStage,
+    stage::{CreateContext, MaterializationEnv},
+  },
 };
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::{
+  async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal},
+  LinearStreamProbe,
+};
 
 struct ReadHeader;
 struct ReadData;
@@ -52,6 +57,69 @@ impl ParseStep<ByteString> for ReadData {
 
 fn bs(bytes: &[u8]) -> ByteString {
   ByteString::from_array(bytes, 0, bytes.len())
+}
+
+struct Chunker;
+
+impl ParseStep<ByteString> for Chunker {
+  fn parse(&mut self, reader: &mut ByteReader) -> Result<ParseResult<ByteString>, ParseError> {
+    Ok(ParseResult::new(Some(reader.take(2)?), NextParseStep::Same))
+  }
+}
+
+fn throttle(chain: AsyncTimeChain, mode: ThrottleMode) -> AsyncTimeChain {
+  let stage = ThrottleStage::<ByteString>::per_element(1000, Duration::from_secs(1), 10, mode).expect("a valid rate");
+  chain.via(|id, input, output, registry| stage.build_stage_logic(id, input, output, registry).expect("the throttle"))
+}
+
+fn chunk(chain: AsyncTimeChain) -> AsyncTimeChain {
+  let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+  chain.via(|_, input, output, _| {
+    let stage = ByteStringParserStage::new(|| Chunker);
+    stage.create_logic_and_materialized_value(input, output, &CreateContext::new(&attributes, &env)).expect("chunker").0
+  })
+}
+
+/// `runWith(Sink.ignore)`: requests everything and returns how many frames arrived before the end, for
+/// which the original waits 5 seconds. The clock of the probe is virtual, so the test never sleeps.
+fn run_ignoring(mut probe: AsyncTimeProbe<ByteString, ByteString>) -> (usize, Result<(), StreamError>) {
+  probe.request(u64::MAX / 2);
+  let mut frames = 0;
+  loop {
+    match probe.next_signal_within(Duration::from_secs(5).saturating_sub(probe.elapsed())) {
+      | Some(AsyncTimeSignal::Next(_)) => frames += 1,
+      | Some(AsyncTimeSignal::Complete) => return (frames, Ok(())),
+      | Some(AsyncTimeSignal::Error(error)) => return (frames, Err(error)),
+      | None => panic!("the stream did not end within 5 seconds, after {frames} frames"),
+    }
+  }
+}
+
+/// `Source.repeat(ByteString("abcd")).take(500)`: neither operator is ported, and a source of 500 equal
+/// elements emits the same ones on demand.
+fn repeated_chunks() -> Vec<Result<ByteString, StreamError>> {
+  vec![Ok(ByteString::from_string("abcd")); 500]
+}
+
+// The chunker produces two frames for one incoming 4 byte chunk. Hence, the rate on the incoming
+// side of the chunker should only be half than on its outgoing side.
+#[test]
+fn respect_backpressure() {
+  let probe = AsyncTimeProbe::from_elements(repeated_chunks(), |chain| {
+    throttle(chunk(throttle(chain, ThrottleMode::Enforcing)), ThrottleMode::Shaping)
+  });
+  let (frames, end) = run_ignoring(probe);
+  assert!(end.is_ok(), "the chunker pulled faster than its downstream: {end:?}");
+  assert_eq!(frames, 1000);
+}
+
+/// Without the slow downstream the chunker pulls faster than the enforced rate, so the throttle of
+/// `respect_backpressure` does notice a parser that ignores the demand.
+#[test]
+fn enforced_rate_fails_without_backpressure() {
+  let probe = AsyncTimeProbe::from_elements(repeated_chunks(), |chain| chunk(throttle(chain, ThrottleMode::Enforcing)));
+  let (_, end) = run_ignoring(probe);
+  assert!(end.expect_err("nothing slows the source down").downcast_ref::<RateExceededError>().is_some());
 }
 
 #[test]

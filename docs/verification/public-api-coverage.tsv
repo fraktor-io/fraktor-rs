@@ -2132,6 +2132,7 @@ pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::wraps_in_own_turn(self
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::is_depleted(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::needs_bytes(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::traversal::BidiAtopIdentity::decide(left_is_identity: bool, right_is_identity: bool, keep: Option<KeepKind>) -> BidiAtopStrategy	stream-bidi-atop-identity
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::exit_to_parent(self, child_consumed: u32) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::local_in_slot(self, global_offset: u32) -> Option<u32>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::traversal::IslandCursor::new(island_id: u32, global_base: u32) -> Self	gap-stream-domain
@@ -2972,6 +2973,7 @@ pub enum fraktor_stream_kernel_domain::tls::TlsFlushWrap	data-value
 pub enum fraktor_stream_kernel_domain::tls::TlsPhase	data-value
 pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapHandshake	data-value
 pub enum fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus	data-value
+pub enum fraktor_stream_kernel_domain::traversal::BidiAtopStrategy	stream-bidi-atop-identity
 pub enum fraktor_stream_kernel_domain::traversal::KeepKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::traversal::MatOpKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::traversal::WireLocality	gap-stream-domain
@@ -7325,8 +7327,8 @@ pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::new(id: u64
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::try_abort(&mut self, error: StreamError)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_interpreter(id: u64, name: impl Into<String>, interpreter: GraphInterpreter) -> Self	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_timers(mut self, timers: StageTimerRegistry) -> Self	stream-actor-graph-interpreter-driver
-pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop<A: 'static, B: 'static, N: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>) -> BidiFlow<I1, A, B, O2, M>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop_mat<A: 'static, B: 'static, N: Send + 'static, R: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>, combine: impl Fn(M, N) -> R + Send + Sync + 'static) -> BidiFlow<I1, A, B, O2, R>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop<A: 'static, B: 'static, N: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>) -> BidiFlow<I1, A, B, O2, M>	stream-bidi-atop-identity
+pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::atop_mat<A: 'static, B: 'static, N: Send + 'static, R: Send + 'static>(self, next: BidiFlow<O1, A, B, I2, N>, combine: impl Fn(M, N) -> R + Send + Sync + 'static) -> BidiFlow<I1, A, B, O2, R>	stream-bidi-atop-identity
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::coupled() -> Self	stream-bidi-coupled-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::from_flows<L: Send + 'static, R: Send + 'static>(top: GraphFlow<I1, O1, L>, bottom: GraphFlow<I2, O2, R>) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::BidiFlow::from_flows_mat<L: Send + 'static, R: Send + 'static>(top: GraphFlow<I1, O1, L>, bottom: GraphFlow<I2, O2, R>, combine: impl Fn(L, R) -> M + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -7377,7 +7379,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFlow::join_bidi_mat<A: 'st
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFlow::join_mat<N: Send + 'static, V: Send + 'static>(self, next: GraphFlow<O, I, N>, combine: impl Fn(M, N) -> V + Send + Sync + 'static) -> GraphFragment<(), V>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFlow::via<R: 'static, N: Send + 'static>(self, next: GraphFlow<O, R, N>) -> GraphFlow<I, R, M>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFlow::via_mat<R: 'static, N: Send + 'static, V: Send + 'static>(self, next: GraphFlow<O, R, N>, combine: impl Fn(M, N) -> V + Send + Sync + 'static) -> GraphFlow<I, R, V>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_attributes(mut self, attributes: Attributes) -> Self	stream-graph-dsl-async-islands
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_attributes(self, attributes: Attributes) -> Self	stream-graph-dsl-async-islands
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_to(&self, builder: &mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::add_with_attributes(&self, builder: &mut GraphDsl, inherited: &Attributes) -> Result<(S, Mat<M>), GraphWiringError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::async_boundary(self) -> Self	stream-graph-dsl-async-islands
@@ -7387,7 +7389,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::from_stage<G: Gr
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::map_materialized_value<N: Send + 'static>(self, map: impl Fn(M) -> N + Send + Sync + 'static) -> GraphFragment<S, N>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name: impl Into<String>) -> Self	stream-graph-fragment-composition
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::with_attributes(self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::create_logic_and_materialized_value(&self, in_connections: Vec<usize>, out_connections: Vec<usize>, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) -> usize	gap-stream-runtime
@@ -11170,6 +11172,13 @@ pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferOverflow	d
 pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::BufferUnderflow	data-value
 pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Closed	data-value
 pub fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::Ok	data-value
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ComposeBoth	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapLeftToNotUsed	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapLeftWithCombine	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapRightToNotUsed	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::MapRightWithCombine	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ReturnLeft	stream-bidi-atop-identity
+pub fraktor_stream_kernel_domain::traversal::BidiAtopStrategy::ReturnRight	stream-bidi-atop-identity
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::global_base: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::island_id: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::traversal::IslandCursor::skipped_slots: u32	gap-stream-domain
@@ -13032,6 +13041,7 @@ pub struct fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy	stream-tcp-coale
 pub struct fraktor_stream_kernel_domain::tls::RecordHeader	data-value
 pub struct fraktor_stream_kernel_domain::tls::TlsDrainState	data-value
 pub struct fraktor_stream_kernel_domain::tls::TlsTransportInput	data-value
+pub struct fraktor_stream_kernel_domain::traversal::BidiAtopIdentity	stream-bidi-atop-identity
 pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::MatStackDelta	gap-stream-domain

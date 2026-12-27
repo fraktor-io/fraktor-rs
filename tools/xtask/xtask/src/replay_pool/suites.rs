@@ -92,6 +92,8 @@ pub(super) const SUITES: &[Suite] = &[
       "-p",
       "fraktor-stream-kernel",
       "--test",
+      "bidi_atop_identity_mbt_test",
+      "--test",
       "map_async_slot_pool_mbt_test",
       "--test",
       "pending_islands_timer_pruning_mbt_test",
