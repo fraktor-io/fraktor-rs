@@ -330,6 +330,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "bounded_blocking_queue_refusal_mbt_test",
       "--test",
+      "malformed_selection_mbt_test",
+      "--test",
       "module_dispatchers_mbt_test",
       "--test",
       "deploy_fallback_mbt_test",

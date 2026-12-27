@@ -4840,12 +4840,13 @@ impl SharedTables {
   }
 
   /// Resolves the rest of a selection that `cell` received
-  /// (`ActorCell.receiveSelection`, `ActorCell.scala:603-607`).
+  /// (`ActorCell.receiveSelection`, `ActorCell.scala:603-607`). An element that
+  /// is no name fails the cell, as an exception out of `receiveSelection` does.
   fn invoke_selection(&self, cell: &ActorCell, selection: &ActorSelectionMessage, sender: &ActorRef) -> HookOutcome {
     let _frame = CellFrame::enter(cell.activity());
     let anchored = self.anchored_selection(cell.self_ref(), Vec::new());
     run_actor_hook(self.failure_catcher(), false, || {
-      anchored.resume(&self.tree, selection, sender.clone());
+      anchored.resume(&self.tree, selection, sender.clone())?;
       Ok(())
     })
   }
