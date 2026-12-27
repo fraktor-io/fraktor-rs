@@ -40,6 +40,9 @@ module graph_interpreter_hoisted_catch_impl {
   // fraktor-added: `SyncProcessingLimit` of `Island`: two shell batches and a rest.
   pure val SYNC_LIMIT = 40
 
+  // fraktor-added: a graph that logged nothing.
+  pure val NO_LOGS: Logs = { starting: false, portEvent: false, stopping: false }
+
   // fraktor-added: the stages that the interpreter runs.
   type Subject = Mapped | Folded | Paired | Concat | Stateful | Iterated | Own | Relay | Chased | Eager | Island
 
@@ -102,9 +105,6 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: names the step for the replay.
   var lastAction: Action
-
-  // fraktor-added: a graph that logged nothing.
-  pure val NO_LOGS: Logs = { starting: false, portEvent: false, stopping: false }
 
   // fraktor-added: the logs with one more.
   pure def withLog(logs: Logs, moment: contract::Moment): Logs = {
