@@ -4698,12 +4698,14 @@
   },
   "std-timed-wait": {
     "mbt": [
-      "std-timed-wait"
+      "std-timed-wait",
+      "tokio-timed-wait"
     ],
     "quint": [
-      "crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt#invariant"
+      "crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt#invariant",
+      "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt#invariant"
     ],
-    "scope": "WakeSignal::wait_timeout ends with WaitOutcome::Signaled when the signal is raised before the limit, also by a task of the same one-worker fork-join pool, and with WaitOutcome::TimedOut otherwise. A raise before the wait is kept for one wait. A signal that keeps the default method returns CannotBlock at once. The std-timed-wait MBT replays these steps on the signal of StdExecutionHost, a real ForkJoinExecutor, and a signal with the default method, and rejects a starved task, a timeout answered as a signal, a raise taken twice, and a refusal answered as a timeout. TokioSignal, EmbassyWakeSignal, and HostWakeSignal are covered by tests only."
+    "scope": "WakeSignal::wait_timeout ends with WaitOutcome::Signaled when the signal is raised before the limit, also by a task of the same one-worker fork-join pool, and with WaitOutcome::TimedOut otherwise. A raise before the wait is kept for one wait. A signal that keeps the default method returns CannotBlock at once. The std-timed-wait MBT replays these steps on the signal of StdExecutionHost, a real ForkJoinExecutor, and a signal with the default method, and rejects a starved task, a timeout answered as a signal, a raise taken twice, and a refusal answered as a timeout. The tokio-timed-wait MBT replays TokioSignal on a plain thread, a current-thread runtime, the one worker of a multi-thread runtime, and a spawn_blocking thread, and rejects a wait that blocks a runtime thread, a refusal that takes the raise, a refusal answered as a timeout, and a raise taken twice. EmbassyWakeSignal and HostWakeSignal are covered by tests only."
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",

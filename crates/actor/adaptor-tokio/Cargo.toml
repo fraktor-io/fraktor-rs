@@ -27,6 +27,10 @@ path = "tests/tokio_dispatcher_allocation_test.rs"
 name = "tokio_tick_driver_mbt_test"
 path = "tests/tokio_tick_driver_mbt_test.rs"
 
+[[test]]
+name = "tokio_timed_wait_mbt_test"
+path = "tests/tokio_timed_wait_mbt_test.rs"
+
 [lints]
 workspace = true
 

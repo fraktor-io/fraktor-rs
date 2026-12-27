@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_timed_wait_contract.qnt",
+  "source": "crates/actor/adaptor-tokio/tests/tokio_timed_wait_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "tokio_timed_wait_mbt_test",
+  "job": "quint",
+  "step": "Tokio adaptor MBT",
+  "test": "tokio_timed_wait_rejects_each_mutant"
+}
