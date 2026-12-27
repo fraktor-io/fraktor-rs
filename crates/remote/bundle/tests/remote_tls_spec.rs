@@ -37,6 +37,7 @@ mod remote_stream {
   mod outbound;
   mod outbound_replay;
   mod outbound_starts;
+  mod outbound_wire;
   mod peer;
   mod probes;
   mod replay;
