@@ -2024,6 +2024,7 @@ pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_l
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::evaluate(actor_stopped: bool, current_limit: u32, has_pending_work: bool, was_resume_pending: bool) -> Self	stream-actor-graph-interpreter-driver
 pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::is_resume_pending(self) -> bool	stream-actor-graph-interpreter-driver
+pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::must_remove_queued_resume(has_limit: bool, resume_scheduled: bool, popped_own_short_circuit_resume: bool) -> bool	stream-actor-graph-interpreter-driver
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
@@ -2031,6 +2032,8 @@ pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::interp
 pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::remaining_actor_quota(actor_limit: u32, interpreter_limit: u32, remaining: u32) -> u32	stream-shell-event-budget
 pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::shell_event_limit(input_buffer_max: u32) -> u32	stream-shell-event-budget
 pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::should_yield_turn(remaining_quota: u32) -> bool	stream-shell-event-budget
+pub const fn fraktor_stream_kernel_domain::interpreter::StagePanicDecision::classify(moment: StagePanicMoment, active_stage_present: bool, silent_stop_allowed: bool) -> Self	stream-stage-panic-decision
+pub const fn fraktor_stream_kernel_domain::interpreter::StagePanicDecision::verdict(self) -> StagePanicVerdict	stream-stage-panic-decision
 pub const fn fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::is_normal_cancellation(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::resolve(self, cause: CancelCauseKind) -> StageOutcome	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::new() -> Self	gap-stream-domain
@@ -2877,6 +2880,8 @@ pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-inp
 pub enum fraktor_stream_kernel_domain::graph_ops::PartitionTarget	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::PriorityPick	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::WireTapBranch	stream-wire-tap-branch-decision
+pub enum fraktor_stream_kernel_domain::interpreter::StagePanicMoment	stream-stage-panic-decision
+pub enum fraktor_stream_kernel_domain::interpreter::StagePanicVerdict	stream-stage-panic-decision
 pub enum fraktor_stream_kernel_domain::lifecycle::CancelCauseKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
@@ -10819,6 +10824,13 @@ pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::limit: u32	gap-strea
 pub fraktor_stream_kernel_domain::interpreter::ChaseBudget::remaining: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::EventBudget::limit: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::interpreter::EventBudget::processed: u32	gap-stream-domain
+pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::AsyncCallback	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PortEvent	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PostStop	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicMoment::PreStart	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::FailSilently	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::LogAndFail	stream-stage-panic-decision
+pub fraktor_stream_kernel_domain::interpreter::StagePanicVerdict::ReThrow	stream-stage-panic-decision
 pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::Failure	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::NoMoreElementsNeeded	gap-stream-domain
 pub fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::StageWasCompleted	gap-stream-domain
@@ -12700,6 +12712,7 @@ pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-dom
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::ShellEventBudget	stream-shell-event-budget
+pub struct fraktor_stream_kernel_domain::interpreter::StagePanicDecision	stream-stage-panic-decision
 pub struct fraktor_stream_kernel_domain::lifecycle::DelayedCancellation	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain

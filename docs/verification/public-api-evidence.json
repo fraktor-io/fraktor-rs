@@ -5007,13 +5007,17 @@
       "tools/lean/product/StreamDriverResume/Proofs.lean#stopped_clears_resume_pending",
       "tools/lean/product/StreamDriverResume/Proofs.lean#exhausted_budget_with_pending_work_arms_resume",
       "tools/lean/product/StreamDriverResume/Proofs.lean#positive_budget_preserves_resume_pending",
-      "tools/lean/product/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending"
+      "tools/lean/product/StreamDriverResume/Proofs.lean#no_pending_work_preserves_resume_pending",
+      "tools/lean/product/StreamDriverResume/Proofs.lean#queued_resume_is_removed_iff",
+      "tools/lean/product/StreamDriverResume/Proofs.lean#queued_resume_decision_is_total"
     ],
     "mbt": [
-      "stream-actor-graph-interpreter-driver"
+      "stream-actor-graph-interpreter-driver",
+      "stream-graph-interpreter-hoisted-catch"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt#invariant"
+      "crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt#invariant",
+      "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
     ],
     "scope": "ActorGraphInterpreter runtime driver hosting GraphInterpreter shells via StreamMaterializer, automatically driving AsyncCallback inputs, StageTimerRegistry fire_due timers, ActorOutputBoundary demand/cancel hooks, SyncProcessingLimit Resume turns, and abrupt shutdown aborts."
   },
@@ -6374,6 +6378,22 @@
       "crates/stream/kernel/specs/interface/stage_error_log_contract.qnt#invariant"
     ],
     "scope": "The logs of a stage that fails in preStart, in a port event or in postStop: whether each error is logged, and at the failure level of the LogLevels attribute that StageLogic::set_attributes stored, with the cause that LogPublisher::warning_with_cause carries at Warning. The cancellation strategy that set_attributes derives is outside this scope."
+  },
+  "stream-stage-panic-decision": {
+    "lean": [
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_without_a_stage_is_rethrown",
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_pre_start_or_post_stop_is_logged",
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_async_callback_is_silent",
+      "tools/lean/product/StreamDomain/StagePanic.lean#panic_in_port_event_is_silent_iff_allowed",
+      "tools/lean/product/StreamDomain/StagePanic.lean#only_a_port_event_reads_the_silent_stop"
+    ],
+    "mbt": [
+      "stream-graph-interpreter-hoisted-catch"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/impl/graph_interpreter_hoisted_catch_impl.qnt#invariant"
+    ],
+    "scope": "What the graph interpreter does about a panic in the code of a stage: a panic without a running stage goes on, one of preStart or postStop is logged, one of an async callback fails the stage without a log, and one of a port event is logged unless a supervised function under Supervision.Stop panicked."
   },
   "stream-stage-timer-cadence": {
     "lean": [
