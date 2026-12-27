@@ -4,3 +4,5 @@ import DeploySetting.ShadowingSpec
 import DeploySetting.ShadowingProofs
 import DeploySetting.MergeSpec
 import DeploySetting.MergeProofs
+import DeploySetting.RetentionSpec
+import DeploySetting.RetentionProofs

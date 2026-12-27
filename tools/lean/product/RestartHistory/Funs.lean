@@ -2580,6 +2580,55 @@ def actor.selection_anchor.SelectionAnchor.for_unparseable
   : Result actor.selection_anchor.SelectionAnchor := do
   ok actor.selection_anchor.SelectionAnchor.DeadLetters
 
+/-- [fraktor_actor_kernel_domain::actor::setting_retention::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 30:9-30:14
+    Visibility: public -/
+def actor.setting_retention.SettingRetention.Insts.CoreCloneClone.clone
+  (self : actor.setting_retention.SettingRetention) :
+  Result actor.setting_retention.SettingRetention
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_retention::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 30:9-30:14 -/
+@[reducible]
+def actor.setting_retention.SettingRetention.Insts.CoreCloneClone :
+  core.clone.Clone actor.setting_retention.SettingRetention := {
+  clone := actor.setting_retention.SettingRetention.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_retention::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 30:16-30:20 -/
+@[reducible]
+def actor.setting_retention.SettingRetention.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.setting_retention.SettingRetention := {
+  cloneInst := actor.setting_retention.SettingRetention.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::setting_retention::{fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention}::decide]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 46:2-58:3
+    Visibility: public -/
+def actor.setting_retention.SettingRetention.decide
+  (written : Option actor.merge_shape.MergeShape) (reads_as_field : Bool) :
+  Result actor.setting_retention.SettingRetention
+  := do
+  match written with
+  | none => ok actor.setting_retention.SettingRetention.Replaced
+  | some ms =>
+    match ms with
+    | actor.merge_shape.MergeShape.Scalar =>
+      if reads_as_field
+      then ok actor.setting_retention.SettingRetention.Kept
+      else ok actor.setting_retention.SettingRetention.Replaced
+    | actor.merge_shape.MergeShape.Object =>
+      if reads_as_field
+      then ok actor.setting_retention.SettingRetention.Kept
+      else ok actor.setting_retention.SettingRetention.Replaced
+    | actor.merge_shape.MergeShape.Substitution =>
+      ok actor.setting_retention.SettingRetention.Kept
+    | actor.merge_shape.MergeShape.DelayedMerge =>
+      ok actor.setting_retention.SettingRetention.Kept
+
 /-- [fraktor_actor_kernel_domain::actor::setting_shadowing::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 30:9-30:14
     Visibility: public -/
