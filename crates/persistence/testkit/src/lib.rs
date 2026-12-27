@@ -32,6 +32,7 @@ use std::{env, time::Duration};
 pub mod fault;
 pub mod kit;
 pub mod memory;
+pub mod state_kit;
 pub mod tck;
 
 const TEST_TIME_FACTOR_ENV: &str = "FRAKTOR_TEST_TIME_FACTOR";

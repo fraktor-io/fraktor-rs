@@ -82,6 +82,17 @@ impl InMemoryDurableStateStore {
     self.lock_state().entries.get(persistence_id).map_or(0, |slot| slot.revision)
   }
 
+  /// `PersistenceTestKitDurableStateStore.clearAll`
+  /// (`PersistenceTestKitDurableStateStore.scala:56-58`).
+  pub(crate) fn clear_all(&self) {
+    self.lock_state().entries.clear();
+  }
+
+  /// Forgets the state and the revision (`PersistenceTestKitDurableStateStore.scala:60-62`).
+  pub(crate) fn clear_by_persistence_id(&self, persistence_id: &str) {
+    self.lock_state().entries.remove(persistence_id);
+  }
+
   fn lock_state(&self) -> MutexGuard<'_, DurableStateStorage> {
     self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
