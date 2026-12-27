@@ -75,9 +75,15 @@ pub(crate) fn dilated(duration: Duration) -> Duration {
 }
 
 /// Runs `test` on a host that answers `Some(usize::MAX)`, the number that names
-/// no context (`ExecutionHost::context_id`). `tools/kernel-test-host` answers so
-/// on a thread of this name.
+/// no context (`ExecutionHost::context_id`).
 pub(crate) fn on_a_host_that_answers_usize_max(test: impl FnOnce() + Send + 'static) {
-  let builder = thread::Builder::new().name("answers-usize-max".into());
-  builder.spawn(test).expect("a thread starts").join().expect("the test passes on the host");
+  spawn_on_a_host_that_answers_usize_max(test).join().expect("the test passes on the host");
+}
+
+/// Starts `body` on a thread for which `tools/kernel-test-host` answers
+/// `Some(usize::MAX)`. The host knows the thread by its name.
+pub(crate) fn spawn_on_a_host_that_answers_usize_max<T: Send + 'static>(
+  body: impl FnOnce() -> T + Send + 'static,
+) -> thread::JoinHandle<T> {
+  thread::Builder::new().name("answers-usize-max".into()).spawn(body).expect("a thread starts")
 }

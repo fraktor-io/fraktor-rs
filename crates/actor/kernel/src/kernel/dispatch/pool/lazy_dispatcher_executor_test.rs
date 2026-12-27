@@ -53,6 +53,8 @@ use fraktor_actor_port::{
 mod lazy_dispatcher_executor_mbt_test;
 // Replays specs/dispatcher_creation.qnt traces on the dispatcher (#1513).
 mod dispatcher_creation_mbt_test;
+// Replays the creation on a host that answers `Some(usize::MAX)` (#2456).
+mod dispatcher_creation_sentinel_mbt_test;
 
 impl LazyDispatcherExecutor {
   /// Returns the number of inhabitants.

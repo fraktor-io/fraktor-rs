@@ -1,0 +1,19 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/dispatcher_creation_sentinel_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/pool/dispatcher_creation_sentinel_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "dispatcher-creation-sentinel-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::pool::lazy_dispatcher_executor::tests::dispatcher_creation_sentinel_mbt_test::dispatcher_creation_sentinel_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

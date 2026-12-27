@@ -7286,6 +7286,47 @@
       "qnt_closure_hash": "55941ead8feaacb546070b3d5a33cbabed82e728af8871755c7f098c9367c48f",
       "itf_json_hash": "50c9a366415a123983e61def49f2ff8a88cc51e989b39d9f91dee998f0860374"
     },
+    "dispatcher_creation_sentinel_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/dispatcher_creation_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/dispatcher_creation_sentinel_boundary/init.itf.json",
+      "kind": "run",
+      "main": "dispatcher_creation_sentinel_boundary",
+      "init": "init",
+      "seed": "0x2456",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "a029fd189aaed63161935259049080d13248674ab753340b1855e8f33e59f275",
+      "itf_json_hash": "9f96eb80594a1f2ed57de47ee2c1276c8979978bbae4656bdd50e3e91ce58a4c"
+    },
+    "dispatcher_creation_sentinel_boundary/mutantStepCallBackIsRefused": {
+      "spec": "crates/actor/kernel/specs/boundary/dispatcher_creation_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/dispatcher_creation_sentinel_boundary/mutantStepCallBackIsRefused.itf.json",
+      "kind": "run",
+      "main": "dispatcher_creation_sentinel_boundary",
+      "init": "init",
+      "step": "mutantStepCallBackIsRefused",
+      "seed": "0x2456",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "a029fd189aaed63161935259049080d13248674ab753340b1855e8f33e59f275",
+      "itf_json_hash": "e10d4ac1623e839fee5f5ea43f501763360247f6f5ba2e05c51612fa2154d3cc"
+    },
+    "dispatcher_creation_sentinel_boundary/mutantStepSecondIsRefused": {
+      "spec": "crates/actor/kernel/specs/boundary/dispatcher_creation_sentinel_boundary.qnt",
+      "trace": "itf-cache/traces/dispatcher_creation_sentinel_boundary/mutantStepSecondIsRefused.itf.json",
+      "kind": "run",
+      "main": "dispatcher_creation_sentinel_boundary",
+      "init": "init",
+      "step": "mutantStepSecondIsRefused",
+      "seed": "0x2456",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "a029fd189aaed63161935259049080d13248674ab753340b1855e8f33e59f275",
+      "itf_json_hash": "0dcbbdf04d5f07a41df652084f29a6b952eae31526596951dbe2064804a6b313"
+    },
     "dispatcher_direct_run_impl/boxRunsNothingTest": {
       "spec": "crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt",
       "trace": "itf-cache/traces/dispatcher_direct_run_impl/boxRunsNothingTest.itf.json",
