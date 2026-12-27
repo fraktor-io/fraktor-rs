@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! One outstanding request per materialization. An empty live page keeps its pull.
+//! A finite query looks for its end after the last buffered row, whatever the demand.
 
 use alloc::{boxed::Box, collections::VecDeque, task::Wake, vec::Vec};
 use core::{
@@ -86,7 +87,7 @@ struct Driver<T, C: Resume, F> {
   delivered: u64,
   generation: u64,
   rows: VecDeque<(T, C::Token, bool)>,
-  pending: Option<(Pin<Box<F>>, Waker)>,
+  pending: Option<(Pin<Box<F>>, Waker, AsyncCallback<u64>)>,
   timers: Option<StageTimers>,
 }
 
@@ -100,27 +101,35 @@ where
     if !cx.is_available_out(OUT) || self.pending.is_some() {
       return Ok(());
     }
+    self.advance(callback);
+    match self.phase {
+      | QueryCursor::Fetching(generation) => self.poll(cx, generation),
+      | _ => self.emit(cx, callback),
+    }
+  }
+
+  /// Uses the buffered rows, or starts a read when there are none.
+  fn advance(&mut self, callback: &AsyncCallback<u64>) {
     self.generation = self.generation.wrapping_add(1);
     self.phase = self.phase.on_pull(self.rows.len(), self.generation);
     if let QueryCursor::Fetching(generation) = self.phase {
       let limit = QueryCursor::limit(self.settings.page_size.get());
       let wake = Waker::from(Arc::new(PageWake(callback.clone(), generation)));
-      self.pending = Some((Box::pin((self.read)(self.cursor.clone(), limit)), wake));
-      return self.poll(cx, generation);
+      self.pending = Some((Box::pin((self.read)(self.cursor.clone(), limit)), wake, callback.clone()));
     }
-    self.emit(cx)
   }
 
   fn poll(&mut self, cx: &mut StageContext<'_>, generation: u64) -> Result<(), StreamError> {
-    if !self.phase.accepts(generation) || !cx.is_available_out(OUT) {
+    if !self.phase.accepts(generation) {
       return Ok(());
     }
-    let Some((future, waker)) = self.pending.as_mut() else {
+    let Some((future, waker, callback)) = self.pending.as_mut() else {
       return Ok(());
     };
     let Poll::Ready(page) = future.as_mut().poll(&mut Context::from_waker(waker)) else {
       return Ok(());
     };
+    let callback = callback.clone();
     self.pending = None;
     self.rows = page.map_err(StreamError::from_error)?;
     self.phase = self.phase.on_page_received(generation, self.rows.len(), self.settings.page_size.get(), self.live);
@@ -134,18 +143,27 @@ where
       },
       | QueryCursor::Failed => return Err(StreamError::from_message("read journal exceeded page size")),
       | QueryCursor::Completed => cx.complete_stage(),
-      | _ => return self.emit(cx),
+      | _ => return self.emit(cx, &callback),
     }
     Ok(())
   }
 
-  fn emit(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+  fn emit(&mut self, cx: &mut StageContext<'_>, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
+    if !cx.is_available_out(OUT) {
+      return Ok(());
+    }
     if let Some((element, token, upper)) = self.rows.pop_front() {
       cx.push(OUT, element).map_err(StreamError::from_protocol)?;
       self.cursor.commit(token);
       (self.phase, self.delivered) = self.phase.on_deliver(self.delivered, upper);
       if self.phase == QueryCursor::Completed {
         cx.complete_stage();
+      } else if self.phase.reads_ahead(self.rows.len(), self.live) {
+        self.advance(callback);
+        // Poll in a later turn, so that a failed read cannot discard the row pushed in this one.
+        if let Some((_, waker, _)) = &self.pending {
+          waker.wake_by_ref();
+        }
       }
     }
     Ok(())

@@ -1300,8 +1300,30 @@ def query_cursor.QueryCursor.on_deliver
   | query_cursor.QueryCursor.Failed =>
     ok (query_cursor.QueryCursor.Failed, delivered)
 
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::reads_ahead]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 93:2-95:3
+    Visibility: public -/
+def query_cursor.QueryCursor.reads_ahead
+  (self : query_cursor.QueryCursor) (buffered : Std.Usize) (live : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match self with
+    | query_cursor.QueryCursor.Idle => ok true
+    | query_cursor.QueryCursor.Fetching _ => ok false
+    | query_cursor.QueryCursor.EmitBuffered => ok false
+    | query_cursor.QueryCursor.WaitingPoll => ok false
+    | query_cursor.QueryCursor.Completed => ok false
+    | query_cursor.QueryCursor.Cancelled => ok false
+    | query_cursor.QueryCursor.Failed => ok false
+  if b
+  then if buffered = 0#usize
+       then ok (¬ live)
+       else ok false
+  else ok false
+
 /-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::in_range]:
-    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 92:2-94:3
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 99:2-101:3
     Visibility: public -/
 def query_cursor.QueryCursor.in_range
   (next : Std.U64) (row : Std.U64) («end» : Std.U64) : Result Bool := do
@@ -1312,13 +1334,13 @@ def query_cursor.QueryCursor.in_range
   else ok false
 
 /-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::time_based]:
-    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 98:2-100:3
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 105:2-107:3
     Visibility: public -/
 def query_cursor.QueryCursor.time_based (version : Std.U8) : Result Bool := do
   ok (version = 1#u8)
 
 /-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::advances]:
-    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 104:2-106:3
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 111:2-113:3
     Visibility: public -/
 def query_cursor.QueryCursor.advances
   (initial : Bool) (positioned : Bool) (greater : Bool) (opaque_changed : Bool)

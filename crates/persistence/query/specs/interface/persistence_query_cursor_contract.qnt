@@ -8,7 +8,7 @@
 // Both lookup routes run each trace.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByTagQuery.scala:24-56, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByTagQuery.scala:24-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByPersistenceIdQuery.scala:24-44, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByPersistenceIdQuery.scala:24-35, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/PersistenceIdsQuery.scala:23-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentPersistenceIdsQuery.scala:23-30, persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsStage.scala:55-79
+// impl: persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByTagQuery.scala:24-56, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByTagQuery.scala:24-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByPersistenceIdQuery.scala:24-44, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentEventsByPersistenceIdQuery.scala:24-35, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/PersistenceIdsQuery.scala:23-34, persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/CurrentPersistenceIdsQuery.scala:23-30, persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsStage.scala:55-79, persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdStage.scala:121-143, persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagStage.scala:120-141
 // spec: persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagSpec.scala:137-170, persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByPersistenceIdSpec.scala:175-206, persistence-query/src/test/scala/org/apache/pekko/persistence/query/journal/leveldb/AllPersistenceIdsSpec.scala:65-87
 // Differences: none.
 module persistence_query_cursor_contract {
@@ -17,7 +17,7 @@ module persistence_query_cursor_contract {
 
   // fraktor-added: subscription stimuli recorded for replay.
   type Action = Init | First | Second | Finite | Live | Pending | Cancel | Late | Error | Upper | End | Resume
-    | FollowIds | CreateBelow | CreateBetween
+    | FollowIds | CreateBelow | CreateBetween | Exact
 
   // fraktor-added: the last request and the subscriber's observations.
   type State = { actionName: Action, phase: Phase, emitted: int, cursor: int, ids: List[str] }
@@ -46,6 +46,10 @@ module persistence_query_cursor_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/main/scala/org/apache/pekko/persistence/query/scaladsl/EventsByTagQuery.scala:51-56
   action live = all { state.phase == Idle, state' = observe(Live, Polling, 0) }
+
+  // A finite query ends with its last row when the subscriber requested exactly that many.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-query/src/main/scala/org/apache/pekko/persistence/query/journal/leveldb/EventsByTagStage.scala:120-141
+  action exact = all { state.phase == Idle, state' = observe(Exact, Completed, 1) }
 
   // fraktor-added: the read is outstanding when the subscriber cancels.
   action pending = all { state.phase == Idle, state' = observe(Pending, Reading, 0) }
@@ -84,7 +88,7 @@ module persistence_query_cursor_contract {
   // fraktor-added: closed streams stutter.
   action step: bool = any {
     first, second, resume, pending, finite, live, cancel, late, error, upper,
-    followIds, createBelow, createBetween,
+    followIds, createBelow, createBetween, exact,
     all { Set(Completed, Failed).contains(state.phase), state' = observe(End, state.phase, state.emitted) },
   }
 
@@ -98,6 +102,7 @@ module persistence_query_cursor_contract {
   run cursorTest = init.then(first).then(cancel).then(late).expect(state.cursor == 1)
     .then(init).then(pending).then(cancel).then(late).expect(state.emitted == 0)
     .then(init).then(finite).expect(state.phase == Completed)
+    .then(init).then(exact).expect(state.phase == Completed and state.emitted == 1)
     .then(init).then(live).expect(state.phase == Polling).then(cancel)
     .then(init).then(first).then(second).then(cancel)
     .then(init).then(pending).then(resume).then(cancel)

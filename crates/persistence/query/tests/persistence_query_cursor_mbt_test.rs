@@ -28,6 +28,7 @@ use std::{
     Arc, Mutex,
   },
   task::{Context, Poll, Waker},
+  thread::sleep,
   time::Duration,
 };
 
@@ -128,8 +129,10 @@ impl ReadJournalPort for Port {
   type ChangesFuture<'a> = Ready<Page<ReadJournalChange>>;
 
   fn events_by_persistence_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Self::EventsByIdFuture<'_> {
-    assert_eq!((id, limit), ("a", 2));
-    ready(Ok((from.max(1)..=to.min(3)).take(limit).map(event).collect()))
+    assert_eq!(limit, 2);
+    let stored = if id == "one" { 1 } else { 3 };
+    let row = |n| ReadJournalEnvelope { persistence_id: id.into(), ..event(n) };
+    ready(Ok((from.max(1)..=to.min(stored)).take(limit).map(row).collect()))
   }
 
   fn events_by_tag<'a>(
@@ -150,6 +153,8 @@ impl ReadJournalPort for Port {
       | "Live" if call > 0 => Box::pin(Pending(self)),
       | "Live" | "Finite" => Box::pin(ready(Ok(vec![]))),
       | "Error" => Box::pin(ready(Err(ReadJournalError::Unavailable("offline".into())))),
+      | "Broken" if next > 1 => Box::pin(ready(Err(ReadJournalError::Unavailable("offline".into())))),
+      | "Exact" | "Broken" => Box::pin(ready(Ok((next..=1).map(event).collect()))),
       | "duplicate" => Box::pin(ready(Ok(vec![event(1), event(1)]))),
       | "oversize" => Box::pin(ready(Ok(vec![event(1), event(2), event(3)]))),
       | _ => Box::pin(ready(Ok((next..=3).take(limit).map(event).collect()))),
@@ -205,6 +210,12 @@ fn timeout() -> Duration {
   TestTimeFactor::from_env().dilated(Duration::from_secs(5))
 }
 
+/// Stays silent for several refresh intervals. The probe itself only looks at what has arrived.
+fn quiet<T: Send + 'static>(probe: &TestSubscriber<T>) {
+  sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(40)));
+  probe.expect_no_message();
+}
+
 #[test]
 fn paging_and_bounds() {
   let (mut system, mat) = host();
@@ -253,17 +264,71 @@ fn live_ids_find_names_below_the_last_one() {
     port.ids.lock().unwrap().insert(name);
     probe.expect_next(id(name));
   }
-  probe.expect_no_message();
+  quiet(&probe);
   // Each materialization has its own history.
   let second = source.run_with(&TestSink::probe(), &mat).unwrap();
   second.request(20);
   for name in ["a", "aa", "b", "c", "d", "m", "z", "zz"] {
     second.expect_next(id(name));
   }
-  second.expect_no_message();
+  quiet(&second);
   second.cancel();
   port.ids.lock().unwrap().insert("oversize");
   assert!(probe.expect_error().to_string().contains("page size"));
+}
+
+/// One element is stored and one is requested. Only the finite query ends.
+fn ends_without_more_demand<T: Send + 'static>(query: impl Fn(&PortReadJournal<Port>) -> [Source<T>; 2]) {
+  let (_system, mat) = host();
+  let port = Arc::new(Port::default());
+  port.ids.lock().unwrap().insert("one");
+  let [finite, live] =
+    query(&PortReadJournal::new(port, settings())).map(|s| s.run_with(&TestSink::probe(), &mat).unwrap());
+  for probe in [&finite, &live] {
+    probe.request(1).expect_next_pf(|_| Some(()));
+  }
+  finite.expect_complete();
+  quiet(&live);
+  live.cancel();
+}
+
+#[test]
+fn finite_sequence_query_ends_after_the_last_row() {
+  let id = || PersistenceId::new("one").unwrap();
+  ends_without_more_demand(|j| {
+    [j.current_events_by_persistence_id(id(), 1, 100), j.events_by_persistence_id(id(), 1, 100)]
+  });
+}
+
+#[test]
+fn finite_tag_query_ends_after_the_last_row() {
+  ends_without_more_demand(|j| {
+    [j.current_events_by_tag("Exact".into(), Offset::NoOffset), j.events_by_tag("Exact".into(), Offset::NoOffset)]
+  });
+}
+
+#[test]
+fn finite_identifier_query_ends_after_the_last_row() {
+  ends_without_more_demand(|j| [j.current_persistence_ids(), j.persistence_ids()]);
+}
+
+/// Reading ahead holds one page at most, and its failure does not swallow the delivered row.
+#[test]
+fn finite_read_ahead_is_bounded() {
+  let (_system, mat) = host();
+  let port = Arc::new(Port::default());
+  let j = PortReadJournal::new(port.clone(), settings());
+  let probe = j.current_events_by_tag("red".into(), Offset::NoOffset).run_with(&TestSink::probe(), &mat).unwrap();
+  for (row, reads) in [(1, 1), (2, 2)] {
+    assert_eq!(probe.request(1).expect_next_pf(|e| Some(e.sequence_nr)), row);
+    quiet(&probe);
+    assert_eq!(port.calls.load(Ordering::SeqCst), reads);
+  }
+  assert_eq!(probe.request(1).expect_next_pf(|e| Some(e.sequence_nr)), 3);
+  probe.expect_complete();
+  let broken = j.current_events_by_tag("Broken".into(), Offset::NoOffset).run_with(&TestSink::probe(), &mat).unwrap();
+  assert_eq!(broken.request(1).expect_next_pf(|e| Some(e.sequence_nr)), 1);
+  assert!(broken.expect_error().to_string().contains("offline"));
 }
 
 fn query(
@@ -272,7 +337,7 @@ fn query(
 ) -> Source<EventEnvelope> {
   match action {
     | "Upper" => j.events_by_persistence_id(PersistenceId::new("a").unwrap(), 1, 1),
-    | "Finite" => j.current_events_by_tag(action.into(), Offset::NoOffset),
+    | "Finite" | "Exact" => j.current_events_by_tag(action.into(), Offset::NoOffset),
     | _ => j.events_by_tag(action.into(), Offset::NoOffset),
   }
 }
@@ -359,7 +424,7 @@ impl World {
       | "Pending" | "Live" => {
         let wake = rx.recv_timeout(timeout()).expect("read polled").unwrap();
         self.pending = Some((wake, rx));
-        probe.expect_no_message();
+        quiet(&probe);
         if action == "Live" {
           assert_eq!(self.port.calls.load(Ordering::SeqCst), 2, "timer refreshed the empty result");
           "Polling"
@@ -379,6 +444,13 @@ impl World {
         self.state.cursor = probe.expect_next_pf(|e| Some(e.sequence_nr));
         self.state.emitted += 1;
         probe.expect_complete();
+        "Completed"
+      },
+      | "Exact" => {
+        self.state.cursor = probe.expect_next_pf(|e| Some(e.sequence_nr));
+        self.state.emitted += 1;
+        probe.expect_complete();
+        assert_eq!(self.port.calls.load(Ordering::SeqCst), 2, "the end was read without demand");
         "Completed"
       },
       | "First" => self.consume(),
@@ -406,7 +478,7 @@ impl World {
   fn receive_id(&mut self) {
     let probe = self.ids.as_ref().unwrap();
     self.state.ids.push(probe.expect_next_pf(|id| Some(id.as_str().to_owned())));
-    probe.expect_no_message();
+    quiet(probe);
     self.state.phase.tag = "Polling".into();
   }
 
@@ -417,7 +489,7 @@ impl World {
       | _ => None,
     });
     self.state.emitted += 1;
-    probe.expect_no_message();
+    quiet(probe);
     assert_eq!(self.port.calls.load(Ordering::SeqCst), 1, "one bounded page");
     if self.state.emitted == 1 {
       "Buffered"
@@ -450,7 +522,7 @@ impl World {
         });
         self.state.phase.tag = "Cancelled".into();
       },
-      | "Late" if self.ids.is_some() => self.ids.as_ref().unwrap().expect_no_message(),
+      | "Late" if self.ids.is_some() => quiet(self.ids.as_ref().unwrap()),
       | "Cancel" => {
         StreamTestKit::assert_all_stages_stopped(&self.mat, || {
           self.probe.as_ref().unwrap().cancel();
@@ -468,10 +540,10 @@ impl World {
         if action == "Resume" {
           self.state.phase.tag = self.consume().into();
         } else {
-          self.probe.as_ref().unwrap().expect_no_message();
+          quiet(self.probe.as_ref().unwrap());
         }
       },
-      | "End" => self.probe.as_ref().unwrap().expect_no_message(),
+      | "End" => quiet(self.probe.as_ref().unwrap()),
       | _ => self.start(action),
     }
   }
@@ -493,7 +565,9 @@ impl ReplayDriver for World {
       | "mutantPollFiniteOnEmpty" if action == "Finite" => self.state.phase.tag = "Polling".into(),
       | "mutantSkipIdsBelowLast" if action == "CreateBelow" => self.state.ids.retain(|id| id != "a"),
       | "mutantRepeatIdsOnRescan" if action == "CreateBelow" => self.state.ids.push("z".into()),
+      | "mutantHoldFiniteUntilPull" if action == "Exact" => self.state.phase.tag = "Drained".into(),
       | ""
+      | "mutantHoldFiniteUntilPull"
       | "mutantSkipIdsBelowLast"
       | "mutantRepeatIdsOnRescan"
       | "mutantAdvanceBeyondDemand"
@@ -584,6 +658,7 @@ fn cursor_rejects_mutants() {
     ("mutantEmitLateAfterCancel", "Late", "emitted", "0", "1"),
     ("mutantCompleteLiveOnEmpty", "Live", "phase", "Polling", "Completed"),
     ("mutantPollFiniteOnEmpty", "Finite", "phase", "Completed", "Polling"),
+    ("mutantHoldFiniteUntilPull", "Exact", "phase", "Completed", "Drained"),
     ("mutantSkipIdsBelowLast", "CreateBelow", "ids", "z,a", "z"),
     ("mutantRepeatIdsOnRescan", "CreateBelow", "ids", "z,a", "z,a,z"),
   ] {

@@ -1239,6 +1239,25 @@ theorem query_exclusive_resume (initial present later changed : Bool) :
       r = false ↔ present = false ∨ (initial = false ∧ later = false ∧ changed = false) ⦄ := by
   cases initial <;> cases present <;> cases later <;> cases changed <;> simp [QueryCursor.advances]
 
+/- EventsByPersistenceIdStage.scala:121-143 and EventsByTagStage.scala:120-141. A finite
+   query looks for its end exactly when it has nothing left to deliver. -/
+theorem query_reads_ahead_iff_finite_and_drained (q : QueryCursor) (rows : Usize) (live : Bool) :
+    q.reads_ahead rows live ⦃ r => r = true ↔ q = .Idle ∧ rows.val = 0 ∧ live = false ⦄ := by
+  cases q <;> cases live <;> simp [QueryCursor.reads_ahead]
+  split_ifs <;> simp <;> scalar_tac
+
+/- persistence_query_cursor_contract.qnt, exact. Delivering the last buffered row of a
+   finite query starts the read that finds its end, and that read completes it. -/
+theorem query_finite_ends_after_last_row (n g : U64) (cap : Usize) :
+    (do
+      let (q, _) ← QueryCursor.on_deliver .EmitBuffered n false
+      let ahead ← q.reads_ahead 0#usize false
+      let q ← if ahead then q.on_pull 0#usize g else ok q
+      q.on_page_received g 0#usize cap false) = ok .Completed := by
+  have h : ¬ (0#usize > cap) := by scalar_tac
+  simp [QueryCursor.on_deliver, QueryCursor.reads_ahead, QueryCursor.on_pull,
+    QueryCursor.on_page_received, QueryCursor.accepts, lift, h]
+
 open persistence_id_scan
 
 /- persistence_query_cursor_contract.qnt, createBelow and createBetween. A page that

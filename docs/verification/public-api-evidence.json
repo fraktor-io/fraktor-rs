@@ -2833,6 +2833,8 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_inclusive_range",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_uuid_version",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_reads_ahead_iff_finite_and_drained",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_ends_after_last_row",
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_emits_iff_fresh",
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_drained_iff_catalogue_read",
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_restarts_once_at_the_end",

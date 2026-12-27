@@ -87,6 +87,13 @@ impl QueryCursor {
     }
   }
 
+  /// A finite query reads on without demand once its rows are gone, since only an
+  /// empty page tells that it has ended. A live query waits for the next pull.
+  #[must_use]
+  pub const fn reads_ahead(self, buffered: usize, live: bool) -> bool {
+    matches!(self, Self::Idle) && buffered == 0 && !live
+  }
+
   /// Inclusive sequence range check for a row returned by an identifier query.
   #[must_use]
   pub const fn in_range(next: u64, row: u64, end: u64) -> bool {

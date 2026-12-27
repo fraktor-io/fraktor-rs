@@ -782,6 +782,7 @@ pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usiz
 pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered: u64, upper: bool) -> (Self, u64)	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::time_based(version: u8) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
