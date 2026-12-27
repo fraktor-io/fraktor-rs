@@ -26,8 +26,8 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
-  sync::{Arc, LockCell},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
+  sync::Arc,
   traversal::NotUsed,
 };
 
@@ -74,7 +74,7 @@ impl<T: Send + 'static> RecoverWithStage<T> {
   }
 }
 
-/// State shared by the in and out handlers; taken out of the lock before user code runs.
+/// State and handler of both ports of one `recoverWith` stage.
 struct RecoverWithCore<T> {
   pf: RecoverWithFn<T>,
   budget: RecoverWithBudget,
@@ -208,46 +208,22 @@ impl<T: Send + 'static> RecoverWithCore<T> {
   }
 }
 
-type SharedCore<T> = Arc<LockCell<Option<RecoverWithCore<T>>>>;
-
-fn take_core<T>(shared: &SharedCore<T>) -> Result<RecoverWithCore<T>, StreamError> {
-  shared.with(Option::take).ok_or_else(|| StreamError::from_message("recoverWith state is re-entered"))
-}
-
-fn restore_core<T>(shared: &SharedCore<T>, core: RecoverWithCore<T>) {
-  let previous = shared.with(|slot| slot.replace(core));
-  drop(previous);
-}
-
-struct RecoverWithInHandler<T> {
-  shared: SharedCore<T>,
-}
-
-impl<T: Send + 'static> InHandler for RecoverWithInHandler<T> {
+impl<T: Send + 'static> InOutHandler for RecoverWithCore<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab_boxed::<T>(InletId::new(0))?;
     cx.push_any(OutletId::new(0), elem).map_err(StreamError::from_protocol)
   }
 
   fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    let mut core = take_core(&self.shared)?;
-    let outcome = core.on_failure(cx, error);
-    restore_core(&self.shared, core);
-    outcome
+    self.on_failure(cx, error)
   }
-}
 
-struct RecoverWithOutHandler<T> {
-  shared: SharedCore<T>,
-}
-
-impl<T: Send + 'static> OutHandler for RecoverWithOutHandler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let mut core = take_core(&self.shared)?;
-    let outcome =
-      if core.is_switched() { core.drive(cx) } else { cx.pull(InletId::new(0)).map_err(StreamError::from_protocol) };
-    restore_core(&self.shared, core);
-    outcome
+    if self.is_switched() {
+      self.drive(cx)
+    } else {
+      cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+    }
   }
 }
 
@@ -272,12 +248,10 @@ impl<T: Send + 'static> FlowStage for RecoverWithStage<T> {
       switched: None,
       peeked: None,
     };
-    let shared: SharedCore<T> = Arc::new(LockCell::new(Some(core)));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("recoverWith");
     logic.set_attributes(&effective);
-    logic.set_in_handler(0, Box::new(RecoverWithInHandler { shared: shared.clone() }));
-    logic.set_out_handler(0, Box::new(RecoverWithOutHandler { shared }));
+    logic.set_in_out_handler(Box::new(core));
     Ok((logic, NotUsed))
   }
 }

@@ -25,12 +25,12 @@ use fraktor_stream_kernel_domain::{
   supervision::SupervisionOutcome,
 };
 
-use super::{FlowStage, SharedCore, TypedFlowStage};
+use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::{Attributes, LogLevelsAttribute},
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
@@ -164,7 +164,9 @@ impl<T: Send + 'static> LogWithMarkerCore<T> {
       }
     }
   }
+}
 
+impl<T: Send + 'static> InOutHandler for LogWithMarkerCore<T> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<T>(InletId::new(0))?;
     if self.policy.should_evaluate_extract() {
@@ -188,15 +190,16 @@ impl<T: Send + 'static> LogWithMarkerCore<T> {
     cx.push(OutletId::new(0), elem).map_err(StreamError::from_protocol)
   }
 
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) {
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if !self.terminated {
       self.terminated = true;
       self.emit(LogEventKind::UpstreamFinished, || format!("[{}] Upstream finished.", self.name));
     }
     cx.complete_stage();
+    Ok(())
   }
 
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
     if !self.terminated {
       self.terminated = true;
       let level_kind = self.policy.level_for(LogEventKind::UpstreamFailed);
@@ -213,9 +216,14 @@ impl<T: Send + 'static> LogWithMarkerCore<T> {
       }
     }
     cx.fail_stage(error);
+    Ok(())
   }
 
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     if !self.terminated {
       self.terminated = true;
       self.emit(LogEventKind::DownstreamFinished, || match &cause {
@@ -224,42 +232,7 @@ impl<T: Send + 'static> LogWithMarkerCore<T> {
       });
     }
     cx.cancel_stage(cause);
-  }
-}
-
-struct LogWithMarkerInHandler<T>(SharedCore<LogWithMarkerCore<T>>);
-struct LogWithMarkerOutHandler<T>(SharedCore<LogWithMarkerCore<T>>);
-
-impl<T: Send + 'static> InHandler for LogWithMarkerInHandler<T> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|core| core.on_push(cx))
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.0.run(|core| {
-      core.on_upstream_finish(cx);
-      Ok(())
-    })
-  }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.0.run(|core| {
-      core.on_upstream_failure(cx, error);
-      Ok(())
-    })
-  }
-}
-
-impl<T: Send + 'static> OutHandler for LogWithMarkerOutHandler<T> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
-  }
-
-  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    self.0.run(|core| {
-      core.on_downstream_finish(cx, cause);
-      Ok(())
-    })
+    Ok(())
   }
 }
 
@@ -287,24 +260,20 @@ impl<T: Send + 'static> FlowStage for LogWithMarkerStage<T> {
         LogMarkerAdapter::new(supervisor.event_stream().clone(), &source, LogClass::new(0))
       }),
     };
-    let core = SharedCore::new(
-      LogWithMarkerCore {
-        name: self.name.clone(),
-        marker: self.marker.clone(),
-        extract: self.extract.clone(),
-        policy,
-        decider: decider.clone(),
-        logger,
-        terminated: false,
-      },
-      "LogWithMarkerStage",
-    );
+    let core = LogWithMarkerCore {
+      name: self.name.clone(),
+      marker: self.marker.clone(),
+      extract: self.extract.clone(),
+      policy,
+      decider: decider.clone(),
+      logger,
+      terminated: false,
+    };
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("logWithMarker");
     logic.set_supervision_decider(decider);
     logic.set_attributes(&effective);
-    logic.set_in_handler(0, Box::new(LogWithMarkerInHandler(core.clone())));
-    logic.set_out_handler(0, Box::new(LogWithMarkerOutHandler(core)));
+    logic.set_in_out_handler(Box::new(core));
     Ok((logic, NotUsed))
   }
 }
