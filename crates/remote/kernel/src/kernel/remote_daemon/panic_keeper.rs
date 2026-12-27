@@ -25,16 +25,19 @@ pub(super) struct PanicKeeper {
 }
 
 impl PanicKeeper {
-  pub(super) fn run(&mut self, step: impl FnOnce()) {
+  /// Runs `step`, and returns whether it came to its end.
+  pub(super) fn run(&mut self, step: impl FnOnce()) -> bool {
     let mut step = Some(step);
     let outcome = execution_host().catch(&mut || {
       if let Some(step) = step.take() {
         step();
       }
     });
+    let is_done = outcome.is_ok();
     if let Err(payload) = outcome {
       self.first.get_or_insert(payload);
     }
+    is_done
   }
 
   /// Raises the panic that a step ended with. To be called without a lock, once every step has run.

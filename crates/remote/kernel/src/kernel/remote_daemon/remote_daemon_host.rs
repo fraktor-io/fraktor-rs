@@ -37,7 +37,8 @@ pub trait RemoteDaemonHost: Send + Sync + 'static {
   fn create_child(&self, create: &DaemonMsgCreate, path: &ActorPath) -> Result<ActorRef, ActorCreationError>;
 
   /// Has `daemon` watch `supervisor`, which has its first child here (`RemoteDaemon.scala:270`). The end
-  /// of the supervisor reaches the daemon as a death watch notification.
+  /// of the supervisor reaches the daemon as a death watch notification. When this unwinds, the daemon
+  /// takes it that there is no watch, and undoes the creation of the child.
   fn watch_supervisor(&self, supervisor: &ActorRef, daemon: &ActorRef);
 
   /// Ends the watch of [`Self::watch_supervisor`], as the last child is gone (`RemoteDaemon.scala:151`).

@@ -258,10 +258,20 @@ impl DaemonHost {
     };
   }
 
+  /// An actor of this system that has ended.
+  pub(crate) fn ended_actor(&mut self) -> ActorRef {
+    let actor = self.node.system.actor_of(Props::empty());
+    self.node.system.stop(&actor);
+    self.settle();
+    assert!(self.node.system.is_actor_terminated(&actor), "{actor} has ended");
+    actor
+  }
+
   /// Sends a deployment whose creation stays open until [`Self::end_creation`].
   pub(crate) fn start_creation(&mut self, child: usize) {
     let message = self.message(child, Request::ListedClass);
-    self.creation = Some(OpenCreation::start(child, message, self.daemon.actor_ref(), &self.provider));
+    let ended = self.ended_actor();
+    self.creation = Some(OpenCreation::start(child, message, ended, self.daemon.actor_ref(), &self.provider));
     self.outcome = Outcome::Quiet;
   }
 

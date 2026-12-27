@@ -47,6 +47,7 @@ pub(crate) enum Request {
 #[serde(tag = "tag", content = "value")]
 pub(crate) enum Ending {
   Made,
+  Ended,
   Refused,
   Fatal,
 }

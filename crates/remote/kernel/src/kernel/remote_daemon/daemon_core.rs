@@ -262,6 +262,10 @@ impl DaemonCore {
   }
 
   /// Creates an admitted child (`RemoteDaemon.scala:257-270`). To be called with the switch held.
+  ///
+  /// Pekko watches the child before it starts, so its end comes after the watch on the supervisor. Here
+  /// the child may have ended already, and [`Self::notice`] then runs within its watch. That watch is
+  /// therefore the last step.
   fn create_at(
     &self,
     create: &DaemonMsgCreate,
@@ -279,10 +283,11 @@ impl DaemonCore {
       self.log(LogLevel::Debug, || format!("replacing child at [{path}]"));
       steps.run(|| self.system.stop(&replaced));
     }
-    steps.run(|| self.system.watch(this, &actor));
-    if watch == SupervisorWatch::Watch {
-      steps.run(|| self.host.watch_supervisor(supervisor, this));
+    if watch == SupervisorWatch::Watch && !steps.run(|| self.host.watch_supervisor(supervisor, this)) {
+      self.lose_supervisor(&supervisor.into(), this, steps);
+      return Ok(());
     }
+    steps.run(|| self.system.watch(this, &actor));
     Ok(())
   }
 
@@ -301,14 +306,22 @@ impl DaemonCore {
           steps.run(|| self.host.unwatch_supervisor(&supervisor.actor, this));
         }
         self.report_hook(switch.is_on(), this, &mut steps);
-      } else if let Some((_supervisor, children)) = self.table.with(|table| table.end_supervisor(&id)) {
-        for child in &children {
-          steps.run(|| self.system.stop(&child.actor));
-        }
-        self.report_hook(switch.is_on(), this, &mut steps);
+      } else {
+        self.lose_supervisor(&id, this, &mut steps);
       }
     });
     steps.resume();
+  }
+
+  /// Takes a supervisor that nobody watches any more out of the table, and stops its children
+  /// (`RemoteDaemon.scala:154-165`). To be called with the switch held.
+  fn lose_supervisor(&self, id: &RemoteActorRefId, this: &ActorRef, steps: &mut PanicKeeper) {
+    if let Some((_supervisor, children)) = self.table.with(|table| table.end_supervisor(id)) {
+      for child in &children {
+        steps.run(|| self.system.stop(&child.actor));
+      }
+      self.report_hook(self.terminating.is_on(), this, steps);
+    }
   }
 
   fn select(&self, selection: &ActorSelectionMessage, sender: ActorRef, this: &ActorRef) -> Result<(), DaemonError> {
