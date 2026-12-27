@@ -16,7 +16,6 @@ mod cargo_targets;
 pub mod check_context;
 mod cohesion;
 pub mod cohesion_lock;
-mod generic_exception_lock;
 pub mod layout;
 pub mod lock_issues;
 pub mod metrics;
@@ -48,7 +47,6 @@ use remediation::Remediation;
 use report::Report;
 use rule::Rule;
 use rules::function_complexity;
-use rules::generic_exception_usage;
 use rules::type_per_file;
 use rules_config::RulesConfig;
 use run_error::RunError;
@@ -231,10 +229,6 @@ pub fn run_with_ledger(
         help: Remediation::from_non_empty(suppression::HELP),
       });
     }
-  }
-
-  if enabled(generic_exception_usage::ID) {
-    generic_exception_lock::check(roots, &files, &mut report)?;
   }
 
   report

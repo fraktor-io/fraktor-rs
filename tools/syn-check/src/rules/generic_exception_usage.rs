@@ -21,8 +21,8 @@ const GENERIC: [&str; 2] = ["IllegalArgumentException", "IllegalStateException"]
 /// Constructor calls in this file still count.
 const STRING_TAG_EXEMPT: &str = "crates/actor/testkit/src/event_filter/cause_hierarchy.rs";
 
-/// Warns on each string tag and constructor of `IllegalArgumentException` and `IllegalStateException` in the
-/// production code under `crates/` (#3040). `generic_exception_lock` caps the number of sites of each file.
+/// Rejects each string tag and constructor of `IllegalArgumentException` and `IllegalStateException` in the
+/// production code under `crates/` (#3040).
 pub(crate) struct GenericExceptionUsage;
 
 impl Rule for GenericExceptionUsage {
@@ -31,12 +31,7 @@ impl Rule for GenericExceptionUsage {
   }
 
   fn help(&self) -> &'static str {
-    "Return a typed domain error for this failure (docs/guides/porting-and-design.md, section 3.3), then lower or delete the row of the file in `tools/syn-check/generic-exception.lock`."
-  }
-
-  /// The locked sites are reported on every run. `generic_exception_lock` adds the errors.
-  fn warn_only(&self) -> bool {
-    true
+    "Return a typed domain error for this failure (docs/guides/porting-and-design.md, section 3.3)."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
