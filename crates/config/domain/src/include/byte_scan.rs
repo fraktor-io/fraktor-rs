@@ -54,11 +54,12 @@ impl ByteScan {
     idx
   }
 
+  /// The byte, or its lowercase form if it is an uppercase ASCII letter.
   #[expect(
     clippy::manual_is_ascii_check,
     reason = "Aeneas extracts plain byte range checks without core::num::u8::is_ascii_uppercase"
   )]
-  fn to_lower(byte: u8) -> u8 {
+  pub(super) fn to_lower(byte: u8) -> u8 {
     if matches!(byte, b'A'..=b'Z') {
       byte + 32
     } else {

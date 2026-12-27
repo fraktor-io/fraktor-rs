@@ -2,7 +2,7 @@
 
 //! The user information, the host, and the port of a URL, as `java.net.URL` takes them.
 
-use crate::include::{byte_scan::ByteScan, char_scan::CharScan, UrlVerdict};
+use crate::include::{byte_scan::ByteScan, char_scan::CharScan, ipv6_rule::Ipv6Rule, UrlVerdict};
 
 pub(super) struct AuthorityRule;
 
@@ -61,8 +61,10 @@ impl AuthorityRule {
       return UrlVerdict::Refused;
     }
     let after = close + 1;
-    if after == end || (input[after] == b':' && Self::is_port(input, after + 1, end)) {
-      UrlVerdict::AcceptedIfIpv6 { start, end: ByteScan::find(input, start, close, b'%') }
+    if (after == end || (input[after] == b':' && Self::is_port(input, after + 1, end)))
+      && Ipv6Rule::is_literal(input, start, close)
+    {
+      UrlVerdict::Accepted
     } else {
       UrlVerdict::Refused
     }

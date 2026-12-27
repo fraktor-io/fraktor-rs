@@ -89,7 +89,7 @@ def include.byte_scan.ByteScan.find
   include.byte_scan.ByteScan.find_loop input «end» byte start
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::authority_end]: loop 0:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 73:4-79:5 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 75:4-81:5 -/
 @[rust_loop]
 def include.authority_rule.AuthorityRule.authority_end_loop
   (input : Slice Std.U8) («end» : Std.Usize) (idx : Std.Usize) :
@@ -114,7 +114,7 @@ def include.authority_rule.AuthorityRule.authority_end_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::authority_end]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 71:2-81:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 73:2-83:3 -/
 @[reducible]
 def include.authority_rule.AuthorityRule.authority_end
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
@@ -296,7 +296,7 @@ def include.char_scan.CharScan.digit
   else ok none
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_number]: loop 0:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 102:4-111:5 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 104:4-113:5 -/
 @[rust_loop]
 def include.authority_rule.AuthorityRule.is_number_loop
   (input : Slice Std.U8) («end» : Std.Usize) (max : Std.U32)
@@ -326,7 +326,7 @@ def include.authority_rule.AuthorityRule.is_number_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_number]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 99:2-113:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 101:2-115:3 -/
 def include.authority_rule.AuthorityRule.is_number
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (max : Std.U32) :
@@ -340,7 +340,7 @@ def include.authority_rule.AuthorityRule.is_number
   else ok false
 
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::is_port]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 84:2-96:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 86:2-98:3 -/
 def include.authority_rule.AuthorityRule.is_port
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -363,8 +363,295 @@ def include.authority_rule.AuthorityRule.is_port
         include.authority_rule.AuthorityRule.is_number input start «end»
           include.authority_rule.AuthorityRule.MAX_PORT
 
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::NO_FIGURE]
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 15:2-15:28 -/
+@[global_simps, irreducible]
+def include.ipv6_rule.Ipv6Rule.NO_FIGURE : Std.U32 := 16#u32
+
+/-- [fraktor_config_domain::include::byte_scan::{fraktor_config_domain::include::byte_scan::ByteScan}::to_lower]:
+    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 62:2-68:3 -/
+def include.byte_scan.ByteScan.to_lower (byte : Std.U8) : Result Std.U8 := do
+  let b ←
+    if 65#u8 <= byte
+    then if byte <= 90#u8
+         then ok true
+         else ok false
+    else ok false
+  if b
+  then byte + 32#u8
+  else ok byte
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::figure]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 120:2-133:3 -/
+def include.ipv6_rule.Ipv6Rule.figure (byte : Std.U8) : Result Std.U32 := do
+  let lower ← include.byte_scan.ByteScan.to_lower byte
+  if lower < 48#u8
+  then ok include.ipv6_rule.Ipv6Rule.NO_FIGURE
+  else
+    if lower <= 57#u8
+    then let i ← lower - 48#u8
+         ok (UScalar.cast .U32 i)
+    else
+      if lower < 97#u8
+      then ok include.ipv6_rule.Ipv6Rule.NO_FIGURE
+      else
+        if lower <= 102#u8
+        then
+          let i ← lower - 97#u8
+          let i1 ← lift (UScalar.cast .U32 i)
+          i1 + 10#u32
+        else ok include.ipv6_rule.Ipv6Rule.NO_FIGURE
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_numeral]: loop 0:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 108:4-115:5 -/
+@[rust_loop]
+def include.ipv6_rule.Ipv6Rule.is_numeral_loop
+  (input : Slice Std.U8) («end» : Std.Usize) (base : Std.U32) (max : Std.U32)
+  (idx : Std.Usize) (value : Std.U32) :
+  Result Std.Usize
+  := do
+  if idx < «end»
+  then
+    let i ← Slice.index_usize input idx
+    let figure ← include.ipv6_rule.Ipv6Rule.figure i
+    if figure >= base
+    then ok idx
+    else
+      let i1 ← max - figure
+      let i2 ← i1 / base
+      if value > i2
+      then ok idx
+      else
+        let i3 ← value * base
+        let value1 ← i3 + figure
+        let idx1 ← idx + 1#usize
+        include.ipv6_rule.Ipv6Rule.is_numeral_loop input «end» base max idx1
+          value1
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_numeral]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 105:2-117:3 -/
+def include.ipv6_rule.Ipv6Rule.is_numeral
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (base : Std.U32) (max : Std.U32) :
+  Result Bool
+  := do
+  let idx ←
+    include.ipv6_rule.Ipv6Rule.is_numeral_loop input «end» base max start
+      0#u32
+  if start < «end»
+  then ok (idx = «end»)
+  else ok false
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_octet]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 100:2-102:3 -/
+def include.ipv6_rule.Ipv6Rule.is_octet
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  include.ipv6_rule.Ipv6Rule.is_numeral input start «end» 10#u32 255#u32
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::DOTTED_BYTES]
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 16:2-16:33 -/
+@[global_simps, irreducible]
+def include.ipv6_rule.Ipv6Rule.DOTTED_BYTES : Std.Usize := 15#usize
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_dotted]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 84:2-98:3 -/
+def include.ipv6_rule.Ipv6Rule.is_dotted
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let i ← «end» - start
+  if i > include.ipv6_rule.Ipv6Rule.DOTTED_BYTES
+  then ok false
+  else
+    let first ← include.byte_scan.ByteScan.find input start «end» 46#u8
+    if first = «end»
+    then ok false
+    else
+      let b ← include.ipv6_rule.Ipv6Rule.is_octet input start first
+      if b
+      then
+        let i1 ← first + 1#usize
+        let second ← include.byte_scan.ByteScan.find input i1 «end» 46#u8
+        if second = «end»
+        then ok false
+        else
+          let b1 ← include.ipv6_rule.Ipv6Rule.is_octet input i1 second
+          if b1
+          then
+            let i2 ← second + 1#usize
+            let third ←
+              include.byte_scan.ByteScan.find input i2 «end» 46#u8
+            if third < «end»
+            then
+              let b2 ← include.ipv6_rule.Ipv6Rule.is_octet input i2 third
+              if b2
+              then
+                let i3 ← third + 1#usize
+                include.ipv6_rule.Ipv6Rule.is_octet input i3 «end»
+              else ok false
+            else ok false
+          else ok false
+      else ok false
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::NO_GROUPS]
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 13:2-13:27 -/
+@[global_simps, irreducible]
+def include.ipv6_rule.Ipv6Rule.NO_GROUPS : Std.U32 := 9#u32
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::last_groups]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 73:2-81:3 -/
+def include.ipv6_rule.Ipv6Rule.last_groups
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (dotted : Bool) :
+  Result Std.U32
+  := do
+  let b ←
+    include.ipv6_rule.Ipv6Rule.is_numeral input start «end» 16#u32 65535#u32
+  if b
+  then ok 1#u32
+  else
+    if dotted
+    then
+      let b1 ← include.ipv6_rule.Ipv6Rule.is_dotted input start «end»
+      if b1
+      then ok 2#u32
+      else ok include.ipv6_rule.Ipv6Rule.NO_GROUPS
+    else ok include.ipv6_rule.Ipv6Rule.NO_GROUPS
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::groups]: loop 0:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 57:4-69:5 -/
+@[rust_loop]
+def include.ipv6_rule.Ipv6Rule.groups_loop
+  (input : Slice Std.U8) («end» : Std.Usize) (dotted : Bool)
+  (idx : Std.Usize) (count : Std.U32) :
+  Result Std.U32
+  := do
+  if count < include.ipv6_rule.Ipv6Rule.NO_GROUPS
+  then
+    let colon ← include.byte_scan.ByteScan.find input idx «end» 58#u8
+    if colon = «end»
+    then
+      let i ← include.ipv6_rule.Ipv6Rule.last_groups input idx «end» dotted
+      count + i
+    else
+      let b ←
+        include.ipv6_rule.Ipv6Rule.is_numeral input idx colon 16#u32 65535#u32
+      let count1 ←
+        if b
+        then count + 1#u32
+        else ok include.ipv6_rule.Ipv6Rule.NO_GROUPS
+      let idx1 ← colon + 1#usize
+      include.ipv6_rule.Ipv6Rule.groups_loop input «end» dotted idx1 count1
+  else ok count
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::groups]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 51:2-71:3 -/
+def include.ipv6_rule.Ipv6Rule.groups
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (dotted : Bool) :
+  Result Std.U32
+  := do
+  if start = «end»
+  then ok 0#u32
+  else include.ipv6_rule.Ipv6Rule.groups_loop input «end» dotted start 0#u32
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::gap]: loop 0:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 40:4-45:5 -/
+@[rust_loop]
+def include.ipv6_rule.Ipv6Rule.gap_loop
+  (input : Slice Std.U8) («end» : Std.Usize) (idx : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i ← «end» - idx
+  if i >= 2#usize
+  then
+    let i1 ← Slice.index_usize input idx
+    if i1 = 58#u8
+    then
+      let i2 ← idx + 1#usize
+      let i3 ← Slice.index_usize input i2
+      if i3 = 58#u8
+      then ok idx
+      else include.ipv6_rule.Ipv6Rule.gap_loop input «end» i2
+    else
+      let idx1 ← idx + 1#usize
+      include.ipv6_rule.Ipv6Rule.gap_loop input «end» idx1
+  else ok idx
+partial_fixpoint
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::gap]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 38:2-47:3 -/
+@[reducible]
+def include.ipv6_rule.Ipv6Rule.gap
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  include.ipv6_rule.Ipv6Rule.gap_loop input «end» start
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::GROUPS]
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 11:2-11:24 -/
+@[global_simps, irreducible]
+def include.ipv6_rule.Ipv6Rule.GROUPS : Std.U32 := 8#u32
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_address]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 29:2-35:3 -/
+def include.ipv6_rule.Ipv6Rule.is_address
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let gap ← include.ipv6_rule.Ipv6Rule.gap input start «end»
+  let i ← «end» - gap
+  if i < 2#usize
+  then
+    let i1 ← include.ipv6_rule.Ipv6Rule.groups input start «end» true
+    ok (i1 = include.ipv6_rule.Ipv6Rule.GROUPS)
+  else
+    let i1 ← include.ipv6_rule.Ipv6Rule.groups input start gap false
+    let i2 ← gap + 2#usize
+    let i3 ← include.ipv6_rule.Ipv6Rule.groups input i2 «end» true
+    let i4 ← i1 + i3
+    ok (i4 < include.ipv6_rule.Ipv6Rule.GROUPS)
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_zone]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 24:2-26:3 -/
+def include.ipv6_rule.Ipv6Rule.is_zone
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  if start < «end»
+  then
+    let b ← include.byte_scan.ByteScan.is_plain input start «end»
+    if b
+    then
+      let i ← include.byte_scan.ByteScan.find input start «end» 91#u8
+      ok (i = «end»)
+    else ok false
+  else ok false
+
+/-- [fraktor_config_domain::include::ipv6_rule::{fraktor_config_domain::include::ipv6_rule::Ipv6Rule}::is_literal]:
+    Source: 'crates/config/domain/src/include/ipv6_rule.rs', lines 19:2-22:3 -/
+def include.ipv6_rule.Ipv6Rule.is_literal
+  (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let percent ← include.byte_scan.ByteScan.find input start «end» 37#u8
+  let b ← include.ipv6_rule.Ipv6Rule.is_address input start percent
+  if b
+  then
+    if percent = «end»
+    then ok true
+    else
+      let i ← percent + 1#usize
+      include.ipv6_rule.Ipv6Rule.is_zone input i «end»
+  else ok false
+
 /-- [fraktor_config_domain::include::authority_rule::{fraktor_config_domain::include::authority_rule::AuthorityRule}::judge_bracketed]:
-    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 58:2-69:3 -/
+    Source: 'crates/config/domain/src/include/authority_rule.rs', lines 58:2-71:3 -/
 def include.authority_rule.AuthorityRule.judge_bracketed
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result include.url_verdict.UrlVerdict
@@ -376,8 +663,10 @@ def include.authority_rule.AuthorityRule.judge_bracketed
     let after ← close + 1#usize
     if after = «end»
     then
-      let i ← include.byte_scan.ByteScan.find input start close 37#u8
-      ok (include.url_verdict.UrlVerdict.AcceptedIfIpv6 start i)
+      let b ← include.ipv6_rule.Ipv6Rule.is_literal input start close
+      if b
+      then ok include.url_verdict.UrlVerdict.Accepted
+      else ok include.url_verdict.UrlVerdict.Refused
     else
       let i ← Slice.index_usize input after
       if i = 58#u8
@@ -386,8 +675,10 @@ def include.authority_rule.AuthorityRule.judge_bracketed
         let b ← include.authority_rule.AuthorityRule.is_port input i1 «end»
         if b
         then
-          let i2 ← include.byte_scan.ByteScan.find input start close 37#u8
-          ok (include.url_verdict.UrlVerdict.AcceptedIfIpv6 start i2)
+          let b1 ← include.ipv6_rule.Ipv6Rule.is_literal input start close
+          if b1
+          then ok include.url_verdict.UrlVerdict.Accepted
+          else ok include.url_verdict.UrlVerdict.Refused
         else ok include.url_verdict.UrlVerdict.Refused
       else ok include.url_verdict.UrlVerdict.Refused
 
@@ -562,21 +853,8 @@ def include.byte_scan.ByteScan.trim_end
   := do
   include.byte_scan.ByteScan.trim_end_loop input start «end»
 
-/-- [fraktor_config_domain::include::byte_scan::{fraktor_config_domain::include::byte_scan::ByteScan}::to_lower]:
-    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 61:2-67:3 -/
-def include.byte_scan.ByteScan.to_lower (byte : Std.U8) : Result Std.U8 := do
-  let b ←
-    if 65#u8 <= byte
-    then if byte <= 90#u8
-         then ok true
-         else ok false
-    else ok false
-  if b
-  then byte + 32#u8
-  else ok byte
-
 /-- [fraktor_config_domain::include::byte_scan::{fraktor_config_domain::include::byte_scan::ByteScan}::is_word]: loop 0:
-    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 75:4-80:5 -/
+    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 76:4-81:5 -/
 @[rust_loop]
 def include.byte_scan.ByteScan.is_word_loop
   (input : Slice Std.U8) (start : Std.Usize) (word : Slice Std.U8)
@@ -599,7 +877,7 @@ def include.byte_scan.ByteScan.is_word_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::include::byte_scan::{fraktor_config_domain::include::byte_scan::ByteScan}::is_word]:
-    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 70:2-82:3 -/
+    Source: 'crates/config/domain/src/include/byte_scan.rs', lines 71:2-83:3 -/
 def include.byte_scan.ByteScan.is_word
   (input : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (word : Slice Std.U8) :

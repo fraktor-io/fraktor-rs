@@ -7,13 +7,6 @@
 
 use fraktor_config_domain::include::{UrlRule, UrlVerdict};
 
-fn address(text: &[u8]) -> Option<&[u8]> {
-  match UrlRule::judge(text) {
-    | UrlVerdict::AcceptedIfIpv6 { start, end } => Some(&text[start..end]),
-    | UrlVerdict::Accepted | UrlVerdict::Refused => None,
-  }
-}
-
 fn assert_accepted(texts: &[&str]) {
   for text in texts {
     assert_eq!(UrlRule::judge(text.as_bytes()), UrlVerdict::Accepted, "{text:?}");
@@ -87,17 +80,45 @@ fn an_authority_with_several_at_signs_is_not_split() {
 }
 
 #[test]
-fn a_bracketed_host_is_left_to_the_address_parser_without_its_zone() {
-  for (text, expected) in [
-    ("http://[::1]:80/", "::1"),
-    ("http://u@[fe80::1%lo0]", "fe80::1"),
-    ("http://[zz]", "zz"),
-    ("jar:http://[::1]!/", "::1"),
-    ("http://[]", ""),
-  ] {
-    assert_eq!(address(text.as_bytes()), Some(expected.as_bytes()), "{text:?}");
+fn a_bracketed_host_is_an_ipv6_address() {
+  assert_accepted(&["http://[::]", "http://[::1]:80/", "http://u@[FE80::1]", "jar:http://[::1]!/", "http://[1::8]"]);
+  assert_accepted(&["http://[1:2:3:4:5:6:7:8]", "http://[1:2:3:4:5:6:7::]", "http://[::2:3:4:5:6:7:8]"]);
+  assert_refused(&["http://[]", "http://[zz]", "http://[::1", "http://[::1]x", "http://[::1]:x", "http://[::1 ]"]);
+  assert_refused(&["http://[1:2:3:4:5:6:7]", "http://[1:2:3:4:5:6:7:8:9]", "http://[1:2:3:4:5:6:7:8::]"]);
+  assert_refused(&["http://[1:2:3:4::5:6:7:8]", "http://[1::2::3]", "http://[:::]", "http://[:::1]", "http://[::1:]"]);
+  assert_refused(&["http://[:]", "http://[1]", "http://[:1::2]", "http://[1:]", "http://[::\u{661}]", "http://[::g]"]);
+}
+
+#[test]
+fn a_group_of_an_address_is_16_bits_with_any_number_of_leading_zeros() {
+  assert_accepted(&["http://[::ffff]", "http://[::00001]", "http://[::0000000000000FFFF]", "http://[00000::]"]);
+  assert_refused(&["http://[::10000]", "http://[::0010000]", "http://[::fffffffff]", "http://[::100000000]"]);
+}
+
+#[test]
+fn an_address_may_end_in_a_dotted_part_of_up_to_15_characters() {
+  assert_accepted(&["http://[::1.2.3.4]", "http://[1:2:3:4:5:6:1.2.3.4]", "http://[1:2:3:4:5::1.2.3.4]"]);
+  assert_accepted(&["http://[::ffff:255.255.255.255]", "http://[::01.02.03.004]", "http://[::000000001.2.3.4]"]);
+  assert_refused(&["http://[1.2.3.4]", "http://[::0000000001.2.3.4]", "http://[::1.2.3.256]", "http://[::1.2.3]"]);
+  assert_refused(&[
+    "http://[::1.2.3.4.5]",
+    "http://[::1..3.4]",
+    "http://[::1.2.3.]",
+    "http://[::.2.3.4]",
+    "http://[::a.2.3.4]",
+  ]);
+  assert_refused(&["http://[1.2.3.4::]", "http://[::1.2.3.4:5]", "http://[1:2:3:4:5:6:7:1.2.3.4]"]);
+  assert_refused(&["http://[1:2:3:4:5:6::1.2.3.4]", "http://[1:2:3:4:5:1.2.3.4]"]);
+}
+
+#[test]
+fn a_zone_has_a_character_and_no_control_byte_bracket_or_backslash() {
+  assert_accepted(&["http://[fe80::1%lo0]", "http://[::1%lo 0]:80/", "http://[::1%%]", "http://[::1%\u{e9}:\"<]"]);
+  assert_refused(&["http://[::1%]", "http://[::1%]:80", "http://[%lo0]", "http://[zz%lo0]", "http://[::1%a[b]"]);
+  for byte in (0..0x20).chain([0x7f, b'\\']) {
+    let form = char::from(byte);
+    assert_refused(&[&format!("http://[::1%{form}]"), &format!("http://[::1%a{form}b]")]);
   }
-  assert_refused(&["http://[::1", "http://[::1]x", "http://[::1]:x"]);
 }
 
 #[test]
@@ -154,7 +175,7 @@ fn a_port_takes_the_decimal_digits_of_every_script_of_the_basic_plane() {
   }
   assert_accepted(&["http://h:\u{ff18}0", "http://h:-\u{661}", "http://h:+\u{a621}\u{967}8"]);
   assert_refused(&["http://h:-\u{662}", "http://h:\u{ff0b}1", "http://h:1\u{bd}", "http://h:\u{660}x"]);
-  assert_eq!(address("http://[::1]:\u{966}".as_bytes()), Some(b"::1".as_slice()));
+  assert_accepted(&["http://[::1]:\u{966}"]);
 }
 
 #[test]

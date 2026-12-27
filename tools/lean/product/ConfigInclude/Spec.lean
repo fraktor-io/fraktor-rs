@@ -12,21 +12,18 @@ The form of a URL comes from these public texts, cited at each rule:
 - the Javadoc of `java.net.URL` and `java.net.JarURLConnection` (Java SE 21);
 - JEP 220, for the `jrt` scheme;
 - RFC 3629, for the UTF-8 form of a character;
-- `core::net::Ipv6Addr`, for the address between brackets.
+- RFC 4291, section 2.2, for the text of an IPv6 address, and RFC 4007, section 11.2, for its zone.
 
 The Javadoc of `java.net.URL` calls the validation of a URL implementation dependent. A rule marked "observed" is
 one that these texts do not settle. It states what `WireConfig.parseString` (`WireConfig.scala:81`) of Apache Pekko
-v2.0.0 with `config` 1.4.9 answers, seen from outside on JDK 21, 25, and 26. A rule marked "fraktor grammar" is not
-settled either, and is still a definition of fraktor. #3160 tracks its compatibility. -/
+v2.0.0 with `config` 1.4.9 answers, seen from outside on JDK 21, 25, and 26 (#3160). -/
 
 namespace UrlSpec
 
-/-- What a text is. RFC 3986, section 3.2.2, puts an IPv6 address between brackets. The grammar of the address
-itself belongs to `core::net::Ipv6Addr`. -/
+/-- What a text is. -/
 inductive Verdict where
   | refused
   | accepted
-  | acceptedIfIpv6 (address : List Nat)
 
 /-- Observed: the space and every control byte below it are blanks. -/
 def blank (byte : Nat) : Bool := byte ≤ 32
@@ -130,17 +127,70 @@ def Delimiter (code : Nat) : Prop :=
     code ∈ [0x2047, 0x2048, 0x2049, 0x2100, 0x2101, 0x2105, 0x2106, 0x2a74, 0xfe55, 0xfe56, 0xfe5f, 0xfe6b, 0xff03,
       0xff0f, 0xff1a, 0xff1f, 0xff20]
 
+/-- The value of an ASCII digit of a base up to 16. RFC 4291, section 2.2, writes the digits above 9 as letters, and
+RFC 4291, section 2.1, does not tell their case apart. -/
+def figure (byte : Nat) : Option Nat :=
+  if 48 ≤ byte ∧ byte ≤ 57 then some (byte - 48)
+  else if 97 ≤ lower byte ∧ lower byte ≤ 102 then some (lower byte - 87)
+  else none
+
+/-- One or more ASCII digits of `base` with a value up to `max`. Leading zeros do not count. -/
+def Numeral (base max : Nat) (text : List Nat) : Prop :=
+  text ≠ [] ∧ (∀ byte ∈ text, ∃ value, figure byte = some value ∧ value < base) ∧
+    text.foldl (fun sum byte => sum * base + (figure byte).getD 0) 0 ≤ max
+
+/-- The hexadecimal value of 16 bits (RFC 4291, section 2.2, form 1). Observed: it may have more than four digits,
+as long as the further ones are leading zeros. -/
+def Group (text : List Nat) : Prop := Numeral 16 65535 text
+
+/-- `count` decimal values of 8 bits with a dot between them. -/
+def Octets : Nat → List Nat → Prop
+  | 0, _ => False
+  | 1, text => Numeral 10 255 text
+  | count + 2, text => ∃ first rest, text = first ++ 46 :: rest ∧ Numeral 10 255 first ∧ Octets (count + 1) rest
+
+/-- The `d.d.d.d` of RFC 4291, section 2.2, form 3. Observed: it has at most 15 characters, leading zeros included. -/
+def Dotted (text : List Nat) : Prop := text.length ≤ 15 ∧ Octets 4 text
+
+/-- Groups with a colon between them, which stand for `count` times 16 bits. A dotted part may be the last one if
+`dotted` holds, and stands for two groups (RFC 4291, section 2.2, forms 1 and 3). -/
+inductive Groups (dotted : Bool) : Nat → List Nat → Prop where
+  | one (text : List Nat) : Group text → Groups dotted 1 text
+  | octets (text : List Nat) : dotted = true → Dotted text → Groups dotted 2 text
+  | more (count : Nat) (first rest : List Nat) :
+      Group first → Groups dotted count rest → Groups dotted (count + 1) (first ++ 58 :: rest)
+
+/-- What stands on one side of `::`, which may be nothing. -/
+def Side (dotted : Bool) (count : Nat) (text : List Nat) : Prop :=
+  (text = [] ∧ count = 0) ∨ Groups dotted count text
+
+/-- An IPv6 address: eight groups, or one `::` in place of one or more groups of zeros (RFC 4291, section 2.2,
+form 2). -/
+def Address (text : List Nat) : Prop :=
+  Groups true 8 text ∨ ∃ left right before after, text = left ++ 58 :: 58 :: right ∧
+    Side false before left ∧ Side true after right ∧ before + after ≤ 7
+
+/-- Neither a control byte nor a backslash. -/
+def Plain (byte : Nat) : Prop := 32 ≤ byte ∧ byte ≠ 127 ∧ byte ≠ 92
+
+/-- What follows the `%` of an address. Observed: it is not empty, and has no control byte, no backslash, and no `[`. -/
+def Zone (text : List Nat) : Prop := text ≠ [] ∧ (∀ byte ∈ text, Plain byte) ∧ 91 ∉ text
+
+/-- `address` or `address%zone` (RFC 4007, section 11.2). -/
+def Literal (text : List Nat) : Prop :=
+  match splitFirst 37 text with
+  | none => Address text
+  | some (address, zone) => Address address ∧ Zone zone
+
 open Classical in
 /-- `[address%zone]:port` or `host:port`, where the port and its colon may be missing (RFC 3986, sections 3.2.2 and
-3.2.3). The Javadoc of `java.net.URL` adds the zone, which it calls a scope id. Fraktor grammar: the text of the
-zone is not judged. -/
+3.2.3). The Javadoc of `java.net.URL` adds the zone, which it calls a scope id. -/
 noncomputable def hostAndPort (text : List Nat) : Verdict :=
   if text.head? = some 91 then
     match splitFirst 93 text.tail with
     | none => .refused
-    | some (address, after) =>
-      if after = [] ∨ ∃ port, after = 58 :: port ∧ Port port then
-        .acceptedIfIpv6 (address.takeWhile (· ≠ 37))
+    | some (literal, after) =>
+      if (after = [] ∨ ∃ port, after = 58 :: port ∧ Port port) ∧ Literal literal then .accepted
       else .refused
   else
     match splitFirst 58 text with
@@ -149,9 +199,6 @@ noncomputable def hostAndPort (text : List Nat) : Verdict :=
       if ∃ code ∈ characters host, Delimiter code then .refused
       else if Port port then .accepted
       else .refused
-
-/-- Neither a control byte nor a backslash. -/
-def Plain (byte : Nat) : Prop := 32 ≤ byte ∧ byte ≠ 127 ∧ byte ≠ 92
 
 open Classical in
 /-- `user@host:port`, where the user information and its `@` may be missing (RFC 3986, section 3.2). Observed:
