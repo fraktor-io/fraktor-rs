@@ -42038,10 +42038,10 @@
       "step": "step",
       "seed": "0x2501",
       "max_samples": 60,
-      "max_steps": 12,
+      "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "d1b3f4f459b7c7c063c465715fec5917073727a507b47367a2e2c0cd3b4f4a21"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "fbea9e171b504c7d52530cc07facd8ee9fecbc07513ba2a853189b30424cf03a"
     },
     "deploy_fallback_contract/start__bugStepCodeBeatsSection": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42054,8 +42054,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "404bf1bcace8553d79d55a800e0b23548fc169b00c6f4dd4f951668080b9926d"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "7a2943867c88f294cc5c92de79b88a75e3b01dcc7941efc98390952a675fca79"
     },
     "deploy_fallback_contract/start__bugStepEmptyNameOverrides": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42068,8 +42068,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "397174e3658ad33c956eaa649af36c8f7bbd41d5818effcc815e698b782da88f"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "0fa34ac0d8c34a69f0f746aa44a52305de2cb820114c72bc239bf35ca603e307"
     },
     "deploy_fallback_contract/start__bugStepNestedWhole": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42082,8 +42082,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "6280e5b50c7235f3c9402189aa18bd4dfcf43bdc89a1aa20627ba66a8702f21e"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "0651c8afff78b9f935135883dab9cf20346e76038e71512ee524572b6f33ad51"
     },
     "deploy_fallback_contract/start__bugStepScopeNotAsked": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42096,8 +42096,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "01a766be0d3e2821bfef745ed6c4ff79de0fb334fe044b3a8dd6ec70e37446f1"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "0e217e98889b72d3cd5dc059c3344d9b299365e22efffb77f9253aec0c3a7201"
     },
     "deploy_fallback_contract/start__bugStepFactorySeesKept": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42110,8 +42110,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "ee05c3ff6615e54581937dd63579e1d31501ead46075d35e3e7749606699835b"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "d257ea47e184c387e73cccf4701dd193a5e78f922709a217a2da644fd1006c09"
     },
     "deploy_fallback_contract/start__bugStepBothEnabledNotRefused": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
@@ -42124,8 +42124,8 @@
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
-      "itf_json_hash": "ab767bbae5b3ba37fbae4ce1f31479b45822b9dc2d376e0f6c934824d94289e6"
+      "qnt_closure_hash": "65b6cd47c8eabbbbd8c0af9eaae6682c84e4f59647373c088989168707f6dd37",
+      "itf_json_hash": "a847b4296a0c9a89307bc567db208036ce702a971e81a428280141d97fd8dd10"
     },
     "module_dispatchers_contract/mutantStepKeepsModuleRefusal": {
       "spec": "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt",
