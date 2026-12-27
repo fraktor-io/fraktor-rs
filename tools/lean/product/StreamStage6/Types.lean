@@ -129,7 +129,7 @@ inductive async_time.throttle_rate_error.ThrottleRateError where
   async_time.throttle_rate_error.ThrottleRateError
 
 /-- [fraktor_stream_kernel_domain::async_time::timer_cadence::TimerCadence]
-    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 22:0-37:1
+    Source: 'crates/stream/kernel-domain/src/async_time/timer_cadence.rs', lines 26:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive async_time.timer_cadence.TimerCadence where

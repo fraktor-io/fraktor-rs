@@ -5858,7 +5858,8 @@
   "stream-stage-timer-cadence": {
     "lean": [
       "tools/lean/product/StreamStage6/Proofs.lean#clamp_interval_positive",
-      "tools/lean/product/StreamStage6/Proofs.lean#repeating_periods",
+      "tools/lean/product/StreamStage6/Proofs.lean#fixed_delay_period",
+      "tools/lean/product/StreamStage6/Proofs.lean#fixed_rate_period",
       "tools/lean/product/StreamStage6/Proofs.lean#once_never_reschedules",
       "tools/lean/product/StreamStage6/Proofs.lean#fixed_delay_advances_from_now",
       "tools/lean/product/StreamStage6/Proofs.lean#fixed_rate_advances_from_scheduled_deadline",
@@ -5868,9 +5869,10 @@
       "stream-stage-timer-cadence"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt#invariant"
+      "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt#invariant",
+      "crates/stream/kernel/specs/interface/stage_timer_cadence_contract.qnt#zeroRateRejected"
     ],
-    "scope": "StageTimers and TimerCadence preserve scheduled phase for fixed rate, start fixed delay at delivery, and discard superseded callbacks for the same key."
+    "scope": "StageTimers and TimerCadence reject nonpositive fixed-rate periods, preserve scheduled phase for fixed rate, start fixed delay at delivery, and discard superseded callbacks for the same key."
   },
   "stream-std-blocking-byte-sink": {
     "mbt": [

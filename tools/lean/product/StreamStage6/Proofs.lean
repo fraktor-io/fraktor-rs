@@ -16,7 +16,8 @@ stage 6A Quint specifications:
 | `stale_generation_never_fires` | `stream_timers_timeout.qnt` | `deliverTimerMsg`, `staleOrCancelledGenNeverFires` |
 | `once_timer_fires_and_deactivates` | `stream_timers_timeout.qnt` | `deliverTimerMsg` |
 | `clamp_interval_positive` | `stage_timer_cadence_contract.qnt` | positive `INTERVAL` for a progressing clock |
-| `repeating_periods` | `stage_timer_cadence_contract.qnt` | `rate`, `delay` |
+| `fixed_delay_period` | `stage_timer_cadence_contract.qnt` | `delay` |
+| `fixed_rate_period` | `stage_timer_cadence_contract.qnt` | `rate`, `zeroRateRejected` |
 | `once_never_reschedules` | `stage_timer_cadence_contract.qnt` | `onceDeactivatesAfterFire` |
 | `fixed_delay_advances_from_now` | `stage_timer_cadence_contract.qnt` | `fixedDelayShiftsFromNow` |
 | `fixed_rate_advances_from_scheduled_deadline` | `stage_timer_cadence_contract.qnt` | `fixedRatePhaseLocked` |
@@ -600,19 +601,28 @@ theorem asked_predicate_decides (how : WrappedStreamEnd) (finishing limit failur
 
 open async_time.timer_cadence
 
-/- Informal: an interval must advance the clock by at least one nanosecond. Preserve
-every positive period (Scheduler.scala:267-283) and use the smallest step otherwise. -/
+/- Informal: the fixed-delay minimum is one clock unit. Larger delays stay unchanged. -/
 theorem clamp_interval_positive (n : I64) :
     TimerCadence.clamp_interval n ⦃ r => 1 ≤ r.val ∧ (1 ≤ n.val → r = n) ∧ (n.val ≤ 0 → r.val = 1) ⦄ := by
   unfold TimerCadence.clamp_interval
   split <;> simp <;> scalar_tac
 
-/- Informal: both repeating operations retain the chosen schedule and normalize the
-period before registration (GraphStage.scala:2024-2036,2058-2070). -/
-theorem repeating_periods (n : I64) :
-    (TimerCadence.fixed_rate n ⦃ c => ∃ p, c = .FixedRate p ∧ p.val = max 1 n.val ⦄) ∧
-    (TimerCadence.fixed_delay n ⦃ c => ∃ p, c = .FixedDelay p ∧ p.val = max 1 n.val ⦄) := by
-  unfold TimerCadence.fixed_rate TimerCadence.fixed_delay TimerCadence.clamp_interval
+/- Informal: only fixed-delay scheduling uses the minimum clock step
+(GraphStage.scala:2024-2036). -/
+theorem fixed_delay_period (n : I64) :
+    TimerCadence.fixed_delay n ⦃ c => ∃ p, c = .FixedDelay p ∧ p.val = max 1 n.val ⦄ := by
+  unfold TimerCadence.fixed_delay TimerCadence.clamp_interval
+  split <;> simp <;> scalar_tac
+
+/- Informal: SchedulerSpec.scala:704-722 requires rejection of nonpositive periods.
+GraphStage.scala:2058-2084 forwards the requested interval unchanged. In Pekko v2.0.0
+LightArrayRevolverScheduler.scala:143-146,242-246 checks the period before scheduling.
+LightArrayRevolverScheduler.scala:133-135,224-228 concern instrumentation and initial
+dispatch, where an immediate start is valid even though the period must be positive. -/
+theorem fixed_rate_period (n : I64) :
+    (TimerCadence.fixed_rate n = ok none ↔ n.val ≤ 0) ∧
+    (TimerCadence.fixed_rate n = ok (some (.FixedRate n)) ↔ 1 ≤ n.val) := by
+  unfold TimerCadence.fixed_rate
   split <;> simp <;> scalar_tac
 
 /- Informal: a single shot has no successor, even when delivered late

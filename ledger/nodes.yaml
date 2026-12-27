@@ -35010,6 +35010,9 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/graph_stage_timers_spec.rs
     tests_not_counted:
+    - test: graph_stage_timer_support_rejects_zero_rate_without_changing_the_key
+      kind: auxiliary
+      reason: "固定周期のゼロ間隔を拒否し、既存のタイマーを保持する補助試験（#2790）。GraphStageTimersSpec.scala の原典6件には含まれない。"
     - test: graph_stage_timer_support_must_fire_fixed_rate_without_drift
       kind: auxiliary
       reason: "遅れた固定周期タイマーの予定時刻を確認する補助試験（#2790）。GraphStageTimersSpec.scala の原典6件には含まれない。"
