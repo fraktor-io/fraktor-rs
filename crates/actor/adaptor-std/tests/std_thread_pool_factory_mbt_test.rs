@@ -21,8 +21,9 @@
 //!
 //! The replay hands each pool more tasks than it has threads, and holds them until
 //! the pool has all of them. Up to its core a pool starts a thread for each task,
-//! so the names of the threads that ran them tell its size. Then the replay
-//! watches whether the idle threads end.
+//! so the names of the threads that ran them tell its size. A fork-join executor
+//! wakes its threads in its own time, so the replay also waits until they have
+//! begun. Then it watches whether the idle threads end.
 
 use std::{
   cell::RefCell,
@@ -118,6 +119,7 @@ struct Observed {
 }
 
 enum Event {
+  Began,
   Ran(String),
   ThreadEnded,
 }
@@ -137,6 +139,7 @@ thread_local! {
 /// What the threads of a pool have reported.
 #[derive(Debug, Default)]
 struct Reports {
+  began: usize,
   ran: usize,
   threads: BTreeSet<String>,
   ended: usize,
@@ -145,6 +148,7 @@ struct Reports {
 impl Reports {
   fn note(&mut self, event: Event) {
     match event {
+      | Event::Began => self.began += 1,
       | Event::Ran(thread) => {
         self.ran += 1;
         self.threads.insert(thread);
@@ -154,15 +158,17 @@ impl Reports {
   }
 }
 
-/// Runs `tasks` tasks on a new pool and tells what its threads did. `ends` says
-/// whether to wait for their end or to watch that they stay.
-fn watch(pool: &dyn DispatcherExecutor, tasks: usize, ends: bool) -> Result<Made> {
+/// Runs `tasks` tasks on a new pool and tells what its threads did. The tasks go
+/// on when `at_once` of them have begun. `ends` says whether to wait for the end of
+/// the threads or to watch that they stay.
+fn watch(pool: &dyn DispatcherExecutor, tasks: usize, at_once: usize, ends: bool) -> Result<Made> {
   let (sender, events) = channel();
   let gate = Arc::new(RwLock::new(()));
   let closed = gate.write().map_err(|_| io::Error::other("nobody else has the gate"))?;
   for _ in 0..tasks {
     let (gate, sender) = (Arc::clone(&gate), sender.clone());
     let task = move || {
+      sender.send(Event::Began).unwrap_or(());
       drop(gate.read());
       END_NOTICE.with(|notice| {
         notice.borrow_mut().get_or_insert_with(|| EndNotice(sender.clone()));
@@ -171,13 +177,22 @@ fn watch(pool: &dyn DispatcherExecutor, tasks: usize, ends: bool) -> Result<Made
     };
     pool.execute(Runnable::new(task)).map_err(|refused| io::Error::other(refused.to_string()))?;
   }
-  drop(closed);
   let limit = Instant::now() + dilated(LIMIT);
   let mut reports = Reports::default();
-  while reports.ran < tasks || (ends && reports.ended < reports.threads.len()) {
-    let event = events.recv_timeout(limit.saturating_duration_since(Instant::now()));
-    reports.note(event.map_err(|_| io::Error::other(format!("the threads are not done in time: {reports:?}")))?);
+  let mut note_until = |done: &dyn Fn(&Reports) -> bool| -> Result {
+    while !done(&reports) {
+      let event = events.recv_timeout(limit.saturating_duration_since(Instant::now()));
+      reports.note(event.map_err(|_| io::Error::other(format!("the threads are not done in time: {reports:?}")))?);
+    }
+    Ok(())
+  };
+  note_until(&|reports| reports.began >= at_once)?;
+  if at_once > 0 {
+    // A thread too many would begin now.
+    thread::sleep(dilated(SHORT * 3));
   }
+  drop(closed);
+  note_until(&|reports| reports.ran == tasks && (!ends || reports.ended == reports.threads.len()))?;
   if !ends {
     thread::sleep(dilated(SHORT * 3));
     events.try_iter().for_each(|event| reports.note(event));
@@ -273,10 +288,10 @@ impl Replay {
   }
 
   /// Makes a pool and watches it.
-  fn make(&mut self, ends: bool, make: impl FnOnce() -> Box<dyn DispatcherExecutor>) -> Result {
+  fn make(&mut self, at_once: usize, ends: bool, make: impl FnOnce() -> Box<dyn DispatcherExecutor>) -> Result {
     let tasks = self.factory.threads().get().max(LARGEST) + 1;
     self.observed.made = match catch_unwind(AssertUnwindSafe(make)) {
-      | Ok(pool) => watch(&*pool, tasks, ends)?,
+      | Ok(pool) => watch(&*pool, tasks, at_once, ends)?,
       | Err(_) => Made { refused: true, ..Made::default() },
     };
     Ok(())
@@ -291,22 +306,23 @@ impl Replay {
       | Maker::NamedOther => {
         let other = settings.with_executor(ExecutorKind::ForkJoin);
         let size = other.with_parallelism_min(PARALLELISM).with_parallelism_max(PARALLELISM);
-        (own, size, Life { core: PARALLELISM, ..self.life })
+        (own, size, Life::of(PARALLELISM))
       },
       | Maker::ForkJoin => {
         let fork_join = ForkJoinExecutorFactory::new(NonZeroUsize::try_from(3)?);
         (Box::new(fork_join) as Box<dyn DispatcherExecutorFactory>, named, Life::of(3).with_settings(&named))
       },
     };
-    self.make(life.ends(), || factory.create_with_settings("mbt-factory", &settings))
+    let at_once = if maker == Maker::NamedOther { PARALLELISM } else { 0 };
+    self.make(at_once, life.ends(), || factory.create_with_settings("mbt-factory", &settings))
   }
 
   fn apply(&mut self, step: &dyn StepView) -> Result {
     let factory = self.factory;
     match step.action_taken() {
       | "init" | "initBroken" => Ok(()),
-      | "create" => self.make(self.life.ends(), || factory.create("mbt-factory")),
-      | "createPinned" => self.make(false, || factory.create_pinned("mbt-factory")),
+      | "create" => self.make(0, self.life.ends(), || factory.create("mbt-factory")),
+      | "createPinned" => self.make(0, false, || factory.create_pinned("mbt-factory")),
       | "createWithLife" => self.make_with_settings(Maker::Unnamed, life_keys(step, "own")?),
       | "createWithSettings" => {
         let settings = section(step, "own")?.with_fallback(section(step, "fallback")?);
@@ -544,6 +560,7 @@ const MUTANTS: &[(&str, &[&str])] = &[
     ],
   ),
   ("MicrosKept", &["a pool is made that has to be refused"]),
+  ("NameIgnored", &["a thread ends that has to stay", "a pool is refused without a reason"]),
   ("OffIsUnset", &["the pool has too many threads", "a pool is made that has to be refused"]),
   (
     "OtherKeysRead",

@@ -19,9 +19,12 @@
 use alloc::boxed::Box;
 use core::num::NonZeroUsize;
 
-use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  DispatcherExecutor, DispatcherExecutorFactory,
+};
 
-use super::{scaled_pool_size, ThreadPoolConfig, ThreadPoolExecutor};
+use super::{scaled_pool_size, ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
 
 #[cfg(test)]
 #[path = "thread_pool_executor_factory_test.rs"]
@@ -34,13 +37,10 @@ mod tests;
 /// `ThreadPoolConfig.scaledPoolSize` does. The one thread of a pinned dispatcher
 /// stays, whatever the configuration.
 ///
-/// The settings of a dispatcher go ahead of the configuration, key by key. The
-/// factory always makes a [`ThreadPoolExecutor`], also when the settings name the
-/// `fork-join-executor`; the pool then has the threads that `parallelism-min`,
-/// `parallelism-factor`, and `parallelism-max` give, which live as long as the
-/// configuration says. Register a
-/// [`ForkJoinExecutorFactory`](super::ForkJoinExecutorFactory) to have the
-/// settings choose between the two.
+/// The settings of a dispatcher go ahead of the configuration, key by key. When
+/// they name another executor, the dispatcher gets that one, as from a
+/// [`ForkJoinExecutorFactory`], and the configuration does not count
+/// (`AbstractDispatcher.scala:410-448`).
 #[derive(Clone, Copy, Debug)]
 pub struct ThreadPoolExecutorFactory {
   config: ThreadPoolConfig,
@@ -88,6 +88,9 @@ impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    if settings.executor.is_some_and(|named| named != ExecutorKind::ThreadPool) {
+      return ForkJoinExecutorFactory::default_dispatcher().create_with_settings(name, settings);
+    }
     let parallelism = settings.resolve_parallelism(scaled_pool_size);
     let config = parallelism.map_or(self.config, |threads| self.config.with_core(threads.get()));
     Box::new(ThreadPoolExecutor::new(name, config.with_settings(settings)))

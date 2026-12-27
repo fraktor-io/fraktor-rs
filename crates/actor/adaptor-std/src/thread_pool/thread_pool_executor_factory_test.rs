@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::tests::dilated;
+use crate::{affinity_pool::AffinityPoolExecutorFactory, tests::dilated};
 use core::num::NonZeroUsize;
 use std::collections::BTreeSet;
 use std::sync::{mpsc, Arc, Barrier};
@@ -98,9 +98,63 @@ fn create_with_settings_applies_thread_pool_fixed_size() {
   executor.shutdown();
 }
 
+/// Returns whether the one thread of `executor` runs what its task submits ahead
+/// of an older task from outside, as only a fork-join executor does.
+fn has_queues_for_its_threads(executor: Box<dyn DispatcherExecutor>) -> bool {
+  let executor: Arc<dyn DispatcherExecutor> = Arc::from(executor);
+  let (begin, begins) = mpsc::channel::<()>();
+  let (order, ran) = mpsc::channel();
+  let (inner, from_inside) = (Arc::clone(&executor), order.clone());
+  let submit = move || {
+    begins.recv().unwrap();
+    inner
+      .execute(Runnable::new(move || from_inside.send("inside").unwrap()))
+      .unwrap_or_else(|_| panic!("the executor takes tasks"));
+  };
+  for task in [Runnable::new(submit), Runnable::new(move || order.send("outside").unwrap())] {
+    executor.execute(task).unwrap_or_else(|_| panic!("the executor takes tasks"));
+  }
+  begin.send(()).unwrap();
+  let first = ran.recv_timeout(dilated(Duration::from_secs(5))).unwrap();
+  ran.recv_timeout(dilated(Duration::from_secs(5))).unwrap();
+  first == "inside"
+}
+
+/// The name in the section of a dispatcher chooses the executor, whatever the
+/// default dispatcher uses (`AbstractDispatcher.scala:410-448`).
 #[test]
-fn a_pool_for_another_executor_takes_only_the_parallelism_from_the_settings() {
+fn the_name_in_the_settings_chooses_the_executor() {
   let factory = ThreadPoolExecutorFactory::new(NonZeroUsize::MIN);
+  let affinity = AffinityPoolExecutorFactory::default_affinity_pool();
+  let one = ExecutorSettings::empty().with_parallelism_min(1).with_parallelism_max(1);
+  let pool =
+    ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(FixedPoolSize::Threads(1));
+  for factory in [&factory as &dyn DispatcherExecutorFactory, &affinity] {
+    for executor in [ExecutorKind::Default, ExecutorKind::ForkJoin] {
+      let made = factory.create_with_settings("Factory-fj", &one.with_executor(executor));
+      assert!(has_queues_for_its_threads(made), "{executor:?} gives a pool without queues of its threads");
+    }
+  }
+  assert!(!has_queues_for_its_threads(factory.create_with_settings("Factory-tp", &pool)));
+  assert!(!has_queues_for_its_threads(factory.create_with_settings("Factory-default", &ExecutorSettings::empty())));
+}
+
+/// An affinity pool starts its threads when it is made, and a thread pool with its
+/// tasks. So a pool of two affinity threads runs the first task on either one, and
+/// reports no load.
+#[test]
+fn settings_that_name_the_affinity_pool_get_one() {
+  let two =
+    ExecutorSettings::empty().with_executor(ExecutorKind::AffinityPool).with_parallelism_min(2).with_parallelism_max(2);
+  let executor = ThreadPoolExecutorFactory::new(NonZeroUsize::MIN).create_with_settings("Factory-affinity", &two);
+  assert!(!executor.is_at_full_throttle(), "a thread pool without a thread is at full throttle");
+}
+
+/// Pekko reads the section of the executor that the settings name, and of no other
+/// one. The configuration of the factory is not part of it.
+#[test]
+fn another_executor_takes_only_its_own_keys() {
+  let factory = ThreadPoolExecutorFactory::with_config(REFUSED);
   for executor in [ExecutorKind::Default, ExecutorKind::ForkJoin] {
     let settings = ExecutorSettings::empty()
       .with_executor(executor)

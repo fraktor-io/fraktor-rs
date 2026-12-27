@@ -36,10 +36,7 @@
 // machine does not matter.
 //
 // Not yet as in Pekko (#2399, recorded in `docs/pekko-differences/`): a pinned
-// dispatcher keeps its thread whatever its settings say, and a
-// `ThreadPoolExecutorFactory` makes a thread pool also for settings that name
-// another executor. That pool has the size that the settings of the other
-// executor ask for, and its threads live as the factory's configuration says.
+// dispatcher keeps its thread whatever its settings say.
 //
 // `max-pool-size-*`, `task-queue-size`, `task-queue-type`, scaling
 // `reference.conf` defaults (8, 3.0, 64) when `core-pool-size-*` is set without
@@ -73,6 +70,7 @@ module std_thread_pool_factory {
     | TimeIgnored        // the pool keeps the factory's keep-alive time
     | CoreTimeoutIgnored // the pool keeps the factory's core timeout
     | OtherKeysRead      // the keys count although the settings name another executor
+    | NameIgnored        // settings that name another executor leave the factory's life
 
   // The value of a key, or that a section does not have it. A time is in
   // microseconds.
@@ -101,7 +99,8 @@ module std_thread_pool_factory {
   // The replay sees a thread end after `SHORT`, and never waits as long as `MINUTE`.
   pure val SHORT = 1000
   pure val MINUTE = 60000000
-  // The size that the settings of a `fork-join-executor` ask for.
+  // The size that the settings of a `fork-join-executor` ask for. Its threads stay
+  // for a minute (`dispatch/ForkJoinPoolConstants.scala:22`), whatever the factory says.
   pure val PARALLELISM = 2
   pure val NOTHING: Section = { fixed: Unset, core: Unset, maxPool: Unset, keepAlive: Unset, coreTimeout: Unset }
 
@@ -215,7 +214,7 @@ module std_thread_pool_factory {
     nondet mode = Set(
       ThreadsOffByOne, BlockingIoEight, CreateOneThread, PinnedKeepsThreads, PinnedThreadEnds, SettingsIgnored,
       SizeNotInherited, FallbackGoesFirst, OffIsUnset, BoundsGoFirst, ZeroIsOff, ZeroMaxPoolTaken, ZeroTimeTaken,
-      MicrosKept, TimeIgnored, CoreTimeoutIgnored, OtherKeysRead,
+      MicrosKept, TimeIgnored, CoreTimeoutIgnored, OtherKeysRead, NameIgnored,
     ).oneOf()
     start(mode)
   }
@@ -237,10 +236,15 @@ module std_thread_pool_factory {
     pinned: true, base: wanted, own: NOTHING, fallback: NOTHING,
   }
 
-  // The configuration that a maker lays the settings over.
-  pure def baseOf(maker: Maker, factory: Config): Config = match maker {
+  // The configuration that a maker lays the settings over. The name in the settings
+  // chooses the executor (`AbstractDispatcher.scala:410-448`), so the factory has no
+  // part in another one.
+  pure def baseOf(mode: Mode, maker: Maker, factory: Config): Config = match maker {
     | ForkJoin => defaults(3)
-    | NamedOther => { ...factory, core: PARALLELISM, maxPool: effectiveMaxPoolSize(PARALLELISM, factory.maxPool) }
+    | NamedOther =>
+      if (mode == NameIgnored)
+        { ...factory, core: PARALLELISM, maxPool: effectiveMaxPoolSize(PARALLELISM, factory.maxPool) }
+      else defaults(PARALLELISM)
     | _ => factory
   }
 
@@ -256,8 +260,8 @@ module std_thread_pool_factory {
       maker == Unnamed or numberIn(section.fixed, -1) >= 0 or section.core != Unset,
       section.fixed == Off implies section.core != Unset,
       s' = {
-        ...s, made: makeWith(s.mode, baseOf(maker, s.factory), read),
-        pinned: false, base: baseOf(maker, wanted), own: own, fallback: fallback,
+        ...s, made: makeWith(s.mode, baseOf(s.mode, maker, s.factory), read),
+        pinned: false, base: baseOf(Fixed, maker, wanted), own: own, fallback: fallback,
       },
     }
   }
@@ -375,11 +379,11 @@ module std_thread_pool_factory {
       .then(createWith(Named, { ...NOTHING, core: At(0), keepAlive: At(0), coreTimeout: Off }, NOTHING))
       .expect(s.made == pool(1, true) and invariant)
 
-  // The settings of another executor give the size, and the factory the life.
+  // The settings of another executor give the size, and nothing here the life.
   run anotherExecutorReadsNoKeyOfAThreadPoolTest =
     configured(Fixed, 3, SHORT, true)
       .then(createWith(NamedOther, { ...NOTHING, fixed: At(0), core: At(1), keepAlive: At(0), coreTimeout: Off }, NOTHING))
-      .expect(s.made == pool(PARALLELISM, true) and invariant)
+      .expect(s.made == pool(PARALLELISM, false) and invariant)
 
   run aSizeOfZeroIsRefusedTest =
     byNumber(Fixed, 3).then(createWith(Named, { ...NOTHING, fixed: At(0), core: At(1) }, NOTHING))
@@ -454,4 +458,7 @@ module std_thread_pool_factory {
       .expect(s.made.refused and not(refusedForAReason))
       .then(createWith(NamedOther, { ...NOTHING, core: At(1), keepAlive: At(SHORT) }, NOTHING))
       .expect(s.made == pool(1, true) and not(boundsCountNext) and not(idleThreadsEndInTime))
+  run nameIgnoredViolatesTest =
+    configured(NameIgnored, 3, SHORT, true).then(createWith(NamedOther, { ...NOTHING, core: At(1) }, NOTHING))
+      .expect(s.made == pool(PARALLELISM, true) and not(idleThreadsEndInTime))
 }

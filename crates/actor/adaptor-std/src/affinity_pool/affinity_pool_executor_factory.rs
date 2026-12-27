@@ -19,14 +19,17 @@
 use alloc::boxed::Box;
 use std::{fmt, sync::Arc};
 
-use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
+use fraktor_actor_port::{
+  executor::{ExecutorKind, ExecutorSettings},
+  DispatcherExecutor, DispatcherExecutorFactory,
+};
 
 use super::{
   affinity_pool_config::AffinityPoolConfig, affinity_pool_executor::AffinityPoolExecutor,
   fair_distribution_hash_cache::FairDistributionHashCache, queue_selector::QueueSelector,
   rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
 };
-use crate::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
+use crate::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
 
 type QueueSelectorFactoryFn = Arc<dyn Fn() -> Arc<dyn QueueSelector> + Send + Sync>;
 type RejectionHandlerFactoryFn = Arc<dyn Fn() -> Arc<dyn RejectionHandler> + Send + Sync>;
@@ -36,6 +39,9 @@ type RejectionHandlerFactoryFn = Arc<dyn Fn() -> Arc<dyn RejectionHandler> + Sen
 ///
 /// Mirrors Pekko v2.0.0's `AffinityPoolConfigurator`
 /// (`AffinityPool.scala:315-366`, `reference.conf:427,442`).
+///
+/// A dispatcher whose settings name another executor gets that one
+/// (`AbstractDispatcher.scala:410-448`).
 #[derive(Clone)]
 pub struct AffinityPoolExecutorFactory {
   config: AffinityPoolConfig,
@@ -115,6 +121,9 @@ impl DispatcherExecutorFactory for AffinityPoolExecutorFactory {
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    if settings.executor.is_some_and(|named| named != ExecutorKind::AffinityPool) {
+      return ForkJoinExecutorFactory::default_dispatcher().create_with_settings(name, settings);
+    }
     Box::new(self.build(name, self.config.with_settings(settings)))
   }
 
