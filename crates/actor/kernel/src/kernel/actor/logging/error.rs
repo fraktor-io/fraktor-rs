@@ -49,6 +49,7 @@ pub struct Error {
   cause_message: Option<String>,
   cause_value: Option<ErrorCause>,
   cause_stack_trace: Option<Arc<dyn fmt::Display + Send + Sync>>,
+  nested_cause: Option<FailureCause>,
   log_source: String,
   log_class: i32,
   actor_log_class: Option<ActorLogClass>,
@@ -84,6 +85,7 @@ impl Error {
       cause_message: None,
       cause_value: None,
       cause_stack_trace: None,
+      nested_cause: None,
       log_source,
       log_class,
       actor_log_class: None,
@@ -110,6 +112,7 @@ impl Error {
       cause_message: None,
       cause_value: None,
       cause_stack_trace,
+      nested_cause: None,
       log_source,
       log_class,
       actor_log_class: None,
@@ -154,6 +157,7 @@ impl Error {
       cause_message,
       cause_value: None,
       cause_stack_trace,
+      nested_cause: None,
       log_source,
       log_class,
       actor_log_class: None,
@@ -194,6 +198,7 @@ impl Error {
       cause_message,
       cause_value: cause.value().cloned(),
       cause_stack_trace,
+      nested_cause: cause.cause().cloned(),
       log_source,
       log_class,
       actor_log_class: None,
@@ -216,12 +221,14 @@ impl Error {
   {
     let cause_name = format!("{:?}", cause);
     let cause_stack_trace = stack_trace_of(&cause_name);
+    let nested_cause = ErrorCause::own_cause(cause.as_ref()).cloned().map(FailureCause::from_actor_error);
     Self {
       origin: EventOrigin::now(),
       cause: Some(cause_name),
       cause_message: Some(format!("{}", cause)),
       cause_value: Some(ErrorCause::from_shared_arc(cause)),
       cause_stack_trace,
+      nested_cause,
       log_source,
       log_class,
       actor_log_class: None,
@@ -238,10 +245,24 @@ impl Error {
   /// Mirrors `Error(cause, logSource, logClass, message)` for a cause that has
   /// a value: the name of the event's cause stays what the executor reported,
   /// and the value itself is kept so a subscriber can read it and its
-  /// `TypeId`.
+  /// `TypeId`. The failure below the value becomes the nested cause.
   #[must_use]
   pub(crate) fn with_captured_cause(mut self, cause: ErrorCause) -> Self {
+    self.nested_cause = cause.below().cloned();
     self.cause_value = Some(cause);
+    self
+  }
+
+  /// Returns this event with `nested` as the failure that its cause was raised
+  /// around.
+  ///
+  /// Mirrors the `getCause` of a wrapper such as `PostRestartException`
+  /// (`Actor.scala:253-258`). The value that such an event captures is the
+  /// wrapped one, so [`with_captured_cause`](Self::with_captured_cause) alone
+  /// would leave the wrapped failure out.
+  #[must_use]
+  pub(crate) fn with_nested_cause(mut self, nested: Option<FailureCause>) -> Self {
+    self.nested_cause = nested;
     self
   }
 
@@ -365,6 +386,10 @@ impl LogEvent for Error {
 
   fn cause_stack_trace(&self) -> Option<&(dyn fmt::Display + Send + Sync)> {
     self.cause_stack_trace.as_deref()
+  }
+
+  fn nested_cause(&self) -> Option<&FailureCause> {
+    self.nested_cause.as_ref()
   }
 
   fn marker(&self) -> Option<&LogMarker> {

@@ -156,10 +156,11 @@ impl BubbleWalker {
       ACTOR_LOG_CLASS,
       Some(&text),
     );
-    match failure.logged_value() {
+    let event = match failure.logged_value() {
       | Some(cause) => event.with_captured_cause(cause),
       | None => event,
-    }
+    };
+    event.with_nested_cause(SharedTables::nested_cause(failure))
   }
 
   fn cause_message(failure: &Failure, escalated_from: &ActorPath) -> String {

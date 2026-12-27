@@ -3387,6 +3387,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::marker_name(&self
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::marker_property(&self, key: &str) -> Option<&MdcValue>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::mdc(&self) -> &Mdc	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::message(&self) -> Option<&str>	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::nested_cause(&self) -> Option<&FailureCause>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::thread_name(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::timestamp(&self) -> Option<i64>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogLevel::event_class(&self) -> EventClass	gap-actor-event

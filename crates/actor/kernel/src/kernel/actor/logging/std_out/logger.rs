@@ -28,8 +28,10 @@
 
 use alloc::format;
 use alloc::string::String;
+use core::iter;
 
 use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
+use crate::kernel::actor::supervision::{FailureCause, FailureKind};
 use crate::kernel::text::helpers;
 
 /// Prints log events as lines in Pekko's standard output format.
@@ -127,7 +129,9 @@ fn line(level: &str, timestamp: &str, event: &dyn LogEvent) -> String {
 /// Mirrors `Logging.stackTraceFor` (`Logging.scala:1165-1174`). An event
 /// without a cause adds nothing. A cause with a stack trace is written on the
 /// lines below, `<cause class>: <cause message>` and then the frames, as
-/// `printStackTrace` writes it. A cause without one is written as Pekko writes
+/// `printStackTrace` writes it, and each failure below it follows on a line
+/// `Caused by: <class>: <message>`. A nested failure has no frames, since it
+/// carries no stack of its own. A cause without one is written as Pekko writes
 /// a `NoStackTrace`, ` (<cause class>: <cause message>)`. A cause whose message
 /// the event does not carry is written as its name alone, since the port's name
 /// of such a cause is its `Debug` text, which already holds what it says.
@@ -138,8 +142,37 @@ fn stack_trace_for(event: &dyn LogEvent) -> String {
     | (Some(name), None) => String::from(name),
   };
   match event.cause_stack_trace() {
-    | Some(trace) => format!("\n{cause}\n{trace}"),
+    | Some(trace) => {
+      let mut text = format!("\n{cause}\n{trace}");
+      for nested in iter::successors(event.nested_cause(), |nested| nested.cause()) {
+        if !text.ends_with('\n') {
+          text.push('\n');
+        }
+        text.push_str(&format!("Caused by: {}", describe(nested)));
+      }
+      text
+    },
     | None => format!(" ({cause})"),
+  }
+}
+
+/// Returns `cause` as `Throwable.toString` writes it, `<class>: <message>`, or
+/// the class alone where the message is `null`.
+///
+/// A wrapper of the kernel records no type name, so its kind gives the class.
+/// A value whose type is not known is written as its message.
+fn describe(cause: &FailureCause) -> String {
+  let class = cause.cause_type().or(match cause.kind() {
+    | FailureKind::Initialization => Some("ActorInitializationException"),
+    | FailureKind::PostRestart => Some("PostRestartException"),
+    | FailureKind::Killed => Some("ActorKilledException"),
+    | FailureKind::DeathPact => Some("DeathPactException"),
+    | FailureKind::MessageHandling | FailureKind::NonException => None,
+  });
+  match (class, cause.message()) {
+    | (Some(class), Some(message)) => format!("{class}: {message}"),
+    | (Some(text), None) | (None, Some(text)) => String::from(text),
+    | (None, None) => String::from("null"),
   }
 }
 

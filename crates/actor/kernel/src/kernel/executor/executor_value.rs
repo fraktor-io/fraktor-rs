@@ -2293,17 +2293,17 @@ impl SharedTables {
 
   /// Publishes the provider shutdown notice when `/` stops a failing child
   /// guardian (`ActorRefProvider.scala:525-529`).
-  fn publish_guardian_shutdown_notice(&self, cause_name: &str, cause_payload: Option<ErrorCause>) {
+  fn publish_guardian_shutdown_notice(&self, failure: &Failure) {
     let mut first = Error::with_cause_name(
-      cause_name,
+      failure.cause_name,
       "LocalActorRefProvider".to_string(),
       ACTOR_LOG_CLASS,
       "guardian failed, shutting down system",
     );
-    if let Some(cause) = cause_payload {
+    if let Some(cause) = failure.logged_value() {
       first = first.with_captured_cause(cause);
     }
-    self.publish_failure_event(first);
+    self.publish_failure_event(first.with_nested_cause(Self::nested_cause(failure)));
   }
 
   /// Creates a selection for the string `path`, resolving a relative path
@@ -5561,7 +5561,7 @@ impl SharedTables {
           // its decider before `SupervisorStrategy.logFailure` logs the
           // guardian's own failure (ActorRefProvider.scala:525-529,
           // actor/FaultHandling.scala:404-427).
-          self.publish_guardian_shutdown_notice(failure.cause_name, failure.logged_value());
+          self.publish_guardian_shutdown_notice(&failure);
         }
         let domain_directive = directive.to_domain();
         match self.should_log_supervision_failure_catching(&strategy, &failure, domain_directive) {
@@ -6003,7 +6003,7 @@ impl SharedTables {
     };
     cell.restore_local_state(local);
     drop(frame);
-    if let HookOutcome::Failed { message, cause: pre_cause, .. } = pre_restart_failed {
+    if let HookOutcome::Failed { message, cause_type, cause: pre_cause, .. } = pre_restart_failed {
       let message_type = match cell.failed_message_type() {
         | Some(message_type) => format!("class {message_type}"),
         | None => String::from("None"),
@@ -6017,9 +6017,12 @@ impl SharedTables {
         ACTOR_LOG_CLASS,
         message.as_deref(),
       );
-      if let Some(captured) = pre_cause {
-        event = event.with_captured_cause(ErrorCause::from_actor_error(captured));
+      let pre_cause = pre_cause.map(ErrorCause::from_actor_error);
+      if let Some(captured) = pre_cause.clone() {
+        event = event.with_captured_cause(captured);
       }
+      let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause);
+      let event = event.with_nested_cause(Some(FailureCause::from_chain(vec![link])));
       // `faultRecreate` logs it through `ActorCell.publish`
       // (dungeon/FaultHandling.scala:105-108).
       self.publish_as_cell(event);
@@ -6267,7 +6270,7 @@ impl SharedTables {
     };
     let event =
       Self::failure_reason(target, failure.cause_name, cause_message, failure.log_message(), failure.logged_value());
-    self.publish_as_cell(event);
+    self.publish_as_cell(event.with_nested_cause(Self::nested_cause(failure)));
   }
 
   /// Publishes the failure of `target` as the wrapper Pekko builds for a
@@ -6287,7 +6290,16 @@ impl SharedTables {
     if let Some(cause) = failure.cause_payload.clone() {
       event = event.with_captured_cause(cause);
     }
-    self.publish_as_cell(event);
+    self.publish_as_cell(event.with_nested_cause(Self::nested_cause(failure)));
+  }
+
+  /// Returns the failure that the cause of `failure` was raised around: the
+  /// failure of the hook for a wrapper, and what the value has below it
+  /// otherwise.
+  ///
+  /// Mirrors `getCause` of the `Throwable` that `Failed` carries.
+  pub(crate) fn nested_cause(failure: &Failure) -> Option<FailureCause> {
+    Self::failure_cause(failure).cause().cloned()
   }
 
   /// Returns the cause a parent's decider receives for `failure`.
@@ -6313,11 +6325,17 @@ impl SharedTables {
       | FailureKind::PostRestart => {
         let actor_path =
           failure.restart_cause.as_deref().map_or_else(|| failure.child.path(), |(path, _)| path.clone());
+        let hook_failure = CauseLink::thrown_with_type(
+          FailureKind::MessageHandling,
+          failure.message.clone(),
+          Some(failure.cause_type),
+          failure.cause_payload.clone(),
+        );
         let mut chain = vec![CauseLink::wrapping(
           FailureKind::PostRestart,
           Self::post_restart_cause_message(failure),
           actor_path,
-          thrown(FailureKind::MessageHandling),
+          FailureCause::from_chain(vec![hook_failure]),
         )];
         if let Some((path, original)) = failure.restart_cause.as_deref() {
           Self::push_restart_causes(&mut chain, path, original);
