@@ -19,23 +19,22 @@
 use std::sync::Arc;
 
 use fraktor_persistence_kernel::{extension::PluginSettings, snapshot::SnapshotStore};
-use fraktor_persistence_port::snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort};
+use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 use tokio::runtime::Handle;
 
-use crate::TokioPortFuture;
+use crate::{plugin::Plugin, TokioPluginExecutor, TokioPortFuture};
 
 /// Wraps a [`SnapshotStorePort`] whose futures require an active Tokio runtime context so it can
 /// run inside [`SnapshotStore`] on any actor system dispatcher (#2587, #2799).
 pub struct TokioSnapshotStore<S> {
-  inner: Option<S>,
-  handle: Handle,
+  plugin: Plugin<S>,
 }
 
 impl<S: SnapshotStorePort> TokioSnapshotStore<S> {
   /// Wraps `inner` so every snapshot store call and plugin drop enters `handle`.
   #[must_use]
   pub const fn new(inner: S, handle: Handle) -> Self {
-    Self { inner: Some(inner), handle }
+    Self { plugin: Plugin::external(inner, handle) }
   }
 
   /// Builds [`PluginSettings`] that start a [`SnapshotStore`] actor backed by `create`,
@@ -53,15 +52,30 @@ impl<S: SnapshotStorePort> TokioSnapshotStore<S> {
     })
   }
 
-  fn inner(&self) -> &S {
-    self.inner.as_ref().expect("TokioSnapshotStore used after drop")
+  /// Runs calls on the workers of `owner`. Keep the owner alive to accept new calls.
+  #[must_use]
+  pub fn owned(inner: S, owner: &TokioPluginExecutor) -> Self {
+    Self { plugin: Plugin::owned(inner, owner.executor.clone()) }
   }
-}
 
-impl<S> Drop for TokioSnapshotStore<S> {
-  fn drop(&mut self) {
-    let _entered = self.handle.enter();
-    drop(self.inner.take());
+  /// Builds plugin settings for the owned workers. New calls fail after owner shutdown.
+  #[must_use]
+  pub fn owned_plugin_settings(
+    owner: &TokioPluginExecutor,
+    create: impl Fn() -> S + Send + Sync + 'static,
+  ) -> PluginSettings {
+    let executor = owner.executor.clone();
+    let create = Arc::new(create);
+    PluginSettings::new(move |_, _| {
+      let _lookup = executor.begin_start()?;
+      let executor = executor.clone();
+      let create = Arc::clone(&create);
+      Ok(SnapshotStore::props_with_context(move |_| {
+        let _creation = executor.begin_start()?;
+        let _entered = executor.handle.enter();
+        Ok(Self { plugin: Plugin::owned(create(), executor.clone()) })
+      }))
+    })
   }
 }
 
@@ -84,13 +98,24 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
     Self: 'a;
 
   fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().load_snapshot(persistence_id, criteria))
+    self.plugin.call(
+      (persistence_id, criteria),
+      |plugin, (persistence_id, criteria)| plugin.load_snapshot(persistence_id, criteria),
+      |plugin, (persistence_id, criteria)| {
+        let persistence_id = persistence_id.to_owned();
+        async move { plugin.load_snapshot(&persistence_id, criteria).await }
+      },
+      SnapshotError::Unavailable,
+    )
   }
 
   fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().save_snapshot(snapshot))
+    self.plugin.call(
+      snapshot,
+      |plugin, snapshot| plugin.save_snapshot(snapshot),
+      |plugin, snapshot| async move { plugin.save_snapshot(snapshot).await },
+      SnapshotError::Unavailable,
+    )
   }
 
   fn delete_snapshot<'a>(
@@ -99,10 +124,16 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
     sequence_nr: u64,
     timestamp_millis: Option<u64>,
   ) -> Self::DeleteFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(
-      self.handle.clone(),
-      self.inner().delete_snapshot(persistence_id, sequence_nr, timestamp_millis),
+    self.plugin.call(
+      (persistence_id, sequence_nr, timestamp_millis),
+      |plugin, (persistence_id, sequence_nr, timestamp_millis)| {
+        plugin.delete_snapshot(persistence_id, sequence_nr, timestamp_millis)
+      },
+      |plugin, (persistence_id, sequence_nr, timestamp_millis)| {
+        let persistence_id = persistence_id.to_owned();
+        async move { plugin.delete_snapshot(&persistence_id, sequence_nr, timestamp_millis).await }
+      },
+      SnapshotError::Unavailable,
     )
   }
 
@@ -111,7 +142,14 @@ impl<S: SnapshotStorePort> SnapshotStorePort for TokioSnapshotStore<S> {
     persistence_id: &'a str,
     criteria: SnapshotSelection,
   ) -> Self::DeleteManyFuture<'a> {
-    let _entered = self.handle.enter();
-    TokioPortFuture::new(self.handle.clone(), self.inner().delete_snapshots(persistence_id, criteria))
+    self.plugin.call(
+      (persistence_id, criteria),
+      |plugin, (persistence_id, criteria)| plugin.delete_snapshots(persistence_id, criteria),
+      |plugin, (persistence_id, criteria)| {
+        let persistence_id = persistence_id.to_owned();
+        async move { plugin.delete_snapshots(&persistence_id, criteria).await }
+      },
+      SnapshotError::Unavailable,
+    )
   }
 }

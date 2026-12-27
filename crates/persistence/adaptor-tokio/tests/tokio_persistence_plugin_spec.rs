@@ -17,11 +17,14 @@
 //! Integration tests proving Tokio-backed journal and snapshot store plugins run as
 //! `Persistence` extension actors on a non-Tokio actor system dispatcher (#2587, #2799).
 
+mod support;
+
 use std::{
   future::Future,
   num::NonZeroUsize,
   pin::Pin,
-  sync::{mpsc, Arc},
+  sync::{mpsc, Arc, Barrier},
+  task::{Context, Waker},
   thread,
   time::Duration,
 };
@@ -33,15 +36,15 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioSnapshotStore};
+use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioPluginExecutor, TokioSnapshotStore};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
-  extension::{Persistence, PersistenceSetup},
+  extension::{Persistence, PersistenceSetup, PluginLookupError},
   journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
   snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
 };
 use fraktor_persistence_port::{
-  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 use fraktor_persistence_testkit::{
@@ -50,79 +53,11 @@ use fraktor_persistence_testkit::{
   tck::drive_port_future,
 };
 use fraktor_testkit::test_kit::TestProbe;
+use support::TokioTimerJournal;
 use tokio::{
   runtime::{Builder, Handle, Id as RuntimeId},
   time::sleep,
 };
-
-struct TokioTimerJournal {
-  inner: Arc<InMemoryJournal>,
-}
-
-impl JournalPort for TokioTimerJournal {
-  type DeleteFuture<'a>
-    = Pin<Box<dyn Future<Output = Result<(), JournalError>> + Send + 'a>>
-  where
-    Self: 'a;
-  type HighestSeqNrFuture<'a>
-    = Pin<Box<dyn Future<Output = Result<u64, JournalError>> + Send + 'a>>
-  where
-    Self: 'a;
-  type ReplayFuture<'a>
-    = Pin<Box<dyn Future<Output = Result<(), JournalError>> + Send + 'a>>
-  where
-    Self: 'a;
-  type WriteFuture<'a>
-    = Pin<Box<dyn Future<Output = WriteResult> + Send + 'a>>
-  where
-    Self: 'a;
-
-  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    let inner = Arc::clone(&self.inner);
-    Box::pin(async move {
-      sleep(dilated(Duration::from_millis(1))).await;
-      inner.write_messages(batches).await
-    })
-  }
-
-  fn replay_messages<'a>(
-    &'a self,
-    persistence_id: &'a str,
-    from_sequence_nr: u64,
-    to_sequence_nr: u64,
-    max: u64,
-    recovery_callback: RecoveryCallback,
-  ) -> Self::ReplayFuture<'a> {
-    let inner = Arc::clone(&self.inner);
-    let pid = persistence_id.to_owned();
-    Box::pin(async move {
-      sleep(dilated(Duration::from_millis(1))).await;
-      inner.replay_messages(&pid, from_sequence_nr, to_sequence_nr, max, recovery_callback).await
-    })
-  }
-
-  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
-    let inner = Arc::clone(&self.inner);
-    let pid = persistence_id.to_owned();
-    Box::pin(async move {
-      sleep(dilated(Duration::from_millis(1))).await;
-      inner.delete_messages_to(&pid, to_sequence_nr).await
-    })
-  }
-
-  fn read_highest_sequence_nr<'a>(
-    &'a self,
-    persistence_id: &'a str,
-    from_sequence_nr: u64,
-  ) -> Self::HighestSeqNrFuture<'a> {
-    let inner = Arc::clone(&self.inner);
-    let pid = persistence_id.to_owned();
-    Box::pin(async move {
-      sleep(dilated(Duration::from_millis(1))).await;
-      inner.read_highest_sequence_nr(&pid, from_sequence_nr).await
-    })
-  }
-}
 
 struct TokioTimerSnapshotStore {
   inner: Arc<InMemorySnapshotStore>,
@@ -210,7 +145,10 @@ fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
   let persistence_setup = PersistenceSetup::new()
     .with_plugin(
       "tokio.journal",
-      TokioJournal::plugin_settings(handle.clone(), move || TokioTimerJournal { inner: Arc::clone(&journal_mem) }),
+      TokioJournal::plugin_settings(handle.clone(), move || TokioTimerJournal {
+        started: None,
+        inner: Arc::clone(&journal_mem),
+      }),
     )
     .with_default_journal("tokio.journal")
     .with_plugin(
@@ -507,4 +445,173 @@ fn tokio_journal_and_snapshot_store_enter_runtime_on_drop_on_non_tokio_thread() 
   assert_eq!(actor_j_rx.recv_timeout(wait).expect("journal actor drop ran inside Tokio handle"), runtime_id);
   assert_eq!(actor_s_rx.recv_timeout(wait).expect("snapshot actor drop ran inside Tokio handle"), runtime_id);
   runtime.shutdown_timeout(wait);
+}
+
+#[test]
+fn owned_write_survives_application_and_owner_shutdown() {
+  for workers in [1, 2] {
+    check_open_write(NonZeroUsize::new(workers).expect("worker count"));
+  }
+}
+
+fn check_open_write(workers: NonZeroUsize) {
+  let application = Builder::new_current_thread().enable_all().build().expect("application");
+  let runtime = TokioPluginExecutor::new(workers).expect("plugin workers");
+  let journal = Arc::new(InMemoryJournal::new());
+  let storage = journal.clone();
+  let (started, open) = mpsc::channel();
+  let settings = application.block_on(async {
+    TokioJournal::owned_plugin_settings(&runtime, move || TokioTimerJournal {
+      started: Some(started.clone()),
+      inner: storage.clone(),
+    })
+  });
+  let snapshots = TokioSnapshotStore::owned_plugin_settings(&runtime, || TokioTimerSnapshotStore {
+    inner: Arc::new(InMemorySnapshotStore::new()),
+  });
+  let setup = PersistenceSetup::new()
+    .with_plugin("owned", settings)
+    .with_default_journal("owned")
+    .with_plugin("snapshots", snapshots)
+    .with_default_snapshot_store("snapshots");
+  let mut system = system_with_persistence(setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence");
+  let journal_actor = persistence.journal_for("").expect("journal");
+  let mut probe = TestProbe::new(&mut system);
+  let wait = dilated(Duration::from_secs(5));
+  let snapshot_actor = persistence.snapshot_store_for("").expect("snapshot actor");
+  snapshot_actor.tell(
+    LoadSnapshot { persistence_id: "owned".into(), criteria: SnapshotSelection::latest(), to_sequence_nr: u64::MAX },
+    probe.ref_handle(),
+  );
+  assert!(probe.expect_msg_type::<LoadSnapshotResult>().snapshot.is_none());
+  let entity_id = "owned";
+  let seq = 1;
+  let repr = PersistentRepr {
+    persistence_id: String::from(entity_id),
+    sequence_nr: seq,
+    writer_uuid: String::from("writer-1"),
+    timestamp_millis: 0,
+    manifest: String::new(),
+    tags: Vec::new(),
+    deleted: false,
+    payload: Message::new(format!("ev-{seq}")),
+    sender: None,
+  };
+  let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
+  journal_actor.tell(
+    WriteMessages {
+      messages: vec![PersistentEnvelope::Atomic(batch)],
+      persistent_actor: probe.ref_handle(),
+      actor_instance_id: seq as i32,
+      bypass_circuit_breaker: false,
+    },
+    probe.ref_handle(),
+  );
+
+  let (worker, resume, threads) = open.recv_timeout(wait).expect("open write");
+  assert_ne!(worker.id(), application.handle().id());
+  assert_eq!(worker.metrics().num_workers(), workers.get());
+  for observed in threads {
+    assert!(observed.name().expect("worker name").starts_with("fraktor-persistence-tokio-"));
+  }
+  drop(application);
+  let (closed, returned) = mpsc::channel();
+  let release = thread::spawn(move || {
+    drop(runtime);
+    closed.send(()).expect("signal owner drop");
+  });
+  returned.recv_timeout(wait).expect("owner drop returned before the write finished");
+  release.join().expect("owner dropped");
+  resume.send(false).expect("write survives");
+  assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
+  assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
+  assert_eq!(drive_port_future(journal.read_highest_sequence_nr(entity_id, 0), wait), Some(Ok(1)));
+  drop((probe, persistence));
+  drive_port_future(system.terminate(), wait).expect("system terminated");
+}
+
+#[test]
+fn owned_ports_reject_calls_after_shutdown() {
+  for wait_for_stop in [false, true] {
+    let runtime = TokioPluginExecutor::new(NonZeroUsize::MIN).expect("plugin workers");
+    let journal = TokioJournal::owned(InMemoryJournal::new(), &runtime);
+    let store = TokioSnapshotStore::owned(InMemorySnapshotStore::new(), &runtime);
+    let wait = dilated(Duration::from_secs(5));
+    if wait_for_stop {
+      runtime.shutdown_and_wait().expect("runtime stopped");
+    } else {
+      drop(runtime);
+    }
+    assert!(matches!(drive_port_future(journal.write_messages(vec![]), wait), Some(Err(JournalError::Unavailable(_)))));
+    assert!(matches!(
+      drive_port_future(store.load_snapshot("s", SnapshotSelection::latest()), wait),
+      Some(Err(SnapshotError::Unavailable(_)))
+    ));
+  }
+}
+
+#[test]
+fn shutdown_waits_for_detached_writes_and_unpolled_calls() {
+  let owner = TokioPluginExecutor::new(NonZeroUsize::MIN).expect("plugin workers");
+  let (started, open) = mpsc::channel();
+  let journal =
+    TokioJournal::owned(TokioTimerJournal { started: Some(started), inner: Arc::new(InMemoryJournal::new()) }, &owner);
+  let wait = dilated(Duration::from_secs(5));
+  let unpolled = journal.read_highest_sequence_nr("open", 0);
+  let cancelled = journal.delete_messages_to("cancelled", 1);
+  let mut write = Box::pin(journal.write_messages(vec![]));
+  assert!(write.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+  let (worker, resume, _) = open.recv_timeout(wait).expect("open write");
+  drop(write);
+  let (done, stopped) = mpsc::channel();
+  let waiter = thread::spawn(move || done.send(owner.shutdown_and_wait()).expect("notify shutdown"));
+  drop(cancelled);
+  assert_eq!(drive_port_future(unpolled, wait), Some(Ok(0)));
+  assert!(stopped.recv_timeout(dilated(Duration::from_millis(25))).is_err());
+  resume.send(false).expect("detached task survives");
+  stopped.recv_timeout(wait).expect("shutdown completed").expect("clean shutdown");
+  waiter.join().expect("waiter");
+  assert!(matches!(drive_port_future(worker.spawn(async {}), wait), Some(Err(error)) if error.is_cancelled()));
+}
+
+#[test]
+fn last_concurrent_owner_drop_closes_admission_inside_tokio() {
+  let owner = Arc::new(TokioPluginExecutor::new(NonZeroUsize::MIN).expect("workers"));
+  let journal = TokioJournal::owned(InMemoryJournal::new(), &owner);
+  let wait = dilated(Duration::from_secs(5));
+  let barrier = Arc::new(Barrier::new(2));
+  let other = Arc::clone(&owner);
+  let other_barrier = Arc::clone(&barrier);
+  let release = thread::spawn(move || {
+    other_barrier.wait();
+    drop(other);
+  });
+  let application = Builder::new_current_thread().enable_all().build().expect("application");
+  application.block_on(async {
+    barrier.wait();
+    drop(owner);
+  });
+  release.join().expect("release clone");
+  assert!(matches!(
+    drive_port_future(journal.read_highest_sequence_nr("late", 0), wait),
+    Some(Err(JournalError::Unavailable(_)))
+  ));
+}
+
+#[test]
+fn closed_owner_refuses_late_plugin_factories() {
+  let owner = TokioPluginExecutor::new(NonZeroUsize::MIN).expect("workers");
+  let setup = PersistenceSetup::new()
+    .with_plugin("late.journal", TokioJournal::owned_plugin_settings(&owner, InMemoryJournal::new))
+    .with_plugin("late.snapshots", TokioSnapshotStore::owned_plugin_settings(&owner, InMemorySnapshotStore::new));
+  owner.shutdown_and_wait().expect("owner stopped");
+  let system = system_with_persistence(setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence");
+  for result in [persistence.journal_for("late.journal"), persistence.snapshot_store_for("late.snapshots")] {
+    assert!(
+      matches!(result, Err(PluginLookupError::Extension(error)) if error.to_string().contains("persistence runtime closed"))
+    );
+  }
+  drive_port_future(system.terminate(), dilated(Duration::from_secs(5))).expect("system terminated");
 }

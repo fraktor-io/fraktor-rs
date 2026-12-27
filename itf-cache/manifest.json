@@ -34584,6 +34584,19 @@
       "qnt_closure_hash": "1b9b71adeef1bdf96fd98d8a0803374b5fd1eb67adb02fb0164ef01200aef693",
       "itf_json_hash": "7e8c6e57edb858a7677aa94afd8a62de478de52ed110cec027478f3064f0bac7"
     },
+    "tokio_plugin_executor_impl/step": {
+      "spec": "crates/persistence/adaptor-tokio/specs/impl/tokio_plugin_executor_impl.qnt",
+      "trace": "itf-cache/traces/tokio_plugin_executor_impl/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 24,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "c7521c5037981c299fffe6cf7fc2d82e8781005e0843889088c1241acf4e9a50",
+      "itf_json_hash": "862653392d6b0542fc59bec355ecb91c2b79854e4cd3906bd73389a882b502f1"
+    },
     "tokio_tick_driver_contract/init": {
       "spec": "crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt",
       "trace": "itf-cache/traces/tokio_tick_driver_contract/init.itf.json",

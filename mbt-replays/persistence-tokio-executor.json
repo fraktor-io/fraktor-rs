@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/adaptor-tokio/specs/impl/tokio_plugin_executor_impl.qnt",
+  "source": "crates/persistence/adaptor-tokio/tests/quint_replays.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-adaptor-tokio",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-tokio-executor-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-tokio",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence Tokio executor MBT",
+  "test": "executor_matches_quint"
+}

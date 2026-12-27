@@ -591,6 +591,9 @@ dependencies = [
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
  "tokio",
 ]
 

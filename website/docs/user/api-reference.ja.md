@@ -83,8 +83,24 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
 | `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`classic`、`delivery`、`durable_state`、`extension`（`Persistence`、`PersistenceSetup`、`PluginSettings`）、`journal`、`lifecycle`、`permitter`、`replay`、`snapshot` |
 | `fraktor-persistence-adaptor-std` | `std` | `driver`（`BlockingPortFuture`）、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`） |
-| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioPluginExecutor`、`TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
 | `fraktor-persistence` | `std` / Tokio | `PersistenceBundle`（`file_persistence_setup`、`file_journal_plugin`、`local_snapshot_store_plugin`。`tokio` では `tokio_journal_plugin` と `tokio_snapshot_store_plugin` も提供） |
+
+#### Tokio を使う永続化プラグイン
+
+1 以上のワーカースレッド数を指定して `TokioPluginExecutor` を作り、
+`TokioJournal::owned_plugin_settings` と `TokioSnapshotStore::owned_plugin_settings` に参照を渡します。
+アクターが新しい処理を受け付ける間は、この実行器を保持してください。
+プラグインを生成するときと、呼び出しの中で `tokio::spawn`、`tokio::task::spawn_blocking`、
+`Handle::current()` を使うときは、fraktor が所有するランタイムが使われます。
+接続もこの環境で作成してください。アプリケーション側のランタイムに結び付いた接続は、
+そのランタイムの停止後に使えなくなることがあります。
+
+実行器を破棄すると、新しい呼び出しを断り、受け付けた処理の完了を別スレッドで待ちます。
+終了を同期的に待つ場合は、ポートが返した処理を最後まで進めるか破棄してから、独立したスレッドで
+`shutdown_and_wait()` を呼びます。完了しない処理があると待ち続けます。
+`Handle` を渡す `new` と `plugin_settings` では、アプリケーションがランタイムを停止します。
+最後の処理が終わるまでランタイムを保持してください。
 
 ### 設定
 

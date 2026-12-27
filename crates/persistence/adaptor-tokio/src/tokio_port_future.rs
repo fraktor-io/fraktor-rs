@@ -24,21 +24,27 @@ use std::{
 
 use tokio::runtime::Handle;
 
+use crate::port_task::PortTask;
+
 /// Wraps a future whose polling or dropping requires an active Tokio runtime context.
 ///
 /// When a persistence plugin runs as an actor on an `ActorSystem` dispatcher thread that is not
 /// itself a Tokio worker thread, wrapping the returned [`PortFuture`](fraktor_persistence_port::PortFuture)
 /// in `TokioPortFuture` ensures the Tokio runtime is entered for every poll and during drop (#2587).
-pub struct TokioPortFuture<F> {
+pub struct TokioPortFuture<F: Future> {
   handle: Handle,
-  future: Option<Pin<Box<F>>>,
+  future: Option<PortTask<F>>,
 }
 
 impl<F: Future> TokioPortFuture<F> {
+  pub(crate) fn owned(handle: Handle, task: impl Future<Output = F::Output> + Send + 'static) -> Self {
+    Self { handle, future: Some(PortTask::Owned(Box::pin(task))) }
+  }
+
   /// Creates a new `TokioPortFuture` that enters `handle` whenever `future` is polled or dropped.
   #[must_use]
   pub fn new(handle: Handle, future: F) -> Self {
-    Self { handle, future: Some(Box::pin(future)) }
+    Self { handle, future: Some(PortTask::Inline(Box::pin(future))) }
   }
 }
 
@@ -49,11 +55,14 @@ impl<F: Future> Future for TokioPortFuture<F> {
     let this = self.get_mut();
     let _entered = this.handle.enter();
     let future = this.future.as_mut().expect("TokioPortFuture polled after drop");
-    future.as_mut().poll(cx)
+    match future {
+      | PortTask::Inline(call) => call.as_mut().poll(cx),
+      | PortTask::Owned(task) => task.as_mut().poll(cx),
+    }
   }
 }
 
-impl<F> Drop for TokioPortFuture<F> {
+impl<F: Future> Drop for TokioPortFuture<F> {
   fn drop(&mut self) {
     let _entered = self.handle.enter();
     self.future.take();
