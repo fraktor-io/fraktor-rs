@@ -8,9 +8,10 @@ use std::{
 
 use criterion::{Bencher, BenchmarkId, Criterion, SamplingMode, Throughput};
 use fraktor_actor_adaptor_tokio::TokioSpawner;
-use tokio::runtime::{Builder, Runtime};
+use tokio::runtime::Runtime;
 
 mod actix_backend;
+mod backends;
 mod fraktor_backend;
 mod kameo_backend;
 mod protocol;
@@ -19,36 +20,30 @@ mod scenarios;
 mod xtra_backend;
 
 use actix_backend::Actix;
+use backends::{tokio_runtime, BACKENDS};
 use fraktor_backend::{Executor, FraktorClassic, FraktorTyped};
-use kameo_backend::Kameo;
 use protocol::Backend;
 use ractor_backend::Ractor;
 use scenarios::{
-  burst, mpsc_contention, ping_pong, ping_pong_pairs, spawn_lifecycle, tell_throughput, ACTORS, MESSAGES, PAIR_ROUNDS,
-  ROUNDS,
+  burst, mpsc_contention, ping_pong, ping_pong_pairs, spawn_lifecycle, tell_throughput, Repeat, ACTORS, MESSAGES,
+  PAIR_ROUNDS, ROUNDS,
 };
-use xtra_backend::Xtra;
 
-type BackendFactory = fn(&Runtime) -> Box<dyn Backend>;
 type ThreadedBackendFactory = fn(&Runtime, NonZeroUsize) -> Box<dyn Backend>;
 type Scenario = fn(&mut Bencher<'_>, &mut dyn Backend);
 
-const BACKENDS: [(&str, BackendFactory); 8] = [
-  ("fraktor_classic_std", |_| Box::new(FraktorClassic::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
-  ("fraktor_typed_std", |_| Box::new(FraktorTyped::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
-  ("fraktor_classic_tokio", |rt| Box::new(FraktorClassic::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
-  ("fraktor_typed_tokio", |rt| Box::new(FraktorTyped::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
-  ("actix", |_| Box::new(Actix::new(NonZeroUsize::MIN))),
-  ("ractor", |rt| Box::new(Ractor(rt.handle().clone()))),
-  ("kameo", |_| Box::new(Kameo)),
-  ("xtra", |_| Box::new(Xtra)),
-];
+impl Repeat for Bencher<'_> {
+  #[inline]
+  fn repeat(&mut self, batch: impl FnMut()) {
+    self.iter(batch);
+  }
+}
 
 const SCENARIOS: [(&str, usize, Scenario); 4] = [
-  ("ping_pong", ROUNDS, ping_pong),
-  ("tell_throughput", MESSAGES, tell_throughput),
-  ("mpsc_contention", MESSAGES, mpsc_contention),
-  ("spawn_lifecycle", ACTORS, spawn_lifecycle),
+  ("ping_pong", ROUNDS, |bencher, backend| ping_pong(bencher, backend)),
+  ("tell_throughput", MESSAGES, |bencher, backend| tell_throughput(bencher, backend)),
+  ("mpsc_contention", MESSAGES, |bencher, backend| mpsc_contention(bencher, backend)),
+  ("spawn_lifecycle", ACTORS, |bencher, backend| spawn_lifecycle(bencher, backend)),
 ];
 
 /// The backends that `ACTOR_COMPARE_THREADS` runs on `n` threads: the
@@ -63,26 +58,16 @@ const THREADED_BACKENDS: [(&str, ThreadedBackendFactory); 6] = [
 ];
 
 const THREADED_SCENARIOS: [(&str, usize, Scenario); 9] = [
-  ("ping_pong_threads", ROUNDS, ping_pong),
-  ("mpsc_contention_threads", MESSAGES, mpsc_contention),
-  ("ping_pong_64_pairs_threads", 64 * PAIR_ROUNDS, ping_pong_pairs::<64>),
-  ("burst_8_actors_20us_threads", 8, burst::<8, 20>),
-  ("burst_8_actors_100us_threads", 8, burst::<8, 100>),
-  ("burst_16_actors_20us_threads", 16, burst::<16, 20>),
-  ("burst_16_actors_100us_threads", 16, burst::<16, 100>),
-  ("burst_64_actors_20us_threads", 64, burst::<64, 20>),
-  ("burst_64_actors_0us_threads", 64, burst::<64, 0>),
+  ("ping_pong_threads", ROUNDS, |bencher, backend| ping_pong(bencher, backend)),
+  ("mpsc_contention_threads", MESSAGES, |bencher, backend| mpsc_contention(bencher, backend)),
+  ("ping_pong_64_pairs_threads", 64 * PAIR_ROUNDS, |bencher, backend| ping_pong_pairs::<64>(bencher, backend)),
+  ("burst_8_actors_20us_threads", 8, |bencher, backend| burst::<8, 20>(bencher, backend)),
+  ("burst_8_actors_100us_threads", 8, |bencher, backend| burst::<8, 100>(bencher, backend)),
+  ("burst_16_actors_20us_threads", 16, |bencher, backend| burst::<16, 20>(bencher, backend)),
+  ("burst_16_actors_100us_threads", 16, |bencher, backend| burst::<16, 100>(bencher, backend)),
+  ("burst_64_actors_20us_threads", 64, |bencher, backend| burst::<64, 20>(bencher, backend)),
+  ("burst_64_actors_0us_threads", 64, |bencher, backend| burst::<64, 0>(bencher, backend)),
 ];
-
-fn tokio_runtime(name: &str, workers: NonZeroUsize) -> Runtime {
-  Builder::new_multi_thread()
-    .worker_threads(workers.get())
-    .max_blocking_threads(1)
-    .thread_name(name)
-    .enable_time()
-    .build()
-    .expect("create Tokio runtime")
-}
 
 /// Reads `ACTOR_COMPARE_THREADS`, a comma-separated list of distinct thread
 /// counts. A count given twice would register the same benchmark ID twice, so

@@ -5,10 +5,11 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 autobenches = false
+autobins = false
 
 [workspace]
 
-[dev-dependencies]
+[dependencies]
 actix = { version = "0.13.6", default-features = false }
 criterion = { version = "0.5.1", default-features = false }
 fraktor-actor = { path = "../../crates/actor/bundle" }
@@ -27,6 +28,13 @@ xtra = { version = "0.6.0", features = ["tokio"] }
 name = "actor_compare"
 path = "benches/actor_compare/main.rs"
 harness = false
+
+# Memory and CPU figures. It installs its own global allocator, so it shares no executable with the
+# Criterion benchmark. `bench = false` keeps `cargo bench` from running it with Criterion's options.
+[[bin]]
+name = "resource_compare"
+path = "src/bin/resource_compare.rs"
+bench = false
 
 [profile.bench]
 debug = "line-tables-only"

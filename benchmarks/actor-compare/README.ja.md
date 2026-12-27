@@ -23,7 +23,7 @@ cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/ac
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
 ```
 
-結果は実行ごとに実行ページへ表で示し、`actor-compare-results` アーティファクトとして 90 日間残す。中身は表（`summary.md`）、数値（`results.json`）、Criterion の JSON ファイル（`criterion/`）。このクレートは Criterion を `html_reports` なしでビルドするため、HTML レポートは出ない。ベンチマークが失敗したとき、またはケースに欠落・読めない出力・未知のものがあるときは、表を出さずに実行を失敗させる。表は [`xtask bench-report`](../../tools/xtask/README.ja.md#ベンチマーク結果) が作り、実装とシナリオの一覧もそこにある。ベンチマークの構成を変えるときは、そちらも同じように変える。
+結果は実行ごとに実行ページへ[統計表](#統計表)で示し、`actor-compare-results` アーティファクトとして 90 日間残す。中身は表（`summary.md`）、数値（`results.json`）、Criterion の JSON ファイル（`criterion/`）。このクレートは Criterion を `html_reports` なしでビルドするため、HTML レポートは出ない。ベンチマークが失敗したとき、またはケースに欠落・読めない出力・未知のものがあるときは、表を出さずに実行を失敗させる。表は [`xtask bench-report`](../../tools/xtask/README.ja.md#ベンチマーク結果) が作り、実装とシナリオの一覧もそこにある。ベンチマークの構成を変えるときは、そちらも同じように変える。
 
 共有ランナーの数値は参考値である。ハードウェアも負荷も実行ごとに変わるため、Apple M4 Pro で手動計測した[下の表](#初回実測の中央値と範囲)とは比べない。
 
@@ -38,6 +38,69 @@ scripts/bench_actor_compare.sh --locked -- '^ping_pong/fraktor_'
 ```
 
 `--test` は各ケースの処理を 1 バッチ実行し、受信と停止を検証する。実測の Criterion 出力は `benchmarks/actor-compare/target/criterion/` に入る。`ACTOR_COMPARE_REVERSE=1` を前置すると、各シナリオ内で実装の実行順が逆になる。
+
+## 統計表
+
+`xtask bench-report` は、指標ごとに 1 つの表を書く。行は実装ごとに 1 行。Criterion の結果も、[メモリと CPU の結果](#メモリ使用量と-cpu-負荷)も同じ形で、`results.json` は同じ列をフィールドとして持つ。列は Gatling の STATISTICS 表に合わせている。
+
+| 列 | フィールド | 定義 |
+| --- | --- | --- |
+| Total | `total` | 標本の数（`N`）。Criterion のサンプル、または `resource_compare` の試行。 |
+| OK・KO | `ok`・`ko` | 成功した標本と失敗した標本の数。下の列は OK の標本だけから計算する。 |
+| % KO | `ko_pct` | `KO / Total * 100`。 |
+| Req/s | `req_per_s` | 1 件あたりの平均時間から求めた、毎秒の件数（往復、メッセージ、またはアクター）。速さを持たない指標では `—`（`null`）。アクターあたりのヒープと割り当て、ヒープの最大値、停止後に残るヒープ、最大 RSS、アイドル時の CPU がこれに当たる。 |
+| Min・Max | `min`・`max` | 最小と最大の標本。 |
+| p50・p75・p90・p95・p99 | `p50`〜`p99` | **最も近い 2 つの順位の間を線形補間**したパーセンタイル。昇順に並べた標本の、0 から数えて `(N - 1) * p / 100` 番目の値。p50 は中央値。 |
+| Mean | `mean` | 算術平均。 |
+| Std Dev | `stddev` | **標本**標準偏差（除数は `N - 1`）。母標準偏差（除数は `N`）ではない。標本が 1 つなら `—`。 |
+
+Criterion もパーセンタイルと標準偏差を同じように定義している。両方のレポートは、同じソースファイル [`sample_statistics.rs`](../../tools/xtask/xtask/src/sample_statistics.rs) をコンパイルしてこれらを計算する。
+
+- 標本が `N` 個のとき、`100 * (N - 2) / (N - 1)` を超えるパーセンタイルは、最大の 2 つの標本の間に入る。Criterion の 15 サンプルでは p95 と p99、30 試行では p99 がそうなる。
+- Ping-Pong と Spawn/Stop は時間なので、p90 から Max が遅い側になる。Single Sender と 4 Senders（M msg/s）は大きいほど速いので、p90 から Max が速い側、Min が最も遅い標本になる。
+- Criterion の 1 サンプルは多数のバッチの平均である。パーセンタイルが表すのはサンプルのばらつきで、メッセージ 1 件ごとの遅延ではない。
+- 配送の表の Mean は毎秒の件数の平均。Req/s は平均時間から求めるため、少し小さくなる。
+- Criterion のケースは最初の失敗で止まるため、行は常に `KO = 0` になる。失敗した実行は表を出さない。
+- `results.json` の Criterion の部分にある `median`・`low`・`high` は、Criterion による中央値の推定値と、その 95% 信頼区間。
+
+## メモリ使用量と CPU 負荷
+
+`resource_compare` は、同じ 8 実装のメモリと CPU 時間を、ベンチマークと同じバックエンドとシナリオで測る。ほかの処理が動いていないマシンで、リポジトリのルートから実行する。
+
+```sh
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --output resource-results.json
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --smoke --output resource-results.json
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --impl actix
+```
+
+| オプション | 動作 |
+| --- | --- |
+| なし | 実装ごとに 30 試行。1 試行は 1,000 アクターとアイドル 200 ms。全体で 2〜3 分ほどかかる。すべての表を出力し、JSON を書く。 |
+| `--smoke` | 16 アクター、アイドル 50 ms、処理ごとに 1 バッチの試行を 5 回。数秒で終わる。計測が動くことだけを示し、数値に意味はない。 |
+| `--output <path>` | JSON の書き込み先。既定は現在のディレクトリの `resource-results.json`。 |
+| `--impl <name>` | 1 つの実装の 1 試行をこのプロセスで実行し、数値を標準出力の最終行に JSON で出す。 |
+
+`xtask bench-report --resource-json <path>` で、結果を `summary.md` と `results.json` に加える。
+
+**分離。** 試行はすべて別のプロセスで動く。アロケータの空きリスト、スレッドプール、最大 RSS が、ほかの試行に影響しない。実装は交互に実行するので、マシンの負荷の変化が 1 つの実装だけに偏ることもない。
+
+**Criterion のベンチマークには独自のアロケータを入れない。** 数えるには、割り当てのたびに共有キャッシュライン上のアトミック操作が要り、割り当ての多い実装ほど遅くなる。そのため、数える `#[global_allocator]` は `resource_compare` の実行ファイルにだけ入れる。その中でも、試行はまずメモリを測り、次にカウンタを止め、実装を起動し直してから CPU 時間を測る。
+
+**失敗。** 次のどれかが起きた試行は KO になる。送信の失敗、受信件数やチェックサムの不一致、30 秒を超える応答待ち、アクターやシステムが停止しないこと、いずれかのスレッドの panic、90 秒を超える試行。その試行の指標はすべて KO に数え、理由を `failures` に書く。`resource_compare` は残りの試行を終えてから終了コード 1 で終わる。
+
+| 指標 | 定義 |
+| --- | --- |
+| `bytes_per_actor`・`allocs_per_actor` | 1 件ずつ応答したあと待機している `N` アクターが保持するヒープのバイト数と割り当て数を、`N` で割った値。ベンチマーク側のアクター状態と送信用のハンドルを含む。これは全実装で同じ。 |
+| `<処理>_allocs_per_msg`・`<処理>_bytes_per_msg` | ウォームアップ後の、1 件あたりの割り当て回数と割り当てバイト数。解放されたものも含む。対象は `ping_pong` と `tell_throughput`。再割り当ては、新しい大きさの割り当て 1 回と数える。 |
+| `peak_bytes` | メモリの計測中に使用中だったヒープの最大値。送信側が受信側よりどれだけ先に進むかで変わる。 |
+| `post_stop_live_bytes` | システム、そのスレッド、Tokio ランタイムが止まったあとも残るヒープ。一定量なら、初回に作られる静的なデータ。アクターやメッセージの数とともに増えるなら、リーク。 |
+| `max_rss_kib` | メモリの計測が終わった時点の、プロセスの `ru_maxrss`。Linux でも macOS でも KiB。 |
+| `idle_cpu_pct` | 全アクターが待機しているあいだの、CPU 時間を経過時間で割った値。ビジーウェイトや不要な起床が現れる。 |
+| `<処理>_cpu_pct` | `(user + sys) / wall * 100`。対象は `ping_pong`・`tell_throughput`・`mpsc_contention`。100% が 1 コア。 |
+| `<処理>_cpu_ms_per_1m_msg` | 100 万件あたりの CPU ミリ秒。 |
+| `<処理>_sys_ratio_pct` | `sys / (user + sys) * 100`。スレッドの待機や起床など、カーネルで使った時間が現れる。 |
+
+Ping-Pong の 1 往復は 2 件と数える。CPU 時間は `getrusage(RUSAGE_SELF)` から取り、送信側を含むプロセスの全スレッドを対象とする。割り当ての指標の Req/s は、CPU の計測での同じ処理の速さ。どの試行にも、ベンチマークと同じく、ワーカー 1 本の待機中の Tokio ランタイムが含まれる。Linux は CPU 時間を `user` と `sys` にクロックティックの標本で分けることがあり、その場合、短い 1 試行のカーネルの割合は粗い値になる。対応する環境は 64 ビットの Linux と macOS。
 
 ## 計測する処理
 

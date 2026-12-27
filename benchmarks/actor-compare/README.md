@@ -23,7 +23,7 @@ cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/ac
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
 ```
 
-Each run shows its results as a table on the run page and uploads them as the `actor-compare-results` artifact, kept for 90 days: the table (`summary.md`), the figures (`results.json`) and Criterion's JSON files (`criterion/`). Criterion's HTML report is not produced, because this crate builds Criterion without `html_reports`. If the benchmark fails or a case is missing, malformed or unknown, the run fails and shows no table. [`xtask bench-report`](../../tools/xtask/README.md#benchmark-results) builds the table and holds its list of implementations and scenarios, so a change to the suite needs the same change there.
+Each run shows its results as [statistics tables](#statistics-tables) on the run page and uploads them as the `actor-compare-results` artifact, kept for 90 days: the tables (`summary.md`), the figures (`results.json`) and Criterion's JSON files (`criterion/`). Criterion's HTML report is not produced, because this crate builds Criterion without `html_reports`. If the benchmark fails or a case is missing, malformed or unknown, the run fails and shows no tables. [`xtask bench-report`](../../tools/xtask/README.md#benchmark-results) builds the tables and holds its list of implementations and scenarios, so a change to the suite needs the same change there.
 
 Figures from these shared runners are for reference. Their hardware and load change from run to run, so do not compare them with the [table below](#initial-baseline-medians-and-ranges), which was measured by hand on an Apple M4 Pro.
 
@@ -38,6 +38,69 @@ scripts/bench_actor_compare.sh --locked -- '^ping_pong/fraktor_'
 ```
 
 `--test` executes one batch per case and verifies message delivery and shutdown. Criterion output is written to `benchmarks/actor-compare/target/criterion/`. Prefixing `ACTOR_COMPARE_REVERSE=1` reverses the execution order of implementations within each scenario.
+
+## Statistics Tables
+
+`xtask bench-report` writes one table per metric with one row per implementation, for the Criterion results and for the [memory and CPU results](#memory-usage-and-cpu-load) alike. `results.json` holds the same columns as fields. The columns follow Gatling's STATISTICS table:
+
+| Column | Field | Definition |
+| --- | --- | --- |
+| Total | `total` | Samples taken (`N`): Criterion samples, or trials of `resource_compare`. |
+| OK, KO | `ok`, `ko` | Samples that succeeded and failed. Only OK samples enter the columns below. |
+| % KO | `ko_pct` | `KO / Total * 100`. |
+| Req/s | `req_per_s` | Operations per second (round trips, messages or actors) at the mean time per operation. `—` (`null`) for metrics without a rate: heap and allocations per actor, peak heap, heap left after the stop, maximum RSS, and idle CPU. |
+| Min, Max | `min`, `max` | Smallest and largest sample. |
+| p50, p75, p90, p95, p99 | `p50` to `p99` | Percentiles by **linear interpolation between the closest ranks**: the value at rank `(N - 1) * p / 100` of the sorted samples, counted from 0. p50 is the median. |
+| Mean | `mean` | Arithmetic mean. |
+| Std Dev | `stddev` | **Sample** standard deviation (divisor `N - 1`), not the population's (divisor `N`). `—` for a single sample. |
+
+Criterion defines its percentiles and standard deviation the same way. Both reports compile one source file for these figures, [`sample_statistics.rs`](../../tools/xtask/xtask/src/sample_statistics.rs).
+
+- With `N` samples, percentiles above `100 * (N - 2) / (N - 1)` lie between the two largest samples: p95 and p99 for Criterion's 15 samples, p99 for 30 trials.
+- For Ping-Pong and Spawn/Stop (time), p90 to Max are the slow tail. For Single Sender and 4 Senders (M msg/s), higher is better, so p90 to Max are the fast end and Min is the slowest sample.
+- A Criterion sample is the mean of many batches, so the percentiles describe the spread of samples, not the latency of single messages.
+- In the throughput tables, Mean is the mean of the rates. Req/s is the rate at the mean time, which is slightly lower.
+- A Criterion case stops at the first failed operation, so its rows always have `KO = 0`; a failed run has no tables.
+- `median`, `low` and `high` in the Criterion part of `results.json` are Criterion's estimate of the median and its 95% confidence interval.
+
+## Memory Usage and CPU Load
+
+`resource_compare` measures the memory and the CPU time of the same 8 implementations with the same backends and scenarios as the benchmark. Run it on an otherwise idle machine, from the repository root:
+
+```sh
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --output resource-results.json
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --smoke --output resource-results.json
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --impl actix
+```
+
+| Option | Effect |
+| --- | --- |
+| none | 30 trials per implementation, each with 1,000 actors and 200 ms idle; takes about 2 to 3 minutes. Prints every table and writes the JSON. |
+| `--smoke` | 5 trials with 16 actors, 50 ms idle and 1 batch per workload; takes seconds. It shows that the measurement works; its figures mean nothing. |
+| `--output <path>` | Where to write the JSON; `resource-results.json` in the current directory by default. |
+| `--impl <name>` | Runs one trial of one implementation in this process and prints its figures as JSON on the last line of standard output. |
+
+`xtask bench-report --resource-json <path>` adds the results to `summary.md` and `results.json`.
+
+**Isolation.** Every trial is a process of its own, so allocator free lists, thread pools and the peak RSS of one trial cannot affect another. The implementations take turns, so a change in the machine's load does not fall on one of them alone.
+
+**The Criterion benchmark has no custom allocator.** Counting adds atomic operations on shared cache lines to every allocation, which would slow down the implementations that allocate most. The counting `#[global_allocator]` is therefore installed only in the `resource_compare` executable. Even there, each trial first measures memory, then turns the counters off, starts the implementation again and measures CPU time.
+
+**Failures.** A trial is KO when a send fails, a message count or checksum is wrong, a reply takes longer than 30 s, an actor or the system does not stop, any thread panics, or the trial takes longer than 90 s. Every metric of that trial then counts as KO, the reason is written to `failures`, and `resource_compare` exits 1 after the other trials.
+
+| Metric | Definition |
+| --- | --- |
+| `bytes_per_actor`, `allocs_per_actor` | Heap bytes and allocations held by `N` idle actors that have each answered one message, divided by `N`. They include the benchmark's own actor state and send handle, which are the same for all. |
+| `<workload>_allocs_per_msg`, `<workload>_bytes_per_msg` | Allocations and allocated bytes per message after the warm-up, whether freed or not, for `ping_pong` and `tell_throughput`. A reallocation counts as one allocation of the new size. |
+| `peak_bytes` | Largest live heap of the memory measurement. It depends on how far the sender gets ahead of the receiver. |
+| `post_stop_live_bytes` | Heap still allocated after the system, its threads and the Tokio runtime have stopped. A constant remainder is lazily created static data; one that grows with the actors or the messages is a leak. |
+| `max_rss_kib` | `ru_maxrss` of the process at the end of the memory measurement, in KiB on Linux and macOS. |
+| `idle_cpu_pct` | CPU time divided by wall time while all actors are idle. Shows busy-waiting and needless wake-ups. |
+| `<workload>_cpu_pct` | `(user + sys) / wall * 100` for `ping_pong`, `tell_throughput` and `mpsc_contention`; 100% is one core. |
+| `<workload>_cpu_ms_per_1m_msg` | CPU milliseconds per million messages. |
+| `<workload>_sys_ratio_pct` | `sys / (user + sys) * 100`. Shows time spent in the kernel, such as waiting for and waking threads. |
+
+A ping-pong round trip is 2 messages. CPU time comes from `getrusage(RUSAGE_SELF)` and covers every thread of the process, the senders included. The Req/s of the allocation metrics is the rate of the same workload in the CPU measurement. Every trial also contains an idle Tokio runtime with 1 worker, as the benchmark does. Linux may split CPU time into `user` and `sys` by sampling clock ticks, so there the kernel share of one short trial is coarse. The program supports 64-bit Linux and macOS.
 
 ## Measured Scenarios
 
