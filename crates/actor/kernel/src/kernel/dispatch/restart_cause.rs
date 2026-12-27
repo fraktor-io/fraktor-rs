@@ -25,6 +25,7 @@ use super::system_message::fmt_cause;
 use super::CauseMessage;
 use super::Failure;
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseReadBusy;
 use crate::kernel::actor::supervision::ErrorCause;
@@ -59,12 +60,14 @@ impl RestartCause {
   /// another system (`SystemMessage.scala:231, 241`).
   pub fn new(cause: ActorError) -> Self {
     let cause_type = cause.cause_type();
+    let named = cause.downcast_ref::<ActorInitializationError>().and_then(ActorInitializationError::actor);
+    let origin = named.map(|actor| Arc::new(CauseOrigin::new(actor.path(), InitializationWrapper::Whole)));
     Self {
-      cause_name: cause_type,
+      cause_name: if origin.is_some() { InitializationWrapper::CAUSE_NAME } else { cause_type },
       message: CauseMessage::new(cause.text()),
       cause_type,
       cause_payload: Some(ErrorCause::from_actor_error(cause)),
-      actor_path: None,
+      actor_path: origin,
     }
   }
 

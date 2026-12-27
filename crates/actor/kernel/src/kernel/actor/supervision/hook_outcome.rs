@@ -21,10 +21,9 @@ use alloc::{boxed::Box, string::String};
 use fraktor_actor_kernel_domain::supervision::HookOutcomeResolution;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 
-use crate::kernel::{
-  actor::supervision::{ActorError, ErrorCause},
-  execution_host::resume_panic,
-};
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::{actor::supervision::ActorError, execution_host::resume_panic};
 
 #[cfg(test)]
 #[path = "hook_outcome_test.rs"]
@@ -53,8 +52,8 @@ pub(crate) enum HookOutcome {
     message: Option<String>,
     /// Concrete type name (`core::any::type_name`), mirroring `Throwable.getClass`.
     cause_type: &'static str,
-    /// Shared or captured cause payload for `FailureCause` and `Logging::Error`.
-    cause: Option<ErrorCause>,
+    /// The failure itself, which `FailureCause` and `Logging::Error` share.
+    cause: Option<ActorError>,
   },
 }
 
@@ -65,8 +64,7 @@ impl HookOutcome {
     let resolution = HookOutcomeResolution::resolve(false, true, has_death_pact);
     let message = error.text();
     let cause_type = error.cause_type();
-    let cause = Some(ErrorCause::from_actor_error(error));
-    Self::Failed { resolution, message, cause_type, cause }
+    Self::Failed { resolution, message, cause_type, cause: Some(error) }
   }
 
   /// Converts this outcome into the port's [`RunOutcome`] for
@@ -75,8 +73,10 @@ impl HookOutcome {
   pub(crate) fn into_run_outcome(self) -> RunOutcome {
     match self {
       | Self::Completed => RunOutcome::Completed,
-      | Self::Failed { message, cause_type, cause, .. } => {
-        RunOutcome::Failed { message, cause_type, payload: cause.and_then(ErrorCause::into_payload) }
+      | Self::Failed { message, cause_type, cause, .. } => RunOutcome::Failed {
+        message,
+        cause_type,
+        payload: cause.map(ErrorCause::from_actor_error).and_then(ErrorCause::into_payload),
       },
     }
   }
@@ -133,9 +133,9 @@ pub(crate) fn run_actor_hook(
     | HookOutcomeResolution::Completed => HookOutcome::Completed,
     | HookOutcomeResolution::Panic => HookOutcome::Failed {
       resolution,
+      cause: panic_payload.map(|payload| ActorError::from_caught_panic(payload, panic_type, panic_message.as_deref())),
       message: panic_message,
       cause_type: panic_type,
-      cause: panic_payload.map(ErrorCause::from_payload),
     },
     | HookOutcomeResolution::ActorError => match returned_error {
       | Some(error) => HookOutcome::from_actor_error(error, false),
@@ -145,9 +145,10 @@ pub(crate) fn run_actor_hook(
       if caught_panic {
         HookOutcome::Failed {
           resolution,
+          cause: panic_payload
+            .map(|payload| ActorError::from_caught_panic(payload, panic_type, panic_message.as_deref())),
           message: panic_message,
           cause_type: panic_type,
-          cause: panic_payload.map(ErrorCause::from_payload),
         }
       } else if let Some(error) = returned_error {
         HookOutcome::from_actor_error(error, true)

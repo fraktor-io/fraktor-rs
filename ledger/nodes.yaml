@@ -28167,6 +28167,9 @@ nodes:
     - test: malformed_system_messages_are_refused
       kind: auxiliary
       reason: 'SystemMessageSerializer.scala:100-153, messages that lack their data (#2803).'
+    - test: serialize_and_deserialize_failed_of_an_actor_that_cannot_start
+      kind: auxiliary
+      reason: 'ActorCell.scala:694-699, the Failed of an actor whose start throws, with its ActorInitializationException (#3136).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala

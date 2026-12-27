@@ -238,9 +238,8 @@ impl ActorCell {
     setup: CellSetup,
     activity: Arc<CellActivity>,
   ) -> Self {
-    let creation_failure = setup
-      .wrong_queue
-      .map(|problem| CreationFailure::WrongQueue(format!("{}: Actor [{self_ref}] {problem}", self_ref.path())));
+    let creation_failure =
+      setup.wrong_queue.map(|problem| CreationFailure::WrongQueue(format!("Actor [{self_ref}] {problem}")));
     Self {
       behavior: None,
       stack: BehaviorStack::new(),

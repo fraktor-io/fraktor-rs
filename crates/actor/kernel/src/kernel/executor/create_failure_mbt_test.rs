@@ -30,7 +30,7 @@ use alloc::format;
 use alloc::string::ToString;
 use core::result;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -73,6 +73,7 @@ enum Cell {
 enum Told {
   Nothing,
   StartFailed,
+  ThrownBare,
   NamesItself,
   NamesAnother,
 }
@@ -89,18 +90,31 @@ struct Seen {
 /// Whose failure the child raises when it handles the message.
 struct Raise(ActorRef);
 
+/// What the first start of the child throws.
+#[derive(Clone, Copy)]
+enum StartThrows {
+  Failure,
+  /// An initialization failure of its own.
+  Initialization,
+}
+
 /// Fails its first start, once it has made a child, when it is told to.
 struct Child {
-  fails: Arc<AtomicBool>,
+  fails: Arc<Mutex<Option<StartThrows>>>,
 }
 
 impl Actor for Child {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
-    if self.fails.swap(false, Ordering::SeqCst) {
-      context.actor_of(Props::new(|| Idle).with_dispatcher(HELD), "held").unwrap();
-      return Err(ActorError::message(START_FAILS));
-    }
-    Ok(())
+    let Some(throws) = self.fails.lock().unwrap().take() else {
+      return Ok(());
+    };
+    context.actor_of(Props::new(|| Idle).with_dispatcher(HELD), "held").unwrap();
+    Err(match throws {
+      | StartThrows::Failure => ActorError::message(START_FAILS),
+      | StartThrows::Initialization => {
+        ActorInitializationError::from_parts(Some(context.self_ref()), String::from(START_FAILS), None).into()
+      },
+    })
   }
 
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
@@ -119,8 +133,8 @@ impl Actor for Idle {
   }
 }
 
-/// The kind of a failure, the path that it names, and its text.
-type Decided = (FailureKind, Option<String>, String);
+/// The kind of a failure, the path that it names, its text, and its value.
+type Decided = (FailureKind, Option<String>, String, Option<ActorInitializationError>);
 
 /// Restarts a child whose own start failed, stops every other one, and notes what
 /// it was told.
@@ -139,7 +153,8 @@ impl Actor for Supervisor {
     SupervisorStrategy::one_for_one(5).with_decider(move |_: &ActorRef, cause: &FailureCause| {
       let text = cause.message().unwrap_or_default().to_string();
       let is_start = text.contains(START_FAILS);
-      told.lock().unwrap().push((cause.kind(), cause.actor_path().map(|path| path.to_string()), text));
+      let error = cause.with_ref(ActorInitializationError::clone).expect("nobody else reads it");
+      told.lock().unwrap().push((cause.kind(), cause.actor_path().map(|path| path.to_string()), text, error));
       if is_start {
         Directive::Restart
       } else {
@@ -295,7 +310,7 @@ struct CreateFailure {
   supervisor: Supervisor,
   parent: ActorRef,
   child: ActorRef,
-  fails: Arc<AtomicBool>,
+  fails: Arc<Mutex<Option<StartThrows>>>,
   made: Arc<AtomicUsize>,
   raised: usize,
 }
@@ -310,7 +325,7 @@ impl CreateFailure {
     let actor = supervisor.clone();
     let parent = executor.try_spawn_user(Props::new(move || actor.clone()), Some("parent")).unwrap();
     pools.settle(&executor);
-    let (fails, made) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let (fails, made) = (Arc::new(Mutex::new(None)), Arc::new(AtomicUsize::new(0)));
     let (first_fails, count) = (Arc::clone(&fails), Arc::clone(&made));
     let props = Props::new(move || {
       count.fetch_add(1, Ordering::SeqCst);
@@ -335,6 +350,11 @@ impl CreateFailure {
     }
   }
 
+  fn start_throws(&mut self, throws: StartThrows) {
+    self.raised += 1;
+    *self.fails.lock().unwrap() = Some(throws);
+  }
+
   fn receive_from(&mut self, named: &ActorRef) {
     self.raised += 1;
     self.child.tell(Raise(named.clone()), self.child.no_sender());
@@ -344,10 +364,8 @@ impl CreateFailure {
     let (child, parent) = (self.child.clone(), self.parent.clone());
     match action {
       | "Start" | "Rests" => {},
-      | "StartFails" => {
-        self.raised += 1;
-        self.fails.store(true, Ordering::SeqCst);
-      },
+      | "StartFails" => self.start_throws(StartThrows::Failure),
+      | "StartRaisesInitialization" => self.start_throws(StartThrows::Initialization),
       | "CreateNamesItself" => self.create_with(&child),
       | "CreateNamesAnother" => self.create_with(&parent),
       | "ReceiveNamesItself" => self.receive_from(&child),
@@ -379,15 +397,23 @@ impl CreateFailure {
   /// the failure names (`Actor.scala:203-204`).
   fn last_told(&self) -> Told {
     let told = self.supervisor.told.lock().unwrap();
-    let Some((kind, named, text)) = told.last() else {
+    let Some((kind, named, text, error)) = told.last() else {
       return Told::Nothing;
     };
     assert_eq!(*kind, FailureKind::Initialization);
     let named = named.clone().expect("the failure names an actor");
-    if text.contains(START_FAILS) {
+    let Some(error) = error else {
+      return Told::ThrownBare;
+    };
+    assert_eq!(*text, error.to_string());
+    if let Some(thrown) = error.cause() {
+      // `create` raises its own failure around what the start threw (`ActorCell.scala:694-699`).
+      assert_eq!(error.actor(), Some(&self.child));
+      assert!(text.starts_with(&format!("{named}: exception during creation, root cause message: [")), "{text}");
+      assert!(thrown.to_string().ends_with(START_FAILS), "{thrown}");
       return Told::StartFailed;
     }
-    assert_eq!(*text, format!("{named}: carried"));
+    assert!([format!("{named}: carried"), format!("{named}: {START_FAILS}")].contains(text), "{text}");
     if named == self.child.path().to_string() {
       Told::NamesItself
     } else {
@@ -479,6 +505,7 @@ fn a_carried_failure_is_raised_in_every_state_of_the_actor() {
   assert_eq!(after(&["Start", "CreateNamesItself"]), Seen { cell, last, raised: 1, told: 1, made: 1 });
   let waits = Seen { cell: Cell::WaitsToCreate, last: Told::StartFailed, raised: 1, told: 1, made: 1 };
   assert_eq!(after(&["StartFails"]), waits);
+  assert_eq!(after(&["StartRaisesInitialization"]), waits);
   let told = Seen { cell: Cell::WaitsToEnd, last, raised: 2, told: 2, made: 1 };
   assert_eq!(after(&["StartFails", "CreateNamesItself"]), told);
   assert_eq!(after(&["StartFails", "CreateNamesItself", "ChildEnds"]), Seen { cell, ..told });
@@ -508,6 +535,7 @@ fn create_failure_mbt() {
     "aLiveActorRaisesTheCarriedFailureTest",
     "aWaitingActorRaisesTheCarriedFailureTest",
     "aRestartedStartWaitsForItsChildTest",
+    "aStartThatRaisesInitializationIsWrappedTest",
     "aRaisedFailureKeepsItsActorTest",
     "aRaisedFailureNamesItsOwnActorTest",
   ] {
@@ -539,7 +567,7 @@ where
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn create_failure_mbt_rejects_each_mutant() {
   type Differs = fn(&Seen, &Seen) -> bool;
-  let controls: [(&str, &str, Differs); 5] = [
+  let controls: [(&str, &str, Differs); 7] = [
     ("mutantDropWhileWaitingTest", "CreateNamesItself", |model, rust| {
       (model.told, rust.told, model.cell, rust.cell) == (1, 2, Cell::WaitsToCreate, Cell::WaitsToEnd)
     }),
@@ -551,6 +579,12 @@ fn create_failure_mbt_rejects_each_mutant() {
     }),
     ("mutantCreateRenamesTest", "CreateNamesAnother", |model, rust| {
       (model.last, rust.last) == (Told::NamesItself, Told::NamesAnother)
+    }),
+    ("mutantStartIsBareTest", "StartFails", |model, rust| {
+      (model.last, rust.last) == (Told::ThrownBare, Told::StartFailed)
+    }),
+    ("mutantStartIsNotWrappedAgainTest", "StartRaisesInitialization", |model, rust| {
+      (model.last, rust.last) == (Told::NamesItself, Told::StartFailed)
     }),
     ("mutantReceiveRenamesTest", "ReceiveNamesAnother", |model, rust| {
       (model.last, rust.last) == (Told::NamesItself, Told::NamesAnother)

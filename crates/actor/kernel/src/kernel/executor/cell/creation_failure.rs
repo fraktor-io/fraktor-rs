@@ -30,7 +30,7 @@ pub(crate) enum CreationFailure {
   /// The mailbox queue threw (`initWithFailure`, `dungeon/Dispatch.scala:117-125`).
   Queue(PanicPayload),
   /// The dispatcher gave the actor a queue that it cannot work with
-  /// (`dungeon/Dispatch.scala:92-102`).
+  /// (`dungeon/Dispatch.scala:92-102`). The text does not name the path.
   WrongQueue(String),
 }
 

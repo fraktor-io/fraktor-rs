@@ -156,8 +156,8 @@ impl BubbleWalker {
       ACTOR_LOG_CLASS,
       Some(&text),
     );
-    match &failure.cause_payload {
-      | Some(cause) => event.with_captured_cause(cause.clone()),
+    match failure.logged_value() {
+      | Some(cause) => event.with_captured_cause(cause),
       | None => event,
     }
   }

@@ -17,8 +17,8 @@
 //! The failure of a child, as its parent receives it.
 
 use alloc::boxed::Box;
-use alloc::string::String;
-use core::any::Any;
+use alloc::string::{String, ToString};
+use core::any::{self, Any};
 
 use super::RestartCause;
 use crate::kernel::actor::actor_path::ActorPath;
@@ -27,6 +27,7 @@ use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseReadBusy;
 use crate::kernel::actor::supervision::ErrorCause;
+use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
@@ -75,13 +76,15 @@ impl Failure {
   /// Creates the failure of `child` that `cause` reports, as a parent receives
   /// it from another system (`SystemMessage.scala:274`).
   pub fn new(child: ActorRef, cause: ActorError) -> Self {
+    if let Some(error) = cause.downcast_ref::<ActorInitializationError>() {
+      let origin = CauseOrigin::of(error, &child, InitializationWrapper::Nameless);
+      return Self::of_initialization(child, cause, origin);
+    }
     let cause_type = cause.cause_type();
-    let kind =
-      if cause.is::<ActorInitializationError>() { FailureKind::Initialization } else { FailureKind::MessageHandling };
     Self {
       child,
       original_actor: None,
-      kind,
+      kind: FailureKind::MessageHandling,
       cause_name: cause_type,
       message: cause.text(),
       cause_type,
@@ -90,6 +93,52 @@ impl Failure {
       restart_cause: None,
       escalation: false,
     }
+  }
+
+  /// Creates the failure of `child` whose start threw `thrown`, as `wrapper`
+  /// raises it (`ActorCell.scala:676-701`).
+  pub(crate) fn of_start(child: ActorRef, wrapper: InitializationWrapper, thrown: ActorError) -> Self {
+    let error = wrapper.wrap(&child, thrown);
+    let origin = CauseOrigin::new(child.path(), wrapper);
+    Self::of_initialization(child, ActorError::from(error), origin)
+  }
+
+  /// Creates the failure of `child` for `error`, an [`ActorInitializationError`]
+  /// that names the actor of `origin`.
+  pub(crate) fn of_initialization(child: ActorRef, error: ActorError, origin: CauseOrigin) -> Self {
+    Self {
+      child,
+      original_actor: None,
+      kind: FailureKind::Initialization,
+      cause_name: InitializationWrapper::CAUSE_NAME,
+      message: Some(error.to_string()),
+      cause_type: any::type_name::<ActorInitializationError>(),
+      cause_payload: Some(ErrorCause::from_actor_error(error)),
+      initialization_path: Some(Arc::new(origin)),
+      restart_cause: None,
+      escalation: false,
+    }
+  }
+
+  /// Returns the message that a supervisor logs: the one of the cause of an
+  /// initialization failure that has a cause (`FaultHandling.scala:406-413`).
+  pub(crate) fn log_message(&self) -> Option<&str> {
+    match self.below() {
+      | Some(below) => below.message(),
+      | None => self.message.as_deref(),
+    }
+  }
+
+  /// Returns the value that an `Error` event of this failure keeps. The event of
+  /// a failed start is named after the wrapper and keeps what the start threw.
+  pub(crate) fn logged_value(&self) -> Option<ErrorCause> {
+    let thrown = self.below().filter(|_| self.initialization_wrapper().wraps_start()).and_then(FailureCause::value);
+    thrown.or(self.cause_payload.as_ref()).cloned()
+  }
+
+  /// Returns the cause of an initialization failure.
+  fn below(&self) -> Option<&FailureCause> {
+    self.cause_payload.as_ref().filter(|_| self.kind == FailureKind::Initialization)?.below()
   }
 
   /// Returns the child that failed.

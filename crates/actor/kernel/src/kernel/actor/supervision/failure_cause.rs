@@ -42,7 +42,8 @@ mod tests;
 ///
 /// - `ActorInitializationException(actor, message, cause)` is a cause of kind
 ///   [`FailureKind::Initialization`] with [`actor_path`](Self::actor_path),
-///   [`message`](Self::message), and [`cause`](Self::cause).
+///   [`message`](Self::message), and [`cause`](Self::cause), whose value is the
+///   [`ActorInitializationError`](crate::kernel::actor::error::ActorInitializationError).
 /// - `PostRestartException(actor, cause, originalCause)` is a cause of kind
 ///   [`FailureKind::PostRestart`] with [`actor_path`](Self::actor_path),
 ///   [`cause`](Self::cause), and [`original_cause`](Self::original_cause).
@@ -91,12 +92,12 @@ impl CauseLink {
     Self { kind, message, cause_type, value, actor_path: None, cause: None }
   }
 
-  /// Returns the link for an `ActorInitializationException` that was raised as it
-  /// is, with the actor and the cause that it was made with, if any
+  /// Returns the link for an `ActorInitializationException`, which is `value`, with
+  /// the actor that it was made with, if any. Its cause is the one of `value`
   /// (`Actor.scala:198-199`).
-  pub(crate) fn initialization(message: String, actor_path: Option<ActorPath>, cause: Option<FailureCause>) -> Self {
+  pub(crate) fn initialization(message: String, actor_path: Option<ActorPath>, value: Option<ErrorCause>) -> Self {
     let kind = FailureKind::Initialization;
-    Self { kind, message: Some(message), cause_type: None, value: None, actor_path, cause }
+    Self { kind, message: Some(message), cause_type: None, value, actor_path, cause: None }
   }
 
   /// Returns the link for the wrapper Pekko raises around `cause` for the
@@ -153,7 +154,8 @@ impl FailureCause {
   /// Returns whether the value the actor raised has the concrete type `T`,
   /// as `case _: T` matches a `Throwable` of that class.
   ///
-  /// A wrapper has no value of its own; read its [`cause`](Self::cause).
+  /// The wrapper of a failed restart has no value of its own; read its
+  /// [`cause`](Self::cause).
   pub fn is<T: Any>(&self) -> bool {
     self.link().value.as_ref().is_some_and(ErrorCause::is::<T>)
   }

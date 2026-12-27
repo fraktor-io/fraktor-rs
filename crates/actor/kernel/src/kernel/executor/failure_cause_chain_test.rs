@@ -21,8 +21,8 @@ use alloc::{boxed::Box, format, string::String, sync::Arc};
 use super::super::SharedTables;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::actor::supervision::{ErrorCause, FailureCause, FailureKind};
-use crate::kernel::dispatch::{Failure, RestartCause, SystemMessage};
+use crate::kernel::actor::supervision::{ActorError, ErrorCause, FailureCause, FailureKind};
+use crate::kernel::dispatch::{Failure, InitializationWrapper, RestartCause, SystemMessage};
 use crate::kernel::tests::ChannelBoundary;
 
 const POST_RESTART: &str = "PostRestartException";
@@ -145,8 +145,9 @@ fn a_failure_without_a_message_keeps_none_apart_from_an_empty_message() {
 #[test]
 fn an_initialization_failure_without_a_message_reports_no_message_available() {
   let child = actor("p/c");
-  let none = Failure { kind: FailureKind::Initialization, ..without_message(&child, 1) };
-  let empty = Failure { kind: FailureKind::Initialization, message: Some(String::new()), ..thrown(&child, 1) };
+  let creation = InitializationWrapper::Creation;
+  let none = Failure::of_start(child.clone(), creation, ActorError::from_panic_payload(Box::new(1_u32)));
+  let empty = Failure::of_start(child.clone(), creation, ActorError::message(""));
 
   let none_text = SharedTables::failure_cause(&none).message().map(String::from);
   let empty_text = SharedTables::failure_cause(&empty).message().map(String::from);

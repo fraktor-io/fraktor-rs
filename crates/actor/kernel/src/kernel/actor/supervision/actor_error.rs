@@ -228,6 +228,16 @@ impl ActorError {
     Self { value: Arc::from(holder), vtable: PanicPayloadHolder::VTABLE }
   }
 
+  /// Converts a panic that a `FailureCatcher` caught, which it named `cause_type`
+  /// and gave the text `message`.
+  pub(crate) fn from_caught_panic(payload: PanicPayload, cause_type: &'static str, message: Option<&str>) -> Self {
+    let error = Self::from_panic_payload(payload);
+    match message {
+      | Some(message) => error.described(|_| Some((cause_type, String::from(message)))).unwrap_or(error),
+      | None => error,
+    }
+  }
+
   /// Returns this failure raised around `cause`, which
   /// [`cause`](Self::cause) leads to. Everything else about it stays.
   ///
@@ -304,11 +314,17 @@ impl ActorError {
   /// (`Supervision.scala:103-107`); a panic payload has neither text nor
   /// name until the system describes it.
   pub(crate) fn described_by(&self, descriptions: &FailureDescriptions) -> Option<Self> {
+    self.described(|cause| cause.with_any(|payload| descriptions.describe(payload)).ok().flatten())
+  }
+
+  /// Returns this failure with the type name and the text that `describe` gives
+  /// its undescribed panic payload.
+  fn described(&self, describe: impl FnOnce(&ErrorCause) -> Option<(&'static str, String)>) -> Option<Self> {
     let holder = self.thrown().downcast_ref::<PanicPayloadHolder>()?;
     if holder.description.is_some() {
       return None;
     }
-    let description = holder.cause.with_any(|payload| descriptions.describe(payload)).ok().flatten()?;
+    let description = describe(&holder.cause)?;
     let described: Box<dyn Any + Send + Sync> = Box::new(PanicPayloadHolder {
       cause: holder.cause.clone(),
       own_cause: holder.own_cause.clone(),

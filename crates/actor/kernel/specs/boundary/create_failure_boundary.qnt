@@ -4,10 +4,11 @@
 //
 // What the supervisor of an actor hears when the initialization of the actor fails: a `Create` that
 // carries a failure raises it, whatever the actor does at that moment, and makes no actor. The failure
-// names the actor that it was made with, also when the actor itself raises it from `receive`.
+// names the actor that it was made with, also when the actor itself raises it from `receive`. What the
+// start of the actor throws is wrapped in a failure of that actor, also when it is one already.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:661-668, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:500-545, actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-210, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:90-103, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:158-178, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-233
+// impl: actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:661-701, actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:500-545, actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-210, actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:90-103, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:158-178, actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:215-233
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala:170-195, actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:545-570
 // Differences: none.
 //
@@ -27,7 +28,7 @@ module create_failure_rules {
   type Cell = Unstarted | Alive | WaitsToCreate | WaitsToEnd | Ended
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-210
-  type Told = Nothing | StartFailed | NamesItself | NamesAnother
+  type Told = Nothing | StartFailed | ThrownBare | NamesItself | NamesAnother
 
   // fraktor-added: `raised` and `told` count failures, `made` counts instances.
   type Contract = { cell: Cell, last: Told, raised: int, told: int, made: int }
@@ -59,7 +60,7 @@ module create_failure_boundary {
   // fraktor-added: the step that a replay plays.
   type Action =
     | Init
-    | Start | StartFails
+    | Start | StartFails | StartRaisesInitialization
     | CreateNamesItself | CreateNamesAnother
     | ReceiveNamesItself | ReceiveNamesAnother
     | ChildEnds
@@ -103,6 +104,13 @@ module create_failure_boundary {
     state.cell == Unstarted,
     state' = { ...tell(state, StartFailed), cell: WaitsToCreate, made: state.made + 1 },
     lastAction' = StartFails,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:694-699
+  action startRaisesInitialization: bool = all {
+    state.cell == Unstarted,
+    state' = { ...tell(state, StartFailed), cell: WaitsToCreate, made: state.made + 1 },
+    lastAction' = StartRaisesInitialization,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:661-668
@@ -150,8 +158,8 @@ module create_failure_boundary {
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    start, startFails, createNamesItself, createNamesAnother, receiveNamesItself, receiveNamesAnother, childEnds,
-    rests,
+    start, startFails, startRaisesInitialization, createNamesItself, createNamesAnother, receiveNamesItself,
+    receiveNamesAnother, childEnds, rests,
   }
 
   // fraktor-added: negative control, a waiting actor drops the failure that `Create` carries.
@@ -182,6 +190,20 @@ module create_failure_boundary {
     lastAction' = CreateNamesAnother,
   }
 
+  // fraktor-added: negative control, the supervisor is told what the start threw, without the wrapper.
+  action mutantStartIsBare: bool = all {
+    state.cell == Unstarted,
+    state' = { ...tell(state, ThrownBare), cell: WaitsToCreate, made: state.made + 1 },
+    lastAction' = StartFails,
+  }
+
+  // fraktor-added: negative control, a start that throws an initialization failure is not wrapped.
+  action mutantStartIsNotWrappedAgain: bool = all {
+    state.cell == Unstarted,
+    state' = { ...tell(state, NamesItself), cell: WaitsToCreate, made: state.made + 1 },
+    lastAction' = StartRaisesInitialization,
+  }
+
   // fraktor-added: negative control, a failure from `receive` names the actor that raises it.
   action mutantReceiveRenames: bool = all {
     state.cell == Alive,
@@ -198,10 +220,18 @@ module create_failure_boundary {
     | _ => true
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:661-668
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:694-699
+  val aFailedStartIsWrapped: bool = match lastAction {
+    | StartFails => state.last == StartFailed
+    | StartRaisesInitialization => state.last == StartFailed
+    | _ => true
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:661-701
   val invariant: bool = and {
     contractHolds(state),
     theFailureKeepsItsName,
+    aFailedStartIsWrapped,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:90-103
@@ -223,6 +253,10 @@ module create_failure_boundary {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala:545-570
   run aRestartedStartWaitsForItsChildTest = init.then(startFails).then(childEnds)
     .expect(state.cell == Alive and state.made == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:694-699
+  run aStartThatRaisesInitializationIsWrappedTest = init.then(startRaisesInitialization)
+    .expect(state.last == StartFailed and state.cell == WaitsToCreate and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Actor.scala:198-210
   run aRaisedFailureKeepsItsActorTest = init.then(start).then(receiveNamesAnother)
@@ -246,6 +280,14 @@ module create_failure_boundary {
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantCreateRenamesTest = init.then(mutantCreateRenames)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantStartIsBareTest = init.then(mutantStartIsBare)
+    .expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantStartIsNotWrappedAgainTest = init.then(mutantStartIsNotWrappedAgain)
     .expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
