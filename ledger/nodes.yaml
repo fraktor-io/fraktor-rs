@@ -33749,10 +33749,10 @@ nodes:
     module: stream-tests
     class: FlowSupervisionSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "Stage 4B (#1889) で 5 件中 3 件（Stop・Resume・Restart）を flow_supervision_spec.rs へ移植・緑化。原典どおり同一 failingMap を 3 試験で再利用する。null を emit する 2 件（complete stream with NPE failure when null is emitted / resume stream when null is emitted）は Rust の要素型が null を表せず写せないため未移植。除外にするかはオーナー判断待ち"
+    reason: "All 5 cases are ported. The two null cases (FlowSupervisionSpec.scala:55-59,61-67) map null to None and run through MapStage::new_optional, which supervises None as Pekko supervises the exception of push (Ops.scala:72-81, GraphStage.scala:879-887)."
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -33761,13 +33761,14 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 3
-    passing: 3
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/flow_supervision_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowSwitchSpec.scala
   name: stream-tests:FlowSwitchSpec
   kind: test
