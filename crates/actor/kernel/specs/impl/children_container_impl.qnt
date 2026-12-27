@@ -39,6 +39,9 @@ module children_container {
   var now: State
   var seen: contract::Contract
 
+  // What the contract has seen before the first action.
+  pure val nothingSeen: contract::Contract = contract::fresh
+
   pure def isInstalled(slot: Slot): bool = slot == Noted or slot == Visible
 
   pure def installedNames(s: State): Set[str] =
@@ -332,4 +335,56 @@ module children_container {
     .expect(now.terminated and now.wait == NoWait and isTerminatingState(now) and invariant)
     .then(clearOnTerminate)
     .expect(now.terminated and now.fnClosed and invariant)
+}
+
+// `invariant` is proved by induction (#3176): it holds in `init`, and one step from any state that
+// keeps it, reachable or not, keeps it. One step is enough for walks of every length.
+module children_container_induction {
+  import children_container as container
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  // Every value of `now`. `contractKept` allows no other `seen` than a fresh one: each of its fields
+  // is a violation latch.
+  action anywhere: bool = {
+    val kinds = Set(container::Empty, container::Reserved, container::Noted, container::Visible)
+    nondet slots = container::NAMES.setOfMaps(kinds).oneOf()
+    nondet dying = container::NAMES.powerset().oneOf()
+    nondet wait = Set(
+      container::NoWait, container::WaitCreation, container::WaitRecreation, container::WaitTermination
+    ).oneOf()
+    nondet terminated = Set(false, true).oneOf()
+    nondet fnRefs = container::NAMES.powerset().oneOf()
+    nondet fnClosed = Set(false, true).oneOf()
+    nondet lastOutcome = Set(
+      container::Ok, container::NameTaken, container::RefusedTerminating, container::WaitCompleted, container::NoOp
+    ).oneOf()
+    all {
+      container::now' = {
+        slots: slots,
+        dying: dying,
+        wait: wait,
+        terminated: terminated,
+        fnRefs: fnRefs,
+        fnClosed: fnClosed,
+        lastOutcome: lastOutcome,
+      },
+      container::seen' = container::nothingSeen,
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, container::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, container::invariant, isAnywhere' = false, container::step }
+
+  // The contract, which every start keeps as well, and `isAnywhere or container::invariant`. The
+  // checker takes the parts of a `forall` one by one, which is quicker.
+  val invariant = and {
+    container::contractKept,
+    (if (isAnywhere) Set() else Set(true)).forall(_ => container::invariant),
+  }
 }
