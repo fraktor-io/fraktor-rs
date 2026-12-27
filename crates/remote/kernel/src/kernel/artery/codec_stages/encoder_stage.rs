@@ -25,22 +25,20 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use alloc::boxed::Box;
-use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::{
-  envelope_header::{ControlManifest, FixedHeader},
-  framing::FrameLength,
-};
+use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, sync::Arc};
+use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
 use crate::kernel::{
   connection::EnvelopeEncoder,
   envelope::{CodecAssociation, EnvelopeBufferPool, PooledFrame, ReusableOutboundEnvelope},
   instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
-  serialization::ArteryMessageSerializer,
+  serialization::{ArteryMessageSerializer, SerializerIdentities},
 };
 
 /// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
 pub struct EncoderStage<M, S> {
+  system: WeakActorSystem,
   origin_uid: u64,
   pool: Arc<EnvelopeBufferPool>,
   serializer: S,
@@ -50,9 +48,12 @@ pub struct EncoderStage<M, S> {
 
 impl<M, S> EncoderStage<M, S> {
   /// Creates an encoder without compression or instrumentation.
+  ///
+  /// The serialization of `system` says which identifier marks a control message.
   #[must_use]
-  pub fn new(origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self {
+  pub fn new(system: WeakActorSystem, origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self {
     Self {
+      system,
       origin_uid,
       pool,
       serializer,
@@ -94,6 +95,7 @@ where
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let encoder =
       EnvelopeEncoder { origin_uid: self.origin_uid, limit: self.pool.payload_limit().min(i32::MAX as usize) };
+    let serializers = SerializerIdentities::of(&self.system)?;
     let pool = Arc::clone(&self.pool);
     let association = Arc::clone(&self.association);
     let serializer = self.serializer.clone();
@@ -109,7 +111,7 @@ where
       let encoded = (|| {
         let id = serializer.identifier(msg).ok()?;
         let manifest = serializer.manifest(msg).ok()?;
-        let control = id == ControlManifest::ARTERY_SERIALIZER;
+        let control = id == serializers.artery();
         system = control && manifest == ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST;
         let metadata = instruments.serialize(&instrumented, encoder.limit.saturating_sub(FixedHeader::WIDTH + 4));
         let peer = if control { None } else { association() };

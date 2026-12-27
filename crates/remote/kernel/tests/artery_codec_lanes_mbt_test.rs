@@ -23,13 +23,18 @@ mod support {
   pub(super) use codec_pipeline::{Packet, Pipeline};
   mod quint_replay;
   mod serializing_system;
-  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Log, Picks, Replayed};
 }
 
+use std::time::Duration;
+
 use fraktor_remote_kernel::kernel::envelope::PooledFrame;
-use quint_connect::runner::{run_test, Config, RunConfig};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Result as ReplayResult,
+};
 use serde_json::{json, Value};
-use support::{drive, is_cache_mode, replay_cached, Packet, Picks, Pipeline, Replayed};
+use support::{drive, is_cache_mode, replay_cached, Log, Packet, Picks, Pipeline, Replayed};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
@@ -37,7 +42,13 @@ enum Fault {
   SingleFlush,
   RetainedErrorBuffer,
   SplitPair,
+  /// Hands a message for an actor that is not created yet over at once.
+  NoRetry,
+  /// Uses two retries up where the contract uses one.
+  HalvedRetries,
 }
+
+const RETRY_INTERVAL: Duration = Duration::from_millis(50);
 
 struct Harness {
   stream: Pipeline,
@@ -45,11 +56,19 @@ struct Harness {
   message: String,
   delivered: Vec<(usize, Packet)>,
   fault: Fault,
+  identifier: Option<u32>,
 }
 
 impl Harness {
-  fn new(fault: Fault) -> Self {
-    Self { stream: Pipeline::new(2), frame: None, message: String::new(), delivered: Vec::new(), fault }
+  fn new(fault: Fault, identifier: Option<u32>) -> Self {
+    Self {
+      stream: Pipeline::new(2, identifier),
+      frame: None,
+      message: String::new(),
+      delivered: Vec::new(),
+      fault,
+      identifier,
+    }
   }
   fn encode(&mut self, tag: &str) {
     self.stream.assert_returned();
@@ -57,6 +76,7 @@ impl Harness {
     self.stream.events.lock().unwrap().clear();
     self.message = tag.to_owned();
     self.delivered.clear();
+    self.stream.reached = false;
     let packet = match tag {
       | "KnownHandshake" => {
         self.stream.associate();
@@ -71,6 +91,7 @@ impl Harness {
       | "BadHeader" => Packet::Data(1),
       | "BadPayload" => Packet::BadPayload,
       | "EncodeError" => Packet::EncodeError,
+      | "Deployed" => Packet::Deployed(1),
       | other => panic!("unknown message {other}"),
     };
     self.frame = self.stream.encode(packet);
@@ -107,7 +128,19 @@ impl Harness {
         self.delivered = self.stream.consume(PooledFrame::new(pool, copy));
         self.frame = Some(frame);
       },
+      | "Deployed" if self.fault == Fault::NoRetry => {
+        self.delivered = self.stream.consume(frame);
+        while self.stream.is_waiting() {
+          self.retry();
+        }
+      },
       | _ => self.delivered = self.stream.consume(frame),
+    }
+  }
+  fn retry(&mut self) {
+    self.delivered = self.stream.advance(RETRY_INTERVAL);
+    if self.fault == Fault::HalvedRetries && self.stream.is_waiting() {
+      self.delivered = self.stream.advance(RETRY_INTERVAL);
     }
   }
 }
@@ -118,9 +151,15 @@ impl Replayed for Harness {
       | "init" => {
         self.frame = None;
         self.delivered.clear();
+        self.stream.cancel_decoder();
+        self.stream.assert_returned();
+        self.stream = Pipeline::new(2, self.identifier);
       },
       | "encode" => self.encode(picks.get::<Value>("m")["tag"].as_str().unwrap()),
+      | "encodeDeployed" => self.encode("Deployed"),
       | "consume" => self.consume(),
+      | "retry" => self.retry(),
+      | "create" => self.stream.deploy(),
       | other => panic!("unknown action {other}"),
     }
   }
@@ -134,49 +173,63 @@ impl Replayed for Harness {
         | _ => None,
       })
       .collect();
-    json!({"state":{"held":self.stream.held(),"lanes":lanes,"sequence":sequence}})
+    json!({"state":{"held":self.stream.held(),"lanes":lanes,"sequence":sequence,"reached":self.stream.reached}})
   }
 }
 
-fn config() -> Config<RunConfig> {
+fn config(step: &str, max_samples: usize, max_steps: usize) -> Config<RunConfig> {
   Config {
-    test_name: "artery_codec_lanes_contract init".into(),
+    test_name: format!("artery_codec_lanes_contract {step}"),
     gen_config: RunConfig {
       spec: "specs/interface/artery_codec_lanes_contract.qnt".into(),
       main: None,
       init: Some("init".into()),
-      step: Some("step".into()),
-      max_samples: Some(12),
-      max_steps: Some(20),
+      step: Some(step.into()),
+      max_samples: Some(max_samples),
+      max_steps: Some(max_steps),
       seed: "0x2802".into(),
     },
   }
 }
 
+fn replay(walk: &str, fault: Fault, identifier: Option<u32>) -> (ReplayResult<()>, Log) {
+  let (driver, log) = drive(walk, Harness::new(fault, identifier));
+  let outcome = match (is_cache_mode(), walk) {
+    | (true, "absentStep") => replay_cached(driver, "artery_codec_lanes_contract/absentStep"),
+    | (true, _) => replay_cached(driver, "artery_codec_lanes_contract/init"),
+    | (false, "absentStep") => run_test(driver, config("absentStep", 4, 30)),
+    | (false, _) => run_test(driver, config("step", 24, 20)),
+  };
+  (outcome, log)
+}
+
 #[test]
 #[ignore = "requires the Quint runner or cached trace bundle"]
 fn artery_codec_lanes_matches_quint_spec() {
-  let (driver, log) = drive("init", Harness::new(Fault::None));
-  let outcome = if is_cache_mode() {
-    replay_cached(driver, "artery_codec_lanes_contract/init")
-  } else {
-    run_test(driver, config())
-  };
-  assert_eq!(log.assert_followed(outcome), ["init", "encode", "consume"].map(str::to_owned).into());
+  let actions = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+  for identifier in [None, Some(42)] {
+    let (outcome, log) = replay("step", Fault::None, identifier);
+    assert_eq!(log.assert_followed(outcome), actions(&["init", "encode", "consume", "retry", "create"]));
+  }
+  let (outcome, log) = replay("absentStep", Fault::None, None);
+  assert_eq!(
+    log.assert_followed(outcome),
+    actions(&["init", "encodeDeployed", "consume", "retry", "encode", "create"])
+  );
 }
 
 #[test]
 #[ignore = "requires the Quint runner or cached trace bundle"]
 fn artery_codec_lanes_rejects_each_mutant() {
-  for (fault, field) in
-    [(Fault::SingleFlush, "state.lanes"), (Fault::RetainedErrorBuffer, "state.held"), (Fault::SplitPair, "state.lanes")]
-  {
-    let (driver, log) = drive("init", Harness::new(fault));
-    let outcome = if is_cache_mode() {
-      replay_cached(driver, "artery_codec_lanes_contract/init")
-    } else {
-      run_test(driver, config())
-    };
-    log.assert_rejected(outcome, &["consume"], &[field]);
+  let handed_over = ["state.held", "state.lanes", "state.sequence"];
+  for (fault, walk, action, fields) in [
+    (Fault::SingleFlush, "step", "consume", &["state.lanes"][..]),
+    (Fault::RetainedErrorBuffer, "step", "consume", &["state.held"]),
+    (Fault::SplitPair, "step", "consume", &["state.lanes"]),
+    (Fault::NoRetry, "absentStep", "consume", &handed_over),
+    (Fault::HalvedRetries, "absentStep", "retry", &handed_over),
+  ] {
+    let (outcome, log) = replay(walk, fault, None);
+    log.assert_rejected(outcome, &[action], fields);
   }
 }

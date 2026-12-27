@@ -17,7 +17,10 @@
 //! A graph interpreter for each boundary, including an independent deserializer per lane.
 
 use super::serializing_system;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup},
+  serialization::{SerializationSettings, SerializerId},
+};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   artery::{
@@ -31,16 +34,20 @@ use fraktor_remote_kernel::kernel::{
     ReusableOutboundEnvelope,
   },
   instrument::{InstrumentError, InstrumentedMessage, RemoteInstrument, RemoteInstruments},
+  serialization::ArteryMessageSerializer,
 };
-use fraktor_remote_kernel_domain::instrument_metadata::InstrumentId;
+use fraktor_remote_kernel_domain::{artery_codec_stage::partition_inbound_lane, instrument_metadata::InstrumentId};
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort};
-use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  error::StreamError,
-  interpreter::{Connection, GraphInterpreter},
-  operators::TypedFlowStage,
-  shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+use fraktor_stream_kernel::{
+  async_time::{ManualClock, SharedClock, StageTimerRegistry},
+  kernel::{
+    attributes::Attributes,
+    error::StreamError,
+    interpreter::{Connection, GraphInterpreter},
+    operators::TypedFlowStage,
+    shape::{InletId, OutletId},
+    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  },
 };
 use std::time::Duration;
 use std::{
@@ -55,6 +62,8 @@ pub enum Packet {
   Handshake,
   Flush,
   Data(u8),
+  /// Data for the actor that a peer deploys here.
+  Deployed(u8),
   EncodeError,
   BadPayload,
 }
@@ -117,11 +126,13 @@ fn instruments(events: Arc<Mutex<Vec<&'static str>>>) -> RemoteInstruments<Packe
 }
 
 #[derive(Clone)]
-struct Serializer;
+struct Serializer {
+  artery: u32,
+}
 impl RemoteSerializerPort<Packet> for Serializer {
   type Error = ();
   fn identifier(&self, p: &Packet) -> Result<u32, ()> {
-    Ok(if matches!(p, Packet::Handshake | Packet::Flush) { 17 } else { 71 })
+    Ok(if matches!(p, Packet::Handshake | Packet::Flush) { self.artery } else { 71 })
   }
   fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, ()> {
     Ok(Cow::Borrowed(match p {
@@ -138,7 +149,7 @@ impl RemoteSerializerPort<Packet> for Serializer {
       | Packet::Flush => {},
       | Packet::Data(253) => write(&[0; 513]),
       | Packet::Data(254) => panic!("serializer unwound"),
-      | Packet::Data(n) => write(&[*n]),
+      | Packet::Data(n) | Packet::Deployed(n) => write(&[*n]),
       | Packet::EncodeError => return Err(()),
       | Packet::BadPayload => write(&[0]),
     }
@@ -146,8 +157,8 @@ impl RemoteSerializerPort<Packet> for Serializer {
   }
   fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Option<Packet> {
     match (id, manifest, bytes) {
-      | (17, "d", bytes) => HandshakeReq::decode(bytes).ok().map(|_| Packet::Handshake),
-      | (17, "o", []) => Some(Packet::Flush),
+      | (id, "d", bytes) if id == self.artery => HandshakeReq::decode(bytes).ok().map(|_| Packet::Handshake),
+      | (id, "o", []) if id == self.artery => Some(Packet::Flush),
       | (71, "data", [255]) => panic!("deserializer unwound"),
       | (71, "data", [n]) if *n > 0 => Some(Packet::Data(*n)),
       | _ => None,
@@ -174,15 +185,19 @@ impl<T: Send + 'static> InHandler for Collector<T> {
 
 struct Pipe<I, O> {
   graph: GraphInterpreter,
+  timers: StageTimerRegistry,
+  clock: Arc<ManualClock>,
   output: Arc<Mutex<Vec<O>>>,
   input: PhantomData<I>,
 }
 
 impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
   fn new(stage: impl TypedFlowStage<In = I, Out = O>) -> Self {
-    let env = MaterializationEnv::empty();
+    let clock = Arc::new(ManualClock::new(Duration::ZERO));
+    let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+    let env = MaterializationEnv::empty().with_timers(timers.clone());
     let attrs = Attributes::none();
-    let cx = CreateContext::new(&attrs, &env);
+    let cx = CreateContext::new(&attrs, &env).with_stage_id(1);
     let (operator, _) = stage.create_logic_and_materialized_value(0, 1, &cx).unwrap();
     let output = Arc::new(Mutex::new(Vec::new()));
     let mut source = StageLogic::new(vec![], vec![0]);
@@ -195,7 +210,7 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
     );
     graph.init();
     graph.execute(100);
-    let mut pipe = Self { graph, output, input: PhantomData };
+    let mut pipe = Self { graph, timers, clock, output, input: PhantomData };
     pipe.pull();
     pipe
   }
@@ -207,8 +222,18 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
     self.graph.with_stage_context(0, |cx| cx.push(OutletId::new(0), input).unwrap()).unwrap();
     self.graph.execute(100);
   }
+  fn advance(&mut self, by: Duration) {
+    self.clock.advance(by);
+    self.timers.fire_due(&mut self.graph, 100);
+  }
   fn run(&mut self, input: I) -> Vec<O> {
     self.push(input);
+    self.drain()
+  }
+  fn drain(&mut self) -> Vec<O> {
+    if self.timers.queued() > 0 {
+      return Vec::new();
+    }
     for _ in 0..16 {
       if self.graph.with_stage_context(0, |cx| cx.is_available_out(OutletId::new(0))).unwrap() {
         return mem::take(&mut self.output.lock().unwrap());
@@ -219,13 +244,20 @@ impl<I: Send + 'static, O: Send + 'static> Pipe<I, O> {
   }
 }
 
+/// The path of an actor that the peer deployed on this system.
+const DEPLOYED_PATH: &str = "/remote/pekko/peer@remote:2500/user/target";
+
 type Decoded = LaneEnvelope<PooledFrame>;
 pub struct Pipeline {
   _system: ActorSystem,
+  created: Arc<Mutex<bool>>,
+  deployed: ActorRef,
   association: Arc<Mutex<Option<CodecAssociation>>>,
   pub pool: Arc<EnvelopeBufferPool>,
   pub events: Arc<Mutex<Vec<&'static str>>>,
   capacity: usize,
+  /// Whether the last message for the deployed actor got the reference of that actor.
+  pub reached: bool,
   slots: Arc<OutboundEnvelopePool<Packet>>,
   encoder: Pipe<ReusableOutboundEnvelope<Packet>, PooledFrame>,
   decoder: Pipe<PooledFrame, Decoded>,
@@ -235,8 +267,25 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-  pub fn new(n: usize) -> Self {
-    let system = serializing_system::start_system();
+  /// Runs on a system whose settings may give the Artery serializer the identifier `configured`.
+  pub fn new(n: usize, configured: Option<u32>) -> Self {
+    let artery = configured.unwrap_or(17);
+    let mut system = configured.map_or_else(serializing_system::start_system, |id| {
+      let id = SerializerId::new(id as i32);
+      let settings = SerializationSettings::default().with_identifier(ArteryMessageSerializer::NAME, id);
+      serializing_system::start_system_with(ActorSystemSetup::empty().with_setup(settings))
+    });
+    // The contract fixes the lane of this actor, which its random incarnation decides (`ArteryTransport.scala:1039-1042`).
+    let deployed = (0..)
+      .map(|n| system.function_ref(&format!("deployed-{n}"), |_, _| {}))
+      .find(|actor| partition_inbound_lane(2, actor.uid() as u64, 4) == 1)
+      .unwrap();
+    let created = Arc::new(Mutex::new(false));
+    let (exists, target) = (created.clone(), deployed.clone());
+    let find = move |path: &ActorPath| {
+      assert_eq!(path.to_string_without_address(), DEPLOYED_PATH);
+      exists.lock().unwrap().then(|| target.clone())
+    };
     let capacity = n + 1;
     let pool = Arc::new(EnvelopeBufferPool::new(512, capacity));
     let buffers: Vec<_> = (0..capacity).map(|_| pool.acquire()).collect();
@@ -251,16 +300,20 @@ impl Pipeline {
     let events = Arc::new(Mutex::new(Vec::new()));
     let sent = events.clone();
     let received = events.clone();
-    let encoder = EncoderStage::new(4, pool.clone(), Serializer)
+    let encoder = EncoderStage::new(system.downgrade(), 4, pool.clone(), Serializer { artery })
       .with_association(move || outbound.lock().unwrap().clone())
       .with_instruments(move || instruments(sent.clone()));
-    let decoder = DecoderStage::new(system.downgrade(), None, move |_| lookup.lock().unwrap().clone(), || 0);
+    let decoder = DecoderStage::new(system.downgrade(), None, move |_| lookup.lock().unwrap().clone(), || 0)
+      .with_remote_daemon(find);
     Self {
       _system: system,
+      created,
+      deployed,
       events,
       pool,
       association,
       capacity,
+      reached: false,
       slots,
       encoder: Pipe::new(encoder),
       decoder: Pipe::new(decoder),
@@ -269,7 +322,7 @@ impl Pipeline {
       lanes: (0..n)
         .map(|_| {
           let log = received.clone();
-          Pipe::new(DeserializerStage::new(Serializer).with_instruments(move || instruments(log.clone())))
+          Pipe::new(DeserializerStage::new(Serializer { artery }).with_instruments(move || instruments(log.clone())))
         })
         .collect(),
     }
@@ -294,10 +347,14 @@ impl Pipeline {
   }
   pub fn encode(&mut self, p: Packet) -> Option<PooledFrame> {
     let mut envelope = OutboundEnvelope::new(p);
-    if matches!(p, Packet::Data(_)) {
-      envelope = envelope
-        .with_recipient(Arc::from("pekko://peer@remote:2500/user/target#2"))
-        .with_sender(Arc::from("pekko://peer@remote:2500/user/source#7"));
+    let recipient = match p {
+      | Packet::Data(_) => Some("pekko://peer@remote:2500/user/target#2".to_owned()),
+      | Packet::Deployed(_) => Some(format!("fraktor://serializers{DEPLOYED_PATH}")),
+      | _ => None,
+    };
+    if let Some(recipient) = recipient {
+      envelope =
+        envelope.with_recipient(Arc::from(recipient)).with_sender(Arc::from("pekko://peer@remote:2500/user/source#7"));
     }
     let output = self.encoder.run(self.slots.acquire(envelope)).pop();
     assert_eq!(self.slots.available(), 1, "encoder retained the outbound slot");
@@ -307,8 +364,12 @@ impl Pipeline {
     self.route(frame, |lane| lane)
   }
   pub fn route(&mut self, frame: PooledFrame, select: impl Fn(usize) -> usize) -> Vec<(usize, Packet)> {
+    let decoded = self.decoder.run(frame);
+    self.route_decoded(decoded, select)
+  }
+  fn route_decoded(&mut self, frames: Vec<Decoded>, select: impl Fn(usize) -> usize) -> Vec<(usize, Packet)> {
     let mut result = Vec::new();
-    for decoded in self.decoder.run(frame) {
+    for decoded in frames {
       for request in self.handshake.run(decoded) {
         for item in self.flush.run(request) {
           let lane = select(item.partition(self.lanes.len()));
@@ -319,7 +380,13 @@ impl Pipeline {
             }
             if matches!(delivered.message, Packet::Data(_)) {
               assert_eq!(delivered.sender.unwrap().uid(), 7);
-              assert_eq!(delivered.recipient.unwrap().uid(), 2);
+              let recipient = delivered.recipient.unwrap();
+              if recipient.path().elements() == ["user", "target"] {
+                assert_eq!(recipient.uid(), 2);
+              } else {
+                self.reached = recipient == self.deployed;
+                assert_eq!(recipient.is_empty_local(), !self.reached);
+              }
             }
             result.push((lane, delivered.message));
           }
@@ -327,6 +394,24 @@ impl Pipeline {
       }
     }
     result
+  }
+  /// Creates the actor that a peer deploys.
+  pub fn deploy(&self) {
+    *self.created.lock().unwrap() = true;
+  }
+  /// Whether the decoder holds an envelope back until its recipient exists.
+  pub fn is_waiting(&self) -> bool {
+    self.decoder.timers.queued() > 0
+  }
+  /// Lets time pass for the decoder, and routes what it then passes on.
+  pub fn advance(&mut self, by: Duration) -> Vec<(usize, Packet)> {
+    self.decoder.advance(by);
+    let decoded = self.decoder.drain();
+    self.route_decoded(decoded, |lane| lane)
+  }
+  pub fn cancel_decoder(&mut self) {
+    self.decoder.graph.with_stage_context(2, |cx| cx.cancel(InletId::new(0), None)).unwrap();
+    self.decoder.graph.execute(100);
   }
   pub fn clear_association(&self) {
     self.association.lock().unwrap().take();

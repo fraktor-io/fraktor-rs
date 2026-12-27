@@ -1322,6 +1322,9 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -
 pub const fn fraktor_remote_kernel_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
 pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
 pub const fn fraktor_remote_kernel_domain::artery_codec_stage::duplication_count(lanes: usize, is_handshake_req: bool, is_flush: bool) -> usize	remote-artery-codec-routing
+pub const fn fraktor_remote_kernel_domain::artery_codec_stage::forgets_banned_recipients(banned: usize) -> bool	remote-artery-recipient-retry
+pub const fn fraktor_remote_kernel_domain::artery_codec_stage::on_decoded_recipient(unresolved: bool, banned: bool) -> RecipientRetryAction	remote-artery-recipient-retry
+pub const fn fraktor_remote_kernel_domain::artery_codec_stage::on_retried_recipient(unresolved: bool, attempts_left: u32) -> RecipientRetryAction	remote-artery-recipient-retry
 pub const fn fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane(lanes: usize, recipient_hash: u64, origin_uid: u64) -> usize	remote-artery-codec-routing
 pub const fn fraktor_remote_kernel_domain::artery_control_stage::delivery_expired(pending: bool, elapsed: i64, limit: i64) -> bool	remote-artery-control-stages
 pub const fn fraktor_remote_kernel_domain::artery_control_stage::incarnation_step(numbered: bool, observed: u32, current: u32) -> IncarnationStep	remote-artery-control-stages
@@ -2301,6 +2304,9 @@ pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRe
 pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::DEFAULT_ID: SerializerId	remote-daemon-msg-create
 pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::NAME: &'static str	remote-daemon-msg-create
 pub const fraktor_remote_kernel_domain::PathHash::EMPTY: Self	data-value
+pub const fraktor_remote_kernel_domain::artery_codec_stage::BANNED_RECIPIENT_CAPACITY: usize	remote-artery-recipient-retry
+pub const fraktor_remote_kernel_domain::artery_codec_stage::RECIPIENT_RETRY_ATTEMPTS: u32	remote-artery-recipient-retry
+pub const fraktor_remote_kernel_domain::artery_codec_stage::RECIPIENT_RETRY_INTERVAL_MILLIS: u64	remote-artery-codec-lanes
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
@@ -2745,6 +2751,7 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>
 pub enum fraktor_remote_kernel_domain::ResolvedReference	data-value
 pub enum fraktor_remote_kernel_domain::allow_list::ManifestClass	remote-allow-list
 pub enum fraktor_remote_kernel_domain::allow_list::ParseVerdict	remote-allow-list
+pub enum fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction	remote-artery-recipient-retry
 pub enum fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction	remote-artery-control-stages
 pub enum fraktor_remote_kernel_domain::artery_control_stage::IncarnationStep	remote-artery-control-stages
 pub enum fraktor_remote_kernel_domain::artery_control_stage::OutboundControlPick	remote-artery-control-stages
@@ -6146,11 +6153,12 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, address: Option<Address>, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(serializer: S) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateFlushStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateHandshakeReqStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
-pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::new(origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::new(system: WeakActorSystem, origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_association(mut self, association: impl Fn() -> Option<CodecAssociation> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::control_stages::DeliveryContext::association(&self) -> AssociationIncarnation	remote-artery-control-stages
@@ -10270,6 +10278,9 @@ pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoParser	remote-allo
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::Parses	remote-allow-list
 pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
+pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Ban	remote-artery-recipient-retry
+pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Forward	remote-artery-recipient-retry
+pub fraktor_remote_kernel_domain::artery_codec_stage::RecipientRetryAction::Wait { attempts_left: u32 }	remote-artery-recipient-retry
 pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::DropUnobservedControl	remote-artery-control-stages
 pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::ForwardToNextStage	remote-artery-control-stages
 pub fraktor_remote_kernel_domain::artery_control_stage::InboundControlAction::NotifyObservers	remote-artery-control-stages
