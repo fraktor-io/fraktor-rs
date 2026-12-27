@@ -67,6 +67,11 @@ impl RandomIdGenerator {
   /// `EnhancedDoubleHashRandom` has no ported generator, so it returns
   /// [`UnsupportedIdGeneratorPolicyError`] rather than quietly generating ids
   /// with another policy.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnsupportedIdGeneratorPolicyError`] when `policy` is
+  /// [`IdGeneratorPolicy::EnhancedDoubleHashRandom`].
   pub fn new(policy: IdGeneratorPolicy) -> Result<Self, UnsupportedIdGeneratorPolicyError> {
     let policy = match policy {
       | IdGeneratorPolicy::ThreadLocalRandom => RandomSource::ThreadLocalRandom,

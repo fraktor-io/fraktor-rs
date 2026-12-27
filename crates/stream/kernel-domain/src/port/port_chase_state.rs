@@ -42,6 +42,11 @@ impl PortChaseState {
   }
 
   /// Downstream pulls into `chasedPull` when eligible (`GraphInterpreter.scala:877-882`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PortProtocolError::CannotPullClosedPort`] when the inlet is closed, and otherwise
+  /// [`PortProtocolError::CannotPullTwice`] when the inlet has already been pulled.
   pub fn pull_in_chased(self) -> Result<PortChaseTransition, PortProtocolError> {
     let tr = self.port.pull_in()?;
     if tr.enqueue {
@@ -54,6 +59,11 @@ impl PortChaseState {
   }
 
   /// Upstream pushes into `chasedPush` when eligible (`GraphInterpreter.scala:870-875`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PortProtocolError::CannotPushClosedPort`] when the outlet is closed, and otherwise
+  /// [`PortProtocolError::CannotPushWithoutPull`] when the outlet has no outstanding pull.
   pub fn push_out_chased(self) -> Result<PortChaseTransition, PortProtocolError> {
     let tr = self.port.push_out()?;
     if tr.enqueue {

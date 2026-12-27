@@ -193,6 +193,11 @@ impl TestProbe {
 
   /// Waits at most `max` for the next message and returns it when it is a
   /// `Terminated` message.
+  ///
+  /// # Panics
+  ///
+  /// Panics when no message arrives within the dilated `max`, or when the next
+  /// message is not a [`Terminated`].
   pub fn expect_msg_terminated_within(&mut self, max: Duration) -> Terminated {
     let max = self.base.settings().dilated(max);
     let Some(received) = self.base.receive_one(max) else {

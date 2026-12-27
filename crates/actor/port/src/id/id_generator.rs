@@ -32,5 +32,10 @@ use super::IdGenerationError;
 pub trait IdGenerator: Send + Sync {
   /// Returns the next identifier, or [`IdGenerationError`] when the source of
   /// randomness failed.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`IdGenerationError::EntropyUnavailable`] when the operating
+  /// system's entropy source cannot be read.
   fn next_id(&self) -> Result<i16, IdGenerationError>;
 }

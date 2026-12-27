@@ -63,6 +63,13 @@ const FALLBACK_PORT: u16 = 53;
 /// [`NameserverAddressError::Unparseable`]. The original throws
 /// `IllegalArgumentException` because the regular expression's `.` excludes
 /// line terminators.
+///
+/// # Errors
+///
+/// Returns [`NameserverAddressError::Unparseable`] when `text` contains a line
+/// terminator, [`NameserverAddressError::InvalidPort`] when the digits after the
+/// last `:` are not a `u16`, and [`NameserverAddressError::UnsupportedHost`]
+/// when the host is not a numeric IP address.
 pub fn parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError> {
   if text.contains(['\n', '\r', '\u{0085}', '\u{2028}', '\u{2029}']) {
     return Err(NameserverAddressError::Unparseable);

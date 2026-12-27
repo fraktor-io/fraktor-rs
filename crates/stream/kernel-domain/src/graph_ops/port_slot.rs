@@ -35,6 +35,10 @@ impl PortSlot {
   }
 
   /// Wires the port, rejecting a second wiring (`Graph.scala:1711-1725`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError::AlreadyWired`] when the port is already wired.
   pub const fn wire(self) -> Result<Self, GraphWiringError> {
     if self.wired {
       Err(GraphWiringError::AlreadyWired)

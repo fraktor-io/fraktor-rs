@@ -31,6 +31,11 @@ pub enum GraphBuildStatus {
 
 impl GraphBuildStatus {
   /// Returns an error unless the builder still accepts wiring.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`GraphWiringError::BuilderRejected`] when the builder is [`Self::Built`] or
+  /// [`Self::Rejected`].
   pub const fn ensure_building(self) -> Result<(), GraphWiringError> {
     match self {
       | Self::Building => Ok(()),

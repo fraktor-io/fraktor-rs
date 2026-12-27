@@ -64,6 +64,11 @@ impl ResolvConfParser {
   /// and 26 JVMs. Java 8 (Unicode 6.2) lacks two of these runs, the Sinhala
   /// Lith digits `U+0DE6`..=`U+0DEF` and the Myanmar Tai Laing digits
   /// `U+A9F0`..=`U+A9F9`, and rejects them; this parser accepts them.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ResolvConfParseError::InvalidNdots`] when the value of a `ndots:`
+  /// option is not a decimal `i32`.
   pub fn parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError> {
     let mut search = Vec::new();
     let mut ndots = DEFAULT_NDOTS;

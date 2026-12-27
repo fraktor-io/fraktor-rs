@@ -92,6 +92,12 @@ impl RuntimeCallsite {
   /// `values` must be as many as the fields the callsite was made with, in the
   /// same order. `tracing` panics on another number in debug builds and leaves
   /// the result unspecified in release builds.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the metadata of the callsite is not set, which cannot happen
+  /// for a callsite that [`callsite()`] returned. In debug builds, `tracing` also
+  /// panics when the number of `values` differs from the number of fields.
   pub fn dispatch(&'static self, values: &[&str]) {
     let metadata: &'static Metadata<'static> =
       self.metadata.get().expect("a runtime callsite is published only after its metadata is set");

@@ -209,6 +209,12 @@ impl ConsoleReporter {
   }
 
   /// Formats `metrics` in UTF-16 key order and flushes `output`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`io::Error`] of a file descriptor gauge that cannot be read, of
+  /// a timer whose duration cannot be formatted, or of a write to or flush of
+  /// `output` that fails. The sections before the failure may already be written.
   pub fn report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()> {
     let mut snapshot = ReportSnapshot::from_map(metrics);
     match self.write_snapshot(&mut snapshot, output) {

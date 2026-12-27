@@ -27,6 +27,14 @@ pub struct InputBufferConfig {
 
 impl InputBufferConfig {
   /// Validates `initial` and `max` per `ActorMaterializer.scala:259-265`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the first of these that applies:
+  ///
+  /// - [`InputBufferError::InitialMustBePositive`] when `initial` is zero.
+  /// - [`InputBufferError::MaxMustBePowerOfTwo`] when `max` is zero or not a power of two.
+  /// - [`InputBufferError::InitialExceedsMax`] when `initial` is greater than `max`.
   pub fn validate(initial: u32, max: u32) -> Result<Self, InputBufferError> {
     if initial == 0 {
       return Err(InputBufferError::InitialMustBePositive);

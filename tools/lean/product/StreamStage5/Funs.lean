@@ -305,7 +305,7 @@ def graph_ops.free_port_search.FreePortSearch.offer
        else ok { found := true, index }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::free_port_search::{fraktor_stream_kernel_domain::graph_ops::free_port_search::FreePortSearch}::result]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 47:2-53:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/free_port_search.rs', lines 52:2-58:3
     Visibility: public -/
 def graph_ops.free_port_search.FreePortSearch.result
   (self : graph_ops.free_port_search.FreePortSearch) :
@@ -319,7 +319,7 @@ def graph_ops.free_port_search.FreePortSearch.result
       graph_ops.graph_wiring_error.GraphWiringError.NoFreePort)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::ensure_building]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 34:2-39:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 39:2-44:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.ensure_building
   (self : graph_ops.graph_build_status.GraphBuildStatus) :
@@ -337,7 +337,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.ensure_building
       graph_ops.graph_wiring_error.GraphWiringError.BuilderRejected)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::after_step]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 43:2-55:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 48:2-60:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.after_step
   (self : graph_ops.graph_build_status.GraphBuildStatus) (ok1 : Bool) :
@@ -354,7 +354,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.after_step
     ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
 
 /-- [fraktor_stream_kernel_domain::graph_ops::graph_build_status::{fraktor_stream_kernel_domain::graph_ops::graph_build_status::GraphBuildStatus}::finalize]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 59:2-71:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs', lines 64:2-76:3
     Visibility: public -/
 def graph_ops.graph_build_status.GraphBuildStatus.finalize
   (self : graph_ops.graph_build_status.GraphBuildStatus) (all_settled : Bool) :
@@ -371,7 +371,7 @@ def graph_ops.graph_build_status.GraphBuildStatus.finalize
     ok graph_ops.graph_build_status.GraphBuildStatus.Rejected
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::new]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 38:2-46:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 43:2-51:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.new
   (input_ports : Std.U32) (segment_size : Std.U32) :
@@ -398,7 +398,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.new
         })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::on_push]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 51:2-58:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 56:2-63:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.on_push
   (self : graph_ops.interleave_cursor.InterleaveCursor) :
@@ -410,7 +410,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.on_push
   else ok ({ self with counter }, false)
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::successor]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 62:2-68:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 67:2-73:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.successor
   (self : graph_ops.interleave_cursor.InterleaveCursor) (index : Std.U32) :
@@ -422,7 +422,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.successor
   else ok i
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::switch_to]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 72:2-74:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 77:2-79:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.switch_to
   (self : graph_ops.interleave_cursor.InterleaveCursor) (index : Std.U32) :
@@ -431,7 +431,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.switch_to
   ok { self with counter := 0#u32, current := index }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::on_upstream_finish]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 78:2-81:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 83:2-86:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.on_upstream_finish
   (self : graph_ops.interleave_cursor.InterleaveCursor) :
@@ -443,7 +443,7 @@ def graph_ops.interleave_cursor.InterleaveCursor.on_upstream_finish
   else ok { self with running := 0#u32 }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::interleave_cursor::{fraktor_stream_kernel_domain::graph_ops::interleave_cursor::InterleaveCursor}::upstreams_closed]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 85:2-87:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs', lines 90:2-92:3
     Visibility: public -/
 def graph_ops.interleave_cursor.InterleaveCursor.upstreams_closed
   (self : graph_ops.interleave_cursor.InterleaveCursor) : Result Bool := do
@@ -562,7 +562,7 @@ def graph_ops.port_slot.PortSlot.new
   ok { wired := false, exposed := false }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::wire]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 38:2-44:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 42:2-48:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.wire
   (self : graph_ops.port_slot.PortSlot) :
@@ -576,7 +576,7 @@ def graph_ops.port_slot.PortSlot.wire
   else ok (core.result.Result.Ok { self with wired := true })
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::expose]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 48:2-50:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 52:2-54:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.expose
   (self : graph_ops.port_slot.PortSlot) :
@@ -585,7 +585,7 @@ def graph_ops.port_slot.PortSlot.expose
   ok { self with exposed := true }
 
 /-- [fraktor_stream_kernel_domain::graph_ops::port_slot::{fraktor_stream_kernel_domain::graph_ops::port_slot::PortSlot}::is_settled]:
-    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 56:2-58:3
+    Source: 'crates/stream/kernel-domain/src/graph_ops/port_slot.rs', lines 60:2-62:3
     Visibility: public -/
 def graph_ops.port_slot.PortSlot.is_settled
   (self : graph_ops.port_slot.PortSlot) : Result Bool := do

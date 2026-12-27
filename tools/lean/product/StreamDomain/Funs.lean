@@ -163,7 +163,7 @@ def boundary.boundary_demand.BoundaryDemand.zero
   ok { remaining := 0#i64 }
 
 /-- [fraktor_stream_kernel_domain::boundary::boundary_demand::{fraktor_stream_kernel_domain::boundary::boundary_demand::BoundaryDemand}::add_saturating]:
-    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand.rs', lines 45:2-51:3
+    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand.rs', lines 49:2-55:3
     Visibility: public -/
 def boundary.boundary_demand.BoundaryDemand.add_saturating
   (self : boundary.boundary_demand.BoundaryDemand) (elements : Std.I64) :
@@ -183,7 +183,7 @@ def boundary.boundary_demand.BoundaryDemand.add_saturating
       ok (core.result.Result.Ok { remaining := next })
 
 /-- [fraktor_stream_kernel_domain::boundary::boundary_demand::{fraktor_stream_kernel_domain::boundary::boundary_demand::BoundaryDemand}::consume_one]:
-    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand.rs', lines 55:2-61:3
+    Source: 'crates/stream/kernel-domain/src/boundary/boundary_demand.rs', lines 59:2-65:3
     Visibility: public -/
 def boundary.boundary_demand.BoundaryDemand.consume_one
   (self : boundary.boundary_demand.BoundaryDemand) :
@@ -195,7 +195,7 @@ def boundary.boundary_demand.BoundaryDemand.consume_one
   else ok none
 
 /-- [fraktor_stream_kernel_domain::boundary::input_buffer_config::{fraktor_stream_kernel_domain::boundary::input_buffer_config::InputBufferConfig}::request_batch_size]:
-    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_config.rs', lines 57:2-64:3
+    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_config.rs', lines 65:2-72:3
     Visibility: public -/
 def boundary.input_buffer_config.InputBufferConfig.request_batch_size
   (size : Std.U32) : Result Std.U32 := do
@@ -318,7 +318,7 @@ def boundary.input_buffer_budget.InputBufferBudget.on_cancel
   ok { self with buffered := 0#u32, upstream_completed := true }
 
 /-- [fraktor_stream_kernel_domain::boundary::input_buffer_config::{fraktor_stream_kernel_domain::boundary::input_buffer_config::InputBufferConfig}::validate]:
-    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_config.rs', lines 30:2-41:3
+    Source: 'crates/stream/kernel-domain/src/boundary/input_buffer_config.rs', lines 38:2-49:3
     Visibility: public -/
 def boundary.input_buffer_config.InputBufferConfig.validate
   (initial : Std.U32) (max : Std.U32) :
@@ -1556,7 +1556,7 @@ impl_def port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase :
 }
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::pull_in]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 46:2-55:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 51:2-60:3
     Visibility: public -/
 def port.port_state.PortState.pull_in
   (self : port.port_state.PortState) :
@@ -1585,7 +1585,7 @@ def port.port_state.PortState.pull_in
         })
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::pull_in_chased]:
-    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 45:2-54:3
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 50:2-59:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.pull_in_chased
   (self : port.port_chase_state.PortChaseState) :
@@ -1620,7 +1620,7 @@ def port.port_chase_state.PortChaseState.pull_in_chased
       residual
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::push_out]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 61:2-70:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 71:2-80:3
     Visibility: public -/
 def port.port_state.PortState.push_out
   (self : port.port_state.PortState) :
@@ -1649,7 +1649,7 @@ def port.port_state.PortState.push_out
         })
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::push_out_chased]:
-    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 57:2-66:3
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 67:2-76:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.push_out_chased
   (self : port.port_chase_state.PortChaseState) :
@@ -1684,7 +1684,7 @@ def port.port_chase_state.PortChaseState.push_out_chased
       residual
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::complete_out]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 74:2-82:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 84:2-92:3
     Visibility: public -/
 def port.port_state.PortState.complete_out
   (self : port.port_state.PortState) :
@@ -1720,7 +1720,7 @@ def port.port_state.PortState.complete_out
         }
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::complete_out_with_chase]:
-    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 71:2-76:3
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 81:2-86:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.complete_out_with_chase
   (self : port.port_chase_state.PortChaseState) :
@@ -1744,7 +1744,7 @@ def port.port_chase_state.PortChaseState.complete_out_with_chase
       }
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::fail_out]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 86:2-98:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 96:2-108:3
     Visibility: public -/
 def port.port_state.PortState.fail_out
   (self : port.port_state.PortState) :
@@ -1781,7 +1781,7 @@ def port.port_state.PortState.fail_out
         }
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::fail_out_with_chase]:
-    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 80:2-85:3
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 90:2-95:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.fail_out_with_chase
   (self : port.port_chase_state.PortChaseState) :
@@ -1814,7 +1814,7 @@ def port.port_chase_state.PortChaseState.fail_out_with_chase
       }
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::cancel_in]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 102:2-110:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 112:2-120:3
     Visibility: public -/
 def port.port_state.PortState.cancel_in
   (self : port.port_state.PortState) :
@@ -1850,7 +1850,7 @@ def port.port_state.PortState.cancel_in
         }
 
 /-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::cancel_in_with_chase]:
-    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 90:2-95:3
+    Source: 'crates/stream/kernel-domain/src/port/port_chase_state.rs', lines 100:2-105:3
     Visibility: public -/
 def port.port_chase_state.PortChaseState.cancel_in_with_chase
   (self : port.port_chase_state.PortChaseState) :
@@ -1883,14 +1883,14 @@ def port.port_chase_state.PortChaseState.cancel_in_with_chase
       }
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::cancel_discards_element]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 118:2-120:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 128:2-130:3
     Visibility: public -/
 def port.port_state.PortState.cancel_discards_element
   (self : port.port_state.PortState) : Result Bool := do
   ok (¬ self.out_closed)
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::decode_event]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 124:2-142:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 134:2-152:3
     Visibility: public -/
 def port.port_state.PortState.decode_event
   (self : port.port_state.PortState) : Result port.port_event.PortEvent := do
@@ -2214,7 +2214,7 @@ def port.port_state.PortState.decode_event
         else ok port.port_event.PortEvent.NoEvent
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_pull]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 146:2-152:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 156:2-162:3
     Visibility: public -/
 def port.port_state.PortState.deliver_pull
   (self : port.port_state.PortState) :
@@ -2234,7 +2234,7 @@ def port.port_state.PortState.deliver_pull
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_push]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 156:2-163:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 166:2-173:3
     Visibility: public -/
 def port.port_state.PortState.deliver_push
   (self : port.port_state.PortState) :
@@ -2257,7 +2257,7 @@ def port.port_state.PortState.deliver_push
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_cancel]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 167:2-174:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 177:2-184:3
     Visibility: public -/
 def port.port_state.PortState.deliver_cancel
   (self : port.port_state.PortState) :
@@ -2277,7 +2277,7 @@ def port.port_state.PortState.deliver_cancel
   else ok none
 
 /-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_complete_or_fail]:
-    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 179:2-186:3
+    Source: 'crates/stream/kernel-domain/src/port/port_state.rs', lines 189:2-196:3
     Visibility: public -/
 def port.port_state.PortState.deliver_complete_or_fail
   (self : port.port_state.PortState) :
@@ -2324,7 +2324,7 @@ def supervision.recover_with_budget.RecoverWithBudget.can_retry
   else ok (self.attempts < self.max_retries)
 
 /-- [fraktor_stream_kernel_domain::supervision::recover_with_budget::{fraktor_stream_kernel_domain::supervision::recover_with_budget::RecoverWithBudget}::record_retry]:
-    Source: 'crates/stream/kernel-domain/src/supervision/recover_with_budget.rs', lines 47:2-56:3
+    Source: 'crates/stream/kernel-domain/src/supervision/recover_with_budget.rs', lines 52:2-61:3
     Visibility: public -/
 def supervision.recover_with_budget.RecoverWithBudget.record_retry
   (self : supervision.recover_with_budget.RecoverWithBudget) :

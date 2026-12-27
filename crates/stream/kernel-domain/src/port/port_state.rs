@@ -43,6 +43,11 @@ impl PortState {
   }
 
   /// Downstream calls `pull(in)` (`GraphStage.scala:735-752`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PortProtocolError::CannotPullClosedPort`] when the inlet is closed, and otherwise
+  /// [`PortProtocolError::CannotPullTwice`] when the phase is not [`PortPhase::InReady`].
   pub fn pull_in(self) -> Result<PortTransition, PortProtocolError> {
     if self.in_closed {
       return Err(PortProtocolError::CannotPullClosedPort);
@@ -58,6 +63,11 @@ impl PortState {
   ///
   /// A push to a cancelled inlet is not enqueued, but it uses up the demand like any other push,
   /// so the outlet is no longer available.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`PortProtocolError::CannotPushClosedPort`] when the outlet is closed, and otherwise
+  /// [`PortProtocolError::CannotPushWithoutPull`] when the phase is not [`PortPhase::OutReady`].
   pub fn push_out(self) -> Result<PortTransition, PortProtocolError> {
     if self.out_closed {
       return Err(PortProtocolError::CannotPushClosedPort);

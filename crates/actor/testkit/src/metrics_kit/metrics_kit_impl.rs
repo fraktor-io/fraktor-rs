@@ -152,6 +152,11 @@ impl MetricsKit {
   }
 
   /// Returns the [`AveragingGauge`] registered under `key`, creating one if absent.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`MetricsError::KindConflict`] when `key` is registered with another
+  /// kind of metric.
   pub fn average_gauge(&self, key: &MetricKey) -> Result<AveragingGauge, MetricsError> {
     let mut state = self.shared.registry.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(existing) = state.metrics.get(key.as_str()) {
@@ -180,6 +185,11 @@ impl MetricsKit {
   }
 
   /// Executes `run` while timing `ops` operations under `key`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`MetricsError::KindConflict`] when `key` is registered with another
+  /// kind of metric. `run` is not executed in that case.
   pub fn timed_with_known_ops<T>(&self, key: &MetricKey, ops: i64, run: impl FnOnce() -> T) -> Result<T, MetricsError> {
     let timer = {
       let mut state = self.shared.registry.lock().unwrap_or_else(|e| e.into_inner());
@@ -208,6 +218,14 @@ impl MetricsKit {
   }
 
   /// Returns the [`HdrHistogram`] registered under `key.child("hdr-histogram")`, creating one if absent.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`MetricsError::InvalidArgument`] when the histogram does not exist
+  /// yet or the key holds another kind of metric, and `highest_trackable_value`
+  /// is less than 2 or `number_of_significant_value_digits` is greater than 5.
+  /// With valid arguments, returns [`MetricsError::KindConflict`] when the key
+  /// holds another kind of metric.
   pub fn hdr_histogram(
     &self,
     key: &MetricKey,
@@ -237,6 +255,12 @@ impl MetricsKit {
   }
 
   /// Registers the OS-backed file descriptor gauges under `key.child("file-descriptors")`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`MetricsError::InvalidArgument`] when a metric is already
+  /// registered under the key of one of the gauges. The gauges registered before
+  /// that one stay registered.
   pub fn measure_file_descriptors(&self, key: &MetricKey) -> Result<(), MetricsError> {
     self.register_file_descriptor_gauges(key, FileDescriptorMetricSet::new().gauges())
   }
@@ -265,6 +289,11 @@ impl MetricsKit {
   }
 
   /// Reports all currently registered metrics to the configured console reporter.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`io::Error`] of a file descriptor gauge that cannot be read.
+  /// Failures to write the report or to format a timer are not returned.
   pub fn report_metrics(&self) -> io::Result<()> {
     self.shared.report_current_metrics()
   }
