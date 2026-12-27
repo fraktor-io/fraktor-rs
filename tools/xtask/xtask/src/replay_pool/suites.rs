@@ -188,6 +188,8 @@ pub(super) const SUITES: &[Suite] = &[
       "std_thread_pool_mbt_test",
       "--test",
       "std_thread_pool_factory_mbt_test",
+      "--test",
+      "std_timed_wait_mbt_test",
     ],
     filter: None,
   },

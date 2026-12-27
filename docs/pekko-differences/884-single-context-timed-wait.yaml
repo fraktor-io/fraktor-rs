@@ -1,0 +1,15 @@
+category: >-
+  Environment (a host with one execution context cannot block it while another actor runs; approved by the
+  owner on 2026-12-27)
+topic: A blocking wait with a limit on a host that has one execution context
+pekko_source: '`cluster/src/main/scala/org/apache/pekko/cluster/Cluster.scala:217-228`, `actor/src/main/scala/org/apache/pekko/dispatch/ThreadPoolBuilder.scala:214-232`'
+current_behavior: >-
+  Pekko's `Await.result` blocks any thread, and a fork-join pool makes up for a blocked worker. fraktor does
+  the same on std (`WakeSignal::wait_timeout` of `CondvarSignal`). A host with one execution context
+  (`EmbassyWakeSignal`, `HostWakeSignal` of the WebAssembly adaptor) returns `CannotBlock` at once and leaves the
+  signal as it is, because the actor that raises the signal runs on the context that would wait.
+  `TokioSignal` refuses a thread of a Tokio runtime for the same reason. The replay is
+  `crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt`.
+issue: '#884'
+resolution_plan: None. The constraint belongs to the platform.
+status: —

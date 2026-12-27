@@ -1,0 +1,18 @@
+{
+  "issue": 3287,
+  "behavior": "A wait with a limit ends with the raise or with its limit, lets a fork-join pool run the task that raises the signal, and is refused with CannotBlock on a host with one execution context",
+  "spec": "crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt",
+  "module": "std_timed_wait_contract",
+  "run": "poolOfOneRaisesTest",
+  "replay": "std-timed-wait",
+  "evidence": {
+    "operation": "The one worker of a ForkJoinExecutor waits with a limit, and the task that raises the signal is given to the same pool",
+    "observation": "The task runs and the wait answers Signaled before its limit",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, std_timed_wait_matches_quint passes with quint 0.35.0. CI job URL is filled in after merge.",
+      "rust": "Locally, std_timed_wait_rejects_each_mutant names the action and both answers. CI job URL is filled in after merge.",
+      "before_fix": "This is a feature (#3287), so there is no commit before a fix."
+    }
+  }
+}

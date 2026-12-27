@@ -45,6 +45,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
+use fraktor_actor_port::timed_wait::CannotBlock;
 use fraktor_actor_port::{define_execution_host, Clock, ExecutionHost, PanicPayload, TaskSpawner, WakeSignal};
 
 static TEST_RNG_SEQ: AtomicU64 = AtomicU64::new(0x5000);
@@ -329,6 +330,16 @@ impl Actor for CounterActor {
     }
     Ok(())
   }
+}
+
+#[test]
+fn a_timed_wait_is_refused_on_the_only_context() {
+  let signal = EmbassyWakeSignal::new(Arc::new(FakeEmbassyHost::default()));
+  signal.notify();
+
+  assert_eq!(signal.wait_timeout(Duration::MAX), Err(CannotBlock));
+  assert!(signal.wait(Duration::ZERO), "the refused wait leaves the signal raised");
+  assert!(EmbassyExecutionHost.new_wait_signal().is_none(), "the host offers no signal to block on");
 }
 
 #[test]

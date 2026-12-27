@@ -25,7 +25,10 @@ use std::sync::MutexGuard;
 use std::time::Duration;
 use std::time::Instant;
 
+use fraktor_actor_port::timed_wait::{CannotBlock, WaitOutcome};
 use fraktor_actor_port::WakeSignal;
+
+use crate::thread_pool::blocking;
 
 #[cfg(test)]
 #[path = "condvar_signal_test.rs"]
@@ -93,5 +96,13 @@ impl WakeSignal for CondvarSignal {
     drop(sleep);
     self.waiters.fetch_sub(1, Ordering::SeqCst);
     raised
+  }
+
+  /// Waits inside [`blocking`], so a fork-join worker that waits here is
+  /// replaced while it sleeps. A signal that is already raised is taken
+  /// without entering a blocking section.
+  fn wait_timeout(&self, limit: Duration) -> Result<WaitOutcome, CannotBlock> {
+    let raised = self.raised.swap(false, Ordering::SeqCst) || blocking(|| self.wait(limit));
+    Ok(if raised { WaitOutcome::Signaled } else { WaitOutcome::TimedOut })
   }
 }
