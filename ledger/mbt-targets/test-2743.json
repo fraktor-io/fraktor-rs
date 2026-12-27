@@ -1,0 +1,18 @@
+{
+  "issue": 2743,
+  "behavior": "StdOutLogger prints the class and the message alone for a NoStackTrace cause and a stack trace for every other one, told by the class of the failure that a supervisor received",
+  "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+  "module": "log_stack_trace_contract",
+  "run": "wrapperTest",
+  "replay": "log-stack-trace",
+  "evidence": {
+    "operation": "An actor fails in pre_start with an AskTimeoutException, and in post_restart with an ActorKilledError",
+    "observation": "Both causes are printed with a stack trace, because the wrapper is the cause",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass wrapperTest and the mutant run. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, log_stack_trace_matches_quint passes with quint 0.35.0. CI job URL is filled in after merge.",
+      "rust": "Locally, log_stack_trace_rejects_a_wrapper_told_by_its_value names the step, the action, and the field. CI job URL is filled in after merge.",
+      "before_fix": "This is a feature (#2743), so there is no commit before a fix."
+    }
+  }
+}
