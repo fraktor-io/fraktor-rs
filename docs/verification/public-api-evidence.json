@@ -811,6 +811,13 @@
     ],
     "scope": "HOCON 1.0 duration and memory-size unit lookup, exact decimal arithmetic with truncation toward zero, and u64 narrowing (#1010)."
   },
+  "consistent-hash-ring": {
+    "pbt": [
+      "crates/actor/bundle/tests/consistent_hash_property_test.rs#the_real_ring_keeps_every_property",
+      "crates/actor/bundle/tests/consistent_hash_property_test.rs#every_ring_keeps_the_virtual_nodes_factor_it_was_built_with"
+    ],
+    "scope": "On random node sets and add and remove sequences, a ring built with a positive virtual nodes factor routes every key like an independent model of Pekko's ConsistentHash, whatever the order of the nodes, and reports the factor it was built with after every update."
+  },
   "consistent-hashing-routing": {
     "mbt": [
       "consistent-hashing-router"
