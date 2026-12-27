@@ -1407,6 +1407,7 @@ pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::sho
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::settings::SettingBound::admits(self, value: u128) -> bool	remote-setting-bound
+pub const fn fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::transition(self, event: RemotingTerminatorEvent) -> (Self, RemotingTerminatorAction)	remote-remoting-terminator
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -2684,6 +2685,9 @@ pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-w
 pub enum fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
+pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction	remote-remoting-terminator
+pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent	remote-remoting-terminator
+pub enum fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase	remote-remoting-terminator
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_kernel_domain::throwable::ReceivedCause	remote-throwable-verdict
@@ -6412,6 +6416,9 @@ pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::quarant
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::remove_if_unused(&mut self, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send(&mut self, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send_control(&mut self, now: Duration) -> bool	remote-idle-shutdown
+pub fn fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle::shutdown(&self) -> impl Future<Output = Result<Done, Self::Error>> + Send + 'static	remote-remoting-terminator
+pub fn fraktor_remote_kernel::kernel::shutdown::RemotingTerminator::props(system_guardian: ActorRef) -> Props	remote-remoting-terminator
+pub fn fraktor_remote_kernel::kernel::shutdown::RemotingTerminatorInternals::new<T: RemoteShutdownHandle>(transport: Arc<T>, remote_daemon: ActorRef) -> Self	remote-remoting-terminator
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::into_payload(self) -> T	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
@@ -10094,6 +10101,22 @@ pub fraktor_remote_kernel_domain::settings::SettingBound::AtLeast(u128)	data-val
 pub fraktor_remote_kernel_domain::settings::SettingBound::LessThan(u128)	data-value
 pub fraktor_remote_kernel_domain::settings::SettingBound::MoreThan(u128)	data-value
 pub fraktor_remote_kernel_domain::settings::SettingBound::Within(u128, u128)	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::CompleteHook { failed: bool }	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::NotifyDaemon	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::RegisterHook	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::ShutDownTransport	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorAction::Unhandled	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::DaemonDone	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::InternalsReceived	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::Other	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TerminationRequested	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TransportDone	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorEvent::TransportFailed	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Finished	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Idle	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::Uninitialized	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::WaitDaemonShutdown	data-value
+pub fraktor_remote_kernel_domain::shutdown::RemotingTerminatorPhase::WaitTransportShutdown	data-value
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -11004,6 +11027,7 @@ pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_deployment	remote-daemon-msg-create
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::settings	namespace
+pub mod fraktor_remote_kernel_domain::shutdown	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_remote_kernel_domain::throwable	namespace
 pub mod fraktor_remote_kernel_domain::timer	namespace
@@ -11951,6 +11975,8 @@ pub struct fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTyp
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
+pub struct fraktor_remote_kernel::kernel::shutdown::RemotingTerminator	remote-remoting-terminator
+pub struct fraktor_remote_kernel::kernel::shutdown::RemotingTerminatorInternals	remote-remoting-terminator
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope<T>	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageReply	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker	remote-system-message-runtime
@@ -12590,6 +12616,7 @@ pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handsha
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
 pub trait fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink: Send + Sync	remote-watcher-actor
+pub trait fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle: Send + Sync + 'static	remote-remoting-terminator
 pub trait fraktor_remote_port::FrameDecoderPort	remote-framing-sink
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime
@@ -12678,6 +12705,7 @@ pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteFuture<'a>
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteManyFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::LoadFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::SaveFuture<'a>	persistence-snapshot-port
+pub type fraktor_remote_kernel::kernel::shutdown::RemoteShutdownHandle::Error	remote-remoting-terminator
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
 pub type fraktor_stream_kernel::async_map::StageFuture<Out> = Pin<Box<dyn Future<Output = Result<Out, StreamError>> + Send>>	stream-map-async
 pub type fraktor_stream_kernel::async_time::SourceWithContext<T, Out, Ctx> = FlowWithContext<T, Out, Ctx>	gap-stream-runtime

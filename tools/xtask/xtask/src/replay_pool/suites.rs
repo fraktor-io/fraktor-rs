@@ -160,6 +160,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_watcher_mbt_test",
       "--test",
+      "remoting_terminator_spec",
+      "--test",
       "restart_counter_spec",
     ],
     filter: None,

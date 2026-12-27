@@ -15,16 +15,23 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Artery outbound idle stream shutdown and coordinated transport shutdown
-//! (`Association.scala:640-760`, `ArteryTransport.scala:643-705`).
+//! (`Association.scala:640-760`, `ArteryTransport.scala:643-705`), and the actor that orders the
+//! shutdown of remoting within the actor system (`RemoteActorRefProvider.scala:67-108`).
 
 mod artery_transport_shutdown;
 mod idle_shutdown_settings;
 mod outbound_idle_association;
 mod outbound_stream_state;
+mod remote_shutdown_handle;
+mod remoting_terminator;
+mod remoting_terminator_internals;
 mod transport_shutdown_phase;
 
 pub use artery_transport_shutdown::ArteryTransportShutdown;
 pub use idle_shutdown_settings::IdleShutdownSettings;
 pub use outbound_idle_association::OutboundIdleAssociation;
 pub use outbound_stream_state::OutboundStreamState;
+pub use remote_shutdown_handle::RemoteShutdownHandle;
+pub use remoting_terminator::RemotingTerminator;
+pub use remoting_terminator_internals::RemotingTerminatorInternals;
 pub use transport_shutdown_phase::TransportShutdownPhase;
