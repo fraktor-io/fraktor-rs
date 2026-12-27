@@ -14,24 +14,24 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The throttle fails, instead of panicking, where the token bucket's
-//! preconditions would not hold.
+//! The throttle fails where the token bucket's preconditions do not hold.
 //!
-//! `TokenBucket` panics on a negative capacity or cost. In the original, the
-//! `IllegalArgumentException` it throws is raised inside `createLogic` or
-//! `onPush` and fails the stream (`Throttle.scala:63`, `91`), so the stage
-//! rejects both inputs before reaching the bucket. Not ports of Pekko cases.
+//! `TokenBucket` refuses a negative capacity or cost with a
+//! `TokenBucketError`. In the original, the `IllegalArgumentException` it
+//! throws is raised inside `createLogic` or `onPush` and fails the stream
+//! (`Throttle.scala:63`, `91`), so the stage fails with the bucket's error. Not ports of Pekko cases.
 
 extern crate fraktor_actor;
 
 use std::{sync::Arc, time::Duration};
 
+use fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucketError;
 use fraktor_stream_kernel::{
   async_time::{
     throttle::{ThrottleMode::Shaping, ThrottleStage},
     ManualClock, SharedClock, StageTimerRegistry,
   },
-  kernel::{error::StreamError, io::IllegalArgumentError},
+  kernel::error::StreamError,
 };
 use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 
@@ -42,10 +42,7 @@ fn a_negative_burst_in_shaping_mode_fails_the_build() {
   let Err(error) = stage.build_stage_logic(0, 0, 1, &registry) else {
     panic!("a negative burst must not build");
   };
-  assert_eq!(
-    error.downcast_ref::<IllegalArgumentError>(),
-    Some(&IllegalArgumentError::requirement_failed("Capacity must be non-negative."))
-  );
+  assert_eq!(error.downcast_ref::<TokenBucketError>(), Some(&TokenBucketError::NegativeCapacity(-5)));
 }
 
 #[test]
@@ -59,8 +56,5 @@ fn a_negative_cost_fails_the_stage() {
   })
   .request(1)
   .expect_error();
-  assert_eq!(
-    error.downcast_ref::<IllegalArgumentError>(),
-    Some(&IllegalArgumentError::new("Cost must be non-negative"))
-  );
+  assert_eq!(error.downcast_ref::<TokenBucketError>(), Some(&TokenBucketError::NegativeCost(-1)));
 }

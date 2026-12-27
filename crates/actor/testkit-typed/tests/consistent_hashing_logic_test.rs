@@ -21,6 +21,7 @@
 //! `RoutingLogicSpec` has no such case.
 
 use std::{
+  num::NonZeroU32,
   panic::{self, AssertUnwindSafe},
   sync::Arc,
 };
@@ -33,7 +34,7 @@ use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
 fn new_logic(kit: &ActorTestKit) -> ConsistentHashingLogic<i32> {
   let modulo10 = Arc::new(|input: &i32| (input % 10).to_string());
-  ConsistentHashingLogic::new(3, modulo10, kit.system().address().clone())
+  ConsistentHashingLogic::new(NonZeroU32::new(3).unwrap(), modulo10, kit.system().address().clone())
 }
 
 #[test]

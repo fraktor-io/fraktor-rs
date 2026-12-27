@@ -139,7 +139,7 @@ fn ask_echo(system: &mut ActorSystem, supervisor: &ActorRef, text: &'static str)
 }
 
 fn run_on_stop(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn Write) -> io::Result<()> {
-  let supervisor = spawn_supervisor(system, backoff_stop_props(), "echoSupervisorStop")?;
+  let supervisor = spawn_supervisor(system, backoff_stop_props().map_err(io::Error::other)?, "echoSupervisorStop")?;
   writeln!(out, "[backoff-stop] echo: {}", ask_echo(system, &supervisor, "hello")?)?;
 
   let initial = ask_current_child(system, &supervisor)?.ok_or_else(|| io::Error::other("initial child missing"))?;
@@ -161,7 +161,7 @@ fn run_on_stop(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn Writ
 }
 
 fn run_on_failure(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn Write) -> io::Result<()> {
-  let supervisor = spawn_supervisor(system, backoff_fail_props(), "echoSupervisorFail")?;
+  let supervisor = spawn_supervisor(system, backoff_fail_props().map_err(io::Error::other)?, "echoSupervisorFail")?;
   let initial = ask_current_child(system, &supervisor)?.ok_or_else(|| io::Error::other("initial child missing"))?;
 
   supervisor.tell(MyException, system.dead_letters());
@@ -182,7 +182,8 @@ fn run_on_failure(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn W
 }
 
 fn run_custom_stop(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn Write) -> io::Result<()> {
-  let supervisor = spawn_supervisor(system, backoff_custom_stop_props(), "echoSupervisorCustomStop")?;
+  let supervisor =
+    spawn_supervisor(system, backoff_custom_stop_props().map_err(io::Error::other)?, "echoSupervisorCustomStop")?;
   supervisor.tell(MyException, system.dead_letters());
   drive_for(system, clock, PAST_FIRST_JITTER);
   drive_for(system, clock, PAST_AUTO_RESET);
@@ -199,7 +200,8 @@ fn run_custom_stop(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn 
 }
 
 fn run_custom_fail(system: &mut ActorSystem, clock: &ManualClock, out: &mut dyn Write) -> io::Result<()> {
-  let supervisor = spawn_supervisor(system, backoff_custom_fail_props(), "echoSupervisorCustomFail")?;
+  let supervisor =
+    spawn_supervisor(system, backoff_custom_fail_props().map_err(io::Error::other)?, "echoSupervisorCustomFail")?;
   supervisor.tell(MyException, system.dead_letters());
   drive_for(system, clock, PAST_FIRST_JITTER);
   writeln!(out, "[backoff-custom-fail] restart count after restart: {}", ask_restart_count(system, &supervisor)?)?;

@@ -17,6 +17,7 @@
 //! The group router and its options.
 
 use alloc::{boxed::Box, string::String, sync::Arc};
+use core::num::NonZeroU32;
 
 use crate::{
   actor_system::ActorSystemView,
@@ -104,7 +105,7 @@ impl<T: Send + 'static> GroupRouter<T> {
   #[must_use]
   pub fn with_consistent_hashing_routing(
     self,
-    virtual_nodes_factor: u32,
+    virtual_nodes_factor: NonZeroU32,
     mapping: impl Fn(&T) -> String + Send + Sync + 'static,
   ) -> Self {
     let mapping: Arc<dyn Fn(&T) -> String + Send + Sync> = Arc::new(mapping);

@@ -26,6 +26,7 @@
 // it. These are not ports of Pekko cases and are not counted in the ledger.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU32;
 
 use fraktor_actor_kernel::kernel::routing::{ConsistentHash, MurmurHash};
 
@@ -80,7 +81,7 @@ struct Real(ConsistentHash<String>);
 
 impl Ring for Real {
   fn build(nodes: &[String], factor: u32) -> Self {
-    Self(ConsistentHash::new(nodes.iter().cloned(), factor))
+    Self(ConsistentHash::new(nodes.iter().cloned(), NonZeroU32::new(factor).unwrap()))
   }
 
   fn add(&self, node: &str) -> Self {

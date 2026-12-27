@@ -26,7 +26,9 @@ use crate::kernel::actor::supervision::{RestartLimit, SupervisorStrategy};
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::HandlingWhileStopped;
-use crate::kernel::pattern::backoff::{BackoffCore, BackoffOnStopSupervisor, BackoffResetPolicy, FinalStopPredicate};
+use crate::kernel::pattern::backoff::{
+  BackoffCore, BackoffOnStopSupervisor, BackoffOptionsError, BackoffResetPolicy, FinalStopPredicate,
+};
 use crate::kernel::sync::Arc;
 
 /// Configuration for a backoff supervisor created with
@@ -131,22 +133,13 @@ impl BackoffOnStopOptions {
 
   /// Builds [`Props`] for the configured [`BackoffOnStopSupervisor`].
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if `min_backoff == 0`, `max_backoff < min_backoff`,
-  /// `random_factor` is outside `[0.0, 1.0]`, or an auto-reset duration is
-  /// outside `[min_backoff, max_backoff]`.
-  pub(crate) fn props(self) -> Props {
-    assert!(!self.min_backoff.is_zero(), "minBackoff must be > 0");
-    assert!(self.max_backoff >= self.min_backoff, "maxBackoff must be >= minBackoff");
-    assert!((0.0..=1.0).contains(&self.random_factor), "randomFactor must be between 0.0 and 1.0");
-    let reset = self.reset.unwrap_or(BackoffResetPolicy::Auto(self.min_backoff));
-    if let BackoffResetPolicy::Auto(reset_backoff) = reset {
-      assert!(
-        self.min_backoff <= reset_backoff && reset_backoff <= self.max_backoff,
-        "resetBackoff must be between minBackoff and maxBackoff"
-      );
-    }
+  /// Returns a [`BackoffOptionsError`] if `min_backoff` is zero,
+  /// `max_backoff < min_backoff`, `random_factor` is outside `[0.0, 1.0]`, or
+  /// an auto-reset duration is outside `[min_backoff, max_backoff]`.
+  pub(crate) fn props(self) -> Result<Props, BackoffOptionsError> {
+    let reset = BackoffResetPolicy::resolve(self.reset, self.min_backoff, self.max_backoff, self.random_factor)?;
 
     let child_props = self.child_props;
     let child_name = self.child_name;
@@ -157,7 +150,7 @@ impl BackoffOnStopOptions {
     let handling_while_stopped = self.handling_while_stopped;
     let final_stop_message = self.final_stop_message;
 
-    Props::new(move || {
+    Ok(Props::new(move || {
       let core = BackoffCore::new(
         child_props.clone(),
         child_name.clone(),
@@ -168,6 +161,6 @@ impl BackoffOnStopOptions {
         handling_while_stopped.clone(),
       );
       BackoffOnStopSupervisor::new(core, strategy.clone(), final_stop_message.clone())
-    })
+    }))
   }
 }

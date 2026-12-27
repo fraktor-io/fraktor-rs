@@ -251,7 +251,7 @@ fn failing_child(failure: Failure, propagation: Propagation, foreign: &Arc<Mutex
     }),
     | Failure::RefusedChild => {
       let second = Duration::from_secs(1);
-      BackoffSupervisor::props(BackoffOpts::on_stop(Props::empty(), REFUSED_NAME, second, second, 0.0))
+      BackoffSupervisor::props(BackoffOpts::on_stop(Props::empty(), REFUSED_NAME, second, second, 0.0)).unwrap()
     },
     | Failure::RefusedRoutee => Props::empty().with_router(RouterConfig::new(PoolKind::RoundRobin, 0)),
   }

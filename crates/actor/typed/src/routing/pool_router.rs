@@ -17,6 +17,7 @@
 //! The pool router and its options.
 
 use alloc::{boxed::Box, string::String, sync::Arc};
+use core::num::NonZeroU32;
 
 use crate::{
   actor_system::ActorSystemView,
@@ -86,15 +87,15 @@ impl<T: Send + 'static> PoolRouter<T> {
   /// consistent hashing ring.
   ///
   /// `virtual_nodes_factor` points on the ring stand for each routee, and
-  /// `mapping` gives the hash key of a message. An actor that starts the
-  /// pool with a `virtual_nodes_factor` of `0` fails, as Pekko's logic
-  /// throws `IllegalArgumentException` when the pool starts.
+  /// `mapping` gives the hash key of a message. The type of
+  /// `virtual_nodes_factor` rules out the `0` that Pekko's logic refuses when
+  /// the pool starts (`RoutingLogic.scala:103`).
   ///
   /// Mirrors `PoolRouter.withConsistentHashingRouting`.
   #[must_use]
   pub fn with_consistent_hashing_routing(
     self,
-    virtual_nodes_factor: u32,
+    virtual_nodes_factor: NonZeroU32,
     mapping: impl Fn(&T) -> String + Send + Sync + 'static,
   ) -> Self {
     let mapping: Arc<dyn Fn(&T) -> String + Send + Sync> = Arc::new(mapping);

@@ -6824,12 +6824,11 @@
   },
   "typed-consistent-hashing-routing": {
     "lean": [
-      "tools/lean/product/RouterDelivery/Proofs.lean#is_valid_virtual_nodes_factor_refines",
       "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_empty",
       "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_in_bounds",
       "tools/lean/product/RouterDelivery/Proofs.lean#clockwise_index_wraps_to_zero"
     ],
-    "scope": "Refuse a virtual nodes factor below 1 and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
+    "scope": "Take a positive virtual nodes factor by type (NonZeroU32) and select the routee owning the hash key of a message on the classic consistent hash ring the typed logic routes with."
   },
   "typed-consumed-unhandled-test-harness": {
     "exclude": "test-harness",

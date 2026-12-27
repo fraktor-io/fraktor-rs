@@ -22,7 +22,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::{circuit_breaker_duration_millis, resolve_circuit_breaker_setting};
 
-use super::{CircuitBreakerConfig, CircuitBreakerSettings};
+use super::{CircuitBreakerConfig, CircuitBreakerSettings, CircuitBreakerSettingsError};
 use crate::kernel::actor::setup::Setup;
 
 /// The typed `pekko.circuit-breaker` section of an actor system's setup.
@@ -47,7 +47,17 @@ impl CircuitBreakersConfig {
     self
   }
 
-  pub(crate) fn resolve(&self, id: &str) -> (CircuitBreakerSettings, BTreeSet<String>) {
+  /// Returns the effective settings and allowlist of the breaker `id`.
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`CircuitBreakerSettingsError`] when the effective section holds
+  /// a duration beyond the finite range or a factor that
+  /// [`CircuitBreakerSettings`] refuses.
+  pub(crate) fn resolve(
+    &self,
+    id: &str,
+  ) -> Result<(CircuitBreakerSettings, BTreeSet<String>), CircuitBreakerSettingsError> {
     let missing = CircuitBreakerConfig::default();
     let named = self.sections.get(id).unwrap_or(&missing);
     let default = self.sections.get("default").unwrap_or(&missing);
@@ -71,18 +81,18 @@ impl CircuitBreakersConfig {
     .clone();
     let settings = CircuitBreakerSettings::new(
       max_failures as u32,
-      whole_milliseconds(call_timeout),
-      whole_milliseconds(reset_timeout),
+      whole_milliseconds(call_timeout)?,
+      whole_milliseconds(reset_timeout)?,
     )
-    .with_max_reset_timeout(whole_milliseconds(max_reset_timeout))
-    .with_exponential_backoff_factor(backoff)
-    .with_random_factor(random);
-    (settings, allowlist)
+    .with_max_reset_timeout(whole_milliseconds(max_reset_timeout)?)
+    .with_exponential_backoff_factor(backoff)?
+    .with_random_factor(random)?;
+    Ok((settings, allowlist))
   }
 }
 
-fn whole_milliseconds(duration: Duration) -> Duration {
-  let millis = circuit_breaker_duration_millis(duration.as_nanos())
-    .expect("circuit breaker duration exceeds the finite nanosecond range");
-  Duration::from_millis(millis)
+fn whole_milliseconds(duration: Duration) -> Result<Duration, CircuitBreakerSettingsError> {
+  circuit_breaker_duration_millis(duration.as_nanos())
+    .map(Duration::from_millis)
+    .ok_or(CircuitBreakerSettingsError::DurationOutOfRange(duration))
 }

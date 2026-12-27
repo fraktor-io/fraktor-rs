@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use alloc::{sync, task};
 use core::future::{pending, poll_fn, Future};
@@ -36,7 +36,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::pattern::circuit_breaker::{
-  CircuitBreakerError, CircuitBreakerSettings, CircuitBreakerShared, WeakCircuitBreaker,
+  CircuitBreakerError, CircuitBreakerSettings, CircuitBreakerSettingsError, CircuitBreakerShared, WeakCircuitBreaker,
 };
 use crate::kernel::sync::{Arc, Weak};
 
@@ -357,7 +357,8 @@ fn a_body_that_outlives_its_call_timeout_ends_with_the_timeout() {
 
 #[test]
 fn an_open_breaker_reports_the_time_left_on_its_backed_off_reset_timeout() {
-  let settings = untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0);
+  let settings =
+    untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0).unwrap();
   let Fixture { scheduler, clock, breaker } = fixture(settings);
   breaker.fail();
   clock.set(Duration::from_secs(3));
@@ -384,38 +385,47 @@ fn a_half_open_breaker_refuses_with_no_time_left() {
 }
 
 #[test]
-#[should_panic(expected = "exponentialBackoffFactor must be >= 1.0")]
-fn settings_require_a_backoff_factor_of_at_least_one() {
-  let _settings = untimed(1).with_exponential_backoff_factor(0.5);
+fn settings_refuse_a_backoff_factor_below_one() {
+  let error = untimed(1).with_exponential_backoff_factor(0.5).unwrap_err();
+  assert_eq!(error, CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(0.5));
+  assert_eq!(error.to_string(), "exponentialBackoffFactor must be >= 1.0, was 0.5");
 }
 
 #[test]
-#[should_panic(expected = "exponentialBackoffFactor must be >= 1.0")]
-fn settings_require_a_backoff_factor_that_is_a_number() {
-  let _settings = untimed(1).with_exponential_backoff_factor(f64::NAN);
+fn settings_refuse_a_backoff_factor_that_is_not_a_number() {
+  let error = untimed(1).with_exponential_backoff_factor(f64::NAN).unwrap_err();
+  assert!(matches!(error, CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(factor) if factor.is_nan()));
 }
 
 #[test]
-#[should_panic(expected = "randomFactor must be between 0.0 and 1.0")]
-fn settings_require_a_random_factor_up_to_one() {
-  let _settings = untimed(1).with_random_factor(1.5);
+fn settings_refuse_a_random_factor_outside_zero_to_one() {
+  for factor in [1.5, -0.1] {
+    let error = untimed(1).with_random_factor(factor).unwrap_err();
+    assert_eq!(error, CircuitBreakerSettingsError::RandomFactorOutOfRange(factor));
+  }
 }
 
 #[test]
-#[should_panic(expected = "randomFactor must be between 0.0 and 1.0")]
-fn settings_require_a_random_factor_from_zero() {
-  let _settings = untimed(1).with_random_factor(-0.1);
+fn settings_refuse_a_random_factor_that_is_not_a_number() {
+  let error = untimed(1).with_random_factor(f64::NAN).unwrap_err();
+  assert!(matches!(error, CircuitBreakerSettingsError::RandomFactorOutOfRange(factor) if factor.is_nan()));
 }
 
 #[test]
-#[should_panic(expected = "randomFactor must be between 0.0 and 1.0")]
-fn settings_require_a_random_factor_that_is_a_number() {
-  let _settings = untimed(1).with_random_factor(f64::NAN);
+fn a_breaker_refuses_an_invalid_random_factor() {
+  let Fixture { breaker, .. } = fixture(untimed(1));
+  assert_eq!(breaker.with_random_factor(2.0).err(), Some(CircuitBreakerSettingsError::RandomFactorOutOfRange(2.0)));
 }
 
 #[test]
 fn settings_accept_the_bounds_pekko_requires() {
-  let settings = untimed(1).with_exponential_backoff_factor(1.0).with_random_factor(1.0).with_random_factor(0.0);
+  let settings = untimed(1)
+    .with_exponential_backoff_factor(1.0)
+    .unwrap()
+    .with_random_factor(1.0)
+    .unwrap()
+    .with_random_factor(0.0)
+    .unwrap();
   assert_eq!(settings.exponential_backoff_factor(), 1.0);
   assert_eq!(settings.random_factor(), 0.0);
 }
@@ -516,7 +526,7 @@ fn a_call_timer_that_fires_while_the_body_completes_wins_the_one_completion() {
 
 #[test]
 fn the_backoff_rounds_each_multiplication_to_whole_nanoseconds() {
-  let settings = untimed(1).with_exponential_backoff_factor(1.5).with_random_factor(1.0);
+  let settings = untimed(1).with_exponential_backoff_factor(1.5).unwrap().with_random_factor(1.0).unwrap();
   let one = Duration::from_nanos(1);
   assert_eq!(settings.backoff_candidate(one, 0.5), Some(Duration::from_nanos(3)), "1ns * 1.5 is 2ns, 2ns * 1.5 is 3ns");
   assert_eq!(settings.backoff_candidate(one, 0.0), Some(Duration::from_nanos(2)), "1ns * 1.5 is 2ns, 2ns * 1.0 is 2ns");
@@ -537,7 +547,7 @@ fn the_backoff_rounding_keeps_a_whole_nanosecond_count() {
   );
   let limit = Duration::from_nanos(1_u64 << 62);
   assert_eq!(
-    untimed(1).with_exponential_backoff_factor(2.0).backoff_candidate(limit, 0.0),
+    untimed(1).with_exponential_backoff_factor(2.0).unwrap().backoff_candidate(limit, 0.0),
     Some(Duration::from_nanos(i64::MAX as u64)),
     "a product of exactly 2^63 rounds to Long.MaxValue, as Scala's fromNanos does"
   );
@@ -546,9 +556,9 @@ fn the_backoff_rounding_keeps_a_whole_nanosecond_count() {
 #[test]
 fn the_backoff_keeps_an_infinite_product_and_refuses_a_finite_one_beyond_range() {
   let ten = Duration::from_secs(10);
-  let infinite = untimed(1).with_exponential_backoff_factor(f64::INFINITY);
+  let infinite = untimed(1).with_exponential_backoff_factor(f64::INFINITY).unwrap();
   assert_eq!(infinite.backoff_candidate(ten, 0.0), Some(ten), "Pekko keeps the current timeout for Duration.Inf");
-  let huge = untimed(1).with_exponential_backoff_factor(1e9);
+  let huge = untimed(1).with_exponential_backoff_factor(1e9).unwrap();
   assert_eq!(
     huge.backoff_candidate(ten, 0.0),
     None,
@@ -607,7 +617,8 @@ fn remaining_of(breaker: &CircuitBreaker) -> Option<Duration> {
 
 #[test]
 fn a_refused_reset_leaves_the_backoff_and_the_open_listeners_alone() {
-  let settings = untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0);
+  let settings =
+    untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0).unwrap();
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(settings);
   let opened = counting(&breaker);
   scheduler.refuse();
@@ -622,7 +633,7 @@ fn a_refused_reset_leaves_the_backoff_and_the_open_listeners_alone() {
 
 #[test]
 fn a_backoff_beyond_range_keeps_the_reset_but_not_the_open_listeners() {
-  let settings = untimed(1).with_exponential_backoff_factor(1e9);
+  let settings = untimed(1).with_exponential_backoff_factor(1e9).unwrap();
   let (Fixture { scheduler, breaker, .. }, executor) = reporting_fixture(settings);
   let opened = counting(&breaker);
 
@@ -915,7 +926,8 @@ fn a_call_timer_wakes_the_task_waiting_on_its_call() {
 
 #[test]
 fn a_reset_that_runs_while_it_is_scheduled_backs_off_from_the_timeout_it_left() {
-  let settings = untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0);
+  let settings =
+    untimed(1).with_max_reset_timeout(Duration::from_secs(60)).with_exponential_backoff_factor(2.0).unwrap();
   let Fixture { scheduler, breaker, .. } = fixture(settings);
   let closes_on_half_open = Arc::new(AtomicBool::new(false));
   breaker.on_half_open({

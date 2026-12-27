@@ -330,7 +330,7 @@ fn build_supervisor_props(
       | Some(handler_ref) => opts.with_handler_while_stopped(handler_ref),
       | None => opts.with_reply_while_stopped("stopped_reply"),
     };
-    BackoffSupervisor::props(opts)
+    BackoffSupervisor::props(opts).unwrap()
   } else {
     let mut opts = BackoffOpts::on_failure(child_props, "c1", MIN_BACKOFF, MAX_BACKOFF, random_factor);
     if config.strategy == "stopping" {
@@ -345,7 +345,7 @@ fn build_supervisor_props(
       | Some(handler_ref) => opts.with_handler_while_stopped(handler_ref),
       | None => opts.with_reply_while_stopped("stopped_reply"),
     };
-    BackoffSupervisor::props(opts)
+    BackoffSupervisor::props(opts).unwrap()
   }
 }
 

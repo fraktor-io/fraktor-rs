@@ -1,5 +1,6 @@
 {
   "rust_paths": [
+    "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_error.rs",
     "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
     "crates/actor/port/src/clock.rs"
   ],

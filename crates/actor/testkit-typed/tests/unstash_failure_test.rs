@@ -23,7 +23,7 @@
 //! throws the cause of one layer again, so the text a parent sees does not
 //! depend on whether the message was stashed.
 
-use std::{error::Error, fmt, panic::panic_any, sync::mpsc, time::Duration};
+use std::{error::Error, fmt, num::NonZeroU32, panic::panic_any, sync::mpsc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   setup::ActorSystemSetup,
@@ -297,7 +297,9 @@ fn a_group_router_wraps_the_failure_of_a_message_it_stashed() {
       let other = ServiceKey::<String>::new("other");
       ctx.self_ref().tell(Listing::new(&other, Vec::<ActorRef<String>>::new()));
       let router = Routers::group(key.clone())
-        .with_consistent_hashing_routing(2, |_message: &Listing| panic_any(TestError::new("no key")));
+        .with_consistent_hashing_routing(NonZeroU32::new(2).unwrap(), |_message: &Listing| {
+          panic_any(TestError::new("no key"))
+        });
       let inside = inside.clone();
       Behaviors::intercept(move || FailureReporter(inside.clone()), router.into())
     }));

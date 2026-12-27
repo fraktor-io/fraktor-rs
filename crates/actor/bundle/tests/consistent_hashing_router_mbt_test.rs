@@ -19,6 +19,7 @@
 
 use std::{
   fmt::Debug,
+  num::NonZeroU32,
   sync::{Arc, Mutex},
 };
 
@@ -152,8 +153,8 @@ fn choose_key(routees: &[ActorRef], vnodes: u32, wrap: bool, distinguish_vnodes:
     })
     .max()
     .unwrap_or(0);
-  let ring_a = distinguish_vnodes.map(|(a, _)| ConsistentHash::new(paths.clone(), a));
-  let ring_b = distinguish_vnodes.map(|(_, b)| ConsistentHash::new(paths.clone(), b));
+  let ring_a = distinguish_vnodes.map(|(a, _)| ConsistentHash::new(paths.clone(), NonZeroU32::new(a).unwrap()));
+  let ring_b = distinguish_vnodes.map(|(_, b)| ConsistentHash::new(paths.clone(), NonZeroU32::new(b).unwrap()));
   for n in 0..10_000_u32 {
     let candidate = format!("mbt-key-{n}");
     let h = MurmurHash::string_hash(&candidate);
@@ -313,7 +314,10 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
     let expected_owner = if current_routees.is_empty() {
       None
     } else {
-      let ring = ConsistentHash::new(current_routees.iter().map(|r| r.path().to_string()), effective_vnodes);
+      let ring = ConsistentHash::new(
+        current_routees.iter().map(|r| r.path().to_string()),
+        NonZeroU32::new(effective_vnodes).unwrap(),
+      );
       ring.node_for_str(&key).cloned()
     };
 

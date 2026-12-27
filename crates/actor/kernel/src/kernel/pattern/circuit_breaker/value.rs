@@ -26,8 +26,8 @@ use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
 use fraktor_actor_port::Clock;
 
 use super::{
-  run_sync, CallFn, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings, CircuitBreakerShared,
-  CircuitBreakersRegistryId, DefineFailureFn, TransitionFn, WeakCircuitBreaker,
+  run_sync, CallFn, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings, CircuitBreakerSettingsError,
+  CircuitBreakerShared, CircuitBreakersRegistryId, DefineFailureFn, TransitionFn, WeakCircuitBreaker,
 };
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId};
 use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
@@ -83,14 +83,11 @@ impl CircuitBreaker {
   ///
   /// # Errors
   ///
-  /// Returns an extension error if the registry cannot be accessed or if
-  /// creating the breaker requires a monotonic clock that the system lacks.
-  /// The caller can install a clock and retry the same ID.
-  ///
-  /// # Panics
-  ///
-  /// Panics if the effective section contains an invalid duration or backoff
-  /// factor, as Pekko's configuration and constructor require.
+  /// Returns an extension error if the registry cannot be accessed, if
+  /// creating the breaker requires a monotonic clock that the system lacks, or
+  /// if the effective section contains an invalid duration or factor, which
+  /// Pekko's configuration and constructor refuse. No breaker is registered
+  /// then, so the caller can install a clock and retry the same ID.
   pub fn lookup(id: &str, system: &mut dyn ClassicActorSystemProvider) -> Result<Self, ExtensionError> {
     let system = system.classic_system_mut();
     CircuitBreakersRegistryId.get(system)?.breaker(id, system)
@@ -133,13 +130,13 @@ impl CircuitBreaker {
   /// Returns a new closed breaker like this one, with `random_factor` (Pekko's
   /// `withRandomFactor`). The new breaker has no listeners.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the factor is outside 0.0 to 1.0, as Pekko's constructor
-  /// `require`s (`CircuitBreaker.scala:146`).
-  #[must_use]
-  pub fn with_random_factor(&self, random_factor: f64) -> Self {
-    self.with_settings(self.settings().with_random_factor(random_factor))
+  /// Returns [`CircuitBreakerSettingsError::RandomFactorOutOfRange`] when the
+  /// factor is outside 0.0 to 1.0 or NaN, as Pekko's constructor `require`s
+  /// (`CircuitBreaker.scala:146`).
+  pub fn with_random_factor(&self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError> {
+    Ok(self.with_settings(self.settings().with_random_factor(random_factor)?))
   }
 
   fn with_settings(&self, settings: CircuitBreakerSettings) -> Self {

@@ -17,7 +17,7 @@
 //! Entry point for creating a backoff supervisor actor.
 
 use crate::kernel::actor::Props;
-use crate::kernel::pattern::backoff::BackoffOptions;
+use crate::kernel::pattern::backoff::{BackoffOptions, BackoffOptionsError};
 use crate::kernel::pattern::{backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset};
 
 /// Constructs [`Props`] for backoff supervisor actors and exposes command
@@ -30,7 +30,14 @@ impl BackoffSupervisor {
   /// Creates [`Props`] for a backoff supervisor from either
   /// [`BackoffOnStopOptions`](super::BackoffOnStopOptions) or
   /// [`BackoffOnFailureOptions`](super::BackoffOnFailureOptions).
-  pub fn props(options: impl Into<BackoffOptions>) -> Props {
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`BackoffOptionsError`] if the minimum backoff is zero, the
+  /// maximum backoff is below it, the random factor is outside 0.0 to 1.0, or
+  /// an automatic reset lies outside the minimum to the maximum backoff
+  /// (`BackoffOptions.scala:381-386`, `:428-433`).
+  pub fn props(options: impl Into<BackoffOptions>) -> Result<Props, BackoffOptionsError> {
     options.into().props()
   }
 

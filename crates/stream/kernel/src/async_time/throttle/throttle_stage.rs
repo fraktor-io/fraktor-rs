@@ -29,7 +29,6 @@ use super::{RateExceededError, ThrottleMode};
 use crate::async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
   error::StreamError,
-  io::IllegalArgumentError,
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
@@ -76,12 +75,8 @@ impl<T: Send + 'static> InHandler for ThrottleInHandler<T> {
         };
       },
     };
-    // The bucket panics on a negative cost; Pekko's interpreter turns the
-    // exception `offer` throws into a stage failure, so the stage checks first.
-    if cost < 0 {
-      return Err(StreamError::from_error(IllegalArgumentError::new("Cost must be non-negative")));
-    }
-    let delay = self.shared.with(|shared| shared.bucket.offer(i64::from(cost)));
+    // Pekko's interpreter turns the exception `offer` throws for a negative cost into a stage failure.
+    let delay = self.shared.with(|shared| shared.bucket.offer(i64::from(cost))).map_err(StreamError::from_error)?;
     match ThrottleDecision::decide(self.rate.mode(), delay) {
       | ThrottleDecision::Emit => cx.push_any(OUT, element).map_err(protocol_failure),
       | ThrottleDecision::Fail => {
@@ -200,7 +195,7 @@ impl<T: Send + 'static> ThrottleStage<T> {
   ///
   /// # Errors
   ///
-  /// Fails with [`IllegalArgumentError`] when the effective burst is negative, as the
+  /// Fails with the `TokenBucketError::NegativeCapacity` of the kernel when the effective burst is negative, as the
   /// original's `NanoTimeTokenBucket` constructor does for a negative capacity in shaping mode.
   pub fn build_stage_logic(
     &self,
@@ -210,12 +205,8 @@ impl<T: Send + 'static> ThrottleStage<T> {
     registry: &StageTimerRegistry,
   ) -> Result<StageLogic, StreamError> {
     let capacity = self.rate.effective_maximum_burst();
-    // The bucket panics on a negative capacity; the original's constructor
-    // throws inside `createLogic`, which fails the materialization instead.
-    if capacity < 0 {
-      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed("Capacity must be non-negative.")));
-    }
-    let bucket = TokenBucket::new(capacity, self.rate.nanos_between_tokens(), registry.clock().clone());
+    let bucket = TokenBucket::new(capacity, self.rate.nanos_between_tokens(), registry.clock().clone())
+      .map_err(StreamError::from_error)?;
     let shared = Arc::new(LockCell::new(ThrottleShared { bucket, delayed: None }));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("Throttle");

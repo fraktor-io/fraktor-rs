@@ -29,8 +29,23 @@ namespace fraktor_actor_kernel
 structure fraktor_actor_port.clock.Clock (Self : Type _) where
   monotonic : Self → Result core.time.Duration
 
+/-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_error::TokenBucketError]
+    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_error.rs', lines 28:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive kernel.timing.token_bucket.token_bucket_error.TokenBucketError where
+| NegativeCapacity :
+  Std.I64 →
+  kernel.timing.token_bucket.token_bucket_error.TokenBucketError
+| NonPositivePeriod :
+  Std.I64 →
+  kernel.timing.token_bucket.token_bucket_error.TokenBucketError
+| NegativeCost :
+  Std.I64 →
+  kernel.timing.token_bucket.token_bucket_error.TokenBucketError
+
 /-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket]
-    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 41:0-47:1
+    Source: 'crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 43:0-49:1
     Visibility: public -/
 structure kernel.timing.token_bucket.token_bucket_value.TokenBucket (C :
   Type _) where

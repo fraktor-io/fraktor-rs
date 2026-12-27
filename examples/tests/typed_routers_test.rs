@@ -21,6 +21,7 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
+  num::NonZeroU32,
   time::Duration,
 };
 
@@ -43,6 +44,7 @@ use fraktor_examples::typed_routers::{
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
+const VIRTUAL_NODES_FACTOR: NonZeroU32 = NonZeroU32::new(10).unwrap();
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(3);
 
 fn quiet_kit(name: &str) -> ActorTestKit {
@@ -193,7 +195,7 @@ fn group_router_with_round_robin_strategy_balances_evenly_across_workers() {
 fn consistent_hashing_pool_routes_same_key_to_same_routee() {
   let mut kit = quiet_kit("typed-routers-consistent-hash-test");
   let probe = kit.create_test_probe::<WorkerHandled>();
-  let pool = kit.spawn_named(consistent_hashing_pool(4, 10, probe.actor_ref().clone()), "hash-pool");
+  let pool = kit.spawn_named(consistent_hashing_pool(4, VIRTUAL_NODES_FACTOR, probe.actor_ref().clone()), "hash-pool");
 
   for idx in 0..5 {
     pool.tell(WorkerCommand::DoKeyedLog { key: String::from("tenant-a"), text: format!("a-{idx}") });
@@ -274,7 +276,7 @@ fn consistent_hashing_group_routes_same_key_to_same_routee() {
   }
   wait_for_service_count(&listings, &key, 3);
 
-  let group = kit.spawn_named(consistent_hashing_group(key, 10), "hash-group");
+  let group = kit.spawn_named(consistent_hashing_group(key, VIRTUAL_NODES_FACTOR), "hash-group");
   for idx in 0..5 {
     for hash_key in ["123", "zh3"] {
       group.tell(WorkerCommand::DoKeyedLog { key: hash_key.to_owned(), text: format!("{hash_key}-{idx}") });

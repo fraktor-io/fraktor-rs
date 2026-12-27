@@ -17,6 +17,7 @@
 //! Routing logic that selects a routee by consistent hashing of a message key.
 
 use alloc::{borrow::Cow, vec::Vec};
+use core::num::NonZeroU32;
 
 use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
 use fraktor_actor_port::sync::LockFactory;
@@ -42,21 +43,26 @@ type RingCache = (Vec<Routee>, ConsistentHash<ConsistentRoutee>);
 ///
 /// Messages without a key yield [`SelectedRoutee::None`].
 pub struct ConsistentHashingRoutingLogic {
-  virtual_nodes_factor: u32,
+  virtual_nodes_factor: NonZeroU32,
   hash_mapping: ConsistentHashMapping,
   cache: LockCell<Option<Arc<RingCache>>>,
 }
 
 impl ConsistentHashingRoutingLogic {
+  const DEFAULT_VIRTUAL_NODES_FACTOR: NonZeroU32 = {
+    let default = NonZeroU32::new(ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR);
+    default.expect("the default virtual nodes factor is positive")
+  };
+
   /// Creates a `ConsistentHashingRoutingLogic` with `virtual_nodes_factor`
   /// (`0` resolves to [`ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR`])
   /// and `hash_mapping`.
   #[must_use]
   pub fn new(virtual_nodes_factor: u32, hash_mapping: ConsistentHashMapping) -> Self {
     let ring = ConsistentHashRing::new(ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR);
-    let effective = ring.effective_virtual_nodes_factor(virtual_nodes_factor);
+    let effective = NonZeroU32::new(ring.effective_virtual_nodes_factor(virtual_nodes_factor));
     Self {
-      virtual_nodes_factor: effective,
+      virtual_nodes_factor: effective.unwrap_or(Self::DEFAULT_VIRTUAL_NODES_FACTOR),
       hash_mapping,
       cache: LockCell::new(SpinLockFactory.new_lock(), "ConsistentHashingRoutingLogic::cache", None),
     }
@@ -65,7 +71,7 @@ impl ConsistentHashingRoutingLogic {
   /// Returns the effective virtual-nodes factor used for the hash ring.
   #[must_use]
   pub const fn virtual_nodes_factor(&self) -> u32 {
-    self.virtual_nodes_factor
+    self.virtual_nodes_factor.get()
   }
 
   /// Returns a copy with `virtual_nodes_factor`.
@@ -77,7 +83,7 @@ impl ConsistentHashingRoutingLogic {
   /// Returns a copy with `hash_mapping`.
   #[must_use]
   pub fn with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self {
-    Self::new(self.virtual_nodes_factor, hash_mapping)
+    Self::new(self.virtual_nodes_factor.get(), hash_mapping)
   }
 
   fn extract_key<'m>(&self, message: &'m Message) -> Option<Cow<'m, ConsistentHashKey>> {

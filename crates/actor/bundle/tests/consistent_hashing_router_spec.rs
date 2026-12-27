@@ -17,6 +17,7 @@
 //! Pekko v2.0.0 parity tests for `ConsistentHash`, `ConsistentHashingPool`,
 //! and `ConsistentHashingGroup` (`ConsistentHashingRouterSpec.scala`, #1254).
 
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -95,16 +96,20 @@ fn new_system(name: &str, deployments: &[(&str, DeploymentSection)]) -> TestWorl
   (system, probe, replies, letters)
 }
 
+// Pekko's `virtualNodesFactor must be >= 1` (ConsistentHash.scala:43): the
+// parameter is a `NonZeroU32`, so no ring with a factor of 0 can be built, and
+// the smallest factor is accepted.
 #[test]
-#[should_panic(expected = "virtualNodesFactor must be >= 1")]
-fn consistent_hash_rejects_zero_virtual_nodes_factor() {
-  let _ring = ConsistentHash::new(["node-a"], 0);
+fn consistent_hash_accepts_the_smallest_virtual_nodes_factor() {
+  let ring = ConsistentHash::new(["node-a"], NonZeroU32::MIN);
+  assert_eq!(ring.virtual_nodes_factor(), NonZeroU32::MIN);
+  assert_eq!(ring.node_for_str("alpha"), Some(&"node-a"));
 }
 
 #[test]
 fn consistent_hash_is_order_independent_and_updates_on_add_remove() {
-  let ring_ab = ConsistentHash::new(["node-a", "node-b", "node-c"], 10);
-  let ring_cb = ConsistentHash::new(["node-c", "node-b", "node-a"], 10);
+  let ring_ab = ConsistentHash::new(["node-a", "node-b", "node-c"], NonZeroU32::new(10).unwrap());
+  let ring_cb = ConsistentHash::new(["node-c", "node-b", "node-a"], NonZeroU32::new(10).unwrap());
   for key in ["alpha", "beta", "gamma", "delta", "epsilon"] {
     assert_eq!(ring_ab.node_for_str(key), ring_cb.node_for_str(key));
   }

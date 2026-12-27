@@ -17,17 +17,17 @@
 //! A manually driven actor system for replaying circuit breaker traces.
 
 use core::time::Duration;
-use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakersConfig,
+  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerSettingsError, CircuitBreakersConfig,
 };
 use fraktor_actor_port::Clock;
 
@@ -110,17 +110,16 @@ pub(crate) fn inspect_duration(nanos: u64) -> i64 {
     CircuitBreakerConfig { call_timeout: Some(Duration::from_nanos(nanos)), ..CircuitBreakerConfig::default() },
   );
   let mut system = System::new("CircuitBreakerDuration", config);
-  match catch_unwind(AssertUnwindSafe(|| CircuitBreaker::lookup("observed", &mut system.system))) {
-    | Ok(result) => {
-      let duration = result.unwrap().settings().call_timeout();
+  match CircuitBreaker::lookup("observed", &mut system.system) {
+    | Ok(breaker) => {
+      let duration = breaker.settings().call_timeout();
       let millis = u64::try_from(duration.as_millis()).unwrap();
       assert_eq!(duration, Duration::from_millis(millis));
       i64::try_from(millis).unwrap()
     },
-    | Err(panic) => {
-      let message =
-        panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
-      assert_eq!(message, Some("circuit breaker duration exceeds the finite nanosecond range"));
+    | Err(error) => {
+      let expected = CircuitBreakerSettingsError::DurationOutOfRange(Duration::from_nanos(nanos));
+      assert_eq!(error, ExtensionError::new("CircuitBreakerSettingsError", expected.to_string()));
       -1
     },
   }

@@ -48,6 +48,7 @@
 
 use std::{
   collections::{BTreeMap, BTreeSet},
+  num::NonZeroU32,
   panic::{self, AssertUnwindSafe},
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -244,8 +245,10 @@ impl Replay {
     let behavior: Behavior<Cmd> = match logic {
       | "roundRobin" => router.into(),
       | "random" => router.with_random_routing().into(),
-      | "hashing" => Behaviors::supervise(router.with_consistent_hashing_routing(10, hash_key).into())
-        .on_failure_any(SupervisorStrategy::resume()),
+      | "hashing" => {
+        Behaviors::supervise(router.with_consistent_hashing_routing(NonZeroU32::new(10).unwrap(), hash_key).into())
+          .on_failure_any(SupervisorStrategy::resume())
+      },
       | other => panic!("unknown routing logic in typed_pool_router trace: {other}"),
     };
     let pool = self.kit.spawn(behavior);
