@@ -584,3 +584,58 @@ module config_resolution {
       .then(runPartialGrowing("m", "a", "req"))
       .expect(errKind == "badPath" and not(partialKeepsReference))
 }
+
+// The proof that `quint verify` runs: `invariant` holds after one step from any document that is
+// still being edited. Edits lead from such a document to another one, every other step but `idle`
+// ends the run, and `idle` changes nothing, so one step covers runs of every length.
+module config_resolution_induction {
+  import config_resolution as model
+
+  pure val KINDS: Set[str] = Set("absent", "lit", "req", "opt")
+  pure val NO_REFERENCE: str -> str = Map("name" -> "", "start" -> "", "kind" -> "", "outcome" -> "")
+
+  // Only a key that is a substitution has a target.
+  pure def targetsFit(ks: str -> str, ts: str -> str): bool =
+    model::KEYS.forall(k => (ts.get(k) == "") == ks.get(k).in(Set("absent", "lit")))
+
+  action anyDocument = {
+    nondet ks = model::KEYS.setOfMaps(KINDS).oneOf()
+    nondet ts = model::KEYS.setOfMaps(model::TARGETS.union(Set(""))).oneOf()
+    nondet fbs = model::KEYS.setOfMaps(Set("absent", "lit")).oneOf()
+    nondet limit = Set(1, 2, 4).oneOf()
+    all {
+      targetsFit(ks, ts),
+      model::rule' = "hocon",
+      model::kind' = ks,
+      model::target' = ts,
+      model::fbKind' = fbs,
+      model::budgetLimit' = limit,
+      model::phase' = "edit",
+      model::errKind' = "none",
+      model::resolvedKeys' = model::emptyResolved,
+      model::stepsUsed' = 0,
+      model::reference' = NO_REFERENCE,
+    }
+  }
+
+  action init = any { model::init, anyDocument }
+  action step = model::step
+
+  // Every state that is still being edited is one that `anyDocument` can choose.
+  val editsStayDocuments: bool = model::phase == "edit" implies and {
+    model::rule == "hocon",
+    model::KEYS.forall(k => and {
+      model::kind.get(k).in(KINDS),
+      model::target.get(k).in(model::TARGETS.union(Set(""))),
+      model::fbKind.get(k).in(Set("absent", "lit")),
+    }),
+    targetsFit(model::kind, model::target),
+    model::budgetLimit.in(Set(1, 2, 4)),
+    model::errKind == "none",
+    model::resolvedKeys == model::emptyResolved,
+    model::stepsUsed == 0,
+    model::reference == NO_REFERENCE,
+  }
+
+  val inductive: bool = model::invariant and editsStayDocuments
+}
