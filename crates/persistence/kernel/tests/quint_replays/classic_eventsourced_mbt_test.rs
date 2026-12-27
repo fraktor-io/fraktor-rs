@@ -24,6 +24,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet, VecDeque},
   future::{ready, Future, Ready},
+  panic::panic_any,
   pin::Pin,
   sync::{
     atomic::{AtomicU32, Ordering},
@@ -41,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
     actor_system::ActorSystem,
     error::IllegalStateException,
     setup::{ActorSystemSetup, ClockSetup},
-    supervision::{ActorError, FailureCause},
+    supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
@@ -77,6 +78,8 @@ const AFTER_DEFER: i64 = 100;
 const NESTED: i64 = 200;
 const DELETE_ALL: i64 = 999;
 const RESTORED: u64 = 50;
+/// More than one run of the model needs.
+const MAX_RESTARTS: u32 = 10;
 /// Shorter than every timeout of the journal, so that ticks do not fail an open write.
 const REDELIVER_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -286,6 +289,36 @@ fn deletion(to: u64) -> i64 {
 
 type Outcome = Result<(), ActorError>;
 
+/// The payload with which a handler panics.
+struct HandlerPanic;
+
+/// The parent of the persistent actor. It resumes after a [`HandlerPanic`] and restarts after an error.
+struct Supervisor {
+  props: Props,
+  child: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Actor for Supervisor {
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Outcome {
+    *self.child.lock().expect("child") = Some(ctx.actor_of(self.props.clone(), "persistent").expect("child"));
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Outcome {
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one(MAX_RESTARTS).with_decider(|_: &ActorRef, cause: &FailureCause| {
+      if cause.is::<HandlerPanic>() {
+        Directive::Resume
+      } else {
+        Directive::Restart
+      }
+    })
+  }
+}
+
 struct ContractBehavior {
   obs: Arc<Mutex<Obs>>,
   released: Arc<Mutex<BTreeSet<i64>>>,
@@ -315,6 +348,11 @@ impl ContractBehavior {
   fn fail(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
     self.log_event(ctx, event)?;
     Err(IllegalStateException::new("boom".into()).into())
+  }
+
+  fn panic_in_handler(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
+    self.log_event(ctx, event)?;
+    panic_any(HandlerPanic)
   }
 
   #[expect(clippy::unnecessary_wraps, reason = "persist and defer take a handler that returns a Result")]
@@ -377,6 +415,12 @@ impl PersistentActorBehavior for ContractBehavior {
       | "persistStash" => ctx.persist(event, Self::stash_in_handler),
       | "persistAsync" => ctx.persist_async(event, Self::log_event),
       | "asyncPersist" => ctx.persist_async(event, Self::persist_in_handler),
+      | "asyncPanic" => ctx.persist_async(event, Self::panic_in_handler),
+      | "deferPanic" => {
+        ctx.defer(self, event, Self::panic_in_handler)?;
+        self.log(AFTER_DEFER + id);
+        Ok(())
+      },
       | "defer" => {
         ctx.defer(self, event, Self::log_event)?;
         self.log(AFTER_DEFER + id);
@@ -489,13 +533,17 @@ impl ContractWorld {
     let destination = system.actor_of(Props::new(move || Destination(Arc::clone(&deliveries)))).path();
     let seen = Arc::clone(&obs);
     let released = Arc::new(Mutex::new(BTreeSet::new()));
-    let actor = system.actor_of(EventsourcedActor::props(move || ContractBehavior {
+    let props = EventsourcedActor::props(move || ContractBehavior {
       obs: Arc::clone(&seen),
       released: Arc::clone(&released),
       overflowed: Message::new(Overflowed),
       destination: destination.clone(),
-    }));
+    });
+    let child = Arc::new(Mutex::new(None));
+    let started = Arc::clone(&child);
+    system.actor_of(Props::new(move || Supervisor { props: props.clone(), child: Arc::clone(&started) }));
     system.run_until_idle();
+    let actor = child.lock().expect("child").clone().expect("a started persistent actor");
     Self { system, actor, sender, journal, clock, obs }
   }
 
@@ -614,6 +662,29 @@ fn a_failing_handler_restarts_and_keeps_the_order_of_arrival() {
 }
 
 #[test]
+fn a_panicking_async_handler_leaves_the_next_event_to_its_own_handler() {
+  let mut world = world_after(&["asyncPanic", "persistAsync"]);
+  world.answer_write(true);
+  world.answer_write(true);
+  world.send(3, "defer");
+  assert_eq!(world.observed(), Obs { log: vec![1, 2, 3, 103], ..Obs::default() });
+}
+
+#[test]
+fn a_panicking_defer_handler_lets_the_stashed_commands_run() {
+  let mut world = world_after(&["persistAsync", "deferPanic", "defer", "defer"]);
+  world.answer_write(true);
+  assert_eq!(world.observed(), Obs { log: vec![102, 1, 2, 3, 103, 4, 104], ..Obs::default() });
+}
+
+#[test]
+fn a_panicking_command_lets_the_stashed_commands_run() {
+  let mut world = world_after(&["persist", "deferPanic", "defer", "defer"]);
+  world.answer_write(true);
+  assert_eq!(world.observed(), Obs { log: vec![1, 2, 3, 103, 4, 104], ..Obs::default() });
+}
+
+#[test]
 fn a_persist_handler_must_not_stash() {
   let mut world = world_after(&["persistStash"]);
   world.answer_write(true);
@@ -671,6 +742,9 @@ fn classic_eventsourced_follows_the_model() {
     ("internalStashKeepsOrderTest", 6),
     ("asyncAndDeferTest", 7),
     ("failingHandlerRestartsTest", 6),
+    ("panickingAsyncHandlerIsResumedTest", 6),
+    ("panickingDeferHandlerIsResumedTest", 6),
+    ("panickingCommandIsResumedTest", 6),
     ("stashInHandlerIsRefusedTest", 4),
     ("rejectedWriteTest", 5),
     ("overflowTest", 7),
@@ -707,7 +781,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val resumed = { ...counted, mode: ProcessingCommands }",
         "val resumed = { ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }",
       )],
-      violates: ("commandsRunInArrivalOrder", "nextEvent"),
+      violates: ("commandsRunInArrivalOrder", "nextCommand"),
       diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
     },
     Mutant {
@@ -719,6 +793,36 @@ fn classic_eventsourced_rejects_each_broken_model() {
       )],
       violates: ("onlyCommandsAreStashed", "nextEvent"),
       diverges: "stashInHandlerIsRefusedTest step 2 AnswerWrite.log: expected [], got [-1]",
+    },
+    Mutant {
+      name: "BugPanickedAsyncHandlerKeepsItsInvocation",
+      run: "panickingAsyncHandlerIsResumedTest",
+      edits: &[(
+        "complete(flushed, failed)",
+        "if (failed) flushed else complete(flushed, failed)",
+      )],
+      violates: ("handledInvocationsAreGone", "nextEvent"),
+      diverges: "panickingAsyncHandlerIsResumedTest step 5 Send.log: expected [1,2,103,3], got [1,2,3,103]",
+    },
+    Mutant {
+      name: "BugPanickedDeferHandlerKeepsItsInvocation",
+      run: "panickingDeferHandlerIsResumedTest",
+      edits: &[(
+        "complete(flushed, failed)",
+        "if (failed) flushed else complete(flushed, failed)",
+      )],
+      violates: ("handledInvocationsAreGone", "nextEvent"),
+      diverges: "panickingDeferHandlerIsResumedTest step 5 AnswerWrite.log: expected [102,1,2], got [102,1,2,3,103,4,104]",
+    },
+    Mutant {
+      name: "BugPanickedCommandKeepsTheStash",
+      run: "panickingCommandIsResumedTest",
+      edits: &[(
+        "else unstash(flushed, failed)",
+        "else if (failed) flushed else unstash(flushed, failed)",
+      )],
+      violates: ("stashedCommandsRun", "nextCommand"),
+      diverges: "panickingCommandIsResumedTest step 5 AnswerWrite.log: expected [1,2], got [1,2,3,103,4,104]",
     },
     Mutant {
       name: "BugRejectedWriteRunsItsHandler",
