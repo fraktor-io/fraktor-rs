@@ -34,7 +34,7 @@ use super::super::{
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef, actor_selection::ActorSelectionMessage, actor_system::configuration::DebugSettings,
-    logging::Debug, Identify, Kill, PoisonPill, Terminated,
+    address::AddressDisplay, logging::Debug, AddressTerminated, Identify, Kill, PoisonPill, Terminated,
   },
   message::Message,
 };
@@ -109,6 +109,8 @@ impl SharedTables {
       format!("Identify({})", identify.message_id().display_text())
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       format!("Terminated({})", terminated.target())
+    } else if let Some(notice) = message.downcast_ref::<AddressTerminated>() {
+      format!("AddressTerminated({})", AddressDisplay::new(notice.address()))
     } else if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
       selection.to_string()
     } else {

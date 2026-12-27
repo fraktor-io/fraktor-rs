@@ -17,6 +17,7 @@
 //! The shard boundary and the executor that runs one shard of actors.
 
 mod actor_cell;
+mod address_terminated;
 mod arrival_notice;
 mod boundary_gate;
 pub(crate) mod cell;

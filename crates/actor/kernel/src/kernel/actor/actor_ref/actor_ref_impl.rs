@@ -45,7 +45,7 @@ use crate::kernel::{
   },
   dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage},
   executor::{ActorCell, BoundaryGate, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
-  message::{Envelope, Message},
+  message::{AutoReceivedKind, Envelope, Message, MessageKind},
   routing::routed_endpoint::RoutedEndpoint,
   sync::{Arc, Weak},
 };
@@ -542,6 +542,15 @@ impl ActorRef {
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
+      | Endpoint::RoutedBoundary(routed)
+        if routed.function_ref.is_some()
+          && MessageKind::of(&message) == MessageKind::AutoReceived(AutoReceivedKind::AddressTerminated) =>
+      {
+        // A `FunctionRef` handles this one itself, also when it has stopped (`ActorRef.scala:868-873`).
+        if let Some(tables) = routed.owner.as_ref().and_then(Weak::upgrade) {
+          tables.function_ref_address_terminated(self, &message);
+        }
+      },
       | Endpoint::RoutedBoundary(routed) => routed.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::DeadLetters(dead_letters) => dead_letters.boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::Routed(routed) => routed.send_message(self, message, sender),
@@ -700,6 +709,11 @@ impl ActorRef {
   /// Returns whether the actor's path is `path`, without copying it.
   pub(crate) fn has_path(&self, path: &ActorPath) -> bool {
     self.identity().path == *path
+  }
+
+  /// Returns whether the path of the actor is on the node at `address`.
+  pub(crate) fn is_at(&self, address: &Address) -> bool {
+    self.identity().path.root().address() == address
   }
 
   /// Returns the key of the identity of the actor: its identifier and

@@ -18,6 +18,7 @@
 
 mod actor_event_bus;
 mod actor_event_bus_mappings;
+mod address_terminated_topic;
 mod dead_letter_listener;
 mod event_class;
 mod event_log_level;
@@ -29,6 +30,7 @@ mod lookup_event_bus;
 mod scanning_event_bus;
 
 pub use actor_event_bus::ActorEventBus;
+pub(crate) use address_terminated_topic::AddressTerminatedTopic;
 pub(crate) use dead_letter_listener::dead_letter_info;
 pub use dead_letter_listener::DeadLetterListener;
 pub use event_class::EventClass;

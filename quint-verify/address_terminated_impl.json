@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/address_terminated_impl.qnt",
+  "main": "address_terminated_impl",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 120,
+  "full_max_steps": 7,
+  "full_timeout_sec": 300
+}

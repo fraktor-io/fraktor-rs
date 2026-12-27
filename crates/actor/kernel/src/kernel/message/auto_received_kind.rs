@@ -23,6 +23,8 @@
 pub(crate) enum AutoReceivedKind {
   /// A [`Terminated`](crate::kernel::actor::Terminated).
   Terminated,
+  /// An [`AddressTerminated`](crate::kernel::actor::AddressTerminated).
+  AddressTerminated,
   /// A [`Kill`](crate::kernel::actor::Kill).
   Kill,
   /// A [`PoisonPill`](crate::kernel::actor::PoisonPill).

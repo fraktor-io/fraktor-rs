@@ -34,6 +34,7 @@ use crate::kernel::actor::logging::EventSink;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
 use crate::kernel::actor::ActorIdentity;
+use crate::kernel::actor::AddressTerminated;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
@@ -95,6 +96,7 @@ impl DeadLettersShared {
   pub(crate) fn new() -> Self {
     let mut suppression = BTreeSet::new();
     suppression.insert(TypeId::of::<Terminated>());
+    suppression.insert(TypeId::of::<AddressTerminated>());
     suppression.insert(TypeId::of::<PoisonPill>());
     suppression.insert(TypeId::of::<SuppressedDeadLetter>());
     suppression.insert(TypeId::of::<StartChild>());

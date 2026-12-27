@@ -110,12 +110,12 @@ impl ChildrenState {
 
   /// Returns the supervision record of `child`, if installed.
   pub(super) fn record_of(&self, child: &ActorRef) -> Option<&ChildRecord> {
-    self.by_name.get(child.path().name())?.record().filter(|record| record.child.key() == child.key())
+    self.by_name.get(child.path().name())?.record().filter(|record| record.child == *child)
   }
 
   /// Returns a mutable reference to the supervision record of `child`, if installed.
   pub(super) fn record_of_mut(&mut self, child: &ActorRef) -> Option<&mut ChildRecord> {
-    self.by_name.get_mut(child.path().name())?.record_mut().filter(|record| record.child.key() == child.key())
+    self.by_name.get_mut(child.path().name())?.record_mut().filter(|record| record.child == *child)
   }
 
   /// Returns the visible child at `name`, hiding pending reservations.
@@ -303,8 +303,7 @@ impl ChildrenState {
   /// up all returned values outside the lock.
   pub(super) fn remove_child(&mut self, child: &ActorRef) -> Option<RemovedChildEntry> {
     let key = ElementName::of(child.path());
-    let matches =
-      self.by_name.get(&key).and_then(ChildStats::record).is_some_and(|record| record.child.key() == child.key());
+    let matches = self.by_name.get(&key).and_then(ChildStats::record).is_some_and(|record| record.child == *child);
     if !matches {
       return None;
     }
@@ -314,7 +313,7 @@ impl ChildrenState {
     }
     self.installed_children -= 1;
     let record = removed.into_record()?;
-    self.dying.remove(&child.key());
+    self.dying.remove(&record.child.key());
     if !self.dying.is_empty() {
       return Some((record, None, Vec::new()));
     }
