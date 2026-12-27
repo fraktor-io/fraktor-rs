@@ -13,8 +13,8 @@ module member_status_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:121
   pure val NOT_UP_NUMBER = 2147483647
 
-  // fraktor-added: the first two numbers a leader hands out, and the last one below the number of a member that is not up.
-  pure val UP_NUMBERS = Set(1, 2, 2147483646)
+  // fraktor-added: a negative number, the first one a leader hands out, and the last one below the number of a member that is not up.
+  pure val UP_NUMBERS = Set(-1, 1, 2147483646)
 
   // fraktor-added: host and port of a node, as its place in the order of the addresses.
   pure val ADDRESSES = Set(1, 2)
@@ -443,6 +443,8 @@ module member_status_contract {
     .then(compareAge(Left)).expect(state.answer == IsOlder(true) and invariant)
     .then(markUp(Right, 1))
     .then(compareAge(Right)).expect(state.answer == IsOlder(false) and invariant)
+    .then(markUp(Right, -1))
+    .then(compareAge(Right)).expect(state.answer == IsOlder(true) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f cluster/src/main/scala/org/apache/pekko/cluster/Member.scala:84-87
   run dataCentersTest = init

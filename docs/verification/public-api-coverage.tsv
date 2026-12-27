@@ -647,8 +647,8 @@ pub const fn fraktor_cluster_domain::member::NodeUid::bits(self) -> u64	cluster-
 pub const fn fraktor_cluster_domain::member::NodeUid::compare_nodes(address: Ordering, this: Self, other: Self) -> Ordering	cluster-node-order
 pub const fn fraktor_cluster_domain::member::NodeUid::new(bits: u64) -> Self	cluster-node-order
 pub const fn fraktor_cluster_domain::member::Roles::data_center(&self) -> &DataCenter	stored-value
-pub const fn fraktor_cluster_domain::member::UpNumber::get(self) -> u32	stored-value
-pub const fn fraktor_cluster_domain::member::UpNumber::new(value: u32) -> Option<Self>	cluster-up-number
+pub const fn fraktor_cluster_domain::member::UpNumber::get(self) -> i32	stored-value
+pub const fn fraktor_cluster_domain::member::UpNumber::new(value: i32) -> Option<Self>	cluster-up-number
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain

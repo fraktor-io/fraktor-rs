@@ -20,16 +20,17 @@ use core::cmp::Ordering;
 /// a lower one (`ClusterDaemon.scala:1487-1502`).
 ///
 /// A member that is not up yet has no number. Upstream says so with `Int.MaxValue` (`Member.scala:121`),
-/// so the highest number is one less.
+/// so the highest number is one less. Every other 32-bit integer is a number, also a negative one, because
+/// upstream checks nothing (`Member.scala:103-105`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct UpNumber(u32);
+pub struct UpNumber(i32);
 
 impl UpNumber {
   /// The highest number.
-  pub const MAX: Self = Self(i32::MAX as u32 - 1);
+  pub const MAX: Self = Self(i32::MAX - 1);
 
   /// Creates a number, or answers `None` above [`UpNumber::MAX`].
-  pub const fn new(value: u32) -> Option<Self> {
+  pub const fn new(value: i32) -> Option<Self> {
     if value <= Self::MAX.0 {
       Some(Self(value))
     } else {
@@ -38,7 +39,7 @@ impl UpNumber {
   }
 
   /// The number as an integer.
-  pub const fn get(self) -> u32 {
+  pub const fn get(self) -> i32 {
     self.0
   }
 

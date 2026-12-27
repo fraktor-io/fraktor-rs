@@ -16,7 +16,7 @@
 
 use alloc::{collections::BTreeSet, format, sync::Arc};
 
-use super::{DataCenter, ReservedRoleError};
+use super::{reserved_role::is_reserved, DataCenter, ReservedRoleError};
 
 /// The roles of a member. One of them always names its data center (`ClusterSettings.scala:163-169`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -41,7 +41,7 @@ impl Roles {
     let mut names = BTreeSet::new();
     for role in roles {
       let role = role.into();
-      if role.starts_with(Self::DATA_CENTER_PREFIX) {
+      if is_reserved(role.as_bytes()) {
         return Err(ReservedRoleError::new(role));
       }
       names.insert(role);

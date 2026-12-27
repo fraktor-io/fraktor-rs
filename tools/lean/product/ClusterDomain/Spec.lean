@@ -42,21 +42,21 @@ def firstWins (a b : MemberStatus) : Bool :=
   else decide (a = .PreparingForShutdown)
 
 /-- `NOT_UP_NUMBER`: the number of a member that is not up is `Int.MaxValue` (`Member.scala:121`). -/
-def notUpNumber : Nat := 2147483647
+def notUpNumber : Int := 2147483647
 
 /-- `upNumber` (`Member.scala:121`). -/
-def upNumber : Option U32 → Nat
+def upNumber : Option I32 → Int
   | none => notUpNumber
   | some number => number.val
 
 /-- When a member came up: later than every number for a member that is not up. -/
-def rise : Option U32 → WithTop Nat
+def rise : Option I32 → WithTop Int
   | none => ⊤
-  | some number => (number.val : WithTop Nat)
+  | some number => (number.val : WithTop Int)
 
 /-- `olderInOneDataCenter`: the member that came up earlier is older, and the lower address decides
 between two that came up together (`Member.scala:88-91`). -/
-def Older (mine theirs : Option U32) (address : Ordering) : Prop :=
+def Older (mine theirs : Option I32) (address : Ordering) : Prop :=
   rise mine < rise theirs ∨ (rise mine = rise theirs ∧ address = .lt)
 
 /-- `ordered`: the address decides, and then the uid as a signed integer (`Member.scala:352-356`). -/
@@ -189,5 +189,12 @@ def parse (text : List U16) :
 /-- The same version with machine integers read as integers. -/
 def meaning (parts : app_version.version_parts.VersionParts) : Meaning :=
   ⟨parts.first.val, parts.second.val, parts.third.val, parts.fourth.val, parts.rest.val⟩
+
+/-- `DcRolePrefix` (`ClusterSettings.scala:37`). -/
+def dcRolePrefix : String := "dc-"
+
+/-- `role.startsWith(DcRolePrefix)`, for which the settings refuse a configured role
+(`ClusterSettings.scala:163-169`). -/
+def Reserved (role : String) : Prop := dcRolePrefix.toList <+: role.toList
 
 end ClusterDomain.Spec
