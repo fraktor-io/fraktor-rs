@@ -36,6 +36,7 @@ pub mod throwable;
 mod throwable_not_serializable_exception;
 mod wire_fields;
 
+pub(crate) use actor_ref_resolve_cache::ActorRefResolveCache;
 pub use artery_message_serializer::ArteryMessageSerializer;
 pub use artery_serialization_setup::ArterySerializationSetup;
 pub use compression_limits::CompressionLimits;

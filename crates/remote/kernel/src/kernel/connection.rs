@@ -20,6 +20,7 @@
 mod connection_error;
 mod control_connection;
 mod decoded_message;
+mod envelope_encoder;
 mod inbound_connection;
 mod inbound_event;
 mod inbound_message;
@@ -29,6 +30,7 @@ mod reply_route;
 
 pub use connection_error::ConnectionError;
 pub use control_connection::ControlConnection;
+pub(crate) use envelope_encoder::EnvelopeEncoder;
 pub use inbound_connection::InboundConnection;
 pub use inbound_event::InboundEvent;
 pub use inbound_message::InboundMessage;

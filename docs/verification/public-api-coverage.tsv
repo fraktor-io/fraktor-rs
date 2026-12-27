@@ -1095,6 +1095,7 @@ pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJun
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::dropped_control_count(&self) -> u64	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::is_stopped(&self) -> bool	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::new(max_control_buffer_size: usize) -> Self	remote-control-junction
+pub const fn fraktor_remote_kernel::kernel::envelope::CodecAssociation::remote(&self) -> &UniqueAddress	remote-artery-codec-lanes
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer::bytes_mut(&mut self) -> &mut Vec<u8>	remote-envelope-buffer-pool
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::envelope(&self) -> Option<&InboundEnvelope>	stored-value
 pub const fn fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder::new() -> Self	remote-envelope-decoder
@@ -1320,6 +1321,8 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, 
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
 pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
+pub const fn fraktor_remote_kernel_domain::artery_codec_stage::duplication_count(lanes: usize, is_handshake_req: bool, is_flush: bool) -> usize	remote-artery-codec-routing
+pub const fn fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane(lanes: usize, recipient_hash: u64, origin_uid: u64) -> usize	remote-artery-codec-routing
 pub const fn fraktor_remote_kernel_domain::artery_control_stage::delivery_expired(pending: bool, elapsed: i64, limit: i64) -> bool	remote-artery-control-stages
 pub const fn fraktor_remote_kernel_domain::artery_control_stage::incarnation_step(numbered: bool, observed: u32, current: u32) -> IncarnationStep	remote-artery-control-stages
 pub const fn fraktor_remote_kernel_domain::artery_control_stage::next_outbound_slot(has_queued_control: bool, has_upstream_sysmsg: bool) -> OutboundControlPick	remote-artery-control-stages
@@ -6142,6 +6145,14 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage::new(system: WeakActorSystem, address: Option<Address>, lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static, clock: impl Fn() -> u64 + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::new(serializer: S) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateFlushStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateHandshakeReqStage::new(lanes: usize) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::new(origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_association(mut self, association: impl Fn() -> Option<CodecAssociation> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage::with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::artery::control_stages::DeliveryContext::association(&self) -> AssociationIncarnation	remote-artery-control-stages
 pub fn fraktor_remote_kernel::kernel::artery::control_stages::DeliveryContext::dead_letter(&self, message: M)	remote-artery-control-stages
 pub fn fraktor_remote_kernel::kernel::artery::control_stages::DeliveryContext::quarantine(&self, reason: &str)	remote-artery-control-stages
@@ -6328,8 +6339,12 @@ pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction:
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::request(&mut self, count: usize) -> Vec<JunctionMessage<M>>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::send_control_message(&mut self, message: M) -> OutboundControlAction<M>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction::stop(&mut self) -> Vec<JunctionMessage<M>>	remote-control-junction
+pub fn fraktor_remote_kernel::kernel::envelope::CodecAssociation::new(remote: UniqueAddress, settings: CompressionValues) -> Result<Self, InvalidArterySetting>	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::CodecAssociation::next_advertisement(&self, kind: TableKind, local: &UniqueAddress) -> Option<CompressionMessage>	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::CodecAssociation::receive(&self, message: CompressionMessage, local: &UniqueAddress) -> Option<CompressionMessage>	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer::bytes(&self) -> &[u8]	remote-envelope-buffer-pool
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::acquire(&self) -> EnvelopeBuffer	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::available(&self) -> usize	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::for_stream(stream: StreamId, limits: FrameLimits) -> Self	remote-envelope-buffer-pool
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::new(maximum_payload: usize, maximum_buffers: usize) -> Self	remote-envelope-buffer-pool
 pub fn fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::release(&self, mut buffer: EnvelopeBuffer)	remote-envelope-buffer-pool
@@ -6344,10 +6359,16 @@ pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::buffer(&self) -
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::payload(&self) -> &[u8]	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::recipient(&self) -> Option<&str>	remote-envelope-paths
 pub fn fraktor_remote_kernel::kernel::envelope::InboundEnvelope::sender(&self) -> Option<&str>	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::LaneEnvelope::partition(&self, lanes: usize) -> usize	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::recipient(&self) -> Option<&str>	remote-envelope-paths
 pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::sender(&self) -> Option<&str>	remote-envelope-paths
 pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::with_recipient(mut self, recipient: Arc<str>) -> Self	remote-envelope-paths
 pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelope::with_sender(mut self, sender: Arc<str>) -> Self	remote-envelope-paths
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelopePool::acquire(self: &Arc<Self>, envelope: OutboundEnvelope<M>) -> ReusableOutboundEnvelope<M>	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelopePool::available(&self) -> usize	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::OutboundEnvelopePool::new(capacity: usize) -> Self	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::PooledFrame::bytes(&self) -> &[u8]	remote-artery-codec-lanes
+pub fn fraktor_remote_kernel::kernel::envelope::PooledFrame::new(pool: Arc<EnvelopeBufferPool>, buffer: EnvelopeBuffer) -> Self	remote-artery-codec-lanes
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::advance_header(&mut self) -> (usize, usize)	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::all_records_committed(&self) -> bool	remote-rolling-event-log
 pub fn fraktor_remote_kernel::kernel::event_log::RollingEventLog::check_committed_records(&self, writer_counts: &[u8]) -> bool	remote-rolling-event-log
@@ -10097,6 +10118,12 @@ pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::serializer: u32	dat
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Compressed(u16)	data-value
 pub fraktor_remote_kernel::kernel::envelope::HeaderRef::Literal(T)	data-value
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::association: Option<CodecAssociation>	remote-artery-codec-lanes
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::header: EnvelopeHeader	remote-artery-codec-lanes
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::lane: usize	remote-artery-codec-lanes
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::message: T	remote-artery-codec-lanes
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::recipient: Option<ActorRef>	remote-artery-codec-lanes
+pub fraktor_remote_kernel::kernel::envelope::LaneEnvelope::sender: Option<ActorRef>	remote-artery-codec-lanes
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveFirstHeartbeatEstimate	data-value
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveHeartbeatInterval	data-value
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPositiveMinStdDeviation	data-value
@@ -11260,6 +11287,7 @@ pub mod fraktor_remote_adaptor_tokio::tcp::stream	remote-stream-connection
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
+pub mod fraktor_remote_kernel::kernel::artery::codec_stages	remote-artery-codec-lanes
 pub mod fraktor_remote_kernel::kernel::artery::control_stages	remote-artery-control-stages
 pub mod fraktor_remote_kernel::kernel::artery::control_stages::handles	remote-artery-control-stages
 pub mod fraktor_remote_kernel::kernel::artery::handshake_stages	remote-artery-handshake-stages
@@ -11301,6 +11329,7 @@ pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::delivery	namespace
 pub mod fraktor_remote_kernel::kernel::timer	namespace
 pub mod fraktor_remote_kernel_domain::allow_list	namespace
+pub mod fraktor_remote_kernel_domain::artery_codec_stage	remote-artery-codec-routing
 pub mod fraktor_remote_kernel_domain::artery_control_stage	remote-artery-control-stages
 pub mod fraktor_remote_kernel_domain::artery_handshake_stage	remote-artery-handshake-stages
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
@@ -12145,6 +12174,11 @@ pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues	
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::InvalidArterySetting	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::codec_stages::DecoderStage	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::artery::codec_stages::DeserializerStage<M, S>	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateFlushStage	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::artery::codec_stages::DuplicateHandshakeReqStage	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::artery::codec_stages::EncoderStage<M, S>	remote-artery-codec-lanes
 pub struct fraktor_remote_kernel::kernel::artery::control_stages::InboundControlJunctionStage<M>	remote-artery-control-stages
 pub struct fraktor_remote_kernel::kernel::artery::control_stages::OutboundControlJunctionStage<M>	remote-artery-control-stages
 pub struct fraktor_remote_kernel::kernel::artery::control_stages::SystemMessageAckerStage<M>	remote-artery-control-stages
@@ -12198,12 +12232,17 @@ pub struct fraktor_remote_kernel::kernel::control::ProtoWriter	data-value
 pub struct fraktor_remote_kernel::kernel::control::UniqueAddress	data-value
 pub struct fraktor_remote_kernel::kernel::control_junction::InboundControlJunction	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::control_junction::OutboundControlJunction<M>	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::envelope::CodecAssociation	remote-artery-codec-lanes
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBuffer	remote-envelope-buffer-pool
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool	remote-envelope-buffer-pool
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeDecoder	remote-envelope-decoder
 pub struct fraktor_remote_kernel::kernel::envelope::EnvelopeHeader<T = Arc<str>>	data-value
 pub struct fraktor_remote_kernel::kernel::envelope::InboundEnvelope	data-value
+pub struct fraktor_remote_kernel::kernel::envelope::LaneEnvelope<T>	remote-artery-codec-lanes
 pub struct fraktor_remote_kernel::kernel::envelope::OutboundEnvelope<M>	data-value
+pub struct fraktor_remote_kernel::kernel::envelope::OutboundEnvelopePool<M>	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::envelope::PooledFrame	remote-artery-codec-lanes
+pub struct fraktor_remote_kernel::kernel::envelope::ReusableOutboundEnvelope<M>	remote-artery-codec-lanes
 pub struct fraktor_remote_kernel::kernel::event_log::RollingEventLog	remote-rolling-event-log
 pub struct fraktor_remote_kernel::kernel::failure_detector::DeadlineFailureDetector<C: RemoteClockPort>	remote-failure-detector-runtime
 pub struct fraktor_remote_kernel::kernel::failure_detector::FailureDetectorRegistry<K, F, D>	remote-failure-detector-runtime

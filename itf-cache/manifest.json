@@ -1677,6 +1677,19 @@
       "qnt_closure_hash": "523a20f0c8ea8a66d2ebce97b5e6cae895013d311e0dea6f33f5a96ec013b843",
       "itf_json_hash": "17ae62ad47cf635c39477c37ff925f161f0b01e2f438a9277b0e6df34bb669eb"
     },
+    "artery_codec_lanes_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt",
+      "trace": "itf-cache/traces/artery_codec_lanes_contract/init.itf.json",
+      "kind": "run",
+      "main": "artery_codec_lanes_contract",
+      "init": "init",
+      "seed": "0x2802",
+      "max_samples": 12,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "913565ffda5aef851634b9e86d5f474ed5039513bb879e5d6d2dcb963383ee31",
+      "itf_json_hash": "0de5c43af64eefea00f1b5d0063921f5fbcdb26b87a8652a855cbfe133a22bd3"
+    },
     "artery_control_stages_contract/controlStep": {
       "spec": "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt",
       "trace": "itf-cache/traces/artery_control_stages_contract/controlStep.itf.json",

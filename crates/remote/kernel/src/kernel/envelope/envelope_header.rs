@@ -21,9 +21,13 @@ use alloc::{string::String, vec::Vec};
 use core::str;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::envelope_header::{FixedHeader, HeaderTag, LeWord};
+use fraktor_remote_kernel_domain::{
+  compression_table::TableVersion,
+  envelope_header::{FixedHeader, HeaderTag, LeWord},
+};
 
 use super::{EnvelopeError, HeaderRef};
+use crate::kernel::compression::InboundCompression;
 
 /// The header `HeaderBuilder` writes before the serialized message, with literals of type `T`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +123,41 @@ impl<T: AsRef<str>> EnvelopeHeader<T> {
 }
 
 impl EnvelopeHeader {
+  /// Replaces the ids of the recipient and the sender by their paths in the peer's table. A message
+  /// with an id that the table cannot resolve, or whose origin or stream has no table, is
+  /// dropped (`Codecs.scala:462-471`).
+  pub(crate) fn resolve_actor_refs(
+    &mut self,
+    mut refs: Option<&mut InboundCompression<Arc<str>>>,
+  ) -> Result<(), EnvelopeError> {
+    let version = TableVersion::from_wire(self.actor_ref_table_version);
+    for reference in [&mut self.recipient, &mut self.sender].into_iter().flatten() {
+      if let HeaderRef::Compressed(index) = reference {
+        let path =
+          refs.as_deref_mut().and_then(|refs| refs.decompress(self.origin_uid, version, *index).ok().flatten());
+        *reference = HeaderRef::Literal(path.ok_or(EnvelopeError::UnknownActorRef)?);
+      }
+    }
+    Ok(())
+  }
+
+  /// The class manifest, read from the peer's table when the frame carries its id. The id of an
+  /// origin or a stream without tables is unknown.
+  pub(crate) fn resolve_manifest(
+    &self,
+    manifests: Option<&mut InboundCompression<Arc<str>>>,
+  ) -> Result<Arc<str>, EnvelopeError> {
+    match &self.manifest {
+      | HeaderRef::Literal(text) => Ok(Arc::clone(text)),
+      | HeaderRef::Compressed(index) => {
+        let version = TableVersion::from_wire(self.manifest_table_version);
+        let resolved =
+          manifests.and_then(|manifests| manifests.decompress(self.origin_uid, version, *index).ok().flatten());
+        resolved.ok_or(EnvelopeError::UnknownManifest)
+      },
+    }
+  }
+
   /// Reads the header at the start of `bytes` (`parseHeader`) and returns it with the offset of
   /// the payload. Literals are read in order after the metadata container, as `readLiteral` does.
   ///

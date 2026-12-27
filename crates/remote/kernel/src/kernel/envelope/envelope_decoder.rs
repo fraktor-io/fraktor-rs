@@ -18,7 +18,10 @@
 
 use alloc::vec::Vec;
 
-use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, FixedHeader};
+use fraktor_remote_kernel_domain::{
+  envelope_header::{ControlManifest, FixedHeader},
+  framing::FrameLength,
+};
 
 use super::{DecodeResult, DecoderPhase, EnvelopeError, EnvelopeHeader, HeaderRef, InboundEnvelope};
 use crate::kernel::control::ControlPayload;
@@ -118,6 +121,19 @@ impl EnvelopeDecoder {
   #[must_use]
   pub const fn envelope(&self) -> Option<&InboundEnvelope> {
     self.envelope.as_ref()
+  }
+
+  /// Decodes one length-prefixed frame without taking its storage from the pool lease.
+  /// The lane deserializer checks the payload after the partitioner has seen the header.
+  pub(crate) fn decode_frame(bytes: &[u8]) -> Option<(EnvelopeHeader, usize)> {
+    let prefix = bytes.get(..FrameLength::WIDTH)?.try_into().ok()?;
+    let length = FrameLength::decode(prefix, i32::MAX as u32).ok()?;
+    let body = &bytes[FrameLength::WIDTH..];
+    if body.len() != length.value() as usize {
+      return None;
+    }
+    let (header, offset) = EnvelopeHeader::decode(body).ok()?;
+    Some((header, FrameLength::WIDTH + offset))
   }
 
   fn parse(buffer: &[u8]) -> Result<(EnvelopeHeader, usize, FixedHeader), EnvelopeError> {

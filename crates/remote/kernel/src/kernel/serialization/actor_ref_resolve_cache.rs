@@ -33,7 +33,7 @@ mod tests;
 ///
 /// Pekko also clears the association that a kept `RemoteActorRef` holds once that is quarantined
 /// (`ActorRefResolveCache.scala:92-102`). A remote reference holds none here yet (#453).
-pub(super) struct ActorRefResolveCache {
+pub(crate) struct ActorRefResolveCache {
   references: LruBoundedCache<String, ActorRef, ResolvePath>,
 }
 
@@ -42,14 +42,14 @@ impl ActorRefResolveCache {
   /// How many lookups later an entry that was not used again may be evicted.
   const EVICT_AGE_THRESHOLD: usize = 600;
 
-  pub(super) fn new(system: WeakActorSystem, default_address: Option<Address>) -> Self {
+  pub(crate) fn new(system: WeakActorSystem, default_address: Option<Address>) -> Self {
     let references =
       LruBoundedCache::new(Self::CAPACITY, Self::EVICT_AGE_THRESHOLD, ResolvePath { system, default_address })
         .expect("the capacity is a power of two and not below the threshold");
     Self { references }
   }
 
-  pub(super) fn resolve(&mut self, path: String) -> ActorRef {
+  pub(crate) fn resolve(&mut self, path: String) -> ActorRef {
     self.references.get_or_compute(path)
   }
 

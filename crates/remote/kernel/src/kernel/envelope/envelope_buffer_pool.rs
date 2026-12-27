@@ -30,8 +30,8 @@ use crate::kernel::sync::LockCell;
 /// [`Self::acquire`] never waits for a buffer: it allocates one when none is left. Buffers beyond the
 /// limit are freed when they come back.
 ///
-/// Received frames do not use the pool. Pekko's TCP transport also copies each of them into an array of
-/// its own, which `release` never reuses (`TcpFraming.scala:134-140`, `EnvelopeBufferPool.scala:53-56`).
+/// A stream frame keeps its originating pool until deserialization, cancellation or rejection.
+/// Standalone connection decoders can also lend their own storage (`TcpFraming.scala:134-140`).
 pub struct EnvelopeBufferPool {
   buffer_size: usize,
   maximum_buffers: usize,
@@ -39,6 +39,16 @@ pub struct EnvelopeBufferPool {
 }
 
 impl EnvelopeBufferPool {
+  pub(crate) const fn payload_limit(&self) -> usize {
+    self.buffer_size.saturating_sub(FrameLength::WIDTH)
+  }
+
+  /// Number of reusable buffers currently held by the pool.
+  #[must_use]
+  pub fn available(&self) -> usize {
+    self.available.with(|buffers| buffers.len())
+  }
+
   /// `buffer-pool-size` of `reference.conf:894`.
   pub const DEFAULT_BUFFERS: usize = 128;
   /// `large-buffer-pool-size` of `reference.conf:910`.

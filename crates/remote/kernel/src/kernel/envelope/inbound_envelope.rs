@@ -19,7 +19,6 @@
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_remote_kernel_domain::compression_table::TableVersion;
 use fraktor_remote_port::RemoteSerializerPort;
 
 use super::{EnvelopeError, EnvelopeHeader, HeaderRef};
@@ -64,39 +63,18 @@ impl InboundEnvelope {
     }
   }
 
-  /// Replaces the ids of the recipient and the sender by their paths in the peer's table. A message
-  /// with an id that the table cannot resolve, or whose origin or stream has no table, is
-  /// dropped (`Codecs.scala:462-471`).
   pub(crate) fn resolve_actor_refs(
     &mut self,
-    mut refs: Option<&mut InboundCompression<Arc<str>>>,
+    refs: Option<&mut InboundCompression<Arc<str>>>,
   ) -> Result<(), EnvelopeError> {
-    let version = TableVersion::from_wire(self.header.actor_ref_table_version);
-    for reference in [&mut self.header.recipient, &mut self.header.sender].into_iter().flatten() {
-      if let HeaderRef::Compressed(index) = reference {
-        let path =
-          refs.as_deref_mut().and_then(|refs| refs.decompress(self.header.origin_uid, version, *index).ok().flatten());
-        *reference = HeaderRef::Literal(path.ok_or(EnvelopeError::UnknownActorRef)?);
-      }
-    }
-    Ok(())
+    self.header.resolve_actor_refs(refs)
   }
 
-  /// The class manifest, read from the peer's table when the frame carries its id. The id of an
-  /// origin or a stream without tables is unknown.
   pub(crate) fn resolve_manifest(
     &self,
     manifests: Option<&mut InboundCompression<Arc<str>>>,
   ) -> Result<Arc<str>, EnvelopeError> {
-    match &self.header.manifest {
-      | HeaderRef::Literal(text) => Ok(Arc::clone(text)),
-      | HeaderRef::Compressed(index) => {
-        let version = TableVersion::from_wire(self.header.manifest_table_version);
-        let resolved =
-          manifests.and_then(|manifests| manifests.decompress(self.header.origin_uid, version, *index).ok().flatten());
-        resolved.ok_or(EnvelopeError::UnknownManifest)
-      },
-    }
+    self.header.resolve_manifest(manifests)
   }
 
   pub(crate) fn deserialize<M>(
