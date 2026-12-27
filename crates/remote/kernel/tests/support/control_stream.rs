@@ -127,14 +127,24 @@ impl Host {
     S::Out: Send + 'static,
   {
     let (tx, output) = mpsc::channel();
+    self.run_via(stage, Flow::from_function(move |v| drop(tx.send(v))), output)
+  }
+
+  /// Runs `stage` in front of `probe`, which reports what it gets to `output`.
+  pub fn run_via<S: TypedFlowStage>(
+    &self,
+    stage: S,
+    probe: Flow<S::Out, (), NotUsed>,
+    output: Receiver<S::Out>,
+  ) -> Run<S::In, S::Out, S::Mat>
+  where
+    S::In: Send + 'static,
+    S::Out: Send + 'static,
+  {
     let source = Source::from_graph(GraphFragment::from_stage(Input::<S::In>(PhantomData)));
     let flow = Flow::from_graph(GraphFlow::from_flow_stage(stage));
-    let (((input, demand), mat), end) = source
-      .via_mat(flow, Keep::both)
-      .via(Flow::from_function(move |v| drop(tx.send(v))))
-      .to_mat(Sink::ignore(), Keep::both)
-      .run(&self.mat)
-      .unwrap();
+    let (((input, demand), mat), end) =
+      source.via_mat(flow, Keep::both).via(probe).to_mat(Sink::ignore(), Keep::both).run(&self.mat).unwrap();
     Run { input, demand, pulled: Cell::new(false), mat, output, end }
   }
 }

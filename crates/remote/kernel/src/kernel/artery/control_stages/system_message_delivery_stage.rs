@@ -16,6 +16,10 @@
 
 //! Reliable delivery for one association (SystemMessageDelivery.scala:83-330).
 
+#[cfg(test)]
+#[path = "system_message_delivery_stage_test.rs"]
+mod tests;
+
 use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
@@ -87,6 +91,42 @@ struct State<M> {
   last_ack: i64,
 }
 
+// The payload destructor is foreign code, so each step frees what it lets go of after its section.
+impl<M> State<M> {
+  /// Applies `reply` and returns whether the window is empty and whether the stage stopped.
+  fn apply_reply(cell: &LockCell<Self>, reply: SystemMessageReply, now: i64) -> (bool, bool) {
+    let mut released = Vec::new();
+    cell.with(|s| {
+      let d = &mut s.delivery;
+      if d.defer_reply(reply) {
+        if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(d.window().highest()) {
+          s.last_ack = now;
+        }
+        d.apply_reply_into(&mut released);
+      }
+      (d.window().is_empty(), d.phase().is_stopped())
+    })
+  }
+
+  /// Notes the end of the upstream and returns whether the stage stopped.
+  fn finish(cell: &LockCell<Self>) -> bool {
+    let mut released = Vec::new();
+    cell.with(|s| {
+      s.delivery.upstream_finished_into(&mut released);
+      s.delivery.phase().is_stopped()
+    })
+  }
+
+  /// Stops the delivery and returns the payloads for the dead letters.
+  fn stop(cell: &LockCell<Self>) -> Vec<Arc<M>> {
+    let mut released = Vec::new();
+    cell.with(|s| {
+      s.delivery.stop_into(&mut released);
+      s.delivery.take_dead_letters()
+    })
+  }
+}
+
 struct Handler<M> {
   state: Arc<LockCell<State<M>>>,
   timers: StageTimers,
@@ -132,16 +172,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
       return;
     };
     let now = self.timers.now_nanos();
-    let (empty, stopped) = self.state.with(|s| {
-      let d = &mut s.delivery;
-      if d.defer_reply(reply) {
-        if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(d.window().highest()) {
-          s.last_ack = now;
-        }
-        d.apply_reply();
-      }
-      (d.window().is_empty(), d.phase().is_stopped())
-    });
+    let (empty, stopped) = State::apply_reply(&self.state, reply, now);
     if empty {
       self.timers.cancel(TimerKey::STAGE);
     }
@@ -150,8 +181,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     }
   }
 
-  fn discard(&self) {
-    let pending = self.state.with(|s| s.delivery.take_dead_letters());
+  fn discard(&self, pending: Vec<Arc<M>>) {
     if !pending.is_empty() {
       (self.quarantine)(pending.into_iter().map(|m| m.as_ref().clone()).collect());
     }
@@ -188,8 +218,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     logic.set_post_stop(move || {
       stop.timers.release();
       subject.detach(observer);
-      stop.state.with(|s| s.delivery.stop());
-      stop.discard();
+      stop.discard(State::stop(&stop.state));
     });
   }
 }
@@ -211,7 +240,7 @@ impl<M: Send + Sync + Clone + 'static> InHandler for Handler<M> {
     });
     match outcome {
       | TakeOutcome::OverflowQuarantined => {
-        self.discard();
+        self.discard(self.state.with(|s| s.delivery.take_dead_letters()));
         cx.pull(IN).map_err(StreamError::from_protocol)
       },
       | TakeOutcome::Sent(envelope) => {
@@ -230,10 +259,7 @@ impl<M: Send + Sync + Clone + 'static> InHandler for Handler<M> {
   }
 
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if self.state.with(|s| {
-      s.delivery.upstream_finished();
-      s.delivery.phase().is_stopped()
-    }) {
+    if State::finish(&self.state) {
       cx.complete_stage();
     }
     Ok(())
