@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -178,23 +179,39 @@ fn a_future_dropped_before_the_timeout_leaves_the_ask_to_end_at_it() {
   drop(system.terminate_and_run());
 }
 
-/// Replies sent from right after the question to well after the deadline: the
-/// reply and the timer's threads race, and exactly one of them ends each ask.
+/// When the timer ends an ask of `timeout` started at `started`, on the ticks
+/// that `a_tick` is one of. The scheduler's thread is not woken for the ask. It
+/// takes the timeout in just after its next tick and counts the delay from the
+/// tick after that (`LightArrayRevolverScheduler.scala:331-338`, 291-296).
+fn timer_ends_at(started: Instant, timeout: Duration, a_tick: Instant) -> Instant {
+  let tick = SchedulerSettings::DEFAULT_TICK_DURATION.as_nanos();
+  let taken_in = started.duration_since(a_tick).as_nanos().div_ceil(tick);
+  let ticks = u32::try_from(taken_in + 1 + timeout.as_nanos() / tick).expect("a short test");
+  a_tick + SchedulerSettings::DEFAULT_TICK_DURATION * ticks
+}
+
+/// Replies sent from right after the question to well after the tick that ends
+/// the ask, most of them close to that tick: the reply and the timer's threads
+/// race, and exactly one of them ends each ask.
 /// The reply is handled in `tell`, so the read after it does not race with it.
 #[test]
 fn a_reply_that_meets_the_timeout_ends_the_ask_once() {
   const ASKS: usize = 200;
   let mut system = pooled_system("ask-start-deadline-race");
   let asked = Asked::new(&mut system);
-  let timeout = dilated(Duration::from_millis(10));
+  let timeout = dilated(SchedulerSettings::DEFAULT_TICK_DURATION);
   let near = Duration::from_micros(200);
-  let reply_after = [Duration::ZERO, timeout - near, timeout, timeout + near, timeout + dilated(near * 10)];
+  assert_timed_out(&asked.ask(timeout).try_await_result(dilated(LONG)));
+  let a_tick = Instant::now();
+  drop(asked.address());
   let mut timed_out = 0;
   for index in 0..ASKS {
     let started = Instant::now();
     let future = asked.ask(timeout);
     let address = asked.address();
-    while started.elapsed() < reply_after[index % reply_after.len()] {
+    let ends_at = timer_ends_at(started, timeout, a_tick);
+    let reply_at = [started, ends_at - near, ends_at, ends_at + near, ends_at + dilated(near * 10)];
+    while Instant::now() < reply_at[index % reply_at.len()] {
       hint::spin_loop();
     }
     address.tell("meets the timeout", asked.askee.clone());
