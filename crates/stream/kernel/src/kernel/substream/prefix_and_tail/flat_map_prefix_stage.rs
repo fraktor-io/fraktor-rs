@@ -113,12 +113,16 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M
     self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(cause))));
   }
 
+  /// Leaves the prefix phase before the factory and the nested flow run, so that whatever they
+  /// trigger already meets the nested ports (`FlatMapPrefix.scala:131-200`).
   fn materialize_flow(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = SubSourceOutlet::new(cx, NestedPorts);
     let sink = SubSinkInlet::new(cx, NestedPorts);
+    self.nested = Some((source.clone(), sink.clone()));
     match self.run_nested(cx, source.source(), sink.sink()) {
       | Ok(mat) => self.value.complete(mat),
       | Err(err) => {
+        self.nested = None;
         self.never_materialized(Some(err.clone()));
         cx.fail_stage(err);
         return Ok(());
@@ -133,7 +137,6 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M
     if cx.is_available_out(OUT) {
       sink.pull()?;
     }
-    self.nested = Some((source, sink));
     Ok(())
   }
 }
