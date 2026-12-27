@@ -20,6 +20,15 @@ set_option maxRecDepth 2048
 
 namespace fraktor_cluster_domain
 
+/-- [fraktor_cluster_domain::app_version::app_version_error::AppVersionError]
+    Source: 'crates/cluster/domain/src/app_version/app_version_error.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive app_version.app_version_error.AppVersionError where
+| Empty : app_version.app_version_error.AppVersionError
+| UnsupportedParts : app_version.app_version_error.AppVersionError
+| InvalidNumber : app_version.app_version_error.AppVersionError
+
 /-- [fraktor_cluster_domain::app_version::version_parts::VersionParts]
     Source: 'crates/cluster/domain/src/app_version/version_parts.rs', lines 23:0-29:1 -/
 structure app_version.version_parts.VersionParts where

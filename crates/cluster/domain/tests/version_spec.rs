@@ -165,8 +165,13 @@ fn numbers_are_32_bit_integers() {
     ("1.2+99999999999-a", Less, "1.2+1-a"),
     ("99999999999", Less, "0"),
     ("\u{0661}.\u{FF12}", Equal, "1.2"),
+    ("-2147483648.0", Equal, "-02147483648.0"),
+    ("0000000000001.2", Equal, "1.2"),
+    ("\u{0661}-foo", Less, "1.2"),
+    ("1.2+\u{0663}-a", Equal, "1.2+3-a"),
   ]);
   refuse(AppVersionError::InvalidNumber, &["2147483648.0", "1.2147483648", "+.1", "1.-2", "\u{1D7CF}.2", "1. 2"]);
+  refuse(AppVersionError::InvalidNumber, &["-2147483649.0", "+.0", "-.0", "--1.0", "1.+", "1.2.--3"]);
 }
 
 /// `Version.scala:163`: the difference wraps, so the order is not transitive with negative numbers.

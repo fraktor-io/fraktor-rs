@@ -26,3 +26,15 @@ import ClusterDomain
 #print axioms ClusterDomain.Proofs.version_compare_refines
 #print axioms ClusterDomain.Proofs.release_is_newer_than_its_milestone
 #print axioms ClusterDomain.Proofs.version_compare_self
+#print axioms ClusterDomain.ParserProofs.decimal_digit_refines
+#print axioms ClusterDomain.ParserProofs.digit_below_ten
+#print axioms ClusterDomain.ParserProofs.digit_runs_are_apart
+#print axioms ClusterDomain.ParserProofs.ascii_digits
+#print axioms ClusterDomain.ParserProofs.surrogates_are_no_digits
+#print axioms ClusterDomain.ParserProofs.parse_refines
+#print axioms ClusterDomain.ParserProofs.numbers_fit_into_32_bits
+#print axioms ClusterDomain.ParserProofs.a_dot_at_the_end_does_not_count
+#print axioms ClusterDomain.ParserProofs.commits_are_a_number
+#print axioms ClusterDomain.ParserProofs.the_ends_of_32_bits
+#print axioms ClusterDomain.ParserProofs.the_contract_accepts
+#print axioms ClusterDomain.ParserProofs.the_contract_refuses
