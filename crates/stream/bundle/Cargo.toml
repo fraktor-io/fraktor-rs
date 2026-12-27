@@ -24,6 +24,10 @@ name = "hub_contract"
 path = "tests/hub_contract_replays.rs"
 
 [[test]]
+name = "decoder_materialization_mbt"
+path = "tests/decoder_materialization_mbt.rs"
+
+[[test]]
 name = "stream_supervisor_hierarchy_mt_mbt"
 path = "tests/stream_supervisor_hierarchy_mt_mbt.rs"
 
