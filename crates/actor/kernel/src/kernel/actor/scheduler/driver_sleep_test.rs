@@ -28,6 +28,7 @@ use std::thread;
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use super::super::SchedulerInner;
 use super::ManualClock;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
@@ -37,7 +38,7 @@ use crate::kernel::tests::{dilated, CondvarSignal};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
-const TICK: Duration = Duration::from_millis(10);
+pub(super) const TICK: Duration = Duration::from_millis(10);
 const GIVE_UP: Duration = Duration::from_secs(10);
 
 /// What the thread of the scheduler does.
@@ -48,20 +49,26 @@ enum Seen {
 }
 
 /// A signal that counts its raises, reports each sleep on it, and ends a sleep
-/// only when it is raised, never because the time is over.
+/// when it is raised or when the test says that the time is over.
 struct CountedSignal {
-  signal: CondvarSignal,
+  /// Ends the sleep. A raise is counted before it, and the end of the time is not.
+  signal: Arc<CondvarSignal>,
   raises: Arc<AtomicUsize>,
+  asleep: Arc<AtomicBool>,
+  sleeps: Arc<AtomicUsize>,
   seen: Sender<Seen>,
 }
 
 impl WakeSignal for CountedSignal {
   fn notify(&self) {
     self.raises.fetch_add(1, Ordering::SeqCst);
+    self.asleep.store(false, Ordering::SeqCst);
     self.signal.notify();
   }
 
   fn wait(&self, max: Duration) -> bool {
+    self.sleeps.fetch_add(1, Ordering::SeqCst);
+    self.asleep.store(true, Ordering::SeqCst);
     // Nobody receives once the test has ended.
     self.seen.send(Seen::Sleeps(max)).ok();
     self.signal.wait(dilated(GIVE_UP))
@@ -95,28 +102,53 @@ impl ThreadSpawner for Threads {
 }
 
 /// A scheduler on a clock moved by hand, whose thread sleeps.
-struct Sleeping {
+pub(super) struct Sleeping {
   clock: Arc<ManualClock>,
-  scheduler: Arc<LightArrayRevolverScheduler>,
+  /// The one handle, until it is dropped.
+  scheduler: Option<Arc<LightArrayRevolverScheduler>>,
+  inner: Arc<SchedulerInner>,
+  signal: Arc<CondvarSignal>,
   raises: Arc<AtomicUsize>,
+  asleep: Arc<AtomicBool>,
+  sleeps: Arc<AtomicUsize>,
   seen: Receiver<Seen>,
+  ended: bool,
 }
 
 impl Sleeping {
-  fn start() -> Self {
+  pub(super) fn start() -> Self {
     let clock = Arc::new(ManualClock::new(0));
     let settings = SchedulerSettings::new(TICK);
     let scheduler = Arc::new(LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>));
-    let raises = Arc::new(AtomicUsize::new(0));
     let (sender, seen) = mpsc::channel();
-    let signal = CountedSignal { signal: CondvarSignal::new(), raises: Arc::clone(&raises), seen: sender.clone() };
+    let sleeping = Self {
+      clock,
+      inner: Arc::clone(&scheduler.inner),
+      scheduler: Some(scheduler),
+      signal: Arc::new(CondvarSignal::new()),
+      raises: Arc::new(AtomicUsize::new(0)),
+      asleep: Arc::new(AtomicBool::new(false)),
+      sleeps: Arc::new(AtomicUsize::new(0)),
+      seen,
+      ended: false,
+    };
+    let signal = CountedSignal {
+      signal: Arc::clone(&sleeping.signal),
+      raises: Arc::clone(&sleeping.raises),
+      asleep: Arc::clone(&sleeping.asleep),
+      sleeps: Arc::clone(&sleeping.sleeps),
+      seen: sender.clone(),
+    };
     let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(Threads(sender))));
     let signals = Signals(StdMutex::new(Some(signal)));
-    LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(threads), Some(&signals))
+    LightArrayRevolverScheduler::start_background(sleeping.scheduler(), Arc::new(threads), Some(&signals))
       .expect("the thread starts");
-    let sleeping = Self { clock, scheduler, raises, seen };
     sleeping.expect_next(&Seen::Sleeps(TICK));
     sleeping
+  }
+
+  pub(super) fn scheduler(&self) -> &Arc<LightArrayRevolverScheduler> {
+    self.scheduler.as_ref().expect("the scheduler is not dropped")
   }
 
   fn expect_next(&self, expected: &Seen) {
@@ -125,46 +157,81 @@ impl Sleeping {
   }
 
   /// Lets the sleep of the thread end after `time`, and waits for the next one.
-  fn sleep_ends_after(&self, time: Duration) {
+  pub(super) fn sleep_ends_after(&self, time: Duration) {
     self.clock.advance(time);
-    self.scheduler.inner.wake_driver();
+    self.signal.notify();
     self.expect_next(&Seen::Sleeps(TICK));
   }
 
-  fn queued(&self) -> usize {
-    self.scheduler.inner.queue.with(|queue| queue.len())
+  pub(super) fn close(&mut self) {
+    self.scheduler().close();
+    self.await_end();
+  }
+
+  /// Drops the one handle of the scheduler.
+  pub(super) fn drop_scheduler(&mut self) {
+    drop(self.scheduler.take());
+    self.await_end();
+  }
+
+  /// Waits for the end of the thread, unless its sleep goes on.
+  fn await_end(&mut self) {
+    if !self.ended && !self.is_asleep() {
+      self.expect_next(&Seen::Ends);
+      self.ended = true;
+    }
+  }
+
+  pub(super) fn is_asleep(&self) -> bool {
+    self.asleep.load(Ordering::SeqCst)
+  }
+
+  pub(super) fn has_ended(&self) -> bool {
+    self.ended
+  }
+
+  pub(super) fn raises(&self) -> usize {
+    self.raises.load(Ordering::SeqCst)
+  }
+
+  pub(super) fn sleeps(&self) -> usize {
+    self.sleeps.load(Ordering::SeqCst)
+  }
+
+  pub(super) fn queued(&self) -> usize {
+    self.inner.queue.with(|queue| queue.len())
   }
 }
 
 #[test]
 fn a_scheduling_call_leaves_the_sleeping_thread_alone_and_close_ends_its_sleep() {
-  let sleeping = Sleeping::start();
+  let mut sleeping = Sleeping::start();
   let task = || Arc::new(FnSchedulerTask::new(|| {}));
   let executor = || Arc::new(InlineTaskExecutor::new());
-  let scheduler = &sleeping.scheduler;
+  let scheduler = sleeping.scheduler();
   scheduler.schedule_once(TICK, task(), executor()).expect("schedule once");
   scheduler.schedule_with_fixed_delay(TICK, TICK, task(), executor()).expect("schedule with a fixed delay");
   scheduler.schedule_at_fixed_rate(TICK, TICK, task(), executor()).expect("schedule at a fixed rate");
-  assert_eq!(sleeping.raises.load(Ordering::SeqCst), 0, "the tasks wait for the next tick");
+  assert_eq!(sleeping.raises(), 0, "the tasks wait for the next tick");
   assert_eq!(sleeping.queued(), 3);
 
-  scheduler.close();
-  assert_eq!(sleeping.raises.load(Ordering::SeqCst), 1);
-  sleeping.expect_next(&Seen::Ends);
+  sleeping.close();
+  assert_eq!(sleeping.raises(), 1);
+  assert!(sleeping.has_ended());
 }
 
 #[test]
 fn a_task_scheduled_during_a_sleep_counts_its_delay_from_the_end_of_the_sleep() {
-  let sleeping = Sleeping::start();
+  let mut sleeping = Sleeping::start();
   let fired = Arc::new(AtomicBool::new(false));
   let seen = Arc::clone(&fired);
   let task = Arc::new(FnSchedulerTask::new(move || seen.store(true, Ordering::SeqCst)));
-  sleeping.scheduler.schedule_once(TICK, task, Arc::new(InlineTaskExecutor::new())).expect("schedule once");
+  sleeping.scheduler().schedule_once(TICK, task, Arc::new(InlineTaskExecutor::new())).expect("schedule once");
 
   for (queued, has_fired) in [(0, false), (0, true)] {
     assert!(!fired.load(Ordering::SeqCst));
     sleeping.sleep_ends_after(TICK);
     assert_eq!((sleeping.queued(), fired.load(Ordering::SeqCst)), (queued, has_fired));
   }
-  sleeping.scheduler.close();
+  sleeping.close();
 }
