@@ -85,7 +85,10 @@ fn eventually_shutdown_when_used_after_system_terminate() {
 
   system.close().expect("the system closes");
   let (done, finished) = mpsc::channel();
-  system.execution_context().execute(Box::new(move || done.send("Done").unwrap()));
+  system
+    .execution_context()
+    .execute(Box::new(move || done.send("Done").unwrap()))
+    .expect("the executor takes the task");
   let settings = TestKitSettings::from_system(&system);
   finished
     .recv_timeout(settings.dilated(Duration::from_secs(1)))
@@ -147,9 +150,12 @@ impl KeptDispatcher {
   /// and waits for the threads to end.
   fn runs_a_task_and_shuts_down(&self, end: End) {
     let (done, finished) = mpsc::channel();
-    self.context.execute(Box::new(move || {
-      done.send(thread::current().name().unwrap_or("").to_string()).unwrap();
-    }));
+    self
+      .context
+      .execute(Box::new(move || {
+        done.send(thread::current().name().unwrap_or("").to_string()).unwrap();
+      }))
+      .expect("the executor takes the task");
     let ran_on = finished.recv_timeout(self.settings.dilated(Duration::from_secs(1))).expect("the task runs");
     assert!(ran_on.starts_with(DROPPED_SYSTEM), "{end:?}: ran on {ran_on}");
     assert!(self.threads_end(), "{end:?}: threads left: {}", self.threads());
@@ -208,10 +214,13 @@ fn a_running_task_keeps_a_dispatcher_that_nobody_else_holds() {
   let kept = KeptDispatcher::after(End::Dropped, POOL, register);
   let (begin, begun) = mpsc::channel::<()>();
   let (done, finished) = mpsc::channel();
-  kept.context.execute(Box::new(move || {
-    begun.recv().unwrap();
-    done.send(()).unwrap();
-  }));
+  kept
+    .context
+    .execute(Box::new(move || {
+      begun.recv().unwrap();
+      done.send(()).unwrap();
+    }))
+    .expect("the executor takes the task");
 
   let KeptDispatcher { context, factory, settings } = kept;
   drop(context);

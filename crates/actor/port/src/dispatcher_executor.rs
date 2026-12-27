@@ -27,8 +27,7 @@ mod tests;
 ///
 /// Plays the part of the `ExecutorService` behind Pekko's `Dispatcher`
 /// (`Dispatcher.scala:146-171`): the kernel decides when a mailbox runs, and
-/// the adaptor decides on which thread. Unlike the kernel's `TaskExecutor`
-/// (Pekko's `ExecutionContext`), it may refuse a task, as
+/// the adaptor decides on which thread. It may refuse a task, as
 /// `RejectedExecutionException` does, and hands the task back so that the
 /// dispatcher can try it once more. When it gets no thread, it may keep the task
 /// and say so ([`ExecutionFailure::NoThread`]).

@@ -65,10 +65,13 @@ fn system_with_two_dispatchers(name: &str) -> ActorSystem {
 fn block_default_dispatcher(system: &ActorSystem) -> Sender<()> {
   let (entered_tx, entered_rx) = mpsc::channel();
   let (release_tx, release_rx) = mpsc::channel::<()>();
-  system.execution_context().execute(Box::new(move || {
-    entered_tx.send(()).ok();
-    release_rx.recv().ok();
-  }));
+  system
+    .execution_context()
+    .execute(Box::new(move || {
+      entered_tx.send(()).ok();
+      release_rx.recv().ok();
+    }))
+    .expect("the executor takes the task");
   entered_rx.recv_timeout(dilated(LIMIT)).expect("default dispatcher thread must be occupied");
   release_tx
 }

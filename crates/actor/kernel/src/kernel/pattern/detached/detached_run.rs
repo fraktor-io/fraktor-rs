@@ -23,12 +23,11 @@ use core::task::{Context, Poll};
 
 use fraktor_actor_kernel_domain::pattern::detached::{PollEnd, RunPhase};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::PanicPayload;
 
 use super::detached_outcome::DetachedOutcome;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::execution_context::{offer, report_panic, report_panic_of, Detour, Offer, PendingWork};
+use crate::kernel::execution_context::{offer, report_panic_of, Detour, Offer, PendingWork, SubmitFailure};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind};
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, SpinLockFactory, Weak};
 
@@ -260,12 +259,12 @@ impl<F: Detachable> PollTurn<F> {
   /// step of a Scala `Future` fails that its execution context refuses
   /// (`Dispatcher.scala:103-118`). Returns what is left to do. A refusal of work that
   /// has ended meanwhile is only reported.
-  fn refuse(mut self, refusal: PanicPayload) -> Option<Remains<F>> {
+  fn refuse(mut self, refusal: SubmitFailure) -> Option<Remains<F>> {
     let run = self.run.take()?;
     if let Some(work) = run.release() {
-      return Some(run.remains(work, Some(Err(ActorError::from_panic_payload(refusal)))));
+      return Some(run.remains(work, Some(Err(refusal.into_error()))));
     }
-    report_panic(refusal, &run.dispatcher);
+    refusal.report_to(&run.dispatcher);
     None
   }
 }

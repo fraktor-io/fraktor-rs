@@ -73,7 +73,7 @@ impl Names {
   }
 
   fn on(&self, context: &Arc<dyn TaskExecutor>) -> String {
-    context.execute(self.task());
+    context.execute(self.task()).expect("the executor takes the task");
     self.next()
   }
 }

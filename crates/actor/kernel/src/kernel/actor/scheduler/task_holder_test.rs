@@ -17,6 +17,7 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::any::Any;
+use fraktor_actor_port::{thread::NoThread, ExecutionFailure, RejectedExecution, Runnable};
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -49,8 +50,9 @@ impl RecordingExecutor {
 }
 
 impl TaskExecutor for RecordingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.submitted.lock().push(task);
+    Ok(())
   }
 }
 
@@ -188,8 +190,9 @@ struct CauseRecordingExecutor {
 }
 
 impl TaskExecutor for CauseRecordingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure_with_cause(
@@ -266,4 +269,71 @@ fn cancellation_handle_preserves_is_cancelled_after_holder_drops() {
   drop(holder);
   assert!(handle.is_cancelled());
   assert!(!handle.cancel());
+}
+
+/// The text of a failure and the type of its cause.
+type Reported = (Option<String>, &'static str);
+
+/// How an executor fails.
+type Fails = fn(Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure>;
+
+/// Fails to run any task, and records what it has to report.
+struct FailingExecutor {
+  fails: Fails,
+  reported: Mutex<Vec<Reported>>,
+}
+
+impl TaskExecutor for FailingExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    (self.fails)(task)
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    _cause: Option<Box<dyn Any + Send>>,
+  ) {
+    self.reported.lock().push((message.map(String::from), cause_type));
+  }
+}
+
+/// Runs the body and reports that it ended.
+struct PassingCatcher;
+
+impl FailureCatcher for PassingCatcher {
+  fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
+    body();
+    RunOutcome::Completed
+  }
+}
+
+/// `LightArrayRevolverScheduler.scala:403-414, 426-432`: the timer thread gives the
+/// exception of `execute` to `reportFailure` and goes on.
+#[test]
+fn a_failure_of_the_executor_is_reported_to_it_when_a_task_is_due_or_cancelled() {
+  let rejects = (
+    (|task| Err(RejectedExecution::new(Runnable::from_boxed(task)).into())) as Fails,
+    "the executor refused the task",
+    any::type_name::<RejectedExecution>(),
+  );
+  let lacks_threads = (
+    (|_| Err(NoThread::new("none is left".into()).into())) as Fails,
+    "unable to start a thread: none is left",
+    any::type_name::<NoThread>(),
+  );
+  let catcher: Arc<dyn FailureCatcher> = Arc::new(PassingCatcher);
+  for (fails, text, cause_type) in [rejects, lacks_threads] {
+    for catcher in [None, Some(&catcher)] {
+      let executor = Arc::new(FailingExecutor { fails, reported: Mutex::default() });
+      let holder = || {
+        let task = Arc::new(FnSchedulerTask::new(|| panic!("no executor runs the task")));
+        TaskHolder::new(task, 1, Arc::clone(&executor) as Arc<dyn TaskExecutor>).with_catcher(catcher.cloned())
+      };
+      assert!(!holder().execute_task_with_catcher(None), "the task did not get to its executor");
+      assert!(holder().cancel(), "the task is cancelled all the same");
+      let report = (Some(String::from(text)), cause_type);
+      assert_eq!(executor.reported.lock().as_slice(), [report.clone(), report]);
+    }
+  }
 }

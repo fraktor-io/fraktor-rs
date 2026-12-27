@@ -68,7 +68,10 @@ fn a_task_of_the_execution_context_runs_while_the_actor_processes_its_message() 
   let actor = kit.spawn(Behaviors::receive(
     move |ctx: &mut dyn ActorContext<ActorRef<(ThreadId, ThreadId)>>, reply_to: ActorRef<(ThreadId, ThreadId)>| {
       let (started, task) = mpsc::channel();
-      ctx.execution_context().execute(Box::new(move || started.send(thread::current().id()).unwrap()));
+      ctx
+        .execution_context()
+        .execute(Box::new(move || started.send(thread::current().id()).unwrap()))
+        .expect("the executor takes the task");
       let task_thread = task.recv_timeout(timeout).expect("the task runs while the actor waits for it");
       reply_to.tell((thread::current().id(), task_thread));
       Behaviors::same()
@@ -92,10 +95,13 @@ fn a_task_of_the_execution_context_runs_after_the_actor_has_stopped() {
 
   let actor = kit.spawn(Behaviors::receive(move |ctx: &mut dyn ActorContext<Receiver<()>>, latch: Receiver<()>| {
     let probe_ref = probe_ref.clone();
-    ctx.execution_context().execute(Box::new(move || {
-      latch.recv_timeout(timeout).expect("the test opens the latch");
-      probe_ref.tell("the task has run");
-    }));
+    ctx
+      .execution_context()
+      .execute(Box::new(move || {
+        latch.recv_timeout(timeout).expect("the test opens the latch");
+        probe_ref.tell("the task has run");
+      }))
+      .expect("the executor takes the task");
     Behaviors::stopped()
   }));
 

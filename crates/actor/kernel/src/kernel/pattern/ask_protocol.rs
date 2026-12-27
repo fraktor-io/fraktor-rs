@@ -58,6 +58,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
+use crate::kernel::execution_context::submit;
 use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary, ShardBoundary, SharedTables};
 use crate::kernel::message::Message;
@@ -344,7 +345,9 @@ fn dispatch_on_target(
   match tables {
     | Some(tables) => {
       let executor = if always_async { tables.execution_context() } else { tables.default_task_executor() };
-      ignore_unwind(|| executor.execute(Box::new(job)));
+      if let Err(failure) = submit(&executor, Box::new(job)) {
+        failure.report_to(&executor);
+      }
     },
     | None => ignore_unwind(job),
   }

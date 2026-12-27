@@ -502,7 +502,9 @@ impl SharedTables {
         });
         drop(removed);
         match error {
-          | ScheduleError::DelayTooLong(_) | ScheduleError::InvalidPeriod(_) => Err(error),
+          | ScheduleError::DelayTooLong(_) | ScheduleError::InvalidPeriod(_) | ScheduleError::TaskRefused(_) => {
+            Err(error)
+          },
           | ScheduleError::SchedulerShutDown(_) => Ok(()),
         }
       },

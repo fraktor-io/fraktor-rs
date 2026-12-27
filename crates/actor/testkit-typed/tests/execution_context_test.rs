@@ -36,13 +36,16 @@ fn execution_context_runs_task_on_dispatcher_thread_without_blocking_caller() {
   let (release_tx, release_rx) = mpsc::channel::<()>();
   let (done_tx, done_rx) = mpsc::channel();
 
-  sys.execution_context().execute(Box::new(move || {
-    let worker_thread = thread::current().id();
-    let worker_name = thread::current().name().unwrap_or("").to_string();
-    started_tx.send((worker_thread, worker_name)).expect("send worker info");
-    release_rx.recv_timeout(TestKitSettings::new().dilated(Duration::from_secs(3))).expect("caller releases gate");
-    done_tx.send(()).expect("send completion");
-  }));
+  sys
+    .execution_context()
+    .execute(Box::new(move || {
+      let worker_thread = thread::current().id();
+      let worker_name = thread::current().name().unwrap_or("").to_string();
+      started_tx.send((worker_thread, worker_name)).expect("send worker info");
+      release_rx.recv_timeout(TestKitSettings::new().dilated(Duration::from_secs(3))).expect("caller releases gate");
+      done_tx.send(()).expect("send completion");
+    }))
+    .expect("the executor takes the task");
 
   let (worker_thread, worker_name) =
     started_rx.recv_timeout(TestKitSettings::new().dilated(Duration::from_secs(3))).expect("task started off-thread");
@@ -71,7 +74,10 @@ fn execution_context_catches_task_panic_and_reports_task_invocation_error() {
     });
   assert!(sys.classic().event_stream().subscribe(Some(listener), EventClass::of::<Error>()));
 
-  sys.execution_context().execute(Box::new(|| panic!("boom from execution context")));
+  sys
+    .execution_context()
+    .execute(Box::new(|| panic!("boom from execution context")))
+    .expect("the executor takes the task");
 
   let (source, message) =
     errors_rx.recv_timeout(TestKitSettings::new().dilated(Duration::from_secs(3))).expect("panic reported as Error");

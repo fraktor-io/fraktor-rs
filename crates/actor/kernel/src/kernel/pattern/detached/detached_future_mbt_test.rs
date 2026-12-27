@@ -166,8 +166,9 @@ impl Loose {
 }
 
 impl TaskExecutor for Loose {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), ExecutionFailure> {
     assert!(self.0.take(Runnable::from_boxed(task)).is_ok(), "the executor refuses the task");
+    Ok(())
   }
 
   fn report_failure(&self, _message: Option<&str>) {

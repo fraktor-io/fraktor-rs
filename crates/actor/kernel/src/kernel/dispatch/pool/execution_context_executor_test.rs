@@ -23,7 +23,9 @@ use core::time::Duration;
 use std::panic::{self, panic_any, AssertUnwindSafe};
 use std::thread;
 
-use fraktor_actor_port::{DispatcherExecutor, Runnable, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{
+  DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+};
 use portable_atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
 
@@ -97,11 +99,12 @@ struct Stack {
 }
 
 impl TaskExecutor for Stack {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     let height = self.height.fetch_add(1, Ordering::AcqRel) + 1;
     self.highest.fetch_max(height, Ordering::AcqRel);
     task();
     self.height.fetch_sub(1, Ordering::AcqRel);
+    Ok(())
   }
 }
 
@@ -161,12 +164,13 @@ fn threads_that_ended_leave_nothing_behind() {
 struct Failing(Mutex<Vec<&'static str>>);
 
 impl TaskExecutor for Failing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     let failure = self.0.lock().pop();
     match failure {
       | Some(failure) => panic_any(failure),
       | None => task(),
     }
+    Ok(())
   }
 }
 
@@ -303,4 +307,62 @@ fn callers_without_a_name_are_one_caller() {
   handing.next(None).expect("the second waits").run();
   assert!(handing.next(None).is_none() && !handing.lists(None));
   assert_eq!(trail.ran().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), ["the first", "the second"]);
+}
+
+/// Refuses as many tasks as the test says, and runs the others in place.
+struct Refusing {
+  left: AtomicUsize,
+  reports: Mutex<Vec<Option<String>>>,
+}
+
+impl TaskExecutor for Refusing {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    if self.left.fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).is_ok() {
+      return Err(RejectedExecution::new(Runnable::from_boxed(task)).into());
+    }
+    task();
+    Ok(())
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    self.reports.lock().push(message.map(String::from));
+  }
+}
+
+fn refusing(left: usize) -> (Arc<Refusing>, ExecutionContextExecutor) {
+  let context = Arc::new(Refusing { left: AtomicUsize::new(left), reports: Mutex::default() });
+  let executor = ExecutionContextExecutor::new(Arc::clone(&context) as Arc<dyn TaskExecutor>, &SpinLockFactory);
+  (context, executor)
+}
+
+/// The exception of `ec.execute(command)` leaves the executor (`AbstractDispatcher.scala:618`),
+/// and the dispatcher tries the task again (`Dispatcher.scala:153-158`).
+#[test]
+fn a_refusal_of_the_context_comes_back_with_the_task() {
+  let ((context, executor), trail) = (refusing(1), Trail::default());
+  let refused = executor.execute(trail.task("mine"));
+  let Err(ExecutionFailure::Rejected(refused)) = refused else { panic!("the context refused the task") };
+  assert!(trail.ran().is_empty() && context.reports.lock().is_empty());
+  assert_eq!(listed(&executor), 0);
+
+  executor.execute(refused.into_task()).unwrap();
+  assert_eq!(trail.ran(), [("mine", context_id())]);
+}
+
+/// The call that submitted a waiting task has returned, so nobody else tries it again.
+#[test]
+fn a_waiting_task_is_handed_over_once_more_and_then_reported() {
+  for (refusals, ran, reports) in [(1, &["first", "second"][..], 0), (2, &["second"], 1)] {
+    let ((context, executor), trail) = (refusing(0), Trail::default());
+    let (inner, seen, armed) = (executor.clone(), trail.clone(), Arc::clone(&context));
+    let inside = Runnable::new(move || {
+      inner.execute(seen.task("first")).unwrap();
+      inner.execute(seen.task("second")).unwrap();
+      armed.left.store(refusals, Ordering::Release);
+    });
+    executor.execute(inside).unwrap();
+    assert_eq!(trail.ran().into_iter().map(|(name, _)| name).collect::<Vec<_>>(), ran);
+    assert_eq!(context.reports.lock().len(), reports);
+    assert_eq!(listed(&executor), 0);
+  }
 }

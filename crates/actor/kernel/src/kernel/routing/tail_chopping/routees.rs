@@ -26,7 +26,8 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::Status;
 use crate::kernel::draw_count::{draw, DrawCount};
-use crate::kernel::execution_host::{catch_unwind, resume_panic};
+use crate::kernel::execution_context::{submit, SubmitFailure};
+use crate::kernel::execution_host::resume_panic;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{AskTimeoutError, CustomRoutee, Routee, RouterDeliveryError};
@@ -169,13 +170,21 @@ struct Rounds {
 
 impl Rounds {
   /// Runs the first round. It has no delay, so the original hands it to the
-  /// router's dispatcher at once, and a refusal goes to the caller of `send`
-  /// (`LightArrayRevolverScheduler.scala:223-227`).
+  /// router's dispatcher at once (`LightArrayRevolverScheduler.scala:223-227`). A send
+  /// returns nothing here, so the dispatcher reports a refusal instead of throwing it to
+  /// the sender.
   fn start(self) {
     let (request, context) = (Arc::clone(&self.request), Arc::clone(&self.context));
-    if let Err(refusal) = catch_unwind(|| context.execute(Box::new(move || self.run()))) {
-      request.abandon();
-      resume_panic(refusal);
+    match submit(&context, Box::new(move || self.run())) {
+      | Ok(()) => {},
+      | Err(refusal @ SubmitFailure::Refused(_)) => {
+        request.abandon();
+        refusal.report_to(&context);
+      },
+      | Err(SubmitFailure::Unwound(payload)) => {
+        request.abandon();
+        resume_panic(payload);
+      },
     }
   }
 

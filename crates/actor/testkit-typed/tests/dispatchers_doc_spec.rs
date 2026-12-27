@@ -72,7 +72,7 @@ fn thread_of_child(kit: &ActorTestKit, spawner: &ActorRef<Spawn>, name: &str, pr
   let Dispatcher(dispatcher) = probe.receive_message();
   let thread = kit.create_test_probe::<String>();
   let reply_to = thread.actor_ref().clone();
-  dispatcher.execute(Box::new(move || reply_to.tell(thread_name())));
+  dispatcher.execute(Box::new(move || reply_to.tell(thread_name()))).expect("the executor takes the task");
   thread.receive_message()
 }
 

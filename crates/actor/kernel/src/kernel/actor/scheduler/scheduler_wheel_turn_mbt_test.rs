@@ -60,8 +60,8 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_all_rejected, dilated, pick_i64, rejected_as_named_with_start, ChannelBoundary};
-use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
+use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt";
 const SEED: &str = "0x3067";
@@ -128,8 +128,9 @@ enum Order {
 struct UnwindingExecutor;
 
 impl TaskExecutor for UnwindingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> StdResult<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure_with_cause(&self, _: Option<&str>, _: &'static str, _: Option<Box<dyn Any + Send>>) {

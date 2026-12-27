@@ -247,6 +247,7 @@ workspace = true
 fraktor-actor = { workspace = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-kernel-domain = { workspace = true }
+fraktor-actor-port = { workspace = true }
 fraktor-actor-typed = { workspace = true, features = ["blocking-api"] }
 fraktor-testkit = { workspace = true }
 regex-lite = "=0.1.9"
@@ -255,6 +256,5 @@ regex-lite = "=0.1.9"
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 tempfile = "3"
-fraktor-actor-port = { path = "../port" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

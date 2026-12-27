@@ -23,6 +23,7 @@ use portable_atomic::{AtomicI32, AtomicU8, Ordering};
 
 use super::wheel::WheelDue;
 use super::{Cancellable, SchedulerTask, TaskExecutor};
+use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
@@ -134,7 +135,7 @@ impl TaskHolder {
   }
 
   /// Attempts to transition `Pending -> Executed` and submit the task to its
-  /// [`TaskExecutor`], routing any panic from `execute` to
+  /// [`TaskExecutor`], routing any failure or panic of `execute` to
   /// `executor.report_failure_with_cause` (`LightArrayRevolverScheduler.scala:403-413`).
   pub(crate) fn execute_task_with_catcher(&self, catcher: Option<&Arc<dyn FailureCatcher>>) -> bool {
     if self.state.compare_exchange(STATE_PENDING, STATE_EXECUTED, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -214,17 +215,15 @@ fn catch_execute(
   task: Box<dyn FnOnce() + Send>,
 ) -> bool {
   let mut task = Some(task);
+  let mut refusal = None;
+  let mut hand_over = || {
+    if let Some(task) = task.take() {
+      refusal = executor.execute(task).err();
+    }
+  };
   let outcome = match catcher {
-    | Some(catcher) => catcher.run(&mut || {
-      if let Some(task) = task.take() {
-        executor.execute(task);
-      }
-    }),
-    | None => match catch_unwind(|| {
-      if let Some(task) = task.take() {
-        executor.execute(task);
-      }
-    }) {
+    | Some(catcher) => catcher.run(&mut hand_over),
+    | None => match catch_unwind(hand_over) {
       | Ok(()) => RunOutcome::Completed,
       | Err(payload) => RunOutcome::Failed {
         message: panic_message(payload.as_ref()),
@@ -233,6 +232,11 @@ fn catch_execute(
       },
     },
   };
+  if let Some(refusal) = refusal {
+    let (message, cause_type, cause) = SubmitFailure::Refused(refusal).into_parts();
+    executor.report_failure_with_cause(message.as_deref(), cause_type, Some(cause));
+    return false;
+  }
   match outcome {
     | RunOutcome::Completed => true,
     | RunOutcome::Failed { message, cause_type, payload } => {

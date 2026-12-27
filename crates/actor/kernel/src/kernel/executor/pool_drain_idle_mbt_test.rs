@@ -196,13 +196,17 @@ impl PoolDrainIdleDriver {
   /// Queues an internal task that stops on a worker thread that pops it.
   fn queue_task(&self) {
     let hold = Arc::clone(&self.task_hold);
-    self.executor.internal_task_executor().execute(Box::new(move || {
-      let taken = hold.lock().take();
-      if let Some((started, release)) = taken {
-        let _sent = started.send(());
-        let _released = release.recv();
-      }
-    }));
+    self
+      .executor
+      .internal_task_executor()
+      .execute(Box::new(move || {
+        let taken = hold.lock().take();
+        if let Some((started, release)) = taken {
+          let _sent = started.send(());
+          let _released = release.recv();
+        }
+      }))
+      .expect("the executor takes the task");
   }
 
   /// A worker thread drains the queue and keeps the task it popped in flight.

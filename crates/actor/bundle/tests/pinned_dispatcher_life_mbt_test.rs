@@ -26,7 +26,6 @@ use std::{
   collections::BTreeSet,
   fmt, io, mem,
   num::NonZeroUsize,
-  panic::{catch_unwind, AssertUnwindSafe},
   rc::Rc,
   result,
   sync::{
@@ -203,7 +202,7 @@ impl Scheduler for HeldScheduler {
     if delay == SHUTDOWN_TIMEOUT {
       self.0.change(|work| work.timers.push((task, executor)));
     } else if delay.is_zero() {
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     }
     Ok(Arc::new(NeverCancelled))
   }
@@ -364,7 +363,7 @@ impl World {
       // An error says that the walk is over, which lets the task end, too.
       ended.recv().ok();
     });
-    if catch_unwind(AssertUnwindSafe(|| dispatcher.execute(task))).is_err() {
+    if dispatcher.execute(task).is_err() {
       self.ran = Ran::Refused;
       return Ok(());
     }
@@ -380,7 +379,7 @@ impl World {
   fn timeout(&self) -> Result {
     let timer = self.shared.change(|work| (!work.timers.is_empty()).then(|| work.timers.remove(0)));
     let (task, executor) = timer.ok_or_else(|| io::Error::other("no shutdown waits"))?;
-    executor.execute(Box::new(move || task.run()));
+    executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     Ok(())
   }
 

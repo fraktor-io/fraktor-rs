@@ -559,7 +559,7 @@ impl Scheduler for SharedThreadedScheduler {
       // The limit of a logger's start must not pass at once.
       thread::sleep(delay);
       *tick_thread.lock().expect("lock tick_thread") = Some(thread::current().id());
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
       *tick_thread.lock().expect("lock tick_thread") = None;
     });
     Ok(Arc::new(DummyCancellable))
@@ -642,7 +642,7 @@ impl HandDrivenSuppliedScheduler {
   fn drive(&self) {
     let tasks: Vec<_> = self.pending.lock().expect("lock pending").drain(..).collect();
     for (task, executor) in tasks {
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     }
   }
 }

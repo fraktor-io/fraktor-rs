@@ -45,8 +45,9 @@ pub trait Scheduler: Any + Send + Sync {
   /// # Errors
   ///
   /// Returns [`ScheduleError::DelayTooLong`] when `delay` exceeds the range of
-  /// the scheduler, and [`ScheduleError::SchedulerShutDown`] once the scheduler
-  /// has shut down.
+  /// the scheduler, [`ScheduleError::SchedulerShutDown`] once the scheduler
+  /// has shut down, and [`ScheduleError::TaskRefused`] when `delay` is zero and
+  /// `executor` fails to run the task.
   fn schedule_once(
     &self,
     delay: Duration,
@@ -65,8 +66,9 @@ pub trait Scheduler: Any + Send + Sync {
   ///
   /// Returns [`ScheduleError::InvalidPeriod`] when `delay` is zero. Returns
   /// [`ScheduleError::DelayTooLong`] when `initial_delay` or `delay` exceeds
-  /// the range of the scheduler, and [`ScheduleError::SchedulerShutDown`] once
-  /// the scheduler has shut down.
+  /// the range of the scheduler, [`ScheduleError::SchedulerShutDown`] once
+  /// the scheduler has shut down, and [`ScheduleError::TaskRefused`] when
+  /// `initial_delay` is zero and `executor` fails to run the task.
   fn schedule_with_fixed_delay(
     &self,
     initial_delay: Duration,
@@ -86,8 +88,9 @@ pub trait Scheduler: Any + Send + Sync {
   ///
   /// Returns [`ScheduleError::InvalidPeriod`] when `interval` is zero. Returns
   /// [`ScheduleError::DelayTooLong`] when `initial_delay` or `interval` exceeds
-  /// the range of the scheduler, and [`ScheduleError::SchedulerShutDown`] once
-  /// the scheduler has shut down.
+  /// the range of the scheduler, [`ScheduleError::SchedulerShutDown`] once
+  /// the scheduler has shut down, and [`ScheduleError::TaskRefused`] when
+  /// `initial_delay` is zero and `executor` fails to run the task.
   fn schedule_at_fixed_rate(
     &self,
     initial_delay: Duration,

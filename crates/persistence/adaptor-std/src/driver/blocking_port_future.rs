@@ -17,7 +17,7 @@
 //! Lazy blocking-I/O future that runs file storage work on a dispatcher of the actor system, or in place.
 
 use std::{
-  any::Any,
+  any::{self, Any},
   future::Future,
   mem,
   panic::{self, AssertUnwindSafe},
@@ -27,6 +27,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_port::{thread::NoThread, ExecutionFailure};
 
 #[cfg(test)]
 #[path = "blocking_port_future_test.rs"]
@@ -166,9 +167,16 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         let slot = Arc::new(Slot::new(cx.waker().clone()));
         this.phase = FuturePhase::InFlight(Arc::clone(&slot));
         let job = Job { work: Some((action, on_failure)), slot };
-        // A dispatcher of the system logs a refusal, drops the job, and panics. The dropped job has
-        // completed the slot, so the panic goes no further than the failed future.
-        panic::catch_unwind(AssertUnwindSafe(|| executor.execute(Box::new(move || job.run())))).ok();
+        match executor.execute(Box::new(move || job.run())) {
+          | Ok(()) => {},
+          // A dispatcher of the system has logged the refusal. The drop of the job fails the future.
+          | Err(ExecutionFailure::Rejected(refused)) => drop(refused),
+          // The dispatcher keeps the job and has logged nothing. The future waits for a later thread.
+          | Err(ExecutionFailure::NoThread(refused)) => {
+            let message = refused.to_string();
+            executor.report_failure_with_cause(Some(&message), any::type_name::<NoThread>(), Some(Box::new(refused)));
+          },
+        }
         Poll::Pending
       },
       | FuturePhase::InPlace { action, on_failure } => Poll::Ready(run_caught(action, on_failure)),

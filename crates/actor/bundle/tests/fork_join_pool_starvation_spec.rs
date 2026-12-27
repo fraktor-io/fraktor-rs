@@ -212,10 +212,12 @@ fn not_starve_tasks_handed_to_the_dispatcher_under_high_internal_traffic() {
 
   for iteration in 0..ITERATIONS {
     let (threads, ran) = (Arc::clone(&threads), ran.clone());
-    context.execute(Box::new(move || {
-      threads.report();
-      ran.send(iteration).unwrap();
-    }));
+    context
+      .execute(Box::new(move || {
+        threads.report();
+        ran.send(iteration).unwrap();
+      }))
+      .expect("the executor takes the task");
     assert_eq!(received.recv_timeout(limit()), Ok(iteration), "the busy actors starve the task");
   }
   assert_only_pool_threads(&threads);

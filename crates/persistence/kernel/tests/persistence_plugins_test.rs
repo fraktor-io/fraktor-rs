@@ -706,10 +706,14 @@ fn a_bounded_default_mailbox_loses_no_plugin_completion() {
   let (busy, held) = channel();
   let (resume, released) = channel::<()>();
   let limit = factor.dilated(Duration::from_secs(5));
-  system.dispatcher_execution_context(DEFAULT_DISPATCHER_ID).expect("dispatcher").execute(Box::new(move || {
-    busy.send(()).expect("the test waits");
-    released.recv_timeout(limit).expect("the test goes on");
-  }));
+  system
+    .dispatcher_execution_context(DEFAULT_DISPATCHER_ID)
+    .expect("dispatcher")
+    .execute(Box::new(move || {
+      busy.send(()).expect("the test waits");
+      released.recv_timeout(limit).expect("the test goes on");
+    }))
+    .expect("the executor takes the task");
   arrives(&held, "the thread is busy");
   for call in [1, 3] {
     store.release(call, true);

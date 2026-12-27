@@ -16,10 +16,11 @@
 
 //! The idle timer and the quarantine timer of an association (`Association.scala:205-207`, `649-692`, `749-752`).
 
+use alloc::string::ToString;
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
-  actor::scheduler::{Cancellable, FnSchedulerTask, Scheduler, TaskExecutor},
+  actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError, Scheduler, TaskExecutor},
   sync::{Arc, SpinLockFactory},
 };
 use fraktor_actor_port::sync::LockFactory;
@@ -101,11 +102,8 @@ impl AssociationTimers {
         tick(&*association);
       }
     });
-    // A scheduler that has closed goes with its system, and nothing is left to stop.
-    let Ok(task) = scheduler.schedule_with_fixed_delay(initial_delay, delay, Arc::new(task), Arc::clone(executor))
-    else {
-      return;
-    };
+    let task = scheduler.schedule_with_fixed_delay(initial_delay, delay, Arc::new(task), Arc::clone(executor));
+    let Some(task) = booked_or_reported(task, executor) else { return };
     // Another thread did the same thing and won, or cancelled the timer.
     cancel(self.booked.with(|booked| booked.idle.keep(task, cancellations)));
   }
@@ -128,7 +126,8 @@ impl AssociationTimers {
         stop(&*association);
       }
     });
-    let Ok(task) = scheduler.schedule_once(delay, Arc::new(task), Arc::clone(executor)) else { return };
+    let task = scheduler.schedule_once(delay, Arc::new(task), Arc::clone(executor));
+    let Some(task) = booked_or_reported(task, executor) else { return };
     // The timer that another thread booked later stays.
     cancel(self.booked.with(|booked| booked.quarantined.keep(task, cancellations)));
   }
@@ -146,6 +145,19 @@ impl AssociationTimers {
     self.cancel_idle();
     self.cancel_quarantined();
   }
+}
+
+/// Returns the task that a scheduler booked. `executor` reports that it did not take the
+/// task of a timer without a delay. A scheduler that has closed goes with its system, and
+/// nothing is left to stop.
+fn booked_or_reported(
+  booked: Result<Arc<dyn Cancellable>, ScheduleError>,
+  executor: &Arc<dyn TaskExecutor>,
+) -> Option<Arc<dyn Cancellable>> {
+  if let Err(error @ ScheduleError::TaskRefused(_)) = &booked {
+    executor.report_failure(Some(&error.to_string()));
+  }
+  booked.ok()
 }
 
 fn cancel(task: Option<Arc<dyn Cancellable>>) {

@@ -253,7 +253,7 @@ fn a_scatter_gather_timeout_completes_on_the_thread_of_the_scheduler() {
     handed = held.hand_over();
   }
   for Booked { task, executor, .. } in handed {
-    executor.execute(Box::new(move || task.run()));
+    executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
   }
 
   assert_eq!(replied.recv_timeout(limit).expect("the timeout comes"), (true, thread::current().id()));

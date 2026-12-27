@@ -18,7 +18,7 @@
 //! Apache Pekko's `LightArrayRevolverScheduler`.
 
 use alloc::boxed::Box;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::any::type_name;
 use core::mem;
@@ -202,9 +202,11 @@ impl SchedulerInner {
       if self.is_closed() {
         return Err(ScheduleError::SchedulerShutDown(String::from(SHUTDOWN_MESSAGE)));
       }
-      executor.execute(Box::new(move || {
-        task.run();
-      }));
+      executor
+        .execute(Box::new(move || {
+          task.run();
+        }))
+        .map_err(|failure| ScheduleError::TaskRefused(failure.to_string()))?;
       return Ok(Arc::from(Box::new(NotCancellable::new()) as Box<dyn Cancellable>));
     }
     if self.is_closed() {

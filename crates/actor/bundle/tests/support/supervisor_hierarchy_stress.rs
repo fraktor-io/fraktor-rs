@@ -397,7 +397,7 @@ impl ManualWorkScheduler {
     };
     let ran = !due.is_empty();
     for entry in due {
-      entry.executor.execute(Box::new(move || entry.task.run()));
+      entry.executor.execute(Box::new(move || entry.task.run())).expect("the executor takes the task");
     }
     ran
   }
@@ -419,7 +419,7 @@ impl Scheduler for ManualWorkScheduler {
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     let cancel = Arc::new(ManualWorkFlag(AtomicBool::new(false)));
     if delay.is_zero() {
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
       return Ok(cancel);
     }
     let mut state = self.state.lock().expect("scheduler lock");

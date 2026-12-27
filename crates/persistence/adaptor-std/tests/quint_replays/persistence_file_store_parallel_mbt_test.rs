@@ -19,6 +19,7 @@
 //! `LocalSnapshotStore` (#2479), with named-divergence negative controls for single-worker
 //! regressions.
 
+use fraktor_actor_port::ExecutionFailure;
 use std::{
   cell::RefCell,
   env, fmt, fs, io,
@@ -639,14 +640,14 @@ impl SlowDisk {
 }
 
 impl TaskExecutor for SlowDisk {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     if self.stalls_next.swap(false, Ordering::SeqCst) {
       self.inner.execute(Box::new(move || {
         thread::sleep(dilated(Duration::from_millis(300)));
         task();
-      }));
+      }))
     } else {
-      self.inner.execute(task);
+      self.inner.execute(task)
     }
   }
 }
@@ -692,8 +693,9 @@ impl OneThread {
 }
 
 impl TaskExecutor for OneThread {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.0.send(task).expect("the thread runs");
+    Ok(())
   }
 }
 

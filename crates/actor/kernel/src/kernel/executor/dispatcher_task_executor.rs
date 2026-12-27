@@ -32,7 +32,7 @@ use crate::kernel::dispatch::DispatchFailureReporting;
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::{sync::LockFactory, ExecutionFailure};
 
 #[cfg(test)]
 #[path = "dispatcher_task_executor_test.rs"]
@@ -96,11 +96,12 @@ impl DispatcherTaskExecutor {
 }
 
 impl TaskExecutor for DispatcherTaskExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     if self.dispatcher.takes_scheduled_work() {
-      self.dispatcher.execute(task);
+      self.dispatcher.execute(task)
     } else {
       self.dispatcher.invocation(task).run();
+      Ok(())
     }
   }
 

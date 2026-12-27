@@ -20,6 +20,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use fraktor_actor_port::ExecutionFailure;
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use spin::Mutex;
@@ -49,8 +50,9 @@ impl Threads {
 }
 
 impl TaskExecutor for Threads {
-  fn execute(&self, job: Job) {
+  fn execute(&self, job: Job) -> Result<(), ExecutionFailure> {
     (self.does)(self, job);
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {

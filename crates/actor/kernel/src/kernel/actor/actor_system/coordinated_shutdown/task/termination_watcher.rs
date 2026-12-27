@@ -27,7 +27,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, SchedulerTask};
+use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, ScheduleError, SchedulerTask};
 use crate::kernel::actor::Terminated;
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutError;
@@ -80,18 +80,27 @@ fn arm_timeout(system: &WeakActorSystem, actor: &ActorRef, timeout: Duration, wa
     "Actor [{actor}] termination timed out after [{} milliseconds] during coordinated shutdown",
     timeout.as_millis()
   );
+  let timed_out = TimeoutError::new(message);
+  let cause = timed_out.clone();
   let task = Arc::from(Box::new(FnSchedulerTask::new(move || {
-    settle(&expired, Err(TimeoutError::new(message.clone())));
+    settle(&expired, Err(cause.clone()));
   })) as Box<dyn SchedulerTask>);
-  if let Ok(timer) = system.scheduler().schedule_once(timeout, task, system.default_task_executor()) {
-    let refused =
-      waiter.with(|waiting| if waiting.outcome.is_none() { Err(waiting.timer.replace(timer)) } else { Ok(timer) });
-    match refused {
-      | Ok(timer) => {
-        timer.cancel();
-      },
-      | Err(replaced) => drop(replaced),
-    }
+  match system.scheduler().schedule_once(timeout, task, system.default_task_executor()) {
+    | Ok(timer) => {
+      let unused =
+        waiter.with(|waiting| if waiting.outcome.is_none() { Err(waiting.timer.replace(timer)) } else { Ok(timer) });
+      match unused {
+        | Ok(timer) => {
+          timer.cancel();
+        },
+        | Err(replaced) => drop(replaced),
+      }
+    },
+    // A timeout of zero has passed, although no dispatcher ran its task.
+    | Err(ScheduleError::TaskRefused(_)) => {
+      settle(waiter, Err(timed_out));
+    },
+    | Err(_) => {},
   }
 }
 

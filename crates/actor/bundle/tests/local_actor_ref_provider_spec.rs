@@ -207,10 +207,14 @@ fn creates_only_one_instance_with_a_specific_address_in_a_concurrent_environment
     let (outcome, outcomes) = mpsc::channel();
     for _ in 0..4 {
       let (system, user, address, outcome) = (system.clone(), user.clone(), address.clone(), outcome.clone());
-      spec.system().execution_context().execute(Box::new(move || {
-        let strategy = SupervisorStrategy::default_strategy();
-        outcome.send(system.try_spawn_child(&user, Props::empty(), Some(&address), strategy)).unwrap();
-      }));
+      spec
+        .system()
+        .execution_context()
+        .execute(Box::new(move || {
+          let strategy = SupervisorStrategy::default_strategy();
+          outcome.send(system.try_spawn_child(&user, Props::empty(), Some(&address), strategy)).unwrap();
+        }))
+        .expect("the executor takes the task");
     }
 
     let actors: Vec<_> = (0..4).map(|_| outcomes.recv_timeout(limit).expect("a creation ends in time")).collect();

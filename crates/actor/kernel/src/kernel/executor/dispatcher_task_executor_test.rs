@@ -126,7 +126,7 @@ fn runs_submitted_work_inline_without_threads() {
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
 
-  executor.execute(Box::new(move || *flag.lock() = true));
+  executor.execute(Box::new(move || *flag.lock() = true)).expect("the executor takes the task");
 
   assert!(*ran.lock());
 }
@@ -135,9 +135,11 @@ fn runs_submitted_work_inline_without_threads() {
 fn inline_panic_logs_one_error_with_cause() {
   let (executor, sink) = executor_with_sink();
 
-  executor.execute(Box::new(|| {
-    panic!("scheduled task boom");
-  }));
+  executor
+    .execute(Box::new(|| {
+      panic!("scheduled task boom");
+    }))
+    .expect("the executor takes the task");
 
   let events = sink.events.lock();
   assert_eq!(events.len(), 1);

@@ -80,34 +80,38 @@ fn handle(record: &Record, ctx: &mut dyn ActorContext<Input>, input: Input) {
   match input {
     | Input::Message => {
       let (one, nested, same_context) = (record.task("one"), record.task("nested"), Arc::clone(&context));
-      context.execute(Box::new(move || {
-        one();
-        same_context.execute(nested);
-      }));
-      context.execute(record.task("two"));
+      context
+        .execute(Box::new(move || {
+          one();
+          same_context.execute(nested).expect("the executor takes the task");
+        }))
+        .expect("the executor takes the task");
+      context.execute(record.task("two")).expect("the executor takes the task");
     },
     | Input::FailMessage => {
-      context.execute(record.task("late"));
+      context.execute(record.task("late")).expect("the executor takes the task");
       panic::resume_unwind(Box::new("the message fails"));
     },
     | Input::FailTask => {
       let boom = record.task("boom");
-      context.execute(Box::new(move || {
-        boom();
-        panic::resume_unwind(Box::new("the task fails"));
-      }));
-      context.execute(record.task("late"));
+      context
+        .execute(Box::new(move || {
+          boom();
+          panic::resume_unwind(Box::new("the task fails"));
+        }))
+        .expect("the executor takes the task");
+      context.execute(record.task("late")).expect("the executor takes the task");
     },
     | Input::SpawnChild => {
-      context.execute(record.task("parent"));
+      context.execute(record.task("parent")).expect("the executor takes the task");
       let record = record.clone();
       ctx.spawn_anonymous(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
-        ctx.execution_context().execute(record.task("child"));
+        ctx.execution_context().execute(record.task("child")).expect("the executor takes the task");
         Behaviors::empty()
       }));
     },
     | Input::SpawnAdapter => {
-      context.execute(record.task("parent"));
+      context.execute(record.task("parent")).expect("the executor takes the task");
       ctx.spawn_message_adapter(|(): ()| Input::Message);
     },
   }
@@ -115,7 +119,7 @@ fn handle(record: &Record, ctx: &mut dyn ActorContext<Input>, input: Input) {
 
 fn behavior(record: Record) -> Behavior<Input> {
   Behaviors::setup(move |ctx: &mut dyn ActorContext<Input>| {
-    ctx.execution_context().execute(record.task("start"));
+    ctx.execution_context().execute(record.task("start")).expect("the executor takes the task");
     record.note("turn");
     let (on_message, on_signal) = (record.clone(), record.clone());
     Behaviors::receive_with_signal(
@@ -128,7 +132,7 @@ fn behavior(record: Record) -> Behavior<Input> {
         if matches!(signal, Signal::PostStop) {
           on_signal.note("postStop");
         } else {
-          ctx.execution_context().execute(on_signal.task("late"));
+          ctx.execution_context().execute(on_signal.task("late")).expect("the executor takes the task");
           on_signal.note("turn");
         }
         Behaviors::same()

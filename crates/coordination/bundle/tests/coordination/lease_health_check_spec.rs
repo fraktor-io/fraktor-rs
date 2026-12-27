@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::{
   },
   routing::AskTimeoutError,
 };
+use fraktor_actor_port::ExecutionFailure;
 use fraktor_coordination::lease::{
   config::{CoordinationSetup, HeartbeatInterval, LeaseConfig},
   LeaseError, LeaseHealthCheck, LeaseSettings,
@@ -168,8 +169,9 @@ impl HeldTasks {
 }
 
 impl TaskExecutor for HeldTasks {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.0.lock().expect("tasks").push(task);
+    Ok(())
   }
 }
 

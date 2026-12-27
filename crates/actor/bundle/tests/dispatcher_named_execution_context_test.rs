@@ -73,9 +73,11 @@ fn refusal(name: &str, dispatchers: Dispatchers) -> String {
 fn thread_of_a_task(system: &ActorSystem, id: &str) -> String {
   let context = system.dispatcher_execution_context(id).expect("an execution context");
   let (ran, on) = mpsc::channel();
-  context.execute(Box::new(move || {
-    ran.send(thread::current().name().unwrap_or_default().to_string()).expect("the test waits");
-  }));
+  context
+    .execute(Box::new(move || {
+      ran.send(thread::current().name().unwrap_or_default().to_string()).expect("the test waits");
+    }))
+    .expect("the executor takes the task");
   on.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(3))).expect("the task ran")
 }
 
@@ -100,16 +102,20 @@ fn a_pinned_dispatcher_runs_its_tasks_on_a_dedicated_single_thread_executor() {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
 
   let (tx1, rx1) = mpsc::channel();
-  context.execute(Box::new(move || {
-    tx1.send((thread::current().id(), thread::current().name().unwrap_or_default().to_string())).expect("wait");
-  }));
+  context
+    .execute(Box::new(move || {
+      tx1.send((thread::current().id(), thread::current().name().unwrap_or_default().to_string())).expect("wait");
+    }))
+    .expect("the executor takes the task");
   let (first_id, first_name) = rx1.recv_timeout(timeout).expect("first task ran");
   assert!(first_name.starts_with("PinnedContext-pinned-dispatcher"), "ran on {first_name}");
 
   let (tx2, rx2) = mpsc::channel();
-  context.execute(Box::new(move || {
-    tx2.send(thread::current().id()).expect("wait");
-  }));
+  context
+    .execute(Box::new(move || {
+      tx2.send(thread::current().id()).expect("wait");
+    }))
+    .expect("the executor takes the task");
   let second_id = rx2.recv_timeout(timeout).expect("second task ran");
   assert_eq!(first_id, second_id, "same pinned lookup reuses its single-thread executor while live");
 }
@@ -124,17 +130,21 @@ fn each_pinned_dispatcher_lookup_creates_a_distinct_executor() {
   let (hold_tx, hold_rx) = mpsc::channel();
   let (started_tx, started_rx) = mpsc::channel();
   let (id1_tx, id1_rx) = mpsc::channel();
-  first.execute(Box::new(move || {
-    started_tx.send(()).expect("signal started");
-    id1_tx.send(thread::current().id()).expect("send id1");
-    let _ = hold_rx.recv();
-  }));
+  first
+    .execute(Box::new(move || {
+      started_tx.send(()).expect("signal started");
+      id1_tx.send(thread::current().id()).expect("send id1");
+      let _ = hold_rx.recv();
+    }))
+    .expect("the executor takes the task");
   started_rx.recv_timeout(timeout).expect("first task started");
 
   let (id2_tx, id2_rx) = mpsc::channel();
-  second.execute(Box::new(move || {
-    id2_tx.send(thread::current().id()).expect("send id2");
-  }));
+  second
+    .execute(Box::new(move || {
+      id2_tx.send(thread::current().id()).expect("send id2");
+    }))
+    .expect("the executor takes the task");
   let second_id: ThreadId = id2_rx.recv_timeout(timeout).expect("second task ran concurrently");
   hold_tx.send(()).expect("release");
   let first_id: ThreadId = id1_rx.recv_timeout(timeout).expect("first id");
@@ -214,7 +224,7 @@ fn a_pinned_execution_context_shuts_down_after_its_timeout_with_and_without_a_ha
   assert_eq!(created_pinned.load(Ordering::Acquire), 0, "lookup alone must not create an executor");
 
   let (tx, rx) = mpsc::channel();
-  context.execute(Box::new(move || tx.send(()).expect("ran")));
+  context.execute(Box::new(move || tx.send(()).expect("ran"))).expect("the executor takes the task");
   rx.recv_timeout(timeout).expect("first task ran");
   assert_eq!(created_shared.load(Ordering::Acquire), 0, "pinned context must use create_pinned, not create");
   assert_eq!(created_pinned.load(Ordering::Acquire), 1);
@@ -225,7 +235,7 @@ fn a_pinned_execution_context_shuts_down_after_its_timeout_with_and_without_a_ha
   );
 
   let (tx2, rx2) = mpsc::channel();
-  context.execute(Box::new(move || tx2.send(()).expect("ran again")));
+  context.execute(Box::new(move || tx2.send(()).expect("ran again"))).expect("the executor takes the task");
   rx2.recv_timeout(timeout).expect("second task recreated executor");
   assert_eq!(created_pinned.load(Ordering::Acquire), 2, "work after shutdown must recreate executor");
   assert!(
@@ -234,7 +244,7 @@ fn a_pinned_execution_context_shuts_down_after_its_timeout_with_and_without_a_ha
   );
 
   let (tx3, rx3) = mpsc::channel();
-  context.execute(Box::new(move || tx3.send(()).expect("ran without a handle")));
+  context.execute(Box::new(move || tx3.send(()).expect("ran without a handle"))).expect("the executor takes the task");
   drop(context);
   rx3.recv_timeout(timeout).expect("the task outlives the handle");
   assert!(
@@ -265,7 +275,7 @@ fn a_dropped_pinned_execution_context_keeps_its_executor_until_the_system_termin
   for _ in 0..8 {
     let ephemeral = system.dispatcher_execution_context(PINNED).expect("ephemeral pinned context");
     let (tx, rx) = mpsc::channel();
-    ephemeral.execute(Box::new(move || tx.send(()).expect("ran")));
+    ephemeral.execute(Box::new(move || tx.send(()).expect("ran"))).expect("the executor takes the task");
     rx.recv_timeout(timeout).expect("ephemeral task ran");
     drop(ephemeral);
   }
@@ -275,7 +285,7 @@ fn a_dropped_pinned_execution_context_keeps_its_executor_until_the_system_termin
 
   let held = system.dispatcher_execution_context(PINNED).expect("held pinned context");
   let (tx, rx) = mpsc::channel();
-  held.execute(Box::new(move || tx.send(()).expect("ran")));
+  held.execute(Box::new(move || tx.send(()).expect("ran"))).expect("the executor takes the task");
   rx.recv_timeout(timeout).expect("held task ran");
   assert_eq!(shutdowns.load(Ordering::Acquire), 0, "held context stays live before shutdown-timeout");
 
@@ -310,9 +320,11 @@ fn a_weak_handle_finds_the_same_execution_contexts_and_refuses_an_unknown_id() {
   for id in [POOLED, PINNED] {
     let context = weak.dispatcher_execution_context(id).expect("an execution context");
     let (ran, on) = mpsc::channel();
-    context.execute(Box::new(move || {
-      ran.send(thread::current().name().unwrap_or_default().to_string()).expect("the test waits");
-    }));
+    context
+      .execute(Box::new(move || {
+        ran.send(thread::current().name().unwrap_or_default().to_string()).expect("the test waits");
+      }))
+      .expect("the executor takes the task");
     let name = on.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(3))).expect("the task ran");
     assert!(name.starts_with(&format!("WeakContext-{id}")), "ran on {name}");
   }

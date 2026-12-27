@@ -21,6 +21,7 @@ use alloc::vec::Vec;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use spin::Mutex;
@@ -58,13 +59,16 @@ impl QueueDispatcher {
 }
 
 impl TaskExecutor for QueueDispatcher {
-  fn execute(&self, task: Task) {
-    assert!(!self.refuses.load(Ordering::Acquire), "executeTask was rejected twice!");
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
+    if self.refuses.load(Ordering::Acquire) {
+      return Err(RejectedExecution::new(Runnable::from_boxed(task)).into());
+    }
     if self.fails_after_running.load(Ordering::Acquire) {
       task();
       panic!("the dispatcher broke");
     }
     self.tasks.lock().push_back(task);
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {
@@ -90,9 +94,12 @@ impl InPlace {
 }
 
 impl TaskExecutor for InPlace {
-  fn execute(&self, task: Task) {
-    assert!(!self.refuses.load(Ordering::Acquire), "executeTask was rejected twice!");
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
+    if self.refuses.load(Ordering::Acquire) {
+      return Err(RejectedExecution::new(Runnable::from_boxed(task)).into());
+    }
     task();
+    Ok(())
   }
 
   fn report_failure(&self, _message: Option<&str>) {}
@@ -327,7 +334,7 @@ fn a_refused_poll_fails_the_future_and_drops_the_work() {
   let Poll::Ready(Err(refusal)) = Pin::new(&mut future).poll(&mut Context::from_waker(Waker::noop())) else {
     panic!("the refusal is the outcome");
   };
-  assert!(refusal.to_string().contains("executeTask was rejected twice!"), "{refusal}");
+  assert!(refusal.to_string().contains("the executor refused the task"), "{refusal}");
   assert!(queue.reported.lock().is_empty(), "the outcome carries the failure");
 
   // The store may still wake work that is gone.
@@ -575,7 +582,7 @@ fn a_callback_that_fails_or_is_refused_is_reported_to_its_executor() {
   let calls = call_back(&store, dispatcher, executor);
   store.wake();
   queue.take()();
-  assert_eq!(refusing.reported.lock().as_slice(), [Some(String::from("executeTask was rejected twice!"))]);
+  assert_eq!(refusing.reported.lock().as_slice(), [Some(String::from("the executor refused the task"))]);
   assert!(calls.lock().is_empty(), "a refused callback is not run elsewhere");
   assert_eq!(Arc::strong_count(&calls), 1, "a refused callback is dropped");
   assert!(queue.reported.lock().is_empty(), "the dispatcher of the work did its part");

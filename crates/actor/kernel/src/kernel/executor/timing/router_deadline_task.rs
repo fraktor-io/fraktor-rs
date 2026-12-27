@@ -38,7 +38,7 @@ use portable_atomic::Ordering;
 use super::ScatterGatherTimeout;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
-use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
+use crate::kernel::execution_context::submit;
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::{Arc, Weak};
@@ -175,10 +175,10 @@ impl SchedulerTask for RouterDeadlineTask {
         shared.expire_router_deadline(key);
       }
     });
-    if let Err(refusal) = catch_unwind(|| context.execute(expiry)) {
+    if let Err(refusal) = submit(context, expiry) {
       drop(self.shared.upgrade().and_then(|shared| shared.take_scheduled_router_deadline(key)));
-      let (cause_type, message) = describe_panic_payload(refusal.as_ref());
-      context.report_failure_with_cause(message.as_deref(), cause_type, Some(refusal));
+      let (message, cause_type, cause) = refusal.into_parts();
+      context.report_failure_with_cause(message.as_deref(), cause_type, Some(cause));
     }
   }
 }

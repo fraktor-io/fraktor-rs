@@ -547,8 +547,8 @@ fn a_rejection_at_the_end_of_a_run_is_logged_with_the_reason_of_the_executor() {
   assert_eq!(reasons, [Some("refusal 2".to_string())]);
 }
 
-/// The report of a task carries the refusal of the first attempt
-/// (`Dispatcher.scala:103-118`).
+/// The report of a task carries the refusal of the first attempt, and the caller gets the
+/// second one (`Dispatcher.scala:103-118`).
 #[test]
 fn a_rejected_task_reports_why_the_executor_refused_it_the_first_time() {
   let rejecting = Rejecting::default();
@@ -557,10 +557,11 @@ fn a_rejected_task_reports_why_the_executor_refused_it_the_first_time() {
   let context = system.execution_context();
 
   rejecting.set(true);
-  let refused = panic::catch_unwind(AssertUnwindSafe(|| context.execute(Box::new(|| {}))));
+  let refused = context.execute(Box::new(|| {}));
   rejecting.set(false);
 
-  assert!(refused.is_err(), "the refusal reaches the caller");
+  let Err(ExecutionFailure::Rejected(refusal)) = refused else { panic!("the refusal reaches the caller") };
+  assert_eq!(refusal.cause().map(ToString::to_string).as_deref(), Some("refusal 2"));
   assert_eq!(*reasons.lock().unwrap(), [Some("refusal 1".to_string())]);
 }
 

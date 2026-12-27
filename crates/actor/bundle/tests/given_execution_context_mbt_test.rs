@@ -23,6 +23,7 @@
 //! one caller inside of an actor while the other one sends, and the thread that
 //! has carried out an order says where it is.
 
+use fraktor_actor_port::ExecutionFailure;
 use std::{
   cell::{Cell, RefCell},
   collections::{BTreeMap, BTreeSet},
@@ -87,13 +88,14 @@ struct CallersStack {
 }
 
 impl TaskExecutor for CallersStack {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> result::Result<(), ExecutionFailure> {
     if THROWS.take() {
       resume_unwind(Box::new("the context throws"));
     }
     self.running.fetch_add(1, Ordering::SeqCst);
     task();
     self.running.fetch_sub(1, Ordering::SeqCst);
+    Ok(())
   }
 }
 

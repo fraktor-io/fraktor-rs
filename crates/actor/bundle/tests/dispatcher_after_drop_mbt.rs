@@ -29,7 +29,6 @@ use std::{
   collections::{BTreeSet, VecDeque},
   env, io,
   num::NonZeroUsize,
-  panic::{catch_unwind, AssertUnwindSafe},
   rc::Rc,
   result,
   sync::{
@@ -182,7 +181,7 @@ impl Kept {
     Ok(Self { system: Some(system), context: Some(context), shared, running: VecDeque::new(), stranded: false })
   }
 
-  /// Hands a task over and waits until it runs. A refusal unwinds to the caller.
+  /// Hands a task over and waits until it runs. A refusal comes back to the caller.
   fn submit(&mut self) -> Result {
     let context = self.context.as_ref().ok_or_else(|| io::Error::other("nobody holds the dispatcher"))?;
     let (begin, begun) = mpsc::channel();
@@ -192,7 +191,7 @@ impl Kept {
       // An error says that the walk is over, which lets the task end, too.
       ended.recv().ok();
     });
-    if catch_unwind(AssertUnwindSafe(|| context.execute(task))).is_err() {
+    if context.execute(task).is_err() {
       self.stranded = true;
       return Ok(());
     }

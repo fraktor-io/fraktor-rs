@@ -44,7 +44,7 @@ fn a_piped_future_gets_its_value_from_a_task_that_its_poll_hands_over() {
       let value = async move {
         let promise = Promise::new();
         let completed = promise.clone();
-        executor.execute(Box::new(move || completed.complete(7)));
+        executor.execute(Box::new(move || completed.complete(7))).expect("the executor takes the task");
         Ok::<_, Infallible>(promise.await)
       };
       ctx.pipe_to_self(value, |value| value.expect("the value of the promise"));
@@ -67,7 +67,10 @@ fn a_behavior_below_a_transformer_hands_its_tasks_to_the_kit() {
   let seen = Arc::clone(&did);
   let inner: Behavior<u32> = Behaviors::receive(move |ctx, message| {
     let seen = Arc::clone(&seen);
-    ctx.execution_context().execute(Box::new(move || seen.lock().unwrap().push(message)));
+    ctx
+      .execution_context()
+      .execute(Box::new(move || seen.lock().unwrap().push(message)))
+      .expect("the executor takes the task");
     Behaviors::same()
   });
   let mut kit = BehaviorTestKit::new(inner.transform_messages(|message: String| message.parse().ok()));
@@ -85,7 +88,7 @@ struct HandsOver {
 impl Drop for HandsOver {
   fn drop(&mut self) {
     let left = (Arc::clone(&self.held), Arc::clone(&self.context));
-    self.context.execute(Box::new(move || drop(left)));
+    self.context.execute(Box::new(move || drop(left))).expect("the executor takes the task");
   }
 }
 
@@ -97,7 +100,7 @@ fn a_task_that_has_not_run_goes_with_the_kit() {
   let watched = Arc::downgrade(&held);
   let mut kit: BehaviorTestKit<()> = BehaviorTestKit::new(Behaviors::receive_signal(move |ctx, _signal| {
     let left = HandsOver { context: ctx.execution_context(), held: Arc::clone(&held) };
-    ctx.execution_context().execute(Box::new(move || drop(left)));
+    ctx.execution_context().execute(Box::new(move || drop(left))).expect("the executor takes the task");
     Behaviors::same()
   }));
 

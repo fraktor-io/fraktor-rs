@@ -528,10 +528,12 @@ impl Scene {
       n
     });
     let board = Arc::clone(&self.board);
-    pool.execute(Box::new(move || {
-      note_begin(&board, n);
-      board.change(|facts| facts.request(n).has_ended = true);
-    }));
+    pool
+      .execute(Box::new(move || {
+        note_begin(&board, n);
+        board.change(|facts| facts.request(n).has_ended = true);
+      }))
+      .expect("the executor takes the task");
     self.wait_for(n, |request| request.has_ended);
   }
 

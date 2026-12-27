@@ -25,7 +25,8 @@ use core::{
 };
 
 use fraktor_actor_port::{
-  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+  sync::LockFactory, thread::NoThread, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,
+  RejectedExecution, Runnable,
 };
 use portable_atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
@@ -177,7 +178,7 @@ fn runs_inline_when_boundary_has_no_executor_factory() {
   let (ctx, _sink) = context_with_sink(None);
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
-  ctx.execute(Box::new(move || *flag.lock() = true));
+  ctx.execute(Box::new(move || *flag.lock() = true)).expect("the executor takes the task");
   assert!(*ran.lock());
 }
 
@@ -198,7 +199,7 @@ fn submits_to_boundary_executor_and_retries_once_on_rejection() {
   assert_eq!(created.load(Ordering::Relaxed), 0, "executor must be created lazily");
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
-  ctx.execute(Box::new(move || *flag.lock() = true));
+  ctx.execute(Box::new(move || *flag.lock() = true)).expect("the executor takes the task");
 
   assert_eq!(created.load(Ordering::Relaxed), 1);
   assert!(!*ran.lock(), "task must not run inline on the caller when an executor exists");
@@ -225,7 +226,7 @@ fn shutdown_before_first_execute_does_not_create_executor() {
 #[test]
 fn task_panic_is_caught_and_reported_as_task_invocation_error() {
   let (ctx, sink) = context_with_sink(None);
-  ctx.execute(Box::new(|| panic!("task exploded")));
+  ctx.execute(Box::new(|| panic!("task exploded"))).expect("the executor takes the task");
 
   let events = sink.events.lock();
   assert_eq!(events.len(), 1);
@@ -237,7 +238,7 @@ fn task_panic_is_caught_and_reported_as_task_invocation_error() {
 }
 
 #[test]
-fn double_rejection_reports_dispatcher_error_and_panics() {
+fn a_task_refused_twice_is_logged_once_and_comes_back() {
   let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(RecordingFactory {
     created: Arc::new(AtomicUsize::new(0)),
     refuse_count: Arc::new(AtomicUsize::new(2)),
@@ -247,10 +248,18 @@ fn double_rejection_reports_dispatcher_error_and_panics() {
   });
   let (ctx, sink) = context_with_sink(Some(factory));
 
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
   let result = catch_unwind(|| {
-    ctx.execute(Box::new(|| {}));
+    ctx.execute(Box::new(move || {
+      count.fetch_add(1, Ordering::Release);
+    }))
   });
-  assert!(result.is_err(), "double rejection must panic as Pekko throws RejectedExecutionException");
+  let Ok(Err(ExecutionFailure::Rejected(refused))) = result else {
+    panic!("the refusal comes back as an error, as Pekko throws RejectedExecutionException");
+  };
+  refused.into_task().run();
+  assert_eq!(ran.load(Ordering::Acquire), 1, "the refusal hands the task back");
 
   let events = sink.events.lock();
   assert_eq!(events.len(), 1);
@@ -282,11 +291,16 @@ fn a_refused_task_is_reported_to_its_dispatcher_without_unwinding() {
 
   let events = sink.events.lock();
   let reported: Vec<_> = events.iter().map(|event| (event.source.as_str(), event.message.as_deref())).collect();
-  assert_eq!(reported, [(DISPATCHER_LOG_SOURCE, Some(EXECUTE_TASK_REJECTED_TWICE)); 2]);
   assert_eq!(
-    (events[0].cause_name.as_deref(), events[1].cause_name.is_some()),
-    (Some(any::type_name::<RejectedExecution>()), true)
+    reported,
+    [
+      (DISPATCHER_LOG_SOURCE, Some(EXECUTE_TASK_REJECTED_TWICE)),
+      (DISPATCHER_LOG_SOURCE, Some("the executor refused the task")),
+    ]
   );
+  for event in events.iter() {
+    assert_eq!(event.cause_name.as_deref(), Some(any::type_name::<RejectedExecution>()));
+  }
 }
 
 #[test]
@@ -322,7 +336,7 @@ fn context_holds_the_installed_default_dispatcher_after_its_system_is_gone() {
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
 
-  ctx.execute(Box::new(move || *flag.lock() = true));
+  ctx.execute(Box::new(move || *flag.lock() = true)).expect("the executor takes the task");
 
   assert!(!*ran.lock(), "the task must not run inline on the caller");
   let task = queued.lock().pop().expect("the dispatcher took the task");
@@ -359,9 +373,11 @@ fn an_accepted_task_dropped_without_running_releases_its_dispatcher() {
   let ran = Arc::new(AtomicUsize::new(0));
   let count = Arc::clone(&ran);
 
-  ctx.execute(Box::new(move || {
-    count.fetch_add(1, Ordering::Release);
-  }));
+  ctx
+    .execute(Box::new(move || {
+      count.fetch_add(1, Ordering::Release);
+    }))
+    .expect("the executor takes the task");
   drop(ctx);
   assert!(weak.upgrade().is_some(), "the task that waits keeps its dispatcher");
   assert_eq!(shutdowns.load(Ordering::Acquire), 0, "the task that waits keeps the executor");
@@ -398,7 +414,7 @@ fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
   let pinned_ctx = Arc::new(root.on_pinned(lazy));
   let weak_ctx = Arc::downgrade(&pinned_ctx);
 
-  pinned_ctx.execute(Box::new(|| {}));
+  pinned_ctx.execute(Box::new(|| {})).expect("the executor takes the task");
   assert_eq!(created.load(Ordering::Relaxed), 1);
   let task = queued.lock().pop().expect("task queued on pinned executor");
   task.run();
@@ -437,7 +453,7 @@ fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
 
   let ran = Arc::new(Mutex::new(false));
   let flag = Arc::clone(&ran);
-  pinned_ctx.execute(Box::new(move || *flag.lock() = true));
+  pinned_ctx.execute(Box::new(move || *flag.lock() = true)).expect("the executor takes the task");
 
   assert_eq!(created.load(Ordering::Relaxed), 2, "stale creation retired and fresh pinned executor created");
   assert!(sink.events.lock().is_empty(), "must not report executeTask was rejected twice");
@@ -479,10 +495,12 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
   let observed_shutdowns = Arc::new(AtomicUsize::new(usize::MAX));
   let observed = Arc::clone(&observed_shutdowns);
   let shutdowns_in_task = Arc::clone(&shutdowns);
-  pinned_ctx.execute(Box::new(move || {
-    observed.store(shutdowns_in_task.load(Ordering::Acquire), Ordering::Release);
-    *flag.lock() = true;
-  }));
+  pinned_ctx
+    .execute(Box::new(move || {
+      observed.store(shutdowns_in_task.load(Ordering::Acquire), Ordering::Release);
+      *flag.lock() = true;
+    }))
+    .expect("the executor takes the task");
   assert_eq!(created.load(Ordering::Relaxed), 1);
 
   drop(pinned_ctx);
@@ -496,4 +514,52 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
   assert_eq!(observed_shutdowns.load(Ordering::Acquire), 0, "executor must stay alive while task runs");
   assert_eq!(shutdowns.load(Ordering::Acquire), 1, "executor shuts down once task ends and context is gone");
   assert!(weak_lazy.upgrade().is_none(), "pinned lazy executor releases without Arc cycles after task ends");
+}
+
+/// Keeps its tasks and gets no thread for them.
+struct KeepingFactory(TaskQueue);
+
+struct Keeping(TaskQueue);
+
+impl DispatcherExecutorFactory for KeepingFactory {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(Keeping(Arc::clone(&self.0)))
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+impl DispatcherExecutor for Keeping {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    self.0.lock().push(task);
+    Err(NoThread::new("no thread is left".into()).into())
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// The `OutOfMemoryError` of a thread leaves `execute` unlogged
+/// (`Dispatcher.scala:103-118`, `AbstractDispatcher.scala:208-218`).
+#[test]
+fn a_task_kept_without_a_thread_comes_back_as_an_error_that_nobody_logs() {
+  let kept = TaskQueue::default();
+  let (ctx, sink) = context_with_sink(Some(Arc::new(KeepingFactory(Arc::clone(&kept)))));
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+
+  let result = catch_unwind(|| {
+    ctx.execute(Box::new(move || {
+      count.fetch_add(1, Ordering::Release);
+    }))
+  });
+
+  let Ok(Err(ExecutionFailure::NoThread(refused))) = result else { panic!("the missing thread is an error") };
+  assert_eq!(refused.to_string(), "unable to start a thread: no thread is left");
+  assert!(sink.events.lock().is_empty(), "neither `executeTask` nor `unbatchedExecute` logs it");
+  let task = kept.lock().pop().expect("the executor keeps the task");
+  assert!(kept.lock().is_empty(), "the task was handed over once");
+  task.run();
+  assert_eq!(ran.load(Ordering::Acquire), 1);
 }

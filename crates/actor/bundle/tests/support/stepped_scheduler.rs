@@ -115,7 +115,7 @@ impl Scheduler for SteppedScheduler {
       });
     }
     if immediate {
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     }
     Ok(cancel)
   }

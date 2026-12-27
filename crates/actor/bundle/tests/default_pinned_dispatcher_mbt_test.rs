@@ -216,8 +216,9 @@ impl DispatcherExecutorFactory for TrackingFactory {
 struct BootstrapNamedThreads;
 
 impl TaskExecutor for BootstrapNamedThreads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     thread::Builder::new().name("bootstrap-mbt".to_string()).spawn(task).expect("spawn bootstrap thread");
+    Ok(())
   }
 }
 

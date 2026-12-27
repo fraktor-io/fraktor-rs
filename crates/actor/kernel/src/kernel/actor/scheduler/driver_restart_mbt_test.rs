@@ -34,7 +34,7 @@ use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory};
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ExecutionFailure};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Config as DriverConfig, Driver, Result, State, Step};
@@ -119,8 +119,9 @@ impl ThreadFactory for ControlledFactory {
 struct PanickingReportExecutor;
 
 impl TaskExecutor for PanickingReportExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> CoreResult<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure_with_cause(

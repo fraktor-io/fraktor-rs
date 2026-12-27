@@ -13,7 +13,8 @@
 // In `pool` mode (a boundary with threads), `executeTask` hands work to the
 // default dispatcher's executor without blocking the caller, retries once on
 // `RejectedExecution`, reports `org.apache.pekko.dispatch.Dispatcher` with
-// `"executeTask was rejected twice!"` and panics on a second rejection.
+// `"executeTask was rejected twice!"`, and lets a second rejection reach the caller
+// (`callerPanicked`: `executeTask` throws it, `execute` returns it as an `Err`).
 // A task panic is caught by `TaskInvocation.run` and reported with log source
 // `"TaskInvocation"` without unwinding to the caller. Explicit `reportFailure`
 // reports with log source `"org.apache.pekko.dispatch.Dispatcher"`.

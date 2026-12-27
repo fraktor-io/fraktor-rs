@@ -70,13 +70,16 @@ impl Reservation {
   /// The dispatcher of the actor runs the task, or one round of it.
   pub(super) fn run(&self) {
     let Self { repeats, task, progress, .. } = self.clone();
-    self.executor.execute(Box::new(move || {
-      let goes_on = repeats && task.run_repeating() == RepeatControl::Continue;
-      if !repeats {
-        task.run();
-      }
-      progress.over.fetch_or(!goes_on, Ordering::SeqCst);
-    }));
+    self
+      .executor
+      .execute(Box::new(move || {
+        let goes_on = repeats && task.run_repeating() == RepeatControl::Continue;
+        if !repeats {
+          task.run();
+        }
+        progress.over.fetch_or(!goes_on, Ordering::SeqCst);
+      }))
+      .expect("the executor takes the task");
   }
 
   /// Whether the scheduler still has to take the task.

@@ -20,6 +20,7 @@ use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 use std::sync::Mutex;
 
 use super::TailChoppingRoutees;
@@ -84,8 +85,9 @@ fn a_delivery_through_a_terminated_system_answers_with_a_typed_failure() {
 struct HeldTasks(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
 
 impl TaskExecutor for HeldTasks {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.0.lock().unwrap().push(task);
+    Ok(())
   }
 
   fn report_failure(&self, _message: Option<&str>) {}
@@ -113,4 +115,34 @@ fn the_first_question_is_a_task_of_the_routers_dispatcher_in_a_system_driven_by_
     task();
   }
   assert_eq!(*asked.lock().unwrap(), 1, "the router's dispatcher asks the first routee");
+}
+
+/// Refuses every task, and counts what it has to report.
+#[derive(Default)]
+struct RefusingContext(Mutex<usize>);
+
+impl TaskExecutor for RefusingContext {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    Err(RejectedExecution::new(Runnable::from_boxed(task)).into())
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {
+    *self.0.lock().unwrap() += 1;
+  }
+}
+
+/// A send returns nothing, so the dispatcher hears of its refusal, and the request ends.
+#[test]
+fn a_first_question_that_the_routers_dispatcher_refuses_is_reported_and_ends_the_request() {
+  let mut system = ActorSystem::new("TailChoppingRefused", Arc::new(ChannelBoundary::new()));
+  let (asker, answers) = asker(&mut system);
+  let refusing = Arc::new(RefusingContext::default());
+  let context: Arc<dyn TaskExecutor> = Arc::clone(&refusing) as Arc<dyn TaskExecutor>;
+  let routees = TailChoppingRoutees::new(&[Routee::NoRoutee], WITHIN, Duration::from_millis(100), Some(context));
+
+  routees.deliver(Message::new("question"), asker, &system.dead_letters());
+
+  assert_eq!(*refusing.0.lock().unwrap(), 1);
+  assert!(answers.lock().unwrap().is_empty());
+  assert_eq!(Arc::strong_count(&refusing), 2, "only the routees and the test hold the dispatcher");
 }

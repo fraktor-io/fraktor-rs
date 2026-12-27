@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 use std::{
   env,
   fs::{self, File, OpenOptions},
@@ -720,9 +721,8 @@ fn a_write_and_a_delete_end_in_their_first_poll_without_a_dispatcher() {
   struct Refusing;
 
   impl TaskExecutor for Refusing {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-      drop(task);
-      panic!("the task was rejected twice");
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+      Err(RejectedExecution::new(Runnable::from_boxed(task)).into())
     }
   }
 

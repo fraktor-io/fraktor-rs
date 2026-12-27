@@ -402,7 +402,7 @@ impl DispatcherPool {
   /// # Errors
   ///
   /// Returns `task` inside [`ExecutionFailure::Rejected`] when `slot` has no executor,
-  /// or the executor refused it twice, with the cause of the first refusal, and
+  /// or the executor refused it twice, with the cause of the second refusal, and
   /// [`ExecutionFailure::NoThread`] when the executor keeps it without a thread.
   pub(crate) fn execute_on(&self, slot: usize, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.dispatcher(slot) {

@@ -19,11 +19,9 @@
 use alloc::boxed::Box;
 use core::mem;
 
-use fraktor_actor_port::PanicPayload;
-
-use super::panic_report::report_panic;
+use super::submission::{submit, SubmitFailure};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::{catch_unwind, context_id};
+use crate::kernel::execution_host::context_id;
 use crate::kernel::sync::{Arc, StaticLockCell};
 
 #[cfg(test)]
@@ -39,8 +37,8 @@ pub(crate) enum Offer<T> {
   Here(T),
   /// The executor dropped the task before `execute` returned.
   Dropped(T),
-  /// The executor failed with this panic instead.
-  Refused(T, PanicPayload),
+  /// The executor failed instead.
+  Refused(T, SubmitFailure),
 }
 
 /// Where a task is.
@@ -138,13 +136,13 @@ pub(crate) fn offer<T: Send + 'static>(executor: &Arc<dyn TaskExecutor>, task: T
   let place = StaticLockCell::new_static("HandOver::place", Place::Offered(task));
   let hand_over = Arc::new(HandOver { context: context_id(), run, place });
   let ticket = Ticket(Arc::clone(&hand_over));
-  let failure = catch_unwind(|| executor.execute(Box::new(move || ticket.run()))).err();
+  let failure = submit(executor, Box::new(move || ticket.run())).err();
   match (hand_over.end(failure.is_none()), failure) {
     | (Place::Offered(task) | Place::Dropped(task), Some(refusal)) => Offer::Refused(task, refusal),
     | (Place::Dropped(task), None) => Offer::Dropped(task),
     | (found, failure) => {
       if let Some(failure) = failure {
-        report_panic(failure, executor);
+        failure.report_to(executor);
       }
       if let Place::RanHere(task) = found {
         Offer::Here(task)

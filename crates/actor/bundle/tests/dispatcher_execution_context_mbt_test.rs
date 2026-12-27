@@ -512,15 +512,14 @@ impl Harness {
     let caller = thread::current().id();
     let (ran_tx, ran_rx) = mpsc::channel();
     let exec = self.system.execution_context();
-    let call_result = panic::catch_unwind(AssertUnwindSafe(move || {
-      exec.execute(Box::new(move || {
-        let _ = ran_tx.send(thread::current().id());
-        match end {
-          | TaskEnd::Return => {},
-          | TaskEnd::Panic => panic!("task-panic"),
-          | TaskEnd::PanicWithoutMessage => panic::panic_any(NoText),
-        }
-      }));
+    // `callerPanicked` of the model is the throw of `executeTask`, which is an `Err` here.
+    let call_result = exec.execute(Box::new(move || {
+      let _ = ran_tx.send(thread::current().id());
+      match end {
+        | TaskEnd::Return => {},
+        | TaskEnd::Panic => panic!("task-panic"),
+        | TaskEnd::PanicWithoutMessage => panic::panic_any(NoText),
+      }
     }));
     self.caller_blocked = false;
     match call_result {
@@ -969,7 +968,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
 
     let sec = SerializedSuspendableExecutionContext::new(NonZeroUsize::new(4).unwrap(), system.default_task_executor());
-    sec.execute(Box::new(|| panic!("sec-boom")));
+    sec.execute(Box::new(|| panic!("sec-boom"))).expect("the executor takes the task");
     let sec_err = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("sec error");
     assert_eq!(sec_err.source, DISPATCHER_SOURCE);
     assert_eq!(sec_err.message.as_deref(), Some("sec-boom"));
@@ -1014,8 +1013,8 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     system.set_event_sink(Arc::new(ErrorChannelSink { tx, refusals: LastRefusal::default() }));
     refusals.store(2, Ordering::Release);
     let exec = system.execution_context();
-    let result = panic::catch_unwind(AssertUnwindSafe(move || exec.execute(Box::new(|| {}))));
-    assert!(result.is_err(), "double rejection must panic");
+    let result = exec.execute(Box::new(|| {}));
+    assert!(matches!(result, Err(ExecutionFailure::Rejected(_))), "double rejection must reach the caller");
     let logged = rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("rejection error");
     assert_eq!(logged.source, DISPATCHER_SOURCE);
     assert_eq!(logged.message.as_deref(), Some("executeTask was rejected twice!"));
@@ -1084,7 +1083,7 @@ fn pool_backed_system_without_boundary_factory_runs_tasks_off_the_caller_after_d
   };
 
   let (ran, ran_on) = mpsc::channel();
-  exec.execute(Box::new(move || ran.send(thread::current().id()).unwrap()));
+  exec.execute(Box::new(move || ran.send(thread::current().id()).unwrap())).expect("the executor takes the task");
 
   let thread = ran_on.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("the task runs");
   assert_ne!(thread, thread::current().id(), "task must not fall back to inline execution");
@@ -1105,13 +1104,15 @@ fn tokio_spawn_system_with_empty_setup_runs_execution_context_off_caller() {
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let (done_tx, done_rx) = mpsc::channel();
 
-    exec.execute(Box::new(move || {
-      let worker = thread::current().id();
-      let name = thread::current().name().unwrap_or("").to_string();
-      started_tx.send((worker, name)).expect("send worker info");
-      release_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("caller releases gate");
-      done_tx.send(()).expect("send completion");
-    }));
+    exec
+      .execute(Box::new(move || {
+        let worker = thread::current().id();
+        let name = thread::current().name().unwrap_or("").to_string();
+        started_tx.send((worker, name)).expect("send worker info");
+        release_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("caller releases gate");
+        done_tx.send(()).expect("send completion");
+      }))
+      .expect("the executor takes the task");
 
     let (worker, name) =
       started_rx.recv_timeout(TestTimeFactor::from_env().dilated(WAIT)).expect("task started off caller thread");

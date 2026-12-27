@@ -186,7 +186,10 @@ impl Pinned {
   /// Returns the thread that runs the next task of the dispatcher.
   fn thread_of_a_task(&self) -> Seen {
     let (send, seen) = channel();
-    self.dispatcher.execute(Box::new(move || send.send(look()).expect("the test waits")));
+    self
+      .dispatcher
+      .execute(Box::new(move || send.send(look()).expect("the test waits")))
+      .expect("the executor takes the task");
     arrives(&seen, "the thread of the task")
   }
 }
@@ -361,7 +364,7 @@ fn an_executor_factory_may_look_up_dispatchers_while_a_pinned_execution_context_
 
   assert_eq!(arrives(&given, "the lookup"), (true, true));
   let (send, seen) = channel();
-  context.execute(Box::new(move || send.send(look()).expect("the test waits")));
+  context.execute(Box::new(move || send.send(look()).expect("the test waits"))).expect("the executor takes the task");
   assert!(arrives(&seen, "the thread of the task").name.starts_with("PinnedAskingContext-pinned-dispatcher-"));
 }
 

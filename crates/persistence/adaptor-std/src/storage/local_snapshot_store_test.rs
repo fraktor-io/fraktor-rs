@@ -507,13 +507,16 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
   let (release_tx, release_rx) = mpsc::channel::<()>();
   let core = Arc::clone(&store.core);
   let snap_a = snapshot("pid-a", 1, 10);
-  store.stream_dispatcher.execute(Box::new(move || {
-    drop(core.exec_save_with(snap_a, |root| {
-      started_tx.send(()).ok();
-      release_rx.recv().expect("released");
-      sync_dir(root)
-    }));
-  }));
+  store
+    .stream_dispatcher
+    .execute(Box::new(move || {
+      drop(core.exec_save_with(snap_a, |root| {
+        started_tx.send(()).ok();
+        release_rx.recv().expect("released");
+        sync_dir(root)
+      }));
+    }))
+    .expect("the executor takes the task");
   started_rx.recv().expect("pid-a save blocked");
 
   // Load, save, and delete for other persistence IDs complete while pid-a's save is blocked.
