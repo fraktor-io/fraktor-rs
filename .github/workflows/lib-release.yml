@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Lib Release
 
-# Hardcoded kill switch: keep 'false' until R5 cutover so no live crates.io publish or GitHub Release runs.
+# Two hardcoded switches:
+# - PUSH_RELEASE_TAG enables release verification, .crate packaging, and the GitHub Release for a vX.Y.Z tag.
+# - PUBLISH_CRATES_IO enables publish (OIDC), confirm, and docs-deploy. Keep 'false' until the crates.io cutover is approved.
 env:
-  PUSH_RELEASE_TAG: 'false'
+  PUSH_RELEASE_TAG: 'true'
+  PUBLISH_CRATES_IO: 'false'
   CARGO_SEMVER_CHECKS_VERSION: 'v0.52.0'
   CARGO_SEMVER_CHECKS_ARCHIVE: 'cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz'
   CARGO_SEMVER_CHECKS_SHA256: '3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b'
@@ -12,6 +15,8 @@ on:
   push:
     tags:
       - 'v*.*.*'
+      # Pre-release tags, such as the ones of nightly-release.yml, are not milestone releases.
+      - '!v*-*'
   workflow_dispatch:
     inputs:
       tag:
@@ -33,7 +38,9 @@ jobs:
   # Physically separated unprivileged job: builds .crate archives and seals SHA-256 manifest without OIDC credentials.
   package:
     name: Package crates and seal SHA-256 manifest
-    if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
+    if: >-
+      ${{ (github.event_name == 'push' || github.ref == 'refs/heads/main')
+        && !contains(github.ref_name, '-') && !contains(inputs.tag, '-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -45,6 +52,8 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       sha: ${{ steps.resolve.outputs.sha }}
       artifact-name: ${{ steps.resolve.outputs.artifact-name }}
+      # A job-level `if` cannot read `env`, so later jobs read the switch from this output.
+      publish-crates-io: ${{ steps.resolve.outputs.publish-crates-io }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -85,6 +94,11 @@ jobs:
             live="true"
           fi
 
+          publish_crates_io="false"
+          if [ "${PUBLISH_CRATES_IO:-false}" = "true" ]; then
+            publish_crates_io="true"
+          fi
+
           artifact_name="release-bundle-${RUN_ID}-${RUN_ATTEMPT}"
           {
             echo "live=${live}"
@@ -92,12 +106,14 @@ jobs:
             echo "version=${version}"
             echo "sha=${sha}"
             echo "artifact-name=${artifact_name}"
+            echo "publish-crates-io=${publish_crates_io}"
           } >> "$GITHUB_OUTPUT"
 
           {
             printf "## Lib Release (\`package\`)\n\n"
             printf -- "- \`PUSH_RELEASE_TAG\`: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
-            printf -- "- Live publish enabled: \`%s\`\n" "$live"
+            printf -- "- \`PUBLISH_CRATES_IO\`: \`%s\`\n" "$publish_crates_io"
+            printf -- "- Live release: \`%s\`\n" "$live"
             printf -- "- Tag: \`%s\`\n" "${tag:-none (offline rehearsal)}"
             printf -- "- Commit SHA: \`%s\`\n" "$sha"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -215,6 +231,17 @@ jobs:
             --parent-lock "$work/parent-Cargo.lock" \
             --lock-file "$work/current-Cargo.lock"
 
+      - name: Write the release notes since the previous milestone
+        if: steps.resolve.outputs.live == 'true'
+        shell: bash
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release-bundle"
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- \
+            release-notes milestone "$TAG" --notes-file "$RUNNER_TEMP/release-bundle/release-notes.md"
+
       - name: Package .crate archives and seal pre-build SHA-256 manifest
         if: steps.resolve.outputs.live == 'true'
         shell: bash
@@ -238,6 +265,12 @@ jobs:
             crates+=("$crate")
             pkg_args+=(-p "$crate")
           done < <(python3 .github/crates-io.py plan --format lines)
+
+          # Cargo resolves the lock file it packages against crates.io while the crates are `publish = false`,
+          # and no internal crate is there before the first upload.
+          if [ "${PUBLISH_CRATES_IO:-false}" != "true" ]; then
+            pkg_args+=(--exclude-lockfile)
+          fi
 
           cargo package --no-verify --locked --manifest-path Cargo.toml --target-dir "$pkg_target" "${pkg_args[@]}"
           for crate in "${crates[@]}"; do
@@ -350,7 +383,7 @@ jobs:
   publish:
     name: Publish crates via OIDC
     needs: [package]
-    if: ${{ needs.package.outputs.live == 'true' }}
+    if: ${{ needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -377,8 +410,8 @@ jobs:
           RELEASE_SHA: ${{ needs.package.outputs.sha }}
         run: |
           set -euo pipefail
-          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
-            echo "::error::Refusing to publish while PUSH_RELEASE_TAG is not 'true'" >&2
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ] || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]; then
+            echo "::error::Refusing to publish while PUSH_RELEASE_TAG or PUBLISH_CRATES_IO is not 'true'" >&2
             exit 1
           fi
           if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
@@ -412,8 +445,8 @@ jobs:
           RELEASE_SHA: ${{ needs.package.outputs.sha }}
         run: |
           set -euo pipefail
-          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
-            echo "::error::Refusing to mint OIDC token while PUSH_RELEASE_TAG is not 'true'" >&2
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ] || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]; then
+            echo "::error::Refusing to mint OIDC token while PUSH_RELEASE_TAG or PUBLISH_CRATES_IO is not 'true'" >&2
             exit 1
           fi
 
@@ -454,7 +487,7 @@ jobs:
   confirm:
     name: Confirm crates.io sparse-index checksums
     needs: [package, publish]
-    if: ${{ needs.package.outputs.live == 'true' }}
+    if: ${{ needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
@@ -485,11 +518,15 @@ jobs:
               --sha256 "$digest"
           done < <(jq -r '.layers[][] as $c | [$c, .crates[$c]] | @tsv' "$manifest")
 
-  # Creates the GitHub Release only after every crate checksum is confirmed in the sparse index.
+  # With PUBLISH_CRATES_IO on, creates the GitHub Release only after confirm succeeded.
+  # With it off, publish and confirm are skipped and the sealed package is enough.
   github-release:
     name: Create GitHub Release
     needs: [package, confirm]
-    if: ${{ needs.package.outputs.live == 'true' }}
+    if: >-
+      ${{ !cancelled() && needs.package.result == 'success' && needs.package.outputs.live == 'true'
+        && ((needs.package.outputs.publish-crates-io == 'true' && needs.confirm.result == 'success')
+          || (needs.package.outputs.publish-crates-io == 'false' && needs.confirm.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -513,13 +550,18 @@ jobs:
             exit 1
           fi
           manifest="$RUNNER_TEMP/release-bundle/release-manifest.json"
+          create_args=(
+            --repo "$GITHUB_REPOSITORY"
+            --target "$RELEASE_SHA"
+            --verify-tag
+            --title "$TAG"
+            --notes-file "$RUNNER_TEMP/release-bundle/release-notes.md"
+          )
+          if [[ "$TAG" == v0.* ]]; then
+            create_args+=(--prerelease)
+          fi
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$RELEASE_SHA" \
-              --verify-tag \
-              --title "$TAG" \
-              --generate-notes
+            gh release create "$TAG" "${create_args[@]}"
           fi
           gh release upload "$TAG" \
             "${manifest}#${RELEASE_SHA}" \
@@ -537,7 +579,7 @@ jobs:
   docs-deploy:
     name: Post-confirm documentation deploy hook
     needs: [package, confirm]
-    if: ${{ needs.package.outputs.live == 'true' }}
+    if: ${{ needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -555,8 +597,8 @@ jobs:
           RELEASE_SHA: ${{ needs.package.outputs.sha }}
         run: |
           set -euo pipefail
-          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
-            echo "::error::Refusing to run post-confirm docs hook while PUSH_RELEASE_TAG is not 'true'" >&2
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ] || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]; then
+            echo "::error::Refusing to run post-confirm docs hook while PUSH_RELEASE_TAG or PUBLISH_CRATES_IO is not 'true'" >&2
             exit 1
           fi
           manifest="$RUNNER_TEMP/release-bundle/release-manifest.json"
@@ -565,5 +607,5 @@ jobs:
             printf "## Post-confirm documentation deploy hook\n\n"
             printf -- "- Confirmed tag: \`%s\` (\`%s\`)\n" "$TAG" "$RELEASE_SHA"
             printf -- "- Confirmed crates: \`%s\`\n" "$crate_count"
-            printf -- "- Status: hook point ready (docs.rs builds automatically on crates.io publish; wire website deploy target here after R5 cutover).\n"
+            printf -- "- Status: hook point ready (docs.rs builds automatically on crates.io publish; wire website deploy target here after the crates.io cutover).\n"
           } >> "$GITHUB_STEP_SUMMARY"

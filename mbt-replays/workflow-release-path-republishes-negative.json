@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/boundary/release_path_boundary.qnt",
+  "source": "tools/xtask/tests/release_path_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "workflow-verify",
+  "target_files": [
+    ".github/crates-io.py",
+    ".github/release-gate.py",
+    ".github/workflows/lib-release.yml"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "release_path_mbt",
+  "test": "republishing_diverges",
+  "job": "quint",
+  "step": "Release path MBT"
+}

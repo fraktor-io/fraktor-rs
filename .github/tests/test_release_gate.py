@@ -50,6 +50,9 @@ def make_candidate(
     )
 
 
+NO_VERSION = workspace_cargo_toml("0.1.0").replace('version = "0.1.0"\n', "", 1)
+
+
 class LocateAndSetVersionTest(unittest.TestCase):
     def test_accepts_workspace_package_table(self):
         text = workspace_cargo_toml("0.1.0")
@@ -159,6 +162,8 @@ class CheckCandidateTest(unittest.TestCase):
             "unchanged": make_candidate(current=workspace_cargo_toml("0.1.0")),
             "prerelease": make_candidate(current=workspace_cargo_toml("0.2.0-rc.1")),
             "already tagged on same commit": make_candidate(tags={"v0.1.1": SHA}),
+            "no workspace version": make_candidate(parent=NO_VERSION, current=NO_VERSION),
+            "first workspace version": make_candidate(parent=NO_VERSION),
             "no parent Cargo.toml": gate.Candidate(
                 REPOSITORY, SHA, None, workspace_cargo_toml("0.1.1"), (VERSION_FILE,), (), {}, True
             ),
@@ -166,6 +171,19 @@ class CheckCandidateTest(unittest.TestCase):
         for label, cand in cases.items():
             with self.subTest(label):
                 self.assertIsNone(gate.check_candidate("tag", cand))
+
+    def test_missing_workspace_version_is_a_noop_in_tag_mode_only(self):
+        for mode in ("release", "publish"):
+            with self.subTest(mode), self.assertRaisesRegex(gate.GateError, "missing version"):
+                gate.check_candidate(mode, make_candidate(parent=NO_VERSION, current=NO_VERSION), "v0.1.1")
+        malformed = {
+            "invalid TOML": NO_VERSION + 'name = "unterminated\n',
+            "invalid version line": NO_VERSION.replace("edition", "version='0.1.0'\nedition", 1),
+            "version mismatch": NO_VERSION.replace("edition", '"\\u0076ersion" = "0.1.0"\nedition', 1),
+        }
+        for message, manifest in malformed.items():
+            with self.subTest(message), self.assertRaisesRegex(gate.GateError, message):
+                gate.check_candidate("tag", make_candidate(current=manifest))
 
     def test_refusals(self):
         cases = {

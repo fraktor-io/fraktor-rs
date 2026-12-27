@@ -27,6 +27,10 @@ class GateError(Exception):
     """Fail-closed release gate error."""
 
 
+class MissingVersionError(GateError):
+    """The root manifest is well formed but declares no lockstep workspace version."""
+
+
 @dataclass(frozen=True)
 class Located:
     version: str
@@ -76,8 +80,6 @@ def locate_version(text: str) -> Located:
             raise GateError(f"{VERSION_FILE} invalid semver: {match.group(1)!r}")
         start = offsets[num] + len('version = "')
         found = Located(match.group(1), start, start + len(match.group(1)))
-    if found is None:
-        raise GateError(f"{VERSION_FILE} missing version in {WORKSPACE_PACKAGE_HEADER}")
     try:
         parsed = tomllib.loads(text)
     except tomllib.TOMLDecodeError as err:
@@ -85,7 +87,9 @@ def locate_version(text: str) -> Located:
     ws = parsed.get("workspace")
     pkg = ws.get("package") if isinstance(ws, dict) else None
     toml_ver = pkg.get("version") if isinstance(pkg, dict) else None
-    if toml_ver != found.version:
+    if found is None and toml_ver is None:
+        raise MissingVersionError(f"{VERSION_FILE} missing version in {WORKSPACE_PACKAGE_HEADER}")
+    if found is None or toml_ver != found.version:
         raise GateError(f"{VERSION_FILE} TOML version mismatch ({toml_ver!r})")
     return found
 

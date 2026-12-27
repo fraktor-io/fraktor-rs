@@ -119,6 +119,7 @@ fn parse_tasks_assigns_cargo_resource_to_cargo_tasks_only() {
     "ledger/tools/verify_green_test.py",
     "ledger/tools/cargo_test_target_test.py",
     "scripts/actor_internal_hook_test.py",
+    ".github/tests/test_release_gate.py",
     ".github/tests/test_release_workflow_shape.py",
     "scripts/check_crate_packaging.py",
     "scripts/check_crate_packaging_test.py",

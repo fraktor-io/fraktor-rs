@@ -19,6 +19,7 @@ from release_gate_manifest import (
     VERSION_FILE,
     GateError,
     Located,
+    MissingVersionError,
     locate_version,
     parse,
     set_version,
@@ -179,11 +180,17 @@ def check_candidate(
         raise GateError(f"parent of {candidate.sha} has no {VERSION_FILE}")
     if candidate.current is None:
         raise GateError(f"{candidate.sha} has no {VERSION_FILE}")
-    after = locate_version(candidate.current).version
+    try:
+        after = locate_version(candidate.current).version
+        before = locate_version(candidate.parent).version
+    except MissingVersionError as err:
+        if mode != "tag":
+            raise
+        print(f"no release: {err}", file=sys.stderr)
+        return None
     if mode == "tag" and parse(after) is None:
         print(f"no release: {after} is not a release version", file=sys.stderr)
         return None
-    before = locate_version(candidate.parent).version
     if mode == "tag" and before == after:
         print(f"no release: version unchanged ({after})", file=sys.stderr)
         return None

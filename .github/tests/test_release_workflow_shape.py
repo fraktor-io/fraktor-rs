@@ -15,14 +15,16 @@ import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io
+from release_switch_support import job_violations, nightly_trigger_violations, nightly_violations, step_violations
+from release_test_support import WORKSPACE, WORKSPACE_DEPS, load_crates_io, load_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_QUINT = ROOT / "node_modules" / ".bin" / "quint"
 QUINT = str(LOCAL_QUINT) if LOCAL_QUINT.is_file() else shutil.which("quint")
-QUINT_SPEC_PATH = ROOT / "tools" / "xtask" / "specs" / "release_path.qnt"
+QUINT_SPEC_PATH = ROOT / "tools" / "xtask" / "specs" / "boundary" / "release_path_boundary.qnt"
 BUMP_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-bump-version.yml"
 RELEASE_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "lib-release.yml"
+NIGHTLY_WORKFLOW_PATH = ROOT / ".github" / "workflows" / "nightly-release.yml"
 
 HEX_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 PINNED_ACTION_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}$")
@@ -69,16 +71,17 @@ def validate_topological_order(order: list[str], dag: dict[str, set[str]]) -> li
 def workspace_quint_spec(order: list[str]) -> str:
     """Run the same state machine with the workspace graph and the publisher's actual order."""
     spec = QUINT_SPEC_PATH.read_text(encoding="utf-8")
-    start = spec.index("Map(", spec.index("pure val dependencies"))
-    end = spec.index("  pure val ALL_CRATES", start)
+    start = spec.index("Map(", spec.index("pure val DEPENDENCIES"))
+    end = spec.index("  // fraktor-added:", start)
     entries = []
     for name, deps in WORKSPACE_DEPS.items():
         args = ", ".join(map(json.dumps, sorted(deps)))
         entries.append(f"{json.dumps(name)} -> Set({args})")
     spec = spec[:start] + "Map(" + ",\n".join(entries) + ")\n" + spec[end:]
-    start = spec.index("      .then(publishAndConfirm", spec.index("run fullLockstepReleaseTest"))
-    end = spec.index("      .then(completeRelease)", start)
-    steps = "".join(f"      .then(publishAndConfirm({json.dumps(name)}))\n" for name in order)
+    start = spec.index("    .then(uploadCrate", spec.index("run fullReleaseTest"))
+    end = spec.index("    .then(finishPublish)", start)
+    crates = [f"{{ name: {json.dumps(name)} }}" for name in order]
+    steps = "".join(f"    .then(uploadCrate({crate})).then(confirmCrate({crate}))\n" for crate in crates)
     return spec[:start] + steps + spec[end:]
 
 
@@ -509,8 +512,13 @@ def validate_release_workflow_contract(bump_text: str, release_text: str) -> lis
     """Validate structural security invariants for R4 release workflows."""
     errors: list[str] = []
     bump_env = _parse_workflow_env(bump_text)
-    if bump_env.get("PUSH_RELEASE_TAG", "").lower() != "false":
-        errors.append("lib-bump-version.yml must hardcode PUSH_RELEASE_TAG default to 'false'")
+    if bump_env.get("PUSH_RELEASE_TAG") != "true":
+        errors.append("lib-bump-version.yml must hardcode PUSH_RELEASE_TAG to 'true'")
+    release_env = _parse_workflow_env(release_text)
+    if release_env.get("PUSH_RELEASE_TAG") != "true":
+        errors.append("lib-release.yml must hardcode PUSH_RELEASE_TAG to 'true'")
+    if release_env.get("PUBLISH_CRATES_IO") != "false":
+        errors.append("lib-release.yml must hardcode PUBLISH_CRATES_IO to 'false'")
     for label, text in (("lib-bump-version.yml", bump_text), ("lib-release.yml", release_text)):
         for ref in _find_unpinned_uses(text):
             errors.append(f"{label} uses non-SHA-pinned action: {ref}")
@@ -549,11 +557,9 @@ class WorkspaceDagAndQuintParityTests(unittest.TestCase):
     def test_quint_release_with_workspace_dependencies(self) -> None:
         order = load_crates_io().compute_publish_order(WORKSPACE).ordered
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "release_path.qnt"
+            path = Path(tmp) / "release_path_boundary.qnt"
             path.write_text(workspace_quint_spec(order), encoding="utf-8")
-            subprocess.run(
-                [QUINT, "test", str(path), "--backend=typescript", "--match=fullLockstepReleaseTest"], check=True
-            )
+            subprocess.run([QUINT, "test", str(path), "--backend=typescript", "--match=fullReleaseTest"], check=True)
 
 
 class TopologicalOrderingPropertyTests(unittest.TestCase):
@@ -669,7 +675,7 @@ class ReleaseWorkflowContractTests(unittest.TestCase):
     VALID_BUMP = """\
 name: Bump Version
 env:
-  PUSH_RELEASE_TAG: 'false'
+  PUSH_RELEASE_TAG: 'true'
 jobs:
   bump:
     runs-on: ubuntu-latest
@@ -686,6 +692,9 @@ jobs:
 
     VALID_RELEASE = f"""\
 name: Release
+env:
+  PUSH_RELEASE_TAG: 'true'
+  PUBLISH_CRATES_IO: 'false'
 jobs:
   package:
     runs-on: ubuntu-latest
@@ -718,7 +727,14 @@ jobs:
 
     def test_negative_controls_catch_each_contract_violation(self) -> None:
         cases = [
-            ("kill_switch_true", self.VALID_BUMP.replace("'false'", "'true'"), self.VALID_RELEASE),
+            ("bump_tag_switch_off", self.VALID_BUMP.replace("'true'", "'false'"), self.VALID_RELEASE),
+            ("release_tag_switch_off", self.VALID_BUMP, self.VALID_RELEASE.replace("'true'", "'false'")),
+            ("crates_io_switch_on", self.VALID_BUMP, self.VALID_RELEASE.replace("'false'", "'true'")),
+            (
+                "crates_io_switch_missing",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace("  PUBLISH_CRATES_IO: 'false'\n", ""),
+            ),
             (
                 "unpinned_action",
                 self.VALID_BUMP.replace("@de0fac2e4500dabe0009e67214ff5f5447ce83dd", "@v4"),
@@ -864,11 +880,11 @@ jobs:
                 ),
             ),
             (
-                "commented_false_kill_switch_with_effective_true",
-                self.VALID_BUMP.replace(
-                    "  PUSH_RELEASE_TAG: 'false'", "  # PUSH_RELEASE_TAG: 'false'\n  PUSH_RELEASE_TAG: 'true'"
+                "commented_false_crates_io_switch_with_effective_true",
+                self.VALID_BUMP,
+                self.VALID_RELEASE.replace(
+                    "  PUBLISH_CRATES_IO: 'false'", "  # PUBLISH_CRATES_IO: 'false'\n  PUBLISH_CRATES_IO: 'true'"
                 ),
-                self.VALID_RELEASE,
             ),
             ("missing_publish_package_dep", self.VALID_BUMP, self.VALID_RELEASE.replace("    needs: [package]\n", "")),
             ("missing_confirm_publish_dep", self.VALID_BUMP, self.VALID_RELEASE.replace("    needs: [publish]\n", "")),
@@ -937,7 +953,6 @@ jobs:
         bump_text = BUMP_WORKFLOW_PATH.read_text(encoding="utf-8")
         release_text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
         self.assertEqual(validate_release_workflow_contract(bump_text, release_text), [])
-        self.assertEqual(_parse_workflow_env(release_text).get("PUSH_RELEASE_TAG", "").lower(), "false")
 
         jobs = _split_workflow_jobs(release_text)
         semver_job = jobs.get("semver-checks", "")
@@ -952,7 +967,7 @@ jobs:
         self.assertIn("actions/create-github-app-token@", bump_text)
         self.assertIn("git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main", bump_text)
         self.assertIn("git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main", release_text)
-        self.assertIn('--force-with-lease=refs/heads/${branch}:${remote_sha}', bump_text)
+        self.assertIn("--force-with-lease=refs/heads/${branch}:${remote_sha}", bump_text)
 
         docs_job = jobs.get("docs-deploy", "")
         self.assertTrue(docs_job, "lib-release.yml missing docs-deploy job")
@@ -960,6 +975,110 @@ jobs:
         _docs_has_perm, docs_perm = _parse_permissions(docs_job)
         self.assertFalse(_permissions_grant_oidc(docs_perm))
         self.assertEqual(docs_perm, {"contents": "read"})
+
+
+class ReleaseSwitchTests(unittest.TestCase):
+    """Run the job conditions and step scripts of lib-release.yml with each switch on and off."""
+
+    LIVE_AND_PUBLISH = "needs.package.outputs.live == 'true' && needs.package.outputs.publish-crates-io == 'true' }}\n"
+
+    @staticmethod
+    def violations(text: str) -> set[str]:
+        return job_violations(text, _parse_job_needs, _split_workflow_jobs(text)) | step_violations(text)
+
+    def test_live_workflow_keeps_the_switch_contract(self) -> None:
+        self.assertEqual(self.violations(RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")), set())
+
+    def test_each_broken_switch_is_named(self) -> None:
+        live = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+
+        def ungate(job: str) -> tuple[str, str]:
+            text = live[live.index(f"\n  {job}:\n") : live.index("    steps:", live.index(f"\n  {job}:\n"))]
+            return text, text.replace(self.LIVE_AND_PUBLISH, "needs.package.outputs.live == 'true' }}\n")
+
+        guard = ' || [ "${PUBLISH_CRATES_IO:-false}" != "true" ]'
+        cases = [
+            (*ungate("publish"), "publish runs without PUBLISH_CRATES_IO"),
+            (*ungate("confirm"), "confirm runs without PUBLISH_CRATES_IO"),
+            (*ungate("docs-deploy"), "docs-deploy runs without PUBLISH_CRATES_IO"),
+            ('publish_crates_io="false"\n', 'publish_crates_io="true"\n', "docs-deploy runs without PUBLISH_CRATES_IO"),
+            (" needs.package.result == 'success' &&", "", "github-release runs after package failed"),
+            ("!cancelled()", "always()", "github-release runs after a cancel"),
+            ("${{ !cancelled() && ", "${{ ", "github-release is skipped without PUBLISH_CRATES_IO"),
+            (" && needs.confirm.result == 'success'", "", "github-release runs after confirm failed"),
+            ("== 'false' && needs.confirm", "!= '' && needs.confirm", "github-release runs after publish failed"),
+            ("create_args+=(--prerelease)", ":", "--prerelease is wrong for major 0"),
+            ('"$TAG" == v0.*', '"$TAG" == v*', "--prerelease is wrong for major 1"),
+            ('"$TAG" == v0.*', '"$TAG" == v*0.*', "--prerelease is wrong for major 10"),
+            ('--notes-file "$RUNNER_TEMP', '--notes "', "the categorized release notes are not passed"),
+            ('"${manifest}#${RELEASE_SHA}"', '"${manifest}"', "release-manifest.json is not attached"),
+            (guard, "", "step has no PUBLISH_CRATES_IO guard: Record post-confirm documentation deploy hook state"),
+            ("pkg_args+=(--exclude-lockfile)", ":", "cargo package resolves unpublished crates on crates.io"),
+        ]
+        for old, new, expected in cases:
+            with self.subTest(expected=expected, new=new.strip()[:60]):
+                self.assertIn(old, live)
+                broken = live.replace(old, new)
+                self.assertNotEqual(broken, live)
+                self.assertIn(expected, self.violations(broken))
+
+    def test_nightly_tags_never_reach_the_milestone_release(self) -> None:
+        live = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+        for old, new, expected in (
+            ("", "", None),
+            ("      - '!v*-*'\n", "", "a nightly tag starts lib-release.yml"),
+            ("&& !contains(github.ref_name, '-')", "", "package runs for a nightly tag"),
+        ):
+            with self.subTest(expected=expected):
+                text = live.replace(old, new) if old else live
+                found = nightly_trigger_violations(text, _parse_job_needs, _split_workflow_jobs(text))
+                self.assertEqual(found, set()) if expected is None else self.assertIn(expected, found)
+
+    def test_nightly_workflow_makes_only_a_pre_release(self) -> None:
+        live = NIGHTLY_WORKFLOW_PATH.read_text(encoding="utf-8")
+        main_only = "    if: ${{ github.ref == 'refs/heads/main' }}\n"
+        for old, new, expected in (
+            ("", "", None),
+            ("contents: write", "id-token: write", "nightly-release.yml uses id-token"),
+            ("gh release create", "cargo publish; gh release create", "nightly-release.yml uses cargo publish"),
+            ("needs.plan.outputs.tag != ''", "true", "release is not skipped for the tag ''"),
+            ("inputs.dry_run != false", "false", "release runs for a dry run"),
+            ("inputs.dry_run != false", "true", "release is skipped for a manual release"),
+            ("github.event_name == 'workflow_dispatch' &&", "true ||", "release is skipped for a scheduled run"),
+            (" && github.ref == 'refs/heads/main'", "", "release runs for a manual release of a branch"),
+            (
+                "    name: Plan nightly",
+                f"{main_only}    name: Plan nightly",
+                "plan is skipped for a dry run of a branch",
+            ),
+            ("default: true", "default: false", "a manual run is no dry run by default"),
+            (
+                "format('nightly-release-dry-run-{0}', github.run_id)",
+                "'nightly-release'",
+                "a dry run displaces a waiting release",
+            ),
+            ("--prerelease", "--draft", "the nightly is not a pre-release with notes on the commit of the run"),
+            ("-nightly\\.[0-9]{8}-[0-9]{2}$", "", "the nightly workflow releases a milestone tag"),
+            ("if gh release view", "if ! gh release view", "a rerun fails when the nightly release exists"),
+            (
+                "if gh release view",
+                "if true || gh release view",
+                "the nightly is not a pre-release with notes on the commit of the run",
+            ),
+            ('gh release view "$TAG"', "gh release view", "a rerun looks for another release"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(old, live)
+                text = live.replace(old, new) if old else live
+                found = nightly_violations(text, _parse_job_needs, _split_workflow_jobs(text))
+                self.assertEqual(found, set()) if expected is None else self.assertIn(expected, found)
+
+    def test_main_pushes_without_a_version_change_request_no_tag(self) -> None:
+        """Every push that touches Cargo.toml or Cargo.lock reaches this check once the tag switch is on."""
+        gate = load_gate()
+        manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        candidate = gate.Candidate("fraktor-io/fraktor-rs", "a" * 40, manifest, manifest, ("Cargo.lock",), (), {}, True)
+        self.assertIsNone(gate.check_candidate("tag", candidate))
 
 
 if __name__ == "__main__":

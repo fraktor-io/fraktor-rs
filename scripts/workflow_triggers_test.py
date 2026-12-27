@@ -4088,7 +4088,8 @@ LABELER_GLOBS = {
         ".github/crates-io.py",
         ".github/crates_io_*.py",
         ".github/workflows/lib-*.yml",
-        "tools/xtask/specs/release_path.qnt",
+        ".github/workflows/nightly-release.yml",
+        "tools/xtask/specs/boundary/release_path_boundary.qnt",
         "scripts/check_crate_packaging.py",
     ],
     "ci": [".github/**", "tools/xtask/**", "scripts/**", "renovate.json", "deny.toml"],
@@ -4290,7 +4291,7 @@ class LabelerConfig(unittest.TestCase):
             "README.md": {"documentation"},
             "crates/remote/bundle/README.md": {"area:remote", "documentation"},
             ".hidden/.notes.md": {"documentation"},
-            "tools/xtask/specs/release_path.qnt": {"area:formal-verification", "area:release", "ci"},
+            "tools/xtask/specs/boundary/release_path_boundary.qnt": {"area:formal-verification", "area:release", "ci"},
             "crates/actor/adaptor-a/b/src/lib.rs": {"area:actor-classic"},
             "crates/fraktor-actor-typed-other/lib.rs": set(),
             "Cargo.lock": set(),
@@ -4418,9 +4419,9 @@ class LabelerWorkflowSafety(unittest.TestCase):
 
 
 class ReleaseWorkflowTriggers(unittest.TestCase):
-    def test_lib_bump_version_keeps_kill_switch_false_and_preserves_main_pushes(self):
+    def test_lib_bump_version_pushes_tags_and_preserves_main_pushes(self):
         workflow = load("lib-bump-version.yml")
-        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "false")
+        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "true")
         self.assertEqual(workflow["permissions"], {})
         self.assertEqual(sorted(workflow["on"]), ["push", "workflow_dispatch"])
         self.assertEqual(workflow["on"]["push"]["branches"], ["main"])
@@ -4440,12 +4441,13 @@ class ReleaseWorkflowTriggers(unittest.TestCase):
         self.assertEqual(evaluate(group, dispatch_ctx), "lib-bump-version-dispatch-200")
         self.assertEqual(workflow["jobs"]["tag-release"]["permissions"], {"contents": "read", "pull-requests": "read"})
 
-    def test_lib_release_isolates_oidc_and_keeps_kill_switch_false(self):
+    def test_lib_release_isolates_oidc_and_keeps_crates_io_off(self):
         workflow = load("lib-release.yml")
-        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "false")
+        self.assertEqual(workflow["env"]["PUSH_RELEASE_TAG"], "true")
+        self.assertEqual(workflow["env"]["PUBLISH_CRATES_IO"], "false")
         self.assertEqual(workflow["permissions"], {})
         self.assertEqual(sorted(workflow["on"]), ["push", "workflow_dispatch"])
-        self.assertEqual(workflow["on"]["push"], {"tags": ["v*.*.*"]})
+        self.assertEqual(workflow["on"]["push"], {"tags": ["v*.*.*", "!v*-*"]})
         self.assertIs(workflow["concurrency"]["cancel-in-progress"], False)
 
         group = workflow["concurrency"]["group"]

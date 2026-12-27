@@ -1093,8 +1093,6 @@ mbt-replays/workflow-policy-quint-fixtures-negative.json
 mbt-replays/workflow-policy-syn-exit-one-negative.json
 mbt-replays/workflow-policy-syn-negative.json
 mbt-replays/workflow-policy.json
-mbt-replays/workflow-release-path-negative.json
-mbt-replays/workflow-release-path.json
 mbt-replays/workflow-review-gate-negative.json
 mbt-replays/workflow-review-gate.json
 mbt-replays/workflow-review-scan-negative.json

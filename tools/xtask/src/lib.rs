@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Offline observations of the Python workflows for comparison with Quint.
+//! What the replays of the repository tools share.
 
 pub mod quint_content;
 #[path = "../xtask/src/workspace_crates.rs"]
@@ -37,13 +37,10 @@ pub fn xtask_cli() -> Command {
   }))
 }
 
-/// Run a workflow against scripted GitHub or registry responses.
-pub fn observe(workflow: &str, inputs: &Value, fault: &str) -> Vec<Value> {
-  let output = Command::new("python3")
-    .current_dir(env!("CARGO_MANIFEST_DIR"))
-    .args(["observe.py", workflow, &inputs.to_string(), fault])
-    .output()
-    .expect("start workflow adapter");
-  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-  serde_json::from_slice(&output.stdout).expect("workflow observations")
+/// The command that plays the release path on `lib-release.yml`, with `fault` in it unless that is
+/// empty.
+pub fn release_path(fault: &str) -> Command {
+  let mut command = Command::new("python3");
+  command.current_dir(env!("CARGO_MANIFEST_DIR")).args(["observe.py", fault]);
+  command
 }

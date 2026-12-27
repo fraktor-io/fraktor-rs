@@ -65,11 +65,15 @@ GATE_INPUTS = {
         "tools/lean/*",
         ".github/workflows/*",
         ".github/actions/*",
+        ".github/tests/test_release_gate.py",
         ".github/tests/test_release_workflow_shape.py",
+        ".github/tests/release_switch_support.py",
         ".github/tests/release_test_support.py",
+        ".github/release*gate*.py",
+        "scripts/gha_expr.py",
         ".github/release_workspace.py",
         ".github/crates*.py",
-        "tools/xtask/specs/release_path.qnt",
+        "tools/xtask/specs/boundary/release_path_boundary.qnt",
         "scripts/check_fast_gates_test.py",
         "tools/xtask/xtask/src/fast_gates_run*",
         "scripts/select_fast_gates*.py",
@@ -307,6 +311,7 @@ RUN_ELSEWHERE = {
 
 # Files the python gate runs whose names do not match PYTHON_TEST_FILES.
 EXTRA_TESTS = (
+    ".github/tests/test_release_gate.py",
     ".github/tests/test_release_workflow_shape.py",
     "ledger/tools/verify_green_test_aislop.py",
     "ledger/tools/verify_green_test_crate.py",
