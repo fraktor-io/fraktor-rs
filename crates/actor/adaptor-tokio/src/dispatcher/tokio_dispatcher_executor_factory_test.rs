@@ -21,7 +21,7 @@ use std::{
 };
 
 use fraktor_actor_port::{
-  executor::{ExecutorSettings, FixedPoolSize},
+  executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutor, DispatcherExecutorFactory, Runnable,
 };
 use tokio::runtime::{Builder, Runtime};
@@ -99,6 +99,23 @@ fn a_pool_without_threads_is_refused() {
   let runtime = runtime(1);
   let settings = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(0));
   drop(TokioDispatcherExecutorFactory::new(runtime.handle()).create_with_settings("empty", &settings));
+}
+
+#[test]
+fn a_pinned_dispatcher_cannot_get_the_settings_of_a_thread_pool() {
+  let runtime = runtime(1);
+  let settings = ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool);
+  assert!(!TokioDispatcherExecutorFactory::new(runtime.handle()).makes_thread_pool(&settings));
+}
+
+#[test]
+fn a_pinned_executor_outlives_the_runtime() {
+  let runtime = runtime(1);
+  let executor = TokioDispatcherExecutorFactory::new(runtime.handle()).create_pinned("pinned");
+  drop(runtime);
+  let (sender, received) = channel();
+  executor.execute(Runnable::new(move || sender.send(()).expect("the test listens"))).expect("the thread goes on");
+  assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(()));
 }
 
 // `ThreadPoolBuilder.scala:51-52`
