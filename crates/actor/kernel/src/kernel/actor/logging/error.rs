@@ -189,10 +189,17 @@ impl Error {
 
   /// Creates an error event carrying the cause metadata and value from
   /// `cause`.
+  ///
+  /// The class of `cause` decides whether the event has a stack trace, as
+  /// `Logging.stackTraceFor` tests the class of the `Throwable`
+  /// (Logging.scala:1165-1174). The message of `cause` does not decide it.
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
     let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
     let cause_message = cause.message().map(ToString::to_string);
-    let cause_stack_trace = cause_name.as_deref().and_then(stack_trace_of);
+    let cause_stack_trace = match cause.class_name() {
+      | Some(class) => stack_trace_of(class),
+      | None => capture_stack_trace(),
+    };
     Self {
       origin: EventOrigin::now(),
       cause: cause_name,
@@ -409,5 +416,10 @@ fn stack_trace_of(cause: &str) -> Option<Arc<dyn fmt::Display + Send + Sync>> {
   if StackTraceDecision::is_no_stack_trace(cause.as_bytes()) {
     return None;
   }
+  capture_stack_trace()
+}
+
+/// Captures the caller's stack, or returns `None` on a host that cannot walk it.
+fn capture_stack_trace() -> Option<Arc<dyn fmt::Display + Send + Sync>> {
   execution_host().capture_stack_trace().map(Arc::from)
 }

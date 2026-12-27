@@ -41,11 +41,12 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     logging::{std_out::StdOutLogger, Debug, Error, Info, LogEvent, LogLevel, LogMarker, Mdc, MdcValue, Warning},
-    supervision::{ActorError, FailureCause},
-    Actor, ActorContext, Props,
+    supervision::{ActorError, FailureCause, FailureKind, SupervisorStrategy},
+    Actor, ActorContext, Kill, Props,
   },
   event::EventClass,
   message::Message,
+  routing::AskTimeoutException,
 };
 use jiff::{tz::TimeZone, Timestamp};
 
@@ -576,4 +577,119 @@ fn std_out_logger_prints_the_failure_that_a_wrapper_was_raised_around() {
 fn std_out_logger_does_not_print_an_unwrapped_failure_as_its_own_cause() {
   let (printed, causes) = print_with_causes(&event_of_a_failing_hook(Hook::Receive, "&str"));
   assert_eq!(causes, ["Caused by: alloc::string::String: root cause"], "{printed}");
+}
+
+/// What a child of [`Family`] does with the message that it gets.
+#[derive(Clone)]
+enum Order {
+  Watch(ActorRef),
+  FailWith(ActorError),
+}
+
+/// An actor that leaves the `Terminated` of the actor it watches unhandled.
+struct Child;
+
+impl Actor for Child {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match message.downcast_ref::<Order>() {
+      | Some(Order::Watch(target)) => {
+        context.watch(target);
+        Ok(())
+      },
+      | Some(Order::FailWith(error)) => Err(error.clone()),
+      | None => {
+        context.unhandled(message);
+        Ok(())
+      },
+    }
+  }
+}
+
+/// A parent of two [`Child`] actors, whose decider keeps every cause it receives.
+struct Family {
+  children: Arc<Mutex<Vec<ActorRef>>>,
+  causes: Arc<Mutex<Vec<FailureCause>>>,
+}
+
+impl Actor for Family {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    for name in ["target", "watcher"] {
+      let child = context.actor_of(Props::new(|| Child), name).expect("a child");
+      self.children.lock().unwrap().push(child);
+    }
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let causes = Arc::clone(&self.causes);
+    SupervisorStrategy::one_for_one(10).with_decider(move |child, cause| {
+      causes.lock().unwrap().push(cause.clone());
+      SupervisorStrategy::default_decider(child, cause)
+    })
+  }
+}
+
+/// Returns the causes that the decider of a [`Family`] receives after `act` on
+/// the target, which the watcher watches.
+fn causes_of_a_family(act: impl FnOnce(&ActorRef, ActorRef)) -> Vec<FailureCause> {
+  let mut system = ActorSystem::new("RuntimeCauses", Arc::new(ChannelBoundary::new()));
+  let children: Arc<Mutex<Vec<ActorRef>>> = Arc::default();
+  let causes: Arc<Mutex<Vec<FailureCause>>> = Arc::default();
+  let (kept_children, kept_causes) = (Arc::clone(&children), Arc::clone(&causes));
+  let _family = system
+    .actor_of(Props::new(move || Family { children: Arc::clone(&kept_children), causes: Arc::clone(&kept_causes) }));
+  system.run_until_idle();
+  let (target, watcher) = {
+    let children = children.lock().unwrap();
+    (children[0].clone(), children[1].clone())
+  };
+  watcher.tell(Order::Watch(target.clone()), system.dead_letters());
+  system.run_until_idle();
+  act(&target, system.dead_letters());
+  system.run_until_idle();
+  let causes = causes.lock().unwrap().clone();
+  causes
+}
+
+/// Prints an error event that a supervisor makes from `cause`.
+fn print_failure_cause(cause: &FailureCause) -> (Error, String) {
+  let event = Error::with_failure_cause(cause, "source".to_owned(), 0, "message");
+  let (printed, _) = print_with_causes(&event);
+  (event, printed)
+}
+
+// `ActorKilledException` (Actor.scala:177) and `DeathPactException`
+// (Actor.scala:281-284) are `NoStackTrace`. The runtime names neither by a
+// type, and its text is `Kill` or `Monitored actor [...] terminated`.
+#[test]
+fn std_out_logger_prints_no_stack_trace_for_a_kill_and_a_death_pact_of_the_runtime() {
+  let causes = causes_of_a_family(|target, sender| target.tell(Kill, sender));
+  let kinds: Vec<_> = causes.iter().map(FailureCause::kind).collect();
+  assert_eq!(kinds, [FailureKind::Killed, FailureKind::DeathPact]);
+  for cause in &causes {
+    let (event, printed) = print_failure_cause(cause);
+    assert!(event.cause_stack_trace().is_none(), "{:?}: {printed}", cause.kind());
+    assert_eq!(printed.lines().count(), 1, "{:?}: {printed}", cause.kind());
+    assert!(printed.ends_with(&format!("{})", cause.message().expect("a message"))), "{printed}");
+  }
+}
+
+// A failure of `receive` is told apart by its value and not by its text:
+// `AskTimeoutException` is a `NoStackTrace` (AskSupport.scala:39), and a text
+// that starts with the name of one is not.
+#[test]
+fn std_out_logger_tells_a_failure_of_the_runtime_by_its_value_and_not_by_its_text() {
+  let timeout = ActorError::custom(AskTimeoutException::new("timed out"));
+  let text = ActorError::custom("AskTimeoutException: only a text");
+  for (error, has_stack_trace) in [(timeout, false), (text, true)] {
+    let causes = causes_of_a_family(|target, sender| target.tell(Order::FailWith(error), sender));
+    assert_eq!(causes.len(), 1, "{causes:?}");
+    assert_eq!(causes[0].kind(), FailureKind::MessageHandling);
+    let (event, printed) = print_failure_cause(&causes[0]);
+    assert_eq!(event.cause_stack_trace().is_some(), has_stack_trace, "{printed}");
+  }
 }
