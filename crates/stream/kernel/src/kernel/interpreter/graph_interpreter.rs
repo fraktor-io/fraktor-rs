@@ -22,7 +22,7 @@
 mod tests;
 
 use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
-use core::{fmt::Display, mem, time::Duration};
+use core::{mem, time::Duration};
 
 use fraktor_actor_port::execution_host;
 use fraktor_stream_kernel_domain::{
@@ -42,8 +42,8 @@ use crate::kernel::{
   materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
   stage::{
-    AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, InHandler, OutHandler, StageContext,
-    StageLogic,
+    callback::StageSharedEnv, AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, InHandler,
+    OutHandler, StageContext, StageLogic,
   },
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
@@ -128,17 +128,19 @@ impl GraphInterpreter {
   pub fn with_supervisor(mut self, supervisor: StreamSupervisor) -> Self {
     self.release_supervisor_abort();
     let queue = Arc::downgrade(&self.async_inputs);
-    let message = format!("Processor actor [{}] terminated abruptly", supervisor.actor_ref().path());
+    // The path, not the `ActorRef`: the supervisor keeps this hook and must not keep itself alive.
+    let path = supervisor.actor_ref().path();
     let id = supervisor.hold_abort(Box::new(move || {
       if let Some(queue) = queue.upgrade() {
-        let error = StreamError::from_error(AbruptTerminationError::new(message.clone()));
+        let message = format!("Processor actor [{path}] terminated abruptly");
+        let error = StreamError::from_error(AbruptTerminationError::new(message));
         queue.send(AsyncInput::Abort { error });
       }
     }));
     if let Some(id) = id {
       self.supervisor_abort = Some((supervisor.clone(), id));
     }
-    self.error_log = StageErrorLog::of(&supervisor, supervisor.actor_ref().path());
+    self.error_log = StageErrorLog::of_actor(&supervisor);
     self.stage_errors_default_log_level = supervisor.stage_errors_default_log_level();
     self.supervisor = Some(supervisor);
     self
@@ -147,7 +149,7 @@ impl GraphInterpreter {
   /// Logs the errors of the stages to the actor system of `supervisor` with `source`, the path of
   /// the actor that runs this interpreter, as their source (`ActorGraphInterpreter.scala:691`).
   #[must_use]
-  pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: impl Display) -> Self {
+  pub(crate) fn with_error_log_of(mut self, supervisor: &StreamSupervisor, source: String) -> Self {
     self.error_log = StageErrorLog::of(supervisor, source);
     self.stage_errors_default_log_level = supervisor.stage_errors_default_log_level();
     self
@@ -279,10 +281,12 @@ impl GraphInterpreter {
     }
     self.initialized = true;
     self.chase_budget = ChaseBudget::new(0, 0);
+    let shared_env = (self.supervisor.is_some() || self.sub_fusing_materializer.is_some())
+      .then(|| Arc::new(StageSharedEnv::new(self.supervisor.clone(), self.sub_fusing_materializer.clone())));
     for stage_id in 0..self.stages.len() {
       // beforePreStart: the stage's async callbacks start before its preStart (GraphStage.scala:1647-1650).
       let binding = AsyncBinding::new(Arc::downgrade(&self.async_inputs), stage_id);
-      self.stages[stage_id].bind_async(binding, self.supervisor.clone(), self.sub_fusing_materializer.clone());
+      self.stages[stage_id].bind_async(binding, shared_env.clone());
       self.stages[stage_id].mark_started();
       self.initialized_stages = stage_id + 1;
       let mut handler = self.stages[stage_id].take_in_out_handler();

@@ -59,6 +59,8 @@ pub(crate) struct TraversalWiring {
   /// For each island the number of the `EnterIsland` that made it, or `0` for the default island.
   pub(crate) islands: Vec<usize>,
   pub(crate) boundary_wires: Vec<BoundaryWire>,
+  /// For each island the number of its stages, with its boundary stages.
+  stage_counts: Vec<usize>,
   connections: Vec<Vec<(Owner, Owner)>>,
 }
 
@@ -141,12 +143,17 @@ impl TraversalWiring {
         own.push((Some((source.stage_id, outlet.index)), None));
       }
     }
-    Ok(Self { atomics: ports.atomics, islands, boundary_wires, connections })
+    Ok(Self { atomics: ports.atomics, islands, boundary_wires, stage_counts: logics, connections })
   }
 
   /// The number of wires between two islands that an actor runs.
   pub(crate) fn cross_island_wire_count(&self) -> usize {
     self.boundary_wires.iter().filter(|wire| wire.joins_actors()).count()
+  }
+
+  /// The number of stages that `island` runs, with its boundary stages.
+  pub(crate) fn stage_count(&self, island: usize) -> usize {
+    self.stage_counts[island]
   }
 
   /// Creates the connections of `island`.

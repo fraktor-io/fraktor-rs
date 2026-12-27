@@ -92,7 +92,7 @@ impl MaterializedTraversal {
     let mut visit = Visit {
       attributes: vec![defaults.and(attributes)],
       entered: vec![defaults.and(root_attributes).and(attributes)],
-      logics: wiring.islands.iter().map(|_| Vec::new()).collect(),
+      logics: (0..wiring.islands.len()).map(|island| Vec::with_capacity(wiring.stage_count(island))).collect(),
       input_buffers: Vec::with_capacity(wiring.atomics.len()),
       unbatched_inputs: Vec::with_capacity(wiring.atomics.len()),
       sources: BTreeMap::new(),
