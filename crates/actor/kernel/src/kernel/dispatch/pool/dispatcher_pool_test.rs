@@ -133,7 +133,10 @@ fn a_task_refused_twice_comes_back_with_the_first_refusal() {
   let ran = Arc::new(AtomicUsize::new(0));
   let count = Arc::clone(&ran);
 
-  let refused = pool.execute_on(slot, Runnable::new(move || drop(count.fetch_add(1, Ordering::AcqRel))));
+  let task = Runnable::new(move || {
+    count.fetch_add(1, Ordering::AcqRel);
+  });
+  let refused = pool.execute_on(slot, task);
 
   let refused = refused.expect_err("the executor refuses");
   assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("1"));
