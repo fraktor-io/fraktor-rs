@@ -27,6 +27,7 @@ use portable_atomic::{AtomicBool, Ordering};
 #[cfg(feature = "test-support")]
 use fraktor_actor_port::scheduler::TickOutcome;
 
+use super::extension::DedicatedSchedulers;
 use super::wheel::SchedulerClock;
 use super::{LightArrayRevolverScheduler, Scheduler, WeakScheduler};
 use crate::kernel::actor::actor_system::configuration::{SchedulerSettings, Settings};
@@ -45,6 +46,8 @@ pub(crate) struct SystemScheduler {
   selected: Selected,
   installed_clock: Option<Arc<dyn Clock>>,
   tick_duration_warning: Option<String>,
+  failure_catcher: Option<Arc<dyn FailureCatcher>>,
+  dedicated: Arc<DedicatedSchedulers>,
 }
 
 enum Selected {
@@ -83,11 +86,14 @@ impl SystemScheduler {
   ) -> Self {
     let scheduler_settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);
     let installed_clock = setup.get::<ClockSetup>().map(ClockSetup::clock);
+    let failure_catcher = catcher.clone();
+    let dedicated = Arc::new(DedicatedSchedulers::new());
     let Some(scheduler_setup) = setup.get::<SchedulerSetup>() else {
       let (verified, _, tick_duration_warning) = scheduler_settings.verified();
       let wheel =
         LightArrayRevolverScheduler::new_with_clock(verified, Arc::clone(boundary), catcher, installed_clock.clone());
-      return Self { selected: Selected::Wheel(Arc::new(wheel)), installed_clock, tick_duration_warning };
+      let selected = Selected::Wheel(Arc::new(wheel));
+      return Self { selected, installed_clock, tick_duration_warning, failure_catcher, dedicated };
     };
     let scheduler = scheduler_setup.create_scheduler(settings, log, thread_factory);
     // A pre-constructed `LightArrayRevolverScheduler` fixes its clock at
@@ -98,7 +104,8 @@ impl SystemScheduler {
     if let Some(wheel) = Self::as_wheel(&scheduler) {
       wheel.join_system(catcher);
       let installed_clock = wheel.monotonic_clock();
-      return Self { selected: Selected::Wheel(wheel), installed_clock, tick_duration_warning: None };
+      let selected = Selected::Wheel(wheel);
+      return Self { selected, installed_clock, tick_duration_warning: None, failure_catcher, dedicated };
     }
     let supplied = SuppliedScheduler {
       scheduler,
@@ -106,7 +113,8 @@ impl SystemScheduler {
       tick_duration: scheduler_settings.tick_duration(),
       closed: AtomicBool::new(false),
     };
-    Self { selected: Selected::Supplied(supplied), installed_clock, tick_duration_warning: None }
+    let selected = Selected::Supplied(supplied);
+    Self { selected, installed_clock, tick_duration_warning: None, failure_catcher, dedicated }
   }
 
   #[cfg(target_has_atomic = "ptr")]
@@ -137,6 +145,36 @@ impl SystemScheduler {
     }
   }
 
+  /// Borrows the scheduler as the user sees it.
+  pub(crate) fn as_scheduler(&self) -> &dyn Scheduler {
+    match &self.selected {
+      | Selected::Wheel(wheel) => wheel.as_ref(),
+      | Selected::Supplied(supplied) => supplied.scheduler.as_ref(),
+    }
+  }
+
+  /// Returns whether both stand for one and the same scheduler.
+  pub(crate) fn is_same_as(&self, other: &Self) -> bool {
+    match (&self.selected, &other.selected) {
+      | (Selected::Wheel(wheel), Selected::Wheel(others)) => Arc::ptr_eq(&wheel.inner, &others.inner),
+      | (Selected::Supplied(supplied), Selected::Supplied(others)) => {
+        Arc::ptr_eq(&supplied.scheduler, &others.scheduler)
+      },
+      | _ => false,
+    }
+  }
+
+  /// Returns the failure catcher of the system.
+  pub(crate) fn failure_catcher(&self) -> Option<&Arc<dyn FailureCatcher>> {
+    self.failure_catcher.as_ref()
+  }
+
+  /// Makes `dedicated` a scheduler of an extension of this system, for as long as the
+  /// extension keeps it. If it has no thread, it moves when the system is driven.
+  pub(crate) fn add_dedicated(&self, dedicated: &Arc<Self>) {
+    self.dedicated.add(dedicated);
+  }
+
   /// Returns the scheduler as the user sees it.
   pub(crate) fn as_scheduler_arc(&self) -> Arc<dyn Scheduler> {
     match &self.selected {
@@ -147,10 +185,11 @@ impl SystemScheduler {
 
   /// Returns a handle for the dispatchers, which does not own the scheduler.
   pub(crate) fn downgrade(&self) -> WeakScheduler {
-    match &self.selected {
+    let own = match &self.selected {
       | Selected::Wheel(wheel) => WeakScheduler::wheel(Arc::downgrade(wheel)),
       | Selected::Supplied(supplied) => WeakScheduler::custom(Arc::downgrade(&supplied.scheduler)),
-    }
+    };
+    own.with_dedicated(Arc::downgrade(&self.dedicated))
   }
 
   /// Returns the clock that the setup of the system fixes, if any.
@@ -211,10 +250,15 @@ impl SystemScheduler {
     }
   }
 
-  /// Runs the due tasks of the wheel ([`LightArrayRevolverScheduler::fire_due_tasks`]).
+  /// Runs the due tasks of the wheel ([`LightArrayRevolverScheduler::fire_due_tasks`])
+  /// and then those of the dedicated ones that are driven along. As in Pekko, one
+  /// scheduler keeps no order with another.
   pub(crate) fn fire_due_tasks(&self, before_tick: &dyn Fn()) {
     if let Some(wheel) = self.wheel() {
       wheel.fire_due_tasks(before_tick);
+    }
+    for dedicated in self.dedicated.alive() {
+      dedicated.fire_due_tasks(&|| {});
     }
   }
 
@@ -224,12 +268,15 @@ impl SystemScheduler {
     if let Some(wheel) = self.wheel() {
       wheel.fire_due_tasks_in_turn(before_tick);
     }
+    for dedicated in self.dedicated.alive() {
+      dedicated.fire_due_tasks_in_turn(&|| {});
+    }
   }
 
   /// Returns whether a due task waits for the caller to drive the system
   /// ([`LightArrayRevolverScheduler::needs_drive`]).
   pub(crate) fn needs_drive(&self) -> bool {
-    self.wheel().is_some_and(|wheel| wheel.needs_drive())
+    self.wheel().is_some_and(|wheel| wheel.needs_drive()) || self.dedicated.alive().iter().any(|own| own.needs_drive())
   }
 
   /// Returns whether a due task waits for the next drive
@@ -242,6 +289,7 @@ impl SystemScheduler {
   /// ([`LightArrayRevolverScheduler::is_catching_up`]).
   pub(crate) fn is_catching_up(&self) -> bool {
     self.wheel().is_some_and(|wheel| wheel.is_catching_up())
+      || self.dedicated.alive().iter().any(|own| own.is_catching_up())
   }
 
   /// Returns whether a thread moves the wheel
@@ -253,6 +301,8 @@ impl SystemScheduler {
   /// Returns how long the driver may wait before it steps the wheel
   /// ([`LightArrayRevolverScheduler::time_until_next_tick`]).
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
-    self.wheel().and_then(|wheel| wheel.time_until_next_tick())
+    let own = self.wheel().and_then(|wheel| wheel.time_until_next_tick());
+    let dedicated = self.dedicated.alive().into_iter().filter_map(|dedicated| dedicated.time_until_next_tick());
+    own.into_iter().chain(dedicated).min()
   }
 }

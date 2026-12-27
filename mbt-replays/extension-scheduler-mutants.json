@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt",
+  "source": "crates/actor/bundle/tests/extension_scheduler_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "extension_scheduler_mbt_test",
+  "test": "extension_scheduler_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
