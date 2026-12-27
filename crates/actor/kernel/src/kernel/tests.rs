@@ -24,10 +24,13 @@ mod rival_locks;
 mod running_clock;
 mod section_locks;
 mod sender_thread_trampoline;
+mod standard_out;
 mod std_lock_factory;
 #[cfg(feature = "test-support")]
 mod stepped_actor;
 mod unwind_catcher;
+#[cfg(feature = "blocking-api")]
+mod wait_hook;
 
 pub(crate) use channel_boundary::ChannelBoundary;
 pub(crate) use condvar_signal::CondvarSignal;
@@ -47,10 +50,13 @@ pub(crate) use rival_locks::{Rival, RivalLocks};
 pub(crate) use running_clock::RunningClock;
 pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
+pub(crate) use standard_out::capture_standard_out;
 pub(crate) use std_lock_factory::StdLockFactory;
 #[cfg(feature = "test-support")]
 pub(crate) use stepped_actor::SteppedActor;
 pub(crate) use unwind_catcher::UnwindCatcher;
+#[cfg(feature = "blocking-api")]
+pub(crate) use wait_hook::{with_wait_hook, WaitHook};
 
 use core::time::Duration;
 use std::env;

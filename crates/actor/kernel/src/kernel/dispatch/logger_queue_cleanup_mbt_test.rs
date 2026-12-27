@@ -28,7 +28,6 @@ use core::any::Any;
 use std::{io, sync::Mutex};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use kernel_test_host::capture_standard_out;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -47,7 +46,9 @@ use crate::kernel::{
   event::EventClass,
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, pick_bool, pick_enum, rejected_as_named, resolve_seed, ChannelBoundary},
+  tests::{
+    assert_all_rejected, capture_standard_out, pick_bool, pick_enum, rejected_as_named, resolve_seed, ChannelBoundary,
+  },
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt";
@@ -68,21 +69,26 @@ enum Life {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
 enum Setting {
-  AtOff,
-  AtError,
-  AtWarning,
-  AtInfo,
-  AtDebug,
+  #[serde(rename = "AtOff")]
+  Off,
+  #[serde(rename = "AtError")]
+  Error,
+  #[serde(rename = "AtWarning")]
+  Warning,
+  #[serde(rename = "AtInfo")]
+  Info,
+  #[serde(rename = "AtDebug")]
+  Debug,
 }
 
 impl Setting {
   fn level(self) -> LogLevel {
     match self {
-      | Self::AtOff => LogLevel::Off,
-      | Self::AtError => LogLevel::Error,
-      | Self::AtWarning => LogLevel::Warning,
-      | Self::AtInfo => LogLevel::Info,
-      | Self::AtDebug => LogLevel::Debug,
+      | Self::Off => LogLevel::Off,
+      | Self::Error => LogLevel::Error,
+      | Self::Warning => LogLevel::Warning,
+      | Self::Info => LogLevel::Info,
+      | Self::Debug => LogLevel::Debug,
     }
   }
 }
@@ -90,22 +96,27 @@ impl Setting {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(tag = "tag")]
 enum Body {
-  ErrorEvent,
-  WarningEvent,
-  InfoEvent,
-  DebugEvent,
-  NoEvent,
+  #[serde(rename = "ErrorEvent")]
+  Error,
+  #[serde(rename = "WarningEvent")]
+  Warning,
+  #[serde(rename = "InfoEvent")]
+  Info,
+  #[serde(rename = "DebugEvent")]
+  Debug,
+  #[serde(rename = "NoEvent")]
+  Other,
 }
 
 impl Body {
   fn message(self, number: usize) -> Message {
     let (source, text) = (String::from("logger-queue-cleanup"), format!("{LABEL}{number}"));
     match self {
-      | Self::ErrorEvent => Message::new(Error::new(source, 0, text.as_str())),
-      | Self::WarningEvent => Message::new(Warning::new(source, 0, text.as_str())),
-      | Self::InfoEvent => Message::new(Info::new(source, 0, text.as_str())),
-      | Self::DebugEvent => Message::new(Debug::new(source, 0, text.as_str())),
-      | Self::NoEvent => Message::new(text),
+      | Self::Error => Message::new(Error::new(source, 0, text.as_str())),
+      | Self::Warning => Message::new(Warning::new(source, 0, text.as_str())),
+      | Self::Info => Message::new(Info::new(source, 0, text.as_str())),
+      | Self::Debug => Message::new(Debug::new(source, 0, text.as_str())),
+      | Self::Other => Message::new(text),
     }
   }
 }

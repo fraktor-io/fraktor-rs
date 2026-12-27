@@ -52,10 +52,16 @@ use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::tests::UnwindCatcher;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::tests::{with_wait_hook, WaitHook};
+#[cfg(feature = "blocking-api")]
+use alloc::rc::Rc;
 use core::error;
 use core::slice;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::supervision::RunOutcome;
+#[cfg(feature = "blocking-api")]
+use std::sync::{Condvar, Mutex};
 
 /// Tells the threads of a pool when the thread that starts a system finds no
 /// work: it is about to sleep in its wait.
@@ -63,15 +69,15 @@ use fraktor_actor_port::supervision::RunOutcome;
 #[derive(Default)]
 struct StartupIdle {
   /// How often the starting thread went to sleep, and whether its start is over.
-  sleeps: std::sync::Mutex<(usize, bool)>,
-  changed: std::sync::Condvar,
+  sleeps: Mutex<(usize, bool)>,
+  changed: Condvar,
 }
 
 #[cfg(feature = "blocking-api")]
 impl StartupIdle {
   /// Runs `start`, whose sleeps the pool's threads hear of.
   fn watch<R>(self: &Arc<Self>, start: impl FnOnce() -> R) -> R {
-    let started = kernel_test_host::with_wait_hook(std::rc::Rc::new(IdleHook(Arc::clone(self))), start);
+    let started = with_wait_hook(Rc::new(IdleHook(Arc::clone(self))), start);
     self.change(|(_, is_over)| *is_over = true);
     started
   }
@@ -99,7 +105,7 @@ impl StartupIdle {
 struct IdleHook(Arc<StartupIdle>);
 
 #[cfg(feature = "blocking-api")]
-impl kernel_test_host::WaitHook for IdleHook {
+impl WaitHook for IdleHook {
   fn wait_time(&self, now: Duration) -> Duration {
     now
   }
