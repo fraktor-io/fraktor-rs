@@ -47,8 +47,9 @@ impl PropsAdapter {
   ///
   /// # Panics
   ///
-  /// Panics when `behavior` is `same` or `unhandled`, which cannot be
-  /// supervised.
+  /// Panics for `same`, `unhandled`, or a mutable behavior supplied directly.
+  /// The adapter installs stop supervision, so create mutable state inside
+  /// [`Behaviors::setup`].
   pub fn props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps {
     ActorAdapter::adapted_props(Self::stop_on_failure(behavior), deploy)
   }

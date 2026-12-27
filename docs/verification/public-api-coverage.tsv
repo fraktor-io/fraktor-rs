@@ -502,6 +502,7 @@ pub const fn fraktor_actor_typed::behavior::BackoffSupervisorStrategy::with_stop
 pub const fn fraktor_actor_typed::behavior::Behaviors::supervise<T: Send + 'static>(wrapped: Behavior<T>) -> Supervise<T>	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::exception(&self) -> &ActorError	message-adaption-failure
 pub const fn fraktor_actor_typed::behavior::MessageAdaptionFailure::new(exception: ActorError) -> Self	message-adaption-failure
+pub const fn fraktor_actor_typed::behavior::ReentrantBehaviorBorrowError::new() -> Self	typed-stateful-behavior
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::log_level(&self) -> LogLevel	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::logging_enabled(&self) -> bool	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::RestartSupervisorStrategy::max_restarts(&self) -> Option<u32>	gap-typed-runtime
@@ -4662,6 +4663,10 @@ pub fn fraktor_actor_typed::behavior::Behaviors::receive<T, F>(on_message: F) ->
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static, G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	typed-stateful-behavior
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> PartialReceive<T> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static	gap-typed-runtime
@@ -4673,6 +4678,10 @@ pub fn fraktor_actor_typed::behavior::Behaviors::try_receive<T, F>(on_message: F
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_message_with_same<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(T) -> Result<(), ActorError> + Send + Sync + 'static	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, T) -> Result<(), ActorError> + Send + Sync + 'static	typed-stateful-behavior
+pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T> where T: 'static, S: Send + 'static, F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static, G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	typed-stateful-behavior
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_partial<T, F>(on_message: F) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static	typed-partial-receive
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_signal<T, G>(on_signal: G) -> Behavior<T> where T: 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::Behaviors::try_receive_with_signal<T, F, G>(on_message: F, on_signal: G) -> Behavior<T> where T: 'static, F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static, G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static	gap-typed-runtime
@@ -11132,6 +11141,7 @@ pub struct fraktor_actor_typed::behavior::MessageAdaptionFailure	message-adaptio
 pub struct fraktor_actor_typed::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::ReceiveTarget<'a, T: Send + 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::behavior::ReentrantBehaviorBorrowError	typed-stateful-behavior
 pub struct fraktor_actor_typed::behavior::RestartSupervisorStrategy	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::SignalTarget<'a, T: Send + 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::Supervise<T: Send + 'static>	gap-typed-runtime

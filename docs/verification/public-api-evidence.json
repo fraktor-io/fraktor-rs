@@ -6124,6 +6124,15 @@
     "exclude": "test-harness",
     "reason": "\u8a66\u9a13\u3067\u6bd4\u8f03\u306b\u4f7f\u3046\u671f\u5f85\u52b9\u679c\u3092\u6307\u5b9a\u3057\u305f Props \u3067\u7d44\u307f\u7acb\u3066\u308b\u3002\u5b9f\u884c\u304b\u3089\u63a1\u53d6\u3059\u308b\u52b9\u679c\u3068 Props \u306e\u53c2\u7167\u306f\u30e2\u30c7\u30eb\u3068\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002"
   },
+  "typed-stateful-behavior": {
+    "mbt": [
+      "typed-stateful-behavior"
+    ],
+    "quint": [
+      "crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt#invariant"
+    ],
+    "scope": "Mutable message and signal handlers share one actor instance. Replays check borrow release, re-entry, supervision, replacement and termination."
+  },
   "typed-stub-system-lifecycle": {
     "quint": [
       "crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt#init",

@@ -37,7 +37,9 @@ use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget},
+  behavior::{
+    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
+  },
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
@@ -314,6 +316,30 @@ fn no_catcher_typed_actor_converges_actor_error_to_supervision_without_std_unwin
   typed.tell("fail");
   typed.classic().downgrade().run_until_idle();
   assert_eq!(post_stops.load(Ordering::SeqCst), 1);
+  drop(typed.terminate());
+}
+
+#[test]
+fn no_catcher_resumes_a_mutable_handler_after_a_returned_error() {
+  let observed = Arc::new(AtomicUsize::new(0));
+  let reply = observed.clone();
+  let factory = Behaviors::setup(move |_| {
+    let reply = reply.clone();
+    Behaviors::try_receive_mut(0, move |count, _, fail: bool| {
+      *count += 1;
+      if fail {
+        fail_domain(41, "failed after mutation")?;
+      }
+      reply.store(*count, Ordering::SeqCst);
+      Ok(Behaviors::same())
+    })
+  });
+  let root = Behaviors::supervise(factory).on_failure::<DomainErr>(SupervisorStrategy::resume());
+  let typed = ActorSystem::new(root, "mutable-no-catcher", Arc::new(NoCatcherBoundary::new()));
+  typed.tell(true);
+  typed.tell(false);
+  typed.classic().downgrade().run_until_idle();
+  assert_eq!(observed.load(Ordering::SeqCst), 2);
   drop(typed.terminate());
 }
 

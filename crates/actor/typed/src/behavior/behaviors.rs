@@ -26,7 +26,8 @@ use crate::{
   behavior::{Behavior, BehaviorInterceptor, PartialReceive, Signal, Supervise},
   context::ActorContext,
   internal::behavior::{
-    InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, WithMdcBehaviorInterceptor,
+    InterceptorBehavior, LogMessagesInterceptor, MonitorInterceptor, ReceiveBehavior, StatefulBehavior,
+    WithMdcBehaviorInterceptor,
   },
   logging::LogOptions,
   stash::StashBuffer,
@@ -370,6 +371,149 @@ impl Behaviors {
     Self::try_receive_message(move |message: T| {
       on_message(message)?;
       Ok(Behavior::same())
+    })
+  }
+
+  /// Owns mutable state and lends it and the actor context to each message handler.
+  ///
+  /// Mirrors Pekko's `AbstractBehavior`. Clones share the same instance. Construct
+  /// it inside [`Self::setup`] for each actor and each supervised restart.
+  /// Returning [`Self::same`] keeps the state without allocating. A supervisor
+  /// that resumes retains changes made before a failure, so validate inputs
+  /// before mutating state when a failure should leave it unchanged.
+  ///
+  /// Synchronous re-entry fails with
+  /// [`ReentrantBehaviorBorrowError`](super::ReentrantBehaviorBorrowError).
+  /// To unstash onto the same instance, return [`Self::try_setup`] and call
+  /// [`StashBuffer::try_unstash_all`] there, after this borrow ends.
+  ///
+  /// ```
+  /// use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
+  ///
+  /// fn counter() -> Behavior<u32> {
+  ///   let initial = Behaviors::setup(|_| {
+  ///     Behaviors::receive_mut(0_u64, |total, _, amount: u32| {
+  ///       *total += u64::from(amount);
+  ///       Behaviors::same()
+  ///     })
+  ///   });
+  ///   Behaviors::supervise(initial).on_failure_any(SupervisorStrategy::restart())
+  /// }
+  /// ```
+  ///
+  /// The context cannot escape into the state.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::{behavior::Behaviors, context::ActorContext};
+  ///
+  /// let state: Option<&'static mut dyn ActorContext<()>> = None;
+  /// Behaviors::receive_mut(state, |state, ctx, ()| {
+  ///   *state = Some(ctx);
+  ///   Behaviors::same()
+  /// });
+  /// ```
+  ///
+  /// Even a thread-safe reference borrowed from the context is limited to the call.
+  ///
+  /// ```compile_fail
+  /// use fraktor_actor_typed::behavior::Behaviors;
+  ///
+  /// Behaviors::receive_mut(None::<&'static str>, |name, ctx, ()| {
+  ///   *name = Some(ctx.system().name());
+  ///   Behaviors::same()
+  /// });
+  /// ```
+  pub fn receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::try_receive_mut(state, move |state, ctx, message| Ok(on_message(state, ctx, message)))
+  }
+
+  /// Like [`Self::receive_mut`], propagating [`ActorError`] to supervision.
+  pub fn try_receive_mut<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    let signal = None::<fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError>>;
+    Behavior::stateful(Arc::new(StatefulBehavior::new(state, on_message, signal)))
+  }
+
+  /// Like [`Self::receive_mut`], lending the same state to the signal handler.
+  /// An unhandled [`Signal::MessageAdaptionFailure`] fails with its original cause.
+  pub fn receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Behavior<T> + Send + Sync + 'static,
+    G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::try_receive_mut_with_signal(
+      state,
+      move |s, ctx, msg| Ok(on_message(s, ctx, msg)),
+      move |s, ctx, signal| Ok(on_signal(s, ctx, signal)),
+    )
+  }
+
+  /// Like [`Self::receive_mut_with_signal`], propagating failures from either handler.
+  pub fn try_receive_mut_with_signal<T, S, F, G>(state: S, on_message: F, on_signal: G) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, &mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+    G: Fn(&mut S, &mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Behavior::stateful(Arc::new(StatefulBehavior::new(state, on_message, Some(on_signal))))
+  }
+
+  /// Like [`Self::receive_mut`] for handlers that need only state and message.
+  pub fn receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, T) -> Behavior<T> + Send + Sync + 'static,
+  {
+    Self::receive_mut(state, move |s, _, msg| on_message(s, msg))
+  }
+
+  /// Like [`Self::receive_mut_message`], propagating [`ActorError`] to supervision.
+  pub fn try_receive_mut_message<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive_mut(state, move |s, _, msg| on_message(s, msg))
+  }
+
+  /// Like [`Self::receive_mut_message`], always keeping the instance after delivery.
+  pub fn receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, T) + Send + Sync + 'static,
+  {
+    Self::receive_mut_message(state, move |s, msg| {
+      on_message(s, msg);
+      Self::same()
+    })
+  }
+
+  /// Like [`Self::receive_mut_message_with_same`], propagating failure and keeping
+  /// the instance on success.
+  pub fn try_receive_mut_message_with_same<T, S, F>(state: S, on_message: F) -> Behavior<T>
+  where
+    T: 'static,
+    S: Send + 'static,
+    F: Fn(&mut S, T) -> Result<(), ActorError> + Send + Sync + 'static,
+  {
+    Self::try_receive_mut_message(state, move |s, msg| {
+      on_message(s, msg)?;
+      Ok(Self::same())
     })
   }
 
