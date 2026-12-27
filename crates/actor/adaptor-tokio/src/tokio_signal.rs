@@ -21,8 +21,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_port::timed_wait::{CannotBlock, WaitOutcome};
 use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
-use tokio::runtime::Handle;
+use tokio::runtime::{Handle, RuntimeFlavor};
 use tokio::sync::Notify;
+use tokio::task::block_in_place;
 
 use crate::wait::{deadline_after, poll_within};
 
@@ -39,7 +40,8 @@ mod tests;
 /// returns `true`.
 ///
 /// `wait` blocks the calling thread and needs no runtime. Do not call it from
-/// a worker thread of a runtime: it would stop that worker's tasks.
+/// a worker thread of a runtime: it would stop that worker's tasks. There,
+/// `wait_timeout` hands them to another thread first.
 #[derive(Debug, Default)]
 pub struct TokioSignal {
   raised: AtomicBool,
@@ -73,18 +75,25 @@ impl WakeSignal for TokioSignal {
     poll_within(&self.notify, deadline_after(max), || self.raised.swap(false, Ordering::SeqCst).then_some(())).is_some()
   }
 
-  /// Refuses a thread of a runtime, since a wait there may stop the tasks that
-  /// raise the signal. Tokio does not tell a thread of `spawn_blocking` from
-  /// a worker, so it is refused too. A signal that is already raised is taken
-  /// on any thread.
+  /// Waits inside [`block_in_place`] on a multi-thread runtime, so another
+  /// thread runs the tasks of a worker that waits here. A current-thread
+  /// runtime has no other thread for them, so its handle is refused. A signal
+  /// that is already raised is taken on any thread.
+  ///
+  /// # Panics
+  ///
+  /// Panics inside a `LocalSet` on a multi-thread runtime when the signal is
+  /// not raised, as [`block_in_place`] does.
   fn wait_timeout(&self, limit: Duration) -> Result<WaitOutcome, CannotBlock> {
     if self.raised.swap(false, Ordering::SeqCst) {
       return Ok(WaitOutcome::Signaled);
     }
-    if Handle::try_current().is_ok() {
-      return Err(CannotBlock);
-    }
-    Ok(if self.wait(limit) { WaitOutcome::Signaled } else { WaitOutcome::TimedOut })
+    let raised = match Handle::try_current().map(|handle| handle.runtime_flavor()) {
+      | Ok(RuntimeFlavor::CurrentThread) => return Err(CannotBlock),
+      | Ok(_) => block_in_place(|| self.wait(limit)),
+      | Err(_) => self.wait(limit),
+    };
+    Ok(if raised { WaitOutcome::Signaled } else { WaitOutcome::TimedOut })
   }
 }
 

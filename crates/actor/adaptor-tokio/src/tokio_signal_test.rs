@@ -24,6 +24,7 @@ use std::thread;
 use fraktor_actor_port::timed_wait::{CannotBlock, WaitOutcome};
 use fraktor_actor_port::WakeSignal;
 use tokio::runtime::Builder;
+use tokio::spawn;
 
 use crate::tests::dilated;
 
@@ -51,7 +52,7 @@ fn a_timed_wait_outside_a_runtime_ends_with_the_raise_or_the_limit() {
 }
 
 #[test]
-fn a_timed_wait_on_a_thread_of_a_runtime_takes_a_raise_and_refuses_to_block() {
+fn a_timed_wait_on_a_current_thread_runtime_takes_a_raise_and_refuses_to_block() {
   let signal = TokioSignal::new();
   let runtime = Builder::new_current_thread().build().unwrap();
 
@@ -59,5 +60,33 @@ fn a_timed_wait_on_a_thread_of_a_runtime_takes_a_raise_and_refuses_to_block() {
     assert_eq!(signal.wait_timeout(Duration::MAX), Err(CannotBlock));
     signal.notify();
     assert_eq!(signal.wait_timeout(Duration::MAX), Ok(WaitOutcome::Signaled));
+  });
+}
+
+#[test]
+fn a_timed_wait_on_the_only_worker_lets_the_runtime_run_the_task_that_raises_the_signal() {
+  let signal = Arc::new(TokioSignal::new());
+  let runtime = Builder::new_multi_thread().worker_threads(1).build().unwrap();
+
+  let waiter = Arc::clone(&signal);
+  let waiting = runtime.spawn(async move {
+    let notifier = Arc::clone(&waiter);
+    spawn(async move { notifier.notify() });
+    waiter.wait_timeout(dilated(Duration::from_secs(5)))
+  });
+  assert_eq!(runtime.block_on(waiting).unwrap(), Ok(WaitOutcome::Signaled));
+}
+
+#[test]
+fn a_timed_wait_on_a_multi_thread_runtime_ends_with_the_limit_on_every_thread() {
+  let runtime = Builder::new_multi_thread().worker_threads(1).build().unwrap();
+  let wait = || TokioSignal::new().wait_timeout(dilated(Duration::from_millis(5)));
+
+  let on_the_worker = runtime.spawn(async move { wait() });
+  let on_a_blocking_thread = runtime.spawn_blocking(wait);
+  runtime.block_on(async {
+    assert_eq!(wait(), Ok(WaitOutcome::TimedOut));
+    assert_eq!(on_the_worker.await.unwrap(), Ok(WaitOutcome::TimedOut));
+    assert_eq!(on_a_blocking_thread.await.unwrap(), Ok(WaitOutcome::TimedOut));
   });
 }
