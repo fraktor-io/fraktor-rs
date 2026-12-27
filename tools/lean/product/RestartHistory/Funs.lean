@@ -2388,6 +2388,53 @@ def actor.idle_ticks.idle_ticks
     let i ← idle % turn
     idle - i
 
+/-- [fraktor_actor_kernel_domain::actor::merge_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::merge_shape::MergeShape}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/merge_shape.rs', lines 27:9-27:14
+    Visibility: public -/
+def actor.merge_shape.MergeShape.Insts.CoreCloneClone.clone
+  (self : actor.merge_shape.MergeShape) :
+  Result actor.merge_shape.MergeShape
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::merge_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::merge_shape::MergeShape}]
+    Source: 'crates/actor/kernel-domain/src/actor/merge_shape.rs', lines 27:9-27:14 -/
+@[reducible]
+def actor.merge_shape.MergeShape.Insts.CoreCloneClone : core.clone.Clone
+  actor.merge_shape.MergeShape := {
+  clone := actor.merge_shape.MergeShape.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::merge_shape::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::merge_shape::MergeShape}]
+    Source: 'crates/actor/kernel-domain/src/actor/merge_shape.rs', lines 27:16-27:20 -/
+@[reducible]
+def actor.merge_shape.MergeShape.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.merge_shape.MergeShape := {
+  cloneInst := actor.merge_shape.MergeShape.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::merge_shape::{fraktor_actor_kernel_domain::actor::merge_shape::MergeShape}::hides_fallback]:
+    Source: 'crates/actor/kernel-domain/src/actor/merge_shape.rs', lines 47:2-53:3
+    Visibility: public -/
+def actor.merge_shape.MergeShape.hides_fallback
+  (self : actor.merge_shape.MergeShape)
+  (lowest : Option actor.merge_shape.MergeShape) :
+  Result Bool
+  := do
+  match self with
+  | actor.merge_shape.MergeShape.Scalar => ok true
+  | actor.merge_shape.MergeShape.Object => ok false
+  | actor.merge_shape.MergeShape.Substitution => ok false
+  | actor.merge_shape.MergeShape.DelayedMerge =>
+    match lowest with
+    | none => ok false
+    | some ms =>
+      match ms with
+      | actor.merge_shape.MergeShape.Scalar => ok true
+      | actor.merge_shape.MergeShape.Object => ok false
+      | actor.merge_shape.MergeShape.Substitution => ok false
+      | actor.merge_shape.MergeShape.DelayedMerge => ok false
+
 /-- [fraktor_actor_kernel_domain::actor::selection_anchor::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_anchor::SelectionAnchor}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/selection_anchor.rs', lines 27:9-27:14
     Visibility: public -/

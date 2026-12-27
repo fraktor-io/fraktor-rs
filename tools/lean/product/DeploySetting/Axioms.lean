@@ -1,5 +1,6 @@
 import DeploySetting.Proofs
 import DeploySetting.ShadowingProofs
+import DeploySetting.MergeProofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines
 #print axioms DeploySetting.Proofs.given_setting_wins
@@ -22,3 +23,10 @@ import DeploySetting.ShadowingProofs
 #print axioms DeploySetting.ShadowingProofs.walk_hides_iff
 #print axioms DeploySetting.ShadowingProofs.merged_symm
 #print axioms DeploySetting.ShadowingProofs.refutes_mutant_same_path_only
+#print axioms DeploySetting.MergeProofs.hides_fallback_total
+#print axioms DeploySetting.MergeProofs.worth_append
+#print axioms DeploySetting.MergeProofs.scalar_at_the_bottom_hides
+#print axioms DeploySetting.MergeProofs.no_scalar_lets_a_fallback_through
+#print axioms DeploySetting.MergeProofs.hides_fallback_iff
+#print axioms DeploySetting.MergeProofs.over_keeps_stacks
+#print axioms DeploySetting.MergeProofs.refutes_mutant_object_hides
