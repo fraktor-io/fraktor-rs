@@ -17,19 +17,19 @@
 //! The control, ordinary and large streams of one association (`Association.scala:772-1165`).
 
 use alloc::{boxed::Box, format, vec::Vec};
-use core::{future::poll_fn, mem::replace};
+use core::{future::poll_fn, mem::replace, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::scheduler::TaskExecutor,
+  actor::scheduler::{Scheduler, TaskExecutor},
   bytes::byte_string::ByteString,
   pattern::detached::DetachedFuture,
   sync::{Arc, SpinLockFactory},
 };
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_kernel_domain::{
-  association_state::OutboundSendDecision,
+  association_state::{OutboundSendDecision, RemoteUidState},
   framing::StreamId,
-  outbound_stream::{OutboundRestart, OutboundStreamEnd},
+  outbound_stream::{IdleAction, IdleAssociation, OutboundRestart, OutboundStreamEnd},
   RestartWindow,
 };
 use fraktor_remote_port::RemoteClockPort;
@@ -50,8 +50,8 @@ use fraktor_stream_kernel::kernel::{
 
 use super::{
   lane::{LaneClaim, LaneQueue, OutboundLane, OutboundRun, RunCompletion},
-  OutboundListener, OutboundOfferError, OutboundStopError, OutboundTransport, TransportKillSwitch,
-  TransportShutdownError,
+  AssociationTimers, OutboundListener, OutboundOfferError, OutboundStopError, OutboundTransport, TimedAssociation,
+  TransportKillSwitch, TransportShutdownError,
 };
 use crate::kernel::{
   artery::send_queue::{SendQueueBuffer, SendQueueError, SendQueueHandle, SendQueueStage},
@@ -97,6 +97,7 @@ pub struct OutboundStreams<T> {
   restarts: LockCell<RestartWindow>,
   /// In the order in which they start. The control stream comes first (`Association.scala:772-781`).
   lanes: [OutboundLane<T>; 3],
+  timers: AssociationTimers,
 }
 
 impl<T: Send + 'static> OutboundStreams<T> {
@@ -139,7 +140,17 @@ impl<T: Send + 'static> OutboundStreams<T> {
       clock: Box::new(clock),
       restarts: LockCell::new(SpinLockFactory.new_lock(), restarts),
       lanes,
+      timers: AssociationTimers::new(),
     })
+  }
+
+  /// Lets the timers of `association` run on `scheduler`. Comes before [`associate`](Self::associate), because the
+  /// idle timer starts with the control stream (`Association.scala:815`).
+  ///
+  /// The idle timer stops the streams that nobody has used for `stop-idle-outbound-after`, and quarantines the peer
+  /// after `quarantine-idle-outbound-after` (`setupIdleTimer`, `Association.scala:687-747`).
+  pub fn use_timers(&self, scheduler: Arc<dyn Scheduler>, association: Weak<dyn TimedAssociation>) {
+    self.timers.attach(scheduler, association);
   }
 
   /// Starts the streams, the control stream first (`associate`, `Association.scala:766-781`). A stream that
@@ -257,8 +268,29 @@ impl<T: Send + 'static> OutboundStreams<T> {
     self.lane(stream).stop(OutboundStopError::Idle)
   }
 
+  /// Stops the streams after `stop-quarantined-after-idle`, if the peer is still quarantined then. The association
+  /// calls it for each quarantine (`setupStopQuarantinedTimer`, `Association.scala:655-661`).
+  pub fn stop_quarantined_later(&self) {
+    let own = Weak::clone(&self.own);
+    let stop = move |association: &dyn TimedAssociation| {
+      let is_quarantined = association.uid_state() == RemoteUidState::UidQuarantined;
+      if let Some(streams) = own.upgrade().filter(|_| is_quarantined) {
+        streams.stop_quarantined();
+      }
+    };
+    let after = self.transport.settings().advanced().values().stop_quarantined_after_idle;
+    self.timers.book_quarantined(after, stop, &self.executor);
+  }
+
+  /// Takes [`stop_quarantined_later`](Self::stop_quarantined_later) back, because the peer has a new incarnation
+  /// (`Association.scala:313`).
+  pub fn keep_running(&self) {
+    self.timers.cancel_quarantined();
+  }
+
   /// Stops every stream to a quarantined peer (`abortQuarantined`, `Association.scala:663-677`).
   pub fn stop_quarantined(&self) {
+    self.timers.cancel_idle();
     for lane in &self.lanes {
       lane.stop(OutboundStopError::Quarantined);
     }
@@ -276,6 +308,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
         self.discard(lane.stream, previous);
       }
     }
+    self.timers.cancel_all();
     self.stop_quarantined();
   }
 
@@ -356,11 +389,50 @@ impl<T: Send + 'static> OutboundStreams<T> {
       self.discard(stream, stopped);
     }
     self.hear_end(stream, completed);
+    if stream == StreamId::Control {
+      self.book_idle_timer();
+    }
     // The association may have been removed while the stream started.
     if lane.queue.with(|queue| matches!(queue, LaneQueue::Removed)) {
+      self.timers.cancel_all();
       lane.stop(OutboundStopError::Quarantined);
     }
     Ok(())
+  }
+
+  /// `setupIdleTimer` (`Association.scala:687-747`).
+  fn book_idle_timer(&self) {
+    let values = self.transport.settings().advanced().values();
+    let stop_after = values.stop_idle_outbound_after;
+    let initial_delay = values.tcp.connection_timeout.max(stop_after) + Duration::from_secs(1);
+    let own = Weak::clone(&self.own);
+    let tick = move |association: &dyn TimedAssociation| {
+      if let Some(streams) = own.upgrade() {
+        streams.on_idle_tick(association);
+      }
+    };
+    self.timers.book_idle((initial_delay, stop_after / 2), tick, &self.executor);
+  }
+
+  fn on_idle_tick(&self, association: &dyn TimedAssociation) {
+    let values = self.transport.settings().advanced().values();
+    let quarantine_after = values.quarantine_idle_outbound_after;
+    let nanos = |duration: Duration| u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX);
+    let idle = || IdleAssociation::at(self.clock.now_nanos(), association.last_used_nanos(), association.uid_state());
+    match idle().on_tick(nanos(values.stop_idle_outbound_after), nanos(quarantine_after)) {
+      | IdleAction::Nothing => {},
+      | IdleAction::StopStreams => {
+        for lane in &self.lanes {
+          self.stop_idle(lane.stream);
+        }
+      },
+      | IdleAction::Quarantine => {
+        association.quarantine(format!("Idle longer than quarantine-idle-outbound-after [{quarantine_after:?}]"));
+        if idle().stops_without_uid(nanos(quarantine_after)) {
+          self.stop_quarantined();
+        }
+      },
+    }
   }
 
   /// Runs `source` once for each lane, all of them into one connection (`Association.scala:878-913`). Returns the queue
@@ -437,12 +509,16 @@ impl<T: Send + 'static> OutboundStreams<T> {
       self.listener.quarantine(format!("Outbound control stream restarted. {cause}"));
     }
     match (end.restart(is_closed), &cause) {
-      | (OutboundRestart::Counted, Some(cause)) if !self.allows_restart() => self.listener.terminate(stream, cause),
+      | (OutboundRestart::Counted, Some(cause)) if !self.allows_restart() => {
+        self.timers.cancel_all();
+        self.listener.terminate(stream, cause);
+      },
       | (OutboundRestart::Lazy | OutboundRestart::Counted, _) => {
         self.make_lazy(lane);
         self.listener.restarts(stream, cause.as_ref());
       },
-      | (OutboundRestart::Never, _) => {},
+      | (OutboundRestart::Never, Some(_)) => self.timers.cancel_all(),
+      | (OutboundRestart::Never, None) => {},
     }
   }
 
