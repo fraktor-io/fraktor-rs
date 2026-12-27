@@ -48,7 +48,7 @@ use crate::kernel::{
     balancing_dispatcher::BalancingTeam,
     calling_thread::ManualExecutor,
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
-    pool::{ExecutorLink, PoolAttachment},
+    pool::{DispatcherPool, ExecutorLink, LazyDispatcherExecutor, PoolAttachment, SecondRefusal},
     RunLimits, SystemMessage,
   },
   executor::children::ActorNode,
@@ -313,7 +313,7 @@ impl<C: MailboxCell> Mailbox<C> {
   pub(crate) fn build_unstarted_queue(
     &self,
     mut refused: impl FnMut(Envelope),
-    mut rejected: impl FnMut(),
+    mut rejected: impl FnMut(SecondRefusal),
     classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     let moved = Cell::new(0_usize);
@@ -337,8 +337,8 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     for _ in 0..moved.get() {
       let Some(run) = self.reserve_teammate() else { break };
-      if !run.hand_over() {
-        rejected();
+      if let Some(refusal) = run.hand_over() {
+        rejected(refusal);
       }
     }
     failure
@@ -397,16 +397,16 @@ impl<C: MailboxCell> Mailbox<C> {
   /// # Errors
   ///
   /// Hands back what [`enqueue`](Self::enqueue) turned away.
-  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<bool, Refused> {
+  pub(crate) fn send(mailbox: &Arc<Self>, envelope: Envelope) -> Result<Option<SecondRefusal>, Refused> {
     if mailbox.runs_on_calling_thread() {
       let suspended = Self::enqueue_calling_thread(mailbox, envelope)?;
       if suspended {
-        return Ok(true);
+        return Ok(None);
       }
       return Ok(Self::dispatch_calling_thread(mailbox, false));
     }
     mailbox.enqueue(envelope)?;
-    Ok(Self::reserve_for_message(mailbox).is_none_or(MailboxRun::hand_over))
+    Ok(Self::reserve_for_message(mailbox).and_then(MailboxRun::hand_over))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
@@ -417,11 +417,11 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     envelope: Envelope,
-  ) -> Result<(Option<Envelope>, bool), Refused> {
+  ) -> Result<(Option<Envelope>, Option<SecondRefusal>), Refused> {
     if !buffering.load(Ordering::Acquire)
       || mailbox.empty_routing_queue_at(buffering).is_some_and(|enqueues| mailbox.open_routing_at(buffering, enqueues))
     {
-      return if mailbox.is_closed() { Err(Refused::One(envelope)) } else { Ok((Some(envelope), true)) };
+      return if mailbox.is_closed() { Err(Refused::One(envelope)) } else { Ok((Some(envelope), None)) };
     }
     Self::send_after_routing_check(mailbox, buffering, envelope)
   }
@@ -430,7 +430,7 @@ impl<C: MailboxCell> Mailbox<C> {
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
     mut envelope: Envelope,
-  ) -> Result<(Option<Envelope>, bool), Refused> {
+  ) -> Result<(Option<Envelope>, Option<SecondRefusal>), Refused> {
     let to_route = loop {
       let pointed_before = mailbox.is_pointed();
       let classified = mailbox.queue.classify(envelope);
@@ -445,8 +445,8 @@ impl<C: MailboxCell> Mailbox<C> {
         },
       }
     };
-    let dispatched = to_route.is_some() || Self::schedule(mailbox);
-    Ok((to_route, dispatched))
+    let refusal = if to_route.is_some() { None } else { Self::schedule(mailbox) };
+    Ok((to_route, refusal))
   }
 
   fn offer_while_buffering(
@@ -472,13 +472,16 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Puts a system message on its list and, when this send wins the scheduled
   /// bit, hands the run to the dispatcher (Pekko's `systemDispatch`).
   ///
-  /// Returns `Ok(false)` as [`send`](Self::send) does.
+  /// Returns a refusal as [`send`](Self::send) does.
   ///
   /// # Errors
   ///
   /// Hands the message back when [`system_enqueue`](Self::system_enqueue)
   /// does.
-  pub(crate) fn system_send(mailbox: &Arc<Self>, message: SystemMessage) -> Result<bool, SystemMessage> {
+  pub(crate) fn system_send(
+    mailbox: &Arc<Self>,
+    message: SystemMessage,
+  ) -> Result<Option<SecondRefusal>, SystemMessage> {
     mailbox.system_enqueue(message)?;
     if mailbox.runs_on_calling_thread() {
       return Ok(Self::dispatch_calling_thread(mailbox, true));
@@ -516,7 +519,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Dispatches a calling-thread mailbox on the sending thread, waiting for
   /// `ctd_lock` or any reserved in-flight calling-thread run before returning
   /// (`CallingThreadDispatcher.scala:232-246`, `:286-338`, #2613).
-  pub(super) fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> bool {
+  pub(super) fn dispatch_calling_thread(mailbox: &Arc<Self>, is_system: bool) -> Option<SecondRefusal> {
     // Pairs with `started.store(true, Ordering::Release)` + `fence(SeqCst)`
     // before `gather_other_threads()` in `point()`: a sender that enqueued
     // before `point()` either has its message gathered by the starting thread
@@ -527,22 +530,22 @@ impl<C: MailboxCell> Mailbox<C> {
       return if is_system {
         Self::schedule_once(mailbox)
       } else {
-        Self::reserve_for_message(mailbox).is_none_or(MailboxRun::hand_over)
+        Self::reserve_for_message(mailbox).and_then(MailboxRun::hand_over)
       };
     }
     if !is_system && mailbox.is_suspended() {
-      return true;
+      return None;
     }
     let context = mailbox.queue.calling_context_key();
     if mailbox.ctd_lock.is_held_by(context) {
-      return true;
+      return None;
     }
     if mailbox.queue.is_calling_context_admitted(context) {
-      return true;
+      return None;
     }
     loop {
       if mailbox.is_closed() || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed()) {
-        return true;
+        return None;
       }
       let owner = mailbox.resume_owner.load(Ordering::Acquire);
       if owner != usize::MAX && owner != context {
@@ -557,7 +560,7 @@ impl<C: MailboxCell> Mailbox<C> {
       let own_work = !mailbox.is_suspended() && mailbox.queue.has_own_messages();
       let has_work = own_work || (is_system && mailbox.has_system_messages());
       if mailbox.ctd_lock.decision(context, has_work) == CallingThreadLockDecision::Done {
-        return true;
+        return None;
       }
       let reserved = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
       if let Some(run) = reserved {
@@ -568,7 +571,7 @@ impl<C: MailboxCell> Mailbox<C> {
         continue;
       }
       if mailbox.executor().is_none_or(|executor| executor.has_queued_run_for(mailbox)) {
-        return true;
+        return None;
       }
       hint::spin_loop();
     }
@@ -750,7 +753,7 @@ impl<C: MailboxCell> Mailbox<C> {
     let _start_guard = mailbox.hold_calling_start();
     if mailbox.point() {
       let start = UnstartOnUnwind(&mailbox.started);
-      if !Self::attach(mailbox) {
+      if Self::attach(mailbox).is_some() {
         return false;
       }
       mem::forget(start);
@@ -860,17 +863,24 @@ impl<C: MailboxCell> Mailbox<C> {
     self
   }
 
-  /// The mailbox, run on and attached to the executor `slot` of its system's pools.
-  pub(crate) fn with_pool_slot(mut self, slot: Option<usize>) -> Self {
-    self.pool_slot = slot;
-    self.attachment = slot.and_then(|slot| self.executor.upgrade().and_then(|executor| executor.pool()?.attach(slot)));
-    self
+  /// The mailbox, run on and attached to the dispatcher `slot` of its system's pools.
+  pub(crate) fn with_pool_slot(self, slot: Option<usize>) -> Self {
+    self.attached_to(slot, DispatcherPool::attach)
   }
 
-  /// The mailbox, on its own executor `slot` of the pools, shut down when it closes (`PinnedDispatcher`).
-  pub(crate) fn with_pinned_slot(mut self, slot: usize) -> Self {
-    self.pool_slot = Some(slot);
-    self.attachment = Some(PoolAttachment::Pinned { slot });
+  /// The mailbox, on the pinned dispatcher `slot` of the pools, which is its own
+  /// and leaves the pools when it closes (`PinnedDispatcher`).
+  pub(crate) fn with_pinned_slot(self, slot: usize) -> Self {
+    self.attached_to(Some(slot), DispatcherPool::attach_owner)
+  }
+
+  fn attached_to(
+    mut self,
+    slot: Option<usize>,
+    attach: impl FnOnce(&DispatcherPool, usize) -> Option<PoolAttachment>,
+  ) -> Self {
+    self.pool_slot = slot;
+    self.attachment = slot.and_then(|slot| attach(self.executor.upgrade()?.pool()?, slot));
     self
   }
 
@@ -887,6 +897,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Returns whether a run goes on the thread that reserves it (#259).
   pub(crate) fn runs_on_calling_thread(&self) -> bool {
     self.limits.runs_on_calling_thread()
+  }
+
+  /// Returns the dispatcher with threads that this mailbox runs on. A pinned
+  /// mailbox still has it after it has closed (`actor/ActorCell.scala:177`).
+  pub(crate) fn dispatcher(&self) -> Option<Arc<LazyDispatcherExecutor>> {
+    self.attachment.as_ref().and_then(PoolAttachment::dispatcher)
   }
 
   /// Returns the executor of the system's pools this mailbox runs on.

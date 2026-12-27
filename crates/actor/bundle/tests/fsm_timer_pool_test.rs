@@ -197,13 +197,24 @@ struct Order {
   /// The machine stops, and goes on with it once the test lets it.
   stops: Signal,
   go_on: Signal,
-  /// The machine's thread takes no more tasks.
-  thread_ended: Signal,
-  /// The next task waits on its way to the thread until the thread has ended.
+  machine: OnceLock<ActorRef>,
+  /// The next task waits on its way to the thread until the machine has stopped.
   hold_next: AtomicBool,
   held: Signal,
   /// How many of the next tasks the thread refuses.
   refusals: AtomicUsize,
+}
+
+impl Order {
+  /// Waits for the end of the machine, and returns whether it came.
+  fn machine_stops(&self) -> bool {
+    let deadline = Instant::now() + TestTimeFactor::from_env().dilated(LIMIT);
+    let has_stopped = || self.machine.get().is_some_and(ActorRef::is_terminated);
+    while !has_stopped() && Instant::now() < deadline {
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
+    }
+    has_stopped()
+  }
 }
 
 /// The one thread of a pinned machine.
@@ -220,14 +231,13 @@ impl DispatcherExecutor for PinnedThread {
     }
     if self.order.hold_next.swap(false, Ordering::SeqCst) {
       self.order.held.give();
-      self.order.thread_ended.comes();
+      self.order.machine_stops();
     }
     self.thread.execute(task)
   }
 
   fn shutdown(&self) {
     self.thread.shutdown();
-    self.order.thread_ended.give();
   }
 }
 
@@ -299,7 +309,7 @@ impl Pinned {
       order: Arc::clone(&of_machine),
     };
     let machine = system.actor_of(Props::with_context(made).with_dispatcher(PINNED));
-    assert!(order.started.comes());
+    assert!(order.started.comes() && order.machine.set(machine.clone()).is_ok());
     Self { system, clock, order, machine, arrivals }
   }
 
@@ -330,8 +340,8 @@ impl<E: 'static, T: Send + 'static> Actor for ReadsEvents<E, T> {
   }
 }
 
-/// A pinned dispatcher takes its thread along when its actor stops. Pekko makes a
-/// new one for the message of a timer that the machine left on.
+/// A pinned dispatcher sends the message of a timer that its machine left on after the end
+/// of the machine too (`FSM.scala:138-150`, `ActorCell.scala:177`).
 #[test]
 fn a_timer_left_on_by_a_machine_of_a_pinned_dispatcher_becomes_a_dead_letter() {
   let timers = [single as fn(&mut Fsm<u8, u32>), state_timeout];
@@ -348,7 +358,7 @@ fn a_timer_left_on_by_a_machine_of_a_pinned_dispatcher_becomes_a_dead_letter() {
       pinned.order.go_on.give();
     } else {
       pinned.order.go_on.give();
-      assert!(pinned.order.thread_ended.comes());
+      assert!(pinned.order.machine_stops());
       pinned.let_the_timer_come_due();
     }
 

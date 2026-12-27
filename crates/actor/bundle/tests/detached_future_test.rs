@@ -538,9 +538,7 @@ fn a_task_of_the_scheduler_wakes_a_read_that_waits_for_its_next_tick() {
 }
 
 /// Pekko's dispatchers run the tasks of a system that has ended as well
-/// (`AbstractDispatcher.scala:226-262`). The executor of a pinned actor ends with it, and
-/// the default dispatcher then has its tasks
-/// (`docs/pekko-differences/2399-pinned-late-task.yaml`).
+/// (`AbstractDispatcher.scala:226-262`), a pinned one too, whose actor has stopped by then.
 #[test]
 fn a_store_wakes_a_read_under_its_lock_after_the_system() {
   for terminate in [false, true] {
@@ -549,8 +547,7 @@ fn a_store_wakes_a_read_under_its_lock_after_the_system() {
       end(system, terminate);
       let waker = answer_in(&store);
       in_store(move || waker.wake());
-      let goes_on = if host.goes_on == PINNED { DEFAULT_DISPATCHER_ID } else { host.goes_on };
-      expect_steps(&steps, &["poll", "drop", "answer"], &host.threads(goes_on));
+      expect_steps(&steps, &["poll", "drop", "answer"], &host.threads(host.goes_on));
     }
   }
 }

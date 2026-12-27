@@ -285,12 +285,12 @@ impl RoutedEndpoint {
       let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
       let result = if Self::is_management_message(envelope.message()) {
         self.head_mailbox.observer.dispatch(recipient);
-        Mailbox::send(&self.head_mailbox, envelope).map(|dispatched| (None, dispatched))
+        Mailbox::send(&self.head_mailbox, envelope).map(|refusal| (None, refusal))
       } else {
         Mailbox::send_for_routing(&self.head_mailbox, &self.buffer_until_idle, envelope)
       };
       match result {
-        | Ok((None, dispatched)) => recipient.report_unless(dispatched, &self.head_mailbox),
+        | Ok((None, refusal)) => recipient.report_refusal(refusal, &self.head_mailbox),
         | Ok((routed, _)) => to_route = routed,
         | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }
@@ -324,7 +324,7 @@ impl RoutedEndpoint {
       let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
       self.head_mailbox.observer.dispatch(recipient);
       match Mailbox::send(&self.head_mailbox, self.head_mailbox.addressed(resize, recipient)) {
-        | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
+        | Ok(refusal) => recipient.report_refusal(refusal, &self.head_mailbox),
         | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }
     });

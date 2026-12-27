@@ -591,7 +591,7 @@ impl SharedTables {
   /// cell of the child catches what that throws (`dungeon/Dispatch.scala:151-153`).
   fn suspend_new_child(mailbox: &Arc<Mailbox<ActorCell>>, child: &ActorRef) {
     child.catch_send(mailbox, || match Mailbox::system_send(mailbox, SystemMessage::Suspend) {
-      | Ok(dispatched) => child.report_unless(dispatched, mailbox),
+      | Ok(refusal) => child.report_refusal(refusal, mailbox),
       | Err(refused) => mailbox.route_refused_system(refused, child.clone()),
     });
   }
@@ -604,7 +604,7 @@ impl SharedTables {
   /// (`Dispatcher.scala:146-171`).
   pub(super) fn start_installed_actor(mailbox: &Arc<Mailbox<ActorCell>>) -> Result<(), ActorCreationError> {
     mailbox.observer.notify_registered();
-    if !Mailbox::attach(mailbox) {
+    if Mailbox::attach(mailbox).is_some() {
       return Err(RejectedExecutionError::execution_rejected().into());
     }
     Ok(())

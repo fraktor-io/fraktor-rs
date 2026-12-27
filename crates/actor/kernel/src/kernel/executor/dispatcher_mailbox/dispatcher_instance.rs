@@ -58,11 +58,13 @@ pub(crate) struct DispatcherInstance {
   pub(crate) place: Option<(usize, Throughput)>,
   /// What the actors of a balancing dispatcher share, once it has had one.
   pub(crate) team: Option<TeamPlace>,
+  /// Whether an actor or a task has looked the pinned dispatcher up.
+  pub(crate) is_pinned_looked_up: bool,
 }
 
 impl DispatcherInstance {
   pub(super) fn placed(slot: usize, throughput: Throughput) -> Self {
-    Self { place: Some((slot, throughput)), team: None }
+    Self { place: Some((slot, throughput)), ..Self::default() }
   }
 }
 

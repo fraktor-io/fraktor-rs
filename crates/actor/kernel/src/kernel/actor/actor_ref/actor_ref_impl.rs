@@ -43,7 +43,7 @@ use crate::kernel::{
     actor_ref::{ActorUid, DeadLettersEndpoint, Endpoint, GatedBoundary, RoutedBoundary, SystemRoute},
     ActorContext,
   },
-  dispatch::{mailbox::Mailbox, SystemMessage},
+  dispatch::{mailbox::Mailbox, pool::SecondRefusal, SystemMessage},
   executor::{ActorCell, BoundaryGate, NoOpBoundary, ShardBoundary, SharedTables, WatchKey},
   message::{Envelope, Message},
   routing::routed_endpoint::RoutedEndpoint,
@@ -528,11 +528,11 @@ impl ActorRef {
     match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
         | Ok(false) => {},
-        | Ok(true) => self.catch_send(mailbox, || self.report_unless(Mailbox::dispatch_pushed(mailbox), mailbox)),
+        | Ok(true) => self.catch_send(mailbox, || self.report_refusal(Mailbox::dispatch_pushed(mailbox), mailbox)),
         | Err(envelope) => self.catch_send(mailbox, || {
           mailbox.observer.dispatch(self);
           match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
-            | Ok(dispatched) => self.report_unless(dispatched, mailbox),
+            | Ok(refusal) => self.report_refusal(refusal, mailbox),
             | Err(refused) => mailbox.route_refused_all(refused, self),
           }
         }),
@@ -584,16 +584,15 @@ impl ActorRef {
     }
   }
 
-  /// Reports that a message sent to this actor through `mailbox` was queued
-  /// but not `dispatched`, because the executor refused the run twice, as
-  /// Pekko's cell catches the rejection of its own sends
-  /// (`actor/dungeon/Dispatch.scala:136-179`).
-  pub(crate) fn report_unless(&self, dispatched: bool, mailbox: &Mailbox<ActorCell>) {
-    if dispatched {
+  /// Reports the `refusal`, if there is one, of the run for a message that was
+  /// sent to this actor and queued in `mailbox`, as Pekko's cell catches the
+  /// rejection of its own sends (`actor/dungeon/Dispatch.scala:136-179`).
+  pub(crate) fn report_refusal(&self, refusal: Option<SecondRefusal>, mailbox: &Mailbox<ActorCell>) {
+    let Some(refusal) = refusal else {
       return;
-    }
+    };
     if let Some(shared) = mailbox.executor().and_then(|executor| executor.system_tables()) {
-      shared.report_rejected_send(self);
+      shared.report_rejected_send(self, refusal);
     }
   }
 
@@ -643,7 +642,7 @@ impl ActorRef {
     self.catch_send(mailbox, || match mailbox.system_enqueue(message) {
       | Ok(()) => {
         queued = true;
-        self.report_unless(Mailbox::schedule(mailbox), mailbox);
+        self.report_refusal(Mailbox::schedule(mailbox), mailbox);
       },
       | Err(refused) => mailbox.route_refused_system(refused, self.clone()),
     });

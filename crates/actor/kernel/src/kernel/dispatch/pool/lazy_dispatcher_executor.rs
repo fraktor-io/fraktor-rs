@@ -134,16 +134,18 @@ impl LazyDispatcherExecutor {
     Self::build(name, factory, false, None, shutdown_timeout, prerequisites, None)
   }
 
-  /// A pinned dispatcher whose single-thread executors `factory.create_pinned`
-  /// makes with threads named after `name`, shutting down after
-  /// `shutdown_timeout` once idle (`PinnedDispatcher.scala:30-43`).
+  /// A pinned dispatcher whose single-thread executors `factory` makes with threads
+  /// named after `name`, shutting down after `shutdown_timeout` once idle
+  /// (`PinnedDispatcher.scala:30-43`). The thread follows the section `thread_pool`.
+  /// Without one it is the thread of `ThreadPoolConfig()`, which stays.
   pub(crate) fn pinned(
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
+    thread_pool: Option<ExecutorSettings>,
     shutdown_timeout: Duration,
     prerequisites: LazyDispatcherPrerequisites<'_>,
   ) -> Arc<Self> {
-    Self::build(name, factory, true, None, shutdown_timeout, prerequisites, None)
+    Self::build(name, factory, true, thread_pool, shutdown_timeout, prerequisites, None)
   }
 
   /// A dispatcher as [`new`](Self::new) makes it, which reports what it does
@@ -293,13 +295,12 @@ impl LazyDispatcherExecutor {
   }
 
   fn create_from_factory(&self) -> Arc<dyn DispatcherExecutor> {
-    if self.pinned {
-      Arc::from(self.factory.create_pinned(&self.name))
-    } else if let Some(settings) = &self.executor_settings {
-      Arc::from(self.factory.create_with_settings(&self.name, settings))
-    } else {
-      Arc::from(self.factory.create(&self.name))
-    }
+    Arc::from(match (&self.executor_settings, self.pinned) {
+      | (Some(settings), true) => self.factory.create_pinned_with_settings(&self.name, settings),
+      | (None, true) => self.factory.create_pinned(&self.name),
+      | (Some(settings), false) => self.factory.create_with_settings(&self.name, settings),
+      | (None, false) => self.factory.create(&self.name),
+    })
   }
 
   fn create_executor(&self, generation: u64) -> Option<Arc<dyn DispatcherExecutor>> {
@@ -441,7 +442,8 @@ impl LazyDispatcherExecutor {
   /// A refused action is dropped by the scheduler, and its `Drop` reports
   /// the refusal.
   fn schedule_shutdown(&self) {
-    let timer = ShutdownTimer { target: self.this.clone(), armed: AtomicBool::new(true) };
+    let own = if self.pinned { self.this.upgrade() } else { None };
+    let timer = ShutdownTimer { target: self.this.clone(), _own: own, armed: AtomicBool::new(true) };
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(timer) as Box<dyn SchedulerTask>);
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
     drop(self.scheduler.schedule_once(self.shutdown_timeout, task, inline));
@@ -552,6 +554,10 @@ impl Drop for RunCleanup {
 /// that never comes.
 struct ShutdownTimer {
   target: Weak<LazyDispatcherExecutor>,
+  /// A pinned dispatcher, which has left the pools of the system together with its
+  /// actor. The scheduler keeps it until it has shut down, as it keeps the
+  /// `shutdownAction` of Pekko (`AbstractDispatcher.scala:277-305`).
+  _own: Option<Arc<LazyDispatcherExecutor>>,
   armed: AtomicBool,
 }
 

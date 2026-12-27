@@ -271,7 +271,7 @@ impl ClosingDriver {
     let mut handed_back = Vec::new();
     let thrown = self.mailbox.build_unstarted_queue(
       |refused| handed_back.push(name_of(&refused)),
-      || panic!("no executor refuses a run"),
+      |_| panic!("no executor refuses a run"),
       |_| {},
     );
     if thrown.is_some() {

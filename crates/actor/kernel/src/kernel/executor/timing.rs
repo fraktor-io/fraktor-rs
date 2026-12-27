@@ -16,6 +16,7 @@
 
 //! Clocks, timers, and timeouts the executor tracks for its actors.
 
+mod actor_dispatcher;
 #[cfg(test)]
 mod calling_thread_timeout_mbt_test;
 #[cfg(test)]
@@ -23,7 +24,6 @@ mod failed_handler_test;
 mod fsm_messages;
 mod not_influence_registry;
 mod not_influence_snapshot;
-mod pool_slot_executor;
 mod receive_timeout;
 mod receive_timeout_booking;
 #[cfg(test)]

@@ -38,7 +38,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, SlotRunner};
+use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, SecondRefusal, SlotRunner};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
@@ -208,13 +208,13 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// #2224); a send from inside the actor's own run never gets here, because
   /// that run holds the mailbox's scheduled bit.
   ///
-  /// Returns `false` when the executor refused the ticket of this call twice,
-  /// where Pekko's `registerForExecution` throws to the sender
+  /// Returns the second refusal when the executor refused the ticket of this call
+  /// twice, where Pekko's `registerForExecution` throws it to the sender
   /// (`Dispatcher.scala:146-171`). A ticket with nothing left to run, because
-  /// its mailbox or the system has closed, is no loss, and this returns `true`
+  /// its mailbox or the system has closed, is no loss, and this returns `None`
   /// for it: `registerForExecution` returns for a closed mailbox without
   /// asking the executor (`Mailbox.scala:255-260`).
-  pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
+  pub(crate) fn submit(&self, task: ManualTask<C>) -> Option<SecondRefusal> {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
       // thread; its run is queued, and the direct receive schedules the
@@ -222,13 +222,13 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | (ManualTask::Run(run), Some(runner)) if run.mailbox().runs_on_calling_thread() && run.mailbox().has_cell() => {
         match runner.run(run) {
           | Some(run) => ManualTask::Run(run),
-          | None => return true,
+          | None => return None,
         }
       },
       | (task, _) => task,
     };
     // A task that the list does not take is dropped, and no executor refused it.
-    self.enqueue(task).unwrap_or(true)
+    self.enqueue(task).unwrap_or(None)
   }
 
   /// Puts `envelope` at the end of the list, for a system whose default
@@ -256,11 +256,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// exception handler of the thread
   /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    if self.enqueue(task).unwrap_or(true) {
+    let Some(refusal) = self.enqueue(task).unwrap_or(None) else {
       return;
-    }
+    };
     if let Some(shared) = self.system_tables() {
-      shared.report_uncaught_rejection();
+      shared.report_uncaught_rejection(refusal);
     }
   }
 
@@ -286,20 +286,20 @@ impl<C: MailboxCell> ManualExecutor<C> {
   pub(crate) fn submit_termination_callbacks(
     &self,
     callbacks: Vec<Box<dyn FnOnce() + Send + 'static>>,
-  ) -> Result<bool, ManualTask<C>> {
+  ) -> Result<Option<SecondRefusal>, ManualTask<C>> {
     let queued = self.queue(ManualTask::TerminationCallbacks(callbacks), None);
     self.follow_up(queued)
   }
 
   /// Hands `task` to its executor, when it is a run that can wait in its
-  /// mailbox, or puts it at the end of the list. Returns `false` when the
-  /// executor refused it twice.
+  /// mailbox, or puts it at the end of the list. Returns the second refusal when
+  /// the executor refused it twice.
   ///
   /// # Errors
   ///
   /// Returns `task` when the list does not take it. The caller drops it, or
   /// sends it elsewhere, outside the lock.
-  fn enqueue(&self, task: ManualTask<C>) -> Result<bool, ManualTask<C>> {
+  fn enqueue(&self, task: ManualTask<C>) -> Result<Option<SecondRefusal>, ManualTask<C>> {
     let slot = self.slot_of(&task);
     match (task, slot) {
       | (ManualTask::Run(run), Some(_)) if run.mailbox().is_in_table() => Ok(self.register_for_execution(run)),
@@ -310,9 +310,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Hands the mailbox of `run` to its executor, which it knows or learns here
   /// (`Dispatcher.registerForExecution`, `Dispatcher.scala:146-171`). A mailbox
   /// that has closed has nothing left to run.
-  fn register_for_execution(&self, run: MailboxRun<C>) -> bool {
+  fn register_for_execution(&self, run: MailboxRun<C>) -> Option<SecondRefusal> {
     if run.mailbox_is_closed() {
-      return true;
+      return None;
     }
     let mailbox = Arc::clone(run.mailbox());
     match mailbox.link().or_else(|| self.link(&mailbox)) {
@@ -338,8 +338,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
     Some(link)
   }
 
-  /// Does what `refusal`, the second one of `mailbox`, owes, and returns whether
-  /// nothing was lost by it.
+  /// Does what `refusal`, the second one of `mailbox`, owes, and returns it as
+  /// the cause that goes on to the caller, unless nothing was lost by it. The
+  /// report of the dispatcher and those of the caller share that one cause, as
+  /// Pekko publishes the exception and then throws it
+  /// (`Dispatcher.scala:159-165`).
   ///
   /// The refusal is not reported once nothing is left to run, because the
   /// mailbox or the whole list has closed. In Pekko an executor cannot refuse a
@@ -347,12 +350,13 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// that was closes only in its own run (`dungeon/FaultHandling.scala:247-276`,
   /// `AbstractDispatcher.scala:279-285`). Here a forced end closes the mailboxes
   /// itself (#2628).
-  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: RejectedExecution) -> bool {
+  pub(crate) fn finish_refusal(&self, mailbox: &Mailbox<C>, refusal: RejectedExecution) -> Option<SecondRefusal> {
     let is_over = mailbox.is_closed_after_leave() || self.has_closed();
+    let cause = (!is_over).then(|| SecondRefusal::new(refusal));
     if let Some(pool) = self.pool() {
-      pool.finish_rejection((!is_over).then_some(refusal));
+      pool.finish_rejection(cause.clone());
     }
-    is_over
+    cause
   }
 
   /// Puts `envelope` at the end of the list, and returns what follows, which
@@ -385,33 +389,36 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Hands the executor a ticket for the queued task, or wakes who waits for
   /// work to drive.
   ///
-  /// Returns `false` when the executor refused the ticket twice, as
+  /// Returns the refusal when the executor refused the ticket twice, as
   /// [`submit`](Self::submit) does.
   ///
   /// # Errors
   ///
   /// Returns the task that the list has refused. The caller drops it, or sends
   /// it elsewhere.
-  pub(crate) fn follow_up(&self, queued: Queued<C>) -> Result<bool, ManualTask<C>> {
+  pub(crate) fn follow_up(&self, queued: Queued<C>) -> Result<Option<SecondRefusal>, ManualTask<C>> {
     match queued {
       | Queued::Ticket(slot) => return Ok(self.dispatch(slot)),
       | Queued::Wake => self.notify(),
       | Queued::Nothing => self.wake_sleepers(),
       | Queued::Refused(task) => return Err(task.into_task()),
     }
-    Ok(true)
+    Ok(None)
   }
 
   /// Hands the executor of `slot` a ticket for work that waits in the list, and
-  /// the parked tickets again, as the list may have changed. Returns `false`
+  /// the parked tickets again, as the list may have changed. Returns the refusal
   /// when the executor refused the ticket, as [`submit`](Self::submit) does.
-  fn dispatch(&self, slot: usize) -> bool {
+  fn dispatch(&self, slot: usize) -> Option<SecondRefusal> {
     let handed = self.hand_over(slot);
-    if handed == Handed::Taken {
+    if matches!(handed, Handed::Taken) {
       self.hand_parked_tickets_over();
     }
     self.wake_sleepers();
-    handed != Handed::Refused
+    match handed {
+      | Handed::Refused(refusal) => Some(refusal),
+      | Handed::Taken | Handed::Unneeded => None,
+    }
   }
 
   /// Hands the executor of `slot` one ticket, as [`dispatch`](Self::dispatch)
@@ -443,8 +450,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
       pool.finish_rejection(None);
       return Handed::Unneeded;
     }
-    pool.finish_rejection(Some(refusal));
-    Handed::Refused
+    let refusal = SecondRefusal::new(refusal);
+    pool.finish_rejection(Some(refusal.clone()));
+    Handed::Refused(refusal)
   }
 
   /// Returns whether the list takes no more work.
@@ -588,7 +596,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       if let Some((_, left)) = remaining.iter_mut().find(|(s, _)| *s == slot) {
         *left -= 1;
       }
-      if self.hand_over(slot) != Handed::Taken {
+      if !matches!(self.hand_over(slot), Handed::Taken) {
         refused.push(slot);
       }
     }

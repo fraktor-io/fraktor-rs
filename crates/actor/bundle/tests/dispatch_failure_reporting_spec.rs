@@ -485,13 +485,14 @@ fn a_rejected_message_names_its_receiver_after_the_dispatcher() {
   assert_eq!(*reports.lock().unwrap(), rejected_send(&actor));
 }
 
-/// Why the executor refused, as the cause of each report with `text` says.
+/// Why the executor refused, as the cause of each report that starts with `text` says.
 fn record_reasons(system: &mut ActorSystem, text: &'static str) -> Arc<Mutex<Vec<Option<String>>>> {
   let reasons = Arc::new(Mutex::new(Vec::new()));
   let recorder = {
     let reasons = Arc::clone(&reasons);
     system.function_ref("reasons", move |_, message| {
-      let Some(error) = message.downcast_ref::<Error>().filter(|error| error.message() == Some(text)) else { return };
+      let reported = |error: &&Error| error.message().is_some_and(|message| message.starts_with(text));
+      let Some(error) = message.downcast_ref::<Error>().filter(reported) else { return };
       let reason = error.with_cause_ref(|refused: &RejectedExecution| refused.cause().map(ToString::to_string));
       reasons.lock().unwrap().push(reason.expect("nobody else reads the cause").flatten());
     })
@@ -516,6 +517,32 @@ fn a_rejected_run_reports_why_the_executor_refused_it_the_second_time() {
 
   let expected = ["refusal 2", "refusal 4"].map(|reason| Some(reason.to_string()));
   assert_eq!(*reasons.lock().unwrap(), expected);
+}
+
+/// The cell of the receiver reports the very refusal that the dispatcher has thrown,
+/// which is the one of the second attempt (`actor/dungeon/Dispatch.scala:136-149`).
+#[test]
+fn a_rejected_message_reports_why_the_executor_refused_its_mailbox() {
+  let rejecting = Rejecting::default();
+  let mut system = rejecting_system(&rejecting);
+  let reasons = record_reasons(&mut system, SWALLOWING);
+  let (actor, _) = echo_actor(&mut system, &rejecting);
+
+  rejecting.set(true);
+  actor.tell("hello", system.dead_letters());
+  actor.tell("hello again", system.dead_letters());
+  rejecting.set(false);
+
+  let expected = ["refusal 2", "refusal 4"].map(|reason| Some(reason.to_string()));
+  assert_eq!(*reasons.lock().unwrap(), expected);
+}
+
+/// The uncaught exception handler gets the refusal of the second attempt
+/// (`Mailbox.scala:262-272`, `ActorSystem.scala:875-880`).
+#[test]
+fn a_rejection_at_the_end_of_a_run_is_logged_with_the_reason_of_the_executor() {
+  let (_, _, reasons) = reports_of_a_rejected_next_run(LogLevel::Error);
+  assert_eq!(reasons, [Some("refusal 2".to_string())]);
 }
 
 /// The report of a task carries the refusal of the first attempt
@@ -662,7 +689,7 @@ fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatc
 /// The mailbox is idle again, and a later message runs both.
 #[test]
 fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
-  let (reports, thread) = reports_of_a_rejected_next_run(LogLevel::Error);
+  let (reports, thread, _) = reports_of_a_rejected_next_run(LogLevel::Error);
   let expected = [
     (String::from(DISPATCHER), String::from(REJECTED_TWICE)),
     (
@@ -678,14 +705,14 @@ fn a_rejection_at_the_end_of_a_run_is_logged_as_uncaught_on_its_thread() {
 /// the dispatcher goes to the event stream without it.
 #[test]
 fn a_rejection_at_the_end_of_a_run_is_not_logged_as_uncaught_with_the_log_level_off() {
-  let (reports, _) = reports_of_a_rejected_next_run(LogLevel::Off);
+  let (reports, ..) = reports_of_a_rejected_next_run(LogLevel::Off);
   assert_eq!(reports, [(String::from(DISPATCHER), String::from(REJECTED_TWICE))]);
 }
 
 /// Rejects the run that an actor reserves at the end of a run, on a system
-/// with the log level `level`. Returns the reports and the name of the thread
-/// of the run.
-fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, String) {
+/// with the log level `level`. Returns the reports, the name of the thread of the
+/// run, and the reasons that the uncaught rejections give.
+fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, String, Vec<Option<String>>) {
   let rejecting = Rejecting::default();
   let one_message_a_run = Throughput::new(1);
   let dispatchers =
@@ -693,6 +720,7 @@ fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, St
   let mut system =
     pooled_system_with(dispatchers, Directive::Restart, LoggingSettings::defaults().with_log_level(level));
   let reports = record_reports(&mut system);
+  let reasons = record_reasons(&mut system, UNCAUGHT);
   let (held_on, release, received) =
     (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
   let actor = {
@@ -717,7 +745,8 @@ fn reports_of_a_rejected_next_run(level: LogLevel) -> (Vec<(String, String)>, St
   actor.tell("schedules the mailbox", system.dead_letters());
   assert!(wait_until(|| received.load(Ordering::SeqCst) == 3), "the next message runs the mailbox again");
   let reports = reports.lock().unwrap().clone();
-  (reports, thread)
+  let reasons = reasons.lock().unwrap().clone();
+  (reports, thread, reasons)
 }
 
 /// Starts one child on the dispatcher that can reject, and keeps it across a

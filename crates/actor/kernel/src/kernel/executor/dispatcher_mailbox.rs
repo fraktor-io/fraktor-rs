@@ -35,7 +35,6 @@ use fraktor_actor_kernel_domain::dispatch::{
 };
 use fraktor_actor_port::{
   execution_host, executor::ExecutorSettings, sync::LockFactory, DispatcherExecutorFactory, PanicPayload,
-  RejectedExecution,
 };
 
 use super::{
@@ -65,7 +64,9 @@ use crate::kernel::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
     },
-    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
+    pool::{
+      DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, LazyDispatcherPrerequisites, SecondRefusal,
+    },
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
@@ -91,11 +92,13 @@ mod tests;
 
 mod dispatcher_instance;
 mod fallback_settings;
+mod pinned_dispatcher_configurator;
 mod plan;
 mod slot_entrance;
 
 pub(crate) use dispatcher_instance::DispatcherInstance;
 use fallback_settings::fallback_settings;
+pub(super) use pinned_dispatcher_configurator::PinnedDispatcherConfigurator;
 use slot_entrance::SlotEntrance;
 
 pub(super) use plan::{ConfiguredDispatcher, DispatcherLookup, MailboxPlan};
@@ -313,19 +316,6 @@ impl SharedTables {
     })
   }
 
-  fn pinned_factory_in(
-    s: &ExecutorState,
-    terminal: &str,
-    has_slot: bool,
-    kind: Option<DispatcherKind>,
-  ) -> Option<Arc<dyn DispatcherExecutorFactory>> {
-    s.pinned_factories.get(terminal).cloned().or_else(|| {
-      (!has_slot && kind == Some(DispatcherKind::Pinned))
-        .then(|| s.default_executor_factory.as_ref().and_then(|(_, _, pinned)| pinned.clone()))
-        .flatten()
-    })
-  }
-
   /// Returns the execution context of the dispatcher `id` names, following
   /// aliases (`AbstractDispatcher.scala:142, 208-218`). A pinned
   /// dispatcher creates a fresh dedicated single-thread lazy executor per
@@ -340,16 +330,14 @@ impl SharedTables {
   fn dispatcher_context_of(&self, id: &str) -> Result<Option<DispatcherExecutionContext>, String> {
     let terminal = self.lookup_dispatcher(id)?.id().to_string();
     let is_default = terminal == self.lookup_dispatcher(DEFAULT_DISPATCHER_ID)?.id();
-    let (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, fallback_throughput, settings) =
-      self.inner.with(|s| {
-        let kind = s.dispatchers.kind_of(terminal.as_str());
-        let existing_slot = s.place_of(terminal.as_str()).map(|(slot, _)| slot);
-        let pinned_factory = Self::pinned_factory_in(s, terminal.as_str(), existing_slot.is_some(), kind);
-        let shutdown_timeout = s.dispatchers.shutdown_timeout_of(terminal.as_str());
-        let (ft, settings) = fallback_settings(self, s, terminal.as_str(), kind);
-        let default_fallback = s.default_executor_factory.as_ref().map(|(factory, _, _)| (Arc::clone(factory), ft));
-        (kind, existing_slot, pinned_factory, shutdown_timeout, default_fallback, ft, settings)
-      });
+    let (kind, existing_slot, pinned, default_fallback, fallback_throughput, settings) = self.inner.with(|s| {
+      let kind = s.dispatchers.kind_of(terminal.as_str());
+      let existing_slot = s.place_of(terminal.as_str()).map(|(slot, _)| slot);
+      let pinned = self.pinned_configurator_in(s, terminal.as_str(), existing_slot.is_some(), kind);
+      let (ft, settings) = fallback_settings(self, s, terminal.as_str(), kind);
+      let default_fallback = s.default_executor_factory.as_ref().map(|(factory, _, _)| (Arc::clone(factory), ft));
+      (kind, existing_slot, pinned, default_fallback, ft, settings)
+    });
     let builtin_factory = self.builtin_factory_for(terminal.as_str());
     let pool = self.manual.pool();
     let target = DefaultDispatcherPolicy::execution_context_target(
@@ -364,7 +352,7 @@ impl SharedTables {
       | ExecutionContextTarget::CallingThread => Ok(Some(self.dispatcher_execution_context.on_calling_thread())),
       | ExecutionContextTarget::DefaultContext => Ok(None),
       | ExecutionContextTarget::ExistingSlot => {
-        Ok(Some(self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot"))))
+        Ok(Some(self.shared_context(existing_slot.expect("ExistingSlot implies a slot"))))
       },
       | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
         let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
@@ -374,19 +362,23 @@ impl SharedTables {
         };
         let slot =
           self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput, settings).0;
-        Ok(Some(self.dispatcher_execution_context.on_slot(slot)))
+        Ok(Some(self.shared_context(slot)))
       },
       | ExecutionContextTarget::PinnedDedicated => {
-        let Some(factory) = pinned_factory else {
+        let Some(pinned) = pinned else {
           return Err(format!("Dispatcher [{id}] has no executor to run tasks on"));
         };
-        let name = format!("{}-{terminal}", self.root.root().address().system());
-        let dispatcher =
-          LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.lazy_dispatcher_prerequisites());
-        Ok(Some(self.dispatcher_execution_context.on_pinned(dispatcher)))
+        Ok(Some(self.dispatcher_execution_context.on_pinned(self.make_pinned(pinned))))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
     }
+  }
+
+  /// Returns the execution context of the shared dispatcher in `slot`, which
+  /// keeps its slot as long as the system lives.
+  fn shared_context(&self, slot: usize) -> DispatcherExecutionContext {
+    let dispatcher = self.manual.pool().and_then(|pool| pool.dispatcher(slot));
+    self.dispatcher_execution_context.on_dispatcher(dispatcher.expect("a shared dispatcher keeps its slot"))
   }
 
   /// Returns the boundary's dedicated executor factory for a built-in
@@ -551,21 +543,22 @@ impl SharedTables {
     }
     let default_slot = instances.get(default_id.as_str()).and_then(|instance| instance.place).map(|(slot, _)| slot);
     let internal_slot = instances.get(internal_id.as_str()).and_then(|instance| instance.place).map(|(slot, _)| slot);
-    let pinned_default = pinned.get(default_id.as_str()).map(|factory| {
-      let name = format!("{system}-{default_id}");
-      let timeout = dispatchers.shutdown_timeout_of(&default_id);
-      LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.lazy_dispatcher_prerequisites())
-    });
+    let make_pinned = |id: &str, factory: &Arc<dyn DispatcherExecutorFactory>| {
+      let settings = self.inner.with(|s| {
+        dispatchers.resolve_executor_settings(id, &default_id, |id| fallback_settings::configured_settings(self, s, id))
+      });
+      let thread_pool = factory.makes_thread_pool(&settings).then_some(settings);
+      let (name, timeout) = (format!("{system}-{id}"), dispatchers.shutdown_timeout_of(id));
+      let prerequisites = self.lazy_dispatcher_prerequisites();
+      LazyDispatcherExecutor::pinned(name, Arc::clone(factory), thread_pool, timeout, prerequisites)
+    };
+    let pinned_default = pinned.get(default_id.as_str()).map(|factory| make_pinned(&default_id, factory));
     let pinned_internal = if internal_slot.is_none() && internal_id != default_id {
-      pinned.get(internal_id.as_str()).map(|factory| {
-        let name = format!("{system}-{internal_id}");
-        let timeout = dispatchers.shutdown_timeout_of(&internal_id);
-        LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.lazy_dispatcher_prerequisites())
-      })
+      pinned.get(internal_id.as_str()).map(|factory| make_pinned(&internal_id, factory))
     } else {
       None
     };
-    let rejected = Box::new(move |refusal: Option<RejectedExecution>| {
+    let rejected = Box::new(move |refusal: Option<SecondRefusal>| {
       if let Some(gate) = gate.upgrade() {
         Executor::lend(&gate, |executor| {
           if let Some(refusal) = refusal {

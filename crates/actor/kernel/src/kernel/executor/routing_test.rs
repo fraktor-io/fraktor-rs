@@ -172,18 +172,9 @@ fn run_pinned_pool_early_rejection(nr_of_instances: usize, reject_from_index: us
   };
   assert!(has_rejection_cause, "ConfigurationError must carry RejectedExecutionError");
   assert!(name_free, "failed router name must be released");
-  assert_eq!(pinned_factory.created_count(), nr_of_instances);
-
-  // Remaining prepared routees after the rejected one must already have their
-  // mailboxes closed and pinned executors shut down before actor_of returns,
-  // while the ActorSystem is still alive.
-  for index in (reject_from_index + 1)..nr_of_instances {
-    assert_eq!(
-      pinned_factory.shutdown_count(index),
-      1,
-      "remaining prepared routee {index} must have its pinned executor shut down immediately"
-    );
-  }
+  // A pinned dispatcher makes its executor with its first run (`Dispatcher.scala:52-66`),
+  // so the prepared routees after the rejected one never get a thread.
+  assert_eq!(pinned_factory.created_count(), reject_from_index + 1, "a routee that never started has no executor");
 
   // The routees that started before the rejection go on, each on its own executor
   // (`RoutedActorCell.scala:114-130`, #3031), until the system ends.

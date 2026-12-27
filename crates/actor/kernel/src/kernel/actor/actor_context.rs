@@ -844,8 +844,8 @@ impl<'a> ActorContext<'a> {
   /// Mirrors `ActorContext.dispatcher` (`ActorCell.scala:177`). A task runs on the
   /// threads of the dispatcher, also after the actor has stopped or the system is
   /// dropped, and never on the thread that hands it over, except when the
-  /// dispatcher has no threads. A task that comes after a pinned actor has stopped
-  /// runs on the default dispatcher.
+  /// dispatcher has no threads. The dispatcher of a pinned actor makes a new thread
+  /// for a task that comes after the actor has stopped.
   pub fn dispatcher(&self) -> Arc<dyn TaskExecutor> {
     self.shared.dispatcher_of(self.self_ref)
   }

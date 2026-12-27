@@ -39,7 +39,7 @@ use fraktor_actor_kernel_domain::{
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
+  Clock, DeadLetterTrampoline, DispatcherExecutorFactory, PanicPayload,
 };
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -149,8 +149,9 @@ use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
-use crate::kernel::dispatch::pool::ExecutorLink;
+use crate::kernel::dispatch::pool::{ExecutorLink, SecondRefusal};
 use crate::kernel::dispatch::CauseOrigin;
+#[cfg(feature = "test-support")]
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::Dispatchers;
 use crate::kernel::dispatch::Failure;
@@ -731,7 +732,6 @@ impl Executor {
       .unwrap_or_else(|| WeakScheduler::wheel(Arc::downgrade(&scheduler)));
     let dispatcher_execution_context = Arc::new(DispatcherExecutionContext::new(
       default_pool_name,
-      Arc::downgrade(&manual),
       Arc::clone(&event_sink),
       boundary.default_dispatcher_executor_factory(),
       dispatcher_scheduler,
@@ -2366,22 +2366,7 @@ impl SharedTables {
       | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
         let pool_slot = s.place_of(terminal).map(|(slot, throughput)| (slot, throughput, false));
         let kind = s.dispatchers.kind_of(terminal);
-        let pinned = pool_slot
-          .is_none()
-          .then(|| {
-            s.pinned_factories
-              .get(terminal)
-              .cloned()
-              .or_else(|| {
-                (kind == Some(DispatcherKind::Pinned))
-                  .then(|| {
-                    s.default_executor_factory.as_ref().and_then(|(_, _, pinned_factory)| pinned_factory.clone())
-                  })
-                  .flatten()
-              })
-              .map(|factory| (terminal.to_string(), factory))
-          })
-          .flatten();
+        let pinned = if pool_slot.is_none() { self.pinned_configurator_in(s, terminal, false, kind) } else { None };
         (pool_slot, pinned)
       },
       | _ => (None, None),
@@ -2389,12 +2374,8 @@ impl SharedTables {
     match DefaultDispatcherPolicy::actor_placement(pool_slot.is_some(), pinned.is_some()) {
       | ActorExecutorPlacement::SharedPoolSlot => pool_slot,
       | ActorExecutorPlacement::DedicatedPinnedExecutor => {
-        let (Some((id, factory)), Some(pool)) = (pinned, self.manual.pool()) else {
-          return None;
-        };
-        let system = self.root.root().address().system().to_string();
-        let executor: Arc<dyn DispatcherExecutor> = Arc::from(factory.create_pinned(&format!("{system}-{id}")));
-        let slot = pool.add(executor);
+        let pool = self.manual.pool()?;
+        let slot = pool.add_dispatcher(self.make_pinned(pinned?));
         Some((slot, Throughput::new(u32::MAX), true))
       },
       | ActorExecutorPlacement::Manual => None,
@@ -3039,10 +3020,10 @@ impl SharedTables {
   }
 
   /// Hands over an idle actor of the balancing team of `mailbox`, when the
-  /// team has a message left that `mailbox` does not take. Returns `false`
+  /// team has a message left that `mailbox` does not take. Returns the refusal
   /// when the executor refused that run twice ([`MailboxRun::hand_over`]).
-  fn wake_teammate(mailbox: &Mailbox<ActorCell>) -> bool {
-    mailbox.reserve_teammate().is_none_or(MailboxRun::hand_over)
+  fn wake_teammate(mailbox: &Mailbox<ActorCell>) -> Option<SecondRefusal> {
+    mailbox.reserve_teammate().and_then(MailboxRun::hand_over)
   }
 
   /// Handles `Watch` in the run of `cell` (Pekko's `DeathWatch.addWatcher`).
@@ -3222,7 +3203,7 @@ impl SharedTables {
       });
       if queued {
         self.count_queued_notice(cell.watching(), mailbox, &key);
-        self_ref.catch_send(mailbox, || self_ref.report_unless(Self::wake_teammate(mailbox), mailbox));
+        self_ref.catch_send(mailbox, || self_ref.report_refusal(Self::wake_teammate(mailbox), mailbox));
       }
     }
     self.handle_child_terminated(cell, mailbox, &actor);
@@ -3420,7 +3401,7 @@ impl SharedTables {
       return;
     };
     target.catch_send(&mailbox, || match Mailbox::system_send(&mailbox, SystemMessage::Terminate) {
-      | Ok(dispatched) => target.report_unless(dispatched, &mailbox),
+      | Ok(refusal) => target.report_refusal(refusal, &mailbox),
       | Err(message) => self.route_closed_system_message(message, target.clone()),
     });
   }
@@ -4577,8 +4558,8 @@ impl SharedTables {
   /// back to the executor through `link`, in `again`.
   pub(super) fn follow_handed_run(&self, again: Option<MailboxRun<ActorCell>>, link: &ExecutorLink<ActorCell>) {
     let fatal = FatalTerminateOnUnwind::new(self);
-    if again.is_some_and(|again| !link.hand_over(again)) {
-      self.report_uncaught_rejection();
+    if let Some(refusal) = again.and_then(|again| link.hand_over(again)) {
+      self.report_uncaught_rejection(refusal);
     }
     self.finish_run();
     fatal.disarm();
@@ -5422,7 +5403,7 @@ impl SharedTables {
         if mailbox.pool_slot().is_some() {
           // Its dispatcher runs it on a thread of its own (#256).
           recipient.catch_send(&mailbox, || {
-            recipient.report_unless(run.hand_over(), &mailbox);
+            recipient.report_refusal(run.hand_over(), &mailbox);
           });
         } else {
           self.run_mailbox(run, budget);

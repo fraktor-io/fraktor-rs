@@ -92,10 +92,10 @@ fn creations_that_saw_no_executor_yet_share_the_one_made_first() {
   assert_eq!(slots[0], slots[1], "each creation kept an executor of its own");
 }
 
-/// A child of a pinned dispatcher gets an executor of its own before its queue
-/// is built, so a queue that throws has to take the executor with it.
+/// A child of a pinned dispatcher gets a dispatcher of its own before its queue
+/// is built, so a queue that throws has to take the dispatcher with it.
 #[test]
-fn a_child_refused_for_its_queue_leaves_no_executor_behind() {
+fn a_child_refused_for_its_queue_leaves_no_dispatcher_behind() {
   let pool = HeldPool::default();
   let executor = executor_on(&pool);
   let queues = MailboxKind::Custom(Arc::new(ThrowingQueues), MailboxSemantics::Unbounded);
@@ -106,9 +106,10 @@ fn a_child_refused_for_its_queue_leaves_no_executor_behind() {
   while pool.run_next() {}
 
   let props = Props::empty().with_dispatcher(PINNED).with_mailbox(THROWING);
-  let before = pool.shutdowns.load(Ordering::SeqCst);
+  let dispatchers = || executor.manual.pool().expect("the pool is installed").dispatcher_count();
+  let before = dispatchers();
   let refused = executor.spawn_named_child(&parent, props, "child");
 
   assert!(matches!(refused, Err(ActorCreationError::Configuration(_))), "{refused:?}");
-  assert_eq!(pool.shutdowns.load(Ordering::SeqCst) - before, 1, "the executor of the refused child still runs");
+  assert_eq!(dispatchers(), before, "the dispatcher of the refused child is still there");
 }

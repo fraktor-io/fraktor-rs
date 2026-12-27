@@ -28,56 +28,65 @@ use crate::kernel::sync::{Arc, Weak};
 ///
 /// A mailbox of a thread pool dispatcher is one of its inhabitants: the
 /// dispatcher keeps its executor while one is attached, and schedules its
-/// shutdown once the last detaches. Dropping the attachment detaches too. A
-/// pinned mailbox owns the executor of its slot, which shuts down and leaves
-/// the pool when the mailbox closes (`PinnedDispatcher`, #1565).
-pub(crate) enum PoolAttachment {
-  /// An inhabitant of a thread pool dispatcher.
-  Shared { dispatcher: Weak<LazyDispatcherExecutor>, attached: AtomicBool },
-  /// The owner of the executor of a pinned `slot`.
-  Pinned { slot: usize },
+/// shutdown once the last detaches. Dropping the attachment detaches too.
+///
+/// The same goes for the dispatcher of a pinned mailbox, which has no other
+/// mailbox (`PinnedDispatcher.scala:51-59`). Its slot leaves the pool when the
+/// mailbox closes (#1565). Whoever holds the dispatcher can still give it tasks.
+pub(crate) struct PoolAttachment {
+  dispatcher: Weak<LazyDispatcherExecutor>,
+  attached: AtomicBool,
+  /// The dispatcher of a pinned mailbox and its slot, which leaves the pool with
+  /// the mailbox. The mailbox keeps the dispatcher, as a Pekko cell does
+  /// (`actor/ActorCell.scala:177`).
+  own: Option<(Arc<LazyDispatcherExecutor>, usize)>,
 }
 
 impl PoolAttachment {
   /// Attaches a mailbox to `dispatcher`.
   pub(crate) fn shared(dispatcher: &Arc<LazyDispatcherExecutor>) -> Self {
+    Self::attached_to(dispatcher, None)
+  }
+
+  /// Attaches a pinned mailbox to its own `dispatcher`, which is `slot` of the pool.
+  pub(crate) fn pinned(dispatcher: &Arc<LazyDispatcherExecutor>, slot: usize) -> Self {
+    Self::attached_to(dispatcher, Some(slot))
+  }
+
+  fn attached_to(dispatcher: &Arc<LazyDispatcherExecutor>, own_slot: Option<usize>) -> Self {
+    let own = own_slot.map(|slot| (Arc::clone(dispatcher), slot));
     dispatcher.attach();
-    Self::Shared { dispatcher: Arc::downgrade(dispatcher), attached: AtomicBool::new(true) }
+    Self { dispatcher: Arc::downgrade(dispatcher), attached: AtomicBool::new(true), own }
+  }
+
+  /// Returns the dispatcher, or `None` once a shared one has gone with its system.
+  pub(crate) fn dispatcher(&self) -> Option<Arc<LazyDispatcherExecutor>> {
+    self.dispatcher.upgrade()
   }
 
   /// Returns what the dispatcher reports to, when it is a thread pool
   /// dispatcher that has an interceptor (#1750).
   pub(crate) fn interceptor(&self) -> Option<Weak<dyn MessageDispatcherInterceptor>> {
-    match self {
-      | Self::Shared { dispatcher, .. } => dispatcher.upgrade()?.interceptor().map(Arc::downgrade),
-      | Self::Pinned { .. } => None,
-    }
+    self.dispatcher.upgrade()?.interceptor().map(Arc::downgrade)
   }
 
-  /// Detaches the mailbox, once: a shared dispatcher loses an inhabitant, and
-  /// a pinned executor shuts down and leaves `pool`.
+  /// Detaches the mailbox, once: its dispatcher loses an inhabitant, and a
+  /// pinned one leaves `pool`.
   pub(crate) fn release(&self, pool: Option<&DispatcherPool>) {
-    match self {
-      | Self::Shared { dispatcher, attached } => {
-        if attached.swap(false, Ordering::AcqRel) {
-          if let Some(dispatcher) = dispatcher.upgrade() {
-            dispatcher.detach();
-          }
-        }
-      },
-      | Self::Pinned { slot } => {
-        if let Some(pool) = pool {
-          pool.remove(*slot);
-        }
-      },
+    if !self.attached.swap(false, Ordering::AcqRel) {
+      return;
+    }
+    if let Some(dispatcher) = self.dispatcher.upgrade() {
+      dispatcher.detach();
+    }
+    if let Some((pool, (_, slot))) = pool.zip(self.own.as_ref()) {
+      pool.remove(*slot);
     }
   }
 }
 
 impl Drop for PoolAttachment {
   fn drop(&mut self) {
-    if let Self::Shared { .. } = self {
-      self.release(None);
-    }
+    self.release(None);
   }
 }

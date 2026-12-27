@@ -18,17 +18,16 @@
 
 use alloc::{
   boxed::Box,
-  format,
   string::{String, ToString},
 };
 
 use fraktor_actor_kernel_domain::dispatch::DispatcherRef;
-use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload};
+use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutorFactory, PanicPayload};
 
 use super::{
   super::executor_value::{ExecutorState, SharedTables, MANUAL_THROUGHPUT},
   dispatcher_instance::TeamSource,
-  fallback_settings, BuiltMailbox,
+  fallback_settings, BuiltMailbox, PinnedDispatcherConfigurator,
 };
 use crate::kernel::{
   actor::{
@@ -100,9 +99,8 @@ impl MailboxPlan {
 enum MailboxSite {
   /// On the shared executor in a slot of the pools (#256).
   Shared(usize, Throughput),
-  /// On an executor of its own, which the factory makes for this dispatcher
-  /// (#256).
-  Pinned(String, Arc<dyn DispatcherExecutorFactory>),
+  /// On a dispatcher of its own (#256).
+  Pinned(Box<PinnedDispatcherConfigurator>),
   /// On the shared executor its dispatcher gets with its first mailbox.
   Inherited(Box<InheritedExecutor>),
   /// Where a caller drives it by hand.
@@ -196,8 +194,8 @@ impl SharedTables {
   /// Returns where the mailboxes of the dispatcher `id` run.
   fn site_in(&self, state: &ExecutorState, id: &str, kind: Option<DispatcherKind>) -> MailboxSite {
     let slot = state.place_of(id);
-    if let Some(factory) = Self::pinned_factory_in(state, id, slot.is_some(), kind) {
-      return MailboxSite::Pinned(id.to_string(), factory);
+    if let Some(pinned) = self.pinned_configurator_in(state, id, slot.is_some(), kind) {
+      return MailboxSite::Pinned(Box::new(pinned));
     }
     if let Some((slot, throughput)) = slot {
       return MailboxSite::Shared(slot, throughput);
@@ -231,7 +229,7 @@ impl SharedTables {
       (kind != Some(DispatcherKind::CallingThread)).then(|| self.site_in(state, dispatcher.id, kind))
     });
     match site {
-      | Some(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_, _)) => true,
+      | Some(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_)) => true,
       | Some(MailboxSite::Inherited(executor)) => {
         executor.default_factory.is_some()
           || (executor.is_builtin && self.builtin_factory_for(&executor.dispatcher).is_some())
@@ -312,10 +310,8 @@ impl SharedTables {
     let mut own_slot = None;
     let (place, by_hand) = match (site, self.manual.pool()) {
       | (MailboxSite::Shared(slot, throughput), _) => (Some((slot, throughput, false)), manual),
-      | (MailboxSite::Pinned(id, factory), Some(pool)) => {
-        let system = self.root.root().address().system().to_string();
-        let executor: Arc<dyn DispatcherExecutor> = Arc::from(factory.create_pinned(&format!("{system}-{id}")));
-        let slot = pool.add(executor);
+      | (MailboxSite::Pinned(pinned), Some(pool)) => {
+        let slot = pool.add_dispatcher(self.make_pinned(*pinned));
         own_slot = Some((pool, slot));
         (Some((slot, Throughput::new(u32::MAX), true)), manual)
       },
@@ -329,7 +325,7 @@ impl SharedTables {
         (place, throughput)
       },
       | (MailboxSite::ByHand(throughput), _) => (None, throughput),
-      | (MailboxSite::Pinned(_, _), None) => (None, manual),
+      | (MailboxSite::Pinned(_), None) => (None, manual),
     };
     let mut built = self.build_mailbox_with_timeout(
       ((limits.capacity, limits.stash_capacity), limits.push_timeout),

@@ -184,7 +184,7 @@ impl Replay {
     let (mailbox, handled) = (Arc::clone(self.mailbox()), AllocArc::clone(&self.handled));
     self.starter.begin(move || {
       handled.starter.set(thread::current().id()).expect("one thread starts the actor");
-      let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes every message"), || {}, |_| {});
+      let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes every message"), |_| {}, |_| {});
       assert!(failed.is_none(), "the queue is built");
       assert!(mailbox.point(), "the actor has not started before");
     });
@@ -199,7 +199,7 @@ impl Replay {
 
   fn starter_attaches(&mut self) {
     let mailbox = Arc::clone(self.mailbox());
-    self.starter.begin(move || assert!(Mailbox::attach(&mailbox), "no executor refuses the actor"));
+    self.starter.begin(move || assert!(Mailbox::attach(&mailbox).is_none(), "no executor refuses the actor"));
     let limit = if self.run.is_some() { Duration::from_millis(20) } else { LIMIT };
     self.starter_done = self.starter.ends_within(limit);
     self.starter_waits = !self.starter_done;
@@ -207,7 +207,7 @@ impl Replay {
 
   fn other_runs_create(&mut self) {
     let run = self.run.take().expect("the other thread has the run");
-    assert!(Self::on_other_thread(move || run.hand_over()));
+    assert!(Self::on_other_thread(move || run.hand_over().is_none()));
     if mem::take(&mut self.starter_waits) {
       self.starter_done = self.starter.ends_within(LIMIT);
       self.starter_waits = !self.starter_done;

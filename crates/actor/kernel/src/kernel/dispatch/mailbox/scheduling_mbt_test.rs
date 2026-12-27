@@ -84,7 +84,7 @@ use crate::kernel::{
     calling_thread::{ManualExecutor, ManualTask},
     mailbox::{AcquireCell, HandledRun, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
-    pool::{DispatcherPool, ExecutorLink, SlotRunner},
+    pool::{DispatcherPool, ExecutorLink, SecondRefusal, SlotRunner},
     RunLimits, SystemMessage, Throughput,
   },
   executor::NoOpBoundary,
@@ -342,7 +342,7 @@ impl Pool {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(move |refusal: Option<RejectedExecution>| {
+      boxed::Box::new(move |refusal: Option<SecondRefusal>| {
         counted.fetch_add(i64::from(refusal.is_some()), Ordering::Relaxed);
       }),
       &SpinLockFactory,
