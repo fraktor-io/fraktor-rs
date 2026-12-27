@@ -329,21 +329,6 @@
     ],
     "scope": "When a calling-thread mailbox forgets the queue of a sending context (#2882). Lean proves for every value of both counters that only the drained queue of a departed context without an open visit goes, and when a sweep starts. The replay checks the same rules against the real queue, with a sender and a sweep at once, and a second one checks that a sweep starts only once the new queues have paid for it."
   },
-  "execution-context-life": {
-    "mbt": [
-      "std-thread-life"
-    ],
-    "quint": [
-      "crates/actor/adaptor-std/specs/impl/std_thread_life_impl.qnt#invariant"
-    ],
-    "pbt": [
-      "crates/actor/adaptor-std/src/std_execution_host_test.rs#ended_threads_leave_nothing_behind",
-      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_number_that_names_no_thread_is_neither_live_nor_departed",
-      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_thread_that_asks_while_it_ends_keeps_one_name_and_departs",
-      "crates/actor/port/src/execution_host_test.rs#a_host_that_tracks_no_departure_answers_none_for_every_context"
-    ],
-    "scope": "Whether an execution context is live, has departed, or is unknown to the host (#2882). The replay checks StdExecutionHost with real threads that ask from their body and from their destructors; the default answer is checked on a host that tracks nothing."
-  },
   "circuit-breaker": {
     "mbt": [
       "circuit-breaker"
@@ -560,6 +545,20 @@
       "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant"
     ],
     "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
+  },
+  "classic-pipe-to": {
+    "mbt": [
+      "pipe-to-and-forward"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeSuccessDeliversValueAndSender",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeFailureWrapsStatusFailureAndSender",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefSuccessAndSenderTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefFailureTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToSelectionSuccessFailureAndSenderTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToStoppedTargetDeadLettersTest"
+    ],
+    "scope": "pipe_to and pipe_to_selection send the value of a future, or a Status::failure with its error, with the given sender, and to the dead letters when the recipient has stopped. The pipe-to-and-forward MBT starts the pipe, lets the future wake it later, and compares each delivery. The negative control pipe-to-and-forward-mutants rejects a pipe that drops the sender, that drops a failure, or that sends it without Status::failure. That the future runs on the given dispatcher is a test of detached_future_test."
   },
   "classic-receive-timeout": {
     "lean": [
@@ -886,6 +885,25 @@
     ],
     "scope": "RemoteDeathWatch heartbeat ticks send one SendHeartbeat per watched peer and schedule first heartbeats until monitoring begins. The replay compares the complete WatcherEffect sequence across two peers, timer delivery, removal and resubscription."
   },
+  "default-loggers-start": {
+    "mbt": [
+      "event-stream-subscriptions"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#onlyAnsweringLoggersStart",
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#loggerHasExactSubscriptions",
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#startedLoggersPublishStartDebug"
+    ],
+    "scope": "EventStream::start_default_loggers with one logger that answers, stays silent, or gives an unexpected answer. Only an answering logger is started and subscribed to the levels it asked for; the other two make the call return an error. The replay runs the call on the event stream of a real system."
+  },
+  "deploy-delayed-merge": {
+    "lean": [
+      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_total",
+      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_iff",
+      "tools/lean/product/DeploySetting/MergeProofs.lean#over_keeps_stacks"
+    ],
+    "scope": "Whether a setting that waits for a substitution hides the fallback below it (Deployer.scala:112): proves for every shape and every lowest layer that the answer is true exactly when no resolution of the substitutions lets a fallback through."
+  },
   "deploy-fallback": {
     "lean": [
       "tools/lean/product/DeploySetting/Proofs.lean#with_fallback_refines",
@@ -913,14 +931,6 @@
       "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt#givenSettingsWin"
     ],
     "scope": "\u4e0e\u3048\u305f\u8a2d\u5b9a\u304c\u52dd\u3061\u3001\u672a\u6307\u5b9a\u306f\u4e0b\u306b\u843d\u3061\u308b\u3053\u3068\u3001\u4e21\u65b9\u672a\u6307\u5b9a\u30fb\u7d50\u5408\u5247\u30fb\u7a7a\u306e\u540d\u524d\u306e\u672a\u6307\u5b9a\u5316\u30fbobject \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u3092\u8a3c\u660e\u3059\u308b\u3002"
-  },
-  "deploy-delayed-merge": {
-    "lean": [
-      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_total",
-      "tools/lean/product/DeploySetting/MergeProofs.lean#hides_fallback_iff",
-      "tools/lean/product/DeploySetting/MergeProofs.lean#over_keeps_stacks"
-    ],
-    "scope": "Whether a setting that waits for a substitution hides the fallback below it (Deployer.scala:112): proves for every shape and every lowest layer that the answer is true exactly when no resolution of the substitutions lets a fallback through."
   },
   "deploy-setting-retention": {
     "lean": [
@@ -982,20 +992,6 @@
     ],
     "scope": "ActorContext::dispatcher gives the dispatcher of the actor, and DetachedFuture::start hands work to it. The detached-future MBT takes the dispatcher from an actor on a registered dispatcher of a real system. That dispatcher has threads or runs its tasks on the caller, and its Detour leads to the threads of the internal dispatcher or to a system without any. A third executor has no Detour. The MBT replays wakes before, during, and after a poll, a poll that the dispatcher drops, a poll that it refuses and that fails the work, a panic, a waiter that goes, a callback that DetachedFuture::on_complete leaves before or after the end, work that nothing can wake any more, and the end of the system, also during a poll. The negative control detached-future-mutants rejects a lost wake, a second poll at the same time, work that ends with its waiter or with its system, work that goes and keeps the waker of its waiter, work that waits on after a refused poll, a result that stays when nobody waits for it, a poll and an end of the work on the stack of the one that wakes, an end that never comes, work that stays behind in a system without threads, and a callback that goes with the future. detached_future_test wakes and forgets a future under the lock of its store on eight kinds of dispatcher of a real system."
   },
-  "classic-pipe-to": {
-    "mbt": [
-      "pipe-to-and-forward"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeSuccessDeliversValueAndSender",
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeFailureWrapsStatusFailureAndSender",
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefSuccessAndSenderTest",
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefFailureTest",
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToSelectionSuccessFailureAndSenderTest",
-      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToStoppedTargetDeadLettersTest"
-    ],
-    "scope": "pipe_to and pipe_to_selection send the value of a future, or a Status::failure with its error, with the given sender, and to the dead letters when the recipient has stopped. The pipe-to-and-forward MBT starts the pipe, lets the future wake it later, and compares each delivery. The negative control pipe-to-and-forward-mutants rejects a pipe that drops the sender, that drops a failure, or that sends it without Status::failure. That the future runs on the given dispatcher is a test of detached_future_test."
-  },
   "dispatcher-creation-join": {
     "lean": [
       "tools/lean/product/DispatcherLifecycle/Proofs.lean#creation_join_refines",
@@ -1012,6 +1008,15 @@
     ],
     "scope": "executor \u306e\u751f\u6210\u4e2d\u306b\u6765\u305f\u547c\u3073\u624b\u3092\u3001\u5f85\u3064\u30fb\u62d2\u5426\u3059\u308b\uff08factory \u306e\u4e2d\u304b\u3089\u306e\u518d\u5165\uff09\u30fb\u7af6\u4e89\u3059\u308b\uff08\u5f85\u3066\u306a\u3044 host\uff09\u306e\u3069\u308c\u306b\u3059\u308b\u304b\u306e\u5224\u5b9a\u3002Quint \u306e joinCreation \u3078\u306e\u8a73\u7d30\u5316\u3092 Lean \u3067\u8a3c\u660e\u3057\u3001\u5f85\u3066\u308b host \u3068\u5f85\u3066\u306a\u3044 host \u306e\u4e21\u65b9\u3067\u672c\u7269\u306e LazyDispatcherExecutor \u3092\u518d\u751f\u3059\u308b\u3002"
   },
+  "dispatcher-execution-context": {
+    "mbt": [
+      "dispatcher-execution-context"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt#invariant"
+    ],
+    "scope": "Dispatcher execution context task submission, task-invocation failure reporting (including repeating scheduled task panics), explicit reportFailure logging, double-rejection cause reporting, and post-shutdown executor recreation (#1913, #2595). Verified via Quint model checking and quint-connect MBT replay on a real ActorSystem."
+  },
   "dispatcher-fallback-executor": {
     "lean": [
       "tools/lean/product/DispatcherResolution/Proofs.lean#resolve_fallback_throughput_refines",
@@ -1026,15 +1031,6 @@
       "crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt#invariant"
     ],
     "scope": "Fallback executor allocation and own-settings precedence for config-only dispatchers and deployment pool-dispatcher sections (#1753, #1754, #88). Verified via Quint model checking, Lean 4 proofs of fallback throughput precedence, and 1:1 MBT replay on a real ActorSystem."
-  },
-  "dispatcher-execution-context": {
-    "mbt": [
-      "dispatcher-execution-context"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt#invariant"
-    ],
-    "scope": "Dispatcher execution context task submission, task-invocation failure reporting (including repeating scheduled task panics), explicit reportFailure logging, double-rejection cause reporting, and post-shutdown executor recreation (#1913, #2595). Verified via Quint model checking and quint-connect MBT replay on a real ActorSystem."
   },
   "dispatcher-interceptor": {
     "lean": [
@@ -1114,6 +1110,28 @@
       "crates/actor/bundle/tests/dns_settings_property_test.rs#ttl_from_positive_accepts_exactly_the_non_zero_durations_unchanged"
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
+  },
+  "edge-ask-sequence": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_new_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_accept_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_begin_connection_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_sent_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicted_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicts_the_head_of_the_queue",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_expects_answer_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#answered_ask_is_the_oldest_candidate",
+      "tools/lean/product/EdgeSession/Proofs.lean#no_ask_is_answered_iff_no_candidate",
+      "tools/lean/product/EdgeSession/Proofs.lean#timeouts_do_not_move_an_answer",
+      "tools/lean/product/EdgeSession/Proofs.lean#ended_asks_of_earlier_connections_get_no_answer"
+    ],
+    "mbt": [
+      "edge-ask-replies"
+    ],
+    "quint": [
+      "crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt#invariant"
+    ],
+    "scope": "Numbers of accepted messages, how many of them have left the queue, which one was evicted, and which ask the next message of the device answers, including asks that have timed out."
   },
   "edge-bundle": {
     "pbt": [
@@ -1259,28 +1277,6 @@
       "crates/edge/kernel/specs/interface/edge_session_contract.qnt#deadlineBounded"
     ],
     "scope": "The reconnect delay doubles from its minimum, never exceeds its maximum, and returns to the minimum."
-  },
-  "edge-ask-sequence": {
-    "lean": [
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_new_spec",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_accept_spec",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_begin_connection_spec",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_sent_refines",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicted_refines",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicts_the_head_of_the_queue",
-      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_expects_answer_refines",
-      "tools/lean/product/EdgeSession/Proofs.lean#answered_ask_is_the_oldest_candidate",
-      "tools/lean/product/EdgeSession/Proofs.lean#no_ask_is_answered_iff_no_candidate",
-      "tools/lean/product/EdgeSession/Proofs.lean#timeouts_do_not_move_an_answer",
-      "tools/lean/product/EdgeSession/Proofs.lean#ended_asks_of_earlier_connections_get_no_answer"
-    ],
-    "mbt": [
-      "edge-ask-replies"
-    ],
-    "quint": [
-      "crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt#invariant"
-    ],
-    "scope": "Numbers of accepted messages, how many of them have left the queue, which one was evicted, and which ask the next message of the device answers, including asks that have timed out."
   },
   "edge-sequence": {
     "lean": [
@@ -1492,6 +1488,21 @@
       "crates/actor/kernel/specs/interface/event_sink_replacement_contract.qnt#invariant"
     ],
     "scope": "\u30a4\u30d9\u30f3\u30c8 sink \u306e\u7f6e\u304d\u63db\u3048\u3068\u3001\u53e4\u3044 sink \u306e Drop \u304b\u3089\u306e\u8aad\u307f\u623b\u3057\u9806\u3092\u7167\u5408\u3059\u308b\u3002"
+  },
+  "execution-context-life": {
+    "mbt": [
+      "std-thread-life"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/impl/std_thread_life_impl.qnt#invariant"
+    ],
+    "pbt": [
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#ended_threads_leave_nothing_behind",
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_number_that_names_no_thread_is_neither_live_nor_departed",
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_thread_that_asks_while_it_ends_keeps_one_name_and_departs",
+      "crates/actor/port/src/execution_host_test.rs#a_host_that_tracks_no_departure_answers_none_for_every_context"
+    ],
+    "scope": "Whether an execution context is live, has departed, or is unknown to the host (#2882). The replay checks StdExecutionHost with real threads that ask from their body and from their destructors; the default answer is checked on a host that tracks nothing."
   },
   "explicit-ask-ref": {
     "quint": [
@@ -2056,6 +2067,30 @@
     ],
     "scope": "\u524d\u56de\u306e\u5224\u5b9a\u6642\u523b\u304c\u7a7a\u304b\u3001\u5224\u5b9a\u9593\u9694\u304c\u904e\u304e\u305f\u304b\u3092\u8abf\u3079\u308b\u3002"
   },
+  "persistence-actor-testkit": {
+    "mbt": [
+      "persistence-processing-policy"
+    ],
+    "pbt": [
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_persisted_stops_actor_and_stacks",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#persist_for_recovery_persisted_in_storage_and_fail_next_read",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_delete_and_custom_policy_work",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_policy_for_no_operation_hides_the_earlier_policy",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
+    ],
+    "quint": [
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
+    ],
+    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store."
+  },
   "persistence-adaptor-std-driver": {
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done"
@@ -2071,12 +2106,46 @@
     ],
     "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose replay dispatcher refuses its work, while writes and deletes end inside their call."
   },
+  "persistence-adaptor-tokio-plugin": {
+    "pbt": [
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#tokio_journal_and_snapshot_store_run_as_persistence_extension_actors"
+    ],
+    "scope": "Verify TokioPortFuture, TokioJournal, and TokioSnapshotStore enter the Tokio runtime handle on creation, polling, and drop when running inside Persistence extension actors."
+  },
   "persistence-bundle": {
     "pbt": [
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#file_persistence_setup_persists_replays_and_snapshots_across_restart",
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_plugin_builders_wire_into_persistence_setup"
     ],
     "scope": "Verify PersistenceBundle wires FileJournal, LocalSnapshotStore, and Tokio-backed plugins into PersistenceSetup for actor-based persistence."
+  },
+  "persistence-classic-context-operations": {
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_context_operations_write_recover_and_answer",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins"
+    ],
+    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts requests is not covered here."
+  },
+  "persistence-classic-eventsourced": {
+    "mbt": [
+      "persistence-classic-eventsourced"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
+    ],
+    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, persist_all, persist_all_async, defer and defer_async, a rejected write, a full internal stash, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
+  },
+  "persistence-classic-failure-hooks": {
+    "mbt": [
+      "persistence-panicking-hooks"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
+    ],
+    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops. Real actors follow the contract when an event, RecoveryCompleted, or the hook of a replay success, a failed recovery or a failed write panics under a supervisor that resumes (#3196)."
   },
   "persistence-delivery-window": {
     "lean": [
@@ -2145,6 +2214,31 @@
     ],
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
+  "persistence-event-adapters": {
+    "mbt": [
+      "persistence-event-adapters"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/impl/event_adapters_impl.qnt#invariant"
+    ],
+    "scope": "The internal model covers which adapter EventAdapters finds for an event of a declared or undeclared type, and what an adapter with both halves, one half, or several readers does to it. InmemEventAdaptersSpec and the failures of incomplete settings are in crates/persistence/kernel/tests/event_adapters_spec.rs."
+  },
+  "persistence-eventsourced-mode": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
+    ],
+    "mbt": [
+      "persistence-classic-eventsourced"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
+    ],
+    "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
+  },
   "persistence-failure-backoff": {
     "lean": [
       "tools/lean/product/JournalFailureRestart/Proofs.lean#new_accepts_only_ordered_positive_delays",
@@ -2163,6 +2257,47 @@
       "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
     ],
     "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
+  },
+  "persistence-hocon-config": {
+    "pbt": [
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#explicit_setup_wins_over_application_config_and_reference",
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#invalid_or_missing_plugin_config_returns_typed_error",
+      "crates/persistence/bundle/tests/persistence_config_spec.rs#runtime_hocon_config_overrides_system_plugin_section"
+    ],
+    "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence. The full table of defaults, the plugin settings, and the wiring into a real system are single examples in plugin_config_resolver_test.rs and crates/persistence/bundle/tests/persistence_config_spec.rs."
+  },
+  "persistence-journal-actor": {
+    "mbt": [
+      "persistence-journal-writes",
+      "persistence-journal-replays",
+      "persistence-plugin-breaker"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs#write_responses_come_in_request_order_whichever_write_ends_first",
+      "crates/persistence/testkit/tests/journal_actor/replay_test.rs#a_replay_in_batches_of_any_size_sends_what_one_replay_sends"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_journal_writes_contract.qnt#invariant",
+      "crates/persistence/kernel/specs/interface/persistence_journal_replays_contract.qnt#invariant",
+      "crates/persistence/kernel/specs/interface/persistence_plugin_breaker_contract.qnt#invariant"
+    ],
+    "scope": "A contract covers how the circuit breaker opens, tries the journal again and closes, for each protected call. Two internal models cover overlapping writes, with their order, their call timeout and the circuit breaker, and replays in batches, with stale acknowledgements, cancelled replays and a restarted journal. Real journal actors answer writes in the order of their requests, whichever ends first, and replays in batches of any size with the events of one replay. The ported specifications of Pekko cover the other messages: deletions, rejected and failed writes, the circuit breaker, and the replay filter, which runs as a child actor."
+  },
+  "persistence-journal-domain": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#response_deliver_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#response_order_starts_at_one",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_session_new_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_batch_end_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_complete_batch_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledge_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledged_once"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
+      "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
+    ],
+    "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
   },
   "persistence-journal-port": {
     "mbt": [
@@ -2189,6 +2324,18 @@
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
+  "persistence-operation-timeouts": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#operation_timeouts_limit_each_operation"
+    ],
+    "scope": "OperationTimeouts has a default limit for each storage operation, and uniform gives every operation the same one."
+  },
+  "persistence-persistent-repr": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manifest"
+    ],
+    "scope": "PersistentRepr keeps the manifest of the serializer apart from the manifest of the event adapter in both directions."
+  },
   "persistence-plugin-registry": {
     "pbt": [
       "crates/persistence/port/tests/port_contract.rs#plugin_id_trims_preserves_case_and_validates",
@@ -2196,6 +2343,17 @@
       "crates/persistence/kernel/tests/persistence_kernel_test.rs#gat_dispatch_and_plugin_registry_resolution_work"
     ],
     "scope": "Plugin identifier validation, absent default ids, and the lookup of a journal or snapshot store by its id or by the default id; each storage lookup has separate replay coverage."
+  },
+  "persistence-plugins": {
+    "mbt": [
+      "persistence-plugin-lookup-contract",
+      "persistence-plugins"
+    ],
+    "quint": [
+      "crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt#invariant",
+      "crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt#invariant"
+    ],
+    "scope": "The contract covers which plugin an id names, the defaults, the plugins that start with the extension, the refused mistakes, and the warning. Its replay leaves out callers that bring a configuration of their own, because the extension does not take one yet. The internal model covers how callers that ask for the event adapters or the actor of one plugin at the same time share them, and what a failure of either leaves behind. The replay runs one thread for each caller. LoadPluginSpec is in crates/persistence/kernel/tests/load_plugin_spec.rs. The defaults, the plugins that start with the extension, the dispatcher of a plugin, and the default dispatchers are in crates/persistence/kernel/tests/persistence_plugins_test.rs, and extensions told apart by name are in crates/actor/bundle/tests/named_extension_test.rs."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -2230,33 +2388,6 @@
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
   },
-  "persistence-replay-paging": {
-    "mbt": [
-      "persistence-replay-budget"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt#invariant"
-    ],
-    "scope": "ReplayPager asks for one range of sequence numbers after the other with the rest of the limit, waits for the acknowledgement of each batch, and ends at the limit, at the highest number, or at the first failure."
-  },
-  "persistence-write-coordination": {
-    "pbt": [
-      "crates/persistence/kernel/tests/persistence_kernel_test.rs#write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection"
-    ],
-    "scope": "WriteCoordinator sends one write per persistence id at a time, and tells a failure of the whole call from the rejection of one batch."
-  },
-  "persistence-operation-timeouts": {
-    "pbt": [
-      "crates/persistence/kernel/tests/persistence_kernel_test.rs#operation_timeouts_limit_each_operation"
-    ],
-    "scope": "OperationTimeouts has a default limit for each storage operation, and uniform gives every operation the same one."
-  },
-  "persistence-persistent-repr": {
-    "pbt": [
-      "crates/persistence/kernel/tests/persistence_kernel_test.rs#persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manifest"
-    ],
-    "scope": "PersistentRepr keeps the manifest of the serializer apart from the manifest of the event adapter in both directions."
-  },
   "persistence-recovery-permitter": {
     "mbt": [
       "persistence-recovery-permitter"
@@ -2281,6 +2412,15 @@
     ],
     "scope": "ReplayFilter handles replaced writers and sequence numbers that go back as Pekko does in the repair, warn, and fail modes, keeps every event of a correct history, and reports every event it drops."
   },
+  "persistence-replay-paging": {
+    "mbt": [
+      "persistence-replay-budget"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt#invariant"
+    ],
+    "scope": "ReplayPager asks for one range of sequence numbers after the other with the rest of the limit, waits for the acknowledgement of each batch, and ends at the limit, at the highest number, or at the first failure."
+  },
   "persistence-retention": {
     "lean": [
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
@@ -2298,6 +2438,33 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#sequence_nr_next_spec"
     ],
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
+  },
+  "persistence-slice-and-runtime-config": {
+    "pbt": [
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_deterministic_from_persistence_id",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_within_number_of_slices",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_create_ranges",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_reject_invalid_number_of_ranges",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_cannot_supply_missing_default_journal_path",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#persistent_actor_uses_runtime_plugin_config_end_to_end",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#configured_defaults_apply_to_an_actor_that_enables_delivery",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#an_actor_overrides_single_defaults_and_keeps_the_others"
+    ],
+    "scope": "Verify deterministic Persistence sliceForPersistenceId/sliceRanges (1024 slices), PersistenceSettings, RuntimePluginConfig first-lookup semantics, and context-aware plugin actor props."
+  },
+  "persistence-slice-domain": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_hash_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_slice_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_new_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_bounds_spec"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/slice_test.rs#the_slices_of_pekko",
+      "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
+    ],
+    "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
   },
   "persistence-snapshot-port": {
     "mbt": [
@@ -2385,6 +2552,12 @@
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
   },
+  "persistence-write-coordination": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection"
+    ],
+    "scope": "WriteCoordinator sends one write per persistence id at a time, and tells a failure of the whole call from the rejection of one batch."
+  },
   "pinned-dispatcher-life": {
     "mbt": [
       "pinned-dispatcher-life"
@@ -2426,6 +2599,13 @@
     ],
     "scope": "PriorityQueue orders messages by MessagePriority rank and preserves FIFO arrival order within equal priorities when created in stable mode."
   },
+  "provider-dead-letters": {
+    "quint": [
+      "crates/actor/kernel/specs/interface/ask_start_contract.qnt#askZero",
+      "crates/actor/kernel/specs/interface/ask_start_contract.qnt#invariant"
+    ],
+    "scope": "An ask without a sender, whose recipient has stopped or whose timeout is not positive, names the dead letters that the recipient's system has, and an ask of a function reference names nobody."
+  },
   "push-timeout": {
     "lean": [
       "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#negative_nanos_is_infinite",
@@ -2453,6 +2633,12 @@
     ],
     "scope": "A lock that writes try_acquire and release is held from the take until the release, which LockCell makes once on every way out of a section, and a lock that keeps the defaults takes nothing and is never released. A lock is waited for only when it was found held."
   },
+  "received-selection": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message"
+    ],
+    "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
+  },
   "recency-list": {
     "mbt": [
       "recency-list"
@@ -2461,6 +2647,32 @@
       "crates/actor/kernel/specs/interface/recency_list_contract.qnt#invariant"
     ],
     "scope": "RecencyList under a manual clock: Pekko's RecencyListSpec flow plus runs for an update of a held value (the list keeps and returns the value it holds and refreshes its stamp), time windows at their exact boundary and wider than the clock's reading, and count removals that skip or reach past either end. After every step the replay compares both iteration orders, len, is_empty, contains for every key and the removed values in order."
+  },
+  "remote-actor-message-serializers": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/system_message_serialization_spec.rs#serialize_and_deserialize_each_system_message",
+      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#identify_and_actor_identity",
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#reject_deserialization_with_invalid_manifest"
+    ],
+    "scope": "The ported Pekko specs send system messages with their causes, selections, statuses, replies and pools through their bytes, and compare every part that crosses the wire."
+  },
+  "remote-actor-ref-resolve-cache": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_temporary_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_cacheable_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_with_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_matches_java"
+    ],
+    "mbt": [
+      "remote-actor-ref-resolve-cache"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsWhatWasJustUsed",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsOnlyActors",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#neverKeepsTheTemporary"
+    ],
+    "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request, and the hash that gives a path its slot. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
   },
   "remote-adaptor-std-tcp": {
     "mbt": [
@@ -2484,6 +2696,24 @@
     ],
     "scope": "Real-socket tokio::net Artery TCP transport, bind/canonical address resolution, non-TLS warning, clock, and timer."
   },
+  "remote-allow-list": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#class_standing_is_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_parses_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_not_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_parser_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_manifest_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_unknown_class_iff"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
+    ],
+    "mbt": [
+      "remote-protobuf-serializer"
+    ],
+    "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
+  },
   "remote-artery-immutable-long-map": {
     "pbt": [
       "crates/remote/kernel/tests/immutable_long_map_spec.rs#have_correct_behavior_for_random_operations"
@@ -2505,6 +2735,20 @@
       "crates/remote/kernel/tests/send_queue_spec.rs#deliver_first_message"
     ],
     "scope": "Demand-driven bounded Artery send queue supporting pre-injection buffering, wakeup signaling, multi-producer delivery, and post-stop draining."
+  },
+  "remote-artery-settings": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/artery_settings_spec.rs#the_default_times_are_the_ones_of_the_reference_configuration",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#accept_the_values_at_the_edge_of_their_bounds",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#read_the_names_of_transports_and_sketches_in_any_case",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#read_a_hostname_and_put_an_ipv6_address_in_brackets"
+    ],
+    "scope": "The settings have the defaults of reference.conf, refuse each value that Pekko refuses with the same text, and give the stages and the message router what they need."
   },
   "remote-artery-system-uid": {
     "pbt": [
@@ -2540,44 +2784,6 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
-  "remote-frame-body-part": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_takes_what_is_missing",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_capacity_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_holds_the_received_bytes",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_never_exceeds_the_frame",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_grows_geometrically",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_allocates_nothing_without_bytes",
-      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_accessors"
-    ],
-    "scope": "How much of a frame body is read from the bytes at hand and how large its buffer becomes, for every input: no byte behind the frame is taken, the buffer holds what was received, never grows beyond the frame, and at most doubles unless the bytes at hand need more."
-  },
-  "remote-tls-record-boundary": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_bounds",
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_waits_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_continues",
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_starts",
-      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_start_completes_iff"
-    ],
-    "scope": "Where one TLS record ends in the bytes at hand: nothing is taken before the five header bytes are there, a body of 0 to 65535 bytes follows them, and what is taken and what is still to come add up to the record."
-  },
-  "remote-unified-association": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_message_kind_pierces_quarantine_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_quarantined_drops_non_piercing",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_control_pierces_quarantine",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_actor_selection_ordinary_routes",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_user_ordinary_routes"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#uidOwnershipExclusive",
-      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineMatchesSet",
-      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineTakesNoHint"
-    ],
-    "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and the termination hint of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
-  },
   "remote-bundle": {
     "mbt": [
       "std-remote-tcp",
@@ -2589,29 +2795,6 @@
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#endDrainsCompleteFrames"
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
-  },
-  "remote-stream-connection": {
-    "mbt": [
-      "remote-stream-connection"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#completedOutputsHaveACause",
-      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#failuresAreNoEnds",
-      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#plainEndsAreShown",
-      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#tlsEndsWithThePeer"
-    ],
-    "scope": "Connections of the tcp and tls-tcp transports as streams: the connection ports, the connectors and accepted connections of the std and the Tokio adaptor, their bytes through TcpConnectionStage and TlsStage, and the verdict of the engine provider on a session. A walk opens, half-closes, cancels, fails, resets and refuses connections in both roles over loopback sockets on a multi-threaded actor system, with a negative control for each rule. The loopback cases of remote_tls_spec add large payloads, records in single bytes, TLSv1.2, alerts, late connections, and a stopped runtime."
-  },
-  "remote-tls-session": {
-    "mbt": [
-      "remote-tls-session"
-    ],
-    "quint": [
-      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#framesNeedAnOpenSession",
-      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#openSessionsWereVerified",
-      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#refusedCertificatesAreNotVerified"
-    ],
-    "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. On the same listener, a handshake waits for a silent peer, is interrupted or cancelled, and leaves the other session usable, with negative controls for a blocked listener and a leaked handshake. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and a peer that does not speak TLS."
   },
   "remote-compression-advertise": {
     "mbt": [
@@ -2694,6 +2877,27 @@
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#ackAfterInstall"
     ],
     "scope": "\u30d4\u30a2 UID \u3054\u3068\u306b\u53d7\u4fe1\u8868\u3092\u5e83\u544a\u3057\u3066\u7248\u3092\u9078\u3076\u3002\u9001\u4fe1\u306f\u8a2d\u7f6e\u3092\u7d42\u3048\u305f\u7248\u3068\u8f9e\u66f8\u3092\u4f7f\u3044\u3001\u30d4\u30a2\u4ea4\u4ee3\u3067\u8868\u3092\u521d\u671f\u5316\u3059\u308b\u3002"
+  },
+  "remote-compression-sampling": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_boundaries",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_for_rate_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_on_tick_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_rate_per_second_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_disabled",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_disabled",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_unmasked"
+    ],
+    "mbt": [
+      "remote-compression-sampling"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#disabledNeverAdvertises",
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#timersMatchSettings",
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#validMask"
+    ],
+    "scope": "Adaptive compression hit sampling over the messages of all peers, table max limits including off, and advertisement timer cadence."
   },
   "remote-compression-version-cycle": {
     "lean": [
@@ -2784,6 +2988,37 @@
     ],
     "scope": "Pekko v2.0.0 \u306e HandshakeReq \u3068 HandshakeRsp \u3092\u3001\u539f\u5178\u306e\u30d5\u30a3\u30fc\u30eb\u30c9\u756a\u53f7\u3068\u30ef\u30a4\u30e4\u578b\u306b\u5bfe\u5fdc\u3059\u308b\u30d0\u30a4\u30c8\u5217\u3067\u66f8\u304f\u3002\u30db\u30b9\u30c8\u307e\u305f\u306f\u30dd\u30fc\u30c8\u3092\u6b20\u304f\u30a2\u30c9\u30ec\u30b9\u3092\u62d2\u3080\u3002"
   },
+  "remote-daemon-msg-create": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_admitted_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_registered_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_serializer_ids_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_class_names_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_uneven_iff"
+    ],
+    "mbt": [
+      "remote-daemon-msg-create"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_for_a_class_without_a_factory_is_refused",
+      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_with_repeated_fields_of_different_lengths_is_refused",
+      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_keeps_the_types_of_unknown_values",
+      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_of_an_application_has_no_schema",
+      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_replaces_the_deployment_of_the_factory",
+      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_a_config_as_an_argument",
+      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_deploy_and_router",
+      "crates/remote/kernel/tests/daemon_msg_create/wire_format_spec.rs#daemon_msg_create_without_a_required_field_is_refused"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#refusedReadsNothing",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsWithEveryArgument",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#disabledRefusesNoClass",
+      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#classIsJudgedBeforeTheLengths"
+    ],
+    "scope": "Remote deployments reach a node as bytes, through the DaemonMsgCreateSerializer of a real actor system: which classes the actor factory registry and the allow list admit, which lengths of the argument fields are refused, and how many arguments are read, with negative controls naming the action and the fields that differ."
+  },
   "remote-death-watch": {
     "mbt": [
       "remote-death-watch"
@@ -2803,6 +3038,23 @@
       "crates/remote/kernel/specs/interface/remote_death_watch_replies_contract.qnt#invariant"
     ],
     "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
+  },
+  "remote-duplicate-flush": {
+    "pbt": [
+      "crates/remote/kernel/tests/duplicate_flush_spec.rs#duplicate_flush_messages"
+    ],
+    "scope": "DuplicateFlushStage passes a Flush to every lane in order, and a message to its own lane only."
+  },
+  "remote-envelope-buffer-pool": {
+    "mbt": [
+      "remote-envelope-buffer-pool"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#keepsAtMostTheMaximum",
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#losesNoBuffer",
+      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#sendingReuses"
+    ],
+    "scope": "Acquiring, filling, outgrowing and releasing envelope buffers, and an OutboundConnection that shares the pool and gives its buffer back after a sent and after a refused message, replayed with the allocations counted, with negative controls naming the action and the fields that differ."
   },
   "remote-envelope-control-fields": {
     "lean": [
@@ -2903,20 +3155,6 @@
     ],
     "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
   },
-  "remote-timer": {
-    "mbt": [
-      "remote-timer"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#noScheduleRunsAfterItWasGivenUp",
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#everyActiveTimerIsBooked",
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#givenUpTimersAreNotActive",
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#singleShotTimerFreesItsKey",
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#nothingIsActiveAfterTheStop",
-      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#repeatingTimersKeepTheirPace"
-    ],
-    "scope": "The keyed timers of a remote stage run on the scheduler of the actor system. A schedule replaces the earlier one of its key, a firing that was sent before a cancellation does nothing, a repeating timer keeps its pace, and the end of the stage gives up every timer, with a negative control for each rule. A handshake stage takes the same signals in remote_timer_spec."
-  },
   "remote-firing-verdict": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#firing_verdict_stale_iff",
@@ -2931,53 +3169,6 @@
       "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#singleShotTimerFreesItsKey"
     ],
     "scope": "A firing counts only while its schedule has the key, and only a single-shot timer frees the key."
-  },
-  "remote-owed-acks": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_none_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_some"
-    ],
-    "mbt": [
-      "remote-flush-on-shutdown"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#flushedMeansAcknowledged"
-    ],
-    "scope": "Each acknowledgement takes one from what a system owes, and the last one ends the wait for the system."
-  },
-  "remote-setting-bound": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko"
-    ],
-    "scope": "A bound of a setting admits exactly the values that the check of ArterySettings.scala admits."
-  },
-  "remote-artery-settings": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/artery_settings_spec.rs#the_default_times_are_the_ones_of_the_reference_configuration",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#accept_the_values_at_the_edge_of_their_bounds",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#read_the_names_of_transports_and_sketches_in_any_case",
-      "crates/remote/kernel/tests/artery_settings_spec.rs#read_a_hostname_and_put_an_ipv6_address_in_brackets"
-    ],
-    "scope": "The settings have the defaults of reference.conf, refuse each value that Pekko refuses with the same text, and give the stages and the message router what they need."
-  },
-  "remote-large-message-stream": {
-    "mbt": [
-      "remote-large-message-stream"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#largeDestinationsUseTheLargeStream",
-      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#everythingAcceptedFits"
-    ],
-    "scope": "The path of the recipient selects the ordinary or the large-message stream, and a message is accepted only when it fits the frame of its stream, with negative controls for a choice by size, a missed wildcard, and a shared limit."
   },
   "remote-flush-on-shutdown": {
     "mbt": [
@@ -2994,11 +3185,17 @@
     ],
     "scope": "The FlushOnShutdown actor hints every association, counts the acknowledgements of each peer, and ends at the last one, at the timeout of the scheduler, or when it is stopped. Its completion has an outcome exactly when the actor is gone. Replayed on a hand-driven system and on one that runs on threads."
   },
-  "remote-duplicate-flush": {
-    "pbt": [
-      "crates/remote/kernel/tests/duplicate_flush_spec.rs#duplicate_flush_messages"
+  "remote-frame-body-part": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_takes_what_is_missing",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_capacity_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_holds_the_received_bytes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_never_exceeds_the_frame",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_grows_geometrically",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_allocates_nothing_without_bytes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_accessors"
     ],
-    "scope": "DuplicateFlushStage passes a Flush to every lane in order, and a message to its own lane only."
+    "scope": "How much of a frame body is read from the bytes at hand and how large its buffer becomes, for every input: no byte behind the frame is taken, the buffer holds what was received, never grows beyond the frame, and at most doubles unless the bytes at hand need more."
   },
   "remote-framing-connection-header": {
     "pbt": [
@@ -3168,6 +3365,17 @@
     ],
     "scope": "CountMinSketch bucket bounds/monotonicity and HeavyHitters top-N admission, eviction, weight aging, and disabled mode verified by Lean 4, Quint, 1:1 MBT, and HeavyHittersSpec (13 cases)."
   },
+  "remote-idle-association": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_at",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_is_removable_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_quarantine_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_stop_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_total",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_stops_without_uid_iff"
+    ],
+    "scope": "What a tick of the idle timer does after each idle time and in each state of the UID, and which association the transport removes."
+  },
   "remote-idle-shutdown": {
     "mbt": [
       "remote-idle-shutdown"
@@ -3198,6 +3406,26 @@
       "crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt#rejectsUndecodable"
     ],
     "scope": "Resolve user frames with literal or compressed manifests and pass the serializer ID, resolved manifest and payload to the port before the origin is checked, as in Pekko. Hand each decoded message over once: delivered from an admitted origin, and refused with the reason from any other. Continue after an unknown manifest or rejected payload."
+  },
+  "remote-inbound-transport": {
+    "mbt": [
+      "remote-inbound-streams"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#connectionsEndWithTheStreams",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#contractSeesTheTransport",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#freesTheAddressLast",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#terminatesAfterTheLimit"
+    ],
+    "pbt": [
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#a_broken_connection_leaves_the_others_alone",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#deliver_from_one_transport_to_another",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#remove_an_unused_association_unless_its_peer_is_known",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#restart_all_streams_after_a_failure_up_to_the_limit",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_after_the_peer_has_acknowledged",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_without_an_answer_after_the_flush_timeout"
+    ],
+    "scope": "Transport over TCP and TLS on loopback sockets, with both adaptors: delivery of each stream, connections that break the framing, restarts of the inbound streams with their limit, the removal of unused associations, and the shutdown with its flush, its timeouts and the release of the address. A walk of the model connects, fails streams and shuts down a real transport. Each rule has a negative control."
   },
   "remote-instrument-entry": {
     "lean": [
@@ -3230,6 +3458,31 @@
     ],
     "scope": "\u8a08\u6e2c\u7528\u306e\u62e1\u5f35\u304c\u66f8\u3044\u305f\u4ed8\u52a0\u60c5\u5831\u3092\u8b58\u5225\u5b50\u306e\u9806\u306b\u4e26\u3079\u3001\u53d7\u4fe1\u5074\u306e\u540c\u3058\u8b58\u5225\u5b50\u306e\u62e1\u5f35\u3078\u6e21\u3059\u3002\u7247\u5074\u306b\u3057\u304b\u306a\u3044\u3082\u306e\u3001\u62e1\u5f35\u306e\u5931\u6557\u3001\u67a0\u306b\u5165\u3089\u306a\u3044\u4ed8\u52a0\u60c5\u5831\u3001\u58ca\u308c\u305f\u9805\u76ee\u306f\u8a18\u9332\u3057\u3066\u98db\u3070\u3057\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u306f\u5c4a\u3051\u308b\u3002"
   },
+  "remote-large-message-stream": {
+    "mbt": [
+      "remote-large-message-stream"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#largeDestinationsUseTheLargeStream",
+      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#everythingAcceptedFits"
+    ],
+    "scope": "The path of the recipient selects the ordinary or the large-message stream, and a message is accepted only when it fits the frame of its stream, with negative controls for a choice by size, a missed wildcard, and a shared limit."
+  },
+  "remote-message-serializer": {
+    "mbt": [
+      "remote-message-serializer"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#a_connection_gets_the_identifier_the_manifest_and_the_bytes",
+      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#received_bytes_are_read_by_the_serializer_of_the_identifier"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#sendsOnlyTheSerializable",
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#headerIsThatOfTheBinding",
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
+    ],
+    "scope": "An OutboundConnection and an InboundConnection carry messages with the MessageSerializer of a real actor system: which identifier and manifest a message gets, which messages are dropped at the sender, and which headers the receiver refuses, with negative controls naming the action and the fields that differ."
+  },
   "remote-outbound-size-limit": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#envelope_capacity_conserved",
@@ -3252,6 +3505,76 @@
     ],
     "scope": "\u9577\u3055\u6b04\u3092\u9664\u304f\u5c01\u7b52\u306e\u4e0a\u9650\u3092\u30ec\u30fc\u30f3\u3054\u3068\u306b\u691c\u67fb\u3059\u308b\u3002\u53d7\u7406\u4e2d\u306f\u5c01\u7b52\u306e\u9577\u3055\u3068\u6b8b\u91cf\u306e\u548c\u304c\u4e00\u5b9a\u3067\u3001\u8d85\u904e\u3057\u305f\u5c01\u7b52\u306b\u306f\u5f8c\u7d9a\u306e\u30c1\u30e3\u30f3\u30af\u3082\u8ffd\u52a0\u3057\u306a\u3044\u3002\u6b21\u306e\u5c01\u7b52\u306f\u540c\u3058\u63a5\u7d9a\u3067\u9001\u308c\u308b\u3002"
   },
+  "remote-outbound-stream-end": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_quarantines_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_counted_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_lazy_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_never_iff"
+    ],
+    "scope": "Restart and quarantine after each end of an outbound stream."
+  },
+  "remote-outbound-streams": {
+    "mbt": [
+      "remote-outbound-streams"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectionEndsWithItsStream",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectsWithAMessage",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#contractSeesEachStream",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#hintsEachQueueOnce",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#idleStopEndsTheConnection",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#lanesRunTogether",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesForEachControlFailure",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#terminatesAfterTheLimit"
+    ],
+    "pbt": [
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#connect_again_after_a_lost_connection",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#deliver_the_frames_of_each_stream_on_its_own_connection",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#flush_all_lanes_before_a_shutdown",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#flush_the_streams_before_a_shutdown",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#give_up_after_too_many_restarts",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#restart_the_control_connection_without_a_limit",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#send_all_lanes_over_one_connection",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_all_lanes_until_a_message_for_the_first",
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_an_idle_stream_until_the_next_message"
+    ],
+    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, the lanes of the ordinary stream over one connection, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system. Its messages reach a peer without sockets: a connection opens with the first message, ends with an idle stop, a reset, or its stream, and opens again with the next message until the transport ends. Each rule has a negative control."
+  },
+  "remote-outbound-timers": {
+    "mbt": [
+      "remote-outbound-timers"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#contractSeesTheAssociation",
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#idleTimerRunsWithTheControlStream",
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#stopTimerWaitsForAQuarantinedPeer"
+    ],
+    "pbt": [
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#quarantine_a_peer_that_nobody_uses",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#stop_idle_streams_until_the_next_message"
+    ],
+    "scope": "Idle and quarantine timers of the outbound streams: when they are booked, what a tick stops or quarantines, and what cancels them, on a real actor system with a scheduler that the walk drives, and over loopback sockets with the scheduler of the system. Each rule has a negative control."
+  },
+  "remote-owed-acks": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_none_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_some"
+    ],
+    "mbt": [
+      "remote-flush-on-shutdown"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#flushedMeansAcknowledged"
+    ],
+    "scope": "Each acknowledgement takes one from what a system owes, and the last one ends the wait for the system."
+  },
+  "remote-protobuf-allow-list-config": {
+    "pbt": [
+      "crates/remote/bundle/tests/protobuf_type_registry_config_test.rs#the_configured_allow_list_reaches_the_serializer"
+    ],
+    "scope": "The configured allow list decides what the serializer of a real actor system reads: a missing key, a list that narrows or replaces the default one, a list that extends it, and the deprecated key."
+  },
   "remote-protobuf-key-read": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#proto_key_decode_spec",
@@ -3265,6 +3588,20 @@
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#readableDelimitedLength"
     ],
     "scope": "\u30bf\u30b0\u3068\u9577\u3055\u3092\u4e0b\u4f4d 32 \u30d3\u30c3\u30c8\u3067\u8aad\u307f\u3001\u30d5\u30a3\u30fc\u30eb\u30c9\u756a\u53f7 0\u3001\u8ca0\u306e\u9577\u3055\u3001\u6b8b\u308a\u3092\u8d85\u3048\u308b\u9577\u3055\u3092\u62d2\u5426\u3059\u308b\u3002"
+  },
+  "remote-protobuf-serializer": {
+    "mbt": [
+      "remote-protobuf-serializer"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#write_every_registered_type_and_no_other",
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#disallow_deserialization_of_classes_that_are_neither_bound_nor_allowed"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
+    ],
+    "scope": "The serialization of a real actor system writes and reads registered types: which manifests are refused, which parsers get bytes, and that a refused class is reported, with negative controls naming the action and the fields that differ."
   },
   "remote-protobuf-varint": {
     "lean": [
@@ -3347,6 +3684,28 @@
     ],
     "scope": "Verify RollingEventLog concurrent ring-buffer commit consistency via deterministic multi-writer interleaving simulation (#443)."
   },
+  "remote-setting-bound": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#setting_bound_admits_iff"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_size_out_of_its_bounds_with_the_text_of_pekko",
+      "crates/remote/kernel/tests/artery_settings_spec.rs#refuse_each_time_out_of_its_bounds_with_the_text_of_pekko"
+    ],
+    "scope": "A bound of a setting admits exactly the values that the check of ArterySettings.scala admits."
+  },
+  "remote-stream-connection": {
+    "mbt": [
+      "remote-stream-connection"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#completedOutputsHaveACause",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#failuresAreNoEnds",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#plainEndsAreShown",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#tlsEndsWithThePeer"
+    ],
+    "scope": "Connections of the tcp and tls-tcp transports as streams: the connection ports, the connectors and accepted connections of the std and the Tokio adaptor, their bytes through TcpConnectionStage and TlsStage, and the verdict of the engine provider on a session. A walk opens, half-closes, cancels, fails, resets and refuses connections in both roles over loopback sockets on a multi-threaded actor system, with a negative control for each rule. The loopback cases of remote_tls_spec add large payloads, records in single bytes, TLSv1.2, alerts, late connections, and a stopped runtime."
+  },
   "remote-subscriptions": {
     "mbt": [
       "remote-subscriptions"
@@ -3422,6 +3781,90 @@
       "crates/remote/kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
     "scope": "fraktor-remote-testkit \u306e\u6c7a\u5b9a\u7684\u306a\u507d\u30af\u30ed\u30c3\u30af\u30fb\u507d\u30bf\u30a4\u30de\uff08\u98fd\u548c\u6642\u306b\u518d\u767b\u9332\u3057\u306a\u3044\u56fa\u5b9a\u9045\u5ef6\u3092\u542b\u3080\uff09\u30fb\u507d\u30c8\u30e9\u30f3\u30b9\u30dd\u30fc\u30c8\u306e\u632f\u308b\u821e\u3044\u3092\u691c\u8a3c\u3059\u308b\u3002"
+  },
+  "remote-throwable": {
+    "mbt": [
+      "remote-throwable"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#messages_without_content",
+      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#a_received_stack_trace_is_sent_again"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyMalformedBytesAreRefused",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noCauseIsLost",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noStackTraceIsLost",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
+    ],
+    "scope": "The serialization of a real actor system writes and reads Done and registered failures: which failures get their own type, cause and stack trace back, which are replaced and under which name, and which bytes are refused, with negative controls naming the action and the fields that differ."
+  },
+  "remote-throwable-verdict": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_with_cause_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_no_name_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_its_name_iff"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
+    ],
+    "mbt": [
+      "remote-throwable"
+    ],
+    "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
+  },
+  "remote-timer": {
+    "mbt": [
+      "remote-timer"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#noScheduleRunsAfterItWasGivenUp",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#everyActiveTimerIsBooked",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#givenUpTimersAreNotActive",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#singleShotTimerFreesItsKey",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#nothingIsActiveAfterTheStop",
+      "crates/remote/kernel/specs/interface/remote_timer_contract.qnt#repeatingTimersKeepTheirPace"
+    ],
+    "scope": "The keyed timers of a remote stage run on the scheduler of the actor system. A schedule replaces the earlier one of its key, a firing that was sent before a cancellation does nothing, a repeating timer keeps its pace, and the end of the stage gives up every timer, with a negative control for each rule. A handshake stage takes the same signals in remote_timer_spec."
+  },
+  "remote-tls-record-boundary": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_bounds",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_waits_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_continues",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_starts",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_start_completes_iff"
+    ],
+    "scope": "Where one TLS record ends in the bytes at hand: nothing is taken before the five header bytes are there, a body of 0 to 65535 bytes follows them, and what is taken and what is still to come add up to the record."
+  },
+  "remote-tls-session": {
+    "mbt": [
+      "remote-tls-session"
+    ],
+    "quint": [
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#framesNeedAnOpenSession",
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#openSessionsWereVerified",
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#refusedCertificatesAreNotVerified"
+    ],
+    "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. On the same listener, a handshake waits for a silent peer, is interrupted or cancelled, and leaves the other session usable, with negative controls for a blocked listener and a leaked handshake. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and a peer that does not speak TLS."
+  },
+  "remote-unified-association": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_message_kind_pierces_quarantine_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_quarantined_drops_non_piercing",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_control_pierces_quarantine",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_actor_selection_ordinary_routes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_user_ordinary_routes"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#uidOwnershipExclusive",
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineMatchesSet",
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineTakesNoHint"
+    ],
+    "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and the termination hint of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
   },
   "remote-watcher-domain": {
     "lean": [
@@ -3650,6 +4093,12 @@
     ],
     "scope": "\u516c\u958b\u306e SerializationExtension \u304b\u3089 AsyncDelegatingSerializer \u306e\u540c\u671f\u306e\u53e3\u3092\u547c\u3073\u3001\u8b66\u544a\u306e\u6570\u3068\u5411\u304d\u3001future \u306e poll\u30fb\u5b8c\u4e86\u30fb\u7834\u68c4\u3001\u5f85\u3066\u308b\u69cb\u6210\u3068\u5f85\u3066\u306a\u3044\u69cb\u6210\u306e\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "serialization-bindings": {
+    "pbt": [
+      "crates/actor/bundle/tests/serialization_identifiers_test.rs#factories_read_bindings_from_the_configuration"
+    ],
+    "scope": "A factory reads the configured alias of a type name, including the alias none, and gets nothing for a name without a setting."
+  },
   "serialization-buffer": {
     "pbt": [
       "crates/actor/bundle/tests/byte_buffer_serialization_test.rs#cursor_and_wire_bytes_agree_for_each_byte_order",
@@ -3702,12 +4151,6 @@
     ],
     "scope": "\u65e2\u5b58\u306e\u5272\u308a\u5f53\u3066\u304c\u7a7a\u3001\u540c\u3058\u76f4\u5217\u5316\u5668\u3001\u5225\u306e\u76f4\u5217\u5316\u5668\u306e\u4e09\u3064\u3067\u8b58\u5225\u5b50\u306e\u5224\u5b9a\u3092\u7167\u5408\u3059\u308b\u3002"
   },
-  "serialization-bindings": {
-    "pbt": [
-      "crates/actor/bundle/tests/serialization_identifiers_test.rs#factories_read_bindings_from_the_configuration"
-    ],
-    "scope": "A factory reads the configured alias of a type name, including the alias none, and gets nothing for a name without a setting."
-  },
   "serialization-identifiers": {
     "pbt": [
       "crates/actor/bundle/tests/serialization_identifiers_test.rs#configured_identifiers_replace_the_reference_ids",
@@ -3724,6 +4167,19 @@
     ],
     "scope": "\u5168 u8 \u306e\u6587\u5b57\u5217 manifest \u3092\u4e21\u65b9\u306e\u8aad\u307f\u53d6\u308a\u306e\u53e3\u304b\u3089\u6e21\u3057\u3001\u5165\u308c\u5b50\u306e\u9006\u76f4\u5217\u5316\u306e\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "serialization-nesting-bound": {
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#accept_nesting_within_the_configured_depth",
+      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#reject_nesting_beyond_the_configured_depth"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
+    ],
+    "mbt": [
+      "remote-message-serializer"
+    ],
+    "scope": "Payloads nested up to the bound are read, deeper ones are refused, and the depth does not carry over to the next message."
+  },
   "serialization-type-names": {
     "pbt": [
       "crates/actor/bundle/tests/serialization_contract_test.rs#type_aliases_choose_the_first_registered_manifest_name"
@@ -3738,6 +4194,20 @@
       "crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt#invariant"
     ],
     "scope": "\u6295\u5165\u9806\u306e\u76f4\u5217\u5b9f\u884c\u30011 \u56de\u306e\u6383\u304d\u51fa\u3057\u3067 throughput \u4ef6\u307e\u3067\u306e\u5b9f\u884c\u3001\u4e00\u6642\u505c\u6b62\u4e2d\u306e\u624b\u653e\u3057\u3068\u518d\u958b\u6642\u306e\u518d\u6295\u5165\u3092\u3001Quint \u306e\u4e0d\u5909\u6761\u4ef6\u3068\u5b9f Rust \u306e\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002\u8ca0\u306e\u5bfe\u7167 serialized-suspendable-execution-context-mutants \u3092\u9000\u3051\u308b\u3002"
+  },
+  "setup-default-dispatchers": {
+    "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#keeps_module_executor_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#merged_kind_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#first_given_refines"
+    ],
+    "pbt": [
+      "crates/actor/kernel/src/kernel/dispatch/dispatchers_test.rs#each_setting_comes_from_the_first_table_that_gives_it"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt#invariant"
+    ],
+    "scope": "A system adds the dispatchers that its setups bring along to its own table. The test goes through every pair of 192 definitions of the application and 192 of a module, and checks that the kind, the least and the greatest parallelism, and the shutdown timeout each come from the application when it gives them, and from the module otherwise."
   },
   "single-consumer-mailbox": {
     "lean": [
@@ -3802,6 +4272,26 @@
       "crates/actor/typed/specs/interface/spawn_protocol_contract.qnt#invariant"
     ],
     "scope": "Verify SpawnProtocol named child spawning with unique-name suffix collision resolution, anonymous spawning on empty name, and stopped-child name reuse on a real ActorSystem guardian."
+  },
+  "stack-trace-decision": {
+    "lean": [
+      "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#a_path_is_no_class",
+      "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#name_decides_as_the_class"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
+    ],
+    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly Error.NoCause, ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
+  },
+  "startup-dispatcher-refusal": {
+    "pbt": [
+      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_is_unknown",
+      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_loops_or_exceeds_depth"
+    ],
+    "scope": "ActorSystem::try_with_setup refuses a setup whose internal or default dispatcher is a broken alias. The finite cases are both dispatcher ids, each with an unknown target, the empty name, a cycle, and a chain that is too deep, and the error names what is wrong."
   },
   "stash-buffer-fifo": {
     "mbt": [
@@ -3911,19 +4401,6 @@
       "std-fork-join-executor"
     ],
     "scope": "ForkJoinExecutorFactory::new reads back its threads, and create makes a ForkJoinExecutor of that many threads. The std-fork-join-executor MBT makes its two-thread pool this way, and its replayed states tell how many tasks run at once."
-  },
-  "stack-trace-decision": {
-    "lean": [
-      "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
-      "tools/lean/product/LogStackTrace/Proofs.lean#a_path_is_no_class",
-      "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
-      "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
-      "tools/lean/product/LogStackTrace/Proofs.lean#name_decides_as_the_class"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt#invariant"
-    ],
-    "scope": "For every SupervisionFailureKind and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor for the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace. For every byte slice StackTraceDecision::is_no_stack_trace is whether the name is exactly Error.NoCause, ActorKilledException, DeathPactException, or AskTimeoutException, so the path of a Rust type never is. The kernel tells its own exceptions by their type (FailureCause::payload_of_type). The log-stack-trace MBT prints the causes that a supervisor of real actors received."
   },
   "std-out-logger-format": {
     "pbt": [
@@ -4221,6 +4698,17 @@
     "exclude": "test-harness",
     "reason": "Testkit probes and collectors updated for reusable stream blueprints (#107)."
   },
+  "stream-boundary-signals": {
+    "mbt": [
+      "stream-boundary-demand",
+      "stream-fanout-ring-buffer",
+      "stream-supervisor-interpreter-abort"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/boundary_demand_contract.qnt#invariant"
+    ],
+    "scope": "The replays subscribe to real output boundaries and fanout publishers, request and cancel through their subscriptions, and observe delivered elements, completion, invalid demand and abrupt failure."
+  },
   "stream-bounded-queue": {
     "mbt": [
       "stream-bounded-queue",
@@ -4245,17 +4733,6 @@
       "stream-fanout-ring-buffer"
     ],
     "scope": "The replay creates the real ring buffer with its size bounds, a fixed-size and a bounded buffer through BufferFactory, and observes the refusal of size zero."
-  },
-  "stream-boundary-signals": {
-    "mbt": [
-      "stream-boundary-demand",
-      "stream-fanout-ring-buffer",
-      "stream-supervisor-interpreter-abort"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/boundary_demand_contract.qnt#invariant"
-    ],
-    "scope": "The replays subscribe to real output boundaries and fanout publishers, request and cancel through their subscriptions, and observe delivered elements, completion, invalid demand and abrupt failure."
   },
   "stream-buffer-selection": {
     "lean": [
@@ -4557,6 +5034,15 @@
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#cancelDropsQueuedFrames"
     ],
     "scope": "\u533a\u5207\u308a\u3067\u30d5\u30ec\u30fc\u30e0\u3092\u5207\u308a\u51fa\u3057\u3001\u672b\u5c3e\u306e\u5207\u308a\u8a70\u3081\u8a31\u53ef\u3068\u4e0b\u6d41\u30ad\u30e3\u30f3\u30bb\u30eb\u3092\u53cd\u6620\u3059\u308b\u3002"
+  },
+  "stream-dsl-materialization": {
+    "mbt": [
+      "stream-dsl-materialization-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/dsl_materialization_contract.qnt#invariant"
+    ],
+    "scope": "What a run of a Source, a Flow, a Sink or a RunnableGraph shows from outside: one actor for each part with a stage and none for a wire end, the dispatcher that runs each part, that the caller runs nothing, and the refusal after a shutdown."
   },
   "stream-fanin-merge-variants-runtime": {
     "mbt": [
@@ -4994,6 +5480,19 @@
     ],
     "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 OrElse \u306e\u4e00\u6b21\u5165\u529b\u306e push\u30fb\u5b8c\u4e86\u30fb\u5931\u6557\u3068\u4e88\u5099\u5165\u529b\u306e\u53d6\u308a\u6d88\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "stream-output-batch-policy": {
+    "lean": [
+      "tools/lean/product/StreamWave2/Proofs.lean#flush_kind_classifies_empty_single_batch",
+      "tools/lean/product/StreamWave2/Proofs.lean#next_len_after_enqueue_bounded"
+    ],
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#elementsConserved"
+    ],
+    "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
+  },
   "stream-output-stream-permits": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#output_stream_permits_start_with_the_whole_buffer",
@@ -5131,6 +5630,83 @@
     ],
     "scope": "\u6b63\u3067\u306a\u3044\u9700\u8981\u306e\u62d2\u5426\u3068\u52a0\u7b97\u306e\u98fd\u548c\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
+  "stream-restart-conditions": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_goes_on_iff_nothing_forbids_it",
+      "tools/lean/product/StreamStage6/Proofs.lean#finishing_operator_never_restarts",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_limit_ends_the_operator",
+      "tools/lean/product/StreamStage6/Proofs.lean#only_failures_restart",
+      "tools/lean/product/StreamStage6/Proofs.lean#predicate_is_asked_iff_pekko_calls_it",
+      "tools/lean/product/StreamStage6/Proofs.lean#unasked_predicate_has_no_effect",
+      "tools/lean/product/StreamStage6/Proofs.lean#asked_predicate_decides"
+    ],
+    "scope": "Whether a restart operator runs its stream again or ends, over every way the stream ends and every value of finishing, the limit, failure-only mode and the answer of the predicate, and when the predicate is asked (#2790)."
+  },
+  "stream-restart-log-level": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_off_is_kept",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_never_below_least",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_the_configured_one",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_raised_to_least"
+    ],
+    "scope": "The level of the log of a restart is the critical one from the configured number of restarts on. Off stays off, and any other level is at least as verbose as the caller asks for (#2790)."
+  },
+  "stream-restart-operators": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max",
+      "tools/lean/product/StreamStage6/Proofs.lean#exponential_backoff_bounded_by_max",
+      "tools/lean/product/StreamStage6/Proofs.lean#jitter_never_shortens_backoff"
+    ],
+    "mbt": [
+      "stream-restart-backoff",
+      "stream-restart-backoff-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#waitsLongEnough",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#noStreamAfterTheEnd",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#oldStreamIsClosed",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#nothingIsForgotten",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#losesNothingBeforeAnEnd",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#onlyFailuresRestart",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#flowIsNotCancelledAtOnce"
+    ],
+    "scope": "RestartSource, RestartFlow and RestartSink run a new wrapped stream after an end, a failure or a cancellation, no earlier than the backoff allows and no more often than max_restarts within its window. restart_on refuses an error, the variants for failures only end with a completion, and the cancellation of a wrapped flow is delayed. The replays run the operators in an actor system on one thread and on thread pools (#2790)."
+  },
+  "stream-restart-window": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#overdue_after_the_deadline",
+      "tools/lean/product/StreamStage6/Proofs.lean#overdue_window_resets_count",
+      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max"
+    ],
+    "mbt": [
+      "stream-restart-backoff"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow"
+    ],
+    "scope": "The count of restarts goes back to zero once the window is overdue, a negative maximum is never reached, and a restart is counted only below the maximum (#2790)."
+  },
+  "stream-retry-flow": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#retry_no_never_exceeds_max_retries"
+    ],
+    "mbt": [
+      "stream-retry-flow"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesHold",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneAtATime",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneResultForEachElement",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#completionWaitsForTheResult",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesWait"
+    ],
+    "scope": "The retry coordinator has one element in progress, gives one result for each element, retries it after the backoff and at most max_retries times, and completes after the result. An answer of the inner flow during the wait fails the stage when the timer fires (#2790)."
+  },
   "stream-scan-async": {
     "mbt": [
       "stream-async-callback-map"
@@ -5144,6 +5720,23 @@
     "exclude": "test-harness",
     "reason": "ScriptedTest port: Script (inputs and expected outputs per phase) and ScriptRunner (random demand and input timing over a LinearStreamProbe operator chain), plus the non-blocking LinearStreamProbe polls they use. script_runner_test.rs covers the Script transitions, seeded runs, and negative controls for a wrong element and a premature completion (#677)."
   },
+  "stream-shell-event-budget": {
+    "lean": [
+      "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",
+      "tools/lean/product/StreamWave2/Proofs.lean#interpreter_limit_le_actor_and_shell",
+      "tools/lean/product/StreamWave2/Proofs.lean#remaining_actor_quota_bounded",
+      "tools/lean/product/StreamWave2/Proofs.lean#should_yield_turn_iff_zero"
+    ],
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#turnBounded",
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#shellCapped",
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#pendingHasResume"
+    ],
+    "scope": "The two-tier event limit: a batch runs at most the smaller of the actor quota and InputBuffer.max * 16, and the actor yields its turn when no quota is left."
+  },
   "stream-sink-queue": {
     "mbt": [
       "stream-sink-queue"
@@ -5152,6 +5745,15 @@
       "crates/stream/kernel/specs/interface/sink_queue_contract.qnt#invariant"
     ],
     "scope": "Sink.queue pull delivery, too-many-pulls rejection, upstream finish and failure answers, cancellation and abrupt stop of waiting and queued pulls, and re-entrant pull queueing."
+  },
+  "stream-snapshot-collection": {
+    "mbt": [
+      "stream-snapshot-collection-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_snapshot_collection_contract.qnt#invariant"
+    ],
+    "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
   },
   "stream-source-materialization": {
     "mbt": [
@@ -5211,6 +5813,15 @@
       "crates/stream/adaptor-std/specs/interface/std_file_channel_opener_contract.qnt#invariant"
     ],
     "scope": "StdFileChannelOpener distinguishes missing files and directories on read, applies creation, truncation, seek and append options, and preserves file contents on rejected opens."
+  },
+  "stream-sub-fusing-boundary": {
+    "mbt": [
+      "stream-sub-fusing-boundary-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#invariant"
+    ],
+    "scope": "What a hosted island shows from outside: the two-tier event limit of a shell, sub-fused shells that start newest first in the hosting actor (in postStop when their root ended at the start), and the batches that an asynchronous boundary flushes."
   },
   "stream-subgraph-attributes": {
     "mbt": [
@@ -5275,6 +5886,25 @@
       "crates/stream/kernel/specs/interface/switch_map_contract.qnt#invariant"
     ],
     "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping its late events, sub-inlet demand, and completing only after the last inner source."
+  },
+  "stream-system-materializer-guardian": {
+    "mbt": [
+      "system-materializer-guardian-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initAuto",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initManual",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createContextMat",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnDefault",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnContext",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#shutdownAdditional",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#stopParentActor",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#terminateSystem",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant"
+    ],
+    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
   },
   "stream-tcp-port": {
     "exclude": "pending-issue:#79",
@@ -5367,6 +5997,24 @@
     "exclude": "pending-issue:#79",
     "reason": "The TLS replay does not query is_outbound_done."
   },
+  "stream-traversal-phase-island": {
+    "mbt": [
+      "stream-traversal-phase-island-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt#invariant"
+    ],
+    "scope": "What the materialization of a linear stream shows from outside, for a Traversal and for a graph of GraphDsl: the stages that share an actor, the kept sides of the materialized value, the way of an element, and that a failed factory or a shutdown leaves no actor running."
+  },
+  "stream-traversal-subscription-rollback": {
+    "mbt": [
+      "stream-traversal-subscription-rollback"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/impl/traversal_subscription_rollback_impl.qnt#invariant"
+    ],
+    "scope": "Source and sink graphs imported into GraphDsl keep their subscriptions on commit. A later attachment or island startup failure cancels only that traversal's subscriptions, releases retention and rejects late subscribers."
+  },
   "stream-typed-actor-flow": {
     "mbt": [
       "stream-typed-actor-flow"
@@ -5398,25 +6046,6 @@
       "crates/stream/kernel/specs/interface/stream_typed_actor_source_sink_contract.qnt#invariant"
     ],
     "scope": "Typed ActorSource and ActorSink builders (actor_ref and actor_ref_with_backpressure) and Stage 9B-1 custom delivery hooks (#258)."
-  },
-  "stream-system-materializer-guardian": {
-    "mbt": [
-      "system-materializer-guardian-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initAuto",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initManual",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createAdditional",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createContextMat",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnDefault",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnAdditional",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnContext",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#shutdownAdditional",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#stopParentActor",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#terminateSystem",
-      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant"
-    ],
-    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
   },
   "stream-typed-materializer": {
     "mbt": [
@@ -5586,11 +6215,32 @@
     ],
     "scope": "TerminationFuture::await_result delegates directly to TerminationFuture::try_await_result to block up to the timeout while driving attached wait drivers until actor system termination completes."
   },
+  "termination-registration": {
+    "mbt": [
+      "terminated-system-operations",
+      "system-termination"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt#registerOnTerminationAfterTerminationIsRejectedTest",
+      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#registerCallback",
+      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#endsInOrder"
+    ],
+    "scope": "register_on_termination of ActorSystem and WeakActorSystem: a running system accepts the callback and runs the accepted ones in reverse order at its end, and a system that runs its callbacks or has ended refuses it. The terminated-system-operations replay registers through the ActorSystem, and the system-termination replay through the WeakActorSystem, whose refused callbacks it counts after each step."
+  },
   "termination-settle": {
     "lean": [
       "tools/lean/product/TerminationSettle/Proofs.lean#decide_refines"
     ],
     "scope": "\u99c6\u52d5\u4e2d\u306e\u7d42\u4e86\u5f85\u3061\u3001\u81f4\u547d\u7684\u7d42\u4e86\u306e\u512a\u5148\u3068\u7d42\u4e86\u51e6\u7406\u306e\u9078\u629e\u3092\u8a3c\u660e\u3059\u308b\u3002"
+  },
+  "test-actor-ref-watch": {
+    "mbt": [
+      "pool-cell-watch"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt#invariant"
+    ],
+    "scope": "WeakActorSystem::watch_directly and unwatch_directly act on the cell of the watcher on the thread of the caller: the watch or its removal is in place when the call returns, a watch that conflicts with watch_with fails the caller and not the actor, and a call during a run of the watcher, from its own turn or from another thread, waits for nothing."
   },
   "test-fsm-ref-construction": {
     "mbt": [
@@ -5616,15 +6266,6 @@
   "testkit-probe-receive-n-test-harness": {
     "exclude": "test-harness",
     "reason": "TestProbe::receive_n is a classic testkit helper delegating to TestKitBase::receive_n with dilated timeout, exercised by TestProbe unit tests."
-  },
-  "test-actor-ref-watch": {
-    "mbt": [
-      "pool-cell-watch"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt#invariant"
-    ],
-    "scope": "WeakActorSystem::watch_directly and unwatch_directly act on the cell of the watcher on the thread of the caller: the watch or its removal is in place when the call returns, a watch that conflicts with watch_with fails the caller and not the actor, and a call during a run of the watcher, from its own turn or from another thread, waits for nothing."
   },
   "testkit-time-factor": {
     "pbt": [
@@ -6494,646 +7135,5 @@
       "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt#invariant"
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
-  },
-  "persistence-event-adapters": {
-    "mbt": [
-      "persistence-event-adapters"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/impl/event_adapters_impl.qnt#invariant"
-    ],
-    "scope": "The internal model covers which adapter EventAdapters finds for an event of a declared or undeclared type, and what an adapter with both halves, one half, or several readers does to it. InmemEventAdaptersSpec and the failures of incomplete settings are in crates/persistence/kernel/tests/event_adapters_spec.rs."
-  },
-  "setup-default-dispatchers": {
-    "lean": [
-      "tools/lean/product/DispatcherResolution/Proofs.lean#keeps_module_executor_refines",
-      "tools/lean/product/DispatcherResolution/Proofs.lean#merged_kind_refines",
-      "tools/lean/product/DispatcherResolution/Proofs.lean#first_given_refines"
-    ],
-    "pbt": [
-      "crates/actor/kernel/src/kernel/dispatch/dispatchers_test.rs#each_setting_comes_from_the_first_table_that_gives_it"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt#invariant"
-    ],
-    "scope": "A system adds the dispatchers that its setups bring along to its own table. The test goes through every pair of 192 definitions of the application and 192 of a module, and checks that the kind, the least and the greatest parallelism, and the shutdown timeout each come from the application when it gives them, and from the module otherwise."
-  },
-  "persistence-plugins": {
-    "mbt": [
-      "persistence-plugin-lookup-contract",
-      "persistence-plugins"
-    ],
-    "quint": [
-      "crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt#invariant",
-      "crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt#invariant"
-    ],
-    "scope": "The contract covers which plugin an id names, the defaults, the plugins that start with the extension, the refused mistakes, and the warning. Its replay leaves out callers that bring a configuration of their own, because the extension does not take one yet. The internal model covers how callers that ask for the event adapters or the actor of one plugin at the same time share them, and what a failure of either leaves behind. The replay runs one thread for each caller. LoadPluginSpec is in crates/persistence/kernel/tests/load_plugin_spec.rs. The defaults, the plugins that start with the extension, the dispatcher of a plugin, and the default dispatchers are in crates/persistence/kernel/tests/persistence_plugins_test.rs, and extensions told apart by name are in crates/actor/bundle/tests/named_extension_test.rs."
-  },
-  "persistence-journal-actor": {
-    "mbt": [
-      "persistence-journal-writes",
-      "persistence-journal-replays",
-      "persistence-plugin-breaker"
-    ],
-    "pbt": [
-      "crates/persistence/kernel/tests/async_write_journal/response_order_spec.rs#write_responses_come_in_request_order_whichever_write_ends_first",
-      "crates/persistence/testkit/tests/journal_actor/replay_test.rs#a_replay_in_batches_of_any_size_sends_what_one_replay_sends"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_journal_writes_contract.qnt#invariant",
-      "crates/persistence/kernel/specs/interface/persistence_journal_replays_contract.qnt#invariant",
-      "crates/persistence/kernel/specs/interface/persistence_plugin_breaker_contract.qnt#invariant"
-    ],
-    "scope": "A contract covers how the circuit breaker opens, tries the journal again and closes, for each protected call. Two internal models cover overlapping writes, with their order, their call timeout and the circuit breaker, and replays in batches, with stale acknowledgements, cancelled replays and a restarted journal. Real journal actors answer writes in the order of their requests, whichever ends first, and replays in batches of any size with the events of one replay. The ported specifications of Pekko cover the other messages: deletions, rejected and failed writes, the circuit breaker, and the replay filter, which runs as a child actor."
-  },
-  "persistence-journal-domain": {
-    "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#response_deliver_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#response_order_starts_at_one",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_session_new_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_batch_end_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_complete_batch_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledge_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#replay_acknowledged_once"
-    ],
-    "pbt": [
-      "crates/persistence/domain/src/journal_test.rs#batches_of_any_size_read_what_one_replay_reads",
-      "crates/persistence/domain/src/journal_test.rs#responses_are_delivered_by_their_numbers_whatever_comes_first"
-    ],
-    "scope": "ResponseOrder delivers each response once and after all earlier ones. ReplaySession splits a replay into batches within its bounds and limit, and goes on only after the awaited acknowledgement."
-  },
-  "stream-sub-fusing-boundary": {
-    "mbt": [
-      "stream-sub-fusing-boundary-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#invariant"
-    ],
-    "scope": "What a hosted island shows from outside: the two-tier event limit of a shell, sub-fused shells that start newest first in the hosting actor (in postStop when their root ended at the start), and the batches that an asynchronous boundary flushes."
-  },
-  "stream-snapshot-collection": {
-    "mbt": [
-      "stream-snapshot-collection-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/stream_snapshot_collection_contract.qnt#invariant"
-    ],
-    "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
-  },
-  "stream-dsl-materialization": {
-    "mbt": [
-      "stream-dsl-materialization-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/dsl_materialization_contract.qnt#invariant"
-    ],
-    "scope": "What a run of a Source, a Flow, a Sink or a RunnableGraph shows from outside: one actor for each part with a stage and none for a wire end, the dispatcher that runs each part, that the caller runs nothing, and the refusal after a shutdown."
-  },
-  "stream-traversal-phase-island": {
-    "mbt": [
-      "stream-traversal-phase-island-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/traversal_phase_island_contract.qnt#invariant"
-    ],
-    "scope": "What the materialization of a linear stream shows from outside, for a Traversal and for a graph of GraphDsl: the stages that share an actor, the kept sides of the materialized value, the way of an element, and that a failed factory or a shutdown leaves no actor running."
-  },
-  "stream-traversal-subscription-rollback": {
-    "mbt": [
-      "stream-traversal-subscription-rollback"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/impl/traversal_subscription_rollback_impl.qnt#invariant"
-    ],
-    "scope": "Source and sink graphs imported into GraphDsl keep their subscriptions on commit. A later attachment or island startup failure cancels only that traversal's subscriptions, releases retention and rejects late subscribers."
-  },
-  "stream-shell-event-budget": {
-    "lean": [
-      "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",
-      "tools/lean/product/StreamWave2/Proofs.lean#interpreter_limit_le_actor_and_shell",
-      "tools/lean/product/StreamWave2/Proofs.lean#remaining_actor_quota_bounded",
-      "tools/lean/product/StreamWave2/Proofs.lean#should_yield_turn_iff_zero"
-    ],
-    "mbt": [
-      "stream-sub-fusing-boundary-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#turnBounded",
-      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#shellCapped",
-      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#pendingHasResume"
-    ],
-    "scope": "The two-tier event limit: a batch runs at most the smaller of the actor quota and InputBuffer.max * 16, and the actor yields its turn when no quota is left."
-  },
-  "stream-output-batch-policy": {
-    "lean": [
-      "tools/lean/product/StreamWave2/Proofs.lean#flush_kind_classifies_empty_single_batch",
-      "tools/lean/product/StreamWave2/Proofs.lean#next_len_after_enqueue_bounded"
-    ],
-    "mbt": [
-      "stream-sub-fusing-boundary-contract"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/stream_sub_fusing_boundary_contract.qnt#elementsConserved"
-    ],
-    "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
-  },
-  "stream-restart-conditions": {
-    "lean": [
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_goes_on_iff_nothing_forbids_it",
-      "tools/lean/product/StreamStage6/Proofs.lean#finishing_operator_never_restarts",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_limit_ends_the_operator",
-      "tools/lean/product/StreamStage6/Proofs.lean#only_failures_restart",
-      "tools/lean/product/StreamStage6/Proofs.lean#predicate_is_asked_iff_pekko_calls_it",
-      "tools/lean/product/StreamStage6/Proofs.lean#unasked_predicate_has_no_effect",
-      "tools/lean/product/StreamStage6/Proofs.lean#asked_predicate_decides"
-    ],
-    "scope": "Whether a restart operator runs its stream again or ends, over every way the stream ends and every value of finishing, the limit, failure-only mode and the answer of the predicate, and when the predicate is asked (#2790)."
-  },
-  "stream-restart-log-level": {
-    "lean": [
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_off_is_kept",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_never_below_least",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_the_configured_one",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_raised_to_least"
-    ],
-    "scope": "The level of the log of a restart is the critical one from the configured number of restarts on. Off stays off, and any other level is at least as verbose as the caller asks for (#2790)."
-  },
-  "stream-restart-operators": {
-    "lean": [
-      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max",
-      "tools/lean/product/StreamStage6/Proofs.lean#exponential_backoff_bounded_by_max",
-      "tools/lean/product/StreamStage6/Proofs.lean#jitter_never_shortens_backoff"
-    ],
-    "mbt": [
-      "stream-restart-backoff",
-      "stream-restart-backoff-threads"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#waitsLongEnough",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#noStreamAfterTheEnd",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#oldStreamIsClosed",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#nothingIsForgotten",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#losesNothingBeforeAnEnd",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#onlyFailuresRestart",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#flowIsNotCancelledAtOnce"
-    ],
-    "scope": "RestartSource, RestartFlow and RestartSink run a new wrapped stream after an end, a failure or a cancellation, no earlier than the backoff allows and no more often than max_restarts within its window. restart_on refuses an error, the variants for failures only end with a completion, and the cancellation of a wrapped flow is delayed. The replays run the operators in an actor system on one thread and on thread pools (#2790)."
-  },
-  "stream-restart-window": {
-    "lean": [
-      "tools/lean/product/StreamStage6/Proofs.lean#overdue_after_the_deadline",
-      "tools/lean/product/StreamStage6/Proofs.lean#overdue_window_resets_count",
-      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
-      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max"
-    ],
-    "mbt": [
-      "stream-restart-backoff"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
-      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow"
-    ],
-    "scope": "The count of restarts goes back to zero once the window is overdue, a negative maximum is never reached, and a restart is counted only below the maximum (#2790)."
-  },
-  "stream-retry-flow": {
-    "lean": [
-      "tools/lean/product/StreamStage6/Proofs.lean#retry_no_never_exceeds_max_retries"
-    ],
-    "mbt": [
-      "stream-retry-flow"
-    ],
-    "quint": [
-      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesHold",
-      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneAtATime",
-      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneResultForEachElement",
-      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#completionWaitsForTheResult",
-      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesWait"
-    ],
-    "scope": "The retry coordinator has one element in progress, gives one result for each element, retries it after the backoff and at most max_retries times, and completes after the result. An answer of the inner flow during the wait fails the stage when the timer fires (#2790)."
-  },
-  "persistence-classic-eventsourced": {
-    "mbt": [
-      "persistence-classic-eventsourced"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
-    ],
-    "scope": "A real EventsourcedActor follows the contract in the order of the two stashes, persist, persist_async, persist_all, persist_all_async, defer and defer_async, a rejected write, a full internal stash, a restart, the range of delete_messages, and deliver, confirm_delivery, set_delivery_snapshot and the redelivery timer."
-  },
-  "persistence-classic-context-operations": {
-    "pbt": [
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_context_operations_write_recover_and_answer",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_plugin_ids_choose_the_plugins"
-    ],
-    "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts requests is not covered here."
-  },
-  "persistence-classic-failure-hooks": {
-    "mbt": [
-      "persistence-panicking-hooks"
-    ],
-    "pbt": [
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
-    ],
-    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops. Real actors follow the contract when an event, RecoveryCompleted, or the hook of a replay success, a failed recovery or a failed write panics under a supervisor that resumes (#3196)."
-  },
-  "persistence-eventsourced-mode": {
-    "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_mode_recovery_and_persist_disjoint",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_next_processing_mode_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_stashing_complete_decrements",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_delete_messages_allowed_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#eventsourced_internal_stash_decision_spec"
-    ],
-    "mbt": [
-      "persistence-classic-eventsourced"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt#invariant"
-    ],
-    "scope": "The pure decisions of the classic persistent actor: when it recovers or may persist, when it stashes commands, which deletions are in range, and when the internal stash is full."
-  },
-  "remote-daemon-msg-create": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_admitted_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_registered_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#deployment_not_allowed_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_serializer_ids_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_class_names_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#argument_layout_uneven_iff"
-    ],
-    "mbt": [
-      "remote-daemon-msg-create"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_for_a_class_without_a_factory_is_refused",
-      "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_with_repeated_fields_of_different_lengths_is_refused",
-      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_keeps_the_types_of_unknown_values",
-      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_of_an_application_has_no_schema",
-      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_replaces_the_deployment_of_the_factory",
-      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_a_config_as_an_argument",
-      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_deploy_and_router",
-      "crates/remote/kernel/tests/daemon_msg_create/wire_format_spec.rs#daemon_msg_create_without_a_required_field_is_refused"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#refusedReadsNothing",
-      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsOnlyAllowedClasses",
-      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#createsWithEveryArgument",
-      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#disabledRefusesNoClass",
-      "crates/remote/kernel/specs/interface/remote_daemon_msg_create_contract.qnt#classIsJudgedBeforeTheLengths"
-    ],
-    "scope": "Remote deployments reach a node as bytes, through the DaemonMsgCreateSerializer of a real actor system: which classes the actor factory registry and the allow list admit, which lengths of the argument fields are refused, and how many arguments are read, with negative controls naming the action and the fields that differ."
-  },
-  "remote-envelope-buffer-pool": {
-    "mbt": [
-      "remote-envelope-buffer-pool"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#keepsAtMostTheMaximum",
-      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#losesNoBuffer",
-      "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#sendingReuses"
-    ],
-    "scope": "Acquiring, filling, outgrowing and releasing envelope buffers, and an OutboundConnection that shares the pool and gives its buffer back after a sent and after a refused message, replayed with the allocations counted, with negative controls naming the action and the fields that differ."
-  },
-  "persistence-adaptor-tokio-plugin": {
-    "pbt": [
-      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#tokio_journal_and_snapshot_store_run_as_persistence_extension_actors"
-    ],
-    "scope": "Verify TokioPortFuture, TokioJournal, and TokioSnapshotStore enter the Tokio runtime handle on creation, polling, and drop when running inside Persistence extension actors."
-  },
-  "remote-message-serializer": {
-    "mbt": [
-      "remote-message-serializer"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#a_connection_gets_the_identifier_the_manifest_and_the_bytes",
-      "crates/remote/kernel/tests/message_serializer/message_serializer_spec.rs#received_bytes_are_read_by_the_serializer_of_the_identifier"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#sendsOnlyTheSerializable",
-      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#headerIsThatOfTheBinding",
-      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
-    ],
-    "scope": "An OutboundConnection and an InboundConnection carry messages with the MessageSerializer of a real actor system: which identifier and manifest a message gets, which messages are dropped at the sender, and which headers the receiver refuses, with negative controls naming the action and the fields that differ."
-  },
-  "remote-allow-list": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#class_standing_is_allowed_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_parses_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_not_allowed_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_parser_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_manifest_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_unknown_class_iff"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
-      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
-    ],
-    "mbt": [
-      "remote-protobuf-serializer"
-    ],
-    "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
-  },
-  "remote-protobuf-allow-list-config": {
-    "pbt": [
-      "crates/remote/bundle/tests/protobuf_type_registry_config_test.rs#the_configured_allow_list_reaches_the_serializer"
-    ],
-    "scope": "The configured allow list decides what the serializer of a real actor system reads: a missing key, a list that narrows or replaces the default one, a list that extends it, and the deprecated key."
-  },
-  "remote-throwable": {
-    "mbt": [
-      "remote-throwable"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#messages_without_content",
-      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#a_received_stack_trace_is_sent_again"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyMalformedBytesAreRefused",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noCauseIsLost",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noStackTraceIsLost",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
-    ],
-    "scope": "The serialization of a real actor system writes and reads Done and registered failures: which failures get their own type, cause and stack trace back, which are replaced and under which name, and which bytes are refused, with negative controls naming the action and the fields that differ."
-  },
-  "remote-throwable-verdict": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_with_cause_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_no_name_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_its_name_iff"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
-      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
-    ],
-    "mbt": [
-      "remote-throwable"
-    ],
-    "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
-  },
-  "remote-protobuf-serializer": {
-    "mbt": [
-      "remote-protobuf-serializer"
-    ],
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#write_every_registered_type_and_no_other",
-      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#disallow_deserialization_of_classes_that_are_neither_bound_nor_allowed"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
-      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
-    ],
-    "scope": "The serialization of a real actor system writes and reads registered types: which manifests are refused, which parsers get bytes, and that a refused class is reported, with negative controls naming the action and the fields that differ."
-  },
-  "remote-actor-message-serializers": {
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/system_message_serialization_spec.rs#serialize_and_deserialize_each_system_message",
-      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message",
-      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#identify_and_actor_identity",
-      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#reject_deserialization_with_invalid_manifest"
-    ],
-    "scope": "The ported Pekko specs send system messages with their causes, selections, statuses, replies and pools through their bytes, and compare every part that crosses the wire."
-  },
-  "serialization-nesting-bound": {
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#accept_nesting_within_the_configured_depth",
-      "crates/remote/kernel/tests/message_serializer/nested_payload_depth_spec.rs#reject_nesting_beyond_the_configured_depth"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt#deliversOnlyWithinTheBound"
-    ],
-    "mbt": [
-      "remote-message-serializer"
-    ],
-    "scope": "Payloads nested up to the bound are read, deeper ones are refused, and the depth does not carry over to the next message."
-  },
-  "received-selection": {
-    "pbt": [
-      "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message"
-    ],
-    "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
-  },
-  "provider-dead-letters": {
-    "quint": [
-      "crates/actor/kernel/specs/interface/ask_start_contract.qnt#askZero",
-      "crates/actor/kernel/specs/interface/ask_start_contract.qnt#invariant"
-    ],
-    "scope": "An ask without a sender, whose recipient has stopped or whose timeout is not positive, names the dead letters that the recipient's system has, and an ask of a function reference names nobody."
-  },
-  "remote-actor-ref-resolve-cache": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_temporary_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_cacheable_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_with_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_matches_java"
-    ],
-    "mbt": [
-      "remote-actor-ref-resolve-cache"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsWhatWasJustUsed",
-      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsOnlyActors",
-      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#neverKeepsTheTemporary"
-    ],
-    "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request, and the hash that gives a path its slot. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
-  },
-  "remote-outbound-stream-end": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_quarantines_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_counted_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_lazy_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_stream_end_restart_never_iff"
-    ],
-    "scope": "Restart and quarantine after each end of an outbound stream."
-  },
-  "remote-outbound-streams": {
-    "mbt": [
-      "remote-outbound-streams"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectionEndsWithItsStream",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#connectsWithAMessage",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#contractSeesEachStream",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#hintsEachQueueOnce",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#idleStopEndsTheConnection",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#lanesRunTogether",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesForEachControlFailure",
-      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#terminatesAfterTheLimit"
-    ],
-    "pbt": [
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#connect_again_after_a_lost_connection",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#deliver_the_frames_of_each_stream_on_its_own_connection",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#flush_all_lanes_before_a_shutdown",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#flush_the_streams_before_a_shutdown",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#give_up_after_too_many_restarts",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#restart_the_control_connection_without_a_limit",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#send_all_lanes_over_one_connection",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_all_lanes_until_a_message_for_the_first",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_an_idle_stream_until_the_next_message"
-    ],
-    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, the lanes of the ordinary stream over one connection, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system. Its messages reach a peer without sockets: a connection opens with the first message, ends with an idle stop, a reset, or its stream, and opens again with the next message until the transport ends. Each rule has a negative control."
-  },
-  "remote-outbound-timers": {
-    "mbt": [
-      "remote-outbound-timers"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#contractSeesTheAssociation",
-      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#idleTimerRunsWithTheControlStream",
-      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#stopTimerWaitsForAQuarantinedPeer"
-    ],
-    "pbt": [
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#quarantine_a_peer_that_nobody_uses",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#stop_idle_streams_until_the_next_message"
-    ],
-    "scope": "Idle and quarantine timers of the outbound streams: when they are booked, what a tick stops or quarantines, and what cancels them, on a real actor system with a scheduler that the walk drives, and over loopback sockets with the scheduler of the system. Each rule has a negative control."
-  },
-  "remote-idle-association": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_at",
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_is_removable_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_quarantine_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_stop_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_total",
-      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_stops_without_uid_iff"
-    ],
-    "scope": "What a tick of the idle timer does after each idle time and in each state of the UID, and which association the transport removes."
-  },
-  "remote-inbound-transport": {
-    "mbt": [
-      "remote-inbound-streams"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#connectionsEndWithTheStreams",
-      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#contractSeesTheTransport",
-      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#freesTheAddressLast",
-      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#terminatesAfterTheLimit"
-    ],
-    "pbt": [
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#a_broken_connection_leaves_the_others_alone",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#deliver_from_one_transport_to_another",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#remove_an_unused_association_unless_its_peer_is_known",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#restart_all_streams_after_a_failure_up_to_the_limit",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_after_the_peer_has_acknowledged",
-      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_without_an_answer_after_the_flush_timeout"
-    ],
-    "scope": "Transport over TCP and TLS on loopback sockets, with both adaptors: delivery of each stream, connections that break the framing, restarts of the inbound streams with their limit, the removal of unused associations, and the shutdown with its flush, its timeouts and the release of the address. A walk of the model connects, fails streams and shuts down a real transport. Each rule has a negative control."
-  },
-  "remote-compression-sampling": {
-    "lean": [
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_boundaries",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_for_rate_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_on_tick_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_rate_per_second_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_disabled",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_spec",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_disabled",
-      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_unmasked"
-    ],
-    "mbt": [
-      "remote-compression-sampling"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#disabledNeverAdvertises",
-      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#timersMatchSettings",
-      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#validMask"
-    ],
-    "scope": "Adaptive compression hit sampling over the messages of all peers, table max limits including off, and advertisement timer cadence."
-  },
-  "persistence-hocon-config": {
-    "pbt": [
-      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#explicit_setup_wins_over_application_config_and_reference",
-      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#invalid_or_missing_plugin_config_returns_typed_error",
-      "crates/persistence/bundle/tests/persistence_config_spec.rs#runtime_hocon_config_overrides_system_plugin_section"
-    ],
-    "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence. The full table of defaults, the plugin settings, and the wiring into a real system are single examples in plugin_config_resolver_test.rs and crates/persistence/bundle/tests/persistence_config_spec.rs."
-  },
-  "persistence-slice-and-runtime-config": {
-    "pbt": [
-      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_deterministic_from_persistence_id",
-      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_within_number_of_slices",
-      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_create_ranges",
-      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_reject_invalid_number_of_ranges",
-      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides",
-      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_cannot_supply_missing_default_journal_path",
-      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#persistent_actor_uses_runtime_plugin_config_end_to_end",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#configured_defaults_apply_to_an_actor_that_enables_delivery",
-      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#an_actor_overrides_single_defaults_and_keeps_the_others"
-    ],
-    "scope": "Verify deterministic Persistence sliceForPersistenceId/sliceRanges (1024 slices), PersistenceSettings, RuntimePluginConfig first-lookup semantics, and context-aware plugin actor props."
-  },
-  "persistence-actor-testkit": {
-    "mbt": [
-      "persistence-processing-policy"
-    ],
-    "pbt": [
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_persisted_stops_actor_and_stacks",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#persist_for_recovery_persisted_in_storage_and_fail_next_read",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_delete_and_custom_policy_work",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_policy_for_no_operation_hides_the_earlier_policy",
-      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
-    ],
-    "quint": [
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
-      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
-    ],
-    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store."
-  },
-  "persistence-slice-domain": {
-    "lean": [
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_hash_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_slice_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_new_spec",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_bounds_spec"
-    ],
-    "pbt": [
-      "crates/persistence/domain/src/slice_test.rs#the_slices_of_pekko",
-      "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
-    ],
-    "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
-  },
-  "termination-registration": {
-    "mbt": [
-      "terminated-system-operations",
-      "system-termination"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt#registerOnTerminationAfterTerminationIsRejectedTest",
-      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#registerCallback",
-      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#endsInOrder"
-    ],
-    "scope": "register_on_termination of ActorSystem and WeakActorSystem: a running system accepts the callback and runs the accepted ones in reverse order at its end, and a system that runs its callbacks or has ended refuses it. The terminated-system-operations replay registers through the ActorSystem, and the system-termination replay through the WeakActorSystem, whose refused callbacks it counts after each step."
-  },
-  "default-loggers-start": {
-    "mbt": [
-      "event-stream-subscriptions"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#onlyAnsweringLoggersStart",
-      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#loggerHasExactSubscriptions",
-      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#startedLoggersPublishStartDebug"
-    ],
-    "scope": "EventStream::start_default_loggers with one logger that answers, stays silent, or gives an unexpected answer. Only an answering logger is started and subscribed to the levels it asked for; the other two make the call return an error. The replay runs the call on the event stream of a real system."
-  },
-  "startup-dispatcher-refusal": {
-    "pbt": [
-      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_is_unknown",
-      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_loops_or_exceeds_depth"
-    ],
-    "scope": "ActorSystem::try_with_setup refuses a setup whose internal or default dispatcher is a broken alias. The finite cases are both dispatcher ids, each with an unknown target, the empty name, a cycle, and a chain that is too deep, and the error names what is wrong."
   }
 }
