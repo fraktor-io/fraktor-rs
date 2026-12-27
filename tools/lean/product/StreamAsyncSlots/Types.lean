@@ -95,4 +95,11 @@ inductive async_slots.ordered_emit_decision.OrderedEmitDecision where
 | Emit : async_slots.ordered_emit_decision.OrderedEmitDecision
 | Supervise : async_slots.ordered_emit_decision.OrderedEmitDecision
 
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy]
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 31:0-34:1
+    Visibility: public -/
+structure async_slots.slot_tenancy.SlotTenancy where
+  generation : Std.U64
+  occupied : Bool
+
 end fraktor_stream_kernel_domain

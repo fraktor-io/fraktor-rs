@@ -195,4 +195,57 @@ def async_slots.ordered_emit_decision.OrderedEmitDecision.decide
     then ok async_slots.ordered_emit_decision.OrderedEmitDecision.Supervise
     else ok async_slots.ordered_emit_decision.OrderedEmitDecision.Wait
 
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::new]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 39:2-41:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.new
+  : Result async_slots.slot_tenancy.SlotTenancy := do
+  ok { generation := 0#u64, occupied := false }
+
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::generation]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 45:2-47:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.impl.generation
+  (self : async_slots.slot_tenancy.SlotTenancy) : Result Std.U64 := do
+  ok self.generation
+
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::lease]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 51:2-53:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.lease
+  (self : async_slots.slot_tenancy.SlotTenancy) :
+  Result async_slots.slot_tenancy.SlotTenancy
+  := do
+  let i ← lift (core.num.U64.wrapping_add self.generation 1#u64)
+  ok { generation := i, occupied := false }
+
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::occupy]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 57:2-59:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.occupy
+  (self : async_slots.slot_tenancy.SlotTenancy) :
+  Result async_slots.slot_tenancy.SlotTenancy
+  := do
+  ok { self with occupied := true }
+
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::vacate]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 63:2-65:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.vacate
+  (self : async_slots.slot_tenancy.SlotTenancy) :
+  Result async_slots.slot_tenancy.SlotTenancy
+  := do
+  ok { self with occupied := false }
+
+/-- [fraktor_stream_kernel_domain::async_slots::slot_tenancy::{fraktor_stream_kernel_domain::async_slots::slot_tenancy::SlotTenancy}::admits]:
+    Source: 'crates/stream/kernel-domain/src/async_slots/slot_tenancy.rs', lines 70:2-72:3
+    Visibility: public -/
+def async_slots.slot_tenancy.SlotTenancy.admits
+  (self : async_slots.slot_tenancy.SlotTenancy) (generation : Std.U64) :
+  Result Bool
+  := do
+  if self.occupied
+  then ok (self.generation = generation)
+  else ok false
+
 end fraktor_stream_kernel_domain

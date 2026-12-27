@@ -5193,7 +5193,14 @@
       "tools/lean/product/StreamAsyncSlots/Proofs.lean#pending_head_never_emits",
       "tools/lean/product/StreamAsyncSlots/Proofs.lean#emit_requires_succeeded_head",
       "tools/lean/product/StreamAsyncSlots/Proofs.lean#decider_answer_is_cached",
-      "tools/lean/product/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#new_slot_admits_nobody",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#leased_slot_admits_nobody",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#occupied_slot_admits_only_its_generation",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#vacated_slot_admits_nobody",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#lease_counts_modulo_two_pow_64",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#earlier_lease_is_refused",
+      "tools/lean/product/StreamAsyncSlots/Proofs.lean#generation_returns_after_two_pow_64_leases"
     ],
     "scope": "parallelism \u306e\u691c\u8a3c\u3001\u4fdd\u6301\u6570\u306e\u4e0a\u9650\u3001callback \u306e\u6bb5\u968e\u3054\u3068\u306e\u5224\u5b9a\u3001\u672a\u5b8c\u4e86\u306e\u5148\u982d\u306e\u884c\u306e\u6b62\u3081\u3001decider \u306e\u7b54\u3048\u306e\u4fdd\u6301\u3092\u793a\u3059\u3002"
   },

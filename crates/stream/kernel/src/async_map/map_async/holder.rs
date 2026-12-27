@@ -18,7 +18,7 @@
 
 use core::task::Waker;
 
-use fraktor_stream_kernel_domain::async_slots::{DirectiveCache, HeadSlot};
+use fraktor_stream_kernel_domain::async_slots::{DirectiveCache, HeadSlot, SlotTenancy};
 
 use crate::{
   async_map::StageFuture,
@@ -29,11 +29,10 @@ use crate::{
 ///
 /// A completed `None` is Pekko's `null` element, which the stage skips. Pekko allocates a holder
 /// for each element. Here the slot outlives its element, so that `waker` and `gate` serve the
-/// next one as well. `generation` counts the elements: what an earlier element left behind is not
+/// next one as well. `tenancy` tells the elements apart: what an earlier element left behind is not
 /// written to a later one.
 pub(crate) struct MapAsyncHolder<Out> {
-  pub(crate) occupied: bool,
-  pub(crate) generation: u64,
+  pub(crate) tenancy: SlotTenancy,
   pub(crate) future: Option<StageFuture<Option<Out>>>,
   pub(crate) waker: Waker,
   pub(crate) gate: WakeGate,
@@ -44,7 +43,7 @@ pub(crate) struct MapAsyncHolder<Out> {
 impl<Out> MapAsyncHolder<Out> {
   /// Creates a slot without an element.
   pub(crate) const fn empty(waker: Waker, gate: WakeGate) -> Self {
-    Self { occupied: false, generation: 0, future: None, waker, gate, result: None, directive: DirectiveCache::new() }
+    Self { tenancy: SlotTenancy::new(), future: None, waker, gate, result: None, directive: DirectiveCache::new() }
   }
 
   pub(crate) const fn slot(&self) -> HeadSlot {
