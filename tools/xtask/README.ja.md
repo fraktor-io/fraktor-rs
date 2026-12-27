@@ -54,7 +54,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## ベンチマーク結果
 
-- `xtask bench-report <outcome> <criterion-dir> <out-dir>`: `benchmarks/actor-compare` の Criterion 出力を、実装ごとに 1 行、シナリオごとに 1 列の表にします。単位は[その README](../../benchmarks/actor-compare/README.ja.md) と同じです（#2253）。`<out-dir>/summary.md` と `<out-dir>/results.json` を書き、表を出力し、`$GITHUB_STEP_SUMMARY` に追記します。`<outcome>` はベンチマークのステップの結果です。それが `success` でないとき、またはケースに欠落・読めない出力・表にないものがあるときは、表の代わりに理由を書いて終了コード 1 で終わります。表に出すマシンの名前は `$BENCH_RUNNER` で渡します。
+- `xtask bench-report [--resource-json <path>] <outcome> <criterion-dir> <out-dir>`: `benchmarks/actor-compare` の Criterion 出力を、シナリオごとに 1 つの[統計表](../../benchmarks/actor-compare/README.ja.md#統計表)にします。行は実装ごとに 1 行です（#2253）。`--resource-json` を渡すと、`resource_compare` が `<path>` に書いたメモリと CPU の結果の表が続きます（#3174）。`<out-dir>/summary.md` と `<out-dir>/results.json` を書き、表を出力し、`$GITHUB_STEP_SUMMARY` に追記します。`<outcome>` はベンチマークのステップの結果です。それが `success` でないとき、ケースに欠落・読めない出力・表にないものがあるとき、またはメモリと CPU の結果が表を埋められないときは、表の代わりに理由を書いて終了コード 1 で終わります。表に出すマシンの名前は `$BENCH_RUNNER` で渡します。
 - 判定（`bench_report::judge`・`all_usable`・`report`）は `check-domain` が持ちます。`tools/lean/tooling/BenchReport.lean` が、実行が成功し、かつ全ケースが表の欄を埋められるときだけ表を出すことを証明します。`tests/bench_report_mbt.rs` が、実際に計測した Criterion 出力の上で `specs/bench_report.qnt` を CLI 経由で再生します。
 
 ## wasm32 の判定
