@@ -46,7 +46,7 @@ use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{finishes_within, NoSystem};
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
 use fraktor_actor_port::{
-  Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+  thread::NoThread, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
 
 // Replays specs/dispatcher_lifecycle.qnt traces on the dispatcher (#1513).
@@ -119,6 +119,7 @@ struct Held {
   shut: AtomicBool,
   shutdowns: Arc<AtomicUsize>,
   full: Arc<AtomicBool>,
+  without_thread: Arc<AtomicBool>,
 }
 
 impl Held {
@@ -134,6 +135,9 @@ impl DispatcherExecutor for Held {
       return Err(RejectedExecution::new(task).into());
     }
     self.tasks.lock().push(task);
+    if self.without_thread.load(Ordering::Acquire) {
+      return Err(NoThread::new("no thread is left".into()).into());
+    }
     Ok(())
   }
 
@@ -152,6 +156,8 @@ struct HeldFactory {
   shutdowns: Arc<AtomicUsize>,
   /// What every executor answers to whether it is at full throttle.
   full: Arc<AtomicBool>,
+  /// Whether every executor keeps its tasks without a thread to run them.
+  without_thread: Arc<AtomicBool>,
   on_create: Mutex<Option<Box<dyn FnOnce() + Send>>>,
   /// Runs in every call, after `on_create`.
   gate: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
@@ -195,6 +201,7 @@ impl DispatcherExecutorFactory for HeldFactory {
       shut: AtomicBool::new(false),
       shutdowns: Arc::clone(&self.shutdowns),
       full: Arc::clone(&self.full),
+      without_thread: Arc::clone(&self.without_thread),
     });
     self.made.lock().push(Arc::clone(&held));
     let on_create = self.on_create.lock().take();
@@ -600,6 +607,35 @@ fn running_a_refused_task_after_err_does_not_detach_twice() {
   refused.into_task().run();
   assert!(ran.load(Ordering::Acquire), "fallback run executes the refused task");
   assert_eq!(rig.dispatcher.inhabitants(), 1, "running refused task must not detach a second time");
+  drop(attachment);
+  assert_eq!(rig.dispatcher.inhabitants(), 0);
+}
+
+// Pekko v2.0.0 takes the inhabitant back on any failure of `executeTask`
+// (`AbstractDispatcher.scala:208-218`), which tries again after a rejection only
+// (`Dispatcher.scala:103-118`). A refused thread is such a failure, although the
+// executor keeps the task (#2629).
+#[test]
+fn a_task_kept_without_a_thread_detaches_when_execute_fails() {
+  let rig = Rig::new();
+  rig.factory.without_thread.store(true, Ordering::Release);
+  let ran = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&ran);
+  let failure = rig
+    .dispatcher
+    .execute(Runnable::new(move || {
+      count.fetch_add(1, Ordering::AcqRel);
+    }))
+    .expect_err("no thread runs the task");
+  assert!(matches!(failure, ExecutionFailure::NoThread(_)));
+  assert_eq!(rig.factory.latest().tasks.lock().len(), 1, "the kept task is not handed over again");
+  assert_eq!(rig.dispatcher.inhabitants(), 0, "the inhabitant leaves before Err is returned");
+  assert!(rig.dispatcher.lifecycle().schedule() == ShutdownSchedule::Scheduled);
+
+  let attachment = PoolAttachment::shared(&rig.dispatcher);
+  rig.factory.latest().run_all();
+  assert_eq!(ran.load(Ordering::Acquire), 1, "the kept task runs once a thread comes");
+  assert_eq!(rig.dispatcher.inhabitants(), 1, "the run does not detach a second time");
   drop(attachment);
   assert_eq!(rig.dispatcher.inhabitants(), 0);
 }
