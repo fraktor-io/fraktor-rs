@@ -17,6 +17,8 @@
 //! Inbound `DuplicateHandshakeReq` lane fan-out stage (`DuplicateHandshakeReq.scala`).
 
 use alloc::{vec, vec::Vec};
+use core::ops::Range;
+use fraktor_remote_kernel_domain::artery_codec_stage::duplication_count;
 
 use fraktor_remote_kernel_domain::association_state::RemoteUidState;
 
@@ -34,7 +36,11 @@ impl DuplicateHandshakeStage {
   /// (at least 1).
   #[must_use]
   pub fn new(number_of_lanes: usize) -> Self {
-    Self { number_of_lanes: number_of_lanes.max(1) }
+    Self { number_of_lanes: duplication_count(number_of_lanes, true, false) }
+  }
+
+  pub(crate) fn initial_lanes(self) -> Range<usize> {
+    0..self.number_of_lanes
   }
 
   /// Configured lane count (`>= 1`).
@@ -58,7 +64,7 @@ impl DuplicateHandshakeStage {
       | RoutedHandshakeItem::HandshakeReq(request) => {
         let unknown = registry.association(association_id).is_none_or(|a| a.uid_state() == RemoteUidState::UidUnknown);
         if unknown {
-          (0..self.number_of_lanes).map(|target| (RoutedHandshakeItem::HandshakeReq(request.clone()), target)).collect()
+          self.initial_lanes().map(|target| (RoutedHandshakeItem::HandshakeReq(request.clone()), target)).collect()
         } else {
           vec![(RoutedHandshakeItem::HandshakeReq(request), lane)]
         }

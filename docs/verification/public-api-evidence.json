@@ -3082,6 +3082,24 @@
     ],
     "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
   },
+  "remote-artery-codec-lanes": {
+    "mbt": [
+      "remote-artery-codec-lanes"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt#invariant"
+    ],
+    "scope": "The five Artery flow stages transport pooled frames through header resolution, handshake and flush fanout, partitioning and lane deserialization. The replay checks delivery order and pool occupancy across successes, failures and cancellation."
+  },
+  "remote-artery-codec-routing": {
+    "lean": [
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#lane_index_always_in_bounds",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#handshake_and_flush_reach_every_lane",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#same_recipient_and_origin_same_lane",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#zero_and_one_lane_safe"
+    ],
+    "scope": "All lane counts, destination hashes, sender incarnations and marker combinations yield bounded partitions and the required fanout."
+  },
   "remote-artery-control-stages": {
     "lean": [
       "tools/lean/product/ArteryControlStages/Proofs.lean#outbound_arbitration",

@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Outbound serialization (Codecs.scala:126-217).
+
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  operators::{FlowStage, TypedFlowStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
+};
+
+use alloc::boxed::Box;
+use fraktor_actor_kernel::kernel::sync::Arc;
+use fraktor_remote_kernel_domain::{
+  envelope_header::{ControlManifest, FixedHeader},
+  framing::FrameLength,
+};
+use fraktor_remote_port::RemoteSerializerPort;
+
+use crate::kernel::{
+  connection::EnvelopeEncoder,
+  envelope::{CodecAssociation, EnvelopeBufferPool, PooledFrame, ReusableOutboundEnvelope},
+  instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
+  serialization::ArteryMessageSerializer,
+};
+
+/// Serializes outbound envelopes into pooled, length-prefixed Artery frames.
+pub struct EncoderStage<M, S> {
+  origin_uid: u64,
+  pool: Arc<EnvelopeBufferPool>,
+  serializer: S,
+  instruments: Box<dyn Fn() -> RemoteInstruments<M> + Send + Sync>,
+  association: Arc<dyn Fn() -> Option<CodecAssociation> + Send + Sync>,
+}
+
+impl<M, S> EncoderStage<M, S> {
+  /// Creates an encoder without compression or instrumentation.
+  #[must_use]
+  pub fn new(origin_uid: u64, pool: Arc<EnvelopeBufferPool>, serializer: S) -> Self {
+    Self {
+      origin_uid,
+      pool,
+      serializer,
+      instruments: Box::new(|| RemoteInstruments::none()),
+      association: Arc::new(|| None),
+    }
+  }
+
+  /// Looks up the current tables for each outbound user message.
+  #[must_use]
+  pub fn with_association(
+    mut self,
+    association: impl Fn() -> Option<CodecAssociation> + Send + Sync + 'static,
+  ) -> Self {
+    self.association = Arc::new(association);
+    self
+  }
+
+  /// Builds instruments for each materialization.
+  #[must_use]
+  pub fn with_instruments(mut self, factory: impl Fn() -> RemoteInstruments<M> + Send + Sync + 'static) -> Self {
+    self.instruments = Box::new(factory);
+    self
+  }
+}
+
+impl<M, S> FlowStage for EncoderStage<M, S>
+where
+  M: Send + 'static,
+  S: RemoteSerializerPort<M> + Clone + Send + Sync + 'static,
+{
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    input: usize,
+    output: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let encoder =
+      EnvelopeEncoder { origin_uid: self.origin_uid, limit: self.pool.payload_limit().min(i32::MAX as usize) };
+    let pool = Arc::clone(&self.pool);
+    let association = Arc::clone(&self.association);
+    let serializer = self.serializer.clone();
+    let mut instruments = (self.instruments)();
+    Ok(stage("Artery.Encoder", input, output, cx, move |lease: ReusableOutboundEnvelope<M>, cx| {
+      let env = lease.envelope();
+      let mut frame = PooledFrame::new(Arc::clone(&pool), pool.acquire());
+      let msg = env.message();
+      let instrumented =
+        InstrumentedMessage { recipient: env.recipient(), sender: env.sender(), message: RemoteMessage::User(msg) };
+      let start = instruments.start_time();
+      let mut system = false;
+      let encoded = (|| {
+        let id = serializer.identifier(msg).ok()?;
+        let manifest = serializer.manifest(msg).ok()?;
+        let control = id == ControlManifest::ARTERY_SERIALIZER;
+        system = control && manifest == ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST;
+        let metadata = instruments.serialize(&instrumented, encoder.limit.saturating_sub(FixedHeader::WIDTH + 4));
+        let peer = if control { None } else { association() };
+        let header = match peer {
+          | Some(peer) => peer.with_compression(|tables| encoder.header(env, Some(tables), id, &manifest, metadata)),
+          | None => encoder.header(env, None, id, &manifest, metadata),
+        }?;
+        encoder.write(&header, &serializer, msg, frame.bytes_mut())
+      })();
+      if encoded.is_none() && system {
+        return Err(StreamError::from_message("Failed to serialize system message"));
+      }
+      let output = encoded.map(|()| {
+        instruments.message_sent(
+          &instrumented,
+          frame.bytes().len() - FrameLength::WIDTH,
+          instruments.time_since(start),
+        );
+        frame
+      });
+      forward(cx, output)
+    }))
+  }
+}
+
+impl<M, S> TypedFlowStage for EncoderStage<M, S>
+where
+  M: Send + 'static,
+  S: RemoteSerializerPort<M> + Clone + Send + Sync + 'static,
+{
+  type In = ReusableOutboundEnvelope<M>;
+  type Out = PooledFrame;
+}
+
+const IN: InletId = InletId::new(0);
+pub(super) const OUT: OutletId = OutletId::new(0);
+
+struct Read<F>(F);
+struct Pull;
+
+impl<F: FnMut(&mut StageContext<'_>) -> Result<(), StreamError> + Send> InHandler for Read<F> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    (self.0)(cx)
+  }
+}
+
+impl OutHandler for Pull {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+}
+
+pub(super) fn stage<T: Send + 'static>(
+  name: &str,
+  input: usize,
+  output: usize,
+  cx: &CreateContext<'_>,
+  mut receive: impl FnMut(T, &mut StageContext<'_>) -> Result<(), StreamError> + Send + 'static,
+) -> (StageLogic, NotUsed) {
+  let mut logic = StageLogic::new([input].into(), [output].into());
+  logic.set_label(name);
+  logic.set_attributes(cx.inherited());
+  logic.set_in_handler(
+    0,
+    Box::new(Read(move |cx: &mut StageContext<'_>| {
+      let value = cx.grab::<T>(IN)?;
+      receive(value, cx)
+    })),
+  );
+  logic.set_out_handler(0, Box::new(Pull));
+  (logic, NotUsed)
+}
+
+pub(super) fn forward<T: Send + 'static>(cx: &mut StageContext<'_>, value: Option<T>) -> Result<(), StreamError> {
+  match value {
+    | Some(element) => cx.push(OUT, element),
+    | None => cx.pull(IN),
+  }
+  .map_err(StreamError::from_protocol)
+}

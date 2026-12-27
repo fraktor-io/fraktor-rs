@@ -20,6 +20,7 @@
 #[path = "outbound_connection_test.rs"]
 mod tests;
 
+use super::EnvelopeEncoder;
 use alloc::vec::Vec;
 
 use fraktor_actor_kernel::kernel::sync::Arc;
@@ -30,9 +31,9 @@ use fraktor_remote_kernel_domain::{
 use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 
 use crate::kernel::{
-  compression::{AssociationCompression, CompressionMessage, OutboundCompression},
+  compression::{AssociationCompression, CompressionMessage},
   control::ControlCodec,
-  envelope::{EnvelopeBufferPool, EnvelopeError, HeaderRef, OutboundEnvelope},
+  envelope::{EnvelopeBufferPool, EnvelopeError, HeaderRef, OutboundEnvelope, PooledFrame},
   handshake::{HandshakeMessage, HandshakeOutlet, OutboundItem},
   instrument::{InstrumentedMessage, RemoteInstruments, RemoteMessage},
   quarantine::Quarantined,
@@ -186,7 +187,7 @@ where
     encode: impl FnOnce(&mut Self, &mut Vec<u8>) -> Option<()>,
   ) -> bool {
     let started = self.instruments.start_time();
-    let mut buffer = self.buffers.acquire();
+    let mut buffer = PooledFrame::new(Arc::clone(&self.buffers), self.buffers.acquire());
     let encoded = encode(self, buffer.bytes_mut()).and_then(|()| {
       let size = buffer.bytes().len() - FrameLength::WIDTH;
       FrameLimits::remaining_after(Some(self.frame_limit()), size).map(|_| size)
@@ -198,7 +199,6 @@ where
     } else {
       self.dropped += 1;
     }
-    self.buffers.release(buffer);
     encoded.is_some()
   }
 
@@ -249,45 +249,12 @@ where
     let message = envelope.message();
     let limit = self.frame_limit();
     let tables = tables.filter(|_| self.stream == StreamId::Ordinary);
-    let actor_refs = tables.map(|tables| tables.actor_refs().outbound());
-    let manifests = tables.map(|tables| tables.manifests().outbound());
+    let encoder = EnvelopeEncoder { origin_uid: self.origin_uid, limit };
     let serializer = self.serializer.identifier(message).ok()?;
     let manifest = self.serializer.manifest(message).ok()?;
     let metadata = self.instruments.serialize(instrumented, Self::metadata_room(limit));
-    let manifest = Self::reference(manifests, &manifest, limit)?;
-    let mut header = ControlCodec::header(serializer, manifest, self.origin_uid);
-    header.metadata = metadata;
-    if let Some(sender) = envelope.sender() {
-      header.sender = Some(Self::reference(actor_refs, sender, limit)?);
-    }
-    if let Some(recipient) = envelope.recipient() {
-      header.recipient = Some(Self::reference(actor_refs, recipient, limit)?);
-    }
-    if let Some(tables) = tables {
-      header.actor_ref_table_version = tables.actor_refs().outbound().table().version().value();
-      header.manifest_table_version = tables.manifests().outbound().table().version().value();
-    }
-    ControlCodec::write_frame(&header, &[], frame).ok()?;
-    let header_size = frame.len() - FrameLength::WIDTH;
-    let mut remaining = Some(FrameLimits::remaining_after(Some(limit), header_size)?);
-    self.serializer.serialize(message, &mut |bytes| remaining = append_chunk(frame, remaining, bytes)).ok()?;
-    let size = limit - remaining?;
-    frame[..FrameLength::WIDTH].copy_from_slice(&FrameLength::encode_header(size as u32));
-    Some(())
-  }
-
-  /// The id of `text` in `table`, or its literal; `None` when the literal cannot fit the frame.
-  fn reference<'a>(
-    table: Option<&OutboundCompression<Arc<str>>>,
-    text: &'a str,
-    limit: usize,
-  ) -> Option<HeaderRef<&'a str>> {
-    let id = table.and_then(|table| table.compress(text).1);
-    match id.and_then(|id| u16::try_from(id).ok()) {
-      | Some(id) => Some(HeaderRef::Compressed(id)),
-      | None if text.len() > limit.min(usize::from(u16::MAX)) => None,
-      | None => Some(HeaderRef::Literal(text)),
-    }
+    let header = encoder.header(envelope, tables, serializer, &manifest, metadata)?;
+    encoder.write(&header, &self.serializer, message, frame)
   }
 
   fn frame_limit(&self) -> usize {
@@ -295,7 +262,7 @@ where
   }
 }
 
-fn append_chunk(frame: &mut Vec<u8>, remaining: Option<usize>, bytes: &[u8]) -> Option<usize> {
+pub(super) fn append_chunk(frame: &mut Vec<u8>, remaining: Option<usize>, bytes: &[u8]) -> Option<usize> {
   let room = FrameLimits::remaining_after(remaining, bytes.len())?;
   frame.extend_from_slice(bytes);
   Some(room)
