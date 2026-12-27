@@ -185,6 +185,17 @@ Measured on 2026-12-10 17:30–17:37 JST on an Apple M4 Pro (`Mac16,11`, `arm64`
 
 `uptime` load averages were `13.80, 14.85, 17.59` at start and `14.66, 14.89, 16.57` at end (1-minute average 12.51–18.02). Because the machine was shared, `heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` was executed 5 times with implementation order reversed on even runs (500 ms warmup, 1 s target measurement time, 15 samples per case).
 
+## Profiling on Linux
+
+[`.github/workflows/profile-actor-compare.yml`](../../.github/workflows/profile-actor-compare.yml) profiles `fraktor_classic_std` in the single-sender (`tell_throughput`) and `ping_pong` scenarios on `ubuntu-latest`. It is started by hand (`workflow_dispatch`) and runs the same script that works on any Linux machine with `perf` and `jq`:
+
+```sh
+sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
+```
+
+The script runs the unchanged benchmark code, built with frame pointers, so its time per operation can differ slightly from the daily table. It reports the CPU time and the context switches per operation, the functions that use CPU time (`cpu-clock` samples), and the functions in which threads block (every context switch). The output directory also holds the folded stacks (`cpu.folded`, `blocked-count.folded`, `blocked-ns.folded`), which flame graph tools read. All events are software events, because virtual machines often have no hardware counters. A `cpu-clock` sample that falls due while the kernel has interrupts off is counted where they are turned on again, so read kernel functions as approximate.
+
 ## Limiting Factors Observed in Profiling
 
 One case from each of ping-pong, single-sender, and 4-sender scenarios was profiled separately with `--profile-time 5`, sampling stacks for 3 seconds at 1 ms intervals via macOS `sample`.
