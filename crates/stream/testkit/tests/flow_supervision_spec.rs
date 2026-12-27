@@ -17,11 +17,15 @@
 //! Port of `stream-tests/.../scaladsl/FlowSupervisionSpec.scala` (#1889).
 //!
 //! The default `map` keeps the Pekko signature: a panic is caught by the std `ExecutionHost` and
-//! routed to the supervision decider (design §2.3).
+//! routed to the supervision decider (design §2.3). Pekko's `null` is `None`, which
+//! `MapStage::new_optional` treats as `push` treats a `null` element.
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, LazyLock};
+use std::{
+  fmt::Debug,
+  sync::{Arc, LazyLock},
+};
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -39,8 +43,15 @@ fn source_elements() -> Vec<i32> {
 }
 
 fn run(map: MapStage<i32, i32>) -> Result<Vec<i32>, String> {
+  run_elements(source_elements(), map)
+}
+
+fn run_elements<T: Debug + PartialEq + Send + 'static>(
+  elements: Vec<T>,
+  map: MapStage<T, T>,
+) -> Result<Vec<T>, String> {
   let operators: Vec<Arc<dyn FlowStage<Mat = NotUsed>>> = vec![Arc::new(map)];
-  LinearStreamProbe::<i32, i32>::from_elements(source_elements(), operators).run_to_seq().map_err(|e| e.to_string())
+  LinearStreamProbe::<T, T>::from_elements(elements, operators).run_to_seq().map_err(|e| e.to_string())
 }
 
 #[test]
@@ -58,4 +69,17 @@ fn support_resume() {
 fn support_restart() {
   let map = FAILING_MAP.clone().with_attributes(Attributes::supervision_strategy(SupervisionDecider::restarting()));
   assert_eq!(run(map), Ok(vec![1, 2, 4, 5, 1, 2, 4, 5]));
+}
+
+#[test]
+fn complete_stream_with_npe_failure_when_null_is_emitted() {
+  let map = MapStage::new_optional(|_: &str| None);
+  assert_eq!(run_elements(vec!["a", "b"], map), Err(String::from("Element must not be null, rule 2.13")));
+}
+
+#[test]
+fn resume_stream_when_null_is_emitted() {
+  let null_map = MapStage::new_optional(|elem: &str| if elem == "b" { None } else { Some(elem) })
+    .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
+  assert_eq!(run_elements(vec!["a", "b", "c"], null_map), Ok(vec!["a", "c"]));
 }
