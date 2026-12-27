@@ -67,3 +67,11 @@ import SpecKind
 #print axioms spec_kind_domain.caution_orphan_iff
 #print axioms spec_kind_domain.caution_link_iff
 #print axioms spec_kind_domain.caution_link_stands_iff
+#print axioms spec_kind_domain.proof_part_is_impl
+#print axioms spec_kind_domain.proof_part_is_not_impl
+#print axioms spec_kind_domain.proof_part_sources
+#print axioms spec_kind_domain.proof_part_breaks_sources
+#print axioms spec_kind_domain.proof_part_total
+#print axioms spec_kind_domain.proof_part_eligible_iff
+#print axioms spec_kind_domain.proof_part_place_injective
+#print axioms spec_kind_domain.proof_part_broken_iff

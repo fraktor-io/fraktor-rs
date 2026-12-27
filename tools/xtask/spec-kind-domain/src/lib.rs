@@ -28,6 +28,7 @@ mod row_verdict;
 pub use row_verdict::RowVerdict;
 pub mod caution;
 pub mod layout;
+pub mod proof_part;
 pub mod version;
 
 /// A library crate under `crates/` is public API; a tool or the examples is not.

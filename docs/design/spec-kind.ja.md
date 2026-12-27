@@ -368,7 +368,7 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 | ホスト | 試験だけ：`spec_kind.qnt` の再生が、`src/` の直下、2 段下、`src/tests/` にソースを書く |
 | API の仕様とその再生が示すもの | 試験だけ：`an_api_spec_shows_what_no_user_can_see`、`an_internal_spec_has_no_further_duty` |
 | 4 節の形 | 試験だけ：`a_boundary_spec_checks_its_contract`、`a_contract_that_promises_nothing_ties_no_model`、`a_model_may_keep_its_contract_in_these_forms`、`a_model_that_is_not_tied_says_which_piece_is_missing` |
-| 4.4 節の証明の部分 | 試験だけ：`tools/xtask/tests/proof_part.rs`。両方のコマンドを試す |
+| 4.4 節の証明の部分について、登録と本文から読み取ること | 試験だけ：`tools/xtask/tests/proof_part.rs`。両方のコマンドを試す。読み取った内容の判定（`spec-kind-domain::proof_part` の `judge_part`）は `tools/lean/tooling/SpecKind/ProofPart.lean` で証明する |
 | 一覧の行と base | 試験だけ：`spec_separation.qnt` の再生、`every_line_of_the_list_is_a_path_or_a_path_with_a_reason`、`ci_needs_a_base_to_compare_the_list_with` |
 | 実行時の出力 | 試験だけ：`spec_separation.qnt` の再生（行）、`a_run_prints_every_row_and_the_totals`、`a_change_of_a_listed_spec_is_named`、`an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -572,7 +572,7 @@ Pekko にないものについての `boundary` と `impl` の仕様と、`crate
 
 規則だけのファイルは、`_rules.qnt` という名前か、モジュールが `<base>_rules` だけの `boundary` の仕様である。状態がないので、区分 3、5、7 と、`type State`、`val invariant` は当てはまらない。代わりに `pure def contractHolds` が要る。
 
-正しい証明の部分（4.4 節）の状態とシナリオは親のものなので、区分 3 と 7、`type State` は当てはまらない。それ以外の仕様に `proof_part_of` があれば、`proof-part` になる。
+正しい証明の部分（4.4 節）の状態とシナリオは親のものなので、区分 3 と 7、`type State` は省ける。`type State` や `initial` を宣言するなら、上の規則に従う。それ以外の仕様に `proof_part_of` があれば、`proof-part` になる。
 
 `impl` の仕様では、契約の状態も 1 つの状態レコードに、型 `contract::Contract` のフィールドとして持つ。そのため `0.2.x` の仕様について、`xtask spec-kind` は、4.2 節の 2 から 5 の代わりに、このフィールドと、登録した不変条件の中の `contract::contractHolds(state.<field>, ...)` を求める。quint は、アクションが書き忘れた変数には気づくが、フィールドには気づかない。レコードを変えるアクションでは、必ずこのフィールドを書く。
 
