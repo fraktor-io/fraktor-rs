@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/CallingThreadQueueVisits.lean",
+    "tools/lean/product/CallingThreadQueueVisits/*"
+  ],
+  "axioms_file": "product/CallingThreadQueueVisits/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::NONE,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::number_after,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::enter,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::leave,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::may_sweep,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::may_forget,crate::executor::calling_thread_queue_visits::CallingThreadQueueVisits::starts_sweep",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CallingThreadQueueVisits.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/CallingThreadQueueVisits/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/CallingThreadQueueVisits/Funs.lean"
+      }
+    ]
+  }
+}
