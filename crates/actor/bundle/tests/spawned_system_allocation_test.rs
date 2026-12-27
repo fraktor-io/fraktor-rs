@@ -111,27 +111,37 @@ fn limit() -> Duration {
 ///
 /// Locks and the variables of a thread allocate at their first use, which can come late. What each
 /// run allocates stays in the fewest.
+///
+/// Each message of a repetition goes to an actor of its own. The next message to the same actor could
+/// come before its run has ended. That end would then submit the next run from inside the runtime, for
+/// which the Tokio workers spawn an empty task to wake one another.
 fn allocations(name: &str, setup: ActorSystemSetup, handle: &Handle) -> usize {
   let test = thread::current();
-  let (running, (actor, sender)) = spawn_system(handle, name, setup, |system| {
-    (system.actor_of(Props::new(move || Counts(test.clone()))), system.dead_letters())
+  let (running, (actors, sender)) = spawn_system(handle, name, setup, |system| {
+    let counts = |_| {
+      let test = test.clone();
+      system.actor_of(Props::new(move || Counts(test.clone())))
+    };
+    ((0..RUNS).map(counts).collect::<Vec<_>>(), system.dead_letters())
   });
+  // Reading the time factor allocates when its variable is set, so it stays out of the count.
+  let limit = limit();
   let repetition = || {
     let before = ALLOCATIONS.load(Ordering::SeqCst);
-    for _ in 0..RUNS {
+    for actor in &actors {
       let handled = HANDLED.load(Ordering::SeqCst);
       actor.tell((), sender.clone());
       let since = Instant::now();
       while HANDLED.load(Ordering::SeqCst) == handled {
-        assert!(since.elapsed() < limit(), "the actor handles the message");
-        thread::park_timeout(limit());
+        assert!(since.elapsed() < limit, "the actor handles the message");
+        thread::park_timeout(limit);
       }
     }
     ALLOCATIONS.load(Ordering::SeqCst) - before
   };
   let fewest = (0..REPETITIONS).map(|_| repetition()).min().expect("a repetition");
   handle
-    .block_on(async { timeout(limit(), running.shutdown()).await })
+    .block_on(async { timeout(limit, running.shutdown()).await })
     .expect("the system ends within the limit")
     .expect("the driver joins");
   fewest
