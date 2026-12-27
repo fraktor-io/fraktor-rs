@@ -105,7 +105,7 @@ impl Batch {
       this.note(format!("{index}:{}", counter.next()));
       match (command, index) {
         | ("error", 1) => Err(failure()),
-        | ("panic", 1) => panic!("batch handler unwound"),
+        | ("panic" | "panic_async", 1) => panic!("batch handler unwound"),
         | ("nested", 1) => ctx.persist(Message::new("inner"), Self::record),
         | ("nested", 2) => ctx.defer(this, Message::new("later"), Self::record),
         | ("nested", 3) => ctx.persist_all(vec![Message::new("a"), Message::new("b")], Self::record),
@@ -113,7 +113,7 @@ impl Batch {
         | _ => Ok(()),
       }
     };
-    if matches!(command, "async" | "empty_async") {
+    if matches!(command, "async" | "empty_async" | "panic_async") {
       ctx.persist_all_async(events, handler)
     } else {
       ctx.persist_all(events, handler)
@@ -156,6 +156,11 @@ impl PersistentActorBehavior for Batch {
         self.batch(ctx, command)?;
         ctx.defer_async(self, Message::new("after"), Self::record)
       },
+      | "panic_once" => ctx.persist(Message::new("outer"), |this, ctx, _| {
+        this.note("outer");
+        ctx.persist(Message::new("inner"), Self::record)?;
+        panic!("single handler unwound");
+      }),
       | "persist-empty" => {
         ctx.persist(Message::new("before"), Self::record)?;
         ctx.persist_all(Vec::new(), |this, _, _| {
@@ -353,6 +358,39 @@ fn resume_preserves_the_handler_after_an_error() {
   f.send("probe");
   f.answer(SecondReply::Success);
   assert_eq!(f.take(), ["1:1", "2:2", "3:3", "drop:3", "command", "deferred"]);
+}
+
+#[test]
+fn resume_after_panic_flushes_a_nested_write_and_completes_the_single_handler() {
+  let mut f = Fixture::new(0, true);
+  f.send("panic_once");
+  f.send("probe");
+  f.answer(SecondReply::Success);
+  assert_eq!(f.take(), ["outer"]);
+  f.answer(SecondReply::Success);
+  assert_eq!(f.take(), ["inner", "command", "deferred"]);
+}
+
+#[test]
+fn resume_after_panic_keeps_the_shared_handler_and_releases_stashed_commands() {
+  let mut f = Fixture::new(0, true);
+  f.send("panic");
+  f.send("probe");
+  assert!(f.take().is_empty());
+  f.answer(SecondReply::Success);
+  assert_eq!(f.take(), ["1:1", "2:2", "3:3", "drop:3", "command", "deferred"]);
+}
+
+#[test]
+fn resume_after_panic_keeps_the_async_handler_and_its_queued_defer() {
+  let mut f = Fixture::new(0, true);
+  f.send("panic_async");
+  f.send("probe");
+  assert_eq!(f.take(), ["command"]);
+  f.answer(SecondReply::Success);
+  assert_eq!(f.take(), ["1:1", "2:2", "3:3", "drop:3"]);
+  f.answer(SecondReply::Success);
+  assert_eq!(f.take(), ["deferred"]);
 }
 
 #[test]
