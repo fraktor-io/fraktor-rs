@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests for replaying, restoring and redelivering unconfirmed messages.
+
 use fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy;
 use fraktor_persistence_kernel::delivery::{AtLeastOnceDelivery, DeliveryError, DeliverySnapshot, UnconfirmedDelivery};
 
