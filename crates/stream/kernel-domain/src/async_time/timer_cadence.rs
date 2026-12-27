@@ -57,10 +57,14 @@ impl TimerCadence {
     Self::FixedDelay { interval_nanos: Self::clamp_interval(interval_nanos) }
   }
 
-  /// Creates a fixed-rate cadence with `interval_nanos` clamped to at least `1` ns.
+  /// Returns `None` for a nonpositive period (`LightArrayRevolverScheduler.scala:143-146,242-246`).
   #[must_use]
-  pub const fn fixed_rate(interval_nanos: i64) -> Self {
-    Self::FixedRate { interval_nanos: Self::clamp_interval(interval_nanos) }
+  pub const fn fixed_rate(interval_nanos: i64) -> Option<Self> {
+    if interval_nanos <= 0 {
+      None
+    } else {
+      Some(Self::FixedRate { interval_nanos })
+    }
   }
 
   /// Returns whether this cadence repeats after firing (`TimerSlot::schedule(repeating)`).

@@ -18,6 +18,7 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel_domain::async_time::TimerCadence;
 
 use super::{SharedClock, TimerKey, TimerRegistryState};
@@ -56,9 +57,21 @@ impl StageTimers {
   /// Each deadline advances by `interval` from the previous scheduled deadline. Late delivery
   /// can therefore cause a burst of callbacks as the timer catches up. Use
   /// [`schedule_with_fixed_delay`](Self::schedule_with_fixed_delay) to space out late firings.
-  /// A zero interval advances by one nanosecond.
-  pub fn schedule_at_fixed_rate(&self, key: TimerKey, initial_delay: Duration, interval: Duration) {
-    self.schedule(key, initial_delay, TimerCadence::fixed_rate(SharedClock::nanos_of(interval)));
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ScheduleError::InvalidPeriod`] if `interval` is zero. Any timer already
+  /// registered for `key` keeps its deadline and generation. A zero `initial_delay` is valid.
+  pub fn schedule_at_fixed_rate(
+    &self,
+    key: TimerKey,
+    initial_delay: Duration,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    let cadence = TimerCadence::fixed_rate(SharedClock::nanos_of(interval))
+      .ok_or_else(|| ScheduleError::InvalidPeriod("Fixed-rate interval must be positive".into()))?;
+    self.schedule(key, initial_delay, cadence);
+    Ok(())
   }
 
   fn schedule(&self, key: TimerKey, initial_delay: Duration, cadence: TimerCadence) {

@@ -30,7 +30,9 @@ use std::{
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, setup::ActorSystemSetup};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem, scheduler::ScheduleError, setup::ActorSystemSetup,
+};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   kernel::{
@@ -302,7 +304,7 @@ fn graph_stage_timer_support_must_fire_fixed_rate_without_drift() {
   let mut interpreter =
     timed_stage(&registry, TestStageTimer { log: Arc::default(), tick_count: 0, timers: timers.clone() });
   interpreter.init();
-  timers.schedule_at_fixed_rate(TICK, ms(30), ms(100));
+  timers.schedule_at_fixed_rate(TICK, ms(30), ms(100)).expect("positive interval");
   clock.advance(ms(225));
   for deadline in [130_000_000, 230_000_000] {
     assert_eq!(registry.fire_due(&mut interpreter, 1), 1);
@@ -353,7 +355,7 @@ fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() 
   let timers = registry.stage_timers(0);
   stage.set_pre_start(move |cx| {
     cx.set_keep_going(true);
-    timers.schedule_at_fixed_rate(TICK, ms(10), ms(10));
+    timers.schedule_at_fixed_rate(TICK, ms(10), ms(10)).map_err(protocol)?;
     clock.advance(ms(35));
     Ok(())
   });
@@ -369,5 +371,33 @@ fn graph_stage_timer_support_fixed_rate_interleaves_with_async_input_on_actor() 
   materializer.shutdown();
   system.run_until_idle();
   assert_eq!(received.try_iter().collect::<Vec<_>>(), ["tick", "async", "tick", "tick"]);
+  assert_eq!(registry.queued(), 0);
+}
+
+#[test]
+fn graph_stage_timer_support_rejects_zero_rate_without_changing_the_key() {
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+  let timers = registry.stage_timers(0);
+  let mut interpreter =
+    timed_stage(&registry, TestStageTimer { log: Arc::default(), tick_count: 0, timers: timers.clone() });
+  interpreter.init();
+
+  assert!(matches!(
+    timers.schedule_at_fixed_rate(TICK, Duration::ZERO, Duration::ZERO),
+    Err(ScheduleError::InvalidPeriod(_))
+  ));
+  assert_eq!(registry.slot(0, TICK), None);
+  assert_eq!(registry.queued(), 0);
+
+  timers.schedule_once(TICK, ms(30));
+  let slot = registry.slot(0, TICK);
+  assert!(matches!(timers.schedule_at_fixed_rate(TICK, ms(5), Duration::ZERO), Err(ScheduleError::InvalidPeriod(_))));
+  assert_eq!(registry.slot(0, TICK), slot);
+  assert_eq!(registry.next_deadline(), Some(30_000_000));
+  assert_eq!(registry.queued(), 1);
+  clock.advance(ms(30));
+  assert_eq!(registry.fire_due(&mut interpreter, 1), 1);
+  assert!(!timers.is_active(TICK));
   assert_eq!(registry.queued(), 0);
 }

@@ -37,7 +37,8 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.unasked_predicate_has_no_effect
 #print axioms StreamStage6.Proofs.asked_predicate_decides
 #print axioms StreamStage6.Proofs.clamp_interval_positive
-#print axioms StreamStage6.Proofs.repeating_periods
+#print axioms StreamStage6.Proofs.fixed_delay_period
+#print axioms StreamStage6.Proofs.fixed_rate_period
 #print axioms StreamStage6.Proofs.once_never_reschedules
 #print axioms StreamStage6.Proofs.fixed_delay_advances_from_now
 #print axioms StreamStage6.Proofs.fixed_rate_advances_from_scheduled_deadline

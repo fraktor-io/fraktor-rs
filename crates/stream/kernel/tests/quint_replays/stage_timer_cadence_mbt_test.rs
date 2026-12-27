@@ -21,6 +21,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
   kernel::{
@@ -46,9 +47,11 @@ const POSITIVE_RUNS: &[(&str, usize)] = &[
   ("fixedRateCancelStopsRepeatsTest", 7),
   ("rescheduleReplacesFixedRateWithOnceTest", 7),
   ("staleInFlightFiringDroppedTest", 6),
+  ("zeroRateRejectedTest", 7),
 ];
 
 const MUTANT_RUNS: &[(&str, &str)] = &[
+  ("mutantClampZeroRateTest", "step 1 BugClampZeroRate.activeGen: expected 1, got 0"),
   ("mutantRateTest", "step 3 BugFixedRateUsesNow.nextDeadline: expected 7, got 4"),
   ("mutantDelayTest", "step 3 BugFixedDelayUsesDeadline.nextDeadline: expected 4, got 7"),
   ("mutantDeactivateTest", "step 3 BugFixedRateDeactivatesOnFire.activeGen: expected 0, got 1"),
@@ -74,6 +77,7 @@ struct Observation {
   active_gen: u64,
   next_deadline: i64,
   interval: i64,
+  invalid_period: bool,
   fires: usize,
   last_fired_at: i64,
   previous_mode: Registration,
@@ -125,11 +129,12 @@ impl TimerDriver {
     let timers = self.registry.stage_timers(0);
     if mode != Registration::NoTimer {
       self.events.lock().unwrap().clear();
+      self.state.invalid_period = false;
     }
     match mode {
       | Registration::OnceMode => timers.schedule_once(KEY, PERIOD),
       | Registration::FixedDelayMode => timers.schedule_with_fixed_delay(KEY, PERIOD, PERIOD),
-      | Registration::FixedRateMode => timers.schedule_at_fixed_rate(KEY, PERIOD, PERIOD),
+      | Registration::FixedRateMode => timers.schedule_at_fixed_rate(KEY, PERIOD, PERIOD).expect("positive period"),
       | Registration::NoTimer => timers.cancel(KEY),
     }
     self.state.mode = mode;
@@ -164,6 +169,10 @@ impl ReplayDriver for TimerDriver {
       | "ScheduleOnce" | "Reschedule" | "BugRescheduleKeepsOldDeadline" => self.configure(Registration::OnceMode),
       | "ScheduleFixedDelay" => self.configure(Registration::FixedDelayMode),
       | "ScheduleFixedRate" => self.configure(Registration::FixedRateMode),
+      | "ScheduleZeroRate" | "BugClampZeroRate" => {
+        let result = self.registry.stage_timers(0).schedule_at_fixed_rate(KEY, PERIOD, Duration::ZERO);
+        self.state.invalid_period = matches!(result, Err(ScheduleError::InvalidPeriod(_)));
+      },
       | "AdvanceClock" => self.clock.advance(Duration::from_nanos(5)),
       | "Cancel" => self.configure(Registration::NoTimer),
       | "FireDue" | "BugFixedRateUsesNow" | "BugFixedDelayUsesDeadline" | "BugFixedRateDeactivatesOnFire" => {
