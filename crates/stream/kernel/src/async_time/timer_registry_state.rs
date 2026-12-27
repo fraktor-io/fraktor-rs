@@ -168,6 +168,11 @@ impl TimerRegistryState {
     self.queue.iter().min_by_key(|timer| timer.order(now)).map(|timer| timer.deadline)
   }
 
+  /// Returns whether no stage scheduled a timer or attached a handler, and no waker is set.
+  pub(crate) fn is_empty(&self) -> bool {
+    self.slots.is_empty() && self.queue.is_empty() && self.handlers.is_empty() && self.waker.is_none()
+  }
+
   pub(crate) fn queued(&self) -> usize {
     self.queue.len()
   }

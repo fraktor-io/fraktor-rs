@@ -52,9 +52,12 @@ impl PendingIslands {
     &self.base
   }
 
-  /// Hands the timers over to the islands that are ready.
+  /// Hands the timers over to the islands that are ready. An island whose stages took no timer
+  /// gets none, so it keeps no registry alive while it runs.
   pub(crate) fn into_timers(mut self) -> Vec<Option<StageTimerRegistry>> {
-    mem::take(&mut self.timers)
+    // The environments hold registry handles too: without them, only the stages' handles count.
+    drop(mem::take(&mut self.envs));
+    mem::take(&mut self.timers).into_iter().map(|timers| timers.filter(|registry| !registry.is_unused())).collect()
   }
 }
 

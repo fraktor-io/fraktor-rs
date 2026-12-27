@@ -78,6 +78,14 @@ impl StageTimerRegistry {
     drop(handlers);
   }
 
+  /// Returns whether this is the last handle of a registry that no stage uses: nothing is registered
+  /// in it, and no other registry handle or [`StageTimers`] can register anything later.
+  pub(crate) fn is_unused(&self) -> bool {
+    Arc::strong_count(&self.state) == 1
+      && Arc::weak_count(&self.state) == 0
+      && self.state.with(|state| state.is_empty())
+  }
+
   /// Returns the timer handle of the stage at `stage_id` of the interpreter.
   #[must_use]
   pub fn stage_timers(&self, stage_id: usize) -> StageTimers {

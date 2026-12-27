@@ -16,7 +16,7 @@
 
 //! Phased-fusing stream materializer (`PhasedFusingActorMaterializer.scala:431-661`).
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
 use core::{any::Any, iter};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreationError, ActorContext, PoisonPill};
@@ -55,7 +55,9 @@ static SHELL_COUNTER: AtomicUsize = AtomicUsize::new(1);
 #[derive(Clone)]
 pub struct StreamMaterializer {
   attributes: StreamAttributes,
-  default_attributes: Attributes,
+  /// Shared by every copy of this materializer, as the copies of a Pekko materializer share
+  /// `defaultAttributes` (`PhasedFusingActorMaterializer.scala:431-452`).
+  default_attributes: Arc<Attributes>,
   registry: Arc<RetainedRegistry>,
   shutdown_flag: Arc<AtomicBool>,
   supervisor: Option<StreamSupervisor>,
@@ -79,7 +81,7 @@ impl StreamMaterializer {
     )));
     Self {
       attributes,
-      default_attributes,
+      default_attributes: Arc::new(default_attributes),
       registry: Arc::new(RetainedRegistry::new()),
       shutdown_flag: Arc::new(AtomicBool::new(false)),
       supervisor: None,
@@ -97,7 +99,7 @@ impl StreamMaterializer {
     let stream_attrs = merged.to_stream_attributes();
     Self {
       attributes: stream_attrs,
-      default_attributes: merged,
+      default_attributes: Arc::new(merged),
       registry: Arc::new(RetainedRegistry::new()),
       shutdown_flag: Arc::new(AtomicBool::new(false)),
       supervisor: None,
@@ -139,7 +141,7 @@ impl StreamMaterializer {
     let stream_attrs = merged.to_stream_attributes();
     Self {
       attributes: stream_attrs,
-      default_attributes: merged,
+      default_attributes: Arc::new(merged),
       registry: self.registry.clone(),
       shutdown_flag: self.shutdown_flag.clone(),
       supervisor: self.supervisor.clone(),
@@ -359,7 +361,7 @@ impl StreamMaterializer {
     let clock = self.effective_clock(supervisor);
     let env = MaterializationEnv::empty()
       .with_supervisor(supervisor.clone())
-      .with_defaults(self.default_attributes.clone())
+      .with_defaults(self.default_attributes().clone())
       .with_materializer(self.clone());
     let run = MaterializedTraversal::run(traversal, attributes, root_attributes, &env, clock.as_ref())?;
     let mut spawned = Vec::with_capacity(run.islands.len());
@@ -436,17 +438,17 @@ impl StreamMaterializer {
     register_shell: &RegisterShellFn,
   ) -> Result<ActorRef, StreamError> {
     let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
-    let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
+    let lifted_name = attributes.name_lifted();
     let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
     interpreter = interpreter.with_input_buffer_max(input_buffer_max);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
     let flow_prefix = self.flow_names.next_name();
-    let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
+    let encoded_name = ActorRefName::for_actor_ref(lifted_name.as_deref(), "anonymous");
     let actor_name = format!("{flow_prefix}-0-{encoded_name}");
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
-    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name, interpreter)
+    let mut shell = GraphInterpreterShell::with_interpreter_cow(shell_id, shell_name(lifted_name), interpreter)
       .with_input_buffer_max(input_buffer_max);
     if let Some(timers) = timers {
       shell = shell.with_timers(timers);
@@ -497,23 +499,21 @@ impl StreamMaterializer {
     island_idx: usize,
   ) -> Result<ActorRef, StreamError> {
     let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
-    let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
+    let lifted_name = attributes.name_lifted();
     let sync_limit = attributes
       .get::<SyncProcessingLimitAttribute>()
       .map_or(SyncProcessingLimitAttribute::DEFAULT_LIMIT, SyncProcessingLimitAttribute::limit);
-    let dispatcher = attributes
-      .get::<DispatcherAttribute>()
-      .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
+    let dispatcher = island_dispatcher(attributes);
     let input_buffer_max = attributes.get::<InputBufferAttribute>().map_or(16, InputBufferAttribute::max);
     interpreter = interpreter.with_input_buffer_max(input_buffer_max);
     let shell_id = SHELL_COUNTER.fetch_add(1, Ordering::Relaxed) as u64;
-    let encoded_name = ActorRefName::for_actor_ref(attributes.name_lifted().as_deref(), "anonymous");
+    let encoded_name = ActorRefName::for_actor_ref(lifted_name.as_deref(), "anonymous");
     let actor_name = format!("{flow_prefix}-{island_idx}-{encoded_name}");
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
     let has_stages = !interpreter.is_completed();
-    let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name, interpreter)
+    let mut shell = GraphInterpreterShell::with_interpreter_cow(shell_id, shell_name(lifted_name), interpreter)
       .with_input_buffer_max(input_buffer_max);
     let rollback_timers = timers.clone();
     if let Some(timers) = timers {
@@ -605,7 +605,7 @@ impl StreamMaterializer {
 
   /// Returns the effective default [`Attributes`] stack base.
   #[must_use]
-  pub const fn default_attributes(&self) -> &Attributes {
+  pub fn default_attributes(&self) -> &Attributes {
     &self.default_attributes
   }
 
@@ -720,6 +720,19 @@ impl Default for StreamMaterializer {
 
 /// Sets the shutdown flag and stops `supervisor` when the flag was not set before
 /// (`PhasedFusingActorMaterializer.scala:447-448`).
+/// The name of the shell of an island: its `Attributes.name`, or a constant.
+fn shell_name(lifted_name: Option<String>) -> Cow<'static, str> {
+  lifted_name.map_or(Cow::Borrowed("stream-island"), Cow::Owned)
+}
+
+/// The dispatcher of an island, owned only when `attributes` select another one than the default.
+fn island_dispatcher(attributes: &Attributes) -> Cow<'static, str> {
+  match attributes.get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher) {
+    | None | Some(DispatcherAttribute::DEFAULT_DISPATCHER) => Cow::Borrowed(DispatcherAttribute::DEFAULT_DISPATCHER),
+    | Some(dispatcher) => Cow::Owned(String::from(dispatcher)),
+  }
+}
+
 fn close(shutdown_flag: &AtomicBool, supervisor: Option<&StreamSupervisor>) {
   if shutdown_flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
     if let Some(supervisor) = supervisor {

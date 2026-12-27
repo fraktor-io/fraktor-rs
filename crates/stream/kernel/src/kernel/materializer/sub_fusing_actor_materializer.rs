@@ -30,11 +30,11 @@ use crate::{
   kernel::{
     attributes::Attributes,
     error::StreamError,
-    fusing::GraphInterpreterShell,
+    fusing::{ActorShared, GraphInterpreterShell},
     graph_ops::ClosedGraph,
     interpreter::GraphInterpreter,
     stage_actor::StreamSupervisor,
-    sync::{Arc, LockCell},
+    sync::Arc,
   },
 };
 
@@ -48,7 +48,7 @@ pub(crate) type RegisterShellFn = Arc<dyn Fn(GraphInterpreterShell) -> ActorRef 
 #[derive(Clone)]
 pub struct SubFusingActorMaterializer {
   delegate: StreamMaterializer,
-  host_actor: Arc<LockCell<Option<ActorRef>>>,
+  shared: Arc<ActorShared>,
   register_shell: RegisterShellFn,
 }
 
@@ -59,14 +59,15 @@ impl fmt::Debug for SubFusingActorMaterializer {
 }
 
 impl SubFusingActorMaterializer {
-  /// Creates a sub-fusing materializer backed by `delegate` and `register_shell`.
+  /// Creates a sub-fusing materializer backed by `delegate` and `register_shell`, for the island
+  /// actor that owns `shared`.
   pub(crate) fn new(
     delegate: StreamMaterializer,
-    host_actor: Arc<LockCell<Option<ActorRef>>>,
+    shared: Arc<ActorShared>,
     register_shell: impl Fn(GraphInterpreterShell) -> ActorRef + Send + Sync + 'static,
   ) -> Self {
     let boxed: Box<dyn Fn(GraphInterpreterShell) -> ActorRef + Send + Sync> = Box::new(register_shell);
-    Self { delegate, host_actor, register_shell: Arc::from(boxed) }
+    Self { delegate, shared, register_shell: Arc::from(boxed) }
   }
 
   /// Materializes `graph`, fusing its root island into the enclosing
@@ -108,7 +109,7 @@ impl SubFusingActorMaterializer {
   pub fn with_name_prefix(&self, name: &str) -> Self {
     Self {
       delegate: self.delegate.with_name_prefix(name),
-      host_actor: self.host_actor.clone(),
+      shared: self.shared.clone(),
       register_shell: self.register_shell.clone(),
     }
   }
@@ -118,7 +119,7 @@ impl SubFusingActorMaterializer {
   pub fn with_attributes(&self, attributes: Attributes) -> Self {
     Self {
       delegate: self.delegate.with_attributes(attributes),
-      host_actor: self.host_actor.clone(),
+      shared: self.shared.clone(),
       register_shell: self.register_shell.clone(),
     }
   }
@@ -127,7 +128,7 @@ impl SubFusingActorMaterializer {
   /// actor reference once the island actor has started.
   #[must_use]
   pub fn host_actor(&self) -> Option<ActorRef> {
-    self.host_actor.with(|slot| slot.clone())
+    self.shared.host_actor()
   }
 
   /// Returns the materializer that gives an actor to every island of its own.
@@ -143,7 +144,7 @@ impl SubFusingActorMaterializer {
 
   /// Returns the effective default [`Attributes`].
   #[must_use]
-  pub const fn default_attributes(&self) -> &Attributes {
+  pub fn default_attributes(&self) -> &Attributes {
     self.delegate.default_attributes()
   }
 
