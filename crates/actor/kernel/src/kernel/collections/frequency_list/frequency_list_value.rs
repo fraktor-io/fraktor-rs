@@ -29,6 +29,8 @@ use fraktor_actor_port::Clock;
 
 use core::iter;
 
+use super::FrequencyListError;
+
 #[cfg(test)]
 #[path = "frequency_list_value_test.rs"]
 mod tests;
@@ -538,38 +540,41 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// most frequent on.
   pub fn remove_most_frequent(&mut self, n: usize) -> Vec<A> {
     let victims = self.backward_values(n, None);
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+    self.remove_values(victims)
   }
 
   /// Skips the values equal to `skip`, then removes up to `n` of the next most
   /// frequent values and returns them from the most frequent on.
   pub fn remove_most_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A> {
     let victims = self.backward_values(n, Some(skip));
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+    self.remove_values(victims)
   }
 
   /// Removes up to `n` of the least recently updated values and returns them
   /// from the least recent on.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if the list was created without a clock, as Pekko throws when
-  /// overall recency is not enabled.
-  pub fn remove_overall_least_recent(&mut self, n: usize) -> Vec<A> {
-    let victims = self.overall_least_recent_values(n);
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+  /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
+  /// created without a clock, as Pekko throws when overall recency is not
+  /// enabled.
+  pub fn remove_overall_least_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
+    let victims: Vec<A> = self.overall()?.by_recency.values().take(n).map(|stamped| stamped.value.clone()).collect();
+    Ok(self.remove_values(victims))
   }
 
   /// Removes up to `n` of the most recently updated values and returns them
   /// from the most recent on.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if the list was created without a clock, as Pekko throws when
-  /// overall recency is not enabled.
-  pub fn remove_overall_most_recent(&mut self, n: usize) -> Vec<A> {
-    let victims = self.overall_most_recent_values(n);
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+  /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
+  /// created without a clock, as Pekko throws when overall recency is not
+  /// enabled.
+  pub fn remove_overall_most_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError> {
+    let victims: Vec<A> =
+      self.overall()?.by_recency.values().rev().take(n).map(|stamped| stamped.value.clone()).collect();
+    Ok(self.remove_values(victims))
   }
 
   /// Removes the values last updated earlier than `duration` before now and
@@ -577,16 +582,15 @@ impl<A: Ord + Clone> FrequencyList<A> {
   /// `duration` before now stays, and a window that reaches before the clock's
   /// epoch keeps every value.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if the list was created without a clock, as Pekko throws when
-  /// overall recency is not enabled.
-  pub fn remove_overall_least_recent_outside(&mut self, duration: Duration) -> Vec<A> {
-    let Some(overall) = &self.overall else {
-      panic!("overall recency is not enabled");
-    };
+  /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
+  /// created without a clock, as Pekko throws when overall recency is not
+  /// enabled.
+  pub fn remove_overall_least_recent_outside(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError> {
+    let overall = self.overall()?;
     let Some(earliest_kept) = overall.clock.monotonic().checked_sub(duration) else {
-      return Vec::new();
+      return Ok(Vec::new());
     };
     let victims: Vec<A> = overall
       .by_recency
@@ -594,21 +598,20 @@ impl<A: Ord + Clone> FrequencyList<A> {
       .take_while(|stamped| stamped.timestamp < earliest_kept)
       .map(|stamped| stamped.value.clone())
       .collect();
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+    Ok(self.remove_values(victims))
   }
 
   /// Removes the values last updated later than `duration` before now and
   /// returns them from the most recent on. A value updated exactly `duration`
   /// before now stays.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if the list was created without a clock, as Pekko throws when
-  /// overall recency is not enabled.
-  pub fn remove_overall_most_recent_within(&mut self, duration: Duration) -> Vec<A> {
-    let Some(overall) = &self.overall else {
-      panic!("overall recency is not enabled");
-    };
+  /// Returns [`FrequencyListError::OverallRecencyNotEnabled`] if the list was
+  /// created without a clock, as Pekko throws when overall recency is not
+  /// enabled.
+  pub fn remove_overall_most_recent_within(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError> {
+    let overall = self.overall()?;
     let latest_kept = overall.clock.monotonic().checked_sub(duration);
     let victims: Vec<A> = overall
       .by_recency
@@ -617,7 +620,7 @@ impl<A: Ord + Clone> FrequencyList<A> {
       .take_while(|stamped| latest_kept.is_none_or(|latest_kept| stamped.timestamp > latest_kept))
       .map(|stamped| stamped.value.clone())
       .collect();
-    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
+    Ok(self.remove_values(victims))
   }
 
   fn remove_node(&mut self, value: &A, node: Node) {
@@ -706,17 +709,11 @@ impl<A: Ord + Clone> FrequencyList<A> {
     victims
   }
 
-  fn overall_least_recent_values(&self, n: usize) -> Vec<A> {
-    let Some(overall) = &self.overall else {
-      panic!("overall recency is not enabled");
-    };
-    overall.by_recency.values().take(n).map(|stamped| stamped.value.clone()).collect()
+  fn overall(&self) -> Result<&OverallRecency<A>, FrequencyListError> {
+    self.overall.as_ref().ok_or(FrequencyListError::OverallRecencyNotEnabled)
   }
 
-  fn overall_most_recent_values(&self, n: usize) -> Vec<A> {
-    let Some(overall) = &self.overall else {
-      panic!("overall recency is not enabled");
-    };
-    overall.by_recency.values().rev().take(n).map(|stamped| stamped.value.clone()).collect()
+  fn remove_values(&mut self, victims: Vec<A>) -> Vec<A> {
+    victims.into_iter().filter_map(|value| self.remove_node_by_value(value)).collect()
   }
 }

@@ -22,7 +22,7 @@ use core::{
   time::Duration,
 };
 
-use super::SegmentedRecencyList;
+use super::{SegmentedRecencyList, SegmentedRecencyListError};
 use fraktor_actor_port::Clock;
 
 use core::cmp;
@@ -38,28 +38,32 @@ fn levels<A: Ord + Clone>(list: &SegmentedRecencyList<A>, count: usize) -> Vec<V
   (0..count).map(|level| list.least_to_most_recent_of(level).cloned().collect()).collect()
 }
 
+// Pekko throws `UnsupportedOperationException` (SegmentedRecencyList.scala:122).
 #[test]
-#[should_panic(expected = "overall recency is not enabled")]
-fn removing_by_overall_recency_without_a_clock_panics() {
-  let mut list = SegmentedRecencyList::<&str>::empty(&[1, 1]);
+fn removing_by_overall_recency_without_a_clock_is_an_error_and_keeps_the_list() {
+  let mut list = SegmentedRecencyList::empty(&[1, 1]).expect("two segments");
   list.update("a");
 
-  list.remove_overall_least_recent_outside(Duration::from_secs(1));
+  assert_eq!(
+    list.remove_overall_least_recent_outside(Duration::from_secs(1)),
+    Err(SegmentedRecencyListError::OverallRecencyNotEnabled)
+  );
+  assert_eq!(levels(&list, 2), vec![vec!["a"], vec![]]);
 }
 
 #[test]
 fn a_window_reaching_before_the_epoch_keeps_every_value() {
   let clock: Arc<dyn Clock> = Arc::new(SecondsClock(AtomicU64::new(1)));
-  let mut list = SegmentedRecencyList::new(&[2, 2], Some(clock));
+  let mut list = SegmentedRecencyList::new(&[2, 2], Some(clock)).expect("two segments");
   list.update("a").update("b").update("b");
 
-  assert_eq!(list.remove_overall_least_recent_outside(Duration::from_secs(5)), Vec::<&str>::new());
+  assert_eq!(list.remove_overall_least_recent_outside(Duration::from_secs(5)), Ok(Vec::<&str>::new()));
   assert_eq!(levels(&list, 2), vec![vec!["a"], vec!["b"]]);
 }
 
 #[test]
 fn updating_a_value_in_the_highest_segment_moves_it_to_the_most_recent_end() {
-  let mut list = SegmentedRecencyList::empty(&[2, 2]);
+  let mut list = SegmentedRecencyList::empty(&[2, 2]).expect("two segments");
   list.update("a").update("b").update("a").update("b");
 
   list.update("a");
@@ -68,11 +72,24 @@ fn updating_a_value_in_the_highest_segment_moves_it_to_the_most_recent_end() {
 }
 
 #[test]
-#[should_panic(expected = "one limit per segment")]
-fn updating_limits_with_another_segment_count_panics() {
-  let mut list = SegmentedRecencyList::<&str>::empty(&[1, 1]);
+fn updating_limits_with_another_segment_count_is_an_error_and_keeps_the_limits() {
+  let mut list = SegmentedRecencyList::empty(&[1, 1]).expect("two segments");
+  list.update("a").update("b").update("c");
 
-  list.update_limits(&[1, 1, 1]);
+  let changed = SegmentedRecencyListError::SegmentCountChanged { segments: 2, limits: 3 };
+  assert_eq!(list.update_limits(&[9, 9, 9]), Err(changed));
+  assert_eq!(list.update_limits(&[]), Err(SegmentedRecencyListError::NoSegment));
+  assert_eq!(list.remove_least_recent_over_limit(), vec!["a"]);
+}
+
+#[test]
+fn a_list_without_a_limit_is_refused() {
+  let clock: Arc<dyn Clock> = Arc::new(SecondsClock(AtomicU64::new(0)));
+  for clock in [None, Some(clock)] {
+    let refused = SegmentedRecencyList::<u8>::new(&[], clock).err();
+    assert_eq!(refused, Some(SegmentedRecencyListError::NoSegment));
+  }
+  assert_eq!(SegmentedRecencyList::<u8>::empty(&[]).err(), Some(SegmentedRecencyListError::NoSegment));
 }
 
 // A value that the list orders and looks up by `id` alone.
@@ -106,7 +123,7 @@ impl Ord for Keyed {
 fn updating_a_held_value_keeps_the_value_first_added() {
   let clock = Arc::new(SecondsClock(AtomicU64::new(0)));
   let clock_port: Arc<dyn Clock> = clock.clone();
-  let mut list = SegmentedRecencyList::new(&[1, 1], Some(clock_port));
+  let mut list = SegmentedRecencyList::new(&[1, 1], Some(clock_port)).expect("two segments");
   list.update(Keyed { id: 7, label: "old" });
   clock.0.store(2, Ordering::SeqCst);
 
@@ -114,18 +131,18 @@ fn updating_a_held_value_keeps_the_value_first_added() {
 
   let promoted: Vec<_> = list.least_to_most_recent_of(1).map(|keyed| keyed.label).collect();
   assert_eq!(promoted, vec!["old"]);
-  let removed: Vec<_> =
-    list.remove_overall_least_recent_outside(Duration::from_secs(0)).into_iter().map(|keyed| keyed.label).collect();
+  let removed = list.remove_overall_least_recent_outside(Duration::from_secs(0)).expect("the list has a clock");
+  let removed: Vec<_> = removed.into_iter().map(|keyed| keyed.label).collect();
   assert_eq!(removed, Vec::<&str>::new());
   clock.0.store(3, Ordering::SeqCst);
-  let removed: Vec<_> =
-    list.remove_overall_least_recent_outside(Duration::from_secs(0)).into_iter().map(|keyed| keyed.label).collect();
+  let removed = list.remove_overall_least_recent_outside(Duration::from_secs(0)).expect("the list has a clock");
+  let removed: Vec<_> = removed.into_iter().map(|keyed| keyed.label).collect();
   assert_eq!(removed, vec!["old"]);
 }
 
 #[test]
 fn limits_whose_total_exceeds_the_address_space_keep_every_value() {
-  let mut list = SegmentedRecencyList::empty(&[usize::MAX, 1]);
+  let mut list = SegmentedRecencyList::empty(&[usize::MAX, 1]).expect("two segments");
   list.update("a").update("b");
 
   assert_eq!(list.remove_least_recent_over_limit(), Vec::<&str>::new());

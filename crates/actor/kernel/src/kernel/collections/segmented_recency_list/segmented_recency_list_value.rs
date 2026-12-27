@@ -20,6 +20,7 @@
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::time::Duration;
 
+use super::SegmentedRecencyListError;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::Clock;
 
@@ -72,10 +73,12 @@ struct SegmentLimits {
 }
 
 impl SegmentLimits {
-  fn new(limits: &[usize]) -> Self {
-    assert!(!limits.is_empty(), "a segmented recency list needs at least one segment");
+  fn new(limits: &[usize]) -> Result<Self, SegmentedRecencyListError> {
+    if limits.is_empty() {
+      return Err(SegmentedRecencyListError::NoSegment);
+    }
     let total = limits.iter().fold(0usize, |total, limit| total.saturating_add(*limit));
-    Self { per_level: limits.to_vec(), total }
+    Ok(Self { per_level: limits.to_vec(), total })
   }
 
   fn segment_count(&self) -> usize {
@@ -108,28 +111,28 @@ struct Stamped<A> {
 impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// Creates an empty list with one segment per limit and no overall recency.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if `limits` is empty.
-  pub fn empty(limits: &[usize]) -> Self {
+  /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty.
+  pub fn empty(limits: &[usize]) -> Result<Self, SegmentedRecencyListError> {
     Self::new(limits, None)
   }
 
   /// Creates an empty list with one segment per limit. With a clock, the list
   /// also keeps the overall recency across segments.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if `limits` is empty.
-  pub fn new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Self {
-    let limits = SegmentLimits::new(limits);
-    Self {
+  /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty.
+  pub fn new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Result<Self, SegmentedRecencyListError> {
+    let limits = SegmentLimits::new(limits)?;
+    Ok(Self {
       segments: (0..limits.segment_count()).map(|_| BTreeMap::new()).collect(),
       limits,
       nodes: BTreeMap::new(),
       overall: clock.map(|clock| OverallRecency { clock, by_recency: BTreeMap::new() }),
       next_sequence: 0,
-    }
+    })
   }
 
   /// Returns the number of values in all segments.
@@ -202,16 +205,18 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
   /// updated exactly `duration` before now stays, and a window that reaches
   /// before the clock's epoch keeps every value.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if the list was created without a clock, as Pekko throws when
-  /// overall recency is not enabled.
-  pub fn remove_overall_least_recent_outside(&mut self, duration: Duration) -> Vec<A> {
-    let Some(overall) = &self.overall else {
-      panic!("overall recency is not enabled");
-    };
+  /// Returns [`SegmentedRecencyListError::OverallRecencyNotEnabled`] if the
+  /// list was created without a clock, as Pekko throws when overall recency is
+  /// not enabled.
+  pub fn remove_overall_least_recent_outside(
+    &mut self,
+    duration: Duration,
+  ) -> Result<Vec<A>, SegmentedRecencyListError> {
+    let overall = self.overall.as_ref().ok_or(SegmentedRecencyListError::OverallRecencyNotEnabled)?;
     let Some(earliest_kept) = overall.clock.monotonic().checked_sub(duration) else {
-      return Vec::new();
+      return Ok(Vec::new());
     };
     let expired: Vec<A> = overall
       .by_recency
@@ -219,25 +224,31 @@ impl<A: Ord + Clone> SegmentedRecencyList<A> {
       .take_while(|stamped| stamped.timestamp < earliest_kept)
       .map(|stamped| stamped.value.clone())
       .collect();
-    expired
-      .into_iter()
-      .filter_map(|value| {
-        let node = self.nodes.get(&value).copied()?;
-        self.remove_placed(node.level, node.sequence)
-      })
-      .collect()
+    let removed = expired.into_iter().filter_map(|value| {
+      let node = self.nodes.get(&value).copied()?;
+      self.remove_placed(node.level, node.sequence)
+    });
+    Ok(removed.collect())
   }
 
   /// Replaces the segment limits. The list applies them on the next removal
   /// over the limit.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if `limits` does not have one limit per segment.
-  pub fn update_limits(&mut self, limits: &[usize]) {
-    let limits = SegmentLimits::new(limits);
-    assert_eq!(limits.segment_count(), self.segments.len(), "the new limits must keep one limit per segment");
+  /// Returns [`SegmentedRecencyListError::NoSegment`] if `limits` is empty, and
+  /// [`SegmentedRecencyListError::SegmentCountChanged`] if it does not have one
+  /// limit per segment. The list then keeps its limits.
+  pub fn update_limits(&mut self, limits: &[usize]) -> Result<(), SegmentedRecencyListError> {
+    let limits = SegmentLimits::new(limits)?;
+    if limits.segment_count() != self.segments.len() {
+      return Err(SegmentedRecencyListError::SegmentCountChanged {
+        segments: self.segments.len(),
+        limits: limits.segment_count(),
+      });
+    }
     self.limits = limits;
+    Ok(())
   }
 
   fn take_sequence(&mut self) -> u64 {

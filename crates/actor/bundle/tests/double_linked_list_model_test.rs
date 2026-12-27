@@ -44,7 +44,7 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel::kernel::collections::double_linked_list::{DoubleLinkedList, NodeId};
+use fraktor_actor_kernel::kernel::collections::double_linked_list::{DoubleLinkedList, DoubleLinkedListError, NodeId};
 use fraktor_testkit_pbt::{
   corpus::{FailureRecord, SequenceCodec},
   rng::SplitMix64,
@@ -54,7 +54,6 @@ use fraktor_testkit_pbt::{
 
 type Value = (u8, u64);
 
-const ID_PANIC: &str = "the node is in this list";
 const CLOSURE_PANIC: &str = "a closure of the caller panicked";
 const LISTS: usize = 3;
 
@@ -102,7 +101,7 @@ enum ListOp {
   EndOrElseInsert { list: usize, front: bool, key: u8, new_key: u8 },
   NeighbourOrElseInsert { list: usize, forward: bool, target: u32, key: u8, new_key: u8 },
   FindOrElseInsert { list: usize, forward: bool, target: u32, bound: u8, key: u8, new_key: u8 },
-  WriteValue { list: usize, target: u32, new_key: u8, use_index_mut: bool },
+  WriteValue { list: usize, target: u32, new_key: u8 },
   Stranger { list: usize, stranger: u32, variant: u8 },
   PanickingClosure { list: usize, target: u32, variant: u8 },
 }
@@ -153,10 +152,10 @@ impl Shrinkable for ListOp {
         push_shrunk(&key, &mut out, |k| Self::FindOrElseInsert { list, forward, target, bound, key: k, new_key });
         push_shrunk(&new_key, &mut out, |nk| Self::FindOrElseInsert { list, forward, target, bound, key, new_key: nk });
       },
-      | Self::WriteValue { list, target, new_key, use_index_mut } => {
-        push_shrunk(&list, &mut out, |l| Self::WriteValue { list: l, target, new_key, use_index_mut });
-        push_shrunk(&target, &mut out, |t| Self::WriteValue { list, target: t, new_key, use_index_mut });
-        push_shrunk(&new_key, &mut out, |nk| Self::WriteValue { list, target, new_key: nk, use_index_mut });
+      | Self::WriteValue { list, target, new_key } => {
+        push_shrunk(&list, &mut out, |l| Self::WriteValue { list: l, target, new_key });
+        push_shrunk(&target, &mut out, |t| Self::WriteValue { list, target: t, new_key });
+        push_shrunk(&new_key, &mut out, |nk| Self::WriteValue { list, target, new_key: nk });
       },
       | Self::Stranger { list, stranger, variant } => {
         push_shrunk(&list, &mut out, |l| Self::Stranger { list: l, stranger, variant });
@@ -194,8 +193,8 @@ impl SequenceCodec for ListOp {
       | Self::FindOrElseInsert { list, forward, target, bound, key, new_key } => {
         format!("find {list} {forward} {target} {bound} {key} {new_key}")
       },
-      | Self::WriteValue { list, target, new_key, use_index_mut } => {
-        format!("write {list} {target} {new_key} {use_index_mut}")
+      | Self::WriteValue { list, target, new_key } => {
+        format!("write {list} {target} {new_key}")
       },
       | Self::Stranger { list, stranger, variant } => format!("stranger {list} {stranger} {variant}"),
       | Self::PanickingClosure { list, target, variant } => format!("panic_closure {list} {target} {variant}"),
@@ -234,11 +233,10 @@ impl SequenceCodec for ListOp {
         key: parse_field(k, "key")?,
         new_key: parse_field(nk, "new_key")?,
       }),
-      | ["write", l, t, nk, idx] => Ok(Self::WriteValue {
+      | ["write", l, t, nk] => Ok(Self::WriteValue {
         list: parse_field(l, "list")?,
         target: parse_field(t, "target")?,
         new_key: parse_field(nk, "new_key")?,
-        use_index_mut: parse_field(idx, "use_index_mut")?,
       }),
       | ["stranger", l, s, v] => Ok(Self::Stranger {
         list: parse_field(l, "list")?,
@@ -286,13 +284,8 @@ fn generate_ops(rng: &mut SplitMix64, steps: usize) -> Vec<ListOp> {
         key: rng.next_u64_below(4) as u8,
         new_key: rng.next_u64_below(4) as u8,
       },
-      | 11 => ListOp::WriteValue {
-        list,
-        target: rng.next_u32(),
-        new_key: rng.next_u64_below(4) as u8,
-        use_index_mut: rng.chance_percent(50),
-      },
-      | 12 | 13 => ListOp::Stranger { list, stranger: rng.next_u32(), variant: rng.next_u64_below(12) as u8 },
+      | 11 => ListOp::WriteValue { list, target: rng.next_u32(), new_key: rng.next_u64_below(4) as u8 },
+      | 12 | 13 => ListOp::Stranger { list, stranger: rng.next_u32(), variant: rng.next_u64_below(10) as u8 },
       | _ => ListOp::PanickingClosure { list, target: rng.next_u32(), variant: rng.next_u64_below(10) as u8 },
     };
     ops.push(op);
@@ -391,7 +384,7 @@ impl Run {
     if backward != reversed {
       return Err(format!("P1 backward order of list {l} at step {}: got {backward:?}, want {reversed:?}", self.step));
     }
-    let read: Vec<Value> = forward.iter().map(|id| list[*id]).collect();
+    let read: Vec<Value> = forward.iter().filter_map(|id| list.get(*id).copied()).collect();
     if read != values {
       return Err(format!("P1 values of list {l} at step {}: got {read:?}, want {values:?}", self.step));
     }
@@ -406,10 +399,10 @@ impl Run {
     }
     for (i, id) in ids.iter().enumerate() {
       let previous = if i == 0 { None } else { Some(ids[i - 1]) };
-      if list.get_previous(*id) != previous {
+      if list.get_previous(*id) != Ok(previous) {
         return Err(format!("P2 previous of {id:?} at step {}", self.step));
       }
-      if list.get_next(*id) != ids.get(i + 1).copied() {
+      if list.get_next(*id) != Ok(ids.get(i + 1).copied()) {
         return Err(format!("P2 next of {id:?} at step {}", self.step));
       }
       if list.get(*id) != Some(&values[i]) {
@@ -449,8 +442,8 @@ impl Run {
         self.find_or_else_insert(list, forward, target, bound, key, new_key)?;
         list
       },
-      | ListOp::WriteValue { list, target, new_key, use_index_mut } => {
-        self.write_value(list, target, new_key, use_index_mut);
+      | ListOp::WriteValue { list, target, new_key } => {
+        self.write_value(list, target, new_key);
         list
       },
       | ListOp::Stranger { list, stranger, variant } => {
@@ -474,7 +467,7 @@ impl Run {
 
   fn remove(&mut self, l: usize, target: u32) -> Result<(), String> {
     let Some(id) = self.live_id(l, target) else { return Ok(()) };
-    let got = self.lists[l].remove(id);
+    let got = self.lists[l].remove(id).map_err(|error| format!("P5 {error} at step {}", self.step))?;
     let i = self.models[l].index_of(id);
     let (_, want) = self.models[l].order.remove(i);
     self.models[l].removed.push(id);
@@ -489,7 +482,8 @@ impl Run {
 
   fn move_to_end(&mut self, l: usize, front: bool, target: u32) -> Result<(), String> {
     let Some(id) = self.live_id(l, target) else { return Ok(()) };
-    let got = if front { self.lists[l].move_to_front(id) } else { self.lists[l].move_to_back(id) };
+    let got = if front { self.lists[l].move_to_front(id) } else { self.lists[l].move_to_back(id) }
+      .map_err(|error| format!("P5 {error} at step {}", self.step))?;
     if got != id {
       return Err(format!("P3 moved id at step {}: got {got:?}, want {id:?}", self.step));
     }
@@ -509,14 +503,15 @@ impl Run {
     expect: Expect,
     at: usize,
     new_key: u8,
-    run: impl FnOnce(&mut DoubleLinkedList<Value>, &mut dyn FnMut() -> Value) -> NodeId,
+    run: impl FnOnce(&mut DoubleLinkedList<Value>, &mut dyn FnMut() -> Value) -> Result<NodeId, DoubleLinkedListError>,
   ) -> Result<(), String> {
     let value = self.fresh_value(new_key);
     let mut calls = 0;
     let got = run(&mut self.lists[l], &mut || {
       calls += 1;
       value
-    });
+    })
+    .map_err(|error| format!("P5 {error} at step {}", self.step))?;
     match expect {
       | Expect::Existing(want) => {
         if got != want {
@@ -545,9 +540,9 @@ impl Run {
     };
     self.insert_or_return(l, expect, at, new_key, |list, new| {
       if front {
-        list.get_first_or_else_prepend(|v| v.0 == key, new)
+        Ok(list.get_first_or_else_prepend(|v| v.0 == key, new))
       } else {
-        list.get_last_or_else_append(|v| v.0 == key, new)
+        Ok(list.get_last_or_else_append(|v| v.0 == key, new))
       }
     })
   }
@@ -618,14 +613,10 @@ impl Run {
     })
   }
 
-  fn write_value(&mut self, l: usize, target: u32, new_key: u8, use_index_mut: bool) {
+  fn write_value(&mut self, l: usize, target: u32, new_key: u8) {
     let Some(id) = self.live_id(l, target) else { return };
     let value = self.fresh_value(new_key);
-    if use_index_mut {
-      self.lists[l][id] = value;
-    } else {
-      *self.lists[l].get_mut(id).expect("a live id") = value;
-    }
+    *self.lists[l].get_mut(id).expect("a live id") = value;
     let i = self.models[l].index_of(id);
     self.models[l].order[i].1 = value;
   }
@@ -639,24 +630,20 @@ impl Run {
       return Err(format!("P5 get_mut of stranger {id:?} returned Some at step {}", self.step));
     }
     let list = &mut self.lists[l];
-    let text = expect_panic(|| match variant % 12 {
-      | 0 => drop(list.remove(id)),
-      | 1 => drop(list.move_to_front(id)),
-      | 2 => drop(list.move_to_back(id)),
-      | 3 => drop(list.get_previous(id)),
-      | 4 => drop(list.get_next(id)),
-      | 5 => drop(list.get_next_or_else_insert(id, |_| true, || (0, 0))),
-      | 6 => drop(list.get_previous_or_else_insert(id, |_| false, || (0, 0))),
-      | 7 => drop(list.find_next_or_else_insert(id, |_| true, |_| false, || (0, 0))),
-      | 8 => drop(list.find_previous_or_else_insert(id, |_| true, |_| false, || (0, 0))),
-      | 9 => {
-        let _read: Value = list[id];
-      },
-      | 10 => list[id] = (0, 0),
-      | _ => drop(list.find_next_or_else_insert(id, |_| false, |_| true, || (0, 0))),
-    });
-    if !text.as_deref().is_some_and(|t| t.contains(ID_PANIC)) {
-      return Err(format!("P5 stranger panic message {text:?} at step {}", self.step));
+    let refused = match variant % 10 {
+      | 0 => list.remove(id).map(drop),
+      | 1 => list.move_to_front(id).map(drop),
+      | 2 => list.move_to_back(id).map(drop),
+      | 3 => list.get_previous(id).map(drop),
+      | 4 => list.get_next(id).map(drop),
+      | 5 => list.get_next_or_else_insert(id, |_| true, || (0, 0)).map(drop),
+      | 6 => list.get_previous_or_else_insert(id, |_| false, || (0, 0)).map(drop),
+      | 7 => list.find_next_or_else_insert(id, |_| true, |_| false, || (0, 0)).map(drop),
+      | 8 => list.find_previous_or_else_insert(id, |_| true, |_| false, || (0, 0)).map(drop),
+      | _ => list.find_next_or_else_insert(id, |_| false, |_| true, || (0, 0)).map(drop),
+    };
+    if refused != Err(DoubleLinkedListError::NodeNotInList) {
+      return Err(format!("P5 stranger answer {refused:?} at step {}", self.step));
     }
     Ok(())
   }
@@ -769,22 +756,18 @@ fn persisted_list_operation_sequence_replays_deterministically() {
   assert_eq!(loaded.sequence(), sample_ops.as_slice());
 }
 
-// F3 of the design review: the foreign id panics and leaves this list as it was.
+// F3 of the design review: the foreign id is refused and leaves this list as it was.
 #[test]
-fn removing_an_id_from_another_list_panics_and_keeps_this_list() {
-  quiet_expected_panics();
+fn removing_an_id_from_another_list_is_an_error_and_keeps_this_list() {
   let mut mine = DoubleLinkedList::new();
   let mut other = DoubleLinkedList::new();
   let foreign = other.append("other");
   let a = mine.append("a");
   let b = mine.append("b");
-  let text = expect_panic(|| {
-    let _removed: &str = mine.remove(foreign);
-  });
-  assert!(text.as_deref().is_some_and(|t| t.contains(ID_PANIC)), "panic message {text:?}");
+  assert_eq!(mine.remove(foreign), Err(DoubleLinkedListError::NodeNotInList));
   // Bounded like `check`, so a cycle fails instead of never ending.
   assert_eq!(mine.forward_iter().take(3).collect::<Vec<_>>(), [a, b]);
   assert_eq!(mine.backward_iter().take(3).collect::<Vec<_>>(), [b, a]);
-  assert_eq!((mine[a], mine[b]), ("a", "b"));
-  assert_eq!(other.forward_iter().map(|id| other[id]).collect::<Vec<_>>(), ["other"]);
+  assert_eq!((mine.get(a), mine.get(b)), (Some(&"a"), Some(&"b")));
+  assert_eq!(other.forward_iter().map(|id| other.get(id)).collect::<Vec<_>>(), [Some(&"other")]);
 }

@@ -18,13 +18,14 @@
 //! callers wait for room and for elements.
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{marker::PhantomData, time::Duration};
+use core::{marker::PhantomData, num::NonZeroUsize, time::Duration};
 
 use fraktor_actor_port::{execution_host, sync::LockFactory, QueueCondition, QueueConditionFactory};
 
 use super::{
-  backing_queue::BackingQueue, drain_target::DrainTarget, snapshot_iterator::BoundedBlockingQueueIterator,
-  tagged::Tagged,
+  backing_queue::BackingQueue, bounded_blocking_queue_error::BoundedBlockingQueueError, drain_target::DrainTarget,
+  priority_backing_queue::PriorityBackingQueue, queue_drain_error::QueueDrainError, queue_offer_error::QueueOfferError,
+  snapshot_iterator::BoundedBlockingQueueIterator, tagged::Tagged,
 };
 use crate::kernel::sync::{Entered, ReentrantCell, Suspended};
 
@@ -54,9 +55,9 @@ mod tests;
 /// while they wait, as Java's `Condition.await` lets go of the lock.
 ///
 /// Pekko throws `IllegalArgumentException`, `NullPointerException`, and
-/// `IllegalStateException` where its callers break its contract. This queue
-/// panics in the same places, and
-/// [`BoundedBlockingQueueIterator::remove`] returns an error.
+/// `IllegalStateException` where its callers break its contract. Here the
+/// types rule out a capacity of zero and a missing backing queue or drain
+/// target, and the calls return an error in the other places.
 pub struct BoundedBlockingQueue<E, B> {
   max_capacity: usize,
   backing: ReentrantCell<B>,
@@ -71,17 +72,17 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// with a lock from `locks` and the conditions `not_empty` and `not_full`
   /// from `conditions`, in that order.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics, as Pekko throws `IllegalArgumentException`, when `backing` is
-  /// `None` (Pekko's `null`), when it holds an element, when `max_capacity`
-  /// is zero, and when it has a limit below `max_capacity`.
+  /// Returns [`BoundedBlockingQueueError::BackingNotEmpty`] when `backing`
+  /// holds an element, and [`BoundedBlockingQueueError::BackingTooSmall`] when
+  /// it has a limit below `max_capacity`.
   pub fn new(
-    max_capacity: usize,
-    backing: Option<B>,
+    max_capacity: NonZeroUsize,
+    backing: B,
     locks: &dyn LockFactory,
     conditions: &dyn QueueConditionFactory,
-  ) -> Self {
+  ) -> Result<Self, BoundedBlockingQueueError> {
     let not_empty = conditions.new_condition();
     let not_full = conditions.new_condition();
     Self::with_conditions(max_capacity, backing, locks, not_empty, not_full)
@@ -91,34 +92,34 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// as a subclass of Pekko's queue overrides `createNotEmptyCondition` and
   /// `createNotFullCondition`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics in the cases [`new`](Self::new) names.
+  /// Returns an error in the cases [`new`](Self::new) names.
   pub fn with_conditions(
-    max_capacity: usize,
-    backing: Option<B>,
+    max_capacity: NonZeroUsize,
+    backing: B,
+    locks: &dyn LockFactory,
+    not_empty: Box<dyn QueueCondition>,
+    not_full: Box<dyn QueueCondition>,
+  ) -> Result<Self, BoundedBlockingQueueError> {
+    if backing.size() != 0 {
+      return Err(BoundedBlockingQueueError::BackingNotEmpty);
+    }
+    if backing.remaining_capacity().is_some_and(|remaining| remaining < max_capacity.get()) {
+      return Err(BoundedBlockingQueueError::BackingTooSmall);
+    }
+    Ok(Self::assemble(max_capacity, backing, locks, not_empty, not_full))
+  }
+
+  fn assemble(
+    max_capacity: NonZeroUsize,
+    backing: B,
     locks: &dyn LockFactory,
     not_empty: Box<dyn QueueCondition>,
     not_full: Box<dyn QueueCondition>,
   ) -> Self {
-    let Some(backing) = backing else {
-      panic!("Backing Queue may not be null");
-    };
-    // The order of the checks is Pekko's, which differs between a backing
-    // queue that is a `BlockingQueue` and one that is not.
-    match backing.remaining_capacity() {
-      | Some(remaining) => {
-        assert!(max_capacity > 0, "requirement failed: maxCapacity must be positive");
-        assert!(backing.size() == 0, "requirement failed: the backing queue must be empty");
-        assert!(remaining >= max_capacity, "requirement failed: the backing queue must have room for maxCapacity");
-      },
-      | None => {
-        assert!(backing.size() == 0, "requirement failed: the backing queue must be empty");
-        assert!(max_capacity > 0, "requirement failed: maxCapacity must be positive");
-      },
-    }
     Self {
-      max_capacity,
+      max_capacity: max_capacity.get(),
       backing: ReentrantCell::new(locks.new_lock(), "BoundedBlockingQueue::backing", backing),
       not_empty,
       not_full,
@@ -176,20 +177,31 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
     (held, remaining.saturating_sub(taken))
   }
 
+  // Adds `element` to a queue that has room, and wakes a caller waiting for
+  // an element.
+  fn insert(&self, held: &Entered<'_, B>, element: E) -> Result<(), QueueOfferError<E>> {
+    // The offer ends its borrow here, before the signal: a condition may call
+    // the queue again.
+    let offered = held.borrow().offer(Tagged::new(element));
+    offered.map_err(|refused| QueueOfferError::Refused(refused.into_element()))?;
+    self.not_empty.signal();
+    Ok(())
+  }
+
   /// Adds `element`, waiting for room as long as the queue is full
   /// (`put`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the backing queue refuses the element although it is not
-  /// full (Pekko's `require(backing.offer(e))`).
-  pub fn put(&self, element: E) {
+  /// Returns [`QueueOfferError::Refused`] with `element` when the backing
+  /// queue refuses it although the queue is not full (Pekko's
+  /// `require(backing.offer(e))`). It never returns
+  /// [`QueueOfferError::Full`].
+  pub fn put(&self, element: E) -> Result<(), QueueOfferError<E>> {
     let mut held = self.hold();
     loop {
       if held.borrow_ref().size() < self.max_capacity {
-        assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
-        self.not_empty.signal();
-        return;
+        return self.insert(&held, element);
       }
       held.assert_can_suspend();
       let ticket = self.not_full.enroll();
@@ -202,20 +214,21 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// Takes the head, waiting for an element as long as the queue is empty
   /// (`take`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the backing queue says it is not empty but gives no element
-  /// (Pekko's `require(e ne null)`).
-  pub fn take(&self) -> E {
+  /// Returns [`BoundedBlockingQueueError::BackingGaveNoElement`] when the
+  /// backing queue says it is not empty but gives no element (Pekko's
+  /// `require(e ne null)`).
+  pub fn take(&self) -> Result<E, BoundedBlockingQueueError> {
     let mut held = self.hold();
     loop {
       if !held.borrow_ref().is_empty() {
         let Some(tagged) = held.borrow().poll() else {
-          panic!("requirement failed: a backing queue that is not empty gives an element");
+          return Err(BoundedBlockingQueueError::BackingGaveNoElement);
         };
         let element = tagged.into_element();
         self.not_full.signal();
-        return element;
+        return Ok(element);
       }
       held.assert_can_suspend();
       let ticket = self.not_empty.enroll();
@@ -230,20 +243,15 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   ///
   /// # Errors
   ///
-  /// Returns `element` when the queue is full.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the backing queue refuses the element although it is not
-  /// full.
-  pub fn offer(&self, element: E) -> Result<(), E> {
+  /// Returns `element` in [`QueueOfferError::Full`] when the queue is full,
+  /// and in [`QueueOfferError::Refused`] when the backing queue refuses it
+  /// although the queue is not full.
+  pub fn offer(&self, element: E) -> Result<(), QueueOfferError<E>> {
     let held = self.hold();
     if held.borrow_ref().size() == self.max_capacity {
-      return Err(element);
+      return Err(QueueOfferError::Full(element));
     }
-    assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
-    self.not_empty.signal();
-    Ok(())
+    self.insert(&held, element)
   }
 
   /// Adds `element`, waiting for room for at most `timeout`, and hands it
@@ -251,24 +259,18 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   ///
   /// # Errors
   ///
-  /// Returns `element` when the queue is still full when `timeout` has
-  /// passed.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the backing queue refuses the element although it is not
-  /// full.
-  pub fn offer_timeout(&self, element: E, timeout: Duration) -> Result<(), E> {
+  /// Returns `element` in [`QueueOfferError::Full`] when the queue is still
+  /// full when `timeout` has passed, and in [`QueueOfferError::Refused`] when
+  /// the backing queue refuses it although the queue is not full.
+  pub fn offer_timeout(&self, element: E, timeout: Duration) -> Result<(), QueueOfferError<E>> {
     let mut remaining = timeout;
     let mut held = self.hold();
     loop {
       if held.borrow_ref().size() < self.max_capacity {
-        assert!(held.borrow().offer(Tagged::new(element)), "requirement failed: the backing queue refused an element");
-        self.not_empty.signal();
-        return Ok(());
+        return self.insert(&held, element);
       }
       if remaining.is_zero() {
-        return Err(element);
+        return Err(QueueOfferError::Full(element));
       }
       held.assert_can_suspend();
       let ticket = self.not_full.enroll();
@@ -388,12 +390,16 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// Moves every element into `target`, head first, and returns how many it
   /// moved (`drainTo(c)`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `target` is `None` (Pekko's `null`, a
-  /// `NullPointerException`), and when its storage is this queue or its
-  /// backing queue (an `IllegalArgumentException`).
-  pub fn drain_to(&self, target: Option<&mut dyn DrainTarget<E>>) -> usize {
+  /// Returns [`QueueDrainError::IntoItself`] or
+  /// [`QueueDrainError::IntoBackingQueue`] when the storage of `target` is
+  /// this queue or its backing queue, and moves nothing. Returns
+  /// [`QueueDrainError::TargetRefused`] with the element that `target`
+  /// refuses: that element has left the queue, the ones before it are in
+  /// `target`, and the callers waiting for room are not woken, as in Pekko,
+  /// where the exception leaves `drainTo` before `notFull.signalAll()`.
+  pub fn drain_to(&self, target: &mut dyn DrainTarget<E>) -> Result<usize, QueueDrainError<E>> {
     self.drain_to_max(target, usize::MAX)
   }
 
@@ -401,37 +407,36 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   /// returns how many it moved (`drainTo(c, maxElements)`). Wakes every
   /// caller waiting for room when it moved any.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics in the cases [`drain_to`](Self::drain_to) names.
-  pub fn drain_to_max(&self, target: Option<&mut dyn DrainTarget<E>>, max_elements: usize) -> usize {
-    let Some(target) = target else {
-      panic!("drainTo: the target collection may not be null");
-    };
-    assert!(
-      target.storage_address() != (self as *const Self).cast(),
-      "drainTo: the target collection may not be the queue itself"
-    );
+  /// Returns an error in the cases [`drain_to`](Self::drain_to) names.
+  pub fn drain_to_max(
+    &self,
+    target: &mut dyn DrainTarget<E>,
+    max_elements: usize,
+  ) -> Result<usize, QueueDrainError<E>> {
+    if target.storage_address() == (self as *const Self).cast() {
+      return Err(QueueDrainError::IntoItself);
+    }
     let held = self.hold();
-    assert!(
-      target.storage_address() != held.borrow_ref().storage_address(),
-      "drainTo: the target collection may not be the backing queue"
-    );
+    if target.storage_address() == held.borrow_ref().storage_address() {
+      return Err(QueueDrainError::IntoBackingQueue);
+    }
     if max_elements == 0 {
-      return 0;
+      return Ok(0);
     }
     let mut drained = 0;
     while drained < max_elements {
       let Some(element) = held.borrow().poll().map(Tagged::into_element) else {
         break;
       };
-      target.add(element);
+      target.add(element).map_err(QueueDrainError::TargetRefused)?;
       drained += 1;
     }
     if drained > 0 {
       self.not_full.signal_all();
     }
-    drained
+    Ok(drained)
   }
 
   /// Returns whether every one of `items` equals some element
@@ -570,12 +575,29 @@ impl<E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueue<E, B> {
   }
 }
 
+impl<E: Ord> BoundedBlockingQueue<E, PriorityBackingQueue<Tagged<E>>> {
+  /// Creates a queue of at most `max_capacity` elements around a new priority
+  /// queue, stable or not. A new priority queue is empty and has no limit, so
+  /// none of the errors of [`new`](Self::new) can occur.
+  pub(crate) fn prioritized(
+    max_capacity: NonZeroUsize,
+    stable: bool,
+    locks: &dyn LockFactory,
+    conditions: &dyn QueueConditionFactory,
+  ) -> Self {
+    let backing = if stable { PriorityBackingQueue::stable() } else { PriorityBackingQueue::new() };
+    let not_empty = conditions.new_condition();
+    let not_full = conditions.new_condition();
+    Self::assemble(max_capacity, backing, locks, not_empty, not_full)
+  }
+}
+
 /// A queue as the target of a drain adds with `offer`, as Java's
 /// `AbstractQueue.add` does, so that `drain_to` can be handed the queue
 /// itself, which it refuses.
 impl<E, B: BackingQueue<Tagged<E>>> DrainTarget<E> for &BoundedBlockingQueue<E, B> {
-  fn add(&mut self, element: E) {
-    assert!(self.offer(element).is_ok(), "Queue full");
+  fn add(&mut self, element: E) -> Result<(), E> {
+    self.offer(element).map_err(QueueOfferError::into_element)
   }
 
   fn storage_address(&self) -> *const () {

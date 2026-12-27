@@ -75,13 +75,11 @@
 use std::collections::HashMap;
 
 use fraktor_actor_kernel::kernel::collections::frequency_sketch::{
-  FastFrequencySketch, FastFrequencySketchSettings, FrequencySketch, FrequencySketchSettings,
+  FastFrequencySketch, FastFrequencySketchSettings, FrequencySketch, FrequencySketchError, FrequencySketchSettings,
 };
 
 // `java.util.Random`, which `scala.util.Random(seed)` wraps.
 use core::cell::RefCell;
-use std::panic::catch_unwind;
-use std::panic::AssertUnwindSafe;
 struct JavaRandom {
   seed: u64,
 }
@@ -160,11 +158,11 @@ impl ZipfianGenerator {
 }
 
 fn sketch(settings: FrequencySketchSettings) -> FrequencySketch<str> {
-  FrequencySketch::new(100, settings)
+  FrequencySketch::new(100, settings).expect("valid settings")
 }
 
 fn fast_sketch(settings: FastFrequencySketchSettings) -> FastFrequencySketch<str> {
-  FastFrequencySketch::new(100, settings)
+  FastFrequencySketch::new(100, settings).expect("valid settings")
 }
 
 // The original's `frequencies1.zip(frequencies2).foldLeft(0) { ... f2 == f1 / 2 ... }`.
@@ -471,7 +469,8 @@ fn frequency_sketch_allow_depth_to_be_configured() {
   let mut sketch = FrequencySketch::<str>::new(
     1,
     FrequencySketchSettings { width_multiplier: 1, counter_bits: 64, depth: 1, ..Default::default() },
-  );
+  )
+  .expect("valid settings");
   sketch.increment("foo");
   sketch.increment("bar");
   assert_eq!(sketch.frequency("foo"), 2);
@@ -482,23 +481,19 @@ fn frequency_sketch_allow_depth_to_be_configured() {
 #[test]
 fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int() {
   // capacity > 536,870,912 with default widthMultiplier=4: ceilingPowerOfTwo gives 2^30=1073741824, times 4 overflows
-  assert!(
-    panic_text(|| FrequencySketch::<str>::new(536_870_913, FrequencySketchSettings::default()))
-      .starts_with("requirement failed: computed width ("),
-    "the width overflows Int.MaxValue"
+  assert_eq!(
+    FrequencySketch::<str>::new(536_870_913, FrequencySketchSettings::default()).err(),
+    Some(FrequencySketchError::WidthTooLarge { width: 4_294_967_296 })
   );
 }
 
 // "reject capacity that would cause width to overflow Int with custom widthMultiplier"
 #[test]
 fn frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_custom_width_multiplier() {
-  assert!(
-    panic_text(|| FrequencySketch::<str>::new(
-      100,
-      FrequencySketchSettings { width_multiplier: i32::MAX, ..Default::default() }
-    ))
-    .starts_with("requirement failed: computed width ("),
-    "the width overflows Int.MaxValue"
+  assert_eq!(
+    FrequencySketch::<str>::new(100, FrequencySketchSettings { width_multiplier: i32::MAX, ..Default::default() })
+      .err(),
+    Some(FrequencySketchError::WidthTooLarge { width: 274_877_906_816 })
   );
 }
 
@@ -608,33 +603,21 @@ fn fast_frequency_sketch_compare_frequencies_for_random_zipfian_distribution_wit
 #[test]
 fn fast_frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int() {
   // capacity > 536,870,912 with default widthMultiplier=4: ceilingPowerOfTwo gives 2^30=1073741824, times 4 overflows
-  assert!(
-    panic_text(|| FastFrequencySketch::<str>::new(536_870_913, FastFrequencySketchSettings::default()))
-      .starts_with("requirement failed: computed width ("),
-    "the width overflows Int.MaxValue"
+  assert_eq!(
+    FastFrequencySketch::<str>::new(536_870_913, FastFrequencySketchSettings::default()).err(),
+    Some(FrequencySketchError::WidthTooLarge { width: 4_294_967_296 })
   );
 }
 
 // "reject capacity that would cause width to overflow Int with custom widthMultiplier"
 #[test]
 fn fast_frequency_sketch_reject_capacity_that_would_cause_width_to_overflow_int_with_custom_width_multiplier() {
-  assert!(
-    panic_text(|| FastFrequencySketch::<str>::new(
+  assert_eq!(
+    FastFrequencySketch::<str>::new(
       100,
       FastFrequencySketchSettings { width_multiplier: i32::MAX, ..Default::default() },
-    ))
-    .starts_with("requirement failed: computed width ("),
-    "the width overflows Int.MaxValue"
+    )
+    .err(),
+    Some(FrequencySketchError::WidthTooLarge { width: 274_877_906_816 })
   );
-}
-
-/// Returns the text of the panic `body` raises, as `an[IllegalArgumentException]
-/// should be thrownBy` reads the exception the original throws.
-fn panic_text<R>(body: impl FnOnce() -> R) -> String {
-  let payload = catch_unwind(AssertUnwindSafe(body)).err().expect("the settings are refused");
-  payload
-    .downcast_ref::<String>()
-    .cloned()
-    .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_string()))
-    .expect("the panic carries text")
 }

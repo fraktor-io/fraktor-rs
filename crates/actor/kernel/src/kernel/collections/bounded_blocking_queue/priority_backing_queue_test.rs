@@ -24,7 +24,7 @@ use core::iter;
 fn queue_of(values: &[u32]) -> PriorityBackingQueue<u32> {
   let mut queue = PriorityBackingQueue::stable();
   for value in values {
-    assert!(queue.offer(*value));
+    assert_eq!(queue.offer(*value), Ok(()));
   }
   queue
 }

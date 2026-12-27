@@ -18,7 +18,7 @@
 //! sender wait for room.
 
 use alloc::{boxed::Box, vec::Vec};
-use core::{cmp::Ordering, time::Duration};
+use core::{cmp::Ordering, num::NonZeroUsize, time::Duration};
 
 use fraktor_actor_port::{sync::LockFactory, QueueConditionFactory};
 
@@ -85,36 +85,27 @@ impl Ord for PrioritizedEnvelope {
 impl BoundedPriorityQueue {
   /// Creates the queue of a `BoundedPriorityMailbox`: messages of the same
   /// priority leave in no particular order.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `capacity` is zero, as Pekko's `BoundedBlockingQueue`
-  /// refuses a capacity of zero.
   pub fn new(
     priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static,
-    capacity: usize,
+    capacity: NonZeroUsize,
     push_time_out: Duration,
     locks: &dyn LockFactory,
     conditions: &dyn QueueConditionFactory,
   ) -> Self {
-    let queue = BoundedBlockingQueue::new(capacity, Some(PriorityBackingQueue::new()), locks, conditions);
+    let queue = BoundedBlockingQueue::prioritized(capacity, false, locks, conditions);
     Self { priority: Box::new(priority), push_time_out, queue }
   }
 
   /// Creates the queue of a `BoundedStablePriorityMailbox`: messages of the
   /// same priority leave in the order they came.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `capacity` is zero.
   pub fn new_stable(
     priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static,
-    capacity: usize,
+    capacity: NonZeroUsize,
     push_time_out: Duration,
     locks: &dyn LockFactory,
     conditions: &dyn QueueConditionFactory,
   ) -> Self {
-    let queue = BoundedBlockingQueue::new(capacity, Some(PriorityBackingQueue::stable()), locks, conditions);
+    let queue = BoundedBlockingQueue::prioritized(capacity, true, locks, conditions);
     Self { priority: Box::new(priority), push_time_out, queue }
   }
 }
@@ -130,7 +121,7 @@ impl MessageQueue for BoundedPriorityQueue {
   fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
     let priority = envelope.priority();
     let envelope = envelope.into_envelope();
-    self.queue.offer(PrioritizedEnvelope { priority, envelope }).map_err(|refused| refused.envelope)
+    self.queue.offer(PrioritizedEnvelope { priority, envelope }).map_err(|refused| refused.into_element().envelope)
   }
 
   fn wait_for_room(&self, spent: &mut Duration) -> bool {

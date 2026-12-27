@@ -30,6 +30,8 @@
 
 //! The validated size of a sketch counter.
 
+use super::FrequencySketchError;
+
 // The size of one counter in bits: 2, 4, 8, 16, 32 or 64. Counters are packed
 // into 64-bit words, so the size divides 64.
 #[derive(Clone, Copy)]
@@ -41,11 +43,11 @@ impl CounterBits {
   // The four-bit counters of the fixed-shape sketch.
   pub(super) const FOUR: Self = Self { bits: 4 };
 
-  // Panics as the original's `require` throws `IllegalArgumentException`.
-  pub(super) const fn parse(counter_bits: i32) -> Self {
+  // Refuses what the original's `require` refuses.
+  pub(super) const fn parse(counter_bits: i32) -> Result<Self, FrequencySketchError> {
     match counter_bits {
-      | 2 | 4 | 8 | 16 | 32 | 64 => Self { bits: counter_bits as u32 },
-      | _ => panic!("requirement failed: counterBits must be 2, 4, 8, 16, 32, or 64 bits"),
+      | 2 | 4 | 8 | 16 | 32 | 64 => Ok(Self { bits: counter_bits as u32 }),
+      | _ => Err(FrequencySketchError::InvalidCounterBits { counter_bits }),
     }
   }
 

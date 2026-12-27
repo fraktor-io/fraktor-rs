@@ -17,6 +17,7 @@
 // Ported from Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f):
 // actor-tests/src/test/scala/org/apache/pekko/dispatch/PriorityDispatcherSpec.scala
 
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -65,7 +66,14 @@ struct Bounded;
 
 impl MessageQueueFactory for Bounded {
   fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
-    Arc::new(BoundedPriorityQueue::new(priority, 1000, Duration::from_secs(10), locks, &CondvarQueueConditionFactory))
+    let capacity = NonZeroUsize::new(1000).expect("a positive capacity");
+    Arc::new(BoundedPriorityQueue::new(
+      priority,
+      capacity,
+      Duration::from_secs(10),
+      locks,
+      &CondvarQueueConditionFactory,
+    ))
   }
 }
 

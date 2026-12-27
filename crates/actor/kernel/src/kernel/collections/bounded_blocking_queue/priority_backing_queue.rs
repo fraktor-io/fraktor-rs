@@ -95,11 +95,11 @@ impl<E: Ord> Default for PriorityBackingQueue<E> {
 }
 
 impl<E: Ord> BackingQueue<E> for PriorityBackingQueue<E> {
-  fn offer(&mut self, element: E) -> bool {
+  fn offer(&mut self, element: E) -> Result<(), E> {
     let seq = if self.stable { self.next_seq } else { 0 };
     self.next_seq = self.next_seq.wrapping_add(1);
     self.entries.push(Reverse(Ranked { element, seq }));
-    true
+    Ok(())
   }
 
   fn poll(&mut self) -> Option<E> {

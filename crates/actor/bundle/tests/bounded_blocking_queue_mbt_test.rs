@@ -52,7 +52,8 @@ use fraktor_actor_port::{ConditionTicket, QueueCondition, QueueConditionFactory}
 use serde::Deserialize;
 
 use std::mem;
-const CAPACITY: usize = 2;
+use std::num::NonZeroUsize;
+const CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 // How long the replay waits for the threads to settle.
 const SETTLE: Duration = Duration::from_secs(5);
 
@@ -318,11 +319,12 @@ impl<B: Backing> World<B> {
     let not_full = Arc::new(CountingCondition::default());
     let queue = BoundedBlockingQueue::with_conditions(
       CAPACITY,
-      Some(B::empty()),
+      B::empty(),
       &SpinLockFactory,
       Box::new(Shared(Arc::clone(&not_empty))),
       Box::new(Shared(Arc::clone(&not_full))),
-    );
+    )
+    .expect("a new backing queue is empty");
     Self {
       queue: Arc::new(queue),
       not_empty,
@@ -351,7 +353,7 @@ impl<B: Backing> World<B> {
           value,
           false,
           thread::spawn(move || {
-            queue.put(Value(value));
+            queue.put(Value(value)).expect("the backing queue takes every element");
             None
           }),
         ));
@@ -371,7 +373,7 @@ impl<B: Backing> World<B> {
         let taker = self.next_taker;
         self.next_taker += 1;
         let queue = Arc::clone(&self.queue);
-        self.takers.push((taker, false, thread::spawn(move || (false, Some(queue.take().0)))));
+        self.takers.push((taker, false, thread::spawn(move || (false, Some(queue.take().expect("an element").0)))));
       },
       | "pollTimeout" => {
         let taker = self.next_taker;
@@ -418,10 +420,10 @@ impl<B: Backing> World<B> {
     let mut target = Vec::new();
     match max_elements {
       | Some(max) => {
-        let _count = self.queue.drain_to_max(Some(&mut target), max);
+        self.queue.drain_to_max(&mut target, max).expect("a vector takes every element");
       },
       | None => {
-        let _count = self.queue.drain_to(Some(&mut target));
+        self.queue.drain_to(&mut target).expect("a vector takes every element");
       },
     }
     self.last_drained = target.into_iter().map(|value| value.0).collect();

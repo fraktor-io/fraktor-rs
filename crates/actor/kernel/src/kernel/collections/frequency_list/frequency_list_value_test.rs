@@ -22,7 +22,7 @@ use core::{
   time::Duration,
 };
 
-use super::FrequencyList;
+use super::{FrequencyList, FrequencyListError};
 use fraktor_actor_port::Clock;
 
 // Reports whole seconds, the same shape `recency_list_value_test.rs` uses.
@@ -60,49 +60,27 @@ fn a_value_updated_exactly_at_the_boundary_stays_for_both_windows() {
   // now = 18, d = 5s, so the boundary is 13. "oldest" at 10 is strictly older
   // and is removed; "boundary" at 13 stays; "recent" at 15 stays.
   clock.0.store(18, Ordering::SeqCst);
-  assert_eq!(list.remove_overall_least_recent_outside(Duration::from_secs(5)), vec!["oldest"]);
+  assert_eq!(list.remove_overall_least_recent_outside(Duration::from_secs(5)), Ok(vec!["oldest"]));
   assert_eq!(list.overall_least_to_most_recent().copied().collect::<Vec<_>>(), vec!["boundary", "recent"]);
 
   // now = 18, d = 3s, so the boundary is 15. "recent" at 15 is not strictly
   // within, "boundary" at 13 is not either, so nothing is removed.
-  assert_eq!(list.remove_overall_most_recent_within(Duration::from_secs(3)), Vec::<&str>::new());
+  assert_eq!(list.remove_overall_most_recent_within(Duration::from_secs(3)), Ok(Vec::<&str>::new()));
   assert_eq!(list.overall_least_to_most_recent().copied().collect::<Vec<_>>(), vec!["boundary", "recent"]);
 }
 
+// Pekko throws `UnsupportedOperationException` (FrequencyList.scala:172,177,182,188).
 #[test]
-#[should_panic(expected = "overall recency is not enabled")]
-fn removing_the_overall_least_recent_without_a_clock_panics() {
+fn removing_by_overall_recency_without_a_clock_is_an_error_and_keeps_the_list() {
   let mut list = FrequencyList::<&str>::empty(false);
   list.update("a");
+  let refused = Err(FrequencyListError::OverallRecencyNotEnabled);
 
-  list.remove_overall_least_recent(1);
-}
-
-#[test]
-#[should_panic(expected = "overall recency is not enabled")]
-fn removing_the_overall_most_recent_without_a_clock_panics() {
-  let mut list = FrequencyList::<&str>::empty(false);
-  list.update("a");
-
-  list.remove_overall_most_recent(1);
-}
-
-#[test]
-#[should_panic(expected = "overall recency is not enabled")]
-fn removing_the_overall_least_recent_outside_a_window_without_a_clock_panics() {
-  let mut list = FrequencyList::<&str>::empty(false);
-  list.update("a");
-
-  list.remove_overall_least_recent_outside(Duration::from_secs(1));
-}
-
-#[test]
-#[should_panic(expected = "overall recency is not enabled")]
-fn removing_the_overall_most_recent_within_a_window_without_a_clock_panics() {
-  let mut list = FrequencyList::<&str>::empty(false);
-  list.update("a");
-
-  list.remove_overall_most_recent_within(Duration::from_secs(1));
+  assert_eq!(list.remove_overall_least_recent(1), refused);
+  assert_eq!(list.remove_overall_most_recent(1), refused);
+  assert_eq!(list.remove_overall_least_recent_outside(Duration::from_secs(1)), refused);
+  assert_eq!(list.remove_overall_most_recent_within(Duration::from_secs(1)), refused);
+  assert_eq!(list.least_to_most_frequent().copied().collect::<Vec<_>>(), vec!["a"]);
 }
 
 // A value that the list orders and looks up by `id` alone.
@@ -156,7 +134,8 @@ fn updating_a_held_value_keeps_the_value_first_added() {
   assert_eq!(labels(list.remove_most_frequent(1).iter()), vec!["old"]);
 
   let mut list_for_overall = keyed_list_with_an_equal_update();
-  assert_eq!(labels(list_for_overall.remove_overall_most_recent(1).iter()), vec!["old"]);
+  let removed = list_for_overall.remove_overall_most_recent(1).expect("the list has a clock");
+  assert_eq!(labels(removed.iter()), vec!["old"]);
 
   // The held value also survives another move after the equal update.
   list.update(Keyed { id: 8, label: "newer" });

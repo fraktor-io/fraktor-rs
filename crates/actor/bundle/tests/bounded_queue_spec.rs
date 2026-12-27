@@ -415,6 +415,7 @@ mod bounded_blocking_queue {
   use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
   use std::collections::VecDeque;
+  use std::num::NonZeroUsize;
   use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
   use std::sync::{Arc, Mutex, MutexGuard};
   use std::thread;
@@ -423,10 +424,11 @@ mod bounded_blocking_queue {
 
   use fraktor_actor_adaptor_std::condvar::{CondvarQueueCondition, CondvarQueueConditionFactory};
   use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
-    BackingQueue, BoundedBlockingQueue, DrainTarget, QueueIteratorError, Tagged,
+    BackingQueue, BoundedBlockingQueue, BoundedBlockingQueueError, DrainTarget, QueueDrainError, QueueIteratorError,
+    QueueOfferError, Tagged,
   };
   use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
-  use fraktor_actor_port::{ConditionTicket, QueueCondition};
+  use fraktor_actor_port::{sync::LockFactory, ConditionTicket, QueueCondition, QueueConditionFactory};
 
   // The original's `QueueTestEvents`.
   #[derive(Clone, Debug, PartialEq, Eq)]
@@ -463,15 +465,15 @@ mod bounded_blocking_queue {
     // The original's `backingQueue.offer(..)` from the test.
     fn offer_directly(&self, element: &str) {
       let mut handle = self.clone();
-      assert!(BackingQueue::offer(&mut handle, Tagged::new(String::from(element))));
+      BackingQueue::offer(&mut handle, Tagged::new(String::from(element))).expect("the backing list has no limit");
     }
   }
 
   impl BackingQueue<Tagged<String>> for TestBackingQueue {
-    fn offer(&mut self, element: Tagged<String>) -> bool {
+    fn offer(&mut self, element: Tagged<String>) -> Result<(), Tagged<String>> {
       record(&self.events, QueueEvent::Offer(element.element().clone()));
       self.elements().push_back(element);
-      true
+      Ok(())
     }
 
     fn poll(&mut self) -> Option<Tagged<String>> {
@@ -516,8 +518,8 @@ mod bounded_blocking_queue {
   // The backing queue as a collection to drain to, the original's
   // `queue.drainTo(backingQueue)`.
   impl DrainTarget<String> for TestBackingQueue {
-    fn add(&mut self, element: String) {
-      assert!(BackingQueue::offer(self, Tagged::new(element)));
+    fn add(&mut self, element: String) -> Result<(), String> {
+      BackingQueue::offer(self, Tagged::new(element)).map_err(Tagged::into_element)
     }
 
     fn storage_address(&self) -> *const () {
@@ -533,8 +535,11 @@ mod bounded_blocking_queue {
   }
 
   impl BackingQueue<Tagged<String>> for LimitedBackingQueue {
-    fn offer(&mut self, element: Tagged<String>) -> bool {
-      self.elements.len() < self.limit && BackingQueue::offer(&mut self.elements, element)
+    fn offer(&mut self, element: Tagged<String>) -> Result<(), Tagged<String>> {
+      if self.elements.len() >= self.limit {
+        return Err(element);
+      }
+      BackingQueue::offer(&mut self.elements, element)
     }
 
     fn poll(&mut self) -> Option<Tagged<String>> {
@@ -740,12 +745,13 @@ mod bounded_blocking_queue {
     let not_full = TestCondition::new(&events, QueueEvent::SignalNotFull, QueueEvent::AwaitNotFull);
     let backing = TestBackingQueue { events: Arc::clone(&events), elements: Arc::new(Mutex::new(VecDeque::new())) };
     let queue = BoundedBlockingQueue::with_conditions(
-      max_capacity,
-      Some(backing.clone()),
+      capacity(max_capacity),
+      backing.clone(),
       &SpinLockFactory,
       Box::new(SharedCondition(Arc::clone(&not_empty))),
       Box::new(SharedCondition(Arc::clone(&not_full))),
-    );
+    )
+    .expect("a new backing queue is empty");
     TestContext { queue: Arc::new(queue), events, not_empty, not_full, backing }
   }
 
@@ -808,45 +814,54 @@ mod bounded_blocking_queue {
     thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(50)));
   }
 
+  fn capacity(max_capacity: usize) -> NonZeroUsize {
+    NonZeroUsize::new(max_capacity).expect("a positive capacity")
+  }
+
+  type StringBacking = VecDeque<Tagged<String>>;
+
+  // The constructor, by its type: a capacity that is not zero, and a backing
+  // queue that is not an `Option`.
+  const CONSTRUCTOR: fn(
+    NonZeroUsize,
+    StringBacking,
+    &dyn LockFactory,
+    &dyn QueueConditionFactory,
+  ) -> Result<BoundedBlockingQueue<String, StringBacking>, BoundedBlockingQueueError> = BoundedBlockingQueue::new;
+
   // Constructor must: not accept a null backing Queue
+  //
+  // There is no null, and the type of `CONSTRUCTOR` takes the queue itself.
   #[test]
-  #[should_panic(expected = "Backing Queue may not be null")]
   fn constructor_does_not_accept_a_none_backing_queue() {
-    drop(BoundedBlockingQueue::<String, VecDeque<Tagged<String>>>::new(
-      10,
-      None,
-      &SpinLockFactory,
-      &CondvarQueueConditionFactory,
-    ));
+    let queue = CONSTRUCTOR(capacity(10), VecDeque::new(), &SpinLockFactory, &CondvarQueueConditionFactory);
+    assert_eq!(queue.map(|queue| queue.max_capacity()), Ok(10));
   }
 
   // Constructor must: not accept a non-empty backing Queue
   #[test]
-  #[should_panic(expected = "the backing queue must be empty")]
   fn constructor_does_not_accept_a_non_empty_backing_queue() {
-    let mut list = VecDeque::new();
-    list.push_back(Tagged::new(hello()));
-    drop(BoundedBlockingQueue::new(10, Some(list), &SpinLockFactory, &CondvarQueueConditionFactory));
+    let list = VecDeque::from([Tagged::new(hello())]);
+    let refused = CONSTRUCTOR(capacity(10), list, &SpinLockFactory, &CondvarQueueConditionFactory);
+    assert_eq!(refused.err(), Some(BoundedBlockingQueueError::BackingNotEmpty));
   }
 
   // Constructor must: get a positive maxCapacity
+  //
+  // The capacity type of `CONSTRUCTOR` has no zero.
   #[test]
-  #[should_panic(expected = "maxCapacity must be positive")]
   fn constructor_gets_a_positive_max_capacity() {
-    drop(BoundedBlockingQueue::<String, _>::new(
-      0,
-      Some(VecDeque::new()),
-      &SpinLockFactory,
-      &CondvarQueueConditionFactory,
-    ));
+    assert_eq!(NonZeroUsize::new(0), None);
+    let smallest = CONSTRUCTOR(NonZeroUsize::MIN, VecDeque::new(), &SpinLockFactory, &CondvarQueueConditionFactory);
+    assert_eq!(smallest.map(|queue| queue.max_capacity()), Ok(1));
   }
 
   // Constructor must: not accept a backing queue with lower capacity
   #[test]
-  #[should_panic(expected = "the backing queue must have room for maxCapacity")]
   fn constructor_does_not_accept_a_backing_queue_with_lower_capacity() {
     let backing = LimitedBackingQueue { elements: VecDeque::new(), limit: 1 };
-    drop(BoundedBlockingQueue::new(2, Some(backing), &SpinLockFactory, &CondvarQueueConditionFactory));
+    let refused = BoundedBlockingQueue::new(capacity(2), backing, &SpinLockFactory, &CondvarQueueConditionFactory);
+    assert_eq!(refused.err(), Some(BoundedBlockingQueueError::BackingTooSmall));
   }
 
   // remainingCapacity must: check the backing queue size
@@ -862,7 +877,7 @@ mod bounded_blocking_queue {
   #[test]
   fn put_signals_not_empty_when_an_element_is_inserted() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     context.assert_events_contain(&QueueEvent::SignalNotEmpty);
   }
 
@@ -871,7 +886,7 @@ mod bounded_blocking_queue {
   fn take_blocks_when_the_queue_is_empty() {
     let context = new_bounded_blocking_queue(1);
     let queue = Arc::clone(&context.queue);
-    let take = Pending::start(move || queue.take());
+    let take = Pending::start(move || queue.take().expect("an element"));
     take.must_block_for(Duration::from_millis(100));
     settle();
     context.assert_events_contain(&QueueEvent::AwaitNotEmpty);
@@ -883,10 +898,10 @@ mod bounded_blocking_queue {
   fn take_blocks_until_the_backing_queue_is_non_empty() {
     let context = new_bounded_blocking_queue(1);
     let queue = Arc::clone(&context.queue);
-    let take = Pending::start(move || queue.take());
+    let take = Pending::start(move || queue.take().expect("an element"));
     settle();
     take.assert_not_completed();
-    context.queue.put(String::from("a"));
+    context.queue.put(String::from("a")).expect("the queue has room");
     assert_eq!(take.result(), "a");
     context.assert_events_in_sequence(&[
       QueueEvent::AwaitNotEmpty,
@@ -900,7 +915,7 @@ mod bounded_blocking_queue {
   fn take_checks_the_backing_queue_size_before_polling() {
     let context = new_bounded_blocking_queue(1);
     let queue = Arc::clone(&context.queue);
-    let take = Pending::start(move || queue.take());
+    let take = Pending::start(move || queue.take().expect("an element"));
     context.not_empty.await_enrolled(1);
     settle();
     take.assert_not_completed();
@@ -947,7 +962,7 @@ mod bounded_blocking_queue {
   #[test]
   fn poll_signals_not_empty_when_an_element_is_removed() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     assert_eq!(context.queue.poll(), Some(hello()));
     context.assert_events_contain(&QueueEvent::SignalNotEmpty);
   }
@@ -1010,7 +1025,7 @@ mod bounded_blocking_queue {
     context.not_empty.advance_time(Duration::from_millis(99));
     settle();
     poll.assert_not_completed();
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     assert_eq!(poll.result(), Some(hello()));
     context.assert_events_in_sequence(&[QueueEvent::AwaitNotEmpty, QueueEvent::SignalNotEmpty, QueueEvent::Poll]);
   }
@@ -1026,7 +1041,7 @@ mod bounded_blocking_queue {
   #[test]
   fn remove_returns_false_when_the_queue_does_not_contain_the_element() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(String::from("H3llo"));
+    context.queue.put(String::from("H3llo")).expect("the queue has room");
     assert!(!context.queue.remove(&hello()));
   }
 
@@ -1034,7 +1049,7 @@ mod bounded_blocking_queue {
   #[test]
   fn remove_returns_true_if_the_element_was_removed() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     assert!(context.queue.remove(&hello()));
   }
 
@@ -1042,7 +1057,7 @@ mod bounded_blocking_queue {
   #[test]
   fn remove_signals_not_full_when_an_element_is_removed() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     assert!(context.queue.remove(&hello()));
     context.assert_events_contain(&QueueEvent::SignalNotFull);
   }
@@ -1088,29 +1103,34 @@ mod bounded_blocking_queue {
   }
 
   // drainTo must: not accept a null argument
+  //
+  // There is no null: `drain_to` takes a reference, not an `Option`.
   #[test]
-  #[should_panic(expected = "the target collection may not be null")]
   fn drain_to_does_not_accept_a_none_argument() {
+    let drain: fn(&TestQueue, &mut dyn DrainTarget<String>) -> Result<usize, QueueDrainError<String>> =
+      TestQueue::drain_to;
     let context = new_bounded_blocking_queue(1);
-    context.queue.drain_to(None);
+    assert_eq!(drain(&context.queue, &mut Vec::new()), Ok(0));
   }
 
   // drainTo must: not accept the source queue as argument
   #[test]
-  #[should_panic(expected = "the target collection may not be the queue itself")]
   fn drain_to_does_not_accept_the_source_queue_as_argument() {
     let context = new_bounded_blocking_queue(1);
+    context.queue.put(hello()).expect("the queue has room");
     let mut source: &TestQueue = &context.queue;
-    context.queue.drain_to(Some(&mut source));
+    assert_eq!(context.queue.drain_to(&mut source), Err(QueueDrainError::IntoItself));
+    assert_eq!(context.queue.len(), 1, "a refused drain moves nothing");
   }
 
   // drainTo must: not accept the backing queue as argument
   #[test]
-  #[should_panic(expected = "the target collection may not be the backing queue")]
   fn drain_to_does_not_accept_the_backing_queue_as_argument() {
     let context = new_bounded_blocking_queue(1);
+    context.queue.put(hello()).expect("the queue has room");
     let mut backing = context.backing.clone();
-    context.queue.drain_to(Some(&mut backing));
+    assert_eq!(context.queue.drain_to(&mut backing), Err(QueueDrainError::IntoBackingQueue));
+    assert_eq!(context.queue.len(), 1, "a refused drain moves nothing");
   }
 
   // containsAll must: return false if the queue contains a subset
@@ -1118,7 +1138,7 @@ mod bounded_blocking_queue {
   fn contains_all_returns_false_if_the_queue_contains_a_subset() {
     let context = new_bounded_blocking_queue(2);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
     assert!(!context.queue.contains_all(&strings(&["Pekko", "Hello", "World"])));
   }
 
@@ -1127,7 +1147,7 @@ mod bounded_blocking_queue {
   fn contains_all_returns_true_if_the_queue_contains_exactly_all_elements() {
     let context = new_bounded_blocking_queue(2);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
     assert!(context.queue.contains_all(&elements));
   }
 
@@ -1136,8 +1156,8 @@ mod bounded_blocking_queue {
   fn contains_all_returns_true_if_the_queue_contains_more_elements() {
     let context = new_bounded_blocking_queue(3);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
-    context.queue.put(String::from("Pekko"));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     assert!(context.queue.contains_all(&elements));
   }
 
@@ -1146,8 +1166,8 @@ mod bounded_blocking_queue {
   fn remove_all_removes_all_elements_from_the_argument_collection() {
     let context = new_bounded_blocking_queue(3);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
-    context.queue.put(String::from("Pekko"));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     assert!(context.queue.remove_all(&elements));
     assert_eq!(context.queue.remaining_capacity(), 2);
     assert_eq!(context.queue.poll().as_deref(), Some("Pekko"));
@@ -1158,7 +1178,7 @@ mod bounded_blocking_queue {
   fn remove_all_returns_false_if_no_elements_were_removed() {
     let context = new_bounded_blocking_queue(1);
     let elements = strings(&["Hello", "World"]);
-    context.queue.put(String::from("Pekko"));
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     assert!(!context.queue.remove_all(&elements));
     assert_eq!(context.queue.poll().as_deref(), Some("Pekko"));
   }
@@ -1168,8 +1188,8 @@ mod bounded_blocking_queue {
   fn retain_all_removes_all_elements_not_in_the_argument_collection() {
     let context = new_bounded_blocking_queue(3);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
-    context.queue.put(String::from("Pekko"));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     assert!(context.queue.retain_all(&elements));
     assert_eq!(context.queue.remaining_capacity(), 1);
     let mut remaining = context.queue.to_vec();
@@ -1183,8 +1203,8 @@ mod bounded_blocking_queue {
   fn retain_all_returns_false_if_no_elements_were_removed() {
     let context = new_bounded_blocking_queue(2);
     let elements = strings(&["Hello", "World", "Pekko"]);
-    context.queue.put(hello());
-    context.queue.put(String::from("World"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("World")).expect("the queue has room");
     assert!(!context.queue.retain_all(&elements));
     let remaining = context.queue.to_vec();
     assert!(remaining.contains(&hello()) && remaining.contains(&String::from("World")));
@@ -1201,8 +1221,8 @@ mod bounded_blocking_queue {
   #[test]
   fn iterator_disallows_remove_before_calling_next() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
-    context.queue.put(String::from("Pekko"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     let mut iterator = context.queue.iterator();
     assert_eq!(iterator.remove(), Err(QueueIteratorError::NothingToRemove));
     assert_eq!(context.queue.len(), 2);
@@ -1212,8 +1232,8 @@ mod bounded_blocking_queue {
   #[test]
   fn iterator_disallows_two_subsequent_removes() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
-    context.queue.put(String::from("Pekko"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("Pekko")).expect("the queue has room");
     let mut iterator = context.queue.iterator();
     assert_eq!(iterator.next(), Some(hello()));
     assert_eq!(iterator.remove(), Ok(()));
@@ -1227,7 +1247,7 @@ mod bounded_blocking_queue {
   #[test]
   fn iterator_removes_the_element_it_returned_though_it_went_into_the_backing_queue_directly() {
     let context = new_bounded_blocking_queue(4);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     context.backing.offer_directly("Hello");
     context.backing.offer_directly("Pekko");
     let from_the_backing_queue = context.backing.elements()[1].clone();
@@ -1250,11 +1270,12 @@ mod bounded_blocking_queue {
   #[test]
   fn constructor_accepts_an_empty_backing_queue() {
     let queue = BoundedBlockingQueue::<String, _>::new(
-      10,
-      Some(VecDeque::new()),
+      capacity(10),
+      VecDeque::new(),
       &SpinLockFactory,
       &CondvarQueueConditionFactory,
-    );
+    )
+    .expect("a new backing queue is empty");
     assert_eq!(queue.len(), 0);
   }
 
@@ -1266,11 +1287,12 @@ mod bounded_blocking_queue {
   #[test]
   fn put_never_takes_the_empty_marker_for_an_element() {
     let queue = BoundedBlockingQueue::<Option<String>, _>::new(
-      1,
-      Some(VecDeque::new()),
+      NonZeroUsize::MIN,
+      VecDeque::new(),
       &SpinLockFactory,
       &CondvarQueueConditionFactory,
-    );
+    )
+    .expect("a new backing queue is empty");
     assert_eq!(queue.poll(), None, "an empty queue answers the outer None");
     queue.put(None);
     assert_eq!(queue.poll(), Some(None), "the element None comes back inside Some");
@@ -1281,8 +1303,8 @@ mod bounded_blocking_queue {
   #[test]
   fn put_calls_the_backing_queue_if_not_full() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
-    context.queue.put(String::from("World"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("World")).expect("the queue has room");
     context.assert_events_in_sequence(&[QueueEvent::Offer(hello()), QueueEvent::Offer(String::from("World"))]);
   }
 
@@ -1307,7 +1329,7 @@ mod bounded_blocking_queue {
     let put = Pending::start(move || queue.put(String::from("b")));
     settle();
     put.assert_not_completed();
-    assert_eq!(context.queue.take(), "a");
+    assert_eq!(context.queue.take().as_deref(), Ok("a"));
     put.result();
     context.assert_events_in_sequence(&[
       QueueEvent::Offer(String::from("a")),
@@ -1342,8 +1364,8 @@ mod bounded_blocking_queue {
   #[test]
   fn take_calls_the_backing_queue_if_not_empty() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
-    assert_eq!(context.queue.take(), hello());
+    context.queue.put(hello()).expect("the queue has room");
+    assert_eq!(context.queue.take(), Ok(hello()));
     context.assert_events_in_sequence(&[QueueEvent::Offer(hello()), QueueEvent::Poll]);
   }
 
@@ -1351,8 +1373,8 @@ mod bounded_blocking_queue {
   #[test]
   fn take_signals_not_full_when_taking_an_element() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
-    assert_eq!(context.queue.take(), hello());
+    context.queue.put(hello()).expect("the queue has room");
+    assert_eq!(context.queue.take(), Ok(hello()));
     context.assert_events_contain(&QueueEvent::SignalNotFull);
   }
 
@@ -1360,11 +1382,12 @@ mod bounded_blocking_queue {
   #[test]
   fn offer_never_takes_the_empty_marker_for_an_element() {
     let queue = BoundedBlockingQueue::<Option<String>, _>::new(
-      1,
-      Some(VecDeque::new()),
+      NonZeroUsize::MIN,
+      VecDeque::new(),
       &SpinLockFactory,
       &CondvarQueueConditionFactory,
-    );
+    )
+    .expect("a new backing queue is empty");
     assert_eq!(queue.offer(None), Ok(()));
     assert_eq!(queue.peek(), Some(None), "the element None is not the empty marker");
     assert_eq!(queue.poll(), Some(None));
@@ -1376,7 +1399,7 @@ mod bounded_blocking_queue {
   fn offer_does_not_block_if_the_queue_is_full() {
     let context = new_bounded_blocking_queue(1);
     assert!(context.queue.offer(hello()).is_ok());
-    assert_eq!(context.queue.offer(String::from("World")), Err(String::from("World")));
+    assert_eq!(context.queue.offer(String::from("World")), Err(QueueOfferError::Full(String::from("World"))));
     context.assert_events_lack(&QueueEvent::Offer(String::from("World")));
   }
 
@@ -1401,7 +1424,7 @@ mod bounded_blocking_queue {
   #[test]
   fn offer_with_timeout_blocks_for_at_least_the_timeout_if_the_queue_is_full() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     context.not_full.manual_time_control();
     let queue = Arc::clone(&context.queue);
     let offer = Pending::start(move || queue.offer_timeout(String::from("World"), Duration::from_millis(100)));
@@ -1417,10 +1440,10 @@ mod bounded_blocking_queue {
   #[test]
   fn offer_with_timeout_returns_false_if_the_timeout_is_exceeded() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     assert_eq!(
       context.queue.offer_timeout(String::from("World"), Duration::from_millis(100)),
-      Err(String::from("World"))
+      Err(QueueOfferError::Full(String::from("World")))
     );
     context.assert_events_lack(&QueueEvent::Offer(String::from("World")));
   }
@@ -1429,14 +1452,14 @@ mod bounded_blocking_queue {
   #[test]
   fn offer_with_timeout_blocks_for_less_than_the_timeout_when_the_queue_becomes_not_full() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     context.not_full.manual_time_control();
     let queue = Arc::clone(&context.queue);
     let offer = Pending::start(move || queue.offer_timeout(String::from("World"), Duration::from_millis(100)));
     context.not_full.advance_time(Duration::from_millis(99));
     settle();
     offer.assert_not_completed();
-    assert_eq!(context.queue.take(), hello());
+    assert_eq!(context.queue.take(), Ok(hello()));
     assert_eq!(offer.result(), Ok(()));
     context.assert_events_in_sequence(&[
       QueueEvent::AwaitNotFull,
@@ -1449,7 +1472,7 @@ mod bounded_blocking_queue {
   #[test]
   fn offer_with_timeout_checks_the_backing_queue_size_before_offering() {
     let context = new_bounded_blocking_queue(1);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     let queue = Arc::clone(&context.queue);
     let offer = Pending::start(move || queue.offer_timeout(String::from("World"), Duration::from_secs(1000 * 86_400)));
     context.not_full.await_enrolled(1);
@@ -1478,8 +1501,8 @@ mod bounded_blocking_queue {
   #[test]
   fn poll_returns_the_first_element_inserted() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
-    context.queue.put(String::from("World"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("World")).expect("the queue has room");
     assert_eq!(context.queue.poll(), Some(hello()));
   }
 
@@ -1487,7 +1510,7 @@ mod bounded_blocking_queue {
   #[test]
   fn clear_removes_all_elements_from_the_backing_queue() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
+    context.queue.put(hello()).expect("the queue has room");
     context.queue.clear();
     assert_eq!(context.backing.elements().len(), 0);
   }
@@ -1496,10 +1519,10 @@ mod bounded_blocking_queue {
   #[test]
   fn drain_to_removes_all_elements_from_the_queue() {
     let context = new_bounded_blocking_queue(2);
-    context.queue.put(hello());
-    context.queue.put(String::from("World"));
+    context.queue.put(hello()).expect("the queue has room");
+    context.queue.put(String::from("World")).expect("the queue has room");
     let mut target: VecDeque<String> = VecDeque::new();
-    assert_eq!(context.queue.drain_to(Some(&mut target)), 2);
+    assert_eq!(context.queue.drain_to(&mut target), Ok(2));
     assert_eq!(context.queue.remaining_capacity(), 2);
   }
 
@@ -1508,9 +1531,9 @@ mod bounded_blocking_queue {
   fn drain_to_adds_all_elements_to_the_target_collection() {
     let context = new_bounded_blocking_queue(2);
     let elements = strings(&["Hello", "World"]);
-    elements.iter().cloned().for_each(|element| context.queue.put(element));
+    elements.iter().cloned().for_each(|element| context.queue.put(element).expect("the queue has room"));
     let mut target: Vec<String> = Vec::new();
-    context.queue.drain_to(Some(&mut target));
+    assert_eq!(context.queue.drain_to(&mut target), Ok(2));
     target.sort();
     assert_eq!(target, elements);
   }

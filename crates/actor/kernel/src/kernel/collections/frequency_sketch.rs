@@ -36,6 +36,7 @@ mod counter_bits;
 mod counter_matrix;
 mod fast_frequency_sketch;
 mod fast_frequency_sketch_settings;
+mod frequency_sketch_error;
 mod frequency_sketch_hasher;
 mod frequency_sketch_settings;
 mod frequency_sketch_value;
@@ -49,6 +50,7 @@ mod string_hasher;
 
 pub use fast_frequency_sketch::FastFrequencySketch;
 pub use fast_frequency_sketch_settings::FastFrequencySketchSettings;
+pub use frequency_sketch_error::FrequencySketchError;
 pub use frequency_sketch_hasher::FrequencySketchHasher;
 pub use frequency_sketch_settings::FrequencySketchSettings;
 pub use frequency_sketch_value::FrequencySketch;
