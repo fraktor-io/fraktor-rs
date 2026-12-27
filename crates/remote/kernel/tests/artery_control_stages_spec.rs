@@ -29,7 +29,10 @@ mod support {
 }
 
 use std::{
-  sync::{mpsc, Arc},
+  sync::{
+    mpsc::{self, Sender},
+    Arc,
+  },
   time::Duration,
 };
 
@@ -40,6 +43,15 @@ use fraktor_remote_kernel::kernel::{
   control_junction::JunctionMessage::{Control, Ordinary},
 };
 use fraktor_remote_kernel_domain::system_message::ReplyKind::{Ack, Nack};
+use fraktor_stream_kernel::kernel::{
+  dsl::Flow,
+  error::StreamError,
+  graph_ops::GraphFlow,
+  operators::{FlowStage, TypedFlowStage},
+  shape::InletId,
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
+};
 use support::{delivery, msg, recv, reply, wait, Host, TestTime};
 
 /// OutboundControlJunctionSpec.scala:44-69
@@ -189,4 +201,97 @@ fn attachment_to_a_closed_subject_does_not_leave_an_open_stream() {
     |_| panic!("no message was admitted"),
   ));
   stream.completed();
+}
+
+/// Reports one element and never asks for another.
+struct TakeOne<T>(Sender<T>);
+struct TakeOneIn<T>(Sender<T>);
+struct TakeOneOut;
+
+impl<T: Send + 'static> InHandler for TakeOneIn<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let item = cx.grab::<T>(InletId::new(0))?;
+    self.0.send(item).map_err(|_| StreamError::from_message("probe closed"))
+  }
+}
+
+impl OutHandler for TakeOneOut {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+impl<T: Send + 'static> FlowStage for TakeOne<T> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    input: usize,
+    output: usize,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let mut logic = StageLogic::new(vec![input], vec![output]);
+    logic.set_in_handler(0, Box::new(TakeOneIn(self.0.clone())));
+    logic.set_out_handler(0, Box::new(TakeOneOut));
+    Ok((logic, NotUsed))
+  }
+}
+
+impl<T: Send + 'static> TypedFlowStage for TakeOne<T> {
+  type In = T;
+  type Out = ();
+}
+
+/// The junction has no `onUpstreamFinish` (Control.scala:195-256), so the default completes the
+/// stage at once and the buffer goes with it (GraphStage.scala:2128).
+#[test]
+fn upstream_finish_completes_the_outbound_junction_without_draining() {
+  let host = Host::new(true);
+  let (tx, output) = mpsc::channel();
+  let probe = Flow::from_graph(GraphFlow::from_flow_stage(TakeOne(tx)));
+  let run = host.run_via(OutboundControlJunctionStage::new(2), probe, output);
+  run.mat.send_control_message(1);
+  assert_eq!(run.next(), Control(1));
+  run.send(2);
+  run.finish();
+  run.completed();
+  assert!(run.output.try_recv().is_err());
+}
+
+/// Every admitted message schedules the tick again under the same key, which cancels the active timer
+/// (SystemMessageDelivery.scala:261, GraphStage.scala:1999-2005).
+#[test]
+fn each_admitted_message_restarts_the_resend_timer() {
+  let mut host = Host::new(false);
+  let (_control, run, _dead) = delivery(&host, 2);
+  host.node.advance(Duration::ZERO);
+  for n in 1..=2 {
+    run.send(n);
+    host.node.advance(Duration::ZERO);
+    assert_eq!(run.next(), msg(n));
+    host.node.advance(TestTime::dilated(Duration::from_millis(60)));
+  }
+  assert!(run.output.try_recv().is_err(), "120 ms after the first message, 60 ms after the second");
+  host.node.advance(TestTime::dilated(Duration::from_millis(40)));
+  assert_eq!([run.next(), run.next()], [msg(1), msg(2)]);
+}
+
+/// A `Nack` only acknowledges the prefix. The scheduled tick resends the rest
+/// (SystemMessageDelivery.scala:183-194).
+#[test]
+fn nack_leaves_the_resend_to_the_scheduled_tick() {
+  let mut host = Host::new(false);
+  let (control, run, _dead) = delivery(&host, 2);
+  host.node.advance(Duration::ZERO);
+  for n in 1..=2 {
+    run.send(n);
+    host.node.advance(Duration::ZERO);
+    assert_eq!(run.next(), msg(n));
+  }
+  control.send(Control(reply(Nack, 9, 1)));
+  host.node.advance(TestTime::dilated(Duration::from_millis(99)));
+  assert!(run.output.try_recv().is_err(), "resent before the tick");
+  host.node.advance(TestTime::dilated(Duration::from_millis(1)));
+  assert_eq!(run.next(), msg(2));
+  assert!(run.output.try_recv().is_err(), "resent the acknowledged message");
 }

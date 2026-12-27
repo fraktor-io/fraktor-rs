@@ -320,13 +320,19 @@ impl<T> SystemMessageDelivery<T> {
   ///
   /// Returns `None` when no reply waits.
   pub fn apply_reply(&mut self) -> Option<DeliveryDecision> {
+    self.apply_reply_into(&mut Vec::new())
+  }
+
+  /// [`Self::apply_reply`] that hands the envelopes it lets go of to `released`. A caller that holds a
+  /// lock frees them after it, because the destructor of a payload is foreign code.
+  pub(crate) fn apply_reply_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> Option<DeliveryDecision> {
     let reply = self.waiting_replies.pop_front()?.reply();
     let before = self.window.acked();
     let highest = self.window.highest();
     let (next_window, advanced) = self.window.apply_reply(reply.seq_no());
     self.window = next_window;
     while self.unacknowledged.front().is_some_and(|env| env.seq_no().is_at_most(next_window.acked())) {
-      self.unacknowledged.pop_front();
+      released.extend(self.unacknowledged.pop_front());
     }
     if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(highest) {
       self.ack_age = 0;
@@ -334,7 +340,7 @@ impl<T> SystemMessageDelivery<T> {
     let decision = DeliveryDecision::AppliedReply { before, highest, seq: reply.seq_no() };
     self.decision = decision;
     if self.phase.on_reply_drained(advanced, self.window.is_empty()).is_stopped() {
-      self.stop_stage_clean();
+      released.extend(self.stop_stage_clean());
     }
     Some(decision)
   }
@@ -400,12 +406,17 @@ impl<T> SystemMessageDelivery<T> {
   /// system messages that still wait there go to the dead letters, and the caller has to quarantine the
   /// peer for them (`SendQueue.scala:112-125`, `Association.scala:793-798`).
   pub fn upstream_finished(&mut self) -> bool {
+    self.upstream_finished_into(&mut Vec::new())
+  }
+
+  /// [`Self::upstream_finished`] that hands the envelopes it lets go of to `released`.
+  pub(crate) fn upstream_finished_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> bool {
     let Some(next_phase) = self.phase.on_upstream_finished(!self.window.is_empty()) else {
       return false;
     };
     self.end_control_queue();
     if next_phase.is_stopped() {
-      self.stop_stage_clean();
+      released.extend(self.stop_stage_clean());
     } else {
       self.phase = next_phase;
     }
@@ -424,10 +435,15 @@ impl<T> SystemMessageDelivery<T> {
   /// Abruptly stops the stage, dead-lettering any remaining unacknowledged envelopes and recording
   /// `quarantine_on_stop` if unacknowledged messages were present.
   pub fn stop(&mut self) -> bool {
+    self.stop_into(&mut Vec::new())
+  }
+
+  /// [`Self::stop`] that hands the envelopes it lets go of to `released`.
+  pub(crate) fn stop_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> bool {
     if self.phase.is_stopped() {
       return false;
     }
-    self.discard_and_stop();
+    released.extend(self.discard_and_stop());
     true
   }
 
@@ -489,30 +505,33 @@ impl<T> SystemMessageDelivery<T> {
     !self.window.is_empty() && self.ack_age >= self.give_up_age
   }
 
-  fn clear_queues(&mut self) {
+  /// Routes the unacknowledged payloads to the dead letters and returns the copies queued for resend.
+  fn clear_queues(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
     for env in self.unacknowledged.drain(..) {
       self.dead_letters.push(env.into_payload());
     }
-    self.resend_queue.clear();
+    let released = mem::take(&mut self.resend_queue);
     let (cleared, _discarded) = self.window.clear();
     self.window = cleared;
     self.incarnation = self.peer_incarnation;
     self.ack_age = 0;
     self.decision = DeliveryDecision::None;
+    released
   }
 
-  fn stop_stage_clean(&mut self) {
+  fn stop_stage_clean(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
     self.phase = DeliveryPhase::Stopped;
-    self.resend_queue.clear();
     self.waiting_replies.clear();
+    mem::take(&mut self.resend_queue)
   }
 
-  fn discard_and_stop(&mut self) {
+  fn discard_and_stop(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
     let had_pending = !self.window.is_empty();
-    self.clear_queues();
+    let released = self.clear_queues();
     self.end_control_queue();
     self.stop_stage_clean();
     self.quarantine_on_stop |= had_pending;
+    released
   }
 
   fn end_control_queue(&mut self) {
