@@ -89,8 +89,12 @@ impl Clock for ManualClock {
 
 impl ManualClock {
   pub(super) fn kit(name: &str) -> (ActorTestKit, Arc<Self>) {
+    Self::kit_with(name, ActorSystemSetup::empty())
+  }
+
+  pub(super) fn kit_with(name: &str, setup: ActorSystemSetup) -> (ActorTestKit, Arc<Self>) {
     let clock = Arc::new(Self::default());
-    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+    let setup = setup.with_setup(ClockSetup::new(clock.clone()));
     (ActorTestKit::with_setup(name, setup), clock)
   }
 
