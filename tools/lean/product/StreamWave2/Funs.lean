@@ -28,8 +28,22 @@ namespace fraktor_stream_kernel_domain
 def boundary.output_batch_policy.OutputBatchPolicy.MAX_BATCH_SIZE : Std.U32 :=
   1024#u32
 
+/-- [fraktor_stream_kernel_domain::boundary::output_batch_policy::{fraktor_stream_kernel_domain::boundary::output_batch_policy::OutputBatchPolicy}::should_batch]:
+    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 34:2-36:3
+    Visibility: public -/
+def boundary.output_batch_policy.OutputBatchPolicy.should_batch
+  (unbatched_input : Bool) : Result Bool := do
+  ok (¬ unbatched_input)
+
+/-- [fraktor_stream_kernel_domain::boundary::output_batch_policy::{fraktor_stream_kernel_domain::boundary::output_batch_policy::OutputBatchPolicy}::sends_immediately]:
+    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 41:2-43:3
+    Visibility: public -/
+def boundary.output_batch_policy.OutputBatchPolicy.sends_immediately
+  (unbatched_input : Bool) : Result Bool := do
+  ok unbatched_input
+
 /-- [fraktor_stream_kernel_domain::boundary::output_batch_policy::{fraktor_stream_kernel_domain::boundary::output_batch_policy::OutputBatchPolicy}::needs_flush_before_enqueue]:
-    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 36:2-38:3
+    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 49:2-51:3
     Visibility: public -/
 def boundary.output_batch_policy.OutputBatchPolicy.needs_flush_before_enqueue
   (buffered_len : Std.U32) : Result Bool := do
@@ -37,7 +51,7 @@ def boundary.output_batch_policy.OutputBatchPolicy.needs_flush_before_enqueue
     boundary.output_batch_policy.OutputBatchPolicy.MAX_BATCH_SIZE)
 
 /-- [fraktor_stream_kernel_domain::boundary::output_batch_policy::{fraktor_stream_kernel_domain::boundary::output_batch_policy::OutputBatchPolicy}::flush_kind]:
-    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 43:2-51:3
+    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 56:2-64:3
     Visibility: public -/
 def boundary.output_batch_policy.OutputBatchPolicy.flush_kind
   (buffered_len : Std.U32) :
@@ -51,7 +65,7 @@ def boundary.output_batch_policy.OutputBatchPolicy.flush_kind
     else ok boundary.output_batch_flush_kind.OutputBatchFlushKind.Batch
 
 /-- [fraktor_stream_kernel_domain::boundary::output_batch_policy::{fraktor_stream_kernel_domain::boundary::output_batch_policy::OutputBatchPolicy}::next_len_after_enqueue]:
-    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 56:2-62:3
+    Source: 'crates/stream/kernel-domain/src/boundary/output_batch_policy.rs', lines 69:2-75:3
     Visibility: public -/
 def boundary.output_batch_policy.OutputBatchPolicy.next_len_after_enqueue
   (buffered_len : Std.U32) : Result Std.U32 := do

@@ -163,3 +163,11 @@ fn cancelling_input_buffer_discards_buffered_elements_and_rejects_arrivals() {
   assert_eq!(cancelled.on_dequeue(), None);
   assert_eq!(cancelled.on_next(), None);
 }
+
+#[test]
+fn only_an_unbatched_input_receives_each_element_immediately() {
+  for (unbatched, batch, immediate) in [(false, true, false), (true, false, true)] {
+    assert_eq!(super::OutputBatchPolicy::should_batch(unbatched), batch);
+    assert_eq!(super::OutputBatchPolicy::sends_immediately(unbatched), immediate);
+  }
+}

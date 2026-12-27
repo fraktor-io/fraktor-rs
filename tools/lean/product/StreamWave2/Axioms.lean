@@ -5,3 +5,6 @@ import StreamWave2
 #print axioms StreamWave2.Proofs.should_yield_turn_iff_zero
 #print axioms StreamWave2.Proofs.flush_kind_classifies_empty_single_batch
 #print axioms StreamWave2.Proofs.next_len_after_enqueue_bounded
+#print axioms StreamWave2.Proofs.unbatched_input_disables_batching
+#print axioms StreamWave2.Proofs.unbatched_input_sends_immediately
+#print axioms StreamWave2.Proofs.batching_and_immediate_are_mutually_exclusive

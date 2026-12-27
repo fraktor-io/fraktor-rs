@@ -39,6 +39,10 @@ use crate::kernel::{
   traversal::NotUsed,
 };
 
+// TlsGraphStage.scala:1267-1274
+const TLS_INPUT_BUFFER_INITIAL: u32 = 16;
+const TLS_INPUT_BUFFER_MAX: u32 = 64;
+
 type CodecFactory = dyn Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync;
 
 /// Sans-IO TLS stage between plaintext and transport bytes (`TlsGraphStage`).
@@ -57,6 +61,9 @@ pub struct TlsStage {
 impl TlsStage {
   /// Creates a TLS stage that obtains a fresh codec from `codec_factory` on every
   /// materialization, and accepts every session (`TLS.apply(createSSLEngine, closing)`).
+  ///
+  /// # Panics
+  /// Panics only if the built-in input buffer sizes violate the stream buffer constraints.
   #[must_use]
   pub fn new(
     closing: TlsClosing,
@@ -66,7 +73,10 @@ impl TlsStage {
       closing,
       codec_factory: Arc::from(Box::new(codec_factory) as Box<CodecFactory>),
       verify_session: Arc::from(Box::new(|_: &TlsSession| Ok(())) as Box<VerifySession>),
-      attributes: Attributes::name("tlsGraphStage"),
+      attributes: Attributes::name("tlsGraphStage")
+        .and(&Attributes::async_boundary())
+        .and(&Attributes::input_buffer(TLS_INPUT_BUFFER_INITIAL, TLS_INPUT_BUFFER_MAX).expect("valid TLS buffer sizes"))
+        .and(&Attributes::unbatched_input()),
     }
   }
 
@@ -90,10 +100,9 @@ impl TlsStage {
     out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> StageLogic {
-    let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("tlsGraphStage");
-    logic.set_attributes(&effective);
+    logic.set_attributes(cx.inherited());
     let core = SharedCore::new(TlsStageCore::new(self.closing, self.verify_session.clone()), "TlsStage");
     let turn_core = core.clone();
     let turn = logic.async_callback(move |cx, (): ()| drive(&turn_core, cx, |core, cx| core.run_turn(cx)));
@@ -224,6 +233,10 @@ impl OutHandler for TransportSide {
 impl GraphStage for TlsStage {
   type Mat = NotUsed;
   type Shape = BidiShape<ByteString, ByteString, ByteString, TlsInbound>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
 
   fn inlet_count(&self) -> usize {
     2

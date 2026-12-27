@@ -128,4 +128,28 @@ theorem next_len_after_enqueue_bounded (buffered_len : Std.U32) :
   · step as ⟨res, hres⟩
     exact ⟨by scalar_tac, by scalar_tac⟩
 
+/- Apache Pekko v2.0.0, ActorGraphInterpreter.scala:60-61,561-570.
+The subscriber accepts batches exactly when the receiving boundary lacks the marker
+(`unbatched_input_boundary_contract.qnt`, batchedBuffersUntilFlush). -/
+theorem unbatched_input_disables_batching (u : Bool) :
+    OutputBatchPolicy.should_batch u = ok (!u) := by
+  cases u <;> rfl
+
+/- Apache Pekko v2.0.0, ActorGraphInterpreter.scala:457-461 and TlsGraphStage.scala:1267-1274.
+The marked subscriber receives a single element before another port can cancel
+(`unbatched_input_boundary_contract.qnt`, unbatchedNeverBuffers). -/
+theorem unbatched_input_sends_immediately (u : Bool) :
+    OutputBatchPolicy.sends_immediately u = ok u := by
+  cases u <;> rfl
+
+/- Apache Pekko v2.0.0, ActorGraphInterpreter.scala:457-461,561-570.
+A push has exactly one delivery path, with neither loss nor duplication. -/
+theorem batching_and_immediate_are_mutually_exclusive (u : Bool) :
+    (do
+      let batch ← OutputBatchPolicy.should_batch u
+      let immediate ← OutputBatchPolicy.sends_immediately u
+      ok (batch != immediate)) = ok true := by
+  rw [unbatched_input_disables_batching, bind_ok, unbatched_input_sends_immediately, bind_ok]
+  cases u <;> rfl
+
 end StreamWave2.Proofs
