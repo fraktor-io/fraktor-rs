@@ -1,0 +1,17 @@
+category: >-
+  Language (Rust has no reflection that creates a type from the name of its class; approved by the owner on
+  2026-12-27, #884)
+topic: The implementation of a lease is found by a registered name
+pekko_source: '`coordination/src/main/scala/org/apache/pekko/coordination/lease/scaladsl/LeaseProvider.scala:63-120`, `coordination/src/main/resources/reference.conf:5-23`'
+current_behavior: >-
+  Pekko reads the section of a lease from the configuration of the system and creates the class that
+  `lease-class` names through `DynamicAccess`, with the `LeaseSettings` and the actor system, or with the
+  settings alone. In fraktor the program puts a `CoordinationSetup` into the setup of the system. It registers
+  each implementation under a name (`with_implementation`) and each section as a typed `LeaseConfig`
+  (`with_lease_config`), and `lease-class` is one of these names. A section takes missing keys from the default
+  section, as in Pekko. An unknown name fails with `LeaseProviderError::UnknownLeaseClass` and is logged once
+  as an error, as a class that cannot be loaded is in Pekko. The name of a Pekko class is not translated. The
+  replay is `crates/coordination/specs/interface/lease_contract.qnt`.
+issue: '#884'
+resolution_plan: None. The constraint belongs to the language.
+status: —

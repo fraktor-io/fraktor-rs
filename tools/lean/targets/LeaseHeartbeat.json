@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/coordination/src/lease/heartbeat_rule.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/LeaseHeartbeat.lean",
+    "tools/lean/product/LeaseHeartbeat/*"
+  ],
+  "axioms_file": "product/LeaseHeartbeat/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/coordination",
+    "start_from": "crate::lease::heartbeat_rule::heartbeat_interval",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LeaseHeartbeat.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "LeaseHeartbeat.lean",
+        "committed": "tools/lean/product/LeaseHeartbeat/Generated.lean"
+      }
+    ]
+  }
+}

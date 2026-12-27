@@ -1,0 +1,18 @@
+{
+  "issue": 884,
+  "behavior": "The timeouts of a lease are read as Pekko reads them, one key of a lease provider has one lease and a failure is not kept, and a health check gives back the lease that it acquired",
+  "spec": "crates/coordination/specs/interface/lease_contract.qnt",
+  "module": "lease_contract",
+  "run": "failureIsNotKeptTest",
+  "replay": "coordination-lease",
+  "evidence": {
+    "operation": "A lookup whose implementation fails, a repair of the implementation, and a second lookup of the same key",
+    "observation": "The first lookup is refused and logged once, and the second one returns a new lease",
+    "pending": {
+      "quint": "Locally, quint typecheck and quint test pass. CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, lease_matches_quint passes with quint 0.35.0. CI job URL is filled in after merge.",
+      "rust": "Locally, lease_rejects_each_mutant names the action and the fields. CI job URL is filled in after merge.",
+      "before_fix": "This is a feature (#884), so there is no commit before a fix."
+    }
+  }
+}

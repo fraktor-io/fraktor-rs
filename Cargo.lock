@@ -464,6 +464,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-coordination"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "itf",
+ "quint-connect",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fraktor-edge"
 version = "0.0.0"
 dependencies = [

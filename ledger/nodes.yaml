@@ -15255,10 +15255,10 @@ nodes:
     module: coordination
     class: LeaseProviderSpec
     test_cases_approx: 7
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'All 7 cases (L81, L98, L105, L111, L117, L123, L129) pass in lease_provider_spec.rs (#884).'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'event-filter']
     premise_flags: []
@@ -15266,14 +15266,37 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-coordination
+    test_file: crates/coordination/tests/coordination/lease_provider_spec.rs
+    tests_not_counted:
+    - test: fails_if_the_section_is_missing_or_its_timeouts_are_not_valid
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:69-73: both failures leave getLease before its log.error. Not a case of the original (#884).'
+    - test: an_application_can_change_the_default_section
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:70: the section falls back to the default one, which an application can set. Not a case of the original (#884).'
+    - test: callers_at_the_same_time_get_one_instance_and_other_keys_do_not_wait
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:68: computeIfAbsent makes one lease for callers at the same time. Not a case of the original (#884).'
+    - test: a_recursive_lookup_fails_and_another_key_does_not
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:68: computeIfAbsent refuses a recursive update. Not a case of the original (#884).'
+    - test: a_lookup_after_a_panic_tries_again
+      kind: auxiliary
+      reason: 'LeaseProvider.scala:68: computeIfAbsent keeps nothing after a failure. Not a case of the original (#884).'
+    - test: the_leases_go_with_the_system
+      kind: auxiliary
+      reason: 'The leases of a system are dropped with it, so there is no Arc cycle. Not a case of the original (#884).'
+    - test: usage_settings_show_a_custom_lease_name
+      kind: auxiliary
+      reason: 'LeaseUsageSettings.scala: the optional lease name. Not a case of the original (#884).'
   goal: null
+  verified_against: v2.0.0
 - id: coordination/src/test/java/org/apache/pekko/coordination/lease/javadsl/LeaseProviderTest.java
   name: coordination:LeaseProviderTest
   kind: test
@@ -15307,10 +15330,10 @@ nodes:
     module: coordination
     class: TimeoutSettingsSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'All 4 cases (L29, L37, L45, L53) pass in timeout_settings_spec.rs (#884).'
   needs:
     testkit: []
     premise_flags: []
@@ -15318,14 +15341,25 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-coordination
+    test_file: crates/coordination/tests/coordination/timeout_settings_spec.rs
+    tests_not_counted:
+    - test: names_the_key_that_is_missing
+      kind: auxiliary
+      reason: 'TimeoutSettings.scala:23-30: the order in which the keys are read. Not a case of the original (#884).'
+    - test: derives_the_interval_of_the_longest_timeout
+      kind: auxiliary
+      reason: 'TimeoutSettings.scala:26: the rule holds up to the longest Duration. Not a case of the original (#884).'
+    - test: copies_are_not_checked_again
+      kind: auxiliary
+      reason: 'TimeoutSettings.scala:35-91: the copies are not compared again. Not a case of the original (#884).'
   goal: null
+  verified_against: v2.0.0
 - id: discovery/src/test/scala/org/apache/pekko/discovery/aggregate/AggregateServiceDiscoverySpec.scala
   name: discovery:AggregateServiceDiscoverySpec
   kind: test

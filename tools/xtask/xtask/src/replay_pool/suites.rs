@@ -458,6 +458,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Coordination MBT",
+    args:   &["-p", "fraktor-coordination", "--test", "coordination"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(4),
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],
