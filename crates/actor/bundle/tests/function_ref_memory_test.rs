@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks that creating and stopping function references does not grow the retained memory.
+
 // Verifies through the public API that repeatedly creating and stopping
 // function references (both `ActorSystem::function_ref` + `stop` and
 // `ActorContext::add_function_ref` + `remove_function_ref`) keeps retained

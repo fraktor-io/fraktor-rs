@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `escalate_supervision_contract.qnt` on a real supervision tree.
+
 // Replays the runs of `../kernel/specs/interface/escalate_supervision_contract.qnt` (#891) on a system
 // with the top-level actor `p` and its child `c`. Each input of a trace is
 // applied, the system runs until idle, and what it shows is compared with

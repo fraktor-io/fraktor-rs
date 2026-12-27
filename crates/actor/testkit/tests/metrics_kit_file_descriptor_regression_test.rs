@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Regression tests of the metrics kit's file descriptor metrics and failed reports.
+
 // #454 regressions through the public APIs and the operating system.
 // The descriptor limit is changed only in isolated child processes.
 

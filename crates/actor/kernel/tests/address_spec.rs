@@ -20,6 +20,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Port of Pekko's `AddressSpec`.
+
 // Checked against Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f): the upstream test
 // file changes only by 9dfca01566 #3348; the cases and their inputs are unchanged.
 // The record is docs/baseline/pekko-v2.0.0-migration/batch-3.md.

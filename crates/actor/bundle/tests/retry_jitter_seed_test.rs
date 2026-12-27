@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks that only the first boundary of a process seeds the retry jitter.
+
 use core::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;

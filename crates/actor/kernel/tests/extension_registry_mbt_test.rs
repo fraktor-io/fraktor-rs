@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the extension registry traces on the real registry.
+
 mod support {
   mod extension_preparation;
   mod extension_property;

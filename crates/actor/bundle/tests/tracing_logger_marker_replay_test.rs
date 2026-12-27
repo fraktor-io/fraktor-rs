@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `tracing_logger_marker_contract.qnt` on `TracingLogger`.
+
 // Replays the run of crates/actor/bundle/specs/interface/tracing_logger_marker_contract.qnt
 // (#1354) against `TracingLogger`: the same four events, logged in the same
 // order, must reach the `tracing` subscriber with the marker and the fields

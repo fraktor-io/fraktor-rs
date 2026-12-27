@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `manual_time_contract.qnt` on the real `ManualTime`.
+
 // Replays the runs of crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt on
 // a real ActorTestKit configured with ManualTime (#574). The ticker starts
 // its timer in its setup and tells the probe on every tick; `delivered`

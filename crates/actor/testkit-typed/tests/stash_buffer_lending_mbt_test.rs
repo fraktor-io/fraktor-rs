@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `stash_buffer_lending_contract.qnt` on the real `StashBuffer`.
+
 // Replays the runs of crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt
 // in a typed ActorSystem (#1312). A `lend(i)` step reads the message at
 // position `i` with `exists` and replays the next steps inside that read, up

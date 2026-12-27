@@ -17,13 +17,7 @@
 //! Sans-IO event-sourcing persistence kernel and executor-independent future driver (#942).
 
 #![no_std]
-#![deny(
-  missing_docs,
-  clippy::missing_safety_doc,
-  clippy::missing_errors_doc,
-  clippy::missing_panics_doc,
-  clippy::doc_markdown
-)]
+#![deny(clippy::doc_markdown)]
 
 extern crate alloc;
 

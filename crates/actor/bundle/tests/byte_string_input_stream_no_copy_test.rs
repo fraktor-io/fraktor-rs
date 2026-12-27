@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Checks that building an input stream from a byte string does not copy its bytes.
+
 // A check that stands in for the excluded case "not copy the backing array" of
 // Pekko v2.0.0's UnsynchronizedByteArrayInputStreamSpec (L165-171). It is not
 // one of the node's cases and is not counted in the ledger.

@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `bounded_blocking_queue_contract.qnt` on the bounded blocking queue.
+
 // Replays the runs of `../kernel/specs/interface/bounded_blocking_queue_contract.qnt` (#1385) from the
 // fixture `bounded_blocking_queue_traces.json` (written by
 // scripts/quint_run_fixtures.py) on a real `BoundedBlockingQueue`.

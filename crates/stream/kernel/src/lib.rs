@@ -17,7 +17,6 @@
 //! Stream execution kernel (`no_std` + `alloc`) mirroring Pekko `pekko-stream` (#1884).
 
 #![no_std]
-#![deny(missing_docs, clippy::missing_errors_doc, clippy::missing_panics_doc, clippy::missing_safety_doc)]
 
 extern crate alloc;
 #[cfg(test)]

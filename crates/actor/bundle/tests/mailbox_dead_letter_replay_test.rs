@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the mailbox dead letter routing traces on full and stopped mailboxes.
+
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
 

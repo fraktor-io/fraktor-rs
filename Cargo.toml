@@ -106,7 +106,7 @@ fraktor-testkit-typed = { version = "0.0.0", path = "crates/actor/testkit-typed"
 
 [workspace.lints.rust]
 dropping_copy_types = "deny"
-missing_docs = "warn"
+missing_docs = "deny"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
@@ -129,9 +129,9 @@ manual_map = "deny"
 manual_ok_or = "deny"
 manual_strip = "deny"
 match_like_matches_macro = "deny"
-missing_errors_doc = "warn"
-missing_panics_doc = "warn"
-missing_safety_doc = "warn"
+missing_errors_doc = "deny"
+missing_panics_doc = "deny"
+missing_safety_doc = "deny"
 naive_bytecount = "deny"
 needless_bool = "deny"
 needless_borrow = "deny"

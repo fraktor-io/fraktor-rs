@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays the classic stash protocol traces on a real actor.
+
 // Checked against Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f).
 
 // The send step enqueues the entire original sequence before running the actor.

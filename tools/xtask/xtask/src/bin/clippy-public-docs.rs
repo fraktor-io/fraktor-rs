@@ -15,9 +15,9 @@ const UPSTREAM_WRAPPER: &str = "FRAKTOR_CLIPPY_UPSTREAM_WRAPPER";
 
 const SAFETY: &str = "--force-warn=clippy::missing_safety_doc";
 const PANICS: &str = "--force-warn=clippy::missing_panics_doc";
-// `[workspace.lints]` sets these lints to `warn`, which `-D warnings` makes errors. Only a library has public
-// documentation, so tests, examples and build scripts leave them out. An advisory crate reports them once, when its
-// library is the selected package, so its test harness and its use as a dependency leave them out too.
+// `[workspace.lints]` sets these lints to `deny`. Only a library has public documentation, so tests, examples and
+// build scripts leave them out. An advisory crate reports them once, when its library is the selected package, so its
+// test harness and its use as a dependency leave them out too.
 // A `#![deny(...)]` in the source still wins over `--allow`.
 const ALLOW_DOCS: &str = "--allow=missing_docs";
 const ALLOW_ERRORS: &str = "--allow=clippy::missing_errors_doc";

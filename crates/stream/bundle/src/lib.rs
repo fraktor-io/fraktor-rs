@@ -16,8 +16,6 @@
 
 //! The stream bundle: wires the std adaptors' ports into the kernel's IO stages for users (#1900).
 
-#![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc, clippy::missing_panics_doc)]
-
 #[cfg(test)]
 mod tests;
 

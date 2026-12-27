@@ -8,9 +8,20 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SessionEvent {
   /// Grants a session handle the client can use to post messages.
-  SessionGranted { handle: ActorRef },
+  SessionGranted {
+    /// Session actor that accepts the client's commands.
+    handle: ActorRef,
+  },
   /// Denies a session request with a human-readable reason.
-  SessionDenied { reason: String },
+  SessionDenied {
+    /// Reason for the denial.
+    reason: String,
+  },
   /// Delivers a message posted by `screen_name` to every active session.
-  MessagePosted { screen_name: String, message: String },
+  MessagePosted {
+    /// Name of the client that posted the message.
+    screen_name: String,
+    /// Posted text.
+    message: String,
+  },
 }

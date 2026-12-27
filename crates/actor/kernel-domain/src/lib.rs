@@ -23,7 +23,6 @@
 //! Aeneas translate its judgments to Lean for verification (#1760).
 
 #![no_std]
-#![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc, clippy::missing_panics_doc)]
 
 extern crate alloc;
 

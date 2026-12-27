@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Counts the allocations a message and its clones take.
+
 // A message takes one heap allocation, which holds its payload beside the
 // count of its handles (#2299).
 //

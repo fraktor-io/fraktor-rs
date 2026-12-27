@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `actor_timers_contract.qnt` and `actor_timers_cadence_contract.qnt` on real actor timers.
+
 // Replays the runs of `../kernel/specs/interface/actor_timers_contract.qnt` (#1540) and
 // `../kernel/specs/interface/actor_timers_cadence_contract.qnt` (#1115) from the fixtures
 // `actor_timers_traces.json` and `actor_timers_cadence_traces.json` (written by

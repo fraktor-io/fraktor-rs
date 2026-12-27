@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Integration tests of the stream crates, run with the stream testkit.
+
 mod actor_graph_interpreter_spec;
 mod async_callback_spec;
 mod attributes_spec;

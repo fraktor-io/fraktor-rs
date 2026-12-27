@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests of the text the console reporter writes.
+
 // The output of the console reporter, through its public entry point:
 // `ConsoleReporter::new(verbose).report(&metrics, &mut Vec<u8>)`.
 //

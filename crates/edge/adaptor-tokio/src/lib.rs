@@ -7,13 +7,7 @@
 //! concurrent authenticated edge devices across raw TCP, TLS, `ws://`, and `wss://` listeners and
 //! hosts one standard proxy actor per device.
 
-#![deny(
-  missing_docs,
-  clippy::missing_safety_doc,
-  clippy::missing_errors_doc,
-  clippy::missing_panics_doc,
-  clippy::doc_markdown
-)]
+#![deny(clippy::doc_markdown)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 mod gateway_actor;

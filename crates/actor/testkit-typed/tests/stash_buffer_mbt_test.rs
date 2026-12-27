@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Replays `stash_buffer_contract.qnt` on the real `StashBuffer`.
+
 // Replays the runs of crates/actor/typed/specs/interface/stash_buffer_contract.qnt in
 // a typed ActorSystem (#1200). The fixtures come from
 // scripts/quint_fixtures/stash_buffer.py.

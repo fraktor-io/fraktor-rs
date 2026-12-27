@@ -6,5 +6,8 @@
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RoomCommand {
   /// Requests a per-client session actor for `screen_name`, replying to `ctx.sender()`.
-  GetSession { screen_name: String },
+  GetSession {
+    /// Name the client chats under.
+    screen_name: String,
+  },
 }

@@ -12,15 +12,43 @@ use super::TemperatureReading;
 #[derive(Clone, Debug, PartialEq)]
 pub enum ManagerMessage {
   /// Registers or looks up a device within a group.
-  RequestTrackDevice { group_id: String, device_id: String },
+  RequestTrackDevice {
+    /// Identifier of the device group.
+    group_id: String,
+    /// Identifier of the device within its group.
+    device_id: String,
+  },
   /// Confirms device registration and carries the device actor reference.
-  DeviceRegistered { device: ActorRef },
+  DeviceRegistered {
+    /// Reference to the registered device actor.
+    device: ActorRef,
+  },
   /// Requests the active device identifiers in `group_id`.
-  RequestDeviceList { request_id: u64, group_id: String },
+  RequestDeviceList {
+    /// Identifier that matches a reply to its request.
+    request_id: u64,
+    /// Identifier of the device group.
+    group_id: String,
+  },
   /// Reports the sorted set of active device identifiers in a group.
-  ReplyDeviceList { request_id: u64, ids: BTreeSet<String> },
+  ReplyDeviceList {
+    /// Identifier that matches a reply to its request.
+    request_id: u64,
+    /// Identifiers of the active devices.
+    ids: BTreeSet<String>,
+  },
   /// Queries the latest temperature from every device in `group_id`.
-  RequestAllTemperatures { request_id: u64, group_id: String },
+  RequestAllTemperatures {
+    /// Identifier that matches a reply to its request.
+    request_id: u64,
+    /// Identifier of the device group.
+    group_id: String,
+  },
   /// Aggregated temperature readings for all queried devices.
-  RespondAllTemperatures { request_id: u64, temperatures: BTreeMap<String, TemperatureReading> },
+  RespondAllTemperatures {
+    /// Identifier that matches a reply to its request.
+    request_id: u64,
+    /// Reading of each queried device, by device identifier.
+    temperatures: BTreeMap<String, TemperatureReading>,
+  },
 }

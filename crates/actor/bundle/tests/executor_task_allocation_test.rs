@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Counts the allocations an actor's run takes on its way to an executor.
+
 // What the kernel allocates to hand a task to the executor of a dispatcher.
 //
 // Not a port of a Pekko case and not counted in the ledger. The binary has a

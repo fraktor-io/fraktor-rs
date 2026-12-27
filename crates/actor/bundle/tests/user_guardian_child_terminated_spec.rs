@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests of the user guardian's `handleChildTerminated` hook.
+
 // Regression tests for #396: `/user` guardian strategy's `handleChildTerminated`
 // hook (R1-R8 plus M1 mixed failure-then-normal-stop sender non-leak test).
 //

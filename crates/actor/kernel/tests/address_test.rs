@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Port of Pekko's `AddressTest`.
+
 // Checked against Pekko v2.0.0 (SHA 9fbd2283b1cf701c90a1223bf621942c191db61f): the upstream test
 // file changes only by ec27d6dd8c #2724, 00b0a99278 #2081; the cases and their inputs are
 // unchanged.

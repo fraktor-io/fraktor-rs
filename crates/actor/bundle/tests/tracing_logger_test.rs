@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests of `TracingLogger` behaviour that `Slf4jLoggerSpec` does not check.
+
 // `TracingLogger` behaviour that `Slf4jLoggerSpec` does not check (#1219).
 
 use std::slice;

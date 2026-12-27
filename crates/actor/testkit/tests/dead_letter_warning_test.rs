@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+//! Tests of the dead letter warnings the testkit prints.
+
 use std::{process::Command, sync::Arc};
 
 use fraktor_actor::adaptor::ChannelBoundary;

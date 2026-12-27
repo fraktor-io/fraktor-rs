@@ -68,7 +68,6 @@
 //!
 //! `tools/wasm-browser-prototype` runs this pattern in Node and headless Chrome.
 
-#![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc, clippy::missing_panics_doc)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 mod driver;
