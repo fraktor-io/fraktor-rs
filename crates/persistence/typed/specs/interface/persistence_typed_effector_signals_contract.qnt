@@ -140,14 +140,143 @@ module persistence_typed_effector_signals_contract {
   pure def count(s: State, kinds: Set[LogKind]): int =
     s.log.foldl(0, (n, row) => if (kinds.contains(row.what)) n + 1 else n)
 
+  // fraktor-added: phases from which a transition may still be possible.
+  pure def isLive(s: State): bool =
+    Set(Recovering, Persisting, BackingOff).contains(s.phase)
+      or (s.phase == Ready and s.failureSignalsDelivered == 0)
+
+  // fraktor-added: after a restart, the delivery count disables send and the restart policy disables signal.
+  pure def deadReadyOnlyAfterRestart(s: State): bool =
+    (s.phase == Ready and s.failureSignalsDelivered != 0) implies (s.mode == RestartWrite and s.failureSignalsDelivered == 1)
+
+  // fraktor-added: account for every command as handled, waiting or refused. A write in progress
+  // has one outstanding callback. After a write failure only restart can drain the waiting read.
+  pure def shapeHolds(s: State): bool = and {
+    s.failure == NoFailure,
+    0 <= s.sent and s.sent <= MAX_COMMANDS,
+    0 <= s.reads and s.reads <= s.sent,
+    0 <= s.signals and s.signals <= MAX_SIGNALS,
+    0 <= s.recoverySignals and s.recoverySignals <= s.signals,
+    s.waiting.length() <= 1,
+    0 <= s.stopAfter and s.stopAfter <= MAX_COMMANDS + 1,
+    0 <= s.unhandled and s.unhandled <= s.sent,
+    s.phase != BackingOff implies and {
+      s.failureSignalsDelivered == 0,
+      count(s, Set(PersistRejectedSignal, PersistFailedSignal)) == 0,
+    },
+    Set(ResumeBatch, RestartWrite).contains(s.mode) implies and {
+      s.signals == 0,
+      s.recoverySignals == 0,
+      s.stopAfter == 0,
+      s.unhandled == 0,
+    },
+    count(s, Set(Switched, RecoveryFailedSignal, PersistHandlerFailed)) == 0,
+    count(s, Set(RecoverySignal, RecoverySignalLogged)) == s.recoverySignals,
+    count(s, Set(Noted, Stopping)) == s.signals - s.recoverySignals,
+    s.phase == Recovering implies and {
+      s.sent == 0,
+      s.reads == 0,
+      s.unhandled == 0,
+      s.stopAfter == 0,
+      s.waiting == [],
+      s.recoverySignals == s.signals,
+      count(s, Set(Handled)) == 0,
+      count(s, Set(Fired)) == 0,
+    },
+    s.phase == Ready implies and {
+      s.waiting == [],
+      s.stopAfter == 0,
+      s.unhandled == 0,
+      count(s, Set(Handled)) == s.sent,
+      count(s, Set(Fired)) == s.sent - s.reads,
+    },
+    s.phase == Persisting implies and {
+      s.sent >= 1,
+      s.writingBatchSize == 1 or s.writingBatchSize == 2,
+      if (s.stopAfter > 0)
+        (2 <= s.stopAfter and s.stopAfter <= s.sent + 1 and s.unhandled == s.sent + 1 - s.stopAfter)
+      else s.unhandled == 0,
+      s.mode == RestartWrite implies (s.waiting == [] or s.queued == Read),
+      s.mode == ResumeBatch implies s.waiting == [],
+      count(s, Set(Handled)) + s.waiting.length() + s.unhandled == s.sent,
+      count(s, Set(Fired)) + 1 == count(s, Set(Handled)) - s.reads,
+    },
+    s.phase == BackingOff implies and {
+      s.mode == RestartWrite,
+      s.failureSignalsDelivered == 1,
+      s.sent >= 1,
+      s.stopAfter == 0,
+      s.unhandled == 0,
+      count(s, Set(Handled)) + s.waiting.length() == s.sent,
+    },
+  }
+
+  // fraktor-added: transitions only append. The safety conditions count entries, always grouping
+  // the two recovery reactions together and likewise Noted and Stopping. Appending the same entry
+  // preserves these counts regardless of the previous order and ids. Witnesses keep the real log.
+  pure def syntheticLog(handled: int, fired: int, recovery: int, running: int): List[LogEntry] = {
+    pure val callbacksEnd = handled + fired
+    pure val recoveryEnd = callbacksEnd + recovery
+    range(0, 2 * MAX_COMMANDS + MAX_SIGNALS).foldl([], (xs, i) =>
+      xs.append(entry(if (i < handled) Handled else if (i < callbacksEnd) Fired
+        else if (i < recoveryEnd) RecoverySignal else Noted))
+    ).slice(0, recoveryEnd + running)
+  }
+
   // fraktor-added: replay a particular configuration.
   action initWith(mode: HandlerMode): bool = all { state' = initialFor(mode), lastAction' = Init({ mode: mode }) }
 
-  // fraktor-added: explore the distinct signal handling policies.
-  action init: bool = {
+  // fraktor-added: real initial states across all distinct signal handling policies.
+  action start: bool = {
     nondet mode = Set(NoHandler, ObserveOnly, FailOnRecoverySignal, FailOnWriteSignal, ResumeBatch, RestartWrite).oneOf()
     initWith(mode)
   }
+
+  // fraktor-added: one representative of each live state up to the counts above. No transition
+  // reads lastAction and every step overwrites it. Journal contents and command ids affect only
+  // the replay. In BackingOff only restart is enabled, and it observes only the handled count.
+  // The solver considers every bounded sent value. The simulator samples Int once, so it normally
+  // rejects this branch immediately and uses start.
+  action anywhere: bool = {
+    nondet sent = Int.oneOf()
+    all {
+      sent.in(0.to(MAX_COMMANDS)),
+      {
+        nondet mode = Set(NoHandler, ObserveOnly, FailOnRecoverySignal, FailOnWriteSignal, ResumeBatch, RestartWrite).oneOf()
+        nondet phase = Set(Recovering, Ready, Persisting, BackingOff).oneOf()
+        nondet reads = 0.to(MAX_COMMANDS).oneOf()
+        nondet hasWaiting = Bool.oneOf()
+        nondet queued = Set(Read, Persist, BatchPersist).oneOf()
+        nondet writingBatchSize = Set(1, 2).oneOf()
+        nondet signals = 0.to(MAX_SIGNALS).oneOf()
+        nondet recoverySignals = 0.to(MAX_SIGNALS).oneOf()
+        nondet stopAfter = 0.to(MAX_COMMANDS + 1).oneOf()
+        nondet handlerErrorLogged = Bool.oneOf()
+        val unhandled = if (stopAfter > 0) sent + 1 - stopAfter else 0
+        val handled = sent - unhandled - (if (hasWaiting) 1 else 0)
+        val fired = if (phase == BackingOff) 0 else handled - reads - (if (phase == Persisting) 1 else 0)
+        all {
+          recoverySignals <= signals,
+          0 <= handled and handled <= MAX_COMMANDS,
+          0 <= fired and fired <= MAX_COMMANDS,
+          {
+            val s = {
+              ...initialFor(mode),
+              phase: phase, sent: sent, reads: reads, signals: signals, recoverySignals: recoverySignals,
+              waiting: if (hasWaiting) [sent] else [], queued: queued, writingBatchSize: writingBatchSize,
+              stopAfter: stopAfter, unhandled: unhandled, handlerErrorLogged: handlerErrorLogged,
+              log: syntheticLog(handled, fired, recoverySignals, signals - recoverySignals),
+              failureSignalsDelivered: if (phase == BackingOff) 1 else 0,
+            }
+            all { shapeHolds(s), state' = s, lastAction' = Init({ mode: mode }) }
+          },
+        }
+      },
+    }
+  }
+
+  // fraktor-added: check all actual starts and closure under a step from every live representative.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:294-305
   action recover: bool = all {
@@ -279,6 +408,16 @@ module persistence_typed_effector_signals_contract {
     writeHandlerErrorReplacesCause, noHandlerFailsDirectly, recoverySignalsImmediate, signalsAreHandledAtOnce,
     signalsKeepTheBehavior, stopFollowsTheWrite, stopIsKept, restartKeepsWaiting
   }
+
+  // fraktor-added: every successor keeps the safety conditions and is either terminal or represented by anywhere.
+  val inductive: bool = and {
+    invariant,
+    deadReadyOnlyAfterRestart(state),
+    isLive(state) implies shapeHolds(state),
+  }
+
+  // fraktor-added: exercise the base case independently of the induction hypothesis.
+  run startIsInductiveTest = start.expect(inductive)
 
   // fraktor-added: a failed write must leave the earlier signal in the log and skip the callback.
   run signalDuringWriteTest = initWith(NoHandler).then(recover).then(signal(Note)).then(send(Persist))
