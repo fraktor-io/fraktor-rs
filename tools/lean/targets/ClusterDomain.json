@@ -1,0 +1,50 @@
+{
+  "rust_paths": [
+    "crates/cluster/domain/*",
+    "crates/cluster/domain/src/app_version.rs",
+    "crates/cluster/domain/src/app_version/app_version_error.rs",
+    "crates/cluster/domain/src/app_version/version_parser.rs",
+    "crates/cluster/domain/src/app_version/version_parts.rs",
+    "crates/cluster/domain/src/member.rs",
+    "crates/cluster/domain/src/member/age_comparison.rs",
+    "crates/cluster/domain/src/member/data_center.rs",
+    "crates/cluster/domain/src/member/different_data_centers.rs",
+    "crates/cluster/domain/src/member/invalid_status_transition_error.rs",
+    "crates/cluster/domain/src/member/member_status.rs",
+    "crates/cluster/domain/src/member/merge_comparison.rs",
+    "crates/cluster/domain/src/member/node_key.rs",
+    "crates/cluster/domain/src/member/node_uid.rs",
+    "crates/cluster/domain/src/member/reserved_role_error.rs",
+    "crates/cluster/domain/src/member/roles.rs",
+    "crates/cluster/domain/src/member/up_number.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ClusterDomain.lean",
+    "tools/lean/product/ClusterDomain/*"
+  ],
+  "axioms_file": "product/ClusterDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/cluster/domain",
+    "start_from": "crate::member::member_status::MemberStatus::can_become,crate::member::member_status::MemberStatus::change_to,crate::member::member_status::MemberStatus::merge_priority,crate::member::up_number::UpNumber::MAX,crate::member::up_number::UpNumber::new,crate::member::up_number::UpNumber::get,crate::member::up_number::UpNumber::compare_rise,crate::member::node_uid::NodeUid::new,crate::member::node_uid::NodeUid::bits,crate::member::node_uid::NodeUid::compare_nodes,crate::member::age_comparison::AgeComparison::is_older,crate::member::merge_comparison::MergeComparison::keeps_first,crate::app_version::version_parts::VersionParts::compare",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ClusterDomain.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/ClusterDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/ClusterDomain/Funs.lean"
+      }
+    ]
+  }
+}

@@ -462,6 +462,18 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    step:   "Cluster domain MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/cluster-domain-replay/Cargo.toml",
+      "--test",
+      "quint_replays",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
     step:   "Proof part domain MBT",
     args:   &[
       "--locked",
