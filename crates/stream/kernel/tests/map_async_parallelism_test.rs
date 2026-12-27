@@ -14,30 +14,85 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The parallelism of `mapAsync` and `mapAsyncUnordered` is a precondition
-//! (`require(parallelism >= 1, "parallelism must be at least 1")`, `Ops.scala:1358`, `:1505`), so
-//! a parallelism below one panics (`docs/guides/porting-and-design.md` §3.3).
+//! The parallelism of `mapAsync`, `mapAsyncUnordered` and `mapAsyncPartitioned` is a precondition
+//! (`require(parallelism >= 1, "parallelism must be at least 1")`, `Ops.scala:1357`, `:1505`,
+//! `MapAsyncPartitioned.scala:77`), so building a stage with a parallelism below one returns an
+//! [`IllegalArgumentError`] (`docs/guides/porting-and-design.md` §3.3).
 
 extern crate fraktor_actor;
 
 use std::future::ready;
 
-use fraktor_stream_kernel::async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage};
+use fraktor_stream_kernel::{
+  async_map::{
+    map_async::MapAsyncStage,
+    map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
+    map_async_unordered::MapAsyncUnorderedStage,
+  },
+  kernel::{error::StreamError, io::IllegalArgumentError},
+};
 
-#[test]
-#[should_panic(expected = "parallelism must be at least 1")]
-fn map_async_rejects_a_parallelism_below_one() {
-  drop(MapAsyncStage::<i32, i32>::new(0, |n: i32| Ok(ready(Ok(n)))));
+const BELOW_ONE: [i32; 3] = [0, -1, i32::MIN];
+
+fn assert_rejected<S>(built: Result<S, StreamError>) {
+  let error = built.map(drop).unwrap_err();
+  let cause = error.downcast_ref::<IllegalArgumentError>().expect("an IllegalArgumentError was expected");
+  assert_eq!(cause.to_string(), "requirement failed: parallelism must be at least 1");
+}
+
+fn map_async(parallelism: i32) -> Result<MapAsyncStage<i32, i32>, StreamError> {
+  MapAsyncStage::new(parallelism, |n: i32| Ok(ready(Ok(n))))
+}
+
+fn map_async_optional(parallelism: i32) -> Result<MapAsyncStage<i32, i32>, StreamError> {
+  MapAsyncStage::new_optional(parallelism, |n: i32| Ok(ready(Ok(Some(n)))))
+}
+
+fn map_async_unordered(parallelism: i32) -> Result<MapAsyncUnorderedStage<i32, i32>, StreamError> {
+  MapAsyncUnorderedStage::new(parallelism, |n: i32| Ok(ready(Ok(n))))
+}
+
+fn map_async_unordered_optional(parallelism: i32) -> Result<MapAsyncUnorderedStage<i32, i32>, StreamError> {
+  MapAsyncUnorderedStage::new_optional(parallelism, |n: i32| Ok(ready(Ok(Some(n)))))
+}
+
+fn map_async_partitioned(
+  parallelism: i32,
+  order: PartitionOrder,
+) -> Result<MapAsyncPartitionedStage<i32, i32, i32>, StreamError> {
+  MapAsyncPartitionedStage::new(parallelism, order, |n: &i32| Ok(*n), |n, _| Ok(ready(Ok(Some(n)))))
 }
 
 #[test]
-#[should_panic(expected = "parallelism must be at least 1")]
+fn map_async_rejects_a_parallelism_below_one() {
+  for parallelism in BELOW_ONE {
+    assert_rejected(map_async(parallelism));
+    assert_rejected(map_async_optional(parallelism));
+  }
+}
+
+#[test]
 fn map_async_unordered_rejects_a_parallelism_below_one() {
-  drop(MapAsyncUnorderedStage::<i32, i32>::new(-1, |n: i32| Ok(ready(Ok(n)))));
+  for parallelism in BELOW_ONE {
+    assert_rejected(map_async_unordered(parallelism));
+    assert_rejected(map_async_unordered_optional(parallelism));
+  }
+}
+
+#[test]
+fn map_async_partitioned_rejects_a_parallelism_below_one() {
+  for parallelism in BELOW_ONE {
+    assert_rejected(map_async_partitioned(parallelism, PartitionOrder::Ordered));
+    assert_rejected(map_async_partitioned(parallelism, PartitionOrder::Unordered));
+  }
 }
 
 #[test]
 fn a_parallelism_of_one_is_accepted() {
-  drop(MapAsyncStage::<i32, i32>::new(1, |n: i32| Ok(ready(Ok(n)))));
-  drop(MapAsyncUnorderedStage::<i32, i32>::new(1, |n: i32| Ok(ready(Ok(n)))));
+  assert!(map_async(1).is_ok());
+  assert!(map_async_optional(1).is_ok());
+  assert!(map_async_unordered(1).is_ok());
+  assert!(map_async_unordered_optional(1).is_ok());
+  assert!(map_async_partitioned(1, PartitionOrder::Ordered).is_ok());
+  assert!(map_async_partitioned(1, PartitionOrder::Unordered).is_ok());
 }

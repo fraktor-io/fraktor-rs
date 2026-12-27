@@ -330,6 +330,7 @@ impl Harness {
     let cx = CreateContext::new(&attrs, &env);
     let (stage, _) = match mode {
       | Mode::Ask => AskStage::<i64, i64>::new(2, target.clone(), Timeout::new(ask_timeout))
+        .unwrap()
         .create_logic_and_materialized_value(0, 1, &cx),
       | Mode::Watch => WatchStage::<i64>::new(target.clone()).create_logic_and_materialized_value(0, 1, &cx),
     }

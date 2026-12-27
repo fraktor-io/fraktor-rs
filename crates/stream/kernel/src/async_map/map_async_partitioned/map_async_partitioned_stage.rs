@@ -75,25 +75,25 @@ impl<I: Send + 'static, K: Clone + Eq + Send + 'static, O: Send + 'static> MapAs
   /// Creates a reusable stage. The partitioner runs in arrival order.
   /// A successful `None` skips the output. Errors use the inherited supervision strategy.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics if parallelism is below one.
-  #[must_use]
+  /// Returns [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) when `parallelism < 1`
+  /// (`MapAsyncPartitioned.scala:77`).
   pub fn new<F: Future<Output = Result<Option<O>, StreamError>> + Send + 'static>(
     parallelism: i32,
     order: PartitionOrder,
     partition: impl Fn(&I) -> Result<K, StreamError> + Send + Sync + 'static,
     map: impl Fn(I, K) -> Result<F, StreamError> + Send + Sync + 'static,
-  ) -> Self {
-    let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else { panic!("parallelism must be at least 1") };
+  ) -> Result<Self, StreamError> {
+    let parallelism = MapAsyncParallelism::validate(parallelism)?;
     let map: Box<Map<I, K, O>> = Box::new(move |i, k| map(i, k).map(|f| Box::pin(f) as StageFuture<Option<O>>));
-    Self {
+    Ok(Self {
       parallelism,
       order,
       partition: Arc::from(Box::new(partition) as Box<Partition<I, K>>),
       map: Arc::from(map),
       failure_log: FailureLog::new("MapAsyncPartitioned"),
-    }
+    })
   }
 
   /// Logs failures that the decider resumes with `log` (`StageLogging`).

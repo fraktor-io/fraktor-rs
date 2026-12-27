@@ -190,10 +190,16 @@ fn graph(workload: Workload, done: Sender<Tally>) -> RunnableGraph<NotUsed> {
     },
     | Workload::BoundedBackpressure => elements.to(fold(Tally::append_slowly, done).add_attributes(island(BUFFER))),
     | Workload::MapAsync => elements
-      .via_stage(MapAsyncStage::new(parallelism, |value| Ok(async move { Ok(transform(value).await) })))
+      .via_stage(
+        MapAsyncStage::new(parallelism, |value| Ok(async move { Ok(transform(value).await) }))
+          .expect("the parallelism is positive"),
+      )
       .to(fold(Tally::append, done)),
     | Workload::MapAsyncUnordered => elements
-      .via_stage(MapAsyncUnorderedStage::new(parallelism, |value| Ok(async move { Ok(transform(value).await) })))
+      .via_stage(
+        MapAsyncUnorderedStage::new(parallelism, |value| Ok(async move { Ok(transform(value).await) }))
+          .expect("the parallelism is positive"),
+      )
       .to(fold(Tally::add, done)),
     | Workload::Batch => aggregated(elements, BatchStage::new(BATCH_MAX.into(), seed, add), done),
     | Workload::Conflate => aggregated(elements, BatchStage::conflate_with_seed(seed, add), done),

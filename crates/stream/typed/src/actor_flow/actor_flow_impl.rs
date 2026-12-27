@@ -37,10 +37,9 @@ impl ActorFlow {
   /// Use 2 for Pekko's default parallelism.
   ///
   /// # Errors
-  /// Returns an error when the target has no classic actor address.
-  ///
-  /// # Panics
-  /// Panics for non-positive parallelism.
+  /// Returns an error when the target has no classic actor address, or
+  /// [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError) when
+  /// `parallelism < 1`.
   pub fn ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(
     parallelism: i32,
     target: &ActorRef<Q>,
@@ -53,10 +52,9 @@ impl ActorFlow {
   /// Carries each context alongside its ask without sending it to the actor.
   ///
   /// # Errors
-  /// Returns an error when the target has no classic actor address.
-  ///
-  /// # Panics
-  /// Panics for non-positive parallelism.
+  /// Returns an error when the target has no classic actor address, or
+  /// [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError) when
+  /// `parallelism < 1`.
   pub fn ask_with_context<
     I: Send + 'static,
     Q: Send + Sync + 'static,
@@ -74,10 +72,9 @@ impl ActorFlow {
   /// Unwraps status replies at the ordered head, supervising errors there.
   ///
   /// # Errors
-  /// Returns an error when the target has no classic actor address.
-  ///
-  /// # Panics
-  /// Panics for non-positive parallelism.
+  /// Returns an error when the target has no classic actor address, or
+  /// [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError) when
+  /// `parallelism < 1`.
   pub fn ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(
     parallelism: i32,
     target: &ActorRef<Q>,
@@ -92,10 +89,9 @@ impl ActorFlow {
   /// Pairs each successful status value with its original context in input order.
   ///
   /// # Errors
-  /// Returns an error when the target has no classic actor address.
-  ///
-  /// # Panics
-  /// Panics for non-positive parallelism.
+  /// Returns an error when the target has no classic actor address, or
+  /// [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError) when
+  /// `parallelism < 1`.
   pub fn ask_with_status_and_context<
     I: Send + 'static,
     Q: Send + Sync + 'static,
@@ -149,7 +145,7 @@ impl ActorFlow {
         })?;
         Ok(output(answer, context))
       })
-    });
+    })?;
     let errors = MapErrorStage::<O>::new(|err| {
       err
         .downcast_ref::<WatchedActorTerminatedError>()

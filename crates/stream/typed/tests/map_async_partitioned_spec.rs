@@ -36,6 +36,7 @@ use fraktor_stream_kernel::{
     error::StreamError,
     flow_control::{KillSwitch, KillSwitches},
     graph_ops::{junction::Concat, GraphDsl, TypedFlow},
+    io::IllegalArgumentError,
     operators::FlowStage,
     shape::{InletId, OutletId},
     stage::{CreateContext, MaterializationEnv},
@@ -61,7 +62,8 @@ fn parallel(order: PartitionOrder, keys: [usize; 5], completion: [usize; 5], exp
       log.lock().unwrap().push(i);
       Ok(work[i].future())
     },
-  );
+  )
+  .unwrap();
   let mut probe = LinearStreamProbe::<usize, usize>::from_elements((0..5).collect(), vec![Arc::new(stage)]);
   probe.request(5);
   assert_eq!(*starts.lock().unwrap(), [0, 1]);
@@ -96,7 +98,8 @@ fn sequences(order: PartitionOrder, widths: RangeInclusive<i32>, delayed: bool) 
             }
           })
         },
-      );
+      )
+      .unwrap();
       let mut probe = LinearStreamProbe::<i32, (i32, i32)>::from_elements(elements.clone(), vec![Arc::new(stage)]);
       probe.request(101);
       if delayed {
@@ -142,7 +145,8 @@ fn only_unordered_accepts_a_cross_key_swap() {
 
 fn shutdown(order: PartitionOrder) {
   let stage =
-    MapAsyncPartitionedStage::new(6, order, |i: &i32| Ok(i % 6), |i, k| Ok(DispatchedFuture::successful(Some((k, i)))));
+    MapAsyncPartitionedStage::new(6, order, |i: &i32| Ok(i % 6), |i, k| Ok(DispatchedFuture::successful(Some((k, i)))))
+      .unwrap();
   let switch = KillSwitches::shared("partitioned");
   let mut probe = AsyncTimeProbe::<i32, (i32, i32)>::manual(|chain| {
     let env = MaterializationEnv::empty();
@@ -172,23 +176,31 @@ fn failure(order: PartitionOrder) {
         DispatchedFuture::successful(Some(i))
       })
     },
-  );
+  )
+  .unwrap();
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements((0..100).collect(), vec![Arc::new(stage)]);
   assert_eq!(probe.run_to_seq().unwrap_err().to_string(), "Ignore it");
 }
 
 fn nulls(order: PartitionOrder) {
-  let stage = MapAsyncPartitionedStage::new(2, order, |i: &i32| Ok(i % 2), |i, _| Ok(ready(Ok((i != 3).then_some(i)))));
+  let stage =
+    MapAsyncPartitionedStage::new(2, order, |i: &i32| Ok(i % 2), |i, _| Ok(ready(Ok((i != 3).then_some(i))))).unwrap();
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(vec![1, 2, 3], vec![Arc::new(stage)]);
   assert_eq!(probe.run_to_seq().unwrap(), [1, 2]);
 }
 
 fn invalid(order: PartitionOrder) {
-  let _stage = MapAsyncPartitionedStage::new(0, order, |i: &i32| Ok(*i), |i, _| Ok(ready(Ok(Some(i)))));
+  for parallelism in [0, -1, i32::MIN] {
+    let error = MapAsyncPartitionedStage::new(parallelism, order, |i: &i32| Ok(*i), |i, _| Ok(ready(Ok(Some(i)))))
+      .map(drop)
+      .unwrap_err();
+    let cause = error.downcast_ref::<IllegalArgumentError>().expect("an IllegalArgumentError was expected");
+    assert_eq!(cause.to_string(), "requirement failed: parallelism must be at least 1");
+  }
 }
 
 fn single() -> MapAsyncPartitionedStage<i32, i32, i32> {
-  MapAsyncPartitionedStage::new(1, Ordered, |i: &i32| Ok(*i), |_, k| Ok(ready(Ok(Some(k / 3)))))
+  MapAsyncPartitionedStage::new(1, Ordered, |i: &i32| Ok(*i), |_, k| Ok(ready(Ok(Some(k / 3))))).unwrap()
 }
 
 #[test]
@@ -206,7 +218,7 @@ fn applicable_to_flow() {
 type Pair = (i32, &'static str);
 fn context(flow: FlowWithContext<Pair, i32, &'static str>) {
   let stage =
-    MapAsyncPartitionedStage::new(1, Ordered, |p: &Pair| Ok(p.0), |(_, c), k| Ok(ready(Ok(Some((k / 3, c))))));
+    MapAsyncPartitionedStage::new(1, Ordered, |p: &Pair| Ok(p.0), |(_, c), k| Ok(ready(Ok(Some((k / 3, c)))))).unwrap();
   let mut probe = AsyncTimeProbe::<Pair, Pair>::from_elements_via(vec![Ok((3, "A"))], &flow.as_flow().via_stage(stage));
   probe.request_next((1, "A")).expect_complete();
 }
@@ -224,12 +236,9 @@ fn junction(order: PartitionOrder) {
   let events = Arc::new(Mutex::new(Vec::new()));
   let mut b = GraphDsl::new();
   let junction = b.add(Concat::<(i32, i32)>::new(2).unwrap());
-  let stage = b.add(TypedFlow::new(MapAsyncPartitionedStage::new(
-    1,
-    order,
-    |_: &(i32, i32)| Ok(1),
-    |p, _| Ok(ready(Ok(Some(p)))),
-  )));
+  let stage = b.add(TypedFlow::new(
+    MapAsyncPartitionedStage::new(1, order, |_: &(i32, i32)| Ok(1), |p, _| Ok(ready(Ok(Some(p))))).unwrap(),
+  ));
   let sink = b.add(GraphSinkProbe::<(i32, i32)>::new("sink", events.clone()));
   b.connect(junction.outlet(), stage.inlet()).unwrap();
   b.connect(stage.outlet(), sink).unwrap();
@@ -295,7 +304,6 @@ fn ordered_nulls() {
 }
 
 #[test]
-#[should_panic(expected = "parallelism must be at least 1")]
 fn ordered_invalid_parallelism() {
   invalid(Ordered);
 }
@@ -341,7 +349,6 @@ fn unordered_nulls() {
 }
 
 #[test]
-#[should_panic(expected = "parallelism must be at least 1")]
 fn unordered_invalid_parallelism() {
   invalid(Unordered);
 }
@@ -363,7 +370,8 @@ fn cancellation_releases_running_and_queued_elements() {
         Ok(Some(value))
       })
     },
-  );
+  )
+  .unwrap();
   let mut probe = LinearStreamProbe::<Arc<i32>, Arc<i32>>::manual(vec![Arc::new(stage)], &Attributes::none());
   let element = Arc::new(7);
   let retained = Arc::downgrade(&element);
@@ -391,7 +399,8 @@ fn resume_drops_failed_partition_mapper_and_future() {
         | 3 => Ok(DispatchedFuture::failed(StreamError::from_message("future"))),
         | _ => Ok(DispatchedFuture::successful(Some(i))),
       },
-    );
+    )
+    .unwrap();
     let attrs = Attributes::supervision_strategy(SupervisionDecider::resuming());
     let (mut probe, _) = LinearStreamProbe::<i32, i32>::scripted_flow((1..=5).map(Ok).collect(), &stage, &attrs);
     assert_eq!(probe.run_to_seq().unwrap(), [4, 5]);
@@ -411,7 +420,8 @@ fn only_busy_key_waits(order: PartitionOrder) {
       log.lock().unwrap().push((key, i));
       Ok(work[i].future())
     },
-  );
+  )
+  .unwrap();
   let mut probe = LinearStreamProbe::<usize, usize>::manual(vec![Arc::new(stage)], &Attributes::none());
   probe.request(3).send_next(0).send_next(1);
   assert_eq!(*starts.lock().unwrap(), [('A', 0)]);
@@ -447,7 +457,8 @@ fn unordered_only_busy_key_waits() {
 #[test]
 fn one_request_drains_two_pairs_with_parallelism_one() {
   for order in [Ordered, Unordered] {
-    let stage = MapAsyncPartitionedStage::new(1, order, |_: &(i32, i32)| Ok(1), |pair, _| Ok(ready(Ok(Some(pair)))));
+    let stage =
+      MapAsyncPartitionedStage::new(1, order, |_: &(i32, i32)| Ok(1), |pair, _| Ok(ready(Ok(Some(pair))))).unwrap();
     let pairs = [(1, 1), (2, 2)];
     let mut probe = LinearStreamProbe::<(i32, i32), (i32, i32)>::from_elements(pairs.to_vec(), vec![Arc::new(stage)]);
     probe.request(2).expect_next_n(pairs).expect_complete();
@@ -469,7 +480,8 @@ fn unordered_none_behind_buffered_some_releases_partition_without_demand() {
       log.lock().unwrap().push((key, i));
       Ok(work[i].future())
     },
-  );
+  )
+  .unwrap();
   let mut probe = LinearStreamProbe::<usize, usize>::manual(vec![Arc::new(stage)], &Attributes::none());
   probe.request(1).send_next(0).send_next(1).send_next(2).send_next(3).send_complete();
   assert_eq!(*starts.lock().unwrap(), [('A', 0), ('B', 1), ('C', 2)]);

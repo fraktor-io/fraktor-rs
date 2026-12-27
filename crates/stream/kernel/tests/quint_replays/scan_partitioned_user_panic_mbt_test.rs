@@ -200,6 +200,7 @@ impl Graph {
           Ok(OptUserFuture(UserFuture { id, how, pending }))
         },
       )
+      .unwrap()
       .create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env))
       .expect("partitioned logic")
       .0

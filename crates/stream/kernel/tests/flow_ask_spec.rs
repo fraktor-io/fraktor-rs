@@ -34,7 +34,7 @@ mod support {
 use std::{error::Error, fmt, thread, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Actor, ActorContext, PoisonPill, Props, Status},
+  actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, PoisonPill, Props, Status},
   message::Message,
   routing::AskTimeoutException,
   timing::timeout::Timeout,
@@ -43,6 +43,7 @@ use fraktor_stream_kernel::kernel::{
   actor_interop::AskStage,
   attributes::{Attributes, SupervisionStrategyAttribute},
   error::WatchedActorTerminatedError,
+  io::IllegalArgumentError,
   supervision::SupervisionDecider,
 };
 use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
@@ -195,7 +196,7 @@ fn produce_asked_elements() {
   let reply_on_ints = system.actor_of_named(Props::new(|| Replier), "replyOnInts").expect("replyOnInts");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, reply_on_ints, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, reply_on_ints, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   feed_and_complete(&mut probe, 1..=3);
@@ -235,7 +236,7 @@ fn produce_asked_elements_when_replies_are_status_success() {
   let status_replier = system.actor_of_named(Props::new(|| StatusReplier), "statusReplier").expect("statusReplier");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, status_replier, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, status_replier, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   feed_and_complete(&mut probe, 1..=3);
@@ -255,7 +256,7 @@ fn produce_future_elements_in_order() {
     system.actor_of_named(Props::new(|| RandomDelaysReplier), "replyRandomDelays").expect("replyRandomDelays");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, reply_random_delays, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, reply_random_delays, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   probe.request(1000);
@@ -282,7 +283,7 @@ fn signal_ask_timeout_failure() {
   let short_timeout = Timeout::new(TestTime::dilated(Duration::from_millis(10)));
   let mut probe = ActorStreamProbe::<String, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<String, Reply>::new(4, dont_reply, short_timeout)),
+    Box::new(AskStage::<String, Reply>::new(4, dont_reply, short_timeout).unwrap()),
     &Attributes::none(),
   );
   probe.request(10);
@@ -301,7 +302,7 @@ fn signal_ask_failure() {
   let fails_on_1 = system.actor_of_named(Props::new(|| FailOn(1)), "failureReplier-1").expect("failureReplier-1");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, fails_on_1, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, fails_on_1, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   probe.request(10);
@@ -316,7 +317,7 @@ fn signal_failure_when_target_actor_is_terminated() {
   let target = system.actor_of_named(Props::new(|| Replier), "wanna-fail").expect("wanna-fail");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, target.clone(), default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, target.clone(), default_timeout()).unwrap()),
     &Attributes::none(),
   );
   target.tell(PoisonPill, target.no_sender());
@@ -339,7 +340,7 @@ fn a_failure_mid_stream_must_skip_element_with_resume_strategy() {
   let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::resuming()));
   let mut stream = ActorStreamProbe::<String, String>::flow(
     &supervisor,
-    Box::new(AskStage::<String, String>::new(5, actor_probe.reference(), default_timeout())),
+    Box::new(AskStage::<String, String>::new(5, actor_probe.reference(), default_timeout()).unwrap()),
     &attrs,
   );
   stream.request(10);
@@ -387,7 +388,7 @@ fn resume_after_ask_failure() {
   let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::resuming()));
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, fails_on_3, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, fails_on_3, default_timeout()).unwrap()),
     &attrs,
   );
   probe.request(10);
@@ -409,7 +410,7 @@ fn resume_after_multiple_failures() {
   let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(SupervisionDecider::resuming()));
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(2, fail_all_except_6, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(2, fail_all_except_6, default_timeout()).unwrap()),
     &attrs,
   );
   probe.request(1);
@@ -427,7 +428,7 @@ fn should_handle_cancel_properly() {
   let dont_reply = system.actor_of_named(Props::empty(), "dontReply").expect("dontReply");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, dont_reply, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, dont_reply, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   probe.expect_request();
@@ -442,7 +443,7 @@ fn preserve_failure_cause_and_source_chain() {
     system.actor_of_named(Props::new(|| FailWithChainedError), "chainedFailureReplier").expect("chainedFailureReplier");
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, failing, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, failing, default_timeout()).unwrap()),
     &Attributes::none(),
   );
   probe.request(10);
@@ -472,7 +473,7 @@ fn typed_supervision_matches_original_ask_failure_type() {
   let attrs = Attributes::from_attribute(SupervisionStrategyAttribute::new(decider));
   let mut probe = ActorStreamProbe::<i32, Reply>::flow(
     &supervisor,
-    Box::new(AskStage::<i32, Reply>::new(4, fails_on_2, default_timeout())),
+    Box::new(AskStage::<i32, Reply>::new(4, fails_on_2, default_timeout()).unwrap()),
     &attrs,
   );
   probe.request(10);
@@ -483,4 +484,13 @@ fn typed_supervision_matches_original_ask_failure_type() {
   probe.expect_next(Reply(1));
   probe.expect_next(Reply(3));
   probe.expect_complete();
+}
+
+#[test]
+fn reject_parallelism_below_one() {
+  for parallelism in [0, -1, i32::MIN] {
+    let error = AskStage::<i32, Reply>::new(parallelism, ActorRef::ignore(), default_timeout()).map(drop).unwrap_err();
+    let cause = error.downcast_ref::<IllegalArgumentError>().expect("an IllegalArgumentError was expected");
+    assert_eq!(cause.to_string(), "requirement failed: parallelism must be at least 1");
+  }
 }

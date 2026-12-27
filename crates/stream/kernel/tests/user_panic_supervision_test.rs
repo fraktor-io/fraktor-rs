@@ -195,6 +195,7 @@ fn map_async_partitioned_resumes_panics_in_partitioner_fn_and_future_and_stops_o
     },
     |x, _k| Ok(ready(Ok(Some(x * 10)))),
   )
+  .unwrap()
   .create_logic_and_materialized_value(0, 1, &CreateContext::new(&resume, &env))
   .unwrap()
   .0;
@@ -212,6 +213,7 @@ fn map_async_partitioned_resumes_panics_in_partitioner_fn_and_future_and_stops_o
       Ok(ready(Ok(Some(x * 10))))
     },
   )
+  .unwrap()
   .create_logic_and_materialized_value(0, 1, &CreateContext::new(&resume, &env))
   .unwrap()
   .0;
@@ -231,6 +233,7 @@ fn map_async_partitioned_resumes_panics_in_partitioner_fn_and_future_and_stops_o
       }))
     },
   )
+  .unwrap()
   .create_logic_and_materialized_value(0, 1, &CreateContext::new(&resume, &env))
   .unwrap()
   .0;
@@ -254,6 +257,7 @@ fn map_async_partitioned_resumes_panics_in_partitioner_fn_and_future_and_stops_o
     },
     |x, _k| Ok(ready(Ok(Some(x)))),
   )
+  .unwrap()
   .create_logic_and_materialized_value(0, 1, &CreateContext::new(&stop_attrs, &env))
   .unwrap()
   .0;
@@ -302,6 +306,7 @@ fn map_async_partitioned_drain_queue_throw_fails_stage_without_calling_decider_l
       }
     },
   )
+  .unwrap()
   .create_logic_and_materialized_value(0, 1, &CreateContext::new(&resume_attrs, &env))
   .unwrap()
   .0;
@@ -445,6 +450,7 @@ fn map_async_and_map_async_unordered_log_resumed_panic_and_support_restarting_de
     assert_ne!(x, 2, "ma panic");
     Ok(ready(Ok(x * 10)))
   })
+  .unwrap()
   .with_supervision_decider(SupervisionDecider::resuming())
   .with_logger(logger.clone())
   .build_stage_logic(0, 1)
@@ -457,6 +463,7 @@ fn map_async_and_map_async_unordered_log_resumed_panic_and_support_restarting_de
     assert_ne!(x, 2, "mau panic");
     Ok(ready(Ok(x * 10)))
   })
+  .unwrap()
   .with_supervision_decider(SupervisionDecider::resuming())
   .with_logger(logger)
   .build_stage_logic(0, 1)
@@ -474,6 +481,7 @@ fn map_async_and_map_async_unordered_log_resumed_panic_and_support_restarting_de
     assert_ne!(x, 2, "ma restart panic");
     Ok(ready(Ok(x * 10)))
   })
+  .unwrap()
   .with_supervision_decider(SupervisionDecider::restarting())
   .build_stage_logic(0, 1)
   .0;
@@ -485,6 +493,7 @@ fn map_async_and_map_async_unordered_log_resumed_panic_and_support_restarting_de
     assert_ne!(x, 2, "mau restart panic");
     Ok(ready(Ok(x * 10)))
   })
+  .unwrap()
   .with_supervision_decider(SupervisionDecider::restarting())
   .build_stage_logic(0, 1)
   .0;

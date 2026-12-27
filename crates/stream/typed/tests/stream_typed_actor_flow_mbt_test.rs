@@ -220,7 +220,8 @@ impl Driver {
         let future = work[id - 1].future();
         Ok(async move { future.await.map(|value| value.map(|answer| (answer, ctx))) })
       },
-    );
+    )
+    .unwrap();
     (Self::Partitioned(gates), GraphFlow::from_flow_stage(stage))
   }
 

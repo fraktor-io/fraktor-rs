@@ -53,7 +53,10 @@ use crate::kernel::{
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 const LABEL: &str = "ask";
-const DEFAULT_PARALLELISM: i32 = 2;
+const DEFAULT_PARALLELISM: MapAsyncParallelism = match MapAsyncParallelism::validate(2) {
+  | Ok(parallelism) => parallelism,
+  | Err(_) => panic!("the default parallelism of ask is at least 1"),
+};
 
 struct AskHolder {
   id: u64,
@@ -390,21 +393,22 @@ impl<In, Out> Clone for AskStage<In, Out> {
 impl<In: Any + Send + Sync + 'static, Out: Any + Send + Sync + Clone + 'static> AskStage<In, Out> {
   /// Creates a reusable `Flow.ask(parallelism)(target)` stage (`Flow.scala:1517`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `parallelism < 1` (`require(parallelism >= 1, "parallelism must be at least 1")`).
-  #[must_use]
-  pub fn new(parallelism: i32, target: ActorRef, timeout: Timeout) -> Self {
-    let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else {
-      panic!("parallelism must be at least 1");
-    };
-    Self { parallelism, target, timeout, decider: SupervisionDecider::stopping(), _types: PhantomData }
+  /// Returns [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) when `parallelism < 1`
+  /// (`Flow.scala:1520` builds `mapAsync(parallelism)`, `Ops.scala:1357`).
+  pub fn new(parallelism: i32, target: ActorRef, timeout: Timeout) -> Result<Self, StreamError> {
+    Ok(Self::with_parallelism(MapAsyncParallelism::validate(parallelism)?, target, timeout))
   }
 
   /// Creates a reusable `Flow.ask(target)` stage with default parallelism `2` (`Flow.scala:1485`).
   #[must_use]
   pub fn simple(target: ActorRef, timeout: Timeout) -> Self {
-    Self::new(DEFAULT_PARALLELISM, target, timeout)
+    Self::with_parallelism(DEFAULT_PARALLELISM, target, timeout)
+  }
+
+  fn with_parallelism(parallelism: MapAsyncParallelism, target: ActorRef, timeout: Timeout) -> Self {
+    Self { parallelism, target, timeout, decider: SupervisionDecider::stopping(), _types: PhantomData }
   }
 
   /// Sets the supervision decider (`SupervisionStrategy` attribute).
