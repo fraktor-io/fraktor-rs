@@ -1,6 +1,6 @@
 {
   "spec": "crates/stream/testkit/specs/interface/test_publisher_probe_contract.qnt",
-  "source": "crates/stream/testkit/tests/test_publisher_probe_mbt_test.rs",
+  "source": "crates/stream/testkit/tests/test_publisher_probe/replay.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-testkit",
   "mode": "quint-connect",
@@ -12,5 +12,5 @@
   "negative_controls": [
     "stream-test-publisher-probe-mutants"
   ],
-  "test": "test_publisher_probe_matches_quint_spec"
+  "test": "test_publisher_probe::replay::test_publisher_probe_matches_quint_spec"
 }
