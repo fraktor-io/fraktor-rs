@@ -205,13 +205,25 @@ class CopiedRepository(unittest.TestCase):
         self.write(
             "crates/fraktor-actor-hand/src/lib.rs",
             """\
-            #[export_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+            #[export_name = "__fraktor_actor_port_context_id_abi_v3_number"]
             fn context_id() {}
             """,
         )
         found = check.violations(self.root)[1]
         self.assertEqual(len(found), 1)
         self.assertIn("src/lib.rs:1", found[0])
+
+    def test_a_port_whose_symbol_follows_the_crate_version_fails(self):
+        port_dir = self.crate_dir(check.PORT)
+        relative = f"{port_dir}/{check.PORT_SOURCE}"
+        current = (self.root / relative).read_text(encoding="utf-8")
+        self.assertEqual(current.count("context_id_abi_v3_number"), 2)
+        for legacy in ("v0_1_0", "v0_2_0_number"):
+            with self.subTest(legacy=legacy):
+                self.rewrite_raw(relative, current.replace("context_id_abi_v3_number", f"context_id_{legacy}"))
+                name = f"__fraktor_actor_port_context_id_{legacy}"
+                expected = f"{relative} (fraktor-actor-port) names {name}, which carries no ABI tag abi_v<number>"
+                self.assertEqual(check.violations(self.root)[1], [expected])
 
     def test_a_test_host_next_to_the_bundle_fails(self):
         testkit_dir = self.crate_dir("fraktor-testkit")
@@ -355,6 +367,63 @@ class ParsedOncePerContent(unittest.TestCase):
         self.assertEqual(definitions_in_package(self.package), (["src/lib.rs:1"], ["tests/own.rs:1"]))
 
 
+class AbiTag(unittest.TestCase):
+    """The names that the port gives the symbols (#3295)."""
+
+    HOST = "__fraktor_actor_port_execution_host_"
+    CONTEXT = "__fraktor_actor_port_context_id_"
+
+    def source(self, host: str, context: str, defined_host: str) -> str:
+        return f"""\
+        extern "Rust" {{
+          // #[link_name = "{self.HOST}v0_1_0"]
+          #[link_name = "{self.HOST}{host}"]
+          fn host();
+          #[link_name = "{self.CONTEXT}{context}"]
+          fn context() -> usize;
+        }}
+        macro_rules! define_execution_host {{
+          () => {{
+            #[export_name = "{self.HOST}{defined_host}"]
+            fn host() {{}}
+            #[export_name = "{self.CONTEXT}{context}"]
+            fn context() -> usize {{ 0 }}
+          }};
+        }}
+        """
+
+    def test_one_tag_for_every_name_passes(self):
+        for host in ("abi_v3_stack_trace", "abi_v3"):
+            with self.subTest(host=host):
+                self.assertEqual(check.abi_tag_violations(self.source(host, "abi_v3_number", host)), [])
+
+    def test_a_name_with_a_crate_version_fails(self):
+        for host in ("v0_0_0", "v0_1_0", "v0_2_0", "v0_2_0_stack_trace", "abi_v0_2_0"):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    check.abi_tag_violations(self.source(host, "abi_v3_number", host)),
+                    [f"names {self.HOST}{host}, which carries no ABI tag abi_v<number>"],
+                )
+
+    def test_a_definition_under_another_tag_than_the_declaration_fails(self):
+        found = check.abi_tag_violations(self.source("abi_v3", "abi_v3_number", "abi_v4"))
+        self.assertEqual(
+            found,
+            [
+                f"declares ['{self.HOST}abi_v3'] and defines ['{self.HOST}abi_v4'], not one name for {self.HOST}*",
+                "gives the symbols different ABI tags: abi_v3, abi_v4",
+            ],
+        )
+
+    def test_two_symbols_under_different_tags_fail(self):
+        found = check.abi_tag_violations(self.source("abi_v4", "abi_v3_number", "abi_v4"))
+        self.assertEqual(found, ["gives the symbols different ABI tags: abi_v3, abi_v4"])
+
+    def test_a_source_without_the_symbols_fails(self):
+        found = check.abi_tag_violations("fn host() {}\n")
+        self.assertEqual([line.split(",")[0] for line in found], ["declares [] and defines []"] * 2)
+
+
 class Sources(unittest.TestCase):
     def test_the_invocation_of_the_macro_is_a_definition(self):
         self.assertEqual(definitions("x::define_execution_host!(H);\n"), [(1, False)])
@@ -363,7 +432,7 @@ class Sources(unittest.TestCase):
         source = """\
         macro_rules! define_execution_host {
           ($h:expr) => {
-            #[export_name = "__fraktor_actor_port_execution_host_v0_1_0"]
+            #[export_name = "__fraktor_actor_port_execution_host_abi_v3"]
             fn f() {}
             $crate::define_execution_host!(@provider $h, {});
           };
@@ -374,10 +443,10 @@ class Sources(unittest.TestCase):
     def test_a_declaration_in_an_extern_block_is_not(self):
         source = """\
         extern "Rust" {
-          #[link_name = "__fraktor_actor_port_execution_host_v0_1_0"]
+          #[link_name = "__fraktor_actor_port_execution_host_abi_v3"]
           fn linked();
-          fn __fraktor_actor_port_execution_host_v0_1_0();
-          fn __fraktor_actor_port_context_id_v0_2_0_number() -> Marker<{ 1 }>;
+          fn __fraktor_actor_port_execution_host_abi_v3();
+          fn __fraktor_actor_port_context_id_abi_v3_number() -> Marker<{ 1 }>;
         }
         """
         self.assertEqual(definitions(source), [])
@@ -392,38 +461,44 @@ class Sources(unittest.TestCase):
         self.assertEqual(definitions(source), [])
 
     def test_a_function_named_after_the_symbol_with_a_body_is(self):
-        source = "#[no_mangle]\nfn __fraktor_actor_port_execution_host_v0_1_0() -> (u8, u8) { (0, 0) }\n"
+        source = "#[no_mangle]\nfn __fraktor_actor_port_execution_host_abi_v3() -> (u8, u8) { (0, 0) }\n"
         self.assertEqual(definitions(source), [(2, False)])
 
     def test_the_context_id_symbol_is_a_definition(self):
         source = (
-            '#[export_name = "__fraktor_actor_port_context_id_v0_2_0"]\nfn context_id() -> Option<usize> { None }\n'
+            '#[export_name = "__fraktor_actor_port_context_id_abi_v3"]\nfn context_id() -> Option<usize> { None }\n'
         )
         self.assertEqual(definitions(source), [(1, False)])
 
+    def test_a_name_from_before_the_abi_tag_is_a_definition(self):
+        for name in ("execution_host_v0_1_0", "execution_host_v0_2_0_stack_trace", "context_id_v0_2_0"):
+            with self.subTest(name=name):
+                source = f'#[export_name = "__fraktor_actor_port_{name}"]\nfn host() {{}}\n'
+                self.assertEqual(definitions(source), [(1, False)])
+
     def test_a_raw_string_export_name_is_a_definition(self):
-        source = '#[export_name = r#"__fraktor_actor_port_execution_host_v0_1_0"#]\nfn host() {}\n'
+        source = '#[export_name = r#"__fraktor_actor_port_execution_host_abi_v3"#]\nfn host() {}\n'
         self.assertEqual(definitions(source), [(1, False)])
 
     def test_an_escaped_export_name_is_a_definition(self):
         for literal in (
-            r'"\x5f_fraktor_actor_port_execution_host_v0_1_0"',
-            r'"\u{5_f}_fraktor_actor_port_execution_host_v0_1_0"',
-            '"_\\\n    _fraktor_actor_port_execution_host_v0_1_0"',
+            r'"\x5f_fraktor_actor_port_execution_host_abi_v3"',
+            r'"\u{5_f}_fraktor_actor_port_execution_host_abi_v3"',
+            '"_\\\n    _fraktor_actor_port_execution_host_abi_v3"',
         ):
             with self.subTest(literal=literal):
                 self.assertEqual(definitions(f"#[export_name = {literal}]\nfn host() {{}}\n"), [(1, False)])
 
     def test_export_name_does_not_decode_raw_strings_or_escaped_backslashes(self):
         for literal in (
-            r'r#"\x5f_fraktor_actor_port_execution_host_v0_1_0"#',
-            r'"\\x5f_fraktor_actor_port_execution_host_v0_1_0"',
+            r'r#"\x5f_fraktor_actor_port_execution_host_abi_v3"#',
+            r'"\\x5f_fraktor_actor_port_execution_host_abi_v3"',
         ):
             with self.subTest(literal=literal):
                 self.assertEqual(definitions(f"#[export_name = {literal}]\nfn host() {{}}\n"), [])
 
     def test_cfg_test_after_export_name_makes_it_test_code(self):
-        source = '#[export_name = "__fraktor_actor_port_execution_host_v0_1_0"]\n#[cfg(test)]\nfn host() {}\n'
+        source = '#[export_name = "__fraktor_actor_port_execution_host_abi_v3"]\n#[cfg(test)]\nfn host() {}\n'
         self.assertEqual(definitions(source), [(1, True)])
 
     def test_cfg_test_items_and_modules_are_test_code(self):
@@ -448,7 +523,7 @@ class Sources(unittest.TestCase):
         source = """\
         fn outer() {
           #[cfg(test)]
-          #[export_name = "__fraktor_actor_port_execution_host_v0_1_0"]
+          #[export_name = "__fraktor_actor_port_execution_host_abi_v3"]
           fn host() {}
           define_execution_host!(Product);
         }
@@ -470,7 +545,7 @@ class Sources(unittest.TestCase):
                 source = f"""\
                 #[cfg(test)]
                 {signature} {{
-                  #[export_name = "__fraktor_actor_port_execution_host_v0_1_0"]
+                  #[export_name = "__fraktor_actor_port_execution_host_abi_v3"]
                   fn host() {{}}
                 }}
                 define_execution_host!(Product);

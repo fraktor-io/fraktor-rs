@@ -16,7 +16,10 @@ of them. This check keeps that structure:
   `links`;
 - a definition in test code links next to the crate's dependencies, so none
   of them, and not the crate itself, may declare `links` or define the
-  symbols.
+  symbols;
+- the port declares and defines each symbol under one ABI tag, `abi_v<number>`,
+  and never under the version of its crate, which may come up again and bring
+  back the name of an incompatible ABI (#2882, #3295).
 
 Every `.rs` file under the package's directory is read, whether a target
 compiles it or not, and the modules are not resolved, so a file no build
@@ -42,15 +45,24 @@ Usage: python3 scripts/check_execution_host_definers.py [--root <dir>]
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from execution_host_source import definitions_in_package
+from execution_host_source import PREFIXES, definitions_in_package, linked_names
 from workspace_crates import WorkspaceCrate, WorkspaceCratesError, load_workspace_crates
 
 LINKS = "fraktor_actor_execution_host"
+
+PORT = "fraktor-actor-port"
+
+# Where the port declares the symbols and `define_execution_host!` names them.
+PORT_SOURCE = "src/execution_host.rs"
+
+# What follows the prefix of a symbol: the ABI tag, and an optional ending.
+ABI_TAG = re.compile(r"(abi_v[1-9][0-9]*)(?:_[a-z][a-z_]*)?")
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -140,12 +152,35 @@ def closure(start: list[Path]) -> list[Path]:
     return seen
 
 
+def abi_tag_violations(source: str) -> list[str]:
+    """What is wrong with the names that the port's source gives the symbols."""
+    found, tags = [], set()
+    names = linked_names(source)
+    for prefix in PREFIXES:
+        declared = [name for attribute, name in names if attribute == "link_name" and name.startswith(prefix)]
+        defined = [name for attribute, name in names if attribute == "export_name" and name.startswith(prefix)]
+        if len(declared) != 1 or declared != defined:
+            found.append(f"declares {declared} and defines {defined}, not one name for {prefix}*")
+        for name in sorted({*declared, *defined}):
+            tag = ABI_TAG.fullmatch(name.removeprefix(prefix))
+            if tag is None:
+                found.append(f"names {name}, which carries no ABI tag abi_v<number>")
+            else:
+                tags.add(tag[1])
+    if len(tags) > 1:
+        found.append(f"gives the symbols different ABI tags: {', '.join(sorted(tags))}")
+    return found
+
+
 def violations(root: Path) -> tuple[int, list[str]]:
     """The number of packages checked, and one line for each violation."""
     found = []
     product_crates = load_workspace_crates(root)
     packages = [Package(manifest, root) for manifest in manifests(root, product_crates)]
     for package in packages:
+        if package.name == PORT:
+            source = (package.manifest.parent / PORT_SOURCE).read_text(encoding="utf-8")
+            found += [f"{package.where}/{PORT_SOURCE} ({PORT}) {line}" for line in abi_tag_violations(source)]
         if package.product and package.links != LINKS:
             found.append(
                 f"{package.where} ({package.name}) defines the execution host at {', '.join(package.product)}"

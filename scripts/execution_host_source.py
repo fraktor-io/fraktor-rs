@@ -16,7 +16,9 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-PREFIXES = ("__fraktor_actor_port_execution_host_v", "__fraktor_actor_port_context_id_v")
+# Any name of the two symbols counts, under the port's ABI tag, a former one,
+# or a crate version, as the names had before #3295.
+PREFIXES = ("__fraktor_actor_port_execution_host_", "__fraktor_actor_port_context_id_")
 
 MACRO = "define_execution_host"
 
@@ -161,6 +163,18 @@ def defines_at(tokens: list[Token], at: int, pairs: dict[int, int]) -> bool:
         step = item_header_end(tokens, at, len(tokens), pairs)
         return step < len(tokens) and tokens[step].text == "{"
     return False
+
+
+def linked_names(text: str) -> list[tuple[str, str]]:
+    """The attribute and the value of each `link_name` and `export_name` of a
+    host symbol, in macro bodies too."""
+    tokens, found = tokens_of(text), []
+    for at in range(len(tokens) - 2):
+        if tokens[at].text in ("link_name", "export_name") and tokens[at + 1].text == "=":
+            name = string_value(tokens[at + 2].text) if tokens[at + 2].kind == "str" else ""
+            if name.startswith(PREFIXES):
+                found.append((tokens[at].text, name))
+    return found
 
 
 def item_header_end(tokens: list[Token], at: int, end: int, pairs: dict[int, int]) -> int:

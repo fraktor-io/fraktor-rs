@@ -37,7 +37,6 @@ from link_common import (
     LINKS_CONFLICT,
     LINKS_VALUE,
     MISSING,
-    PORT_MANIFEST,
     PORT_SOURCE,
     PROFILES,
     THUMB,
@@ -105,7 +104,7 @@ def scenarios() -> list[Scenario]:
             recorded_only=True,
         ),
         Scenario("duplicate: user and adaptor-std", ("own-host",), ("own_host",), DUPLICATE, recorded_only=True),
-        Scenario("port version mismatch", ("fraktor-actor/adaptor-on-port-v0-99-0",), ("example1",), MISSING),
+        Scenario("port ABI mismatch", ("fraktor-actor/adaptor-on-port-v0-99-0",), ("example1",), MISSING),
     ]
     return listed + single_definer_scenarios() + [real_kernel_scenario()]
 
@@ -245,7 +244,7 @@ def main() -> int:
     arguments = parser.parse_args()
     profiles = tuple(profile for profile in arguments.profiles.split(",") if profile)
     system = f"{platform.system()} {arguments.label}".strip()
-    symbol = symbol_for(PORT_MANIFEST.read_text(), PORT_SOURCE.read_text())
+    symbol = symbol_for(PORT_SOURCE.read_text())
     where = f"{platform.system()} {platform.machine()} {arguments.label}".strip()
     rows = [f"### Execution host link check, {where}", "", f"Symbol: `{symbol}`", ""]
     rows += [f"RUSTFLAGS: `{os.environ.get('RUSTFLAGS', '')}`", ""]

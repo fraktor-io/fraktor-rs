@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Tests for the link name of the execution host, and for the context a binary
+//! Tests for the link names of the execution host, and for the context a binary
 //! links with `define_execution_host!(Host)`.
 
 use alloc::{format, vec::Vec};
@@ -22,16 +22,58 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::{define_execution_host, execution_context_id, ExecutionHost, PanicPayload};
 
-#[test]
-fn the_link_name_carries_the_crate_version() {
-  let version = env!("CARGO_PKG_VERSION").replace('.', "_");
-  let source = include_str!("execution_host.rs");
-  let name = format!("\"__fraktor_actor_port_execution_host_v{version}_stack_trace\"");
-  assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
+/// The ABI tag that every link name of the port carries. It goes up by one with every
+/// change of the ABI, whatever the version of the crate is, and is never used twice.
+const ABI_TAG: &str = "abi_v3";
+
+/// The values of the attributes `attribute = "..."` in `source`, in their order.
+fn names<'a>(source: &'a str, attribute: &str) -> Vec<&'a str> {
+  let start = format!("#[{attribute} = \"");
+  source.lines().filter_map(|line| line.trim_start().strip_prefix(start.as_str())?.strip_suffix("\"]")).collect()
 }
 
-/// The methods that `_stack_trace` in the link name stands for, in their order.
-const METHODS_OF_STACK_TRACE: [&str; 14] = [
+/// Whether `name` carries a crate version, as the names before the ABI tag did
+/// (`v0_0_0`, `v0_1_0`, `v0_2_0`).
+fn carries_a_crate_version(name: &str) -> bool {
+  let numbers = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+  let parts: Vec<&str> = name.split('_').collect();
+  parts
+    .windows(3)
+    .any(|parts| parts[0].strip_prefix('v').is_some_and(numbers) && numbers(parts[1]) && numbers(parts[2]))
+}
+
+#[test]
+fn the_link_names_carry_the_abi_tag_and_no_crate_version() {
+  let source = include_str!("execution_host.rs");
+  let expected = [
+    format!("__fraktor_actor_port_execution_host_{ABI_TAG}_stack_trace"),
+    format!("__fraktor_actor_port_context_id_{ABI_TAG}_number"),
+  ];
+
+  assert_eq!(names(source, "link_name"), expected, "the names the kernel calls");
+  assert_eq!(names(source, "export_name"), expected, "the names a host defines");
+  for name in &expected {
+    assert!(!carries_a_crate_version(name), "{name} follows the version of the crate");
+  }
+}
+
+#[test]
+fn every_name_from_before_the_abi_tag_carries_a_crate_version() {
+  for name in [
+    "__fraktor_actor_port_execution_host_v0_0_0",
+    "__fraktor_actor_port_execution_host_v0_1_0",
+    "__fraktor_actor_port_execution_host_v0_2_0",
+    "__fraktor_actor_port_execution_host_v0_2_0_context_life",
+    "__fraktor_actor_port_execution_host_v0_2_0_stack_trace",
+    "__fraktor_actor_port_context_id_v0_2_0",
+    "__fraktor_actor_port_context_id_v0_2_0_number",
+  ] {
+    assert!(carries_a_crate_version(name), "{name}");
+  }
+}
+
+/// The methods of [`ExecutionHost`] that [`ABI_TAG`] stands for, in their order.
+const METHODS_OF_THE_HOST: [&str; 14] = [
   "catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>",
   "resume(&self, payload: PanicPayload) -> !",
   "context_id(&self) -> Option<usize>",
@@ -48,29 +90,37 @@ const METHODS_OF_STACK_TRACE: [&str; 14] = [
   "utc_offset_seconds(&self, _epoch_millis: i64) -> Option<i32>",
 ];
 
-/// Two revisions of one version may meet in a binary, and a host answers through a
-/// vtable whose slots follow the methods. Whoever changes a method here has to give
-/// both symbols of `linked_execution_host` a new name as well (#2882).
-#[test]
-fn the_link_name_changes_with_the_methods_of_the_host() {
-  let source = include_str!("execution_host.rs");
-  let (_, host) = source.split_once("pub trait ExecutionHost: Send + Sync {").expect("the trait of the host");
-  let (host, _) = host.split_once("\n}\n").expect("the end of the trait");
-  let methods: Vec<&str> = host
+/// The methods of the signals that a host hands out, which [`ABI_TAG`] stands for too.
+const METHODS_OF_THE_WAKE_SIGNAL: [&str; 3] = [
+  "notify(&self)",
+  "wait(&self, max: Duration) -> bool",
+  "wait_timeout(&self, _limit: Duration) -> Result<WaitOutcome, CannotBlock>",
+];
+const METHODS_OF_THE_COMPLETION_SIGNAL: [&str; 2] = ["notify(&self)", "wait(&self)"];
+
+/// The methods of the trait that `declaration` opens in `source`, in their order.
+fn methods<'a>(source: &'a str, declaration: &str) -> Vec<&'a str> {
+  let (_, body) = source.split_once(declaration).expect("the declaration of the trait");
+  let (body, _) = body.split_once("\n}\n").expect("the end of the trait");
+  body
     .lines()
     .filter_map(|line| line.strip_prefix("  fn "))
     .map(|method| method.trim_end_matches([';', '{', '}', ' ']))
-    .collect();
-
-  assert_eq!(methods, METHODS_OF_STACK_TRACE, "a new shape of the host needs a new link name");
+    .collect()
 }
 
+/// Two revisions of the port may meet in a binary, and a host answers through vtables
+/// whose slots follow the methods. Whoever changes a method here has to raise
+/// [`ABI_TAG`] and the four names as well (#2882).
 #[test]
-fn the_context_id_link_name_carries_the_crate_version() {
-  let version = env!("CARGO_PKG_VERSION").replace('.', "_");
-  let source = include_str!("execution_host.rs");
-  let name = format!("\"__fraktor_actor_port_context_id_v{version}_number\"");
-  assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
+fn the_abi_tag_changes_with_the_methods_of_the_host() {
+  let host = methods(include_str!("execution_host.rs"), "pub trait ExecutionHost: Send + Sync {");
+  let wake = methods(include_str!("wake_signal.rs"), "pub trait WakeSignal: Send + Sync {");
+  let completion = methods(include_str!("completion_signal.rs"), "pub trait CompletionSignal: Send + Sync {");
+
+  assert_eq!(host, METHODS_OF_THE_HOST, "a new shape of the host needs a new ABI tag");
+  assert_eq!(wake, METHODS_OF_THE_WAKE_SIGNAL, "a new shape of the wake signal needs a new ABI tag");
+  assert_eq!(completion, METHODS_OF_THE_COMPLETION_SIGNAL, "a new shape of the completion signal needs a new ABI tag");
 }
 
 /// A host that only implements what every host must.
