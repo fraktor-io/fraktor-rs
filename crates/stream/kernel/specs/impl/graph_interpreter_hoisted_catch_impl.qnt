@@ -143,10 +143,10 @@ module graph_interpreter_hoisted_catch_impl {
   }
 
   // fraktor-added: the stages that own something to clean up.
-  pure def cleanupsOwed(s: State): int = if (Set(Own, Stateful).contains(s.subject)) 1 else 0
+  pure def cleanupsOwed(s: State): int = if (s.subject == Own or s.subject == Stateful) 1 else 0
 
   // fraktor-added: the graphs that run a batch in a step of its own.
-  pure def isBatched(s: State): bool = Set(Relay, Chased, Eager).contains(s.subject)
+  pure def isBatched(s: State): bool = s.subject == Relay or s.subject == Chased or s.subject == Eager
 
   // fraktor-added: every subject but `Own` runs the function of the user under supervision.
   pure def isSupervised(s: State): bool = s.subject != Own
@@ -191,35 +191,40 @@ module graph_interpreter_hoisted_catch_impl {
   pure def delivered(s: State, element: int): State =
     { ...s, got: withElement(s.got, element), demand: false, asked: false }
 
+  // Only `Concat` delivers its bad element, and keeps the failure.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-85
   pure def give(s: State): State = {
     val element = s.given + 1
     val after = { ...s, given: element }
-    val isBad = element == BAD and Set(InCallback, AfterCompletion).contains(s.fault)
-    if (s.subject == Concat) { ...delivered(after, element), broken: isBad }
-    else if (isBad) callbackPanics(after)
+    val isBad = element == BAD and (s.fault == InCallback or s.fault == AfterCompletion)
+    if (isBad and s.subject != Concat) callbackPanics(after)
     else if (s.subject == Folded) { ...after, sum: s.sum + element }
-    else delivered(after, element)
+    else { ...delivered(after, element), broken: isBad }
   }
 
-  // The upper bound of a Rust iterator takes the place of `hasNext`, and an iterator without one ends at the next pull.
+  // The upper bound of a Rust iterator takes the place of `hasNext`, and its panic is no failure.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:46-90
-  pure def iterate(s: State): State = {
-    val element = s.given + 1
-    val after = { ...s, given: element }
-    if (element > BAD) ended(after, Completed)
-    else if (element == BAD and s.fault == InCallback) callbackPanics(after)
-    else {
-      ...delivered(after, element),
-      seen: if (s.fault == InHint) contract::recordHint(s.seen, false) else s.seen,
-    }
+  pure def iterated(s: State, element: int): State = {
+    ...delivered({ ...s, given: element }, element),
+    seen: if (s.fault == InHint) contract::recordHint(s.seen, false) else s.seen,
   }
 
-  // `mapConcat` keeps the failure of its iterator until the sink asks.
+  // `mapConcat` keeps the failure of its iterator until the sink asks. `Iterated` runs its iterator for each demand, and
+  // an iterator without an upper bound ends at the pull after its last element. Both are supervised and have no tail.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/MapConcat.scala:53-82
   pure def ask(s: State): State = {
-    val open = { ...s, demand: true, asked: not(s.sourceDone) }
-    if (s.subject == Iterated) iterate(open) else if (s.broken) callbackPanics(open) else open
+    val isIterated = s.subject == Iterated
+    val element = s.given + 1
+    val open = { ...s, demand: true, asked: not(s.sourceDone), given: if (isIterated) element else s.given }
+    val panics = if (isIterated) element == BAD and s.fault == InCallback else s.broken
+    val fails = panics and s.strategy != Resume
+    if (panics and not(fails) and not(s.sourceDone)) { ...open, asked: true, broken: false }
+    else if (panics or (isIterated and element > BAD))
+      ended(
+        if (fails) reported(decided(open), contract::PortEvent, false) else open,
+        if (fails) Failed else Completed)
+    else if (isIterated) iterated(open, element)
+    else open
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:654-693
@@ -236,7 +241,7 @@ module graph_interpreter_hoisted_catch_impl {
   pure def start(s: State): State = {
     val running = { ...s, started: true, demand: true, asked: not(isBatched(s)) }
     if (s.fault == InStart) ended(reported(running, contract::Starting, true), Failed)
-    else if (s.subject == Iterated) iterate(running)
+    else if (s.subject == Iterated) iterated(running, 1)
     else running
   }
 
@@ -317,17 +322,17 @@ module graph_interpreter_hoisted_catch_impl {
   pure def isStream(s: State): bool = and {
     s.started,
     s.end == Flowing,
-    not(Set(Relay, Chased, Eager, Island).contains(s.subject)),
+    s.subject != Relay, s.subject != Chased, s.subject != Eager, s.subject != Island,
   }
 
   // fraktor-added: the combinations that the replay can build.
   pure def isBuildable(subject: Subject, strategy: Strategy, fault: Fault): bool = match subject {
-    | Mapped => Set(Nowhere, InStart, InCallback, InStop).contains(fault)
-    | Folded => Set(Nowhere, InStart, InCallback).contains(fault)
-    | Paired => Set(Nowhere, InCallback).contains(fault)
-    | Concat => Set(Nowhere, InCallback).contains(fault)
-    | Stateful => Set(Nowhere, InCallback).contains(fault)
-    | Iterated => strategy != Resume and Set(Nowhere, InCallback, InHint).contains(fault)
+    | Mapped => fault == Nowhere or fault == InStart or fault == InCallback or fault == InStop
+    | Folded => fault == Nowhere or fault == InStart or fault == InCallback
+    | Paired => fault == Nowhere or fault == InCallback
+    | Concat => fault == Nowhere or fault == InCallback
+    | Stateful => fault == Nowhere or fault == InCallback
+    | Iterated => strategy != Resume and (fault == Nowhere or fault == InCallback or fault == InHint)
     | Own => strategy == Stop and fault != InHint
     | Relay => strategy == Stop and fault == InCallback
     | Chased => strategy == Stop and fault == InCallback
@@ -374,7 +379,7 @@ module graph_interpreter_hoisted_catch_impl {
   // fraktor-added: the source completes. `Stateful` and `Folded` then have an element left, so the sink has to have asked.
   action finishSource: bool = all {
     isStream(state), state.subject != Iterated, not(state.sourceDone),
-    state.demand or not(Set(Stateful, Folded).contains(state.subject)),
+    state.demand or (state.subject != Stateful and state.subject != Folded),
     state' = finish(state),
     lastAction' = Finish,
   }
@@ -457,7 +462,7 @@ module graph_interpreter_hoisted_catch_impl {
   // fraktor-added: negative control, a silent failure aborts chasing: the pull waits in the queue, or the
   // push goes before the failure.
   action mutantAbortsChaseOnSilentStop: bool = all {
-    Set(Chased, Eager).contains(state.subject), state.started, state.ran == 0,
+    state.subject == Chased or state.subject == Eager, state.started, state.ran == 0,
     state' = batch(state, false),
     lastAction' = Batch,
   }
