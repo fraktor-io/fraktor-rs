@@ -6321,7 +6321,7 @@ pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::resume_reading(&mut se
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::write(&mut self, bytes: Vec<u8>)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectorPort::connect(&self, target: &ConnectTarget, observer: Box<dyn RemoteTcpObserver>)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpIncomingPort::register(self: Box<Self>, observer: Box<dyn RemoteTcpObserver>)	remote-stream-connection
-pub fn fraktor_remote_port::tcp::RemoteTcpListenerPort::listen(&self, acceptor: Box<dyn ConnectionAcceptor>)	remote-inbound-transport
+pub fn fraktor_remote_port::tcp::RemoteTcpListenerPort::listen(&self, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String>	remote-inbound-transport
 pub fn fraktor_remote_port::tcp::RemoteTcpListenerPort::unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>>	remote-inbound-transport
 pub fn fraktor_remote_port::tcp::RemoteTcpObserver::connect_failed(&self, reason: String)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpObserver::connected(&self, connection: Box<dyn RemoteTcpConnectionPort>)	remote-stream-connection
