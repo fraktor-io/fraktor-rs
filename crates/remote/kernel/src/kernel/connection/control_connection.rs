@@ -25,8 +25,10 @@ use super::OutboundConnection;
 use crate::kernel::{
   compression::CompressionMessage,
   envelope::{EnvelopeBufferPool, OutboundEnvelope},
-  handshake::{ControlSender, HandshakeOutlet, HandshakeReply, OutboundItem},
+  handshake::{ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply, OutboundItem},
+  instrument::RemoteInstruments,
   quarantine::Quarantined,
+  system_message::SystemDeliveryMessage,
 };
 
 /// An [`OutboundConnection`] of the control stream. Of the kernel's connections only this one is
@@ -81,6 +83,13 @@ where
     self
   }
 
+  /// Calls `instruments` for every message, as [`OutboundConnection::with_instruments`].
+  #[must_use]
+  pub fn with_instruments(mut self, instruments: RemoteInstruments<M>) -> Self {
+    self.connection = self.connection.with_instruments(instruments);
+    self
+  }
+
   /// The underlying connection.
   #[must_use]
   pub const fn connection(&self) -> &OutboundConnection<M, T, S> {
@@ -90,6 +99,15 @@ where
   /// Writes a `Quarantined` control notice (`ArteryTransport.scala:591-599`) on the control lane.
   pub fn send_quarantined(&mut self, notice: &Quarantined) {
     self.connection.send_quarantined(notice);
+  }
+
+  /// Writes a system message with its sequence number, or the `Ack` or `Nack` of one, on the control
+  /// lane. Returns `false` when it was dropped because it cannot be encoded within the frame limit. Pekko
+  /// then fails the control stream for a system message, but not for a reply (`Codecs.scala:179-209`);
+  /// restarting the stream is left to the caller.
+  #[must_use]
+  pub fn send_system(&mut self, envelope: &OutboundEnvelope<SystemDeliveryMessage<M>>) -> bool {
+    self.connection.send_system(envelope)
   }
 }
 
@@ -109,7 +127,7 @@ where
   S: RemoteSerializerPort<M>,
 {
   fn send_control(&mut self, reply: HandshakeReply) {
-    self.connection.send_response(reply.into_response());
+    self.connection.send_handshake(&HandshakeMessage::Response(reply.into_response()));
   }
 
   fn send_compression(&mut self, message: &CompressionMessage) {

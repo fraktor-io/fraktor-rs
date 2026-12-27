@@ -97,9 +97,9 @@ struct Receiver {
   peer: u64,
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
-  control: InboundConnection<ManifestEcho>,
-  ordinary: InboundConnection<ManifestEcho>,
-  large: InboundConnection<ManifestEcho>,
+  control: InboundConnection<String, ManifestEcho>,
+  ordinary: InboundConnection<String, ManifestEcho>,
+  large: InboundConnection<String, ManifestEcho>,
 }
 
 impl Receiver {
@@ -153,6 +153,7 @@ impl Receiver {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { .. } => {},
         | InboundEvent::Dropped(error) => dropped = Some(error),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("well-formed framing");

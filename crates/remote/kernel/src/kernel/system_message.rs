@@ -19,8 +19,10 @@
 
 pub mod acker;
 pub mod delivery;
+mod system_delivery_message;
 mod system_message_envelope;
 mod system_message_reply;
 
+pub use system_delivery_message::SystemDeliveryMessage;
 pub use system_message_envelope::SystemMessageEnvelope;
 pub use system_message_reply::SystemMessageReply;

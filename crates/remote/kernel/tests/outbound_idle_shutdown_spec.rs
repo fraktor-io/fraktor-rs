@@ -217,6 +217,7 @@ fn receive_quarantined_over_wire(
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => events.push(event),
       },
     )

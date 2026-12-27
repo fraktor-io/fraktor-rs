@@ -184,8 +184,8 @@ struct Harness {
   sampling: SharedSampling,
   peer: UniqueAddress,
   association: ArteryAssociation<String, DiscardOutlet, SharedTimer, FakeClock>,
-  control: InboundConnection<EchoSerializer>,
-  ordinary: InboundConnection<EchoSerializer>,
+  control: InboundConnection<String, EchoSerializer>,
+  ordinary: InboundConnection<String, EchoSerializer>,
 }
 
 impl Harness {

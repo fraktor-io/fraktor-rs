@@ -104,8 +104,8 @@ fn table(owner: u64, version: TableVersion) -> CompressionTable<Arc<str>> {
 struct System {
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
-  control: InboundConnection<ManifestEcho>,
-  ordinary: InboundConnection<ManifestEcho>,
+  control: InboundConnection<String, ManifestEcho>,
+  ordinary: InboundConnection<String, ManifestEcho>,
 }
 
 impl System {
@@ -123,6 +123,7 @@ impl System {
             | InboundEvent::Delivered { .. } => panic!("a connection header holds no message"),
             | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
             | InboundEvent::Dropped(error) => panic!("a connection header holds no envelope: {error:?}"),
+            | InboundEvent::System { .. } => panic!("no system message was sent"),
             | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
           },
         )
@@ -165,6 +166,7 @@ impl System {
         | InboundEvent::Delivered { .. } => panic!("a handshake is not a user message"),
         | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
         | InboundEvent::Dropped(error) => panic!("the request decodes: {error:?}"),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("well-formed framing");
@@ -195,6 +197,7 @@ impl System {
         | InboundEvent::Delivered { message, .. } => *received.borrow_mut() = Some(Received::Delivered(message)),
         | InboundEvent::Refused { .. } => *received.borrow_mut() = Some(Received::Refused),
         | InboundEvent::Dropped(error) => *received.borrow_mut() = Some(Received::Dropped(error)),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("well-formed framing");

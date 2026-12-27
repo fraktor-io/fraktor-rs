@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_instrument_calls_contract.qnt",
+  "source": "crates/remote/kernel/tests/remote_instrument_calls_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-instrument-calls-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_instrument_calls_mbt_test",
+  "test": "remote_instrument_calls_match_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

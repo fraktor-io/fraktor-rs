@@ -63,13 +63,15 @@ pub trait RemoteInstrument<M>: Send {
     time: Duration,
   ) -> Result<(), InstrumentError>;
 
-  /// Reads the metadata that this instrument wrote on the other side. It is incomplete when the frame
-  /// ends inside it.
+  /// Reads the metadata that this instrument wrote on the other side. `frame` starts with that metadata
+  /// and goes on to the end of the received frame, as Pekko hands over the buffer of the frame at the
+  /// position of the entry (`RemoteInstrument.scala:301-311`). An instrument whose metadata has no fixed
+  /// size writes its length as well. A frame that ends inside the entry holds less than was written.
   ///
   /// # Errors
   ///
   /// The reason why the metadata was not used.
-  fn read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, metadata: &[u8]) -> Result<(), InstrumentError>;
+  fn read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, frame: &[u8]) -> Result<(), InstrumentError>;
 
   /// The message of `size` bytes, headers and metadata included, was deserialized in `time`.
   ///

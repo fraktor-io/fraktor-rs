@@ -24,29 +24,56 @@ use fraktor_remote_kernel_domain::{
   framing::FrameLimits,
   instrument_metadata::{EntryMatch, MetadataEntry},
 };
+use fraktor_remote_port::RemoteClockPort;
 
 use super::{InstrumentDiagnostic, InstrumentError, InstrumentedMessage, MetadataEntries, RemoteInstrument};
 
 /// Receives what the instruments missed.
 type DiagnosticLog = Box<dyn FnMut(InstrumentDiagnostic<'_>) + Send>;
 
+/// Gives the nanoseconds since a fixed origin.
+type Clock = Box<dyn Fn() -> u64 + Send>;
+
 /// The instruments of an encoder or decoder, sorted by identifier.
 pub struct RemoteInstruments<M> {
   instruments: Vec<Box<dyn RemoteInstrument<M>>>,
   log: DiagnosticLog,
+  clock: Clock,
   times_serialization: bool,
 }
 
 impl<M> RemoteInstruments<M> {
-  /// The given instruments, in any order. What they miss goes to `log`.
+  /// The given instruments, in any order. What they miss goes to `log`, and `clock` measures the
+  /// serialization when one of them asks for it.
   #[must_use]
   pub fn new(
     mut instruments: Vec<Box<dyn RemoteInstrument<M>>>,
+    clock: impl RemoteClockPort + Send + 'static,
     log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static,
   ) -> Self {
     instruments.sort_by_key(|instrument| instrument.identifier());
     let times_serialization = instruments.iter().any(|instrument| instrument.serialization_timing_enabled());
-    Self { instruments, log: Box::new(log), times_serialization }
+    Self { instruments, log: Box::new(log), clock: Box::new(move || clock.now_nanos()), times_serialization }
+  }
+
+  /// No instruments, which a connection has until it is given some.
+  #[must_use]
+  pub(crate) fn none() -> Self {
+    Self { instruments: Vec::new(), log: Box::new(|_| {}), clock: Box::new(|| 0), times_serialization: false }
+  }
+
+  /// When the serialization starts, or 0 when no instrument wants its time (`Codecs.scala:153,676`).
+  pub(crate) fn start_time(&self) -> u64 {
+    if self.times_serialization {
+      (self.clock)()
+    } else {
+      0
+    }
+  }
+
+  /// The time since `start`, or zero when no instrument wants it (`Codecs.scala:160,689`).
+  pub(crate) fn time_since(&self, start: u64) -> Duration {
+    Duration::from_nanos(self.start_time().saturating_sub(start))
   }
 
   /// Whether there is no instrument.
@@ -108,8 +135,8 @@ impl<M> RemoteInstruments<M> {
       section.truncate(start);
       return Ok(());
     }
-    let length = u32::try_from(section.len() - data).ok();
-    let entry = length.and_then(|length| MetadataEntry::new(instrument.identifier(), length)).ok_or_else(too_large)?;
+    // A frame is shorter than 2^31 bytes.
+    let entry = MetadataEntry::new(instrument.identifier(), (section.len() - data) as u32);
     section[start..data].copy_from_slice(&LeWord::encode(entry.word()));
     Ok(())
   }
@@ -117,8 +144,8 @@ impl<M> RemoteInstruments<M> {
   /// Hands each entry of the metadata section to the instrument that wrote it. Entries without a
   /// local instrument and instruments without an entry are skipped.
   ///
-  /// An instrument is also called for an entry that runs past the section or the frame, with the bytes
-  /// that were received. The entries behind it are skipped (`RemoteInstrument.scala:291-341`).
+  /// An instrument is also called for an entry that runs past the section or the frame. The entries
+  /// behind it are skipped (`RemoteInstrument.scala:291-341`).
   pub fn deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>) {
     if self.instruments.is_empty() {
       let mut rest = entries.clone();
@@ -149,7 +176,7 @@ impl<M> RemoteInstruments<M> {
           break;
         };
         if EntryMatch::decide(id, entry.id()) == EntryMatch::Read {
-          if let Err(error) = local.read_metadata(message, entries.data(entry)) {
+          if let Err(error) = local.read_metadata(message, entries.rest()) {
             (self.log)(InstrumentDiagnostic::ReadFailed(id, error));
           }
           entries.advance(entry)?;

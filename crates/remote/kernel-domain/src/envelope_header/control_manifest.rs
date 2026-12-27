@@ -36,6 +36,13 @@ pub enum ControlManifest {
   ManifestAdvertisement,
   /// `"i"`: `ClassManifestCompressionAdvertisementAck`.
   ManifestAdvertisementAck,
+  /// `"j"`: `SystemMessageEnvelope { message = 1, serializerId = 2, messageManifest = 3, seqNo = 4,
+  /// ackReplyTo: UniqueAddress = 5 }`.
+  SystemMessageEnvelope,
+  /// `"k"`: `SystemMessageDelivery.Ack` as `SystemMessageDeliveryAck { seqNo = 1, from: UniqueAddress = 2 }`.
+  SystemMessageDeliveryAck,
+  /// `"l"`: `SystemMessageDelivery.Nack`, with the fields of the `Ack`.
+  SystemMessageDeliveryNack,
 }
 
 impl ControlManifest {
@@ -53,6 +60,9 @@ impl ControlManifest {
       | b'g' => Some(Self::ActorRefAdvertisementAck),
       | b'h' => Some(Self::ManifestAdvertisement),
       | b'i' => Some(Self::ManifestAdvertisementAck),
+      | b'j' => Some(Self::SystemMessageEnvelope),
+      | b'k' => Some(Self::SystemMessageDeliveryAck),
+      | b'l' => Some(Self::SystemMessageDeliveryNack),
       | _ => None,
     }
   }
@@ -68,6 +78,9 @@ impl ControlManifest {
       | Self::ActorRefAdvertisementAck => b'g',
       | Self::ManifestAdvertisement => b'h',
       | Self::ManifestAdvertisementAck => b'i',
+      | Self::SystemMessageEnvelope => b'j',
+      | Self::SystemMessageDeliveryAck => b'k',
+      | Self::SystemMessageDeliveryNack => b'l',
     }
   }
 
@@ -81,6 +94,24 @@ impl ControlManifest {
         KeySet::from_bits((1 << 10) | (1 << 16) | (1 << 24))
       },
       | Self::ActorRefAdvertisementAck | Self::ManifestAdvertisementAck => KeySet::from_bits((1 << 10) | (1 << 16)),
+      | Self::SystemMessageEnvelope => KeySet::from_bits((1 << 10) | (1 << 16) | (1 << 32) | (1 << 42)),
+      | Self::SystemMessageDeliveryAck | Self::SystemMessageDeliveryNack => KeySet::from_bits((1 << 8) | (1 << 18)),
+    }
+  }
+
+  /// The field of the outer message with the `UniqueAddress` of the sending system.
+  #[must_use]
+  pub const fn sender_field(self) -> u32 {
+    match self {
+      | Self::SystemMessageEnvelope => 5,
+      | Self::SystemMessageDeliveryAck | Self::SystemMessageDeliveryNack => 2,
+      | Self::Quarantined
+      | Self::HandshakeReq
+      | Self::HandshakeRsp
+      | Self::ActorRefAdvertisement
+      | Self::ActorRefAdvertisementAck
+      | Self::ManifestAdvertisement
+      | Self::ManifestAdvertisementAck => 1,
     }
   }
 

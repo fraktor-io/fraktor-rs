@@ -1307,6 +1307,7 @@ pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::fro
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_destination(self) -> bool	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::has_unique_destination(self) -> bool	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::required_outer(self) -> KeySet	remote-envelope-control-fields
+pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::sender_field(self) -> u32	remote-envelope-control-fields
 pub const fn fraktor_remote_kernel_domain::envelope_header::ControlManifest::to_byte(self) -> u8	remote-control-manifest
 pub const fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::has_metadata(&self) -> bool	remote-envelope-literals
 pub const fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::is_compressed(tag: u32) -> bool	remote-envelope-tags
@@ -1361,7 +1362,7 @@ pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::d
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::from_word(word: u32) -> Option<Self>	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::id(self) -> InstrumentId	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
-pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Option<Self>	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Self	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
 pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
@@ -2583,6 +2584,7 @@ pub enum fraktor_remote_kernel::kernel::handshake::HandshakeMessage	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::OutboundItem<M>	data-value
 pub enum fraktor_remote_kernel::kernel::handshake::RefusedOrigin	remote-inbound-deserialization
 pub enum fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic<'a>	data-value
+pub enum fraktor_remote_kernel::kernel::instrument::RemoteMessage<'a, M>	remote-instrument-calls
 pub enum fraktor_remote_kernel::kernel::large_message::LargeMessageError	remote-large-message-stream
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineNotice	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendOutcome	data-value
@@ -2594,6 +2596,7 @@ pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watc
 pub enum fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError	remote-daemon-msg-create
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
+pub enum fraktor_remote_kernel::kernel::system_message::SystemDeliveryMessage<M>	remote-system-wire
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::QueuedControl<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	remote-system-message-runtime
@@ -6005,14 +6008,18 @@ pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertise
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::new(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_quarantined(&mut self, notice: &Quarantined)	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::send_system(&mut self, envelope: &OutboundEnvelope<SystemDeliveryMessage<M>>) -> bool	remote-system-wire
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_buffer_pool(mut self, buffers: Arc<EnvelopeBufferPool>) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_instruments(mut self, instruments: RemoteInstruments<M>) -> Self	remote-instrument-calls
 pub fn fraktor_remote_kernel::kernel::connection::ControlConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, sampling: &mut InboundSampling<T, C>, mut reply: impl ReplyRoute<O>, mut events: impl FnMut(InboundEvent<'_, M>)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<U, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<U, O, T, C>, sampling: &mut InboundSampling<T, C>, mut reply: impl ReplyRoute<O>, mut events: impl FnMut(InboundEvent<'_, M>)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<U>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_instruments(mut self, instruments: RemoteInstruments<M>) -> Self	remote-instrument-calls
 pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::new(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_buffer_pool(mut self, buffers: Arc<EnvelopeBufferPool>) -> Self	remote-envelope-buffer-pool
+pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_instruments(mut self, instruments: RemoteInstruments<M>) -> Self	remote-instrument-calls
 pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_limits(transport: T, serializer: S, magic: TcpMagic, stream: StreamId, origin_uid: u64, limits: FrameLimits) -> Self	remote-outbound-size-limit
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
@@ -6149,13 +6156,13 @@ pub fn fraktor_remote_kernel::kernel::instrument::InstrumentError::new(reason: i
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::identifier(&self) -> InstrumentId	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
-pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, metadata: &[u8]) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, frame: &[u8]) -> Result<(), InstrumentError>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::serialization_timing_enabled(&self) -> bool	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::write_metadata(&mut self, message: &InstrumentedMessage<'_, M>, write: &mut dyn FnMut(&[u8])) -> Result<(), InstrumentError>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>)	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
-pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, clock: impl RemoteClockPort + Send + 'static, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::serialize(&mut self, message: &InstrumentedMessage<'_, M>, room: usize) -> Option<Vec<u8>>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::cached_send_queue_index(&self, path: &str) -> Option<usize>	remote-large-message-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::drain_all(&mut self) -> Vec<M>	remote-large-message-stream
@@ -9615,9 +9622,11 @@ pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingE
 pub fraktor_remote_kernel::kernel::connection::InboundEvent::Delivered { envelope: &'a InboundEnvelope, message: M }	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::connection::InboundEvent::Dropped(EnvelopeError)	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::connection::InboundEvent::Refused { envelope: &'a InboundEnvelope, message: InboundMessage<M>, origin: RefusedOrigin }	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundEvent::System { envelope: &'a InboundEnvelope, message: SystemDeliveryMessage<M> }	remote-system-wire
 pub fraktor_remote_kernel::kernel::connection::InboundEvent::ThisActorSystemQuarantined(ThisActorSystemQuarantinedEvent)	remote-quarantine-notice
 pub fraktor_remote_kernel::kernel::connection::InboundMessage::Compression(CompressionMessage)	remote-quarantine-notice
 pub fraktor_remote_kernel::kernel::connection::InboundMessage::Quarantined(Quarantined)	remote-quarantine-notice
+pub fraktor_remote_kernel::kernel::connection::InboundMessage::System(SystemDeliveryMessage<M>)	remote-system-wire
 pub fraktor_remote_kernel::kernel::connection::InboundMessage::User(M)	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Embedded { parent: &'a ControlPayload<'a>, number: u32 }	data-value
 pub fraktor_remote_kernel::kernel::control::ControlPayload::Message(&'a [u8])	data-value
@@ -9704,9 +9713,14 @@ pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReadFailed(
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::ReceivedFailed(InstrumentId, InstrumentError)	data-value
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::SentFailed(InstrumentId, InstrumentError)	data-value
 pub fraktor_remote_kernel::kernel::instrument::InstrumentDiagnostic::WriteFailed(InstrumentId, InstrumentError)	data-value
-pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::message: &'a M	data-value
+pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::message: RemoteMessage<'a, M>	remote-instrument-calls
 pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::recipient: Option<&'a str>	data-value
 pub fraktor_remote_kernel::kernel::instrument::InstrumentedMessage::sender: Option<&'a str>	data-value
+pub fraktor_remote_kernel::kernel::instrument::RemoteMessage::Compression(&'a CompressionMessage)	remote-instrument-calls
+pub fraktor_remote_kernel::kernel::instrument::RemoteMessage::Handshake(&'a HandshakeMessage)	remote-instrument-calls
+pub fraktor_remote_kernel::kernel::instrument::RemoteMessage::Quarantined(&'a Quarantined)	remote-instrument-calls
+pub fraktor_remote_kernel::kernel::instrument::RemoteMessage::System(&'a SystemDeliveryMessage<M>)	remote-instrument-calls
+pub fraktor_remote_kernel::kernel::instrument::RemoteMessage::User(&'a M)	remote-instrument-calls
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameExceedsBudget { stream_id: u8, payload_len: usize, max_frame_size: usize }	remote-large-message-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::FrameSizeTooSmall { setting: &'static str, size: usize, min_size: usize }	remote-large-message-stream
 pub fraktor_remote_kernel::kernel::large_message::LargeMessageError::InvalidDestination(WildcardIndexError)	remote-large-message-stream
@@ -9753,6 +9767,8 @@ pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Flushing	re
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Running	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::ShuttingDownTransport	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Terminated	remote-idle-shutdown
+pub fraktor_remote_kernel::kernel::system_message::SystemDeliveryMessage::Envelope { envelope: SystemMessageEnvelope<M>, ack_reply_to: UniqueAddress }	remote-system-wire
+pub fraktor_remote_kernel::kernel::system_message::SystemDeliveryMessage::Reply { kind: ReplyKind, seq_no: SeqNo, from: UniqueAddress }	remote-system-wire
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::Expired	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::None	remote-system-message-runtime
@@ -9816,6 +9832,9 @@ pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::HandshakeRsp
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisement	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::ManifestAdvertisementAck	data-value
 pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::Quarantined	data-value
+pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageDeliveryAck	data-value
+pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageDeliveryNack	data-value
+pub fraktor_remote_kernel_domain::envelope_header::ControlManifest::SystemMessageEnvelope	data-value
 pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::TooShort	data-value
 pub fraktor_remote_kernel_domain::envelope_header::EnvelopeHeaderError::UnsupportedVersion	data-value
 pub fraktor_remote_kernel_domain::envelope_header::FixedHeader::actor_ref_table_version: u8	data-value
@@ -11613,7 +11632,7 @@ pub struct fraktor_remote_kernel::kernel::compression::OutboundCompression<T>	re
 pub struct fraktor_remote_kernel::kernel::compression::PeerCompression<T>	remote-compression-runtime
 pub struct fraktor_remote_kernel::kernel::compression::UnknownCompressionId	data-value
 pub struct fraktor_remote_kernel::kernel::connection::ControlConnection<M, T, S>	data-value
-pub struct fraktor_remote_kernel::kernel::connection::InboundConnection<S>	remote-connection-transfer
+pub struct fraktor_remote_kernel::kernel::connection::InboundConnection<M, S>	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::connection::OutboundConnection<M, T, S>	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::connection::OwnControlLane	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::control::ControlCodec	data-value

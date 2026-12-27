@@ -16,13 +16,15 @@
 
 //! The message an instrument is called for.
 
+use super::RemoteMessage;
+
 /// A remote message as its instruments see it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct InstrumentedMessage<'a, M> {
   /// The path of the recipient; `None` when the message names none.
   pub recipient: Option<&'a str>,
   /// The message.
-  pub message: &'a M,
+  pub message: RemoteMessage<'a, M>,
   /// The path of the sender; `None` when the message names none.
   pub sender: Option<&'a str>,
 }

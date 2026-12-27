@@ -178,6 +178,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
       | InboundEvent::Delivered { .. } => {},
       | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
       | InboundEvent::Dropped(_) => {},
+      | InboundEvent::System { .. } => panic!("no system message was sent"),
       | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
     })
     .expect("connection header accepted");
@@ -196,6 +197,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("retry handshake req");
@@ -206,6 +208,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("handshake rsp");
@@ -269,6 +272,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("hs req");
@@ -279,6 +283,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("hs rsp");
@@ -301,6 +306,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
         | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("mismatched manifest frame handled");

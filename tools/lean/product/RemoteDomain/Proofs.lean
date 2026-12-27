@@ -1018,23 +1018,37 @@ theorem group_end_in_input (bytes : Slice U8) (key : ProtoKey) (start : Usize)
     have hpos := hresult depth position rfl
     simp [hpos]
 
-/- Informal: `from_byte` inverts `to_byte` on each of the seven manifests. -/
+/- Informal: `from_byte` inverts `to_byte` on each of the ten manifests. -/
 theorem control_manifest_round_trip (m : ControlManifest) :
     ∃ b, envelope_header.control_manifest.ControlManifest.to_byte m = ok b ∧
       envelope_header.control_manifest.ControlManifest.from_byte b = ok (some m) := by
   cases m <;> exact ⟨_, rfl, rfl⟩
 
-/- Informal: the required key set contains exactly the bits at the wire keys in Quint's
-`requiredOuter`. The four sets use keys 10, 18, 16, and 24. -/
+/- Informal: the required key set contains exactly the bits at the wire keys of the `required` fields in
+`ArteryControlFormats.proto:18-73`. A key is the field number times eight plus the wire type, which is 2 for
+an embedded message or bytes and 0 for a varint. -/
 theorem control_manifest_required_keys (m : ControlManifest) :
     envelope_header.control_manifest.ControlManifest.required_outer m ⦃ keys =>
       keys.bits.val = match m with
         | .Quarantined | .HandshakeReq => 2^10 + 2^18
         | .HandshakeRsp => 2^10
         | .ActorRefAdvertisement | .ManifestAdvertisement => 2^10 + 2^16 + 2^24
-        | .ActorRefAdvertisementAck | .ManifestAdvertisementAck => 2^10 + 2^16 ⦄ := by
+        | .ActorRefAdvertisementAck | .ManifestAdvertisementAck => 2^10 + 2^16
+        | .SystemMessageEnvelope => 2^(1*8+2) + 2^(2*8) + 2^(4*8) + 2^(5*8+2)
+        | .SystemMessageDeliveryAck | .SystemMessageDeliveryNack => 2^(1*8) + 2^(2*8+2) ⦄ := by
   cases m <;> unfold envelope_header.control_manifest.ControlManifest.required_outer <;>
     simp only [envelope_header.key_set.KeySet.from_bits, lift, bind_ok] <;> step*
+
+/- Informal: the sending system is `ackReplyTo = 5` of a system message envelope, `from = 2` of its `Ack` and
+`Nack`, and field 1 of every other message (`ArteryControlFormats.proto:18-73`). -/
+theorem control_manifest_sender_field (m : ControlManifest) :
+    envelope_header.control_manifest.ControlManifest.sender_field m ⦃ field =>
+      field.val = match m with
+        | .SystemMessageEnvelope => 5
+        | .SystemMessageDeliveryAck | .SystemMessageDeliveryNack => 2
+        | .Quarantined | .HandshakeReq | .HandshakeRsp | .ActorRefAdvertisement
+        | .ActorRefAdvertisementAck | .ManifestAdvertisement | .ManifestAdvertisementAck => 1 ⦄ := by
+  cases m <;> simp [envelope_header.control_manifest.ControlManifest.sender_field]
 
 /- Informal: only `Quarantined` carries a nested `UniqueAddress` destination in field 2. -/
 theorem control_manifest_unique_destination (m : ControlManifest) :
@@ -2132,6 +2146,16 @@ theorem instrument_id_new_spec (v : U8) :
 theorem metadata_length_limit :
     instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT.val = 67108864 := by
   simp [instrument_metadata.metadata_entry.MetadataEntry.LENGTH_LIMIT]
+
+/- Informal: an entry keeps its identifier and the lowest 26 bits of any length, as `combineKeyLength`
+masks it (`RemoteInstrument.scala:436-437`). -/
+theorem metadata_entry_new_spec (id : U8) (length : U32) :
+    instrument_metadata.metadata_entry.MetadataEntry.new id length ⦃ e =>
+      e.id = id ∧ e.length.val = length.val % 2^26 ⦄ := by
+  unfold instrument_metadata.metadata_entry.MetadataEntry.new
+  have hlim := metadata_length_limit
+  step as ⟨ cut, hcut ⟩
+  simp [hcut, hlim]
 
 /- Informal: a word below `2^31` splits into one identifier and one length, and no other word is an
 entry. -/

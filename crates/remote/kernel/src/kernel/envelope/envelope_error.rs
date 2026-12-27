@@ -34,7 +34,7 @@ pub enum EnvelopeError {
   UnknownActorRef,
   /// The peer's compression table cannot resolve the class manifest.
   UnknownManifest,
-  /// The serializer rejected a user message.
+  /// The serializer rejected a user message or the message inside a system message envelope.
   InvalidUserPayload,
   /// The stage holds no undecoded buffer.
   NothingToDecode,

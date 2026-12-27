@@ -25,7 +25,7 @@ const MAX_LENGTH: u32 = 1024;
 
 fn combine_and_decompose(key: u8, length: u32) -> (u8, u32) {
   let id = InstrumentId::new(key).expect("a key");
-  let word = MetadataEntry::new(id, length).expect("an entry").word();
+  let word = MetadataEntry::new(id, length).word();
   let entry = MetadataEntry::from_word(word).expect("the word of an entry");
   (entry.id().value(), entry.length())
 }

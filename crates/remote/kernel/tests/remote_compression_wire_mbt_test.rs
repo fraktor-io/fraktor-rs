@@ -106,8 +106,8 @@ struct System {
   lane: Socket,
   control: Control,
   control_socket: Socket,
-  from_lane: InboundConnection<ManifestEcho>,
-  from_control: InboundConnection<ManifestEcho>,
+  from_lane: InboundConnection<String, ManifestEcho>,
+  from_control: InboundConnection<String, ManifestEcho>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -182,6 +182,7 @@ impl System {
         },
         | InboundEvent::Refused { .. } => *received.borrow_mut() = Received::Refused,
         | InboundEvent::Dropped(error) => *received.borrow_mut() = Received::Dropped(error),
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("well-formed framing");

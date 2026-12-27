@@ -20,35 +20,48 @@
 use alloc::vec::Vec;
 
 use fraktor_remote_kernel_domain::{
-  envelope_header::ControlManifest,
+  envelope_header::{ControlManifest, FixedHeader},
   framing::{FrameLimits, StreamId, TcpMagic},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort};
 
-use super::{ConnectionError, InboundEvent, InboundMessage, ReplyRoute};
+use super::{decoded_message::DecodedMessage, ConnectionError, InboundEvent, InboundMessage, ReplyRoute};
 use crate::kernel::{
   compression::{InboundSampling, TableKind},
   control::ControlCodec,
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
   handshake::{ArteryAssociation, HandshakeOutlet},
+  instrument::{InstrumentedMessage, MetadataEntries, RemoteInstruments},
   quarantine::InboundQuarantinedHandler,
+  system_message::SystemDeliveryMessage,
 };
+
+/// Where the metadata entries start: behind the fixed header and the length of the entries.
+const METADATA_START: usize = FixedHeader::WIDTH + 4;
 
 /// Cuts frames from one inbound connection, decodes them, runs the inbound handshake of the
 /// association, and checks the origin of every other message before it is handled or delivered.
-#[derive(Debug)]
-pub struct InboundConnection<S> {
+///
+/// Its instruments are called for every decoded message, also when its origin is then refused
+/// (`Codecs.scala:675-692`, `ArteryTransport.scala:961-969`).
+pub struct InboundConnection<M, S> {
   serializer: S,
+  instruments: RemoteInstruments<M>,
   framing: TcpFramingDecoder,
   envelopes: EnvelopeDecoder,
 }
 
-impl<S> InboundConnection<S> {
+impl<M, S> InboundConnection<M, S> {
   /// Accepts the configured magics and frame limits and decodes user messages with `serializer`.
   #[must_use]
   pub fn new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self {
-    Self { serializer, framing: TcpFramingDecoder::new(accepted, limits), envelopes: EnvelopeDecoder::new() }
+    Self {
+      serializer,
+      instruments: RemoteInstruments::none(),
+      framing: TcpFramingDecoder::new(accepted, limits),
+      envelopes: EnvelopeDecoder::new(),
+    }
   }
 
   /// Accepts the configured magics with the default Artery frame limits and decodes user messages
@@ -56,6 +69,14 @@ impl<S> InboundConnection<S> {
   #[must_use]
   pub fn with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self {
     Self::new(accepted, FrameLimits::DEFAULT, serializer)
+  }
+
+  /// Calls `instruments` for every decoded message. Each connection has instruments of its own
+  /// (`Codecs.scala:639`).
+  #[must_use]
+  pub fn with_instruments(mut self, instruments: RemoteInstruments<M>) -> Self {
+    self.instruments = instruments;
+    self
   }
 
   /// Reads frames and replies to handshakes through `reply`. For each user frame, resolves its
@@ -77,16 +98,17 @@ impl<S> InboundConnection<S> {
   /// - [`InboundEvent::Refused`] for every other message, except those of the handshake, whose origin
   ///   is unknown or quarantined.
   /// - [`InboundEvent::Delivered`] for a user message.
+  /// - [`InboundEvent::System`] for a system message or the reply to one.
   /// - [`InboundEvent::ThisActorSystemQuarantined`] for a `Quarantined` that names this system.
   ///
   /// A compression table that the peer advertises is installed and acknowledged through `reply`.
-  /// `Quarantined` and compression messages have an effect on the control stream only, where Pekko
-  /// attaches their observer (`ArteryTransport.scala:981-992`).
+  /// `Quarantined`, compression and system messages have an effect on the control stream only, where Pekko
+  /// attaches their observers and the `SystemMessageAcker` (`ArteryTransport.scala:981-992`).
   ///
   /// # Errors
   ///
   /// The [`ConnectionError`] of the framing stage, which tears the connection down.
-  pub fn receive<M, U, O, T, C>(
+  pub fn receive<U, O, T, C>(
     &mut self,
     bytes: &[u8],
     association: &mut ArteryAssociation<U, O, T, C>,
@@ -131,7 +153,7 @@ impl<S> InboundConnection<S> {
   }
 
   /// Decodes and handles one frame. The caller then ends the delivery, which gives the buffer back.
-  fn dispatch<M, U, O, T, C>(
+  fn dispatch<U, O, T, C>(
     &mut self,
     buffer: Vec<u8>,
     stream: StreamId,
@@ -146,63 +168,110 @@ impl<S> InboundConnection<S> {
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
-    let decoded = match self.envelopes.acquire(buffer) {
-      | Ok(()) => self.envelopes.decode(),
-      | Err(_) => Err(EnvelopeError::NothingToDecode),
-    };
-    decoded.and_then(|envelope| {
-      let serializer = &self.serializer;
-      Self::handle(envelope, stream, sampled, association, reply, events, |user, manifest| {
-        user.deserialize(serializer, manifest)
-      })
-    })
+    self.envelopes.acquire(buffer).map_err(|_| EnvelopeError::NothingToDecode)?;
+    let envelope = self.envelopes.decode()?;
+    let (started, message) = Self::decode(envelope, stream, sampled, association, &self.serializer, &self.instruments)?;
+    if !self.instruments.is_empty() {
+      Self::call_instruments(&mut self.instruments, envelope, &message, started);
+    }
+    match message {
+      | DecodedMessage::Handshake(message) => {
+        if association.receive_handshake(message, stream == StreamId::Control) {
+          // Handshake.scala:278-285: completeHandshake, then sendControl.
+          if let Some(response) = association.complete_handshake() {
+            reply.send(association.outlet_mut(), response);
+          }
+          association.finish_callback();
+        }
+      },
+      | DecodedMessage::Checked(message) => {
+        Self::check_origin(envelope, message, stream == StreamId::Control, association, reply, events);
+      },
+    }
+    Ok(())
   }
 
-  fn handle<M, U, O, T, C>(
+  /// Decodes the message of `envelope`. Returns when the instruments let the time of deserialization start,
+  /// which is after the header is resolved (`Codecs.scala:676`).
+  fn decode<U, O, T, C>(
     envelope: &mut InboundEnvelope,
     stream: StreamId,
     sampled: bool,
     association: &mut ArteryAssociation<U, O, T, C>,
-    reply: &mut impl ReplyRoute<O>,
-    events: &mut impl FnMut(InboundEvent<'_, M>),
-    deserialize: impl FnOnce(&InboundEnvelope, &str) -> Result<M, EnvelopeError>,
-  ) -> Result<(), EnvelopeError>
+    serializer: &S,
+    instruments: &RemoteInstruments<M>,
+  ) -> Result<(u64, DecodedMessage<M>), EnvelopeError>
   where
+    S: RemoteSerializerPort<M>,
     O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
-    let control = stream == StreamId::Control;
     let header = envelope.header();
-    let origin_uid = header.origin_uid;
-    let user = header.serializer != ControlManifest::ARTERY_SERIALIZER;
-    if let (false, true, HeaderRef::Literal(manifest)) = (user, sampled, &header.manifest) {
+    if header.serializer != ControlManifest::ARTERY_SERIALIZER {
+      let (started, message) = Self::decode_user(envelope, stream, sampled, association, serializer, instruments)?;
+      return Ok((started, DecodedMessage::Checked(InboundMessage::User(message))));
+    }
+    if let (true, HeaderRef::Literal(manifest)) = (sampled, &header.manifest) {
       // The decoder counts before the handshake stage sees the frame (`Codecs.scala:488-503`).
-      if let Some(compression) = association.admitted_compression(origin_uid) {
+      if let Some(compression) = association.admitted_compression(header.origin_uid) {
         compression.hit_manifest(manifest);
       }
     }
-    let message = if user {
-      InboundMessage::User(Self::decode_user(envelope, stream, sampled, association, deserialize)?)
-    } else if let Some(message) = ControlCodec::decode(envelope)? {
-      if association.receive_handshake(message, control) {
-        // Handshake.scala:278-285: completeHandshake, then sendControl.
-        if let Some(response) = association.complete_handshake() {
-          reply.send(association.outlet_mut(), response);
-        }
-        association.finish_callback();
-      }
-      return Ok(());
+    let started = instruments.start_time();
+    let message = if let Some(message) = ControlCodec::decode(envelope)? {
+      DecodedMessage::Handshake(message)
     } else if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
-      InboundMessage::Quarantined(quarantined)
+      DecodedMessage::Checked(InboundMessage::Quarantined(quarantined))
     } else if let Some(message) = ControlCodec::decode_compression(envelope, association.compression_limits())? {
-      InboundMessage::Compression(message)
+      DecodedMessage::Checked(InboundMessage::Compression(message))
+    } else if let Some(message) = SystemDeliveryMessage::decode(envelope, serializer)? {
+      DecodedMessage::Checked(InboundMessage::System(message))
     } else {
-      return Ok(());
+      return Err(EnvelopeError::InvalidControlPayload);
     };
+    Ok((started, message))
+  }
+
+  /// Hands the decoded `message` to the instruments, whatever becomes of it later
+  /// (`Codecs.scala:687-691`).
+  fn call_instruments(
+    instruments: &mut RemoteInstruments<M>,
+    envelope: &InboundEnvelope,
+    message: &DecodedMessage<M>,
+    started: u64,
+  ) {
+    let message = InstrumentedMessage {
+      recipient: envelope.recipient(),
+      message: message.instrumented(),
+      sender: envelope.sender(),
+    };
+    let frame = envelope.buffer();
+    if let Some(metadata) = &envelope.header().metadata {
+      let received = frame.get(METADATA_START..).unwrap_or_default();
+      instruments.deserialize(&message, MetadataEntries::new(received, metadata.len()));
+    }
+    let time = instruments.time_since(started);
+    instruments.message_received(&message, frame.len(), time);
+  }
+
+  /// Refuses `message` when its origin is not admitted, and handles or delivers it otherwise.
+  fn check_origin<U, O, T, C>(
+    envelope: &InboundEnvelope,
+    message: InboundMessage<M>,
+    control: bool,
+    association: &mut ArteryAssociation<U, O, T, C>,
+    reply: &mut impl ReplyRoute<O>,
+    events: &mut impl FnMut(InboundEvent<'_, M>),
+  ) where
+    O: HandshakeOutlet<U>,
+    T: RemoteTimerPort,
+    C: RemoteClockPort,
+  {
+    let origin_uid = envelope.header().origin_uid;
     if let Some(origin) = association.state().refusal(origin_uid) {
       events(InboundEvent::Refused { envelope, message, origin });
-      return Ok(());
+      return;
     }
     match message {
       | InboundMessage::User(message) => events(InboundEvent::Delivered { envelope, message }),
@@ -215,20 +284,22 @@ impl<S> InboundConnection<S> {
           reply.send_compression(association.outlet_mut(), &ack);
         }
       },
-      | InboundMessage::Quarantined(_) | InboundMessage::Compression(_) => {},
+      | InboundMessage::System(message) if control => events(InboundEvent::System { envelope, message }),
+      | InboundMessage::Quarantined(_) | InboundMessage::Compression(_) | InboundMessage::System(_) => {},
     }
-    Ok(())
   }
 
   /// Resolves the ids of a user message, counts what it carries, and decodes it.
-  fn decode_user<M, U, O, T, C>(
+  fn decode_user<U, O, T, C>(
     envelope: &mut InboundEnvelope,
     stream: StreamId,
     sampled: bool,
     association: &mut ArteryAssociation<U, O, T, C>,
-    deserialize: impl FnOnce(&InboundEnvelope, &str) -> Result<M, EnvelopeError>,
-  ) -> Result<M, EnvelopeError>
+    serializer: &S,
+    instruments: &RemoteInstruments<M>,
+  ) -> Result<(u64, M), EnvelopeError>
   where
+    S: RemoteSerializerPort<M>,
     O: HandshakeOutlet<U>,
     T: RemoteTimerPort,
     C: RemoteClockPort,
@@ -263,6 +334,7 @@ impl<S> InboundConnection<S> {
       }
       compression.hit_manifest(&manifest);
     }
-    deserialize(envelope, &manifest)
+    let started = instruments.start_time();
+    Ok((started, envelope.deserialize(serializer, &manifest)?))
   }
 }

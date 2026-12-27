@@ -21,6 +21,7 @@ use crate::kernel::{
   envelope::{EnvelopeError, InboundEnvelope},
   handshake::RefusedOrigin,
   quarantine::ThisActorSystemQuarantinedEvent,
+  system_message::SystemDeliveryMessage,
 };
 
 /// What became of one frame. Frames of the handshake and of an admitted peer's compression tables
@@ -33,6 +34,15 @@ pub enum InboundEvent<'a, M> {
     envelope: &'a InboundEnvelope,
     /// The decoded message.
     message: M,
+  },
+  /// A system message of the known peer, or the reply to one, from the control stream. The caller passes
+  /// it to its [`SystemMessageAcker`](crate::kernel::system_message::acker::SystemMessageAcker) or its
+  /// [`SystemMessageDelivery`](crate::kernel::system_message::delivery::SystemMessageDelivery).
+  System {
+    /// The envelope of the message, with its sender and recipient.
+    envelope: &'a InboundEnvelope,
+    /// The decoded message.
+    message: SystemDeliveryMessage<M>,
   },
   /// A decoded message whose origin is not admitted. For [`RefusedOrigin::Unknown`], the caller
   /// publishes `Dropped` with the message and the recipient (`Handshake.scala:318-328`,

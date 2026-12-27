@@ -200,7 +200,7 @@ struct Receiver {
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
   /// The connections of the control, ordinary, and large stream.
-  inbound: [InboundConnection<RecordingSerializer>; 3],
+  inbound: [InboundConnection<String, RecordingSerializer>; 3],
   serializer: RecordingSerializer,
 }
 
@@ -259,6 +259,7 @@ impl Receiver {
             | other => panic!("the envelope decodes: {other:?}"),
           });
         },
+        | InboundEvent::System { .. } => panic!("no system message was sent"),
         | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
       })
       .expect("well-formed framing");

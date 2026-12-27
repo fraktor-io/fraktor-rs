@@ -49,12 +49,13 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
     let mut frame = Vec::new();
-    Self::write_handshake(message, origin_uid, &mut frame)?;
+    Self::write_handshake(message, None, origin_uid, &mut frame)?;
     Ok(frame)
   }
 
   pub(crate) fn write_handshake(
     message: &HandshakeMessage,
+    metadata: Option<Vec<u8>>,
     origin_uid: u64,
     out: &mut Vec<u8>,
   ) -> Result<(), EnvelopeError> {
@@ -62,7 +63,7 @@ impl ControlCodec {
       | HandshakeMessage::Request(request) => (ControlManifest::HandshakeReq, request.encode()?),
       | HandshakeMessage::Response(response) => (ControlManifest::HandshakeRsp, response.encode()?),
     };
-    Self::write_control(manifest, &payload, origin_uid, out)
+    Self::write_control(manifest, &payload, metadata, origin_uid, out)
   }
 
   /// The frame of a `Quarantined` control message (manifest `"a"`) sent by `origin_uid`.
@@ -73,16 +74,17 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode_quarantined(message: &Quarantined, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
     let mut frame = Vec::new();
-    Self::write_quarantined(message, origin_uid, &mut frame)?;
+    Self::write_quarantined(message, None, origin_uid, &mut frame)?;
     Ok(frame)
   }
 
   pub(crate) fn write_quarantined(
     message: &Quarantined,
+    metadata: Option<Vec<u8>>,
     origin_uid: u64,
     out: &mut Vec<u8>,
   ) -> Result<(), EnvelopeError> {
-    Self::write_control(ControlManifest::Quarantined, &message.encode()?, origin_uid, out)
+    Self::write_control(ControlManifest::Quarantined, &message.encode()?, metadata, origin_uid, out)
   }
 
   /// The frame of a compression-table advertisement or its acknowledgement (manifests `"f"` to
@@ -94,12 +96,13 @@ impl ControlCodec {
   /// [`EnvelopeError::InvalidLiteral`] when the header cannot be written.
   pub fn encode_compression(message: &CompressionMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError> {
     let mut frame = Vec::new();
-    Self::write_compression(message, origin_uid, &mut frame)?;
+    Self::write_compression(message, None, origin_uid, &mut frame)?;
     Ok(frame)
   }
 
   pub(crate) fn write_compression(
     message: &CompressionMessage,
+    metadata: Option<Vec<u8>>,
     origin_uid: u64,
     out: &mut Vec<u8>,
   ) -> Result<(), EnvelopeError> {
@@ -128,17 +131,19 @@ impl ControlCodec {
       },
     };
     let payload = payload.map_err(|_| EnvelopeError::InvalidControlPayload)?;
-    Self::write_control(manifest, &payload, origin_uid, out)
+    Self::write_control(manifest, &payload, metadata, origin_uid, out)
   }
 
   fn write_control(
     manifest: ControlManifest,
     payload: &[u8],
+    metadata: Option<Vec<u8>>,
     origin_uid: u64,
     out: &mut Vec<u8>,
   ) -> Result<(), EnvelopeError> {
     let manifest = String::from(char::from(manifest.to_byte()));
-    let header = Self::header(ControlManifest::ARTERY_SERIALIZER, HeaderRef::Literal(manifest), origin_uid);
+    let mut header = Self::header(ControlManifest::ARTERY_SERIALIZER, HeaderRef::Literal(manifest), origin_uid);
+    header.metadata = metadata;
     Self::write_frame(&header, payload, out)
   }
 

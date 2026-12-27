@@ -150,7 +150,7 @@ struct Harness {
   control_outbound: ControlConnection<String, Wire, TextSerializer>,
   control_wire: Wire,
   ordinary_wire: Wire,
-  inbound: InboundConnection<TextSerializer>,
+  inbound: InboundConnection<String, TextSerializer>,
   active_lane: Option<StreamId>,
   closed: bool,
   delivered: usize,
@@ -205,6 +205,7 @@ impl Harness {
           | InboundEvent::Delivered { .. } => *delivered += 1,
           | InboundEvent::Refused { .. } => {},
           | InboundEvent::Dropped(error) => dropped.push(error),
+          | InboundEvent::System { .. } => panic!("no system message was sent"),
           | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
         }
       });

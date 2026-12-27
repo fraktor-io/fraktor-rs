@@ -160,7 +160,7 @@ struct EnvelopeNode {
   association: ArteryAssociation<OutboundEnvelope<DomainMessage>, OutboundLane, FakeTimer, FakeClock>,
   sampling: InboundSampling<FakeTimer, FakeClock>,
   transport: SharedTransport,
-  inbound: InboundConnection<DomainSerializerRegistry>,
+  inbound: InboundConnection<DomainMessage, DomainSerializerRegistry>,
   received: Vec<RecordedEnvelope>,
   dropped_inbound: Vec<EnvelopeError>,
 }
@@ -222,6 +222,7 @@ impl EnvelopeNode {
         },
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::System { .. } => eprintln!("received a system message"),
         | InboundEvent::ThisActorSystemQuarantined(event) => eprintln!("this system was quarantined: {event:?}"),
       })
       .map_err(|err| io::Error::other(format!("inbound framing error: {err:?}")))
