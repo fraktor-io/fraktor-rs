@@ -218,11 +218,12 @@ impl OutHandler for TransportSide {
     })
   }
 
-  fn on_downstream_finish(
-    &mut self,
-    cx: &mut StageContext<'_>,
-    _cause: Option<StreamError>,
-  ) -> Result<(), StreamError> {
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    // A failed transport cancels its inlet before failing its outlet (GraphStage.scala:963-978).
+    // Across islands the cancellation can reach us before the matching transport input failure.
+    if let Some(error) = cause.filter(|err| !StageContext::cancel_cause_kind(Some(err)).is_normal_cancellation()) {
+      return fail(&self.core, cx, error);
+    }
     drive(&self.core, cx, |state, _| {
       state.on_transport_cancel();
       Ok(())

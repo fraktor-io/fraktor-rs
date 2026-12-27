@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  error::StreamError,
+  error::{NoMoreElementsNeededError, StreamError},
   graph_ops::{BidiFlow, GraphDsl, GraphStage},
   io::tls::{TlsClosing, TlsInbound, TlsStage},
   shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
@@ -38,7 +38,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
   boundary_stages::{command, Command, CommandedSink, Shared, MARK},
-  io_tls_mbt_test::{EngineRecord, ScriptedEngine, Unwrap, IN, OUT, RECORD},
+  io_tls_mbt_test::{EngineRecord, Harness, ScriptedEngine, Unwrap, CIPHER_SINK, IN, OUT, RECORD},
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_cached_runs, replay_mbt},
   resting_system::RestingSystem,
 };
@@ -378,4 +378,25 @@ fn tls_cancel_order(mode: Mode) -> Order {
 #[test]
 fn replacing_the_tls_attributes_without_the_marker_allows_cancellation_to_overtake_plaintext() {
   assert_eq!(tls_cancel_order(Mode::Batched), Order::CancelBeforeElem);
+}
+
+#[test]
+fn transport_failure_reaching_the_output_first_preserves_the_reset() {
+  let mut tls = Harness::established(TlsClosing::IgnoreComplete);
+  let reset = StreamError::from_message("connection reset");
+  tls.on_probe(CIPHER_SINK, |cx| cx.cancel(IN, Some(reset.clone())));
+  tls.rest();
+  let plain = tls.plain.lock().unwrap();
+  assert!(plain.failure.as_ref().is_some_and(|error| error.same_instance(&reset)));
+  assert!(!plain.completed);
+}
+
+#[test]
+fn a_normal_transport_cancel_still_reports_truncation() {
+  let mut tls = Harness::established(TlsClosing::IgnoreComplete);
+  tls.on_probe(CIPHER_SINK, |cx| cx.cancel(IN, Some(StreamError::from_error(NoMoreElementsNeededError))));
+  tls.rest();
+  let plain = tls.plain.lock().unwrap();
+  assert_eq!(plain.plaintext, [TlsInbound::SessionTruncated]);
+  assert!(plain.completed);
 }
