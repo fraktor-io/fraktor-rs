@@ -118,7 +118,7 @@ crates/config/domain/src/
 | `ResolveVerdict` | 引いた結果を決める：見つかった、省略可能で無い（フィールドか配列の要素を除く）、必須で無い（誤り）、環境変数に頼る | `ConfigResolve` | 省略可能で無いときは誤りにならない。必須で無いときは値を返さない。 |
 | `StackWindow` | 自分を参照するフィールドについて、マージのスタックのうち今の定義より厳密に下の部分を選ぶ | `ConfigResolve` | 窓は今の添字を含まないので、自己参照がそれ自身の循環になることはない。 |
 | `ExpansionBudget` | 解決したバイト数と解決の手数に上限を設け、置換の広がり（`a = ${b}${b}`、`b = ${c}${c}`、…）をメモリの枯渇ではなく誤りにする | `ConfigResolve` | 積み上げたバイト数と手数は上限を超えない。使い切った状態は戻らない。 |
-| `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。左から読み、長い並びを先に当て、`___` を `_`、`__` を `-`、`_` を `.` にする（`README.md` の "Optional system or env variable overrides"） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
+| `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。`_` の並びをひとまとまりとして、`___` を `_`、`__` を `-`、`_` を `.` にする。4 つ以上の並びは、原典のテストが求めるとおり誤りとする（`README.md` の "Optional system or env variable overrides"、`ConfigTest.testEnvVariablesNameMangling`） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |
 | `IncludePathPolicy`, `PathVerdict` | `include file(...)` の対象についての字面の方針：呼び出し側が許さない限り、絶対パスと、`..` で基準の根より上に出るパスを拒む | `ConfigInclude` | 受け入れたパスは正規化しても根より上に出ない。既定では絶対パスを拒む。許可したときは、構文として正しいパスをすべて受け入れる。 |
 | `IncludeBudget` | include の深さと読み込んだバイト数の合計に上限を設ける | `ConfigInclude` | 深さとバイト数は上限を超えない。入って出ると深さは元に戻る。 |

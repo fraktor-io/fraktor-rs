@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_load_layering
+domain_code: CLOD
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CLOD-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigEnv and conformance tests
+    rust_tests: [crates/config/domain/tests/config_env_test.rs::underscore_runs_follow_the_documented_rules, crates/config/domain/tests/config_env_test.rs::runs_at_the_ends_and_an_empty_rest_follow_the_same_rules, crates/config/domain/tests/config_env_test.rs::other_bytes_are_kept, crates/config/domain/tests/config_env_test.rs::every_short_rest_matches_the_table_of_runs]
+    lean_theorems: [fraktor_config_domain.mangle_meets_spec, fraktor_config_domain.mangle_triple_to_underscore, fraktor_config_domain.mangle_double_to_dash, fraktor_config_domain.mangle_single_to_dot, fraktor_config_domain.mangle_len_le_input, fraktor_config_domain.mangle_deterministic]
+    upstream_sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9, ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]
+  SCN-CLOD-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigEnv and conformance tests
+    rust_tests: [crates/config/domain/tests/config_env_test.rs::names_without_the_exact_prefix_give_nothing]
+    lean_theorems: [fraktor_config_domain.mangle_requires_prefix]
+    upstream_sources: [README.md#optional-system-or-env-variable-overrides@v1.4.9]
+  SCN-CLOD-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigEnv and conformance tests
+    rust_tests: [crates/config/domain/tests/config_env_test.rs::four_or_more_underscores_are_rejected_everywhere]
+    lean_theorems: [fraktor_config_domain.mangle_long_run_rejected]
+    upstream_sources: [ConfigTest.scala::testEnvVariablesNameMangling@v1.4.9]

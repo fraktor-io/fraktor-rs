@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigEnv
+
+#print axioms fraktor_config_domain.EnvSpec.forcePrefix_text
+#print axioms fraktor_config_domain.mangle_meets_spec
+#print axioms fraktor_config_domain.mangle_requires_prefix
+#print axioms fraktor_config_domain.mangle_triple_to_underscore
+#print axioms fraktor_config_domain.mangle_double_to_dash
+#print axioms fraktor_config_domain.mangle_single_to_dot
+#print axioms fraktor_config_domain.mangle_long_run_rejected
+#print axioms fraktor_config_domain.mangle_len_le_input
+#print axioms fraktor_config_domain.mangle_deterministic
+#print axioms fraktor_config_domain.first_gap_exists
+#print axioms fraktor_config_domain.probe_stops_at_first_gap
+#print axioms fraktor_config_domain.probe_count_eq_gap_index
