@@ -29,7 +29,7 @@ use std::{
 use fraktor_actor_kernel::kernel::{
   actor::actor_system::{ActorSystem, WeakActorSystem},
   message::Message,
-  serialization::{Serialization, SerializationExtension, SerializerId},
+  serialization::{Serialization, SerializationExtension, SerializerId, Serializers},
   sync::Arc as KernelArc,
 };
 use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup};
@@ -121,7 +121,9 @@ impl SnapshotTestKit {
     for (meta, payload) in snapshots {
       let serializer = self.serialization.find_serializer_for(&payload).expect("find snapshot serializer");
       let bytes = serializer.to_binary(&payload).expect("serialize recovery snapshot");
-      let manifest = serializer.as_string_manifest().map_or_else(String::new, |sm| sm.manifest(&payload).into_owned());
+      let manifest = Serializers::manifest_for(serializer.as_ref(), &payload, self.serialization.types())
+        .expect("name the type of the recovery snapshot")
+        .into_owned();
       let record = SnapshotRecord {
         persistence_id: persistence_id.to_owned(),
         sequence_nr: meta.sequence_nr,
