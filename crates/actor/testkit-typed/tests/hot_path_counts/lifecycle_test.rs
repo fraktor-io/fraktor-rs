@@ -51,15 +51,16 @@ fn children(count: usize, stops: bool) -> Counts {
 /// child has neither the first entry of a table nor the first run of a parent
 /// to pay for. Three allocations belong to the first hand-over of its mailbox:
 /// the `ExecutorLink`, its way into the system, and the place that keeps it (#101).
+/// The queue is the mailbox's own, and nobody takes a lock for it (#2416).
 #[test]
 fn the_life_of_a_child_keeps_to_its_counts() {
   let [spawn, stop] = [false, true].map(|stops| children(3, stops) - children(2, stops));
   report("spawn of a child", &spawn);
   report("stop of a child", &stop);
   let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_THE_FIRST_HAND_OVER;
-  assert_eq!(spawn, Counts { allocations: 21, sections: 6 + pool, submitted: 1 });
+  assert_eq!(spawn, Counts { allocations: 18, sections: 4 + pool, submitted: 1 });
   let pool = POOL_SECTIONS_OF_A_DETACH + POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(stop, Counts { allocations: 2, sections: 9 + pool, submitted: 1 });
+  assert_eq!(stop, Counts { allocations: 2, sections: 8 + pool, submitted: 1 });
 }
 
 /// `/user` creates and stops such an actor in runs of its own.
@@ -89,7 +90,7 @@ fn the_life_of_a_top_level_actor_keeps_to_its_counts() {
   report("spawn of a top-level actor", &spawn);
   report("stop of a top-level actor", &stop);
   let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_THE_FIRST_HAND_OVER + POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(spawn, Counts { allocations: 31, sections: 16 + pool, submitted: 2 });
+  assert_eq!(spawn, Counts { allocations: 31, sections: 14 + pool, submitted: 2 });
   let pool = POOL_SECTIONS_OF_A_DETACH + 3 * POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(stop, Counts { allocations: 4, sections: 16 + pool, submitted: 3 });
+  assert_eq!(stop, Counts { allocations: 4, sections: 11 + pool, submitted: 3 });
 }

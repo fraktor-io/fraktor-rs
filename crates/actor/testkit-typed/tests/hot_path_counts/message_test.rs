@@ -45,24 +45,22 @@ fn a_send_makes_two_allocations_and_takes_no_lock() {
 
   assert_eq!(path.scheduled_send, Counts { allocations: 2, sections: 0, submitted: 0 });
   assert_eq!(path.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
-  // One section takes the envelope, one finds the queue empty, and one looks
-  // again once the actor is idle.
-  assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
-  assert_eq!(path.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
-  // The throughput ends the run before it finds the queue empty.
-  assert_eq!(path.full_run, Counts { allocations: 0, sections: 6, submitted: 0 });
-  assert_eq!(
-    path.full_run_with_rest,
-    Counts { allocations: 0, sections: 6 + POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 }
-  );
+  // The run has the one consumer of the mailbox's own queue, so no dequeue and no look
+  // takes a lock (#2416).
+  assert_eq!(path.run_of_one, Counts::default());
+  assert_eq!(path.delivery(), Counts::default());
+  assert_eq!(path.full_run, Counts::default());
+  assert_eq!(path.full_run_with_rest, Counts { allocations: 0, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
 }
 
 /// `system.actor_of` keeps what comes before the start in a queue of its own
-/// (`UnstartedQueue`). Nothing is kept there once the real queue has taken over,
-/// so an actor that has started costs what a child costs. Pekko sends to the real
-/// cell alone after `swapCell` (`RepointableActorRef.scala:195`, `:247-249`).
+/// (`UnstartedQueue`). Nothing is kept there once the real queue has taken over.
+/// Pekko sends to the real cell alone after `swapCell`
+/// (`RepointableActorRef.scala:195`, `:247-249`). The queue changes at the start, so
+/// it stays behind `MessageQueue`, and its consumer keeps the lock that a child does
+/// not have (#2416). A send costs what it costs to a child.
 #[test]
-fn a_run_of_a_top_level_actor_takes_the_locks_of_a_child() {
+fn a_run_of_a_top_level_actor_takes_only_the_lock_of_its_consumer() {
   let path = Path::of("top_level", |rig| {
     let actor = rig.system.actor_of(sink());
     move || actor.tell(1_u32, actor.no_sender())
@@ -70,8 +68,11 @@ fn a_run_of_a_top_level_actor_takes_the_locks_of_a_child() {
 
   assert_eq!(path.scheduled_send, Counts { allocations: 2, sections: 0, submitted: 0 });
   assert_eq!(path.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
+  // One section takes the envelope, one finds the queue empty, and one looks
+  // again once the actor is idle.
   assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
   assert_eq!(path.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
+  // The throughput ends the run before it finds the queue empty.
   assert_eq!(path.full_run, Counts { allocations: 0, sections: 6, submitted: 0 });
   assert_eq!(
     path.full_run_with_rest,

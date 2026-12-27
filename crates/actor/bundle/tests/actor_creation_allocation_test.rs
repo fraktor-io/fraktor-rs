@@ -78,7 +78,8 @@ fn fewest(mut create: impl FnMut(&str)) -> usize {
 }
 
 /// The counts are those of the kernel before it had a provider, measured with
-/// this test at 7269d45637.
+/// this test at 7269d45637. A child took 21 then. Its mailbox has had a queue of its own
+/// without a lock since #2416, which is three allocations less.
 #[test]
 fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
   let mut system = ActorSystem::new("CreationAllocations", Arc::new(ChannelBoundary::new()));
@@ -93,5 +94,5 @@ fn the_provider_adds_no_allocation_to_the_creation_of_an_actor() {
     weak.spawn_child(&parent, Props::new(|| Idle), Some(name), SupervisorStrategy::default_strategy());
   });
 
-  assert_eq!((top_level, child), (26, 21));
+  assert_eq!((top_level, child), (26, 18));
 }
