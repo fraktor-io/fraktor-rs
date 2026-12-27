@@ -1,17 +1,21 @@
-category: Temporary (goes when a cause carries the stack trace of the place where it was raised, on std)
+category: >-
+  Environment (a Rust error value and a caught panic carry no stack, and a panic hook belongs to the whole
+  process; approved by the owner on 2026-12-27)
 topic: The place that the stack trace of a cause in an `Error` event starts at, on std
 pekko_source: >-
   `actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174` (`stackTraceFor`)
 current_behavior: >-
   Pekko prints the stack that the `Throwable` recorded when it was made. On std fraktor prints the stack that
   made the `Error` event (`ExecutionHost::capture_stack_trace`), because neither a Rust error value nor a
-  caught panic carries a stack. For a cause that the code logs itself, that stack goes through the call of the
-  logger. For the failure of an actor, it goes through the supervision that caught the failure, and not
-  through the line that returned the error or panicked. The frames have the format of
+  caught panic carries a stack. It does not install a process-wide `std::panic::set_hook` chain to record the
+  place of a panic. For a cause that the code logs itself, the stack goes through the call of the logger. For
+  the failure of an actor, it goes through the supervision that caught the failure, and not through the line
+  that returned the error or panicked. Each nested cause is printed as `Caused by: <class>: <message>`, as
+  `printStackTrace` does, but without frames of its own, for the same reason. The frames have the format of
   `std::backtrace::Backtrace`. docs/pekko-differences/304-no-std-stack-trace.yaml records that `no_std` hosts
   have no stack trace.
 issue: '#2743'
 resolution_plan: >-
-  Record the stack in `ActorError` when it is made. For a panic, choose with the owner whether a panic hook that
-  calls the one before it may record the stack, since the hook belongs to the whole process.
-status: open
+  None (approved 2026-12-27, #2743). The entry goes when a Rust error value or a caught panic carries the stack
+  of the place where it was made, without a hook for the whole process.
+status: —
