@@ -1,6 +1,6 @@
 {
-  "spec": "crates/coordination/specs/interface/lease_contract.qnt",
-  "source": "crates/coordination/tests/coordination/lease_contract_mbt_test.rs",
+  "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
+  "source": "crates/coordination/bundle/tests/coordination/lease_contract_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-coordination",
   "role": "negative",

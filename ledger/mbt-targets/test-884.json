@@ -1,7 +1,7 @@
 {
   "issue": 884,
   "behavior": "The timeouts of a lease are read as Pekko reads them, one key of a lease provider has one lease and a failure is not kept, and a health check gives back the lease that it acquired",
-  "spec": "crates/coordination/specs/interface/lease_contract.qnt",
+  "spec": "crates/coordination/bundle/specs/interface/lease_contract.qnt",
   "module": "lease_contract",
   "run": "failureIsNotKeptTest",
   "replay": "coordination-lease",

@@ -11,7 +11,7 @@ current_behavior: >-
   (`with_lease_config`), and `lease-class` is one of these names. A section takes missing keys from the default
   section, as in Pekko. An unknown name fails with `LeaseProviderError::UnknownLeaseClass` and is logged once
   as an error, as a class that cannot be loaded is in Pekko. The name of a Pekko class is not translated. The
-  replay is `crates/coordination/specs/interface/lease_contract.qnt`.
+  replay is `crates/coordination/bundle/specs/interface/lease_contract.qnt`.
 issue: '#884'
 resolution_plan: None. The constraint belongs to the language.
 status: —

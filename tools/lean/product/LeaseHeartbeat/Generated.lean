@@ -21,12 +21,12 @@ set_option maxRecDepth 2048
 namespace fraktor_coordination_domain
 
 /-- [fraktor_coordination_domain::heartbeat_rule::LEAST_DERIVED_INTERVAL]
-    Source: 'crates/coordination-domain/src/heartbeat_rule.rs', lines 20:0-20:51 -/
+    Source: 'crates/coordination/domain/src/heartbeat_rule.rs', lines 20:0-20:51 -/
 @[global_simps, irreducible]
 def heartbeat_rule.LEAST_DERIVED_INTERVAL : Std.U128 := 5000000000#u128
 
 /-- [fraktor_coordination_domain::heartbeat_rule::heartbeat_interval]:
-    Source: 'crates/coordination-domain/src/heartbeat_rule.rs', lines 28:0-45:1
+    Source: 'crates/coordination/domain/src/heartbeat_rule.rs', lines 28:0-45:1
     Visibility: public -/
 def heartbeat_rule.heartbeat_interval
   (timeout : Std.U128) (configured : Option Std.U128) :

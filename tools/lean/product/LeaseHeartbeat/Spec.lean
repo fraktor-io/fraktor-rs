@@ -1,5 +1,5 @@
 /-! The heartbeat interval of a lease, translated from
-`crates/coordination/specs/interface/lease_contract.qnt` (#884). All values are
+`crates/coordination/bundle/specs/interface/lease_contract.qnt` (#884). All values are
 nanoseconds.
 
 | `lease_contract.qnt` | here |

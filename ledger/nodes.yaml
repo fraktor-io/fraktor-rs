@@ -15314,7 +15314,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-coordination
-    test_file: crates/coordination/tests/coordination/lease_provider_spec.rs
+    test_file: crates/coordination/bundle/tests/coordination/lease_provider_spec.rs
     tests_not_counted:
     - test: fails_if_the_section_is_missing_or_its_timeouts_are_not_valid
       kind: auxiliary
@@ -15392,7 +15392,7 @@ nodes:
     excluded: []
   rust:
     crate: fraktor-coordination
-    test_file: crates/coordination/tests/coordination/timeout_settings_spec.rs
+    test_file: crates/coordination/bundle/tests/coordination/timeout_settings_spec.rs
     tests_not_counted:
     - test: names_the_key_that_is_missing
       kind: auxiliary

@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_crate_packaging
@@ -25,7 +28,7 @@ exclude = ["**/*.qnt"]
 """
 
 
-def _write_repo(root: Path, crate_rel: str = "crates/fraktor-sample", cargo_toml: str = VALID_CARGO_TOML) -> Path:
+def _write_repo(root: Path, crate_rel: str = "crates/sample/bundle", cargo_toml: str = VALID_CARGO_TOML) -> Path:
     (root / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE)
     (root / "NOTICE").write_bytes(SAMPLE_NOTICE)
     crate_dir = root / crate_rel
@@ -34,36 +37,52 @@ def _write_repo(root: Path, crate_rel: str = "crates/fraktor-sample", cargo_toml
     (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE)
     (crate_dir / "src").mkdir(exist_ok=True)
     (crate_dir / "src/lib.rs").touch()
-    (crate_dir / "Cargo.toml").write_text(cargo_toml.replace("fraktor-sample", crate_dir.name), encoding="utf-8")
+    group, _, role = crate_rel.removeprefix("crates/").partition("/")
+    name = f"fraktor-{group}" if role in ("", "bundle") else f"fraktor-{group}-{role}"
+    (crate_dir / "Cargo.toml").write_text(cargo_toml.replace("fraktor-sample", name), encoding="utf-8")
     return crate_dir
 
 
 class CheckCratePackagingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # The sample repositories do not hold the crates that the two tables list.
+        self.set_tables(pinned={}, legacy=())
+        # Without this, a sample run in CI would write annotations into the real job.
+        patcher = mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def set_tables(self, pinned: dict[str, str], legacy: tuple[str, ...]) -> None:
+        for name, value in (("PINNED_PACKAGE_NAMES", pinned), ("LEGACY_DOMAIN_CRATES", legacy)):
+            patcher = mock.patch.object(check_crate_packaging, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_valid_crate_passes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual(violations, [])
-            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 0)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 0)
 
     def test_missing_license_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             crate_dir = _write_repo(root)
             (crate_dir / "LICENSE-APACHE").unlink()
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].code, "missing-file")
             self.assertIn("LICENSE-APACHE", violations[0].message)
-            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 1)
 
     def test_missing_notice_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             crate_dir = _write_repo(root)
             (crate_dir / "NOTICE").unlink()
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].code, "missing-file")
             self.assertIn("NOTICE", violations[0].message)
@@ -76,7 +95,7 @@ class CheckCratePackagingTests(unittest.TestCase):
                 target = crate_dir / name
                 target.unlink()
                 os.symlink(root / name, target)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["symlink-not-allowed", "symlink-not-allowed"])
 
     def test_drifted_bytes_rejected(self) -> None:
@@ -85,7 +104,7 @@ class CheckCratePackagingTests(unittest.TestCase):
             crate_dir = _write_repo(root)
             (crate_dir / "LICENSE-APACHE").write_bytes(SAMPLE_LICENSE + b"\n")
             (crate_dir / "NOTICE").write_bytes(SAMPLE_NOTICE.replace(b"Pekko", b"Drift"))
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["drifted-file", "drifted-file"])
 
     def test_missing_qnt_exclude_rejected(self) -> None:
@@ -99,7 +118,7 @@ publish = false
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root, cargo_toml=cargo_without_exclude)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].code, "missing-qnt-exclude")
 
@@ -115,7 +134,7 @@ exclude = ["*.tmp"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root, cargo_toml=cargo_other_exclude)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0].code, "missing-qnt-exclude")
             self.assertIn("**/*.qnt", violations[0].message)
@@ -133,7 +152,7 @@ exclude = ["*.tmp"]
             root = Path(tmp)
             _write_repo(root)
             (root / "LICENSE-APACHE").unlink()
-            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 2)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 2)
 
     def test_root_license_placeholder_rejected(self) -> None:
         placeholder_license = SAMPLE_LICENSE + b"   Copyright [yyyy] [name of copyright owner]\n"
@@ -142,7 +161,7 @@ exclude = ["*.tmp"]
             crate_dir = _write_repo(root)
             (root / "LICENSE-APACHE").write_bytes(placeholder_license)
             (crate_dir / "LICENSE-APACHE").write_bytes(placeholder_license)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["placeholder-copyright", "placeholder-copyright"])
 
     def test_root_license_missing_terms_end_marker_rejected(self) -> None:
@@ -152,7 +171,7 @@ exclude = ["*.tmp"]
             crate_dir = _write_repo(root)
             (root / "LICENSE-APACHE").write_bytes(truncated_license)
             (crate_dir / "LICENSE-APACHE").write_bytes(truncated_license)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["invalid-root-license"])
 
     def test_include_overriding_exclude_rejected(self) -> None:
@@ -168,9 +187,9 @@ exclude = ["**/*.qnt"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root, cargo_toml=cargo_with_include)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["include-overrides-exclude"])
-            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 1)
 
     def test_negated_exclude_pattern_rejected(self) -> None:
         cargo_with_negated_exclude = """[package]
@@ -184,36 +203,36 @@ exclude = ["**/*.qnt", "!specs/keep.qnt"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_repo(root, cargo_toml=cargo_with_negated_exclude)
-            violations = check_crate_packaging.check_all(root, ("crates/fraktor-sample",))
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
             self.assertEqual([v.code for v in violations], ["negated-exclude-not-allowed"])
-            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/fraktor-sample"]), 1)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 1)
 
     def test_dynamic_discovery_selects_only_crates_members(self) -> None:
         workspace_toml = """[workspace]
 members = [
-    "crates/fraktor-beta",
-    "crates/fraktor-alpha",
+    "crates/beta/bundle",
+    "crates/alpha/bundle",
     "examples",
     "tools/helper",
 ]
 """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_repo(root, crate_rel="crates/fraktor-alpha")
-            _write_repo(root, crate_rel="crates/fraktor-beta")
+            _write_repo(root, crate_rel="crates/alpha/bundle")
+            _write_repo(root, crate_rel="crates/beta/bundle")
             _write_repo(root, crate_rel="examples")
             _write_repo(root, crate_rel="tools/helper")
             (root / "Cargo.toml").write_text(workspace_toml, encoding="utf-8")
 
             discovered = check_crate_packaging.discover_workspace_crates(root)
-            self.assertEqual(discovered, ("crates/fraktor-alpha", "crates/fraktor-beta"))
+            self.assertEqual(discovered, ("crates/alpha/bundle", "crates/beta/bundle"))
             self.assertEqual(check_crate_packaging.check_all(root), [])
             self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 0)
 
     def test_dynamic_discovery_catches_new_crate_missing_hygiene(self) -> None:
         workspace_toml = """[workspace]
 members = [
-    "crates/fraktor-existing",
+    "crates/existing/bundle",
     "crates/stream/typed",
 ]
 """
@@ -226,7 +245,7 @@ publish = false
 """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            _write_repo(root, crate_rel="crates/fraktor-existing")
+            _write_repo(root, crate_rel="crates/existing/bundle")
             new_crate = root / "crates" / "stream" / "typed"
             (new_crate / "src").mkdir(parents=True)
             (new_crate / "src/lib.rs").touch()
@@ -244,6 +263,165 @@ publish = false
             )
             self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 1)
 
+    def assert_layout(self, crates: dict[str, str], expected: list[tuple[str, str]]) -> list[str]:
+        """Write `{crate directory: package name}`, compare the violations, and return their messages."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for crate_rel, name in crates.items():
+                _write_repo(root, crate_rel, VALID_CARGO_TOML.replace("fraktor-sample", name))
+            violations = check_crate_packaging.check_all(root, tuple(crates))
+            self.assertEqual([(v.crate, v.code) for v in violations], expected)
+            self.assertEqual(check_crate_packaging.main(["--root", str(root), *crates]), 1 if expected else 0)
+            return [v.message for v in violations]
+
+    def test_layout_accepts_bundle_and_role_crates(self) -> None:
+        self.assert_layout(
+            {
+                "crates/foo/bundle": "fraktor-foo",
+                "crates/foo/adaptor-tokio": "fraktor-foo-adaptor-tokio",
+                "crates/distributed-data/domain": "fraktor-distributed-data-domain",
+            },
+            [],
+        )
+
+    def test_layout_rejects_the_one_level_coordination_crates(self) -> None:
+        messages = self.assert_layout(
+            {
+                "crates/coordination": "fraktor-coordination",
+                "crates/coordination-domain": "fraktor-coordination-domain",
+            },
+            [("crates/coordination", "crate-layout"), ("crates/coordination-domain", "crate-layout")],
+        )
+        self.assertIn("crates/coordination/Cargo.toml", messages[0])
+        self.assertIn("crates/coordination-domain/Cargo.toml", messages[1])
+        for message in messages:
+            self.assertIn("crates/<group>/<role>/Cargo.toml", message)
+
+    def test_layout_accepts_the_moved_coordination_crates(self) -> None:
+        self.assert_layout(
+            {
+                "crates/coordination/bundle": "fraktor-coordination",
+                "crates/coordination/domain": "fraktor-coordination-domain",
+            },
+            [],
+        )
+
+    def test_layout_rejects_three_levels(self) -> None:
+        messages = self.assert_layout({"crates/a/b/c": "fraktor-a-b-c"}, [("crates/a/b/c", "crate-layout")])
+        self.assertIn("crates/a/b/c/Cargo.toml", messages[0])
+
+    def test_layout_rejects_package_names_of_another_path(self) -> None:
+        for crate_rel, name, expected in (
+            ("crates/foo/kernel", "fraktor-foo", "fraktor-foo-kernel"),
+            ("crates/foo/bundle", "fraktor-foo-bundle", "fraktor-foo"),
+            ("crates/baz/bar", "fraktor-foo-bar", "fraktor-baz-bar"),
+            ("crates/foo/bar", "foo-bar", "fraktor-foo-bar"),
+        ):
+            with self.subTest(crate=crate_rel, name=name):
+                messages = self.assert_layout({crate_rel: name}, [(crate_rel, "package-name-mismatch")])
+                self.assertIn(repr(expected), messages[0])
+                self.assertIn(repr(name), messages[0])
+
+    def test_layout_judges_crates_that_are_no_workspace_members(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            _write_repo(root, "crates/stray")
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/sample/bundle"]\n', encoding="utf-8")
+            violations = check_crate_packaging.check_all(root)
+            self.assertEqual([(v.crate, v.code) for v in violations], [("crates/stray", "crate-layout")])
+
+    def test_layout_reports_an_unreadable_manifest_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root, cargo_toml="[package\n")
+            violations = check_crate_packaging.check_all(root, ("crates/sample/bundle",))
+            self.assertEqual([v.code for v in violations], ["invalid-manifest"])
+
+    def test_pinned_path_accepts_its_pinned_name_only(self) -> None:
+        self.set_tables(pinned={"crates/actor/testkit": "fraktor-testkit"}, legacy=())
+        self.assert_layout({"crates/actor/testkit": "fraktor-testkit"}, [])
+        messages = self.assert_layout(
+            {"crates/actor/testkit": "fraktor-actor-testkit"}, [("crates/actor/testkit", "package-name-mismatch")]
+        )
+        self.assertIn("'fraktor-testkit'", messages[0])
+
+    def test_pinned_path_without_a_crate_rejected(self) -> None:
+        self.set_tables(pinned={"crates/actor/testkit": "fraktor-testkit"}, legacy=())
+        messages = self.assert_layout(
+            {"crates/foo/bundle": "fraktor-foo"}, [("crates/actor/testkit", "stale-layout-row")]
+        )
+        self.assertIn("PINNED_PACKAGE_NAMES", messages[0])
+
+    def test_domain_role_accepted(self) -> None:
+        self.assert_layout({"crates/foo/domain": "fraktor-foo-domain"}, [])
+
+    def test_other_domain_roles_rejected(self) -> None:
+        # A frozen crate of one group frees no other group.
+        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
+        frozen = {"crates/actor/kernel-domain": "fraktor-actor-kernel-domain"}
+        for crate_rel, name in (
+            ("crates/foo/kernel-domain", "fraktor-foo-kernel-domain"),
+            ("crates/foo/typed-domain", "fraktor-foo-typed-domain"),
+            ("crates/foo/other-domain", "fraktor-foo-other-domain"),
+            ("crates/foo-domain/bundle", "fraktor-foo-domain"),
+        ):
+            with self.subTest(crate=crate_rel):
+                messages = self.assert_layout({**frozen, crate_rel: name}, [(crate_rel, "domain-role")])
+                self.assertIn("pure domain crates must be crates/<group>/domain (fraktor-<group>-domain)", messages[0])
+
+    def test_frozen_domain_crate_keeps_the_name_of_its_path(self) -> None:
+        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
+        self.assert_layout(
+            {"crates/actor/kernel-domain": "fraktor-actor-domain"},
+            [("crates/actor/kernel-domain", "package-name-mismatch")],
+        )
+
+    def test_frozen_domain_crate_that_is_gone_rejected(self) -> None:
+        self.set_tables(pinned={}, legacy=("crates/actor/kernel-domain",))
+        messages = self.assert_layout(
+            {"crates/actor/domain": "fraktor-actor-domain"}, [("crates/actor/kernel-domain", "stale-layout-row")]
+        )
+        self.assertIn("LEGACY_DOMAIN_CRATES", messages[0])
+
+    def run_main(self, legacy: tuple[str, ...], github_actions: str) -> tuple[list[str], list[str]]:
+        """Return the lines of stdout and stderr of a passing run."""
+        self.set_tables(pinned={}, legacy=legacy)
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_repo(root)
+            for crate_rel in legacy:
+                _write_repo(root, crate_rel)
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_ACTIONS": github_actions}),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                self.assertEqual(check_crate_packaging.main(["--root", str(root), "crates/sample/bundle"]), 0)
+        return out.getvalue().splitlines(), err.getvalue().splitlines()
+
+    def test_every_frozen_domain_crate_is_warned_about(self) -> None:
+        legacy = ("crates/actor/kernel-domain", "crates/stream/kernel-domain")
+        out, err = self.run_main(legacy, "true")
+        annotations = [line for line in out if line.startswith("::warning ")]
+        self.assertEqual(len(err), 2)
+        self.assertEqual(len(annotations), 2)
+        for crate_rel, diagnostic, annotation in zip(legacy, err, annotations, strict=True):
+            self.assertTrue(diagnostic.startswith(f"warning[legacy-domain-crate-name]: {crate_rel}: "), diagnostic)
+            self.assertIn(f"title=legacy-domain-crate-name::{crate_rel}: ", annotation)
+
+    def test_annotations_are_for_github_actions_only(self) -> None:
+        out, err = self.run_main(("crates/actor/kernel-domain",), "")
+        self.assertEqual(len(err), 1)
+        self.assertEqual([line for line in out if line.startswith("::")], [])
+
+    def test_empty_freeze_asks_for_its_removal(self) -> None:
+        out, err = self.run_main((), "true")
+        self.assertEqual(len(err), 1)
+        self.assertTrue(err[0].startswith("warning[empty-legacy-domain-crates]: "), err[0])
+        self.assertTrue(any("title=empty-legacy-domain-crates::" in line for line in out))
+
     def test_dynamic_discovery_missing_workspace_manifest_returns_exit_2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -256,6 +434,22 @@ publish = false
             _write_repo(root)
             (root / "Cargo.toml").write_text('[workspace]\nmembers = ["examples"]\n', encoding="utf-8")
             self.assertEqual(check_crate_packaging.main(["--root", str(root)]), 2)
+
+
+class RepositoryLayoutTests(unittest.TestCase):
+    def test_repository_crates_follow_the_layout(self) -> None:
+        self.assertEqual(check_crate_packaging.check_layout(check_crate_packaging.ROOT), [])
+
+    def test_freeze_of_domain_crates_never_grows(self) -> None:
+        self.assertLessEqual(
+            set(check_crate_packaging.LEGACY_DOMAIN_CRATES),
+            {
+                "crates/actor/kernel-domain",
+                "crates/actor/typed-domain",
+                "crates/remote/kernel-domain",
+                "crates/stream/kernel-domain",
+            },
+        )
 
 
 if __name__ == "__main__":

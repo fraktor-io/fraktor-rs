@@ -1,7 +1,7 @@
 {
   "issue": 884,
   "behavior": "One caller at a time makes the lease of a key, and those who look it up meanwhile sleep until it has ended. A lookup from inside the implementation is refused and leaves the maker in place",
-  "spec": "crates/coordination/specs/boundary/lease_construction_boundary.qnt",
+  "spec": "crates/coordination/bundle/specs/boundary/lease_construction_boundary.qnt",
   "module": "lease_construction_boundary",
   "run": "refusalKeepsTheMakerTest",
   "replay": "coordination-lease-construction",
