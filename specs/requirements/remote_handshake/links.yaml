@@ -131,7 +131,10 @@ scenarios:
     quint_runs:
     - remote_handshake_contract::quarantinedRequestRepliesTest
     - remote_handshake_contract::quarantinedHandshakeCompletesTest
+    - remote_handshake_contract::earlierUidIsDeliveredTest
+    - remote_handshake_contract::earlierQuarantinedUidIsDroppedTest
     quint_invariants:
+    - remote_handshake_contract::peerIsKnown
     - remote_handshake_contract::retiredHandshakeCompletes
     - remote_handshake_contract::retiredUidNeverDelivered
     - remote_handshake_contract::responseRenews
@@ -567,6 +570,16 @@ negative_control_runs:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:165-221
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
     - remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:253-289
+  remote_handshake_contract::bugForgetEarlierUidTest:
+    ears_ids:
+    - EARS-RHS-007
+    breaks:
+    - remote_handshake_contract::admissionFollowsOrigin
+    mbt_replays:
+    - mbt-replays/remote-handshake-mutants.json
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1178-1205
   remote_handshake_contract::bugKeepLaneStateAtTimeoutTest:
     ears_ids:
     - EARS-RHS-005
