@@ -1,0 +1,19 @@
+{
+  "issue": 3283,
+  "tracking_issue": 3283,
+  "behavior": "A direct receive that finds a calling-thread actor running on another thread waits for that run's ctdLock and handles its message after the run, instead of taking the empty cell slot for re-entry and panicking (Pekko v2.0.0 CallingThreadDispatcher.scala:310-336, TestActorRef.scala:112-117)",
+  "spec": "crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt",
+  "module": "calling_thread_dispatch",
+  "run": "directReceiveWaitsForAnotherThreadsRunTest",
+  "replay": "calling-thread-direct-receive",
+  "evidence": {
+    "operation": "A thread sends to a calling-thread actor and its handler is held at a gate; a second thread calls receive_directly; the gate then lets the run end",
+    "observation": "The direct receive neither returns nor panics while the run is held, and its message is recorded after every message of the run",
+    "pending": {
+      "reach": "direct_receive_waits_as_the_quint_spec_does replays 40 walks of 14 steps with 33 waiting direct receives in total, locally from the ITF cache and live; no CI run is recorded yet",
+      "quint": "quint test passes 20 runs locally, and mutantDirectReceivePanicsTest breaks the invariant; no CI run is recorded yet",
+      "rust": "direct_receive_rejects_the_premature_panic diverges at mutantDirectReceivePanics in directWaiting and directPanicked locally; no CI run is recorded yet",
+      "before_fix": "With the ctdLock wait taken out of lock_calling_thread by hand, the positive replay fails locally at requestDirectReceive with the panic of the issue; no CI run is recorded"
+    }
+  }
+}
