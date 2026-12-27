@@ -1915,7 +1915,7 @@ private theorem record_at_start_spec (held : Slice Std.U8) :
     have hiff := tls_record_complete_iff ⟨content, major, size⟩ (Slice.len held)
     refine ⟨b, ?_, ?_⟩
     · rw [ite_eq_right hlen]
-      simp only [h0, h1, h3, h4, hshift, hsum, hb, lift, bind_tc_ok]
+      simp only [h0, h1, h3, h4, hshift, hsum, hb, lift, bind_ok]
     · rw [hb] at hiff
       have hval : size.val = high.val * 256 + low.val := by scalar_tac
       simp only [ok.injEq] at hiff
