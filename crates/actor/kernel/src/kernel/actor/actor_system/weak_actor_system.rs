@@ -31,42 +31,23 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionError};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::error::WatchMessageMismatchError;
-use crate::kernel::actor::error::{ActorCreationError, ConfigurationError, FunctionRefError};
+use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{Scheduler, SystemScheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
-#[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::ActorHandle;
-use crate::kernel::actor::FunctionRef;
 use crate::kernel::actor::Props;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::ShardBoundary;
-use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
 use fraktor_actor_kernel_domain::actor::Address;
-#[cfg(feature = "test-support")]
-use fraktor_actor_port::supervision::RunOutcome;
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::event::{EventStream, EventStreamBusWeak};
-#[cfg(feature = "test-support")]
-use crate::kernel::sync;
-#[cfg(feature = "test-support")]
-use crate::kernel::sync::LockCell;
-
-/// How many runs of hand-driven mailboxes one call of [`WeakActorSystem::drive_until_started`] makes
-/// at most. Only system work that never ends, such as a `pre_start` that starts an actor like itself,
-/// reaches this limit.
-const MAX_START_RUNS: usize = 16_384;
 
 /// The outcome of registering or looking up an extension.
 #[doc(hidden)]
@@ -98,7 +79,7 @@ pub type ExtensionOutcome<E> = Result<Arc<<E as ExtensionId>::Ext>, ExtensionErr
 /// again and is refused in the same way (#689).
 pub struct WeakActorSystem {
   name: String,
-  executor: Weak<Executor>,
+  pub(super) executor: Weak<Executor>,
   boundary: Weak<dyn ShardBoundary>,
   dead_letters: Weak<ActorRef>,
   scheduler: Weak<SystemScheduler>,
@@ -398,110 +379,6 @@ impl WeakActorSystem {
     Ok(value)
   }
 
-  /// Starts an actor a test wraps, attaching `handle` to its cell.
-  ///
-  /// Mirrors the creation `TestActorRef` performs: `supervisor` is the
-  /// parent the actor is started under, or the user guardian when it is
-  /// omitted. The checks are the ones a top-level creation runs, and
-  /// the strategy the child is placed under follows the supervisor, as
-  /// the executor's entry documents.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`ActorCreationError`] when the name, the parent's state,
-  /// or the configuration is refused.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the supervisor is an actor that has not started yet.
-  #[cfg(feature = "test-support")]
-  #[doc(hidden)]
-  pub fn try_spawn_test_actor(
-    &self,
-    supervisor: Option<&ActorRef>,
-    props: Props,
-    name: Option<&str>,
-    handle: ActorHandle,
-  ) -> Result<ActorRef, ActorCreationError> {
-    Executor::lend(&self.upgrade(), |executor| executor.try_spawn_test_actor(supervisor, props, name, handle))
-  }
-
-  /// Runs `target`'s behaviour once with `message`, outside its
-  /// mailbox, naming `sender` as the sender.
-  ///
-  /// Mirrors `TestActorRef.receive`. A failure of the behaviour is
-  /// returned as [`RunOutcome::Failed`] instead of reaching the
-  /// supervisor.
-  ///
-  /// # Panics
-  ///
-  /// Panics when the actor has stopped or its cell is out of its mailbox.
-  /// A call from the actor's own receive handler panics before running
-  /// the behaviour because the handler already holds the cell.
-  #[cfg(feature = "test-support")]
-  #[doc(hidden)]
-  pub fn receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
-    Executor::lend(&self.upgrade(), |executor| executor.receive_directly(target, message, sender))
-  }
-
-  /// Makes `watcher` watch `target` on the thread of the caller, as `TestActorRef.watch`
-  /// does, also while `watcher` handles a message.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`WatchMessageMismatchError`] when `watcher` already watches `target` with a
-  /// message of its own. That watch stays.
-  #[cfg(feature = "test-support")]
-  #[doc(hidden)]
-  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<(), WatchMessageMismatchError> {
-    Executor::lend(&self.upgrade(), |executor| executor.watch_directly(watcher, target))
-  }
-
-  /// Makes `watcher` stop watching `target` on the thread of the caller, as
-  /// `TestActorRef.unwatch` does, also while `watcher` handles a message.
-  #[cfg(feature = "test-support")]
-  #[doc(hidden)]
-  pub fn unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef) {
-    Executor::lend(&self.upgrade(), |executor| executor.unwatch_directly(watcher, target));
-  }
-
-  /// Reads `target`'s retained instance into its test handle while the
-  /// actor waits for its parent's decision on a failure, and returns
-  /// whether it did. A `false` means the read must go through a probe.
-  #[cfg(feature = "test-support")]
-  #[doc(hidden)]
-  pub fn read_failed_directly(&self, target: &ActorRef) -> bool {
-    Executor::lend(&self.upgrade(), |executor| executor.read_failed_directly(target))
-  }
-
-  /// Runs one synchronous `set_state` request on `target` in a single
-  /// borrow of the executor: the borrow checks that the machine has
-  /// not stopped and that this call's own probe was acknowledged, runs
-  /// the direct receive, and settles the result from the request's own
-  /// reply slot before the borrow ends.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn run_sync_set_state(
-    &self,
-    target: &ActorRef,
-    ack: &portable_atomic::AtomicBool,
-    message: Message,
-    reply: sync::Arc<LockCell<SyncSetStateReply>>,
-  ) -> Result<Option<Duration>, String> {
-    Executor::lend(&self.upgrade(), |executor| executor.receive_sync_set_state(target, ack, message, reply))
-  }
-
-  /// Borrows the executor to run `set_state` on a suspended instance.
-  /// Returns the untouched request when the caller needs the mailbox probe.
-  #[cfg(feature = "test-support")]
-  pub(crate) fn run_sync_set_state_on_suspended(
-    &self,
-    target: &ActorRef,
-    message: Message,
-    reply: sync::Arc<LockCell<SyncSetStateReply>>,
-  ) -> Result<Result<Option<Duration>, String>, Message> {
-    Executor::lend(&self.upgrade(), |executor| executor.receive_sync_set_state_on_suspended(target, message, reply))
-  }
-
   /// Resolves `path` to a handle, as
   /// [`ActorSystem::resolve_actor_ref`](crate::kernel::actor::actor_system::ActorSystem::resolve_actor_ref)
   /// does, reached through a non-owning handle.
@@ -624,133 +501,6 @@ impl WeakActorSystem {
   #[doc(hidden)]
   pub fn dispatcher_has_executor(&self, id: &str) -> bool {
     Executor::lend(&self.upgrade(), |executor| executor.dispatcher_has_executor(id))
-  }
-
-  /// Returns whether `actor` has its cell, and does what the calling thread can do to give it one.
-  ///
-  /// An actor that is made from outside its parent has none until the parent has handled its
-  /// `Supervise` (`RepointableActorRef.scala:94-136`). In Pekko another thread runs the parent. On a
-  /// host without threads, or in a system that is driven by hand, only the caller can. So this runs
-  /// the mailboxes of hand-driven dispatchers that hold system messages, as the start of a system does
-  /// for its extensions (#2875), until `actor` has its cell or none is left. Such a run hands an actor
-  /// at most one normal message. It leaves every actor that an executor runs alone.
-  #[doc(hidden)]
-  pub fn drive_until_started(&self, actor: &ActorRef) -> bool {
-    Executor::actor_owner(actor).is_some_and(|owner| {
-      Executor::lend(&owner, |executor| executor.run_system_work_until_started(actor, MAX_START_RUNS))
-    })
-  }
-
-  /// Starts a handle whose shard runs `handler` for each delivered message.
-  ///
-  /// # Panics
-  ///
-  /// Panics while `/system` stops and once the system has ended, as
-  /// [`ActorSystem::function_ref`](crate::kernel::actor::actor_system::ActorSystem::function_ref)
-  /// does.
-  pub fn function_ref<H>(&self, name: &str, handler: H) -> ActorRef
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    Executor::lend(&self.upgrade(), |executor| executor.function_ref(name, handler))
-  }
-
-  /// Registers a function on the cell of `parent` and returns its handle, while that cell
-  /// accepts registrations.
-  ///
-  /// Mirrors `ActorCell.addFunctionRef(f, name)` called on another actor's cell, as Pekko's
-  /// stream stages do on the stream supervisor's cell (`GraphStage.scala:255-271`,
-  /// `ActorRefSource.scala:73-88`): the reference lives below `parent`, its path segment
-  /// carries `-{name}` when `name` is non-empty, and it ends when `parent` ends or removes it.
-  /// The registration goes to the system that owns `parent`, whichever system's handle this
-  /// is, and a stale `parent` of a name that was created again does not reach the new actor.
-  ///
-  /// # Errors
-  ///
-  /// - [`FunctionRefError::NoCell`] until the parent of `parent` has started it. An actor that
-  ///   is made from outside its parent has no cell before that (`RepointableActorRef.scala:94-136`).
-  /// - [`FunctionRefError::Ended`] once `parent` has ended its function references, or when
-  ///   either system is gone.
-  /// - [`FunctionRefError::NotAnActor`] when `parent` is not an actor, such as a function
-  ///   reference or the dead letters.
-  ///
-  /// # Examples
-  ///
-  /// ```
-  /// use fraktor_actor_kernel::kernel::actor::{
-  ///   actor_ref::ActorRef, actor_system::WeakActorSystem, error::FunctionRefError, FunctionRef,
-  /// };
-  ///
-  /// fn register_stage(system: &WeakActorSystem, parent: &ActorRef) -> Result<FunctionRef, FunctionRefError> {
-  ///   system.try_add_function_ref(parent, "stage", |_sender, _message| {})
-  /// }
-  /// ```
-  pub fn try_add_function_ref<H>(
-    &self,
-    parent: &ActorRef,
-    name: &str,
-    handler: H,
-  ) -> Result<FunctionRef, FunctionRefError>
-  where
-    H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
-  {
-    let ended = || FunctionRefError::Ended { parent: parent.path() };
-    let _caller = self.executor.upgrade().ok_or_else(ended)?;
-    let owner = Executor::actor_owner(parent).ok_or_else(ended)?;
-    Executor::lend(&owner, |executor| executor.try_add_function_ref(parent, name, handler))
-  }
-
-  /// Removes the function reference `target` that was registered on the
-  /// cell of `parent`.
-  ///
-  /// Mirrors `ActorCell.removeFunctionRef`: the reference's watchers receive
-  /// `Terminated` and later messages to it go to dead letters. Removing it
-  /// again changes nothing, and neither does removing it once the system is
-  /// gone, as Pekko's stream stages ignore a failing removal in `postStop`
-  /// (`ActorRefSource.scala:92-96`).
-  ///
-  /// # Panics
-  ///
-  /// Panics when `target` is not a function reference of `parent`, as the
-  /// original's `require` fails.
-  pub fn remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef) {
-    let Some(_caller) = self.executor.upgrade() else { return };
-    if let Some(owner) = Executor::actor_owner(parent) {
-      Executor::lend(&owner, |executor| executor.remove_function_ref(parent, target))
-        .unwrap_or_else(|error| panic!("{error}"));
-    }
-  }
-
-  /// Registers the function reference `watcher` to receive the `Terminated`
-  /// of `target` as a message to its function.
-  ///
-  /// Mirrors `FunctionRef.watch` reached through a non-owning handle.
-  pub fn function_ref_watch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    let _caller = self.upgrade();
-    Executor::actor_owner(&watcher.as_actor_ref()).map_or_else(
-      || target.clone(),
-      |owner| Executor::lend(&owner, |executor| executor.function_ref_watch(watcher, target)),
-    )
-  }
-
-  /// Stops the function reference `watcher` from watching `target`.
-  ///
-  /// Mirrors `FunctionRef.unwatch`, which is idempotent.
-  pub fn function_ref_unwatch(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
-    let _caller = self.upgrade();
-    Executor::actor_owner(&watcher.as_actor_ref()).map_or_else(
-      || target.clone(),
-      |owner| Executor::lend(&owner, |executor| executor.function_ref_unwatch(watcher, target)),
-    )
-  }
-
-  /// Returns whether the function reference `watcher` watches `target`.
-  ///
-  /// Mirrors `FunctionRef.isWatching`.
-  pub fn function_ref_is_watching(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
-    let _caller = self.upgrade();
-    Executor::actor_owner(&watcher.as_actor_ref())
-      .is_some_and(|owner| Executor::lend(&owner, |executor| executor.function_ref_is_watching(watcher, target)))
   }
 
   /// Spawns the `/system` unsubscriber actor for the event stream whose
