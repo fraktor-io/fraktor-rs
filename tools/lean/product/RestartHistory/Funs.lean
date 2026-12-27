@@ -94,6 +94,8 @@ impl_def core.time.Duration.Insts.CoreCmpPartialOrdDuration :
   core.cmp.PartialOrd core.time.Duration core.time.Duration := {
   partialEqInst := core.time.Duration.Insts.CoreCmpPartialEqDuration
   partial_cmp := core.time.Duration.Insts.CoreCmpPartialOrdDuration.partial_cmp
+  lt := core.cmp.PartialOrd.lt.trait_default
+    core.time.Duration.Insts.CoreCmpPartialOrdDuration
   le := core.cmp.PartialOrd.le.trait_default
     core.time.Duration.Insts.CoreCmpPartialOrdDuration
 }
@@ -1831,6 +1833,8 @@ impl_def actor.address.Address.Insts.CoreCmpPartialOrdAddress :
   partialEqInst := actor.address.Address.Insts.CoreCmpPartialEqAddress
   partial_cmp :=
     actor.address.Address.Insts.CoreCmpPartialOrdAddress.partial_cmp
+  lt := core.cmp.PartialOrd.lt.trait_default
+    actor.address.Address.Insts.CoreCmpPartialOrdAddress
   le := core.cmp.PartialOrd.le.trait_default
     actor.address.Address.Insts.CoreCmpPartialOrdAddress
 }
@@ -10111,6 +10115,368 @@ def pattern.awaiter_poll.AwaiterPoll.Insts.CoreCmpEq {W : Type _}
     corecmpEqInst
 }
 
+/-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}::clone]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:9-26:14
+    Visibility: public -/
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCloneClone.clone
+  (self : pattern.backoff_options_rejection.BackoffOptionsRejection) :
+  Result pattern.backoff_options_rejection.BackoffOptionsRejection
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:9-26:14 -/
+@[reducible]
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCloneClone
+  : core.clone.Clone pattern.backoff_options_rejection.BackoffOptionsRejection
+  := {
+  clone :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:16-26:20 -/
+@[reducible]
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreMarkerCopy
+  : core.marker.Copy pattern.backoff_options_rejection.BackoffOptionsRejection
+  := {
+  cloneInst :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:22-26:27
+    Visibility: public -/
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreFmtDebug.fmt
+  (self : pattern.backoff_options_rejection.BackoffOptionsRejection)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | pattern.backoff_options_rejection.BackoffOptionsRejection.ZeroMinBackoff =>
+    core.fmt.Formatter.write_str f (toStr "ZeroMinBackoff")
+  |
+    pattern.backoff_options_rejection.BackoffOptionsRejection.MaxBackoffBelowMin
+    =>
+    core.fmt.Formatter.write_str f (toStr "MaxBackoffBelowMin")
+  |
+    pattern.backoff_options_rejection.BackoffOptionsRejection.RandomFactorOutOfRange
+    =>
+    core.fmt.Formatter.write_str f (toStr "RandomFactorOutOfRange")
+  |
+    pattern.backoff_options_rejection.BackoffOptionsRejection.ResetBackoffOutOfRange
+    __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.time.Duration.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "ResetBackoffOutOfRange") __self_01
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:22-26:27 -/
+@[reducible]
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreFmtDebug
+  : core.fmt.Debug pattern.backoff_options_rejection.BackoffOptionsRejection
+  := {
+  fmt :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection> for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}::eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:29-26:38
+    Visibility: public -/
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpPartialEqBackoffOptionsRejection.eq
+  (self : pattern.backoff_options_rejection.BackoffOptionsRejection)
+  (other : pattern.backoff_options_rejection.BackoffOptionsRejection) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | pattern.backoff_options_rejection.BackoffOptionsRejection.ZeroMinBackoff
+      =>
+      ok true
+    |
+      pattern.backoff_options_rejection.BackoffOptionsRejection.MaxBackoffBelowMin
+      =>
+      ok true
+    |
+      pattern.backoff_options_rejection.BackoffOptionsRejection.RandomFactorOutOfRange
+      =>
+      ok true
+    |
+      pattern.backoff_options_rejection.BackoffOptionsRejection.ResetBackoffOutOfRange
+      __self_0 =>
+      match other with
+      |
+        pattern.backoff_options_rejection.BackoffOptionsRejection.ZeroMinBackoff
+        =>
+        ok true
+      |
+        pattern.backoff_options_rejection.BackoffOptionsRejection.MaxBackoffBelowMin
+        =>
+        ok true
+      |
+        pattern.backoff_options_rejection.BackoffOptionsRejection.RandomFactorOutOfRange
+        =>
+        ok true
+      |
+        pattern.backoff_options_rejection.BackoffOptionsRejection.ResetBackoffOutOfRange
+        __arg1_0 =>
+        core.time.Duration.Insts.CoreCmpPartialEqDuration.eq __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection> for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpPartialEqBackoffOptionsRejection
+  : core.cmp.PartialEq
+  pattern.backoff_options_rejection.BackoffOptionsRejection
+  pattern.backoff_options_rejection.BackoffOptionsRejection := {
+  eq :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpPartialEqBackoffOptionsRejection.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpPartialEqBackoffOptionsRejection
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:29-26:38 -/
+@[reducible]
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  pattern.backoff_options_rejection.BackoffOptionsRejection := {
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:40-26:42
+    Visibility: public -/
+def
+  pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : pattern.backoff_options_rejection.BackoffOptionsRejection) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 26:40-26:42 -/
+@[reducible]
+def pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpEq :
+  core.cmp.Eq pattern.backoff_options_rejection.BackoffOptionsRejection := {
+  partialEqInst :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpPartialEqBackoffOptionsRejection
+  assert_fields_are_eq :=
+    pattern.backoff_options_rejection.BackoffOptionsRejection.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::ONE_BITS]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 29:0-29:44 -/
+@[global_simps, irreducible]
+def pattern.backoff_reset_policy.ONE_BITS : Std.U64 := 4607182418800017408#u64
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::NEGATIVE_ZERO_BITS]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 32:0-32:54 -/
+@[global_simps, irreducible]
+def pattern.backoff_reset_policy.NEGATIVE_ZERO_BITS : Std.U64 :=
+  9223372036854775808#u64
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::clone]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:9-38:14
+    Visibility: public -/
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone.clone
+  (self : pattern.backoff_reset_policy.BackoffResetPolicy) :
+  Result pattern.backoff_reset_policy.BackoffResetPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:9-38:14 -/
+@[reducible]
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone :
+  core.clone.Clone pattern.backoff_reset_policy.BackoffResetPolicy := {
+  clone :=
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:16-38:20 -/
+@[reducible]
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreMarkerCopy :
+  core.marker.Copy pattern.backoff_reset_policy.BackoffResetPolicy := {
+  cloneInst :=
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:22-38:27
+    Visibility: public -/
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug.fmt
+  (self : pattern.backoff_reset_policy.BackoffResetPolicy)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | pattern.backoff_reset_policy.BackoffResetPolicy.Manual =>
+    core.fmt.Formatter.write_str f (toStr "Manual")
+  | pattern.backoff_reset_policy.BackoffResetPolicy.Auto __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.time.Duration.Insts.CoreFmtDebug)
+        __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Auto") __self_01
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:22-38:27 -/
+@[reducible]
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug :
+  core.fmt.Debug pattern.backoff_reset_policy.BackoffResetPolicy := {
+  fmt := pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy> for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38
+    Visibility: public -/
+def
+  pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy.eq
+  (self : pattern.backoff_reset_policy.BackoffResetPolicy)
+  (other : pattern.backoff_reset_policy.BackoffResetPolicy) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | pattern.backoff_reset_policy.BackoffResetPolicy.Manual => ok true
+    | pattern.backoff_reset_policy.BackoffResetPolicy.Auto __self_0 =>
+      match other with
+      | pattern.backoff_reset_policy.BackoffResetPolicy.Manual => ok true
+      | pattern.backoff_reset_policy.BackoffResetPolicy.Auto __arg1_0 =>
+        core.time.Duration.Insts.CoreCmpPartialEqDuration.eq __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy> for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38 -/
+@[reducible]
+impl_def
+  pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy
+  : core.cmp.PartialEq pattern.backoff_reset_policy.BackoffResetPolicy
+  pattern.backoff_reset_policy.BackoffResetPolicy := {
+  eq :=
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:29-38:38 -/
+@[reducible]
+def
+  pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  pattern.backoff_reset_policy.BackoffResetPolicy := {
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:40-38:42
+    Visibility: public -/
+def
+  pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : pattern.backoff_reset_policy.BackoffResetPolicy) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 38:40-38:42 -/
+@[reducible]
+def pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq :
+  core.cmp.Eq pattern.backoff_reset_policy.BackoffResetPolicy := {
+  partialEqInst :=
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpPartialEqBackoffResetPolicy
+  assert_fields_are_eq :=
+    pattern.backoff_reset_policy.BackoffResetPolicy.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::is_unit_factor]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 87:2-89:3 -/
+def pattern.backoff_reset_policy.BackoffResetPolicy.is_unit_factor
+  (bits : Std.U64) : Result Bool := do
+  if bits <= pattern.backoff_reset_policy.ONE_BITS
+  then ok true
+  else ok (bits = pattern.backoff_reset_policy.NEGATIVE_ZERO_BITS)
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::{fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy}::resolve]:
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 58:2-84:3
+    Visibility: public -/
+def pattern.backoff_reset_policy.BackoffResetPolicy.resolve
+  (configured : Option pattern.backoff_reset_policy.BackoffResetPolicy)
+  (min_backoff : core.time.Duration) (max_backoff : core.time.Duration)
+  (random_factor_bits : Std.U64) :
+  Result (core.result.Result pattern.backoff_reset_policy.BackoffResetPolicy
+    pattern.backoff_options_rejection.BackoffOptionsRejection)
+  := do
+  let b ← core.time.Duration.is_zero min_backoff
+  if b
+  then
+    ok (core.result.Result.Err
+      pattern.backoff_options_rejection.BackoffOptionsRejection.ZeroMinBackoff)
+  else
+    let b1 ←
+      core.cmp.PartialOrd.lt.trait_default
+        core.time.Duration.Insts.CoreCmpPartialOrdDuration max_backoff
+        min_backoff
+    if b1
+    then
+      ok (core.result.Result.Err
+        pattern.backoff_options_rejection.BackoffOptionsRejection.MaxBackoffBelowMin)
+    else
+      let b2 ←
+        pattern.backoff_reset_policy.BackoffResetPolicy.is_unit_factor
+          random_factor_bits
+      if b2
+      then
+        match configured with
+        | none =>
+          ok (core.result.Result.Ok
+            (pattern.backoff_reset_policy.BackoffResetPolicy.Auto min_backoff))
+        | some brp =>
+          match brp with
+          | pattern.backoff_reset_policy.BackoffResetPolicy.Manual =>
+            ok (core.result.Result.Ok
+              pattern.backoff_reset_policy.BackoffResetPolicy.Manual)
+          | pattern.backoff_reset_policy.BackoffResetPolicy.Auto reset_backoff
+            =>
+            let b3 ←
+              core.cmp.PartialOrd.lt.trait_default
+                core.time.Duration.Insts.CoreCmpPartialOrdDuration
+                reset_backoff min_backoff
+            if b3
+            then
+              ok (core.result.Result.Err
+                (pattern.backoff_options_rejection.BackoffOptionsRejection.ResetBackoffOutOfRange
+                reset_backoff))
+            else
+              let b4 ←
+                core.cmp.PartialOrd.lt.trait_default
+                  core.time.Duration.Insts.CoreCmpPartialOrdDuration
+                  max_backoff reset_backoff
+              if b4
+              then
+                ok (core.result.Result.Err
+                  (pattern.backoff_options_rejection.BackoffOptionsRejection.ResetBackoffOutOfRange
+                  reset_backoff))
+              else ok (core.result.Result.Ok brp)
+      else
+        ok (core.result.Result.Err
+          pattern.backoff_options_rejection.BackoffOptionsRejection.RandomFactorOutOfRange)
+
 /-- [fraktor_actor_kernel_domain::pattern::circuit_breaker_duration_millis::circuit_breaker_duration_millis]:
     Source: 'crates/actor/kernel-domain/src/pattern/circuit_breaker_duration_millis.rs', lines 21:0-28:1
     Visibility: public -/
@@ -12901,6 +13267,227 @@ def routing.router_family.RouterFamily.Insts.CoreMarkerCopy : core.marker.Copy
   routing.router_family.RouterFamily := {
   cloneInst := routing.router_family.RouterFamily.Insts.CoreCloneClone
 }
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}::clone]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:9-24:14
+    Visibility: public -/
+def
+  routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCloneClone.clone
+  (self : routing.selected_routee_shape.SelectedRouteeShape) :
+  Result routing.selected_routee_shape.SelectedRouteeShape
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:9-24:14 -/
+@[reducible]
+def routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCloneClone :
+  core.clone.Clone routing.selected_routee_shape.SelectedRouteeShape := {
+  clone :=
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::marker::Copy for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:16-24:20 -/
+@[reducible]
+def routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreMarkerCopy :
+  core.marker.Copy routing.selected_routee_shape.SelectedRouteeShape := {
+  cloneInst :=
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape> for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}::eq]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:22-24:31
+    Visibility: public -/
+def
+  routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpPartialEqSelectedRouteeShape.eq
+  (self : routing.selected_routee_shape.SelectedRouteeShape)
+  (other : routing.selected_routee_shape.SelectedRouteeShape) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | routing.selected_routee_shape.SelectedRouteeShape.Absent => ok true
+    | routing.selected_routee_shape.SelectedRouteeShape.Borrowed __self_0 =>
+      match other with
+      | routing.selected_routee_shape.SelectedRouteeShape.Absent => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Borrowed __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+      | routing.selected_routee_shape.SelectedRouteeShape.Owned _ => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Several _ => ok true
+    | routing.selected_routee_shape.SelectedRouteeShape.Owned __self_0 =>
+      match other with
+      | routing.selected_routee_shape.SelectedRouteeShape.Absent => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Borrowed _ => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Owned __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+      | routing.selected_routee_shape.SelectedRouteeShape.Several _ => ok true
+    | routing.selected_routee_shape.SelectedRouteeShape.Several __self_0 =>
+      match other with
+      | routing.selected_routee_shape.SelectedRouteeShape.Absent => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Borrowed _ => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Owned _ => ok true
+      | routing.selected_routee_shape.SelectedRouteeShape.Several __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape> for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:22-24:31 -/
+@[reducible]
+impl_def
+  routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpPartialEqSelectedRouteeShape
+  : core.cmp.PartialEq routing.selected_routee_shape.SelectedRouteeShape
+  routing.selected_routee_shape.SelectedRouteeShape := {
+  eq :=
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpPartialEqSelectedRouteeShape.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpPartialEqSelectedRouteeShape
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:22-24:31 -/
+@[reducible]
+def
+  routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  routing.selected_routee_shape.SelectedRouteeShape := {
+}
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::cmp::Eq for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:33-24:35
+    Visibility: public -/
+def
+  routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : routing.selected_routee_shape.SelectedRouteeShape) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_shape::{impl core::cmp::Eq for fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 24:33-24:35 -/
+@[reducible]
+def routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpEq :
+  core.cmp.Eq routing.selected_routee_shape.SelectedRouteeShape := {
+  partialEqInst :=
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpPartialEqSelectedRouteeShape
+  assert_fields_are_eq :=
+    routing.selected_routee_shape.SelectedRouteeShape.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}::clone]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:9-39:14
+    Visibility: public -/
+def
+  routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCloneClone.clone
+  (self : routing.selected_routee_verdict.SelectedRouteeVerdict) :
+  Result routing.selected_routee_verdict.SelectedRouteeVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:9-39:14 -/
+@[reducible]
+def routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCloneClone
+  : core.clone.Clone routing.selected_routee_verdict.SelectedRouteeVerdict := {
+  clone :=
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::marker::Copy for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:16-39:20 -/
+@[reducible]
+def routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreMarkerCopy
+  : core.marker.Copy routing.selected_routee_verdict.SelectedRouteeVerdict := {
+  cloneInst :=
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict> for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}::eq]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:22-39:31
+    Visibility: public -/
+def
+  routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpPartialEqSelectedRouteeVerdict.eq
+  (self : routing.selected_routee_verdict.SelectedRouteeVerdict)
+  (other : routing.selected_routee_verdict.SelectedRouteeVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict> for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:22-39:31 -/
+@[reducible]
+impl_def
+  routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpPartialEqSelectedRouteeVerdict
+  : core.cmp.PartialEq routing.selected_routee_verdict.SelectedRouteeVerdict
+  routing.selected_routee_verdict.SelectedRouteeVerdict := {
+  eq :=
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpPartialEqSelectedRouteeVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpPartialEqSelectedRouteeVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:22-39:31 -/
+@[reducible]
+def
+  routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  routing.selected_routee_verdict.SelectedRouteeVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{impl core::cmp::Eq for fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 39:33-39:35 -/
+@[reducible]
+impl_def routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpEq
+  : core.cmp.Eq routing.selected_routee_verdict.SelectedRouteeVerdict := {
+  partialEqInst :=
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpPartialEqSelectedRouteeVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    routing.selected_routee_verdict.SelectedRouteeVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}::classify]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 56:2-74:3
+    Visibility: public -/
+def routing.selected_routee_verdict.SelectedRouteeVerdict.classify
+  (shape : routing.selected_routee_shape.SelectedRouteeShape) :
+  Result routing.selected_routee_verdict.SelectedRouteeVerdict
+  := do
+  match shape with
+  | routing.selected_routee_shape.SelectedRouteeShape.Absent =>
+    ok routing.selected_routee_verdict.SelectedRouteeVerdict.DeadLetters
+  | routing.selected_routee_shape.SelectedRouteeShape.Borrowed is_no_routee =>
+    if is_no_routee
+    then ok routing.selected_routee_verdict.SelectedRouteeVerdict.DeadLetters
+    else ok routing.selected_routee_verdict.SelectedRouteeVerdict.Deliver
+  | routing.selected_routee_shape.SelectedRouteeShape.Owned is_no_routee =>
+    if is_no_routee
+    then ok routing.selected_routee_verdict.SelectedRouteeVerdict.DeadLetters
+    else ok routing.selected_routee_verdict.SelectedRouteeVerdict.Deliver
+  | routing.selected_routee_shape.SelectedRouteeShape.Several len =>
+    if len = 0#usize
+    then
+      ok routing.selected_routee_verdict.SelectedRouteeVerdict.DropEmptyGroup
+    else ok routing.selected_routee_verdict.SelectedRouteeVerdict.Deliver
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_verdict::{fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict}::is_no_routee]:
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 81:2-83:3
+    Visibility: public -/
+def routing.selected_routee_verdict.SelectedRouteeVerdict.is_no_routee
+  (self : routing.selected_routee_verdict.SelectedRouteeVerdict) :
+  Result Bool
+  := do
+  match self with
+  | routing.selected_routee_verdict.SelectedRouteeVerdict.DeadLetters =>
+    ok true
+  | routing.selected_routee_verdict.SelectedRouteeVerdict.DropEmptyGroup =>
+    ok false
+  | routing.selected_routee_verdict.SelectedRouteeVerdict.Deliver => ok false
 
 /-- [fraktor_actor_kernel_domain::routing::smallest_mailbox_choice::{impl core::clone::Clone for fraktor_actor_kernel_domain::routing::smallest_mailbox_choice::SmallestMailboxChoice}::clone]:
     Source: 'crates/actor/kernel-domain/src/routing/smallest_mailbox_choice.rs', lines 21:9-21:14

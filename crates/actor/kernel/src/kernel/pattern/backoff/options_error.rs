@@ -20,6 +20,8 @@ use core::error::Error;
 use core::fmt;
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::pattern::{BackoffOptionsRejection, BackoffResetPolicy};
+
 /// The options of a backoff supervisor break one of its preconditions.
 ///
 /// Mirrors the `require` checks of `BackoffOnStopOptionsImpl.props` and
@@ -47,6 +49,28 @@ pub enum BackoffOptionsError {
     /// The configured maximum backoff.
     max_backoff: Duration,
   },
+}
+
+impl BackoffOptionsError {
+  /// Returns the reset policy the backoff options stand for, or the first
+  /// precondition they break with the values that break it.
+  pub(crate) fn check(
+    configured: Option<BackoffResetPolicy>,
+    min_backoff: Duration,
+    max_backoff: Duration,
+    random_factor: f64,
+  ) -> Result<BackoffResetPolicy, Self> {
+    BackoffResetPolicy::resolve(configured, min_backoff, max_backoff, random_factor.to_bits()).map_err(|rejection| {
+      match rejection {
+        | BackoffOptionsRejection::ZeroMinBackoff => Self::ZeroMinBackoff,
+        | BackoffOptionsRejection::MaxBackoffBelowMin => Self::MaxBackoffBelowMin { min_backoff, max_backoff },
+        | BackoffOptionsRejection::RandomFactorOutOfRange => Self::RandomFactorOutOfRange(random_factor),
+        | BackoffOptionsRejection::ResetBackoffOutOfRange(reset_backoff) => {
+          Self::ResetBackoffOutOfRange { reset_backoff, min_backoff, max_backoff }
+        },
+      }
+    })
+  }
 }
 
 impl fmt::Display for BackoffOptionsError {

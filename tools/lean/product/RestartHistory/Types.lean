@@ -789,6 +789,28 @@ inductive pattern.ask_pipe_delivery.AskPipeDelivery where
 | DeliverFailure : pattern.ask_pipe_delivery.AskPipeDelivery
 | DeliverTimeout : pattern.ask_pipe_delivery.AskPipeDelivery
 
+/-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 27:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pattern.backoff_options_rejection.BackoffOptionsRejection where
+| ZeroMinBackoff : pattern.backoff_options_rejection.BackoffOptionsRejection
+| MaxBackoffBelowMin :
+  pattern.backoff_options_rejection.BackoffOptionsRejection
+| RandomFactorOutOfRange :
+  pattern.backoff_options_rejection.BackoffOptionsRejection
+| ResetBackoffOutOfRange :
+  core.time.Duration →
+  pattern.backoff_options_rejection.BackoffOptionsRejection
+
+/-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 39:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pattern.backoff_reset_policy.BackoffResetPolicy where
+| Manual : pattern.backoff_reset_policy.BackoffResetPolicy
+| Auto : core.time.Duration → pattern.backoff_reset_policy.BackoffResetPolicy
+
 /-- [fraktor_actor_kernel_domain::pattern::circuit_breaker_failure_class::CircuitBreakerFailureClass]
     Source: 'crates/actor/kernel-domain/src/pattern/circuit_breaker_failure_class.rs', lines 24:0-29:1
     Visibility: public -/
@@ -973,6 +995,25 @@ inductive routing.router_family.RouterFamily where
 | Group : routing.router_family.RouterFamily
 | ConsistentHashingGroup : routing.router_family.RouterFamily
 | Custom : routing.router_family.RouterFamily
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_shape::SelectedRouteeShape]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_shape.rs', lines 26:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.selected_routee_shape.SelectedRouteeShape where
+| Absent : routing.selected_routee_shape.SelectedRouteeShape
+| Borrowed : Bool → routing.selected_routee_shape.SelectedRouteeShape
+| Owned : Bool → routing.selected_routee_shape.SelectedRouteeShape
+| Several : Std.Usize → routing.selected_routee_shape.SelectedRouteeShape
+
+/-- [fraktor_actor_kernel_domain::routing::selected_routee_verdict::SelectedRouteeVerdict]
+    Source: 'crates/actor/kernel-domain/src/routing/selected_routee_verdict.rs', lines 41:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.selected_routee_verdict.SelectedRouteeVerdict where
+| DeadLetters : routing.selected_routee_verdict.SelectedRouteeVerdict
+| DropEmptyGroup : routing.selected_routee_verdict.SelectedRouteeVerdict
+| Deliver : routing.selected_routee_verdict.SelectedRouteeVerdict
 
 /-- [fraktor_actor_kernel_domain::routing::smallest_mailbox_choice::SmallestMailboxChoice]
     Source: 'crates/actor/kernel-domain/src/routing/smallest_mailbox_choice.rs', lines 22:0-29:1

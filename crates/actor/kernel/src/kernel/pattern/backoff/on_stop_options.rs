@@ -21,14 +21,14 @@ use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::pattern::BackoffResetPolicy;
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::{RestartLimit, SupervisorStrategy};
 use crate::kernel::actor::Props;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::HandlingWhileStopped;
-use crate::kernel::pattern::backoff::{
-  BackoffCore, BackoffOnStopSupervisor, BackoffOptionsError, BackoffResetPolicy, FinalStopPredicate,
-};
+use crate::kernel::pattern::backoff::{BackoffCore, BackoffOnStopSupervisor, BackoffOptionsError, FinalStopPredicate};
 use crate::kernel::sync::Arc;
 
 /// Configuration for a backoff supervisor created with
@@ -139,7 +139,7 @@ impl BackoffOnStopOptions {
   /// `max_backoff < min_backoff`, `random_factor` is outside `[0.0, 1.0]`, or
   /// an auto-reset duration is outside `[min_backoff, max_backoff]`.
   pub(crate) fn props(self) -> Result<Props, BackoffOptionsError> {
-    let reset = BackoffResetPolicy::resolve(self.reset, self.min_backoff, self.max_backoff, self.random_factor)?;
+    let reset = BackoffOptionsError::check(self.reset, self.min_backoff, self.max_backoff, self.random_factor)?;
 
     let child_props = self.child_props;
     let child_name = self.child_name;
