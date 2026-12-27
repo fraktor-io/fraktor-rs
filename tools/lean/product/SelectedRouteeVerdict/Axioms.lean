@@ -1,0 +1,15 @@
+import SelectedRouteeVerdict
+
+#print axioms SelectedRouteeVerdict.Proofs.classify_refines_spec
+#print axioms SelectedRouteeVerdict.Proofs.is_no_routee_refines_spec
+#print axioms SelectedRouteeVerdict.Proofs.absent_routes_to_dead_letters
+#print axioms SelectedRouteeVerdict.Proofs.borrowed_no_routee_routes_to_dead_letters
+#print axioms SelectedRouteeVerdict.Proofs.owned_no_routee_routes_to_dead_letters
+#print axioms SelectedRouteeVerdict.Proofs.empty_several_drops_without_dead_letters
+#print axioms SelectedRouteeVerdict.Proofs.non_empty_several_delivers
+#print axioms SelectedRouteeVerdict.Proofs.borrowed_concrete_delivers
+#print axioms SelectedRouteeVerdict.Proofs.owned_concrete_delivers
+#print axioms SelectedRouteeVerdict.Proofs.dead_letters_iff_absent_or_no_routee
+#print axioms SelectedRouteeVerdict.Proofs.verdict_total_and_exclusive
+#print axioms SelectedRouteeVerdict.Proofs.refutes_mutant_empty_group_to_dead_letters
+#print axioms SelectedRouteeVerdict.Proofs.refutes_mutant_owned_no_routee_delivers

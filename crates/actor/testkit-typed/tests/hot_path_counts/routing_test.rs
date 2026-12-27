@@ -130,3 +130,33 @@ fn selections_preserve_delivery_and_dead_letters_when_taken_into_ownership() {
     Counts::default()
   });
 }
+
+/// Always selects the group, including when the router has no routees.
+struct SelectGroup;
+
+impl RoutingLogic for SelectGroup {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
+    SelectedRoutee::Several(routees)
+  }
+}
+
+#[test]
+fn only_an_absent_destination_reaches_the_dead_letter_sink() {
+  counted("selection-fallback", |rig| {
+    let forwarded = Arc::new(Mutex::new(Vec::new()));
+    let sink = rig.system.function_ref("forwarded", {
+      let forwarded = forwarded.clone();
+      move |_, message| forwarded.lock().unwrap().push(*message.downcast_ref::<u32>().unwrap())
+    });
+    let sender = rig.system.dead_letters();
+    let group = Router::new(Arc::new(SelectGroup), vec![]);
+    let absent = Router::new(Arc::new(BroadcastRoutingLogic::new()), vec![]);
+    let payload = Message::new(1_u32);
+    let bytes = allocated_bytes(|| group.route(payload, sender.clone(), &sink));
+    absent.route(Message::new(2_u32), sender, &sink);
+    rig.run_all();
+    assert_eq!(*forwarded.lock().unwrap(), [2]);
+    assert_eq!(bytes, 0);
+    Counts::default()
+  });
+}

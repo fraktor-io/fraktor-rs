@@ -18,6 +18,8 @@
 
 use alloc::vec::Vec;
 
+use fraktor_actor_kernel_domain::routing::SelectedRouteeVerdict;
+
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
 use crate::kernel::routing::consistent_hashing::ConsistentHashableEnvelope;
@@ -90,10 +92,10 @@ impl Router {
     }
     let target = self.logic.select(&message, &self.routees);
     let unwrapped = Self::unwrap(message);
-    if target.is_no_routee() {
-      dead_letters.send_message(unwrapped, sender);
-    } else {
-      target.send_with_dead_letters(unwrapped, sender, dead_letters);
+    match target.verdict() {
+      | SelectedRouteeVerdict::DeadLetters => dead_letters.send_message(unwrapped, sender),
+      | SelectedRouteeVerdict::DropEmptyGroup => {},
+      | SelectedRouteeVerdict::Deliver => target.send_with_dead_letters(unwrapped, sender, dead_letters),
     }
   }
 
