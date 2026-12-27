@@ -35,6 +35,7 @@ use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::sync::Arc;
+use fraktor_actor_kernel_domain::extension::SchedulerChoice;
 use fraktor_actor_port::thread::ThreadFactory;
 
 #[cfg(test)]
@@ -87,7 +88,9 @@ impl ExtensionScheduler {
     boundary: &Arc<dyn ShardBoundary>,
     name_and_log: (&str, LogPublisher),
   ) -> Result<Self, ConfigurationError> {
-    if !Self::is_coarser(system.as_scheduler().max_frequency(), settings.tick_duration()) {
+    let max_frequency = system.as_scheduler().max_frequency();
+    let needed_frequency = 1.0 / settings.tick_duration().as_secs_f64();
+    if SchedulerChoice::decide(max_frequency.to_bits(), needed_frequency.to_bits()) == SchedulerChoice::System {
       return Ok(Self { scheduler: system, ownership: Ownership::System });
     }
     let (thread_name_suffix, log) = name_and_log;
@@ -113,12 +116,6 @@ impl ExtensionScheduler {
     let dedicated = Arc::new(dedicated);
     system.add_dedicated(&dedicated);
     Ok(Self { scheduler: dedicated, ownership: Ownership::Extension { closed: AtomicBool::new(false) } })
-  }
-
-  /// Returns whether a scheduler of `max_frequency` ticks too seldom for an
-  /// extension that needs `tick_duration` (`Cluster.scala:169`).
-  fn is_coarser(max_frequency: f64, tick_duration: Duration) -> bool {
-    max_frequency < 1.0 / tick_duration.as_secs_f64()
   }
 
   /// Starts the thread of `wheel` where the one of the system would have one, too:
