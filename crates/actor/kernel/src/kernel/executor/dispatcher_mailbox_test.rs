@@ -21,17 +21,23 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::next_actor_ref,
+    actor_system::ActorSystem,
     dispatch_settings::{DispatchSettings, PushTimeout},
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
-  dispatch::message_queue::MessageQueue,
-  executor::NoOpBoundary,
+  dispatch::{message_queue::MessageQueue, DispatcherConfig, DispatcherKind, Dispatchers},
+  executor::{NoOpBoundary, ShardBoundary},
   message::{Envelope, Message},
   sync::{Arc, LockCell, SpinLockFactory},
+  tests::{on_a_host_that_answers_usize_max, ChannelBoundary},
 };
 use alloc::{collections::BTreeSet, vec, vec::Vec};
 use core::time::Duration;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::sync::LockFactory;
+use portable_atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 const UNBOUNDED: &str = "org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox";
@@ -204,4 +210,74 @@ fn bounded_concurrent_positive_timeout() {
 #[test]
 fn unbounded_concurrent_positive_timeout() {
   parallel(UNBOUNDED, PushTimeout::Finite(Duration::from_millis(100)));
+}
+
+/// A boundary that names the context which `named` holds.
+struct NamingBoundary {
+  inner: ChannelBoundary,
+  named: Arc<AtomicUsize>,
+}
+
+impl ShardBoundary for NamingBoundary {
+  fn reentry_context_id(&self) -> Option<usize> {
+    Some(self.named.load(Ordering::SeqCst))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.inner.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.inner.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.inner.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.inner.has_pending()
+  }
+
+  fn close(&self) {
+    self.inner.close();
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
+}
+
+struct Idle;
+
+impl Actor for Idle {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// A calling-thread mailbox keeps one queue per context. The boundary names the
+/// contexts when the host answers `usize::MAX`, as when it answers `None` (#2456).
+#[test]
+fn a_calling_thread_mailbox_asks_the_boundary_when_the_host_answers_usize_max() {
+  const CALLING: &str = "calling";
+  on_a_host_that_answers_usize_max(|| {
+    let named = Arc::new(AtomicUsize::new(1));
+    let boundary = NamingBoundary { inner: ChannelBoundary::new(), named: Arc::clone(&named) };
+    let dispatchers = Dispatchers::with_defaults()
+      .with_config_if_absent(DispatcherConfig { id: CALLING.into(), kind: DispatcherKind::CallingThread });
+    let setup = ActorSystemSetup::empty().with_setup(dispatchers);
+    let mut system = ActorSystem::with_setup("CallingThreadContexts", Arc::new(boundary), setup);
+    let actor = system.actor_of(Props::new(|| Idle).with_dispatcher(CALLING));
+    system.run_until_idle();
+    let mailbox = actor.mailbox_endpoint().expect("an actor has a mailbox");
+    assert!(mailbox.suspend());
+    actor.tell(7_usize, system.dead_letters());
+
+    let queue = mailbox.unstarted_queue().expect("an attached actor");
+    named.store(2, Ordering::SeqCst);
+    assert!(queue.dequeue().is_none(), "context 2 takes a message that context 1 sent");
+    named.store(1, Ordering::SeqCst);
+    assert_eq!(queue.dequeue().map(number), Some(7));
+  });
 }

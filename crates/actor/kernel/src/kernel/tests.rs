@@ -60,6 +60,7 @@ pub(crate) use wait_hook::{with_wait_hook, WaitHook};
 
 use core::time::Duration;
 use std::env;
+use std::thread;
 
 pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
@@ -71,4 +72,12 @@ pub(crate) fn dilated(duration: Duration) -> Duration {
     return Duration::ZERO;
   }
   Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
+/// Runs `test` on a host that answers `Some(usize::MAX)`, the number that names
+/// no context (`ExecutionHost::context_id`). `tools/kernel-test-host` answers so
+/// on a thread of this name.
+pub(crate) fn on_a_host_that_answers_usize_max(test: impl FnOnce() + Send + 'static) {
+  let builder = thread::Builder::new().name("answers-usize-max".into());
+  builder.spawn(test).expect("a thread starts").join().expect("the test passes on the host");
 }

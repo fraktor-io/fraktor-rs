@@ -22,7 +22,7 @@ use core::{
 };
 
 use fraktor_actor_kernel::kernel::sync::{Arc, LendCell};
-use fraktor_actor_port::execution_host;
+use fraktor_actor_port::execution_context_id;
 
 use super::LeaseProviderError;
 use crate::lease::Lease;
@@ -64,7 +64,7 @@ impl Slot {
     &self,
     create: impl FnOnce() -> Result<Arc<dyn Lease>, LeaseProviderError>,
   ) -> Option<Result<Arc<dyn Lease>, LeaseProviderError>> {
-    let caller = execution_host().context_id().unwrap_or(NOBODY);
+    let caller = execution_context_id().unwrap_or(NOBODY);
     // Only the caller itself writes its own id, so it reads its own write here.
     if caller != NOBODY && self.maker.load(Ordering::Relaxed) == caller {
       return Some(Err(LeaseProviderError::RecursiveLookup));

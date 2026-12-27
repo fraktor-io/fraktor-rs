@@ -43,7 +43,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
-use crate::kernel::tests::{finishes_within, NoSystem};
+use crate::kernel::tests::{finishes_within, on_a_host_that_answers_usize_max, NoSystem};
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
 use fraktor_actor_port::{
   thread::NoThread, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
@@ -401,6 +401,27 @@ fn a_factory_reentering_its_dispatcher_does_not_wait_for_itself() {
 
     assert!(rig.dispatcher.executor().is_some());
     assert_eq!(rig.factory.made(), 1);
+    drop(attachment);
+  });
+}
+
+/// Two callers that the host names `usize::MAX` may be two contexts, so the
+/// second one is not refused as a call back from the factory (#2456).
+#[test]
+fn a_caller_named_usize_max_is_not_taken_for_the_creator() {
+  finishes_within(dilated(Duration::from_secs(10)), "creation beside a caller named usize::MAX", || {
+    let rig = Rig::new();
+    let attachment = PoolAttachment::shared(&rig.dispatcher);
+    let dispatcher = Arc::downgrade(&rig.dispatcher);
+    *rig.factory.on_create.lock() = Some(Box::new(move || {
+      on_a_host_that_answers_usize_max(move || {
+        assert!(dispatcher.upgrade().unwrap().executor().is_some(), "another context makes an executor of its own");
+      });
+    }));
+
+    let creator = Arc::clone(&rig.dispatcher);
+    on_a_host_that_answers_usize_max(move || assert!(creator.executor().is_some()));
+    assert_eq!((rig.factory.made(), rig.factory.shutdowns()), (2, 1), "the first installed executor is kept");
     drop(attachment);
   });
 }

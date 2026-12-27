@@ -40,7 +40,7 @@ use crate::kernel::execution_host::describe_panic_payload;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::{dilated, finishes_within, SectionLocks};
+use crate::kernel::tests::{dilated, finishes_within, on_a_host_that_answers_usize_max, SectionLocks};
 use fraktor_actor_kernel_domain::actor::Address;
 
 impl UnstartedQueue {
@@ -766,4 +766,28 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
     assert_eq!(look(), (false, false, 0), "{name}: with nothing left after the unwind");
     assert_eq!(locks.count(), sections, "{name}: the locks of the start after the unwind");
   }
+}
+
+/// A context named `usize::MAX` cannot take the move's lock again, so a send
+/// from inside the move must not wait for that lock (#2456).
+#[test]
+fn a_send_from_the_move_is_kept_on_a_host_that_answers_usize_max() {
+  on_a_host_that_answers_usize_max(|| {
+    let real: Arc<dyn MessageQueue> = Arc::new(UnboundedQueue::new(&SpinLockFactory));
+    let built = Arc::clone(&real);
+    let unstarted = UnstartedQueue::new(Box::new(move || Arc::clone(&built)), &SpinLockFactory)
+      .with_push_timeout(dilated(Duration::from_millis(50)));
+    assert!(unstarted.enqueue(envelope(1)).is_ok());
+
+    let sends_again = Cell::new(true);
+    let put = |queue: &dyn MessageQueue, moved: ClassifiedEnvelope| {
+      if sends_again.replace(false) {
+        let offer = unstarted.enqueue_while_unstarted(unstarted.classify(envelope(2)), true);
+        assert!(matches!(offer, UnstartedOffer::Accepted), "the send from inside the move is refused");
+      }
+      queue.enqueue_classified(moved)
+    };
+    assert!(unstarted.build_and_move(|| false, || false, put, |_| {}, |_| {}).is_none());
+    assert_eq!(real.drain().iter().map(number).collect::<Vec<_>>(), [1, 2]);
+  });
 }

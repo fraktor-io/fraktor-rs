@@ -27,8 +27,8 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::dispatch::{CreationJoin, DispatcherLifecycle, LifecycleStep};
 use fraktor_actor_port::{
-  execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure,
-  RejectedExecution, Runnable, RunnableVTable, WakeSignal,
+  execution_context_id, execution_host, executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory,
+  ExecutionFailure, RejectedExecution, Runnable, RunnableVTable, WakeSignal,
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -242,7 +242,7 @@ impl LazyDispatcherExecutor {
   /// dispatcher has terminated, while attached execution-context tasks may
   /// recreate the executor after termination.
   fn executor_for(&self, allow_after_terminate: bool) -> Option<Arc<dyn DispatcherExecutor>> {
-    let context = execution_host().context_id();
+    let context = execution_context_id();
     let mut generation = None;
     loop {
       let access = self.state.with(|state| {
