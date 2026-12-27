@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 /// - `ReplyToStrategy(response)`.
 #[derive(Clone)]
 pub enum InternalStashOverflowStrategy {
-  /// Fails the actor with `StashOverflowError`.
+  /// Fails the actor with `StashError::Overflow`.
   ThrowOverflowException,
   /// Discards the overflowing message to `deadLetters` and keeps the actor running.
   DiscardToDeadLetter,

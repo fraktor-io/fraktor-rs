@@ -81,7 +81,7 @@ impl Actor for ModelStasher {
       return Ok(());
     }
     let sender = context.sender();
-    match context.try_stash() {
+    match context.stash() {
       | Ok(()) => context.tell(&sender, "ok"),
       | Err(_) => context.tell(&sender, "overflow"),
     };

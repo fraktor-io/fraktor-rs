@@ -44,21 +44,21 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
 
 /// `StashJavaAPITestUntypedActors.testReceive`.
-fn test_receive(message: &Message, count: i32, context: &mut ActorContext<'_>) -> i32 {
+fn test_receive(message: &Message, count: i32, context: &mut ActorContext<'_>) -> Result<i32, ActorError> {
   if let Some(s) = message.downcast_ref::<&'static str>() {
     if count < 0 {
       context.sender().tell(s.len() as i32, context.self_ref());
     } else if count == 2 {
       context.unstash_all();
-      return -1;
+      return Ok(-1);
     } else {
-      context.stash();
-      return count + 1;
+      context.stash()?;
+      return Ok(count + 1);
     }
   } else if let Some(value) = message.downcast_ref::<i32>() {
     assert_eq!(5, *value);
   }
-  count
+  Ok(count)
 }
 
 /// `StashJavaAPITestUntypedActors.WithStash`.
@@ -72,7 +72,7 @@ impl Actor for WithStash {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.count = test_receive(&message, self.count, context);
+    self.count = test_receive(&message, self.count, context)?;
     Ok(())
   }
 }
@@ -88,7 +88,7 @@ impl Actor for WithUnboundedStash {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.count = test_receive(&message, self.count, context);
+    self.count = test_receive(&message, self.count, context)?;
     Ok(())
   }
 }
@@ -100,7 +100,7 @@ struct WithUnrestrictedStash {
 
 impl Actor for WithUnrestrictedStash {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.count = test_receive(&message, self.count, context);
+    self.count = test_receive(&message, self.count, context)?;
     Ok(())
   }
 }

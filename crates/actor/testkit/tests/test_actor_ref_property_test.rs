@@ -402,7 +402,7 @@ impl Actor for StateActor {
           return Ok(());
         },
         | "wait" => {
-          context.stash();
+          context.stash()?;
           return Ok(());
         },
         | "go" => {

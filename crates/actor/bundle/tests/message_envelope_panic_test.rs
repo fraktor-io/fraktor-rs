@@ -129,7 +129,7 @@ impl Actor for Recorder {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<Nameless>() {
       note(&self.record, "stashed");
-      context.stash();
+      context.stash()?;
     } else {
       note(&self.record, message.downcast_ref::<&'static str>().copied().unwrap_or("envelope"));
     }
@@ -383,7 +383,7 @@ fn an_envelope_that_panics_while_restart_returns_stash_restarts_without_ending_s
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       if message.is::<Nameless>() {
         note(&self.record, "stashed");
-        context.stash();
+        context.stash()?;
       } else if message.downcast_ref::<&'static str>() == Some(&"fail") {
         // Fill the 1-slot bounded mailbox so returning the stash overflows
         // `Nameless` to dead letters during `fault_recreate`.

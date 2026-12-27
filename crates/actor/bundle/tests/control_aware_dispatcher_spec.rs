@@ -343,7 +343,7 @@ fn unbounded_mailbox_kind_with_finite_capacity_unstashes_without_dead_letters() 
         self.stashing = false;
         context.unstash_all();
       } else if self.stashing {
-        context.stash();
+        context.stash()?;
       } else {
         self.delivered.lock().unwrap().push((*text).to_string());
       };

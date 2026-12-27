@@ -476,7 +476,7 @@ impl Actor for StashAndStop {
       return Ok(());
     };
     match *text {
-      | "hold" => context.stash(),
+      | "hold" => context.stash()?,
       | "stop" => {
         let me = context.self_ref();
         context.stop(&me);

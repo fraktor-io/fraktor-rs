@@ -217,18 +217,14 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   /// # Errors
   ///
   /// Returns [`EventsourcedError::StashInPersistCallback`] while a journal response is handled, as inside a persist
-  /// or defer callback that the journal answered (`Eventsourced.scala:582-588`), and a
-  /// [`StashOverflowError`](fraktor_actor_kernel::kernel::actor::error::StashOverflowError)
-  /// if the user stash is at capacity.
-  ///
-  /// # Panics
-  ///
-  /// Panics if the same message is stashed twice.
+  /// or defer callback that the journal answered (`Eventsourced.scala:582-588`), and the
+  /// [`StashError`](fraktor_actor_kernel::kernel::actor::error::StashError) of
+  /// [`ActorContext::stash`] if the user stash is at capacity or the same message is stashed twice.
   pub fn stash(&mut self) -> Result<(), ActorError> {
     if self.state.handling_journal_response {
       return Err(EventsourcedError::StashInPersistCallback.into());
     }
-    Ok(self.actor_ctx.try_stash()?)
+    Ok(self.actor_ctx.stash()?)
   }
 
   /// Puts all messages of the **user stash** in front of the internal stash, from which they return

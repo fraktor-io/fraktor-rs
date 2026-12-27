@@ -26,7 +26,7 @@
 // dispatcher-2 and mailbox-2 are a bounded mailbox of capacity 100 with a
 // stash capacity of 20, and the aliases chain aliased-2 -> aliased-1 ->
 // dispatcher-1. The original's `try { stash() } catch {
-// StashOverflowException }` is the port's `ActorContext::try_stash`.
+// StashOverflowException }` is a match on the `Err` of `ActorContext::stash`.
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -107,7 +107,7 @@ struct StashingActor {
 impl Actor for StashingActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if self.after_world {
-      context.stash();
+      context.stash()?;
       return Ok(());
     }
     let text = text_of(&message);
@@ -115,7 +115,7 @@ impl Actor for StashingActor {
       self.after_world = true;
       context.unstash_all();
     } else if text.starts_with("hello") {
-      context.stash();
+      context.stash()?;
       let sender = context.sender();
       context.tell(&sender, "ok");
     };
@@ -137,7 +137,7 @@ impl Actor for StashingActorWithOverflow {
     }
     self.stashed += 1;
     let sender = context.sender();
-    match context.try_stash() {
+    match context.stash() {
       | Ok(()) => context.tell(&sender, "ok"),
       | Err(_) => {
         if self.stashed == 21 {
@@ -275,7 +275,7 @@ impl Actor for StashingActorThatStops {
       let me = context.self_ref();
       context.stop(&me);
     } else if text.starts_with("hello") {
-      context.stash();
+      context.stash()?;
       let sender = context.sender();
       context.tell(&sender, "ok");
     };

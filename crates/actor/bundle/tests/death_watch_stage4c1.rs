@@ -233,7 +233,7 @@ impl Actor for CustomStashWatcher {
       let sender = context.sender();
       if self.stashing {
         context.tell(&self.probe, CustomEvent::Stashed(notice.0, sender));
-        context.stash();
+        context.stash()?;
       } else {
         context.tell(&self.probe, CustomEvent::Delivered(notice.0, sender));
       }

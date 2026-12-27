@@ -186,7 +186,7 @@ fn machine(context: &mut ActorContext<'_>, log: Arc<Mutex<Log>>, probe: Arc<Drop
           if !log.stashed.insert(send) {
             log.work.push((n, state));
           }
-          context.stash();
+          context.stash().expect("the stash takes the event being handled");
         }
         return Some(FsmState::stay());
       }

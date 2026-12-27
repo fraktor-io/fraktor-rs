@@ -267,7 +267,7 @@ impl Actor for WatchWithVerifier {
       return Ok(());
     }
     if self.stashing {
-      context.stash();
+      context.stash()?;
       self.stash_n_messages -= 1;
       if self.stash_n_messages == 0 {
         self.stashing = false;

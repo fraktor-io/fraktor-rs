@@ -29,10 +29,8 @@ use core::fmt;
 /// Mirrors `org.apache.pekko.actor.StashOverflowException`. Pekko throws
 /// it from `Stash.stash` when the stash size reaches the configured
 /// `stash-capacity`; the port returns it from
-/// [`ActorContext::try_stash`](crate::kernel::actor::ActorContext::try_stash)
-/// so the actor can react without unwinding, and the plain
 /// [`ActorContext::stash`](crate::kernel::actor::ActorContext::stash)
-/// panics with it, as an uncaught throw reaches the supervisor in Pekko.
+/// inside [`StashError::Overflow`](crate::kernel::actor::error::StashError::Overflow).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StashOverflowError {
   message: String,

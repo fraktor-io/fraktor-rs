@@ -45,13 +45,21 @@
 // - A delivery may stash again after `unstashAll` emptied the stash, because
 //   Pekko only refuses the delivery that is the stash's newest entry.
 // - A stash that the stop hook returns to the mailbox is released by the stop.
+// - A refused `stash` answers with a typed `StashError` and never panics. An
+//   actor that returns it from `receive` fails with it, as an uncaught
+//   exception of `stash()` reaches the supervisor in Pekko.
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition};
+use fraktor_actor_kernel::kernel::actor::error::{StashError, StashOverflowError};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::supervision::{Directive, FailureCause, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
@@ -91,7 +99,7 @@ impl Actor for Stasher {
         self.forwarding = true;
         context.unstash_all();
       },
-      | _ if !self.forwarding => context.stash(),
+      | _ if !self.forwarding => context.stash()?,
       | _ => context.tell(&self.probe, message),
     };
     Ok(())
@@ -282,7 +290,7 @@ impl Actor for TerminatedStasher {
       return Ok(());
     }
     if !self.stashed {
-      context.stash();
+      context.stash()?;
       self.stashed = true;
       context.unstash_all();
       if self.unwatch_after_unstash {
@@ -341,12 +349,12 @@ impl Actor for RepeatWatcher {
     self.notices[index] += 1;
     match self.notices[index] {
       | 1 => {
-        context.stash();
+        context.stash()?;
         let target = self.targets[index].clone();
         context.watch(&target)?;
       },
       | 2 => {
-        context.stash();
+        context.stash()?;
         if self.notices.iter().all(|count| *count >= 2) {
           context.unstash_all();
           context.tell(&self.probe, "unstashed");
@@ -420,9 +428,9 @@ impl Actor for Restasher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     self.deliveries += 1;
     if self.deliveries == 1 {
-      context.stash();
+      context.stash()?;
       context.unstash_all();
-      context.stash();
+      context.stash()?;
       context.unstash_all();
     }
     context.tell(&self.probe, message);
@@ -457,7 +465,7 @@ impl Actor for UnstashOnStop {
     if message == "ping" {
       context.tell(&self.probe, "pong");
     } else {
-      context.stash();
+      context.stash()?;
     };
     Ok(())
   }
@@ -489,4 +497,128 @@ fn a_stash_returned_by_the_stop_hook_is_released_by_the_stop() {
 
   assert_eq!(released.load(Ordering::SeqCst), 1, "the stop released the stash the hook returned");
   spec.terminate();
+}
+
+const ONE_SLOT_STASH: &str = "one-slot-stash";
+
+type StashResults = Arc<Mutex<Vec<Result<(), StashError>>>>;
+
+// Records what `stash` answers in `pre_start` and `calls_per_message` times in
+// each delivery.
+struct StashRecorder {
+  results: StashResults,
+  calls_per_message: usize,
+}
+
+impl Actor for StashRecorder {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.results.lock().unwrap().push(context.stash());
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    for _ in 0..self.calls_per_message {
+      self.results.lock().unwrap().push(context.stash());
+    }
+    Ok(())
+  }
+}
+
+fn one_slot_system() -> ActorSystem {
+  let mut settings = DispatchSettings::new();
+  settings.define_dispatcher(ONE_SLOT_STASH, MailboxDefinition::bounded(3, 1));
+  ActorSystem::with_setup(
+    SPEC_SYSTEM_NAME,
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(settings),
+  )
+}
+
+// The system has no failure catcher, so a panic of `stash` would end the test.
+fn stash_results(calls_per_message: usize, messages: &[&'static str]) -> Vec<Result<(), StashError>> {
+  let mut system = one_slot_system();
+  let results = StashResults::default();
+  let recorder = system.actor_of(
+    Props::new({
+      let results = results.clone();
+      move || StashRecorder { results: results.clone(), calls_per_message }
+    })
+    .with_dispatcher(ONE_SLOT_STASH),
+  );
+  for message in messages {
+    recorder.tell(*message, system.dead_letters());
+  }
+  system.run_until_idle();
+  let recorded = results.lock().unwrap().clone();
+  recorded
+}
+
+#[test]
+fn a_stash_outside_message_handling_answers_no_current_message() {
+  assert_eq!(stash_results(0, &[]), [Err(StashError::NoCurrentMessage)]);
+}
+
+#[test]
+fn a_full_stash_answers_overflow() {
+  let overflow = Err(StashError::Overflow(StashOverflowError::new(1)));
+  assert_eq!(stash_results(1, &["first", "second"]), [Err(StashError::NoCurrentMessage), Ok(()), overflow]);
+}
+
+// The stash is full as well at the second call. Pekko looks for the same
+// message before it looks at the capacity (`Stash.scala:183-188`).
+#[test]
+fn a_second_stash_of_one_delivery_answers_already_stashed() {
+  assert_eq!(
+    stash_results(2, &["first"]),
+    [Err(StashError::NoCurrentMessage), Ok(()), Err(StashError::AlreadyStashed)]
+  );
+}
+
+struct UnhandledStasher;
+
+impl Actor for UnhandledStasher {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    context.stash()?;
+    Ok(())
+  }
+}
+
+// Sends two messages to a child with room for one, and records the typed
+// failure that its decider gets.
+struct FailureRecorder {
+  failures: Arc<Mutex<Vec<Option<StashError>>>>,
+}
+
+impl Actor for FailureRecorder {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let child = context.actor_of(Props::new(|| UnhandledStasher).with_dispatcher(ONE_SLOT_STASH), "child")?;
+    context.tell(&child, "first");
+    context.tell(&child, "second");
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    let failures = self.failures.clone();
+    SupervisorStrategy::one_for_one(0).with_decider(move |_, cause| {
+      failures.lock().unwrap().push(cause.with_ref(StashError::clone).expect("no other reader"));
+      Directive::Stop
+    })
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+#[test]
+fn an_overflow_returned_from_receive_reaches_the_supervisor_as_a_typed_failure() {
+  let mut system = one_slot_system();
+  let failures = Arc::new(Mutex::new(Vec::new()));
+  system.actor_of(Props::new({
+    let failures = failures.clone();
+    move || FailureRecorder { failures: failures.clone() }
+  }));
+  system.run_until_idle();
+
+  assert_eq!(*failures.lock().unwrap(), [Some(StashError::Overflow(StashOverflowError::new(1)))]);
 }

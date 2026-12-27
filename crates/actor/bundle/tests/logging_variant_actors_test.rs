@@ -87,10 +87,10 @@ impl StashAndLogging {
     Self { count: 0, log }
   }
 
-  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let Some(&s) = message.downcast_ref::<&'static str>() else {
       context.unhandled(message);
-      return;
+      return Ok(());
     };
     if self.count < 0 {
       self.log.log(LogLevel::Info, "Replying with length of: {}", &[s]);
@@ -99,9 +99,10 @@ impl StashAndLogging {
       context.unstash_all();
       self.count = -1;
     } else {
-      context.stash();
+      context.stash()?;
       self.count += 1;
     }
+    Ok(())
   }
 }
 
@@ -117,8 +118,7 @@ impl Actor for WithStashAndLogging {
     if message.downcast_ref::<&'static str>() == Some(&"fail") {
       return Err(ActorError::message("restart requested"));
     }
-    self.0.receive(context, message);
-    Ok(())
+    self.0.receive(context, message)
   }
 }
 
@@ -137,8 +137,7 @@ impl Actor for WithUnboundedStashAndLogging {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.0.receive(context, message);
-    Ok(())
+    self.0.receive(context, message)
   }
 }
 
@@ -154,8 +153,7 @@ struct WithUnrestrictedStashAndLogging(StashAndLogging);
 
 impl Actor for WithUnrestrictedStashAndLogging {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.0.receive(context, message);
-    Ok(())
+    self.0.receive(context, message)
   }
 }
 

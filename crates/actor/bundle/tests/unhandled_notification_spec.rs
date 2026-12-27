@@ -349,13 +349,13 @@ impl Actor for Stasher {
       self.stashed.push(number);
       match self.order {
         | Order::StashFirst => {
-          context.stash();
+          context.stash()?;
           context.unhandled(message);
         },
         | Order::UnhandledFirst => {
           context.unhandled(message);
           self.record(format!("sender after unhandled:{}", context.sender().path()));
-          context.stash();
+          context.stash()?;
         },
       }
     };

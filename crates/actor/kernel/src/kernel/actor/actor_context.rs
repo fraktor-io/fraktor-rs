@@ -29,8 +29,8 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::ForeignFunctionRefError;
-use crate::kernel::actor::error::StashOverflowError;
 use crate::kernel::actor::error::WatchMessageMismatchError;
+use crate::kernel::actor::error::{StashError, StashOverflowError};
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
@@ -392,22 +392,32 @@ impl<'a> ActorContext<'a> {
   /// The stash capacity comes from the actor's dispatcher and mailbox
   /// definitions in the system's
   /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings): when a
-  /// capacity is set and the stash is full, `stash` panics with
-  /// [`StashOverflowError`], as Pekko's throw reaches the supervisor;
-  /// [`try_stash`](Self::try_stash) answers with the error instead.
+  /// capacity is set and the stash is full, `stash` refuses the message.
   ///
-  /// # Panics
+  /// Each error leaves the stash as it was. An actor may react to it, as a
+  /// Pekko actor catches the exception, or return it from `receive`, so that
+  /// the supervisor decides, as an uncaught exception does in Pekko.
   ///
-  /// Panics outside the handling of a message. Panics as well when the message
-  /// being handled is still the newest entry of the stash, as Pekko throws
-  /// `IllegalStateException("Can't stash the same message ... more than once")`.
-  /// Pekko compares the delivery with the last stashed one, so a delivery may
-  /// stash again after `unstash_all` has emptied the stash; the port does the
-  /// same.
-  pub fn stash(&mut self) {
-    if let Err(overflow) = self.try_stash() {
-      panic!("{overflow}");
+  /// # Errors
+  ///
+  /// - [`StashError::NoCurrentMessage`] outside the handling of a message.
+  /// - [`StashError::AlreadyStashed`] when the message being handled is still the newest entry of
+  ///   the stash (`Stash.scala:183-184`). Pekko compares the delivery with the last stashed one, so
+  ///   a delivery may stash again after `unstash_all` has emptied the stash; the port does the
+  ///   same.
+  /// - [`StashError::Overflow`] when the stash is at capacity (`Stash.scala:185-188`).
+  pub fn stash(&mut self) -> Result<(), StashError> {
+    let (message, delivery) = self.current_message.clone().ok_or(StashError::NoCurrentMessage)?;
+    if self.local.stash.last().is_some_and(|(last, _)| *last == delivery) {
+      return Err(StashError::AlreadyStashed);
     }
+    let (_, stash_capacity) = self.local.capacities;
+    if !stash_capacity.allows(self.local.stash.len()) {
+      return Err(StashOverflowError::new(stash_capacity.bound().unwrap_or(0)).into());
+    }
+    let sender = self.sender.clone();
+    self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));
+    Ok(())
   }
 
   /// Returns every stashed message to the front of this actor's mailbox, in
@@ -459,41 +469,6 @@ impl<'a> ActorContext<'a> {
     let envelopes =
       messages.into_iter().map(|(message, sender)| (0, Envelope::without_recipient(message, sender))).collect();
     self.shared.unstash_envelopes(self.self_ref, self.local.death_watch.watching(), self.local.capacities, envelopes);
-  }
-
-  /// Puts the message being handled aside, as [`stash`](Self::stash)
-  /// does, answering with [`StashOverflowError`] when the stash is
-  /// already at the capacity the actor's definitions set.
-  ///
-  /// Mirrors catching Pekko's `StashOverflowException` around `stash()`:
-  /// the original's overflow actor counts the calls and reacts to the
-  /// exception itself, which a panic cannot do in this port because
-  /// `receive` has no return value and a panic becomes a supervisor
-  /// decision. The state does not change when this answers with the
-  /// error. The double-stash contract of [`stash`](Self::stash) still
-  /// panics, as it is a contract violation rather than a capacity one.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`StashOverflowError`] when the stash is at capacity.
-  ///
-  /// # Panics
-  ///
-  /// Panics outside the handling of a message, and on a double stash,
-  /// as [`stash`](Self::stash) documents.
-  pub fn try_stash(&mut self) -> Result<(), StashOverflowError> {
-    let (message, delivery) = self.current_message.clone().expect("Can't stash outside of message handling");
-    assert!(
-      self.local.stash.last().is_none_or(|(last, _)| *last != delivery),
-      "Can't stash the same message more than once",
-    );
-    let (_, stash_capacity) = self.local.capacities;
-    if !stash_capacity.allows(self.local.stash.len()) {
-      return Err(StashOverflowError::new(stash_capacity.bound().unwrap_or(0)));
-    }
-    let sender = self.sender.clone();
-    self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));
-    Ok(())
   }
 
   /// Registers a function on this actor's cell and returns its handle.

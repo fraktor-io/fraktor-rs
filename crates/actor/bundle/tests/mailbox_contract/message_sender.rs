@@ -164,7 +164,7 @@ impl Actor for Subject {
       | Order::Forward => self.next.forward(message, context),
       | Order::ForwardToFunction => self.function.forward(message, context),
       | Order::LeaveUnhandled => context.unhandled(Job),
-      | Order::Stash => context.stash(),
+      | Order::Stash => context.stash()?,
     }
     Ok(())
   }

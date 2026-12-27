@@ -119,7 +119,7 @@ impl Actor for WatchStashActor {
         },
       }
     } else if self.stashing {
-      context.stash();
+      context.stash()?;
       self.stashed_count += 1;
       if self.auto_unstash {
         self.stashing = false;

@@ -83,7 +83,7 @@ fn my_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<String, String
         context.unstash_all();
         Some(FsmState::goto(String::from("next")))
       } else {
-        context.stash();
+        context.stash().expect("the stash takes the event being handled");
         Some(FsmState::stay())
       }
     },

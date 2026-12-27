@@ -269,14 +269,14 @@ impl Actor for TimerActor {
       self.command(context, command);
     } else if message.is::<Marker>() {
       if self.stashing {
-        context.stash();
+        context.stash()?;
       }
     } else if message.is::<ReceiveTimeout>() {
       self.observed.lock().unwrap().timeouts += 1;
     } else if let Some(payload) = Payload::from_message(&message) {
       assert!(!self.fail_on_payload, "the spec's deliverTimerAndFail");
       if self.stashing {
-        context.stash();
+        context.stash()?;
       } else {
         self.observed.lock().unwrap().delivered.push(payload.name());
       }

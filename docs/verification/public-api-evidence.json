@@ -386,7 +386,7 @@
       "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt#doubleStashReportsError",
       "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt#stashOverflowRejectsAtCapacityTest"
     ],
-    "scope": "ActorContext::try_stash of an actor whose stash holds 3 messages: it stashes while there is room, returns StashOverflowError for the capacity at the next message, and panics when the actor stashes the same message twice. The bounded-stash replay runs an actor in the kernel executor and compares the stash, the mailbox, the dead letters, and the last error after each step."
+    "scope": "ActorContext::stash of an actor whose stash holds 3 messages: it stashes while there is room, returns StashError::Overflow for the capacity at the next message, and returns StashError::AlreadyStashed when the actor stashes the same message twice. The bounded-stash replay runs an actor in the kernel executor and compares the stash, the mailbox, the dead letters, and the last error after each step."
   },
   "bubble-walker": {
     "lean": [

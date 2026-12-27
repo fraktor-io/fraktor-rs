@@ -138,10 +138,10 @@ impl<N: QueueNeed> Actor for Recorder<N> {
     if message.is::<Control>() {
       self.received.lock().unwrap().push("control");
     } else if let Some(probe) = message.downcast_ref::<StashProbe>() {
-      probe.0.send(context.try_stash().is_err()).unwrap();
+      probe.0.send(context.stash().is_err()).unwrap();
     } else if let Some(&text) = message.downcast_ref::<&'static str>() {
       match text {
-        | "stash" if !self.flushing => context.stash(),
+        | "stash" if !self.flushing => context.stash()?,
         | "flush" => {
           self.flushing = true;
           context.unstash_all();

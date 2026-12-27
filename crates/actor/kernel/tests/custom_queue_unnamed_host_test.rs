@@ -233,7 +233,7 @@ impl Actor for Child {
     match message.downcast_ref::<&str>() {
       | Some(&"held") if !self.stashed => {
         self.stashed = true;
-        context.stash();
+        context.stash()?;
       },
       | Some(&"unstash") => context.unstash_all(),
       | Some(text) => note(&self.events, *text),

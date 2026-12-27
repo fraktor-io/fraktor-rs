@@ -49,7 +49,7 @@ struct StashingActor {
 }
 
 impl StashingActor {
-  fn deliver(&self, mode: Mode, ctx: &mut ActorContext<'_>, message: Message) {
+  fn deliver(&self, mode: Mode, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     let text = message.downcast_ref::<String>().expect("classic stash command");
     self.deliveries.lock().unwrap().push(Delivery { mode, text: text.clone() });
     match (mode, text.as_str()) {
@@ -60,24 +60,21 @@ impl StashingActor {
         ctx.pop_behavior();
       },
       | (Mode::Greeted, _) | (Mode::Open, "write") | (Mode::Closed, "done") => {},
-      | _ => ctx.stash(),
+      | _ => ctx.stash()?,
     }
+    Ok(())
   }
 
   fn switch(&self, ctx: &mut ActorContext<'_>, mode: Mode) {
     ctx.unstash_all();
     let actor = Self { initial: self.initial, deliveries: self.deliveries.clone() };
-    ctx.change_behavior(move |ctx, message| {
-      actor.deliver(mode, ctx, message);
-      Ok(())
-    });
+    ctx.change_behavior(move |ctx, message| actor.deliver(mode, ctx, message));
   }
 }
 
 impl Actor for StashingActor {
   fn receive(&mut self, ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    self.deliver(self.initial, ctx, message);
-    Ok(())
+    self.deliver(self.initial, ctx, message)
   }
 }
 

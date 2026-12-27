@@ -157,7 +157,7 @@ struct Child(Reports);
 impl Actor for Child {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<&str>() {
-      | Some(&"stash") => context.stash(),
+      | Some(&"stash") => context.stash()?,
       | Some(&"unstash") => context.unstash_all(),
       | Some(text) => self.0.lock().unwrap().send(format!("received:{text}")).unwrap(),
       | None => self.0.lock().unwrap().send("received".to_string()).unwrap(),

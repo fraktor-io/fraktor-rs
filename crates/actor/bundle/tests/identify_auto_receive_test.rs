@@ -145,7 +145,7 @@ impl Actor for RecordingBehaviorActor {
         },
         | other if self.stashing => {
           self.seen.lock().unwrap().push(format!("stash:{other}"));
-          context.stash();
+          context.stash()?;
         },
         | other => {
           self.seen.lock().unwrap().push(format!("initial:{other}"));

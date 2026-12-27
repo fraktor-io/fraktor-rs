@@ -47,7 +47,7 @@ enum HookMode {
   PreRestartDefault,
   PreRestartDropsStash,
   PreRestartStashesFailedThenUnstashes,
-  PreRestartDoubleStashPanics,
+  PreRestartDoubleStashFails,
   ReceiveStashesThenFails,
   ReceiveStashesTwice,
   PostStopStashesFailedThenUnstashes,
@@ -85,12 +85,12 @@ impl Actor for StashHookActor {
       },
       | HookMode::PreRestartDropsStash => Ok(()),
       | HookMode::PreRestartStashesFailedThenUnstashes => {
-        context.stash();
+        context.stash()?;
         context.unstash_all();
         Ok(())
       },
-      | HookMode::PreRestartDoubleStashPanics => {
-        context.stash();
+      | HookMode::PreRestartDoubleStashFails => {
+        context.stash()?;
         context.unstash_all();
         Ok(())
       },
@@ -101,7 +101,7 @@ impl Actor for StashHookActor {
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     match self.mode {
       | HookMode::PostStopStashesFailedThenUnstashes => {
-        context.stash();
+        context.stash()?;
         context.unstash_all();
         Ok(())
       },
@@ -122,13 +122,13 @@ impl Actor for StashHookActor {
       return Ok(());
     }
     match *text {
-      | "aside" => context.stash(),
+      | "aside" => context.stash()?,
       | "fail" => {
         match self.mode {
-          | HookMode::PreRestartDoubleStashPanics | HookMode::ReceiveStashesThenFails => context.stash(),
+          | HookMode::PreRestartDoubleStashFails | HookMode::ReceiveStashesThenFails => context.stash()?,
           | HookMode::ReceiveStashesTwice => {
-            context.stash();
-            context.stash();
+            context.stash()?;
+            context.stash()?;
           },
           | _ => {},
         }
@@ -280,11 +280,11 @@ fn stashing_a_message_twice_in_one_delivery_fails_the_delivery() {
 }
 
 #[test]
-fn pre_restart_double_stash_of_failed_message_panics() {
-  let outcome = run_scenario(HookMode::PreRestartDoubleStashPanics, false);
+fn pre_restart_double_stash_of_failed_message_fails_the_hook() {
+  let outcome = run_scenario(HookMode::PreRestartDoubleStashFails, false);
   assert!(
     outcome.errors.iter().any(|text| text.contains(DOUBLE_STASH)),
-    "expected double-stash panic in pre_restart, got errors: {:?}",
+    "expected the double-stash error of pre_restart, got errors: {:?}",
     outcome.errors
   );
 }

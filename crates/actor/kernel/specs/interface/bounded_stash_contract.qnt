@@ -1,6 +1,6 @@
 // spec-kind: interface
 // bounded_stash (crates/actor/kernel/src/kernel/actor, the bounded
-// stash of #192: ActorContext::try_stash / unstash_all and the
+// stash of #192: ActorContext::stash / unstash_all and the
 // executor's dead letter paths).
 //
 // Messages carry consecutive ids in arrival order. `queued` is the

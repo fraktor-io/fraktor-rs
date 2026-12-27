@@ -70,7 +70,7 @@ impl Actor for Worker {
     } else if message.is::<Terminated>() {
       self.note("terminated");
     } else if message.is::<Stash>() {
-      context.stash();
+      context.stash()?;
       self.note("stashed");
     } else if message.is::<Fail>() {
       return Err(ActorError::from(io::Error::other("asked to fail")));

@@ -93,7 +93,7 @@ impl Actor for StashRestartActor {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<Nameless>() {
       self.events.lock().unwrap().push("stashed");
-      context.stash();
+      context.stash()?;
     } else if message.downcast_ref::<&'static str>() == Some(&"fail") {
       context.self_ref().tell("fill", context.self_ref().no_sender());
       panic!("boom");

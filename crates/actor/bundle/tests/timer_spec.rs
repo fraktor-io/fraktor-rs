@@ -808,7 +808,7 @@ impl Actor for ActorWithTimerAndStash {
       context.unstash_all();
     } else if message.downcast_ref::<&'static str>() == Some(&"scheduled") {
       self.log.lock().unwrap().push("saw-scheduled");
-      context.stash();
+      context.stash()?;
     };
     Ok(())
   }

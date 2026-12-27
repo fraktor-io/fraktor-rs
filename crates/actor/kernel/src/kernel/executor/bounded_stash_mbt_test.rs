@@ -23,10 +23,7 @@ use core::{
   result,
   sync::atomic::{AtomicU8, Ordering},
 };
-use std::{
-  io,
-  panic::{catch_unwind, AssertUnwindSafe},
-};
+use std::io;
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -46,7 +43,7 @@ use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::dispatch_settings::MailboxDefinition;
 use crate::kernel::actor::dispatch_settings::MailboxKind;
 use crate::kernel::actor::dispatch_settings::PushTimeout;
-use crate::kernel::actor::error::StashOverflowError;
+use crate::kernel::actor::error::{StashError, StashOverflowError};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::Failure;
@@ -83,7 +80,7 @@ struct NoticeReplay {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum StashError {
+enum LastError {
   None,
   StashOverflow,
   DoubleStash,
@@ -101,7 +98,7 @@ struct ControlledStasher {
   mode: Arc<AtomicU8>,
   handled: Arc<Mutex<Vec<i64>>>,
   notice: Arc<Mutex<NoticeReplay>>,
-  last_error: Arc<Mutex<StashError>>,
+  last_error: Arc<Mutex<LastError>>,
 }
 
 impl Actor for ControlledStasher {
@@ -112,19 +109,18 @@ impl Actor for ControlledStasher {
     }
     match self.mode.load(Ordering::SeqCst) {
       | MODE_STASH => {
-        if let Err(error) = context.try_stash() {
-          assert_eq!(error, StashOverflowError::new(STASH_CAP));
-          *self.last_error.lock() = StashError::StashOverflow;
+        if let Err(error) = context.stash() {
+          assert_eq!(error, StashError::Overflow(StashOverflowError::new(STASH_CAP)));
+          *self.last_error.lock() = LastError::StashOverflow;
           self.handled.lock().push(message_id(&message));
         } else if message.is::<Terminated>() {
           self.notice.lock().original = Some(message);
         }
       },
       | MODE_STASH_TWICE => {
-        context.try_stash().expect("first stash succeeds");
-        let panic = catch_unwind(AssertUnwindSafe(|| context.try_stash())).expect_err("the second stash must panic");
-        assert_eq!(panic.downcast_ref::<&str>().copied(), Some("Can't stash the same message more than once"));
-        *self.last_error.lock() = StashError::DoubleStash;
+        context.stash().expect("first stash succeeds");
+        assert_eq!(context.stash(), Err(StashError::AlreadyStashed));
+        *self.last_error.lock() = LastError::DoubleStash;
         if message.is::<Terminated>() {
           self.notice.lock().original = Some(message);
         }
@@ -162,7 +158,7 @@ struct BoundedStashState {
   #[serde(rename = "resentReceives")]
   resent_receives: i64,
   #[serde(rename = "lastError")]
-  last_error: StashError,
+  last_error: LastError,
 }
 
 fn deserialize_queue_count<'de, D: Deserializer<'de>>(deserializer: D) -> result::Result<usize, D::Error> {
@@ -213,7 +209,7 @@ struct BoundedStashDriver {
   handled: Arc<Mutex<Vec<i64>>>,
   dead: Arc<Mutex<Vec<i64>>>,
   notice: Arc<Mutex<NoticeReplay>>,
-  last_error: Arc<Mutex<StashError>>,
+  last_error: Arc<Mutex<LastError>>,
   next_id: i64,
 }
 
@@ -255,7 +251,7 @@ impl BoundedStashDriver {
     let mode = Arc::new(AtomicU8::new(MODE_HANDLE));
     let handled = Arc::new(Mutex::new(Vec::new()));
     let notice = Arc::new(Mutex::new(NoticeReplay::default()));
-    let last_error = Arc::new(Mutex::new(StashError::None));
+    let last_error = Arc::new(Mutex::new(LastError::None));
     let actor = executor
       .try_spawn_user(
         Props::new({
@@ -396,7 +392,7 @@ impl ReplayDriver for BoundedStashDriver {
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
-    *self.last_error.lock() = StashError::None;
+    *self.last_error.lock() = LastError::None;
     let action = step.action_taken();
     match action {
       | "Init" => *self = Self::default(),
@@ -541,7 +537,7 @@ fn bounded_stash_rejects_each_mutant() {
       "stash-overflow-no-error",
       BoundedStashDriver::default(),
       Some("StashOverflow"),
-      |model, rust| model.last_error == StashError::None && rust.last_error == StashError::StashOverflow,
+      |model, rust| model.last_error == LastError::None && rust.last_error == LastError::StashOverflow,
       |driver| {
         if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
           ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugStashOverflowNoErrorTest")), driver)
@@ -557,8 +553,8 @@ fn bounded_stash_rejects_each_mutant() {
       |model, rust| {
         model.stashed == [0, 0]
           && rust.stashed == [0]
-          && model.last_error == StashError::None
-          && rust.last_error == StashError::DoubleStash
+          && model.last_error == LastError::None
+          && rust.last_error == LastError::DoubleStash
       },
       |driver| {
         if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {

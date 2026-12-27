@@ -280,7 +280,7 @@ impl Actor for Subject {
     }
     self.journal.note(format!("receive {} from {}", name_of(&message), context.sender()));
     if self.orders.stashes.swap(false, Ordering::SeqCst) {
-      context.stash();
+      context.stash()?;
     }
     if message.is::<Terminated>() {
       *self.orders.terminated.lock().unwrap() = Some(message);

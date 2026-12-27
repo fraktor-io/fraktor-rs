@@ -32,8 +32,13 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath, actor_ref::ActorRef, dead_letter::DeadLetter, error::StashOverflowError,
-    scheduler::Cancellable, supervision::ActorError, ActorContext,
+    actor_path::ActorPath,
+    actor_ref::ActorRef,
+    dead_letter::DeadLetter,
+    error::{StashError, StashOverflowError},
+    scheduler::Cancellable,
+    supervision::ActorError,
+    ActorContext,
   },
   message::Message,
   sync::Arc,
@@ -381,7 +386,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
             Ok(())
           },
           | InternalStashOverflowStrategy::ThrowOverflowException => {
-            Err(StashOverflowError::new(self.internal_stash_capacity.unwrap_or(0)).into())
+            Err(StashError::from(StashOverflowError::new(self.internal_stash_capacity.unwrap_or(0))).into())
           },
         }
       },

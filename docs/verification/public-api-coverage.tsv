@@ -2492,6 +2492,7 @@ pub enum fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout	gap
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorCreationError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::ActorSpawnError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::error::FunctionRefError	data-value
+pub enum fraktor_actor_kernel::kernel::actor::error::StashError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason	classic-fsm-termination
 pub enum fraktor_actor_kernel::kernel::actor::fsm::FsmTimeout	classic-fsm-timing
 pub enum fraktor_actor_kernel::kernel::actor::logging::LogLevel	gap-actor-event
@@ -3161,7 +3162,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::scheduler(&self) -> Ar
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::self_ref(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::set_receive_timeout(&mut self, timeout: ReceiveTimeoutSetting)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stash(&mut self)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stash(&mut self) -> Result<(), StashError>	bounded-stash-overflow
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop(&mut self, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stop_and_reply_after_termination<M: Any + Send + Sync>(&mut self, reply_to: ActorRef, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::stopped_noop_ref(&self, old: &ActorRef) -> ActorRef	gap-actor-executor
@@ -3171,7 +3172,6 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::tell<M: Any + Send + S
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::timers(&mut self) -> &mut dyn TimerScheduler	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_remove_function_ref(&mut self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_spawn_test_actor(&mut self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -> Result<(), StashOverflowError>	bounded-stash-overflow
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unhandled<M: Any + Send + Sync>(&mut self, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unstash_all(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unwatch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -8791,6 +8791,9 @@ pub fraktor_actor_kernel::kernel::actor::error::ActorSpawnError::Terminating	dat
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::Ended { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NoCell { parent: ActorPath }	data-value
 pub fraktor_actor_kernel::kernel::actor::error::FunctionRefError::NotAnActor { parent: ActorPath }	data-value
+pub fraktor_actor_kernel::kernel::actor::error::StashError::AlreadyStashed	data-value
+pub fraktor_actor_kernel::kernel::actor::error::StashError::NoCurrentMessage	data-value
+pub fraktor_actor_kernel::kernel::actor::error::StashError::Overflow(StashOverflowError)	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value

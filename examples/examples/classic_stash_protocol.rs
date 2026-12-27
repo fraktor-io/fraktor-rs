@@ -59,7 +59,7 @@ impl Actor for ActorWithProtocol {
           open_ctx.unstash_all();
           open_ctx.pop_behavior();
         } else {
-          open_ctx.stash();
+          open_ctx.stash()?;
         }
         Ok(())
       });
@@ -67,7 +67,7 @@ impl Actor for ActorWithProtocol {
       if let Some(WriteCmd(payload)) = message.downcast_ref::<WriteCmd>() {
         emit(&self.log, format!("stashed: {payload}"));
       }
-      ctx.stash();
+      ctx.stash()?;
     }
     Ok(())
   }

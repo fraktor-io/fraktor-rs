@@ -68,7 +68,7 @@ struct Stashing(Seen);
 impl Actor for Stashing {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<Aside>() {
-      context.stash();
+      context.stash()?;
     } else {
       for (_, sender) in context.clear_stash() {
         self.0.note(sender);

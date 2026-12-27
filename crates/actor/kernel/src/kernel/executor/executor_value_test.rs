@@ -2281,7 +2281,7 @@ struct StashEverything;
 
 impl Actor for StashEverything {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    context.stash();
+    context.stash()?;
     Ok(())
   }
 }
@@ -2337,7 +2337,7 @@ struct UnstashOnStop;
 
 impl Actor for UnstashOnStop {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    context.stash();
+    context.stash()?;
     Ok(())
   }
 
@@ -2395,7 +2395,7 @@ struct FailingRestartStasher;
 impl Actor for FailingRestartStasher {
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     assert!(message != "crash", "crash (expected)");
-    context.stash();
+    context.stash()?;
     Ok(())
   }
 
@@ -8032,7 +8032,7 @@ mod closed_mailbox_system_messages {
 
   impl Actor for StashEverything {
     fn receive(&mut self, context: &mut actor::ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-      context.stash();
+      context.stash()?;
       Ok(())
     }
   }
@@ -8087,7 +8087,7 @@ mod closed_mailbox_system_messages {
   impl Actor for SendsOnStop {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       self.received.lock().unwrap().push(*message.downcast_ref::<&'static str>().unwrap());
-      context.stash();
+      context.stash()?;
       Ok(())
     }
 

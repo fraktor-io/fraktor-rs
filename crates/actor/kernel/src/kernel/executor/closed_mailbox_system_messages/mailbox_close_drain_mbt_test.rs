@@ -270,7 +270,7 @@ struct QueuesOnStop {
 
 impl Actor for QueuesOnStop {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    context.stash();
+    context.stash()?;
     Ok(())
   }
 

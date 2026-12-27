@@ -105,7 +105,7 @@ impl Actor for Member {
       context.unstash_all();
     } else if message.is::<Terminated>() {
       if self.0.stashes.load(Ordering::Relaxed) {
-        context.stash();
+        context.stash()?;
       } else {
         self.0.received.fetch_add(1, Ordering::Relaxed);
       }
