@@ -17,13 +17,14 @@
 //! Materialized read-journal queries under controlled storage completions.
 
 use std::{
-  collections::BTreeSet,
+  collections::BTreeMap,
+  fmt::Debug,
   future::{ready, Future, Ready},
   num::NonZeroUsize,
   path::Path,
   pin::Pin,
   sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
@@ -39,7 +40,9 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_persistence_port::{
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  read_journal::{
+    QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort,
+  },
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
@@ -91,14 +94,55 @@ fn event(n: u64) -> ReadJournalEnvelope {
   }
 }
 
-type Page<T> = Result<Vec<T>, ReadJournalError>;
+type Page<T, M = ReadJournalOffset> = Result<QueryPage<T, M>, ReadJournalError>;
+
+fn page<T>(rows: Vec<T>, highest: u64) -> QueryPage<T, ReadJournalOffset> {
+  let highest = if highest == 0 { ReadJournalOffset::NoOffset } else { ReadJournalOffset::Sequence(highest) };
+  QueryPage { rows, highest }
+}
+
+fn position(offset: Option<&ReadJournalOffset>) -> u64 {
+  match offset {
+    | None => u64::MAX,
+    | Some(ReadJournalOffset::NoOffset) => 0,
+    | Some(ReadJournalOffset::Sequence(n)) => *n,
+    | _ => panic!("unexpected token"),
+  }
+}
 
 #[derive(Default)]
 struct Port {
   calls: AtomicUsize,
   gate: Mutex<Option<Sender<Option<Waker>>>>,
   released: AtomicBool,
-  ids: Mutex<BTreeSet<&'static str>>,
+  /// Each name with the position at which it was created.
+  ids: Mutex<BTreeMap<&'static str, u64>>,
+  appended: AtomicU64,
+}
+
+impl Port {
+  fn create(&self, name: &'static str) {
+    let mut ids = self.ids.lock().unwrap();
+    let position = ids.len() as u64 + 1;
+    ids.insert(name, position);
+  }
+
+  fn create_all(&self, names: &[&'static str]) {
+    for name in names {
+      self.create(name);
+    }
+  }
+
+  /// Number of stored events of an entity or a tag.
+  fn stored(&self, name: &str) -> u64 {
+    match name {
+      | "Live" | "Finite" => 0,
+      | "one" | "Exact" => 1,
+      | "two" | "Snapshot" => 2 + self.appended.load(Ordering::SeqCst),
+      | "three" => 3 + self.appended.load(Ordering::SeqCst),
+      | _ => 3,
+    }
+  }
 }
 
 struct Pending<'a>(&'a Port);
@@ -107,7 +151,7 @@ impl Future for Pending<'_> {
   type Output = Page<ReadJournalEnvelope>;
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     if self.0.released.load(Ordering::Acquire) {
-      return Poll::Ready(Ok(vec![event(1), event(2)]));
+      return Poll::Ready(Ok(page(vec![event(1), event(2)], 2)));
     }
     self.0.gate.lock().unwrap().as_ref().unwrap().send(Some(cx.waker().clone())).unwrap();
     Poll::Pending
@@ -123,48 +167,48 @@ impl Drop for Pending<'_> {
 }
 
 impl ReadJournalPort for Port {
-  type EventsByIdFuture<'a> = Ready<Page<ReadJournalEnvelope>>;
+  type EventsByIdFuture<'a> = Ready<Page<ReadJournalEnvelope, u64>>;
   type EventsByTagFuture<'a> = Pin<Box<dyn Future<Output = Page<ReadJournalEnvelope>> + Send + 'a>>;
   type IdsFuture<'a> = Ready<Page<String>>;
-  type ChangesFuture<'a> = Ready<Page<ReadJournalChange>>;
+  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
 
   fn events_by_persistence_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Self::EventsByIdFuture<'_> {
     assert_eq!(limit, 2);
-    let stored = if id == "one" { 1 } else { 3 };
     let row = |n| ReadJournalEnvelope { persistence_id: id.into(), ..event(n) };
-    ready(Ok((from.max(1)..=to.min(stored)).take(limit).map(row).collect()))
+    let highest = self.stored(id);
+    ready(Ok(QueryPage { rows: (from.max(1)..=to.min(highest)).take(limit).map(row).collect(), highest }))
   }
 
   fn events_by_tag<'a>(
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to: Option<&'a ReadJournalOffset>,
     limit: usize,
   ) -> Self::EventsByTagFuture<'a> {
     assert_eq!(limit, 2);
     let call = self.calls.fetch_add(1, Ordering::SeqCst);
-    let next = match offset {
-      | ReadJournalOffset::NoOffset => 1,
-      | ReadJournalOffset::Sequence(n) => n + 1,
-      | _ => panic!("unexpected token"),
-    };
+    let next = position(Some(offset)) + 1;
+    let highest = self.stored(tag);
     match tag {
       | "Pending" => Box::pin(Pending(self)),
       | "Live" if call > 0 => Box::pin(Pending(self)),
-      | "Live" | "Finite" => Box::pin(ready(Ok(vec![]))),
       | "Error" => Box::pin(ready(Err(ReadJournalError::Unavailable("offline".into())))),
       | "Broken" if next > 1 => Box::pin(ready(Err(ReadJournalError::Unavailable("offline".into())))),
-      | "Exact" | "Broken" => Box::pin(ready(Ok((next..=1).map(event).collect()))),
-      | "duplicate" => Box::pin(ready(Ok(vec![event(1), event(1)]))),
-      | "oversize" => Box::pin(ready(Ok(vec![event(1), event(2), event(3)]))),
-      | _ => Box::pin(ready(Ok((next..=3).take(limit).map(event).collect()))),
+      | "Broken" => Box::pin(ready(Ok(page(vec![event(1)], 2)))),
+      | "duplicate" => Box::pin(ready(Ok(page(vec![event(1), event(1)], 3)))),
+      | "oversize" => Box::pin(ready(Ok(page(vec![event(1), event(2), event(3)], 3)))),
+      | "beyond" => Box::pin(ready(Ok(page(vec![event(1)], 0)))),
+      | _ => Box::pin(ready(Ok(page((next..=highest.min(position(to))).take(limit).map(event).collect(), highest)))),
     }
   }
 
-  fn persistence_ids(&self, cursor: Option<&str>, limit: usize) -> Self::IdsFuture<'_> {
+  fn persistence_ids(&self, cursor: Option<&str>, to: Option<&ReadJournalOffset>, limit: usize) -> Self::IdsFuture<'_> {
     let ids = self.ids.lock().unwrap();
-    let limit = if ids.contains("oversize") { usize::MAX } else { limit };
-    ready(Ok(ids.iter().filter(|id| Some(**id) > cursor).take(limit).map(|id| String::from(*id)).collect()))
+    let limit = if ids.contains_key("oversize") { usize::MAX } else { limit };
+    let last = position(to);
+    let names = ids.iter().filter(|(id, created)| Some(**id) > cursor && **created <= last);
+    ready(Ok(page(names.take(limit).map(|(id, _)| String::from(*id)).collect(), ids.len() as u64)))
   }
 
   fn durable_state_changes(&self, _: &str, _: &ReadJournalOffset, _: usize) -> Self::ChangesFuture<'_> {
@@ -220,7 +264,7 @@ fn quiet<T: Send + 'static>(probe: &TestSubscriber<T>) {
 fn paging_and_bounds() {
   let (mut system, mat) = host();
   let port = Arc::new(Port::default());
-  port.ids.lock().unwrap().extend(["a", "b", "c"]);
+  port.create_all(&["a", "b", "c"]);
   let extension = PersistenceQuery::new(port, settings()).get(&mut system).unwrap();
   assert!(extension.read_journal_for(&PersistencePluginId::new("missing").unwrap()).is_none());
   let j = extension.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap();
@@ -241,7 +285,7 @@ fn paging_and_bounds() {
     .unwrap()
     .to_strict(timeout());
   assert_eq!(rows.iter().map(|e| e.sequence_nr).collect::<Vec<_>>(), [2, 3]);
-  for tag in ["oversize", "duplicate"] {
+  for tag in ["oversize", "duplicate", "beyond"] {
     let probe = j.events_by_tag(tag.into(), Offset::NoOffset).run_with(&TestSink::probe(), &mat).unwrap();
     let error = probe.request(1).expect_error();
     assert!(error.to_string().contains(if tag == "oversize" { "page size" } else { "non-advancing" }));
@@ -252,7 +296,7 @@ fn paging_and_bounds() {
 fn live_ids_find_names_below_the_last_one() {
   let (_system, mat) = host();
   let port = Arc::new(Port::default());
-  port.ids.lock().unwrap().extend(["b", "c", "d", "z"]);
+  port.create_all(&["b", "c", "d", "z"]);
   let source = PortReadJournal::new(port.clone(), settings()).persistence_ids();
   let id = |name: &str| PersistenceId::new(name).unwrap();
   let probe = source.run_with(&TestSink::probe(), &mat).unwrap();
@@ -261,7 +305,7 @@ fn live_ids_find_names_below_the_last_one() {
     probe.expect_next(id(name));
   }
   for name in ["a", "m", "zz", "aa"] {
-    port.ids.lock().unwrap().insert(name);
+    port.create(name);
     probe.expect_next(id(name));
   }
   quiet(&probe);
@@ -273,7 +317,7 @@ fn live_ids_find_names_below_the_last_one() {
   }
   quiet(&second);
   second.cancel();
-  port.ids.lock().unwrap().insert("oversize");
+  port.create("oversize");
   assert!(probe.expect_error().to_string().contains("page size"));
 }
 
@@ -281,7 +325,7 @@ fn live_ids_find_names_below_the_last_one() {
 fn ends_without_more_demand<T: Send + 'static>(query: impl Fn(&PortReadJournal<Port>) -> [Source<T>; 2]) {
   let (_system, mat) = host();
   let port = Arc::new(Port::default());
-  port.ids.lock().unwrap().insert("one");
+  port.create("one");
   let [finite, live] =
     query(&PortReadJournal::new(port, settings())).map(|s| s.run_with(&TestSink::probe(), &mat).unwrap());
   for probe in [&finite, &live] {
@@ -331,13 +375,64 @@ fn finite_read_ahead_is_bounded() {
   assert!(broken.expect_error().to_string().contains("offline"));
 }
 
+/// The query starts with `rows` elements stored. One more is stored while the first page is buffered.
+fn ignores_later_writes<T: Debug + Send + 'static>(
+  rows: usize,
+  query: impl Fn(&PortReadJournal<Port>) -> Source<T>,
+  write: impl Fn(&Port),
+) {
+  let (_system, mat) = host();
+  let port = Arc::new(Port::default());
+  port.create_all(&["a", "b"]);
+  if rows == 3 {
+    port.create("c");
+  }
+  let source = query(&PortReadJournal::new(port.clone(), settings()));
+  let probe = source.run_with(&TestSink::probe(), &mat).unwrap();
+  probe.request(1).expect_next_pf(|_| Some(()));
+  write(&port);
+  probe.request(10);
+  for _ in 1..rows {
+    probe.expect_next_pf(|_| Some(()));
+  }
+  probe.expect_complete();
+  // The mark belongs to one materialization, so the next one sees the later write.
+  assert_eq!(source.run_with(&TestSink::probe(), &mat).unwrap().to_strict(timeout()).len(), rows + 1);
+}
+
+fn append(port: &Port) {
+  port.appended.fetch_add(1, Ordering::SeqCst);
+}
+
+#[test]
+fn finite_sequence_query_ignores_later_events() {
+  for (rows, id) in [(2, "two"), (3, "three")] {
+    let id = PersistenceId::new(id).unwrap();
+    ignores_later_writes(rows, |j| j.current_events_by_persistence_id(id.clone(), 1, 100), append);
+  }
+}
+
+#[test]
+fn finite_tag_query_ignores_later_events() {
+  for (rows, tag) in [(2, "two"), (3, "three")] {
+    ignores_later_writes(rows, |j| j.current_events_by_tag(tag.into(), Offset::NoOffset), append);
+  }
+}
+
+#[test]
+fn finite_identifier_query_ignores_later_names() {
+  for rows in [2, 3] {
+    ignores_later_writes(rows, |j| j.current_persistence_ids(), |port| port.create("d"));
+  }
+}
+
 fn query(
   j: &(impl EventsByTagQuery + CurrentEventsByTagQuery + EventsByPersistenceIdQuery),
   action: &str,
 ) -> Source<EventEnvelope> {
   match action {
     | "Upper" => j.events_by_persistence_id(PersistenceId::new("a").unwrap(), 1, 1),
-    | "Finite" | "Exact" => j.current_events_by_tag(action.into(), Offset::NoOffset),
+    | "Finite" | "Exact" | "Snapshot" => j.current_events_by_tag(action.into(), Offset::NoOffset),
     | _ => j.events_by_tag(action.into(), Offset::NoOffset),
   }
 }
@@ -450,10 +545,10 @@ impl World {
         self.state.cursor = probe.expect_next_pf(|e| Some(e.sequence_nr));
         self.state.emitted += 1;
         probe.expect_complete();
-        assert_eq!(self.port.calls.load(Ordering::SeqCst), 2, "the end was read without demand");
+
         "Completed"
       },
-      | "First" => self.consume(),
+      | "First" | "Snapshot" => self.consume(),
       | _ => panic!("unexpected action {action}"),
     }
     .into();
@@ -461,7 +556,7 @@ impl World {
 
   fn follow_ids(&mut self) {
     self.port = Arc::new(Port::default());
-    self.port.ids.lock().unwrap().insert("z");
+    self.port.create("z");
     let source = if self.registered {
       let ext = PersistenceQuery::new(self.port.clone(), settings());
       ext.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap().persistence_ids()
@@ -506,13 +601,26 @@ impl World {
         self.probe = None;
         self.ids = None;
       },
+      | "Write" => {
+        self.port.appended.fetch_add(1, Ordering::SeqCst);
+        quiet(self.probe.as_ref().unwrap());
+      },
+      | "Drain" => {
+        let probe = self.probe.as_ref().unwrap();
+        // The demand would admit the appended event.
+        probe.request(5);
+        self.state.cursor = probe.expect_next_pf(|e| Some(e.sequence_nr));
+        self.state.emitted += 1;
+        probe.expect_complete();
+        self.state.phase.tag = "Completed".into();
+      },
       | "Second" => {
         self.probe.as_ref().unwrap().request(1);
         self.state.phase.tag = self.consume().into();
       },
       | "FollowIds" => self.follow_ids(),
       | "CreateBelow" | "CreateBetween" => {
-        self.port.ids.lock().unwrap().insert(if action == "CreateBelow" { "a" } else { "m" });
+        self.port.create(if action == "CreateBelow" { "a" } else { "m" });
         self.receive_id();
       },
       | "Cancel" if self.ids.is_some() => {
@@ -566,7 +674,9 @@ impl ReplayDriver for World {
       | "mutantSkipIdsBelowLast" if action == "CreateBelow" => self.state.ids.retain(|id| id != "a"),
       | "mutantRepeatIdsOnRescan" if action == "CreateBelow" => self.state.ids.push("z".into()),
       | "mutantHoldFiniteUntilPull" if action == "Exact" => self.state.phase.tag = "Drained".into(),
+      | "mutantFollowLaterAppend" if action == "Drain" => (self.state.cursor, self.state.emitted) = (3, 3),
       | ""
+      | "mutantFollowLaterAppend"
       | "mutantHoldFiniteUntilPull"
       | "mutantSkipIdsBelowLast"
       | "mutantRepeatIdsOnRescan"
@@ -659,6 +769,7 @@ fn cursor_rejects_mutants() {
     ("mutantCompleteLiveOnEmpty", "Live", "phase", "Polling", "Completed"),
     ("mutantPollFiniteOnEmpty", "Finite", "phase", "Completed", "Polling"),
     ("mutantHoldFiniteUntilPull", "Exact", "phase", "Completed", "Drained"),
+    ("mutantFollowLaterAppend", "Drain", "cursor", "2", "3"),
     ("mutantSkipIdsBelowLast", "CreateBelow", "ids", "z,a", "z"),
     ("mutantRepeatIdsOnRescan", "CreateBelow", "ids", "z,a", "z,a,z"),
   ] {

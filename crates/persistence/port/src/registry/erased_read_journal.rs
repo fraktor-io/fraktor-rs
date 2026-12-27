@@ -19,7 +19,9 @@
 use alloc::{string::String, vec::Vec};
 
 use crate::{
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  read_journal::{
+    QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort,
+  },
   registry::RegistryFuture,
 };
 
@@ -32,22 +34,24 @@ pub trait ErasedReadJournal: Send + Sync + 'static {
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>>;
 
   /// Dispatches [`ReadJournalPort::events_by_tag`].
   fn events_by_tag_erased<'a>(
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>>;
 
   /// Dispatches [`ReadJournalPort::persistence_ids`].
   fn persistence_ids_erased<'a>(
     &'a self,
     cursor: Option<&'a str>,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>>;
+  ) -> RegistryFuture<'a, Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>>;
 
   /// Dispatches [`ReadJournalPort::durable_state_changes`].
   fn durable_state_changes_erased<'a>(
@@ -65,7 +69,7 @@ impl<J: ReadJournalPort> ErasedReadJournal for J {
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>> {
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>> {
     RegistryFuture::erase(self.events_by_persistence_id(persistence_id, from_sequence_nr, to_sequence_nr, limit))
   }
 
@@ -73,17 +77,19 @@ impl<J: ReadJournalPort> ErasedReadJournal for J {
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>> {
-    RegistryFuture::erase(self.events_by_tag(tag, offset, limit))
+  ) -> RegistryFuture<'a, Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>> {
+    RegistryFuture::erase(self.events_by_tag(tag, offset, to_offset, limit))
   }
 
   fn persistence_ids_erased<'a>(
     &'a self,
     cursor: Option<&'a str>,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
-  ) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>> {
-    RegistryFuture::erase(self.persistence_ids(cursor, limit))
+  ) -> RegistryFuture<'a, Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>> {
+    RegistryFuture::erase(self.persistence_ids(cursor, to_offset, limit))
   }
 
   fn durable_state_changes_erased<'a>(

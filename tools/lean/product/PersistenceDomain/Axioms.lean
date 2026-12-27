@@ -78,6 +78,9 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.query_exclusive_resume
 #print axioms PersistenceDomain.Proofs.query_reads_ahead_iff_finite_and_drained
 #print axioms PersistenceDomain.Proofs.query_finite_ends_after_last_row
+#print axioms PersistenceDomain.Proofs.query_upper_bound_spec
+#print axioms PersistenceDomain.Proofs.query_later_append_never_raises_bound
+#print axioms PersistenceDomain.Proofs.query_captures_bound_once
 #print axioms PersistenceDomain.Proofs.id_scan_emits_iff_fresh
 #print axioms PersistenceDomain.Proofs.id_scan_drained_iff_catalogue_read
 #print axioms PersistenceDomain.Proofs.id_scan_restarts_once_at_the_end

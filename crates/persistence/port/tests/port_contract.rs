@@ -27,7 +27,9 @@ use std::{
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  read_journal::{
+    QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort,
+  },
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry,
@@ -142,19 +144,30 @@ impl DurableStateStorePort for Offline {
 }
 
 impl ReadJournalPort for StubPlugins {
-  type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
+  type EventsByIdFuture<'a> = Ready<Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>>;
+  type EventsByTagFuture<'a> = Ready<Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>>;
+  type IdsFuture<'a> = Ready<Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>>;
   type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
 
   fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
-    ready(Ok(Vec::new()))
+    ready(Ok(QueryPage { rows: vec![], highest: 0 }))
   }
-  fn events_by_tag<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::EventsByTagFuture<'a> {
-    ready(Ok(Vec::new()))
+  fn events_by_tag<'a>(
+    &'a self,
+    _: &'a str,
+    _: &'a ReadJournalOffset,
+    _: Option<&'a ReadJournalOffset>,
+    _: usize,
+  ) -> Self::EventsByTagFuture<'a> {
+    ready(Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }))
   }
-  fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
-    ready(Ok(Vec::new()))
+  fn persistence_ids<'a>(
+    &'a self,
+    _: Option<&'a str>,
+    _: Option<&'a ReadJournalOffset>,
+    _: usize,
+  ) -> Self::IdsFuture<'a> {
+    ready(Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }))
   }
   fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
     ready(Ok(Vec::new()))
@@ -392,13 +405,13 @@ fn read_journal_allows_overlapping_queries_through_shared_lookups() {
   let offset = ReadJournalOffset::Sequence(5);
   let key = String::from("orders");
   let first = journal.events_by_persistence_id_erased(&key, 1, 9, 10);
-  let tags = journal.events_by_tag_erased(&key, &offset, 2);
-  let ids = journal.persistence_ids_erased(Some(&key), 1);
+  let tags = journal.events_by_tag_erased(&key, &offset, Some(&offset), 2);
+  let ids = journal.persistence_ids_erased(Some(&key), None, 1);
   let changes = reg.read_journal(&id).unwrap().durable_state_changes_erased(&key, &offset, 10);
   assert_eq!(immediate(changes), Ok(vec![]));
-  assert_eq!(immediate(ids), Ok(vec![]));
-  assert_eq!(immediate(tags), Ok(vec![]));
-  assert_eq!(immediate(first), Ok(vec![]));
+  assert_eq!(immediate(ids), Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }));
+  assert_eq!(immediate(tags), Ok(QueryPage { rows: vec![], highest: ReadJournalOffset::NoOffset }));
+  assert_eq!(immediate(first), Ok(QueryPage { rows: vec![], highest: 0 }));
 }
 
 #[test]

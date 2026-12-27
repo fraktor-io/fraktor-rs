@@ -17,6 +17,7 @@
 //! Replay finite read-journal queries through the typed and registry interfaces.
 
 use std::{
+  fmt::Debug,
   future::Future,
   pin::Pin,
   sync::{
@@ -28,7 +29,9 @@ use std::{
 
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  read_journal::{
+    QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort,
+  },
   registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
@@ -135,6 +138,18 @@ impl<T: Clone> Future for Page<'_, T> {
   }
 }
 
+/// A page of events or names with the position of the third and last one.
+struct Marked<'a, T, M>(Page<'a, T>, M);
+
+impl<T: Clone, M: Clone + Unpin> Future for Marked<'_, T, M> {
+  type Output = Result<QueryPage<T, M>, ReadJournalError>;
+
+  fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let page = Pin::new(&mut self.0).poll(cx);
+    page.map_ok(|rows| QueryPage { rows, highest: self.1.clone() })
+  }
+}
+
 struct Journal {
   events: [ReadJournalEnvelope; 3],
   changes: [ReadJournalChange; 3],
@@ -160,9 +175,9 @@ impl Journal {
 }
 
 impl ReadJournalPort for Journal {
-  type EventsByIdFuture<'a> = Page<'a, ReadJournalEnvelope>;
-  type EventsByTagFuture<'a> = Page<'a, ReadJournalEnvelope>;
-  type IdsFuture<'a> = Page<'a, String>;
+  type EventsByIdFuture<'a> = Marked<'a, ReadJournalEnvelope, u64>;
+  type EventsByTagFuture<'a> = Marked<'a, ReadJournalEnvelope, ReadJournalOffset>;
+  type IdsFuture<'a> = Marked<'a, String, ReadJournalOffset>;
   type ChangesFuture<'a> = Page<'a, ReadJournalChange>;
 
   fn events_by_persistence_id<'a>(
@@ -172,20 +187,28 @@ impl ReadJournalPort for Journal {
     high: u64,
     limit: usize,
   ) -> Self::EventsByIdFuture<'a> {
-    self.page(&self.events, Filter::Range(id, low, high), limit)
+    Marked(self.page(&self.events, Filter::Range(id, low, high), limit), 3)
   }
 
   fn events_by_tag<'a>(
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to: Option<&'a ReadJournalOffset>,
     limit: usize,
   ) -> Self::EventsByTagFuture<'a> {
-    self.page(&self.events, Filter::Tag(tag, offset), limit)
+    assert_eq!(to, None);
+    Marked(self.page(&self.events, Filter::Tag(tag, offset), limit), ReadJournalOffset::Sequence(3))
   }
 
-  fn persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a> {
-    self.page(&self.ids, Filter::Ids(cursor), limit)
+  fn persistence_ids<'a>(
+    &'a self,
+    cursor: Option<&'a str>,
+    to: Option<&'a ReadJournalOffset>,
+    limit: usize,
+  ) -> Self::IdsFuture<'a> {
+    assert_eq!(to, None);
+    Marked(self.page(&self.ids, Filter::Ids(cursor), limit), ReadJournalOffset::Sequence(3))
   }
 
   fn durable_state_changes<'a>(
@@ -226,8 +249,10 @@ struct Output {
   result: String,
 }
 
-fn events(rows: Vec<ReadJournalEnvelope>) -> Vec<u64> {
-  rows
+fn events<M: PartialEq + Debug>(page: QueryPage<ReadJournalEnvelope, M>, highest: M) -> Vec<u64> {
+  assert_eq!(page.highest, highest, "page.highest");
+  page
+    .rows
     .into_iter()
     .map(|row| {
       assert_eq!(row, event(row.sequence_nr), "page.envelope");
@@ -254,14 +279,14 @@ impl Route {
         } else {
           self.run(journal.events_by_persistence_id(&id, low, high, limit))
         }
-        .map(events)
+        .map(|page| events(page, 3))
       },
       | "tag" | "invalid" => if self.registry {
-        self.run(lookup(journal).events_by_tag_erased(&tag, &offset, limit))
+        self.run(lookup(journal).events_by_tag_erased(&tag, &offset, None, limit))
       } else {
-        self.run(journal.events_by_tag(&tag, &offset, limit))
+        self.run(journal.events_by_tag(&tag, &offset, None, limit))
       }
-      .map(events),
+      .map(|page| events(page, ReadJournalOffset::Sequence(3))),
       | "changes" => {
         let rows = if self.registry {
           self.run(lookup(journal).durable_state_changes_erased(&tag, &offset, limit))
@@ -281,11 +306,12 @@ impl Route {
       | "ids" => {
         let cursor = low.checked_sub(1).map(|i| IDS[usize::try_from(i).unwrap()].to_owned());
         let ids = if self.registry {
-          self.run(lookup(journal).persistence_ids_erased(cursor.as_deref(), limit))
+          self.run(lookup(journal).persistence_ids_erased(cursor.as_deref(), None, limit))
         } else {
-          self.run(journal.persistence_ids(cursor.as_deref(), limit))
+          self.run(journal.persistence_ids(cursor.as_deref(), None, limit))
         }?;
-        Ok(ids.iter().map(|id| u64::try_from(IDS.iter().position(|s| s == id).unwrap() + 1).unwrap()).collect())
+        assert_eq!(ids.highest, ReadJournalOffset::Sequence(3), "page.highest");
+        Ok(ids.rows.iter().map(|id| u64::try_from(IDS.iter().position(|s| s == id).unwrap() + 1).unwrap()).collect())
       },
       | other => panic!("unknown query {other}"),
     }
@@ -319,9 +345,9 @@ impl Subjected {
     self.journal.delayed = Some(Delayed::default());
     let offset = ReadJournalOffset::NoOffset;
     if route.registry {
-      route.interrupt(lookup(&self.journal).events_by_tag_erased("red", &offset, 1), &self.signal);
+      route.interrupt(lookup(&self.journal).events_by_tag_erased("red", &offset, None, 1), &self.signal);
     } else {
-      route.interrupt(self.journal.events_by_tag("red", &offset, 1), &self.signal);
+      route.interrupt(self.journal.events_by_tag("red", &offset, None, 1), &self.signal);
     }
     assert_eq!(self.signal.0.load(Ordering::Relaxed), 0, "cancel.wakes");
   }

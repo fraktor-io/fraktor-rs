@@ -26,7 +26,7 @@ use fraktor_persistence_port::{
 use fraktor_stream_kernel::kernel::sync::Arc;
 
 use crate::{
-  read_journal::{Pages, Rows},
+  read_journal::{Pages, Rows, Upper},
   ReadJournal, ReadJournalSettings,
 };
 
@@ -58,16 +58,22 @@ impl<P: ReadJournalPort> Pages for PortReadJournal<P> {
     self.settings
   }
 
-  async fn by_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Rows<ReadJournalEnvelope> {
+  async fn by_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Rows<ReadJournalEnvelope, u64> {
     self.port.events_by_persistence_id(id, from, to, limit).await
   }
 
-  async fn by_tag(&self, tag: &str, offset: &ReadJournalOffset, limit: usize) -> Rows<ReadJournalEnvelope> {
-    self.port.events_by_tag(tag, offset, limit).await
+  async fn by_tag(
+    &self,
+    tag: &str,
+    offset: &ReadJournalOffset,
+    to: Upper<'_>,
+    limit: usize,
+  ) -> Rows<ReadJournalEnvelope> {
+    self.port.events_by_tag(tag, offset, to, limit).await
   }
 
-  async fn ids(&self, cursor: Option<&str>, limit: usize) -> Rows<String> {
-    self.port.persistence_ids(cursor, limit).await
+  async fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> Rows<String> {
+    self.port.persistence_ids(cursor, to, limit).await
   }
 }
 
@@ -91,15 +97,21 @@ impl<R: PersistencePluginRegistry> Pages for RegistryReadJournal<R> {
     self.settings
   }
 
-  async fn by_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Rows<ReadJournalEnvelope> {
+  async fn by_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Rows<ReadJournalEnvelope, u64> {
     self.plugin()?.events_by_persistence_id_erased(id, from, to, limit).await
   }
 
-  async fn by_tag(&self, tag: &str, offset: &ReadJournalOffset, limit: usize) -> Rows<ReadJournalEnvelope> {
-    self.plugin()?.events_by_tag_erased(tag, offset, limit).await
+  async fn by_tag(
+    &self,
+    tag: &str,
+    offset: &ReadJournalOffset,
+    to: Upper<'_>,
+    limit: usize,
+  ) -> Rows<ReadJournalEnvelope> {
+    self.plugin()?.events_by_tag_erased(tag, offset, to, limit).await
   }
 
-  async fn ids(&self, cursor: Option<&str>, limit: usize) -> Rows<String> {
-    self.plugin()?.persistence_ids_erased(cursor, limit).await
+  async fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> Rows<String> {
+    self.plugin()?.persistence_ids_erased(cursor, to, limit).await
   }
 }

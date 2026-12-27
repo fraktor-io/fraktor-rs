@@ -20,7 +20,7 @@ use alloc::{collections::VecDeque, string::String, vec::Vec};
 use core::future::Future;
 
 use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
-use fraktor_persistence_port::read_journal::{ReadJournalEnvelope, ReadJournalError, ReadJournalOffset};
+use fraktor_persistence_port::read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset};
 use fraktor_stream_kernel::kernel::dsl::Source;
 
 use crate::{
@@ -33,26 +33,34 @@ use crate::{
 /// Marker for a plugin implementing any subset of the query capabilities.
 pub trait ReadJournal {}
 
-pub(crate) type Rows<T> = Result<Vec<T>, ReadJournalError>;
+pub(crate) type Rows<T, M = ReadJournalOffset> = Result<QueryPage<T, M>, ReadJournalError>;
+pub(crate) type Upper<'a> = Option<&'a ReadJournalOffset>;
 
 pub(crate) trait Pages: ReadJournal + Clone + Send + Sync + 'static {
   fn settings(&self) -> ReadJournalSettings;
-  fn by_id(&self, id: &str, from: u64, to: u64, limit: usize)
-    -> impl Future<Output = Rows<ReadJournalEnvelope>> + Send;
+  fn by_id(
+    &self,
+    id: &str,
+    from: u64,
+    to: u64,
+    limit: usize,
+  ) -> impl Future<Output = Rows<ReadJournalEnvelope, u64>> + Send;
   fn by_tag(
     &self,
     tag: &str,
     offset: &ReadJournalOffset,
+    to: Upper<'_>,
     limit: usize,
   ) -> impl Future<Output = Rows<ReadJournalEnvelope>> + Send;
-  fn ids(&self, cursor: Option<&str>, limit: usize) -> impl Future<Output = Rows<String>> + Send;
+  fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> impl Future<Output = Rows<String>> + Send;
 }
 
 fn invalid() -> ReadJournalError {
   ReadJournalError::InvalidOffset("read journal returned a non-advancing or out-of-range row".into())
 }
 
-/// Queries whose rows arrive in cursor order resume after the last delivered one.
+/// Queries whose rows arrive in cursor order resume after the last delivered one. The
+/// second half is the upper bound, which belongs to one materialization.
 macro_rules! resume_after {
   ($($cursor:ty),*) => {$(
     impl Resume for $cursor {
@@ -65,26 +73,38 @@ macro_rules! resume_after {
   )*};
 }
 
-resume_after!(u64, Offset, Option<PersistenceId>);
+type Bound = Option<ReadJournalOffset>;
+
+resume_after!((u64, u64), (Offset, Bound), (Option<PersistenceId>, Bound));
+
+/// Keeps the bound of the first page of a finite query. A row needs a position to be bounded by.
+fn capture<T>(bound: Bound, page: &QueryPage<T, ReadJournalOffset>, live: bool) -> Result<Bound, ReadJournalError> {
+  if !page.rows.is_empty() && page.highest == ReadJournalOffset::NoOffset {
+    return Err(invalid());
+  }
+  Ok(if QueryCursor::captures_bound(bound.is_some(), live) { Some(page.highest.clone()) } else { bound })
+}
 
 fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -> Source<EventEnvelope> {
   if !QueryCursor::in_range(from, to, to) {
     return Source::from_vec(Vec::new());
   }
-  source(from, live, port.settings(), move |mut next, limit| {
+  source((from, to), live, port.settings(), move |(mut next, to), limit| {
     let (p, id) = (port.clone(), id.clone());
     async move {
-      let rows = p.by_id(id.as_str(), next, to, limit).await?;
-      rows
+      let page = p.by_id(id.as_str(), next, to, limit).await?;
+      let to = QueryCursor::upper_bound(to, page.highest, live);
+      page
+        .rows
         .into_iter()
         .map(|row| {
           let row = EventEnvelope::try_from(row)?;
-          if row.persistence_id != id || !QueryCursor::in_range(next, row.sequence_nr, to) {
+          if row.persistence_id != id || !QueryCursor::in_range(next, row.sequence_nr, to.min(page.highest)) {
             return Err(invalid());
           }
           next = row.sequence_nr.saturating_add(1);
           let upper = row.sequence_nr == to;
-          Ok((row, next, upper))
+          Ok((row, (next, to), upper))
         })
         .collect()
     }
@@ -92,13 +112,16 @@ fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -
 }
 
 fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<EventEnvelope> {
-  source(offset, live, port.settings(), move |mut previous, limit| {
+  source((offset, None), live, port.settings(), move |(mut previous, bound), limit| {
     let (p, tag) = (port.clone(), tag.clone());
     async move {
       let raw = ReadJournalOffset::from(previous);
       previous = Offset::try_from(raw.clone())?;
-      let rows = p.by_tag(&tag, &raw, limit).await?;
-      rows
+      let page = p.by_tag(&tag, &raw, bound.as_ref(), limit).await?;
+      let bound = capture(bound, &page, live)?;
+      let last = bound.clone().map(Offset::try_from).transpose()?;
+      page
+        .rows
         .into_iter()
         .map(|row| {
           let row = EventEnvelope::try_from(row)?;
@@ -108,11 +131,13 @@ fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<
             row.offset != Offset::NoOffset,
             previous < row.offset,
             opaque,
-          ) {
+          ) || last.as_ref().is_some_and(|last| row.offset > *last)
+          {
             return Err(invalid());
           }
           previous = row.offset.clone();
-          Ok((row, previous.clone(), false))
+          let upper = last.as_ref() == Some(&previous);
+          Ok((row, (previous.clone(), bound.clone()), upper))
         })
         .collect()
     }
@@ -122,11 +147,13 @@ fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<
 /// Lexical pagination, for the finite query only. A live query must also find a name
 /// created below the last one.
 fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
-  source(None::<PersistenceId>, false, port.settings(), move |mut cursor, limit| {
+  source((None::<PersistenceId>, None), false, port.settings(), move |(mut cursor, bound), limit| {
     let p = port.clone();
     async move {
-      let rows = p.ids(cursor.as_ref().map(PersistenceId::as_str), limit).await?;
-      rows
+      let page = p.ids(cursor.as_ref().map(PersistenceId::as_str), bound.as_ref(), limit).await?;
+      let bound = capture(bound, &page, false)?;
+      page
+        .rows
         .into_iter()
         .map(|name| {
           let id = PersistenceId::new(name).ok_or_else(invalid)?;
@@ -134,7 +161,7 @@ fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
             return Err(invalid());
           }
           cursor = Some(id.clone());
-          Ok((id, cursor.clone(), false))
+          Ok((id, (cursor.clone(), bound.clone()), false))
         })
         .collect()
     }
@@ -154,7 +181,7 @@ async fn discover<P: Pages>(port: P, delivered: DeliveredIds, limit: usize) -> P
   let mut wrapped = origin.is_none();
   let mut scan = origin.clone();
   loop {
-    let names = port.ids(scan.as_ref().map(PersistenceId::as_str), limit).await?;
+    let names = port.ids(scan.as_ref().map(PersistenceId::as_str), None, limit).await?.rows;
     let rows = names.len();
     let mut fresh = VecDeque::new();
     for name in names {
@@ -196,11 +223,11 @@ macro_rules! query {
 query!(EventsByPersistenceIdQuery, events_by_persistence_id, by_id(true), EventEnvelope,
   "Follow an inclusive sequence range until its upper bound.", id: PersistenceId, from: u64, to: u64);
 query!(CurrentEventsByPersistenceIdQuery, current_events_by_persistence_id, by_id(false), EventEnvelope,
-  "Read the current inclusive sequence range.", id: PersistenceId, from: u64, to: u64);
+  "Read the inclusive sequence range up to the highest number stored when the first page is read.", id: PersistenceId, from: u64, to: u64);
 query!(EventsByTagQuery, events_by_tag, by_tag(true), EventEnvelope,
   "Follow tagged events after the supplied offset.", tag: String, offset: Offset);
 query!(CurrentEventsByTagQuery, current_events_by_tag, by_tag(false), EventEnvelope,
-  "Read current tagged events after the supplied offset.", tag: String, offset: Offset);
+  "Read tagged events after the supplied offset that are stored when the first page is read.", tag: String, offset: Offset);
 query!(
   PersistenceIdsQuery,
   persistence_ids,
@@ -213,5 +240,5 @@ query!(
   current_persistence_ids,
   current_ids,
   PersistenceId,
-  "Read current persistence identifiers."
+  "Read the persistence identifiers that exist when the first page is read."
 );

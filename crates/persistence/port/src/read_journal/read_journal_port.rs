@@ -19,7 +19,7 @@
 use alloc::{string::String, vec::Vec};
 
 use crate::{
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
+  read_journal::{QueryPage, ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
   PortFuture,
 };
 
@@ -27,15 +27,16 @@ use crate::{
 /// Each future starts on its first poll and resolves to one finite page or an error.
 pub trait ReadJournalPort: Send + Sync + 'static {
   /// Result of [`Self::events_by_persistence_id`].
-  type EventsByIdFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalEnvelope>, ReadJournalError>> + 'a
+  type EventsByIdFuture<'a>: PortFuture<Output = Result<QueryPage<ReadJournalEnvelope, u64>, ReadJournalError>> + 'a
   where
     Self: 'a;
   /// Result of [`Self::events_by_tag`].
-  type EventsByTagFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalEnvelope>, ReadJournalError>> + 'a
+  type EventsByTagFuture<'a>: PortFuture<Output = Result<QueryPage<ReadJournalEnvelope, ReadJournalOffset>, ReadJournalError>>
+    + 'a
   where
     Self: 'a;
   /// Result of [`Self::persistence_ids`].
-  type IdsFuture<'a>: PortFuture<Output = Result<Vec<String>, ReadJournalError>> + 'a
+  type IdsFuture<'a>: PortFuture<Output = Result<QueryPage<String, ReadJournalOffset>, ReadJournalError>> + 'a
   where
     Self: 'a;
   /// Result of [`Self::durable_state_changes`].
@@ -52,16 +53,25 @@ pub trait ReadJournalPort: Send + Sync + 'static {
     limit: usize,
   ) -> Self::EventsByIdFuture<'a>;
 
-  /// Queries up to `limit` events matching `tag` strictly after `offset`.
+  /// Queries up to `limit` events matching `tag` strictly after `offset` and up to `to_offset`, inclusive.
   fn events_by_tag<'a>(
     &'a self,
     tag: &'a str,
     offset: &'a ReadJournalOffset,
+    to_offset: Option<&'a ReadJournalOffset>,
     limit: usize,
   ) -> Self::EventsByTagFuture<'a>;
 
   /// Queries up to `limit` persistence identifiers strictly after `cursor`, if provided.
-  fn persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>;
+  ///
+  /// `cursor` follows the order of the names. `to_offset` follows the order of their creation and
+  /// leaves out every name first stored after that position, wherever it sorts.
+  fn persistence_ids<'a>(
+    &'a self,
+    cursor: Option<&'a str>,
+    to_offset: Option<&'a ReadJournalOffset>,
+    limit: usize,
+  ) -> Self::IdsFuture<'a>;
 
   /// Queries up to `limit` durable state upserts and deletions for `tag` strictly after `offset`.
   fn durable_state_changes<'a>(
