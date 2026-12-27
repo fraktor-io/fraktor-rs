@@ -1,0 +1,30 @@
+{
+  "spec": "crates/cluster/domain/specs/interface/member_status_contract.qnt",
+  "source": "tools/cluster-domain-replay/tests/quint_replays/member_status_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-cluster-domain",
+  "target_files": [
+    "crates/cluster/domain/src/member.rs",
+    "crates/cluster/domain/src/member/age_comparison.rs",
+    "crates/cluster/domain/src/member/member_status.rs",
+    "crates/cluster/domain/src/member/merge_comparison.rs",
+    "crates/cluster/domain/src/member/node_uid.rs",
+    "crates/cluster/domain/src/member/up_number.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "cluster-member-status-removed-rises-negative",
+    "cluster-member-status-not-up-is-oldest-negative",
+    "cluster-member-status-merge-forgets-down-negative",
+    "cluster-member-status-merge-goes-back-negative",
+    "cluster-member-status-age-by-uid-negative",
+    "cluster-member-status-age-across-data-centers-negative",
+    "cluster-member-status-unsigned-uid-negative"
+  ],
+  "manifest": "tools/cluster-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "member_status_mbt::members_follow_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Cluster domain MBT"
+}

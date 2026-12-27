@@ -628,6 +628,23 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::from(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::InvalidStatusTransitionError::to(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::Member::app_version(&self) -> &AppVersion	stored-value
+pub const fn fraktor_cluster_domain::member::Member::data_center(&self) -> &DataCenter	stored-value
+pub const fn fraktor_cluster_domain::member::Member::new(node: N, roles: Roles, app_version: AppVersion) -> Self	data-value
+pub const fn fraktor_cluster_domain::member::Member::node(&self) -> &N	stored-value
+pub const fn fraktor_cluster_domain::member::Member::roles(&self) -> &Roles	stored-value
+pub const fn fraktor_cluster_domain::member::Member::status(&self) -> MemberStatus	stored-value
+pub const fn fraktor_cluster_domain::member::Member::up_number(&self) -> Option<UpNumber>	stored-value
+pub const fn fraktor_cluster_domain::member::MemberStatus::can_become(self, next: Self) -> bool	cluster-member-transition
+pub const fn fraktor_cluster_domain::member::MemberStatus::merge_priority(self) -> u8	cluster-member-merge
+pub const fn fraktor_cluster_domain::member::NodeUid::bits(self) -> u64	cluster-node-order
+pub const fn fraktor_cluster_domain::member::NodeUid::compare_nodes(address: Ordering, this: Self, other: Self) -> Ordering	cluster-node-order
+pub const fn fraktor_cluster_domain::member::NodeUid::new(bits: u64) -> Self	cluster-node-order
+pub const fn fraktor_cluster_domain::member::Roles::data_center(&self) -> &DataCenter	stored-value
+pub const fn fraktor_cluster_domain::member::UpNumber::get(self) -> u32	stored-value
+pub const fn fraktor_cluster_domain::member::UpNumber::new(value: u32) -> Option<Self>	cluster-up-number
 pub const fn fraktor_config_domain::resolve::CycleCut::cut(&mut self, place: usize)	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::end_visit(&mut self, place: usize) -> bool	config-resolve-domain
 pub const fn fraktor_config_domain::resolve::CycleCut::new() -> Self	config-resolve-domain
@@ -2218,6 +2235,9 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
+pub const fraktor_cluster_domain::member::DataCenter::DEFAULT_NAME: &'static str	data-value
+pub const fraktor_cluster_domain::member::Roles::DATA_CENTER_PREFIX: &'static str	data-value
+pub const fraktor_cluster_domain::member::UpNumber::MAX: Self	cluster-up-number
 pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
@@ -2579,6 +2599,8 @@ pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
+pub enum fraktor_cluster_domain::app_version::AppVersionError	data-value
+pub enum fraktor_cluster_domain::member::MemberStatus	data-value
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
@@ -5353,6 +5375,22 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&sel
 pub fn fraktor_actor_typed_domain::routing::HashRingUpdate::between<P: PartialEq>(current: &[P], updated: &[P]) -> Self	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_cluster_domain::app_version::AppVersion::as_str(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::app_version::AppVersion::compare(&self, other: &Self) -> Ordering	cluster-app-version-order
+pub fn fraktor_cluster_domain::app_version::AppVersion::parse(text: &str) -> Result<Self, AppVersionError>	cluster-app-version-parse
+pub fn fraktor_cluster_domain::member::DataCenter::as_str(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::member::DataCenter::new(name: impl Into<Arc<str>>) -> Self	data-value
+pub fn fraktor_cluster_domain::member::Member::copy_status(&self, status: MemberStatus) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::Member::copy_up(&self, up_number: UpNumber) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::Member::has_role(&self, role: &str) -> bool	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Member::highest_priority(first: Self, second: Self) -> Result<Self, DifferentDataCenters>	cluster-member-merge
+pub fn fraktor_cluster_domain::member::Member::is_older_than(&self, other: &Self) -> Result<bool, DifferentDataCenters>	cluster-member-age
+pub fn fraktor_cluster_domain::member::MemberStatus::change_to(self, next: Self) -> Result<Self, InvalidStatusTransitionError>	cluster-member-transition
+pub fn fraktor_cluster_domain::member::NodeKey::compare_address(&self, other: &Self) -> Ordering	cluster-node-order
+pub fn fraktor_cluster_domain::member::ReservedRoleError::role(&self) -> &str	stored-value
+pub fn fraktor_cluster_domain::member::Roles::contains(&self, role: &str) -> bool	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Roles::iter(&self) -> impl Iterator<Item = & str>	cluster-member-roles
+pub fn fraktor_cluster_domain::member::Roles::new<R: Into<Arc<str>>>(roles: impl IntoIterator<Item = R>, data_center: DataCenter) -> Result<Self, ReservedRoleError>	cluster-member-roles
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
@@ -9346,6 +9384,18 @@ pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-g
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Keep	typed-pool-router
 pub fraktor_actor_typed_domain::routing::HashRingUpdate::Rebuild	typed-pool-router
+pub fraktor_cluster_domain::app_version::AppVersionError::Empty	data-value
+pub fraktor_cluster_domain::app_version::AppVersionError::InvalidNumber	data-value
+pub fraktor_cluster_domain::app_version::AppVersionError::UnsupportedParts	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Down	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Exiting	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Joining	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Leaving	data-value
+pub fraktor_cluster_domain::member::MemberStatus::PreparingForShutdown	data-value
+pub fraktor_cluster_domain::member::MemberStatus::ReadyForShutdown	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Removed	data-value
+pub fraktor_cluster_domain::member::MemberStatus::Up	data-value
+pub fraktor_cluster_domain::member::MemberStatus::WeaklyUp	data-value
 pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain
@@ -11202,6 +11252,8 @@ pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_cluster_domain::app_version	namespace
+pub mod fraktor_cluster_domain::member	namespace
 pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
@@ -11943,6 +11995,15 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_cluster_domain::app_version::AppVersion	data-value
+pub struct fraktor_cluster_domain::member::DataCenter	data-value
+pub struct fraktor_cluster_domain::member::DifferentDataCenters	data-value
+pub struct fraktor_cluster_domain::member::InvalidStatusTransitionError	data-value
+pub struct fraktor_cluster_domain::member::Member<N>	data-value
+pub struct fraktor_cluster_domain::member::NodeUid	data-value
+pub struct fraktor_cluster_domain::member::ReservedRoleError	data-value
+pub struct fraktor_cluster_domain::member::Roles	data-value
+pub struct fraktor_cluster_domain::member::UpNumber	data-value
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
@@ -12905,6 +12966,7 @@ pub trait fraktor_actor_typed::internal::timer::TimerSchedulerImpl<T: 'static>: 
 pub trait fraktor_actor_typed::logging::ActorLogger	gap-actor-event
 pub trait fraktor_actor_typed::logging::LoggerOps: ActorLogger	typed-log-is-enabled-for-classic-level-code
 pub trait fraktor_actor_typed::scheduler::Scheduler: Sealed + TypedSchedulerOps + Send + Sync	gap-typed-runtime
+pub trait fraktor_cluster_domain::member::NodeKey: Ord + Clone	data-value
 pub trait fraktor_coordination::lease::Lease: Send + Sync	coordination-lease
 pub trait fraktor_edge_port::EdgeClockPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeCodecPort	edge-port-dto

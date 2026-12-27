@@ -1,0 +1,22 @@
+{
+  "spec": "crates/cluster/domain/specs/interface/member_status_contract.qnt",
+  "source": "tools/cluster-domain-replay/tests/quint_replays/member_status_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-cluster-domain",
+  "target_files": [
+    "crates/cluster/domain/src/member.rs",
+    "crates/cluster/domain/src/member/age_comparison.rs",
+    "crates/cluster/domain/src/member/member_status.rs",
+    "crates/cluster/domain/src/member/merge_comparison.rs",
+    "crates/cluster/domain/src/member/node_uid.rs",
+    "crates/cluster/domain/src/member/up_number.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/cluster-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "member_status_mbt::an_unsigned_uid_diverges",
+  "job": "quint",
+  "step": "Cluster domain MBT"
+}

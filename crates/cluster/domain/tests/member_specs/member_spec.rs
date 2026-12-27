@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The transitions, the age and the priority of `Member.scala`, which has no spec of its own.
+
+use fraktor_cluster_domain::{
+  app_version::AppVersion,
+  member::{
+    DataCenter, DifferentDataCenters, Member,
+    MemberStatus::{self, *},
+    NodeUid, Roles, UpNumber,
+  },
+};
+
+use crate::support::{joining, node, with_status, Node};
+
+const ALL: [MemberStatus; 9] =
+  [Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed, PreparingForShutdown, ReadyForShutdown];
+
+fn number(value: u32) -> UpNumber {
+  UpNumber::new(value).expect("a number of a member")
+}
+
+fn member(port: u16) -> Member<Node> {
+  joining(node("host", port, 0), "default")
+}
+
+/// Lines 301-311, all 81 pairs.
+#[test]
+fn a_status_changes_only_as_the_table_allows() {
+  let allowed: [(MemberStatus, &[MemberStatus]); 9] = [
+    (Joining, &[WeaklyUp, Up, Leaving, Down, Removed]),
+    (WeaklyUp, &[Up, Leaving, Down, Removed]),
+    (Up, &[Leaving, Down, Removed, PreparingForShutdown]),
+    (Leaving, &[Exiting, Down, Removed]),
+    (Down, &[Removed]),
+    (Exiting, &[Removed, Down]),
+    (PreparingForShutdown, &[ReadyForShutdown, Removed, Leaving, Down]),
+    (ReadyForShutdown, &[Removed, Leaving, Down]),
+    (Removed, &[]),
+  ];
+  for (from, targets) in allowed {
+    let member = with_status(&member(1), from);
+    for to in ALL {
+      assert_eq!(from.can_become(to), targets.contains(&to), "{from:?} -> {to:?}");
+      match member.copy_status(to) {
+        | Ok(changed) => {
+          assert!(from == to || targets.contains(&to), "{from:?} -> {to:?}");
+          assert_eq!(changed.status(), to);
+        },
+        | Err(refused) => {
+          assert!(from != to && !targets.contains(&to), "{from:?} -> {to:?}");
+          assert_eq!((refused.from(), refused.to()), (from, to));
+        },
+      }
+    }
+  }
+}
+
+/// Lines 103-105.
+#[test]
+fn a_member_comes_up_with_its_number() {
+  let up = member(1).copy_up(number(3)).unwrap();
+  assert_eq!((up.status(), up.up_number()), (Up, Some(number(3))));
+  let again = up.copy_up(number(4)).unwrap();
+  assert_eq!((again.status(), again.up_number()), (Up, Some(number(4))), "a member that is up takes the new number");
+  let refused = with_status(&member(1), Down).copy_up(number(3)).unwrap_err();
+  assert_eq!((refused.from(), refused.to()), (Down, Up));
+  assert_eq!(refused.to_string(), "Invalid member status transition [ Down -> Up]");
+}
+
+/// Line 121: `Int.MaxValue` is the number of a member that is not up.
+#[test]
+fn the_number_of_a_member_that_is_not_up_is_no_number() {
+  assert_eq!(UpNumber::new(i32::MAX as u32), None);
+  assert_eq!(UpNumber::new(i32::MAX as u32 - 1), Some(UpNumber::MAX));
+  assert_eq!(UpNumber::new(0).map(UpNumber::get), Some(0));
+}
+
+/// Lines 83-92.
+#[test]
+fn the_older_member_has_the_lower_number_and_then_the_lower_address() {
+  let (first, second) = (member(1), member(2));
+  let up = |member: &Member<Node>, value| member.copy_up(number(value)).unwrap();
+  let last = UpNumber::MAX.get();
+  let cases = [
+    (up(&second, 1), up(&first, 2), true),
+    (up(&second, 2), up(&first, 1), false),
+    (up(&first, 2), up(&second, 2), true),
+    (up(&second, 2), up(&first, 2), false),
+    (up(&second, last), first.clone(), true),
+    (first.clone(), up(&second, last), false),
+    (first.clone(), second.clone(), true),
+    (second, first, false),
+  ];
+  for (a, b, older) in cases {
+    assert_eq!(a.is_older_than(&b), Ok(older), "{a:?} and {b:?}");
+  }
+}
+
+#[test]
+fn two_incarnations_of_a_node_have_the_same_age() {
+  let (old, new) = (joining(node("host", 1, -3), "default"), joining(node("host", 1, 5), "default"));
+  assert_eq!(old.is_older_than(&new), Ok(false));
+  assert_eq!(new.is_older_than(&old), Ok(false));
+}
+
+/// Lines 84-87.
+#[test]
+fn members_of_different_data_centers_have_no_common_age() {
+  let (here, there) = (member(1), joining(node("host", 2, 0), "dc2"));
+  assert_eq!(here.is_older_than(&there), Err(DifferentDataCenters));
+  assert_eq!(Member::highest_priority(here.clone(), there.clone()), Err(DifferentDataCenters));
+  let up = there.copy_status(Up).unwrap();
+  assert_eq!(Member::highest_priority(here, up).map(|kept| kept.status()), Ok(Up), "the status decides alone");
+}
+
+/// Lines 205-228, all 81 pairs. The list has the status that a merge drops first.
+#[test]
+fn a_merge_keeps_the_status_that_is_further_along() {
+  let order = [Joining, WeaklyUp, Up, PreparingForShutdown, Leaving, Exiting, Down, ReadyForShutdown, Removed];
+  for (first_place, first) in order.into_iter().enumerate() {
+    for (second_place, second) in order.into_iter().enumerate() {
+      let kept =
+        Member::highest_priority(with_status(&member(1), first), with_status(&member(1), second)).unwrap().status();
+      assert_eq!(kept, order[first_place.max(second_place)], "{first:?} and {second:?}");
+    }
+  }
+}
+
+/// Lines 206-208.
+#[test]
+fn a_merge_keeps_the_older_view_of_one_status() {
+  let (older, younger) = (member(1).copy_up(number(1)).unwrap(), member(1).copy_up(number(2)).unwrap());
+  for (a, b) in [(&older, &younger), (&younger, &older)] {
+    assert_eq!(Member::highest_priority(a.clone(), b.clone()).unwrap().up_number(), Some(number(1)));
+  }
+}
+
+/// `ClusterSettings.scala:163-169`.
+#[test]
+fn the_roles_name_the_data_center() {
+  let roles = Roles::new(["backend", "a"], DataCenter::new("east")).unwrap();
+  assert_eq!(roles.iter().collect::<Vec<_>>(), ["a", "backend", "dc-east"]);
+  let member = Member::new(node("host", 1, 0), roles, AppVersion::parse("1.2").unwrap());
+  assert!(member.has_role("backend") && member.has_role("dc-east") && !member.has_role("frontend"));
+  assert_eq!(member.data_center().as_str(), "east");
+  assert_eq!(member.app_version().as_str(), "1.2");
+  assert_eq!(Roles::default().iter().collect::<Vec<_>>(), ["dc-default"]);
+  assert_eq!(Roles::default().data_center(), &DataCenter::default());
+  let refused = Roles::new(["a", "dc-west"], DataCenter::default()).unwrap_err();
+  assert_eq!(refused.role(), "dc-west");
+}
+
+#[test]
+fn a_uid_keeps_its_bits_and_is_signed() {
+  for bits in [0, 1, i64::MAX as u64, 1 << 63, u64::MAX] {
+    assert_eq!(NodeUid::new(bits).bits(), bits);
+  }
+  assert!(NodeUid::new(u64::MAX) < NodeUid::new(0));
+  assert!(NodeUid::new(1 << 63) < NodeUid::new(i64::MAX as u64));
+}

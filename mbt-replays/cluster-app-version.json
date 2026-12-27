@@ -1,0 +1,23 @@
+{
+  "spec": "crates/cluster/domain/specs/interface/app_version_contract.qnt",
+  "source": "tools/cluster-domain-replay/tests/quint_replays/app_version_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-cluster-domain",
+  "target_files": [
+    "crates/cluster/domain/src/app_version.rs",
+    "crates/cluster/domain/src/app_version/version_parser.rs",
+    "crates/cluster/domain/src/app_version/version_parts.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "cluster-app-version-milestone-is-newer-negative",
+    "cluster-app-version-commits-as-text-negative",
+    "cluster-app-version-four-parts-negative"
+  ],
+  "manifest": "tools/cluster-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "app_version_mbt::versions_follow_every_run_and_random_walks",
+  "job": "quint",
+  "step": "Cluster domain MBT"
+}

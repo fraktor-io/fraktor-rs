@@ -709,6 +709,117 @@
     ],
     "scope": "\u4e26\u884c\u547c\u3073\u51fa\u3057\u3067\u540c\u3058\u578b\u4ed8\u304d\u30a2\u30c0\u30d7\u30bf\u3092\u8fd4\u3057\u3001\u30a2\u30c0\u30d7\u30bf\u306e\u7834\u68c4\u3068\u30af\u30e9\u30b7\u30c3\u30af\u7cfb\u306e\u7d42\u4e86\u3092\u533a\u5225\u3059\u308b\u3002"
   },
+  "cluster-app-version-order": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_number_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#numbers_without_a_sign_do_not_wrap",
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_units_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_rest_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#version_compare_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#release_is_newer_than_its_milestone",
+      "tools/lean/product/ClusterDomain/Proofs.lean#version_compare_self"
+    ],
+    "mbt": [
+      "cluster-app-version"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/app_version_contract.qnt#invariant"
+    ],
+    "scope": "How two versions compare: the first number that differs, with the 32-bit wraparound of upstream, and then the text by UTF-16 code units. The proof covers every parsed version."
+  },
+  "cluster-app-version-parse": {
+    "mbt": [
+      "cluster-app-version"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/app_version_contract.qnt#invariant"
+    ],
+    "scope": "Which texts are versions, and which numbers and text they mean. The replay parses every text of the upstream spec. The parser is not proved in Lean. crates/cluster/domain/tests/version_spec.rs checks the limits of the numbers, signs, Unicode digits and dots at the end."
+  },
+  "cluster-member-age": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_rise_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#rise_is_the_order_of_up_numbers",
+      "tools/lean/product/ClusterDomain/Proofs.lean#is_older_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#older_is_asymmetric",
+      "tools/lean/product/ClusterDomain/Proofs.lean#older_is_total"
+    ],
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "Which of two members is older: the up number, then the address without the uid, and no answer across data centers. The proof covers every pair of numbers and of members that are not up."
+  },
+  "cluster-member-merge": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#merge_priority_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#merge_priority_injective",
+      "tools/lean/product/ClusterDomain/Proofs.lean#keeps_first_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#keeps_first_swaps"
+    ],
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "Which of two views of a member a merge keeps, for all 81 pairs of statuses, with the age as the tie-break."
+  },
+  "cluster-member-roles": {
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "The roles of a member and the data center that one of them names. Every member of the replay is built with a role and a data center, and the merge answer reads the role. crates/cluster/domain/tests/member_specs/member_spec.rs checks the refusal of a reserved role and the order of the roles."
+  },
+  "cluster-member-transition": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#can_become_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#change_to_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#removed_is_final",
+      "tools/lean/product/ClusterDomain/Proofs.lean#every_member_can_be_removed"
+    ],
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "Which status a member may take next, for all 81 pairs, and what a refused change names. The replay changes real members and also checks that a refused change leaves the member as it was."
+  },
+  "cluster-node-order": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_nodes_refines",
+      "tools/lean/product/ClusterDomain/Proofs.lean#compare_nodes_swaps",
+      "tools/lean/product/ClusterDomain/Proofs.lean#nodes_are_equal_iff",
+      "tools/lean/product/ClusterDomain/Proofs.lean#node_uid_is_signed",
+      "tools/lean/product/ClusterDomain/Proofs.lean#node_uid_round_trip"
+    ],
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "The order of nodes: the address, and then the uid as a signed 64-bit integer that keeps every bit remoting carries."
+  },
+  "cluster-up-number": {
+    "lean": [
+      "tools/lean/product/ClusterDomain/Proofs.lean#up_number_new_spec",
+      "tools/lean/product/ClusterDomain/Proofs.lean#up_number_get_spec"
+    ],
+    "mbt": [
+      "cluster-member-status"
+    ],
+    "quint": [
+      "crates/cluster/domain/specs/interface/member_status_contract.qnt#invariant"
+    ],
+    "scope": "Exactly the numbers below the one that stands for a member that is not up are numbers of a member."
+  },
   "config-concat-domain": {
     "lean": [
       "tools/lean/product/ConfigConcat/Proofs.lean#concat_strings_is_string",
