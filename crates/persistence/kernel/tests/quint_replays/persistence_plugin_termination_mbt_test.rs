@@ -18,6 +18,7 @@
 
 use std::{
   collections::BTreeMap,
+  mem::take,
   num::NonZeroUsize,
   sync::{
     mpsc::{channel, Receiver, Sender},
@@ -40,6 +41,7 @@ use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutException};
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup},
   journal::protocol::{ReplayResponse, WriteResponse},
+  replay::ReplayFilterMode,
   snapshot::protocol::SaveSnapshotFailure,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -93,6 +95,7 @@ enum Status {
   SecondBatch,
   ReplayFailed,
   ReplayCancelled,
+  ProgressRefused,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -617,13 +620,24 @@ struct ReplayInBatches {
   world: BatchedReplay,
   /// The storage call that the replay waits for.
   open: Option<u64>,
+  /// Whether the journal is in a turn that this driver ends.
+  held: bool,
   events: Vec<u64>,
   seen: Observed,
 }
 
 impl ReplayInBatches {
   fn new() -> Self {
-    Self { world: BatchedReplay::manual(), open: None, events: Vec::new(), seen: Observed::default() }
+    Self::with(BatchedReplay::manual())
+  }
+
+  /// The mailbox of this journal can be full.
+  fn bounded() -> Self {
+    Self::with(BatchedReplay::bounded(ReplayFilterMode::RepairByDiscardOld))
+  }
+
+  fn with(world: BatchedReplay) -> Self {
+    Self { world, open: None, held: false, events: Vec::new(), seen: Observed::default() }
   }
 
   fn end_open(&mut self, succeeds: bool) {
@@ -701,6 +715,14 @@ impl ReplayDriver for ReplayInBatches {
         self.world.await_requester_end();
         self.seen.calls.insert(1, Status::ReplayCancelled);
       },
+      | "RefuseProgress" => {
+        // The mailbox stays full until the system ends, so that nothing but the refusal is seen.
+        self.world.hold_full();
+        self.held = true;
+        self.end_open(true);
+        self.world.await_refusal();
+        self.seen.calls.insert(1, Status::ProgressRefused);
+      },
       | "LookupTimeout" => {
         self.world.time_out();
         self.see_answer();
@@ -719,9 +741,12 @@ impl ReplayDriver for ReplayInBatches {
         self.seen.phase = Phase::StoppingUser;
       },
       | "BeginPluginDrain" => {
-        self.seen.phase = if self.world.terminated() { Phase::Terminated } else { Phase::DrainingPlugins };
+        self.seen.phase = if self.world.terminated_early() { Phase::Terminated } else { Phase::DrainingPlugins };
       },
       | "FinishSystemTerminate" => {
+        if take(&mut self.held) {
+          self.world.go_on();
+        }
         if self.world.terminated() {
           self.seen.phase = Phase::Terminated;
         }
@@ -769,6 +794,7 @@ fn termination_matches_quint() {
     ],
     ReplayInBatches::new,
   );
+  replay_mbt(SPEC, &[("refusedLookupDrainTest", 6), ("refusedBatchDrainTest", 7)], ReplayInBatches::bounded);
   replay_mbt(SPEC, &[("restartedStoreCleanupTest", 7)], DeadLetterReplay::restarting);
   replay_mbt(SPEC, &[("fullMailboxCleanupTest", 6)], DeadLetterReplay::bounded);
   replay_mbt(SPEC, &[("discardQueuedFailureTest", 6), ("discardLateFailureTest", 6)], DeadLetterReplay::new);
@@ -811,6 +837,11 @@ fn termination_rejects_mutants() {
     ),
   ];
   assert_rejects_run_mutants(SPEC, &replays, ReplayInBatches::new);
+  let retained = [(
+    "retainedAdmissionTest",
+    r#"step 5 FinishSystemTerminate.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#,
+  )];
+  assert_rejects_run_mutants(SPEC, &retained, ReplayInBatches::bounded);
   let lost_failure = [(
     "lostRestartFailureTest",
     r#"step 4 FailAfterRestart.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,

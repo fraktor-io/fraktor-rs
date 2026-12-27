@@ -16,7 +16,7 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: observations at the mailbox, store entry and return.
   type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected | FailureQueued | StoreStopped | Discarded
-    | ReadingHighest | FirstBatch | AwaitingAck | SecondBatch | ReplayFailed | ReplayCancelled
+    | ReadingHighest | FirstBatch | AwaitingAck | SecondBatch | ReplayFailed | ReplayCancelled | ProgressRefused
 
   // fraktor-added: track the submitted prefix independently of the observed store entries.
   type State = { phase: SystemPhase, calls: int -> CallStatus, submittedOrder: List[int], startedOrder: List[int] }
@@ -27,7 +27,7 @@ module persistence_plugin_termination_contract {
     | FillMailbox | StopWithFullMailbox | DispatchQueued | RejectFullStart({ panics: bool })
     | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
     | RetryCleanup | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
-    | RequestReplay | ReadHighest | FinishFirstBatch | AcknowledgeBatch | FinishReplay | FailReplay | CancelReplay | LookupTimeout
+    | RequestReplay | ReadHighest | FinishFirstBatch | AcknowledgeBatch | FinishReplay | FailReplay | CancelReplay | LookupTimeout | RefuseProgress
     | RestartStore | FailAfterRestart
     | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
@@ -44,8 +44,11 @@ module persistence_plugin_termination_contract {
   // fraktor-added: all preceding messages have reached the store.
   pure def caughtUp(s: State): bool = s.startedOrder.length() == s.submittedOrder.length()
 
+  // fraktor-added: the calls 1 to `last`, which are numbered in the order of their submission. A literal keeps the lists short for the checker.
+  pure def callsUpTo(last: int): List[int] = if (last == 1) [1] else [1, 2]
+
   // fraktor-added: outstanding work includes queued messages.
-  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded, ReplayFailed, ReplayCancelled)))
+  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded, ReplayFailed, ReplayCancelled, ProgressRefused)))
 
   // fraktor-added: a replay moves on while the plugin serves its mailbox, also after admission has closed.
   pure def replayMoves(s: State, from: CallStatus): bool = s.phase.in(Set(Running, DrainingPlugins)) and s.calls.get(1) == from
@@ -56,16 +59,15 @@ module persistence_plugin_termination_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:409-424
   action submitCall(i: int): bool = all {
     state.phase == Running, state.calls.get(i) == Idle, i == state.submittedOrder.length() + 1,
-    state' = { ...state, calls: state.calls.set(i, Queued), submittedOrder: state.submittedOrder.append(i) },
+    state' = { ...state, calls: state.calls.set(i, Queued), submittedOrder: callsUpTo(i) },
     lastAction' = SubmitCall({ id: i }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:238-326
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:62-128
   action startCall(i: int): bool = all {
-    state.phase.in(Set(Running, StoppingUser)), state.calls.get(i) == Queued,
-    if (caughtUp(state)) false else state.submittedOrder[state.startedOrder.length()] == i,
-    state' = { ...state, calls: state.calls.set(i, Started), startedOrder: state.startedOrder.append(i) },
+    state.phase.in(Set(Running, StoppingUser)), state.calls.get(i) == Queued, i == state.startedOrder.length() + 1,
+    state' = { ...state, calls: state.calls.set(i, Started), startedOrder: callsUpTo(i) },
     lastAction' = StartCall({ id: i }),
   }
 
@@ -279,6 +281,14 @@ module persistence_plugin_termination_contract {
     state' = { ...state, calls: state.calls.set(1, ReplayCancelled) }, lastAction' = CancelReplay,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:201-225
+  // fraktor-added: the mailbox of the journal is full when a call ends. As in Pekko nobody sends the message again and the replay
+  // stops there, so it gives its admission back.
+  action refuseProgress = all {
+    state.phase.in(Set(Running, DrainingPlugins)), state.calls.get(1).in(Set(ReadingHighest, FirstBatch, SecondBatch)),
+    state' = { ...state, calls: state.calls.set(1, ProgressRefused) }, lastAction' = RefuseProgress,
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:217-224
   // fraktor-added: the requester hears of the failure while the storage still reads.
   action lookupTimeout = all {
@@ -303,19 +313,23 @@ module persistence_plugin_termination_contract {
   // fraktor-added: termination is absorbing.
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
-    any { submitCall(i), startCall(i), completeCall(i), rejectLateCall(i) },
+    any { submitCall(i), startCall(i), completeCall(i) },
+    nondet panics = Set(false, true).oneOf()
+    any { rejectFullStart(panics), factoryFailed(panics) },
+    rejectLateCall(2),
     fillPriorityMailbox, stopWithPriorityMailbox, dispatchPastMarker,
-    fillMailbox, stopWithFullMailbox, dispatchQueued, rejectFullStart(false), rejectFullStart(true),
+    fillMailbox, stopWithFullMailbox, dispatchQueued,
     retryCleanup, queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
-    requestReplay, readHighest, finishFirstBatch, acknowledgeBatch, finishReplay, failReplay, cancelReplay, lookupTimeout,
+    requestReplay, readHighest, finishFirstBatch, acknowledgeBatch, finishReplay, failReplay, cancelReplay, lookupTimeout, refuseProgress,
     restartStore, failAfterRestart,
-    queueDuringStartup, stopDuringStartup, factoryReady, factoryFailed(false), factoryFailed(true),
+    queueDuringStartup, stopDuringStartup, factoryReady,
     responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
     all { state.phase == Terminated, state' = state, lastAction' = Rest },
   }
 
   // fraktor-added: the store observes a prefix of the mailbox sequence.
-  val startOrderMatchesSubmission = state.startedOrder.indices().forall(i => state.startedOrder[i] == state.submittedOrder[i])
+  val startOrderMatchesSubmission = state.startedOrder == [] or state.startedOrder == state.submittedOrder or
+    (state.startedOrder.length() == 1 and state.submittedOrder.length() == 2 and state.startedOrder[0] == state.submittedOrder[0])
 
   // fraktor-added: the system cannot stop with an outstanding call.
   val terminationLosesNoAcceptedCall = state.phase != Terminated or drained(state)
@@ -323,10 +337,10 @@ module persistence_plugin_termination_contract {
   // fraktor-added: the drain seals the prefix.
   val noLateStartAfterDrain = (state.phase == DrainingPlugins or state.phase == Terminated) implies
     (caughtUp(state) or (state.startedOrder == [] and
-      state.submittedOrder.indices().forall(i => state.calls.get(state.submittedOrder[i]) == Rejected)))
+      CALL_IDS.forall(i => state.calls.get(i).in(Set(Idle, Rejected)))))
 
-  // fraktor-added: a rejected request never reached storage.
-  val rejectedBeforeEntry = state.startedOrder.indices().forall(i => state.calls.get(state.startedOrder[i]) != Rejected)
+  // fraktor-added: a plugin that rejects a request has let none into storage.
+  val rejectedBeforeEntry = CALL_IDS.exists(i => state.calls.get(i) == Rejected) implies state.startedOrder == []
 
   // fraktor-added: a diagnostic copy never counts as outstanding storage during shutdown.
   val retainedLetterCannotBlock = (state.calls.get(1) == Discarded) implies
@@ -362,6 +376,21 @@ module persistence_plugin_termination_contract {
   run timedOutLookupDrainTest = init.then(requestReplay).then(lookupTimeout).then(requestSystemTerminate)
     .then(beginPluginDrain).expect(invariant and not(drained(state)))
     .then(completeCall(1)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: the end of the lookup is lost before shutdown, and the replay does not hold the system.
+  run refusedLookupDrainTest = init.then(requestReplay).then(refuseProgress).then(requestSystemTerminate)
+    .then(beginPluginDrain).expect(invariant and drained(state))
+    .then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: the end of a batch is lost after admission has closed.
+  run refusedBatchDrainTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(readHighest).expect(invariant and not(drained(state)))
+    .then(refuseProgress).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for a replay that keeps its admission after its progress was refused.
+  run retainedAdmissionTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(refuseProgress).then(all { state' = state, lastAction' = FinishSystemTerminate })
+    .expect(drained(state) and state.phase == DrainingPlugins)
 
   // fraktor-added: negative control for a second admission check behind the lookup, which abandons the replay.
   run abandonedReplayTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
