@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt",
+  "source": "crates/remote/bundle/tests/remote_stream/outbound_timers_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-outbound-timers-mutants"
+  ],
+  "package": "fraktor-remote",
+  "target": "remote_tls_spec",
+  "test": "remote_stream::outbound_timers_replay::outbound_timers_match_quint_spec",
+  "job": "quint",
+  "step": "Remote bundle MBT"
+}

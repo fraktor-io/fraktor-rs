@@ -20,6 +20,7 @@ pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept_incomin
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<TokioTlsHandshake, TokioTransportError>	remote-tls-session
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake::complete(mut self) -> Result<TokioTcpConnection, TokioTransportError>	remote-tls-session
+pub async fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::streams_completed(&self)	remote-inbound-transport
 pub async fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::streams_completed(&self)	remote-outbound-streams
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-profile
@@ -1335,6 +1336,10 @@ pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::i
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Option<Self>	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
+pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
+pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::on_tick(self, stop_after_nanos: u64, quarantine_after_nanos: u64) -> IdleAction	remote-idle-association
+pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::stops_without_uid(self, quarantine_after_nanos: u64) -> bool	remote-idle-association
 pub const fn fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::quarantines(self, is_control: bool, is_closed: bool) -> bool	remote-outbound-stream-end
 pub const fn fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd::restart(self, is_closed: bool) -> OutboundRestart	remote-outbound-stream-end
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
@@ -1490,6 +1495,7 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Flow::graph(&self) -> &GraphFlo
 pub const fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::dsl::Sink::graph(&self) -> &GraphFragment<Inlet<In>, Mat>	remote-inbound-transport
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::from_graph(graph: GraphFragment<Outlet<Out>, Mat>) -> Self	stream-log
 pub const fn fraktor_stream_kernel::kernel::error::AdditionalSubscriberError::new(rejector: &'static str) -> Self	data-value
@@ -2566,6 +2572,7 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
+pub enum fraktor_remote_kernel_domain::outbound_stream::IdleAction	remote-idle-association
 pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundRestart	remote-outbound-stream-end
 pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd	remote-outbound-stream-end
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
@@ -5748,6 +5755,7 @@ pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::new(canonical_host: impl 
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::stream::StdBoundListener::new(listener: StdTcpListener, recorder: Recorder) -> Self	remote-inbound-transport
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_client_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_server_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
@@ -5763,6 +5771,7 @@ pub fn fraktor_remote_adaptor_tokio::TokioRemoteClock::new() -> Self	remote-adap
 pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::tcp::stream::TokioBoundListener::new(listener: TokioTcpListener, recorder: Recorder, handle: Handle) -> Self	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
@@ -5794,6 +5803,13 @@ pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArteryTransport::
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HeavyHitterSketch::from_setting(name: &str) -> Result<Self, InvalidArterySetting>	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::from_setting(value: &str) -> Self	remote-artery-settings
 pub fn fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::resolve<'a>(&'a self, address: &'a str, name: &'a str) -> &'a str	remote-artery-settings
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::large_message_dropped(&self)	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::restarts(&self, cause: &StreamError)	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundListener::terminate(&self, cause: &StreamError)	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::attach(&self, connection: Flow<ByteString, ByteString, TcpConnectionHandle>) -> Result<TcpConnectionHandle, StreamError>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::new((settings, transport_switch): (ArterySettings, TransportKillSwitch), decoder: impl Fn(StreamId) -> Flow<StreamFrame, M, NotUsed> + Send + Sync + 'static, (lane_of, receiver): (impl Fn(&M) -> usize + Send + Sync + 'static, impl Fn(StreamId) -> Sink<M, SinkCompletion> + Send + Sync + 'static ,), listener: Arc<dyn InboundListener>, (materializer, executor): (StreamMaterializer, Arc<dyn TaskExecutor>), clock: impl RemoteClockPort + Send + Sync + 'static, has_large_stream: bool) -> Arc<Self>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::run(&self) -> Result<(), StreamError>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::inbound::InboundStreams::shut_down(&self)	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
@@ -5807,14 +5823,20 @@ pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::quaran
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::restarts(&self, stream: StreamId, cause: Option<&StreamError>)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundListener::terminate(&self, stream: StreamId, cause: &StreamError)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::associate(&self) -> Result<(), StreamError>	remote-outbound-streams
+pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::keep_running(&self)	remote-outbound-timers
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::new(transport: OutboundTransport, transport_switch: TransportKillSwitch, encoder: impl Fn(StreamId) -> Flow<T, ByteString, NotUsed> + Send + Sync + 'static, listener: Arc<dyn OutboundListener<T>>, (materializer, executor): (StreamMaterializer, Arc<dyn TaskExecutor>), clock: impl RemoteClockPort + Send + Sync + 'static, has_large_stream: bool) -> Arc<Self>	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::offer(&self, queue_index: usize, message: T) -> Result<(), (OutboundOfferError, T)>	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::remove(&self)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::send_to_running(&self, excludes_control: bool, mut make: impl FnMut() -> T) -> u32	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::stop_idle(&self, stream: StreamId) -> bool	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::stop_quarantined(&self)	remote-outbound-streams
+pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::stop_quarantined_later(&self)	remote-outbound-timers
+pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams::use_timers(&self, scheduler: Arc<dyn Scheduler>, association: Weak<dyn TimedAssociation>)	remote-outbound-timers
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundTransport::new(flows: ConnectionFlows, settings: ArterySettings, host: impl Into<String>, port: u16) -> Self	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::OutboundTransport::sink(&self, stream: StreamId) -> Sink<ByteString, SinkCompletion>	remote-outbound-streams
+pub fn fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation::last_used_nanos(&self) -> u64	remote-outbound-timers
+pub fn fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation::quarantine(&self, reason: String)	remote-outbound-timers
+pub fn fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation::uid_state(&self) -> RemoteUidState	remote-outbound-timers
 pub fn fraktor_remote_kernel::kernel::artery::outbound::TransportKillSwitch::abort_streams(&self)	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::TransportKillSwitch::begin_shutdown(&self) -> bool	remote-outbound-streams
 pub fn fraktor_remote_kernel::kernel::artery::outbound::TransportKillSwitch::is_shutdown(&self) -> bool	remote-outbound-streams
@@ -5833,6 +5855,12 @@ pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::poll(
 pub fn fraktor_remote_kernel::kernel::artery::tcp::ConnectionFlows::inbound(&self, connection: Box<dyn RemoteTcpIncomingPort>, bind_host: &str, bind_port: u16) -> Flow<ByteString, ByteString, TcpConnectionHandle>	remote-stream-connection
 pub fn fraktor_remote_kernel::kernel::artery::tcp::ConnectionFlows::new(connector: Arc<dyn RemoteTcpConnectorPort>, engines: Option<Arc<dyn RemoteTlsEnginePort>>, settings: ArterySettings) -> Result<Self, TlsError>	remote-stream-connection
 pub fn fraktor_remote_kernel::kernel::artery::tcp::ConnectionFlows::outbound(&self, host: &str, port: u16) -> Flow<ByteString, ByteString, TcpConnectionHandle>	remote-stream-connection
+pub fn fraktor_remote_kernel::kernel::artery::transport::TcpTransport::add_association(&self, association: Arc<dyn TransportAssociation>) -> Result<(), TransportShutdownError>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::transport::TcpTransport::new(system: &ActorSystem, (settings, switch): (ArterySettings, TransportKillSwitch), inbound: Arc<InboundStreams<M>>, connections: ConnectionFlows, (listener, bound): (Box<dyn RemoteTcpListenerPort>, (String, u16)), executor: Arc<dyn TaskExecutor>, clock: impl RemoteClockPort + Send + Sync + 'static) -> Arc<Self>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::transport::TcpTransport::shutdown(&self) -> DetachedFuture<()>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::transport::TcpTransport::start(&self) -> Result<(), StreamError>	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::transport::TransportAssociation::removed_after_quarantined(&self)	remote-inbound-transport
+pub fn fraktor_remote_kernel::kernel::artery::transport::TransportAssociation::streams_completed(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>	remote-inbound-transport
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association(&self, association_id: u32) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_address(&self, remote: &Address) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_uid(&self, uid: u64) -> Option<&RemoteAssociation<M>>	remote-association-state
@@ -6256,12 +6284,15 @@ pub fn fraktor_remote_port::RemoteTimerPort::schedule_once(&mut self, key: Timer
 pub fn fraktor_remote_port::RemoteTimerPort::schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration)	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteTransportPort::close(&mut self)	remote-connection-close
 pub fn fraktor_remote_port::RemoteTransportPort::write(&mut self, bytes: &[u8])	remote-connection-transfer
+pub fn fraktor_remote_port::tcp::ConnectionAcceptor::accepted(&self, connection: Box<dyn RemoteTcpIncomingPort>)	remote-inbound-transport
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::close(&mut self, command: ConnectionCloseCommand)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::poll_event(&mut self) -> Option<ConnectionEvent>	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::resume_reading(&mut self)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectionPort::write(&mut self, bytes: Vec<u8>)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpConnectorPort::connect(&self, target: &ConnectTarget, observer: Box<dyn RemoteTcpObserver>)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpIncomingPort::register(self: Box<Self>, observer: Box<dyn RemoteTcpObserver>)	remote-stream-connection
+pub fn fraktor_remote_port::tcp::RemoteTcpListenerPort::listen(&self, acceptor: Box<dyn ConnectionAcceptor>)	remote-inbound-transport
+pub fn fraktor_remote_port::tcp::RemoteTcpListenerPort::unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>>	remote-inbound-transport
 pub fn fraktor_remote_port::tcp::RemoteTcpObserver::connect_failed(&self, reason: String)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpObserver::connected(&self, connection: Box<dyn RemoteTcpConnectionPort>)	remote-stream-connection
 pub fn fraktor_remote_port::tcp::RemoteTcpObserver::events_ready(&self)	remote-stream-connection
@@ -6885,6 +6916,7 @@ pub fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::consumer_id_
 pub fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::consumer_ids(&self) -> impl ExactSizeIterator<Item = u64> + '_	stream-partition-hub
 pub fn fraktor_stream_kernel::kernel::hub::partition::ConsumerInfo::queue_size(&self, consumer_id: u64) -> Result<usize, StreamError>	stream-partition-hub
 pub fn fraktor_stream_kernel::kernel::hub::partition::PartitionHub::new(partitioner: impl Fn(usize, &T) -> Result<Option<usize>, StreamError> + Send + Sync + 'static, start_after: usize, buffer_size: usize) -> Result<Self, StreamError>	stream-partition-hub
+pub fn fraktor_stream_kernel::kernel::hub::partition::PartitionHub::sink(self) -> Sink<T, Source<T, NotUsed>>	stream-partition-hub
 pub fn fraktor_stream_kernel::kernel::hub::partition::PartitionHub::stateful<P>(partitioner: impl Fn() -> P + Send + Sync + 'static, start_after: usize, buffer_size: usize) -> Result<Self, StreamError> where P: FnMut(&ConsumerInfo<'_>, &T) -> Result<Option<u64>, StreamError> + Send + 'static	stream-partition-hub
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_all(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::Connection::clear_delivered_slot(&mut self)	gap-stream-runtime
@@ -9394,6 +9426,8 @@ pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::Hos
 pub fraktor_remote_kernel::kernel::artery::artery_settings::HostnameSetting::HostName	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::connection_timeout: Duration	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues::outbound_client_hostname: Option<String>	data-value
+pub fraktor_remote_kernel::kernel::artery::inbound::StreamFrame::bytes: ByteString	remote-inbound-transport
+pub fraktor_remote_kernel::kernel::artery::inbound::StreamFrame::stream: StreamId	remote-inbound-transport
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::ZeroCapacity	data-value
@@ -9680,6 +9714,9 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
+pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Nothing	remote-idle-association
+pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Quarantine	remote-idle-association
+pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::StopStreams	remote-idle-association
 pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Counted	remote-outbound-stream-end
 pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Lazy	remote-outbound-stream-end
 pub fraktor_remote_kernel_domain::outbound_stream::OutboundRestart::Never	remote-outbound-stream-end
@@ -10552,10 +10589,12 @@ pub mod fraktor_remote_adaptor_tokio::tcp::stream	remote-stream-connection
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
+pub mod fraktor_remote_kernel::kernel::artery::inbound	remote-inbound-transport
 pub mod fraktor_remote_kernel::kernel::artery::lru_bounded_cache	namespace
 pub mod fraktor_remote_kernel::kernel::artery::outbound	namespace
 pub mod fraktor_remote_kernel::kernel::artery::send_queue	namespace
 pub mod fraktor_remote_kernel::kernel::artery::tcp	remote-stream-connection
+pub mod fraktor_remote_kernel::kernel::artery::transport	remote-inbound-transport
 pub mod fraktor_remote_kernel::kernel::association	remote-association-state
 pub mod fraktor_remote_kernel::kernel::compress	remote-heavy-hitters
 pub mod fraktor_remote_kernel::kernel::compression	namespace
@@ -11363,6 +11402,7 @@ pub struct fraktor_remote_adaptor_std::TracingFlightRecorder	remote-adaptor-std-
 pub struct fraktor_remote_adaptor_std::tcp::StdTcpConnection	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::tcp::StdTcpListener	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::tcp::TcpBindConfig	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::tcp::stream::StdBoundListener	remote-inbound-transport
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdIncomingConnection	remote-stream-connection
 pub struct fraktor_remote_adaptor_std::tcp::stream::StdTcpConnector	remote-stream-connection
 pub struct fraktor_remote_adaptor_std::tls::RustlsEngineProvider	remote-tls-session
@@ -11372,6 +11412,7 @@ pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-t
 pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpListener	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake	remote-tls-session
+pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioBoundListener	remote-inbound-transport
 pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioIncomingConnection	remote-stream-connection
 pub struct fraktor_remote_adaptor_tokio::tcp::stream::TokioTcpConnector	remote-stream-connection
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
@@ -11386,6 +11427,8 @@ pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues	
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::CompressionValues	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::InvalidArterySetting	data-value
 pub struct fraktor_remote_kernel::kernel::artery::artery_settings::TcpValues	data-value
+pub struct fraktor_remote_kernel::kernel::artery::inbound::InboundStreams<M>	remote-inbound-transport
+pub struct fraktor_remote_kernel::kernel::artery::inbound::StreamFrame	remote-inbound-transport
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
 pub struct fraktor_remote_kernel::kernel::artery::outbound::OutboundStreams<T>	remote-outbound-streams
@@ -11395,6 +11438,7 @@ pub struct fraktor_remote_kernel::kernel::artery::outbound::TransportShutdownErr
 pub struct fraktor_remote_kernel::kernel::artery::send_queue::SendQueue<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::tcp::ConnectionFlows	remote-stream-connection
+pub struct fraktor_remote_kernel::kernel::artery::transport::TcpTransport<M>	remote-inbound-transport
 pub struct fraktor_remote_kernel::kernel::association::AssociationRegistry<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::HandshakeCompletion	remote-association-state
@@ -11538,6 +11582,7 @@ pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-val
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-value
 pub struct fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry	data-value
+pub struct fraktor_remote_kernel_domain::outbound_stream::IdleAssociation	remote-idle-association
 pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
@@ -12121,8 +12166,11 @@ pub trait fraktor_persistence_testkit::kit::ProcessingPolicy<U>: Send + Sync	per
 pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_persistence_typed::SnapshotAdapter<S>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_remote::ProtobufTypeRegistryConfigExt: Sized	remote-protobuf-allow-list-config
+pub trait fraktor_remote_kernel::kernel::artery::inbound::InboundListener: Send + Sync	remote-inbound-transport
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::artery::outbound::OutboundListener<T>: Send + Sync	remote-outbound-streams
+pub trait fraktor_remote_kernel::kernel::artery::outbound::TimedAssociation: Send + Sync	remote-outbound-timers
+pub trait fraktor_remote_kernel::kernel::artery::transport::TransportAssociation: FlushedAssociation + TimedAssociation	remote-inbound-transport
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
@@ -12137,9 +12185,11 @@ pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp
 pub trait fraktor_remote_port::RemoteSerializerPort<M>	remote-connection-transfer
 pub trait fraktor_remote_port::RemoteTimerPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteTransportPort	remote-connection-transfer
+pub trait fraktor_remote_port::tcp::ConnectionAcceptor: Send + Sync	remote-inbound-transport
 pub trait fraktor_remote_port::tcp::RemoteTcpConnectionPort: Send	remote-stream-connection
 pub trait fraktor_remote_port::tcp::RemoteTcpConnectorPort: Send + Sync	remote-stream-connection
 pub trait fraktor_remote_port::tcp::RemoteTcpIncomingPort: Send	remote-stream-connection
+pub trait fraktor_remote_port::tcp::RemoteTcpListenerPort: Send + Sync	remote-inbound-transport
 pub trait fraktor_remote_port::tcp::RemoteTcpObserver: Send + Sync	remote-stream-connection
 pub trait fraktor_remote_port::tls::RemoteTlsEnginePort: Send + Sync	remote-tls-session
 pub trait fraktor_remote_port::tls::TlsRecordProcessor: Send	remote-tls-session
