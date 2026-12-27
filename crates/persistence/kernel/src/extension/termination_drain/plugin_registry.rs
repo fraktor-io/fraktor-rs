@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, LendCell},
 };
 
-use super::{CallDrainTracker, DrainCoordinator, PluginStart};
+use super::{CallDrainTracker, DrainCoordinator, PluginStart, UNBOUNDED_MAILBOX};
 
 pub(super) type Started = Arc<LendCell<RefCell<Option<Vec<Arc<PluginStart>>>>>>;
 
@@ -41,7 +41,7 @@ impl PluginRegistry {
   pub(in crate::extension) fn install(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
     let started = Arc::new(LendCell::new(RefCell::new(Some(Vec::new()))));
     let plugins = Arc::clone(&started);
-    let props = Props::new(move || DrainCoordinator::new(Arc::clone(&plugins)));
+    let props = Props::new(move || DrainCoordinator::new(Arc::clone(&plugins))).with_mailbox(UNBOUNDED_MAILBOX);
     let coordinator = system
       .system_actor_of(props, "persistence-termination-hook")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;

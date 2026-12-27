@@ -2538,16 +2538,21 @@
       "persistence-plugin-termination"
     ],
     "pbt": [
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#a_bounded_default_mailbox_loses_no_plugin_completion",
       "crates/persistence/kernel/tests/persistence_plugins_test.rs#a_marker_that_overtakes_queued_requests_does_not_close_admission",
       "crates/persistence/kernel/tests/persistence_plugins_test.rs#actor_system_termination_waits_for_accepted_journal_write_and_snapshot_save",
       "crates/persistence/kernel/tests/persistence_plugins_test.rs#panicking_store_does_not_strand_the_hook",
       "crates/persistence/kernel/tests/persistence_plugins_test.rs#stopping_the_plugin_cannot_release_its_open_call",
-      "crates/persistence/kernel/tests/persistence_plugins_test.rs#termination_does_not_start_unused_plugins"
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#termination_does_not_start_unused_plugins",
+      "crates/persistence/kernel/tests/quint_replays/accepted_work_test.rs#a_restarted_snapshot_store_still_cleans_up_after_a_failed_save",
+      "crates/persistence/kernel/tests/quint_replays/accepted_work_test.rs#an_unfinished_batched_replay_gives_its_admission_back",
+      "crates/persistence/kernel/tests/quint_replays/accepted_work_test.rs#batched_replay_ends_before_the_system_does",
+      "crates/persistence/kernel/tests/quint_replays/accepted_work_test.rs#the_system_waits_for_the_last_response_in_the_relay"
     ],
     "quint": [
       "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt#invariant"
     ],
-    "scope": "Plugin actors start calls in mailbox order. The system waits for accepted work across plugin stops, reverse completions and failed calls. Admission closes once the drain marker finds the mailbox of the plugin empty, so a marker that a priority mailbox runs ahead of earlier requests skips none of them, and the final completion releases the hook once."
+    "scope": "Plugin actors start calls in mailbox order. The system waits for accepted work across plugin stops, reverse completions and failed calls. Admission closes once the drain marker finds the mailbox of the plugin empty, so a marker that a priority mailbox runs ahead of earlier requests skips none of them, and the final completion releases the hook once. A replay in batches is accepted once and stays accepted until its requester has the last response or has gone. A failed save survives a restart of its store."
   },
   "persistence-plugins": {
     "mbt": [

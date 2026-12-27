@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! A replay of three events in two batches, whose requester lives below `/system` and so
+//! outlasts the user guardian.
+
+use std::{
+  num::NonZeroUsize,
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+  },
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
+    Actor, ActorContext, PoisonPill, Props,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
+  pattern::circuit_breaker::CircuitBreakerSettings,
+  serialization::SerializationExtension,
+};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  extension::{Persistence, PersistenceSetup, PluginSettings},
+  journal::{
+    protocol::{ReplayBatchResponse, ReplayControl, ReplayMessages, ReplayResponse},
+    AsyncWriteJournal, JournalSettings, ReplayFilterSettings,
+  },
+  replay::ReplayFilterMode,
+};
+use fraktor_persistence_port::{
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
+  snapshot::SnapshotError,
+};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+
+use super::{
+  gated_store::{submit, wait, Call, GatedStore, CLEANUP},
+  manual_system::{HandClock, ManualBoundary},
+};
+
+pub(crate) const LOOKUP: u64 = 1;
+pub(crate) const FIRST_BATCH: u64 = 2;
+pub(crate) const SECOND_BATCH: u64 = 3;
+/// A write that comes too late. No gate of the replay has its number.
+const LATE_WRITE: u64 = CLEANUP;
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Parks each call of the replay at the gate with its number.
+#[derive(Clone)]
+struct ReplayStore {
+  gates: GatedStore,
+  events: Arc<Mutex<Vec<JournalRecord>>>,
+}
+
+fn refused(cause: SnapshotError) -> JournalError {
+  JournalError::Unavailable(cause.to_string().into())
+}
+
+impl JournalPort for ReplayStore {
+  type WriteFuture<'a> = Call<'a, WriteResult>;
+  type ReplayFuture<'a> = Call<'a, Result<(), JournalError>>;
+  type DeleteFuture<'a> = Call<'a, Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = Call<'a, Result<u64, JournalError>>;
+
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    self.gates.write_messages(batches)
+  }
+
+  fn replay_messages<'a>(
+    &'a self,
+    _: &'a str,
+    from: u64,
+    to: u64,
+    _: u64,
+    mut recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    Box::pin(async move {
+      self.gates.enter(if from == 1 { FIRST_BATCH } else { SECOND_BATCH }).await.map_err(refused)?;
+      let events = self.events.lock().expect("events").clone();
+      events.into_iter().filter(|event| (from..=to).contains(&event.sequence_nr)).try_for_each(&mut recovery_callback)
+    })
+  }
+
+  fn delete_messages_to<'a>(&'a self, _: &'a str, _: u64) -> Self::DeleteFuture<'a> {
+    Box::pin(async { Ok(()) })
+  }
+
+  fn read_highest_sequence_nr<'a>(&'a self, _: &'a str, _: u64) -> Self::HighestSeqNrFuture<'a> {
+    Box::pin(async {
+      self.gates.enter(LOOKUP).await.map_err(refused)?;
+      Ok(3)
+    })
+  }
+}
+
+/// Lends the test a function reference. What the journal tells it has arrived at once, also
+/// when the end of the system stops this actor right after that.
+struct Requester {
+  lend: Sender<ActorRef>,
+  heard: Sender<ReplayResponse>,
+  stopped: Sender<()>,
+  pause: Pause,
+}
+
+/// Where the requester waits when the last event arrives.
+type Pause = Arc<Mutex<Option<Receiver<()>>>>;
+
+impl Actor for Requester {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let heard = Mutex::new(self.heard.clone());
+    let pause = Arc::clone(&self.pause);
+    let asker = context.add_function_ref(move |_, message| {
+      if let Some(batch) = message.downcast_ref::<ReplayBatchResponse>() {
+        // The test may have ended already.
+        heard.lock().expect("responses").send(batch.response.clone()).ok();
+        if matches!(&batch.response, ReplayResponse::ReplayedMessage(event) if event.sequence_nr == 3) {
+          let gate = pause.lock().expect("pause").take();
+          if let Some(gate) = gate {
+            gate.recv_timeout(wait()).expect("the test goes on");
+          }
+        }
+      }
+    });
+    self.lend.send(asker.as_actor_ref()).expect("the test waits");
+    Ok(())
+  }
+
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.stopped.send(()).ok();
+    Ok(())
+  }
+}
+
+pub(crate) struct BatchedReplay {
+  system: ActorSystem,
+  clock: Option<HandClock>,
+  journal: ActorRef,
+  requester: ActorRef,
+  asker: ActorRef,
+  store: GatedStore,
+  entries: Receiver<u64>,
+  returns: Receiver<u64>,
+  heard: Receiver<ReplayResponse>,
+  stopped: Receiver<()>,
+  replay_id: u64,
+  pause: Pause,
+}
+
+impl BatchedReplay {
+  /// Every turn runs in the calls of the test.
+  pub(crate) fn manual() -> Self {
+    Self::build(true, ReplayFilterMode::RepairByDiscardOld)
+  }
+
+  /// Runs on two threads.
+  pub(crate) fn threaded(filter: ReplayFilterMode) -> Self {
+    Self::build(false, filter)
+  }
+
+  fn build(manual: bool, filter: ReplayFilterMode) -> Self {
+    let (started, entries) = channel();
+    let (finished, returns) = channel();
+    let gates = GatedStore::new(started, finished);
+    let store = ReplayStore { gates: gates.clone(), events: Arc::default() };
+    let events = Arc::clone(&store.events);
+    let settings = JournalSettings::new()
+      .with_replay_batch_size(2)
+      .with_replay_filter(ReplayFilterSettings::new().with_mode(filter))
+      .with_circuit_breaker(CircuitBreakerSettings::new(10, CALL_TIMEOUT, Duration::from_secs(30)));
+    let plugin = PluginSettings::new(move |_, _| {
+      let store = store.clone();
+      Ok(AsyncWriteJournal::props(move || store.clone()))
+    })
+    .with_journal(settings);
+    let setup = ActorSystemSetup::empty().with_setup(PersistenceSetup::new().with_plugin("journal", plugin));
+    let clock = manual.then(HandClock::default);
+    let mut system = if let Some(clock) = &clock {
+      let setup = setup.with_setup(ClockSetup::new(Arc::new(clock.clone())));
+      ActorSystem::with_setup("BatchedReplay", Arc::new(ManualBoundary::new()), setup)
+    } else {
+      let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("threads")));
+      let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(1));
+      let setup = setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+      ActorSystem::with_setup("BatchedReplay", Arc::new(ChannelBoundary::new()), setup)
+    };
+    let journal = Persistence::get(&system.downgrade()).expect("extension").journal_for("journal").expect("journal");
+    *events.lock().expect("events") = Self::events(&system);
+    let (lend, lent) = channel();
+    let (tell, heard) = channel();
+    let (stop, stopped) = channel();
+    let pause = Pause::default();
+    let paused = Arc::clone(&pause);
+    let props = Props::new(move || Requester {
+      lend: lend.clone(),
+      heard: tell.clone(),
+      stopped: stop.clone(),
+      pause: Arc::clone(&paused),
+    });
+    let requester = system.downgrade().system_actor_of(props, "requester").expect("requester");
+    if manual {
+      system.run_until_idle();
+    }
+    let asker = lent.recv_timeout(wait()).expect("the requester has started");
+    Self {
+      system,
+      clock,
+      journal,
+      requester,
+      asker,
+      store: gates,
+      entries,
+      returns,
+      heard,
+      stopped,
+      replay_id: 0,
+      pause,
+    }
+  }
+
+  fn events(system: &ActorSystem) -> Vec<JournalRecord> {
+    let serialization = system.downgrade().extension(&SerializationExtension).expect("serialization");
+    let event = |sequence_nr: u64| PersistentRepr {
+      persistence_id: "entity".into(),
+      sequence_nr,
+      writer_uuid: "w".into(),
+      timestamp_millis: 0,
+      manifest: Default::default(),
+      tags: Vec::new(),
+      deleted: false,
+      payload: Message::new(format!("event-{sequence_nr}")),
+      sender: None,
+    };
+    (1..=3).map(|number| event(number).to_journal_record(&serialization).expect("a record")).collect()
+  }
+
+  /// Lets the turns run when no thread does.
+  fn settle(&mut self) {
+    if self.clock.is_some() {
+      self.system.run_until_idle();
+    }
+  }
+
+  pub(crate) fn request(&mut self) {
+    self.journal.tell(ReplayControl::WithBatching { actor_instance_id: 1 }, self.asker.clone());
+    let request = ReplayMessages {
+      from_sequence_nr: 1,
+      to_sequence_nr: u64::MAX,
+      max: u64::MAX,
+      persistence_id: "entity".into(),
+      persistent_actor: self.asker.clone(),
+    };
+    self.journal.tell(request, self.asker.clone());
+  }
+
+  /// Returns the storage call that is open now, unless none starts.
+  pub(crate) fn next_call(&mut self) -> Option<u64> {
+    self.settle();
+    if self.clock.is_some() {
+      self.entries.try_recv().ok()
+    } else {
+      self.entries.recv_timeout(wait()).ok()
+    }
+  }
+
+  pub(crate) fn end_call(&mut self, call: u64, succeeds: bool) {
+    if succeeds {
+      self.store.release(call, true);
+    } else {
+      self.store.fail_save(call);
+    }
+    self.settle();
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(call), "storage return");
+  }
+
+  pub(crate) fn time_out(&mut self) {
+    self.clock.as_ref().expect("a clock that the test moves").pass(CALL_TIMEOUT);
+    self.settle();
+  }
+
+  /// Reads the responses up to the next one that is no event.
+  pub(crate) fn next_answer(&mut self) -> (Vec<u64>, ReplayResponse) {
+    self.settle();
+    self.answer_within(wait())
+  }
+
+  /// Reads the responses that have arrived already.
+  pub(crate) fn answer_so_far(&self) -> (Vec<u64>, ReplayResponse) {
+    self.answer_within(Duration::ZERO)
+  }
+
+  fn answer_within(&self, limit: Duration) -> (Vec<u64>, ReplayResponse) {
+    let mut events = Vec::new();
+    loop {
+      match self.heard.recv_timeout(limit).expect("a response of the journal") {
+        | ReplayResponse::ReplayedMessage(event) => events.push(event.sequence_nr),
+        | answer => return (events, answer),
+      }
+    }
+  }
+
+  /// Returns the events that came with the end of the batch.
+  pub(crate) fn batch_end(&mut self) -> Vec<u64> {
+    let (events, answer) = self.next_answer();
+    let ReplayResponse::ReplayBatchReady { replay_id } = answer else { panic!("the batch has not ended") };
+    self.replay_id = replay_id;
+    events
+  }
+
+  pub(crate) fn acknowledge(&mut self) {
+    self.journal.tell(ReplayControl::BatchAck { replay_id: self.replay_id }, self.asker.clone());
+  }
+
+  pub(crate) fn cancel(&mut self) {
+    self.journal.tell(ReplayControl::Cancel, self.asker.clone());
+  }
+
+  /// Stops the requester and waits until it has stopped.
+  pub(crate) fn await_requester_end(&mut self) {
+    self.requester.tell(PoisonPill, self.requester.no_sender());
+    self.settle();
+    self.stopped.recv_timeout(wait()).expect("the requester has stopped");
+  }
+
+  pub(crate) fn stop_journal(&mut self) {
+    self.journal.tell(PoisonPill, self.journal.no_sender());
+  }
+
+  /// Makes the relay wait with the last event, so that the end of the replay is queued behind it.
+  pub(crate) fn pause_at_last_event(&self) -> Sender<()> {
+    let (go_on, gate) = channel();
+    *self.pause.lock().expect("pause") = Some(gate);
+    go_on
+  }
+
+  pub(crate) fn begin_shutdown(&self) {
+    drop(self.system.terminate());
+  }
+
+  /// Ends the user guardian while the replay is open.
+  pub(crate) fn begin_termination(&mut self) {
+    self.begin_shutdown();
+    self.settle();
+    assert!(!self.terminated_early(), "the system ended before the replay");
+    assert!(self.system.is_actor_terminated(&self.system.guardian()), "user guardian still running");
+  }
+
+  /// Gives the system time to end, which it must not do yet.
+  pub(crate) fn terminated_early(&self) -> bool {
+    let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(150));
+    let limit = if self.clock.is_some() { Duration::ZERO } else { pause };
+    self.system.when_terminated().try_await_result(limit).is_ok()
+  }
+
+  /// Returns whether a new write still reaches the storage.
+  pub(crate) fn admits_late_write(&mut self) -> bool {
+    submit(&self.journal, LATE_WRITE, false);
+    self.settle();
+    self.entries.try_recv().is_ok()
+  }
+
+  pub(crate) fn terminated(&mut self) -> bool {
+    self.settle();
+    let limit = if self.clock.is_some() { Duration::ZERO } else { wait() };
+    self.system.when_terminated().try_await_result(limit).is_ok()
+  }
+}
+
+impl Drop for BatchedReplay {
+  fn drop(&mut self) {
+    // A replay can stop at the first divergence with a call still parked.
+    if !self.system.when_terminated().is_completed() {
+      for call in [LOOKUP, FIRST_BATCH, SECOND_BATCH, LATE_WRITE] {
+        self.store.release(call, true);
+      }
+      drop(self.system.terminate());
+      self.settle();
+    }
+  }
+}

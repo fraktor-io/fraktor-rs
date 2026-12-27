@@ -12,10 +12,11 @@ module persistence_plugin_termination_contract {
   pure val CALL_IDS = Set(1, 2)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  type SystemPhase = Running | MailboxFull | WaitingForSpace | PriorityMailbox | MarkerAhead | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Discarding | Terminated
+  type SystemPhase = Running | MailboxFull | WaitingForSpace | PriorityMailbox | MarkerAhead | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | StoreRestarted | Discarding | Terminated
 
   // fraktor-added: observations at the mailbox, store entry and return.
   type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected | FailureQueued | StoreStopped | Discarded
+    | ReadingHighest | FirstBatch | AwaitingAck | SecondBatch | ReplayFailed | ReplayCancelled
 
   // fraktor-added: track the submitted prefix independently of the observed store entries.
   type State = { phase: SystemPhase, calls: int -> CallStatus, submittedOrder: List[int], startedOrder: List[int] }
@@ -26,6 +27,8 @@ module persistence_plugin_termination_contract {
     | FillMailbox | StopWithFullMailbox | DispatchQueued | RejectFullStart({ panics: bool })
     | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
     | RetryCleanup | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
+    | RequestReplay | ReadHighest | FinishFirstBatch | AcknowledgeBatch | FinishReplay | FailReplay | CancelReplay | LookupTimeout
+    | RestartStore | FailAfterRestart
     | ResponseTimeout | FailSave | FinishCleanup
     | RequestSystemTerminate | BeginPluginDrain | FinishSystemTerminate | RejectLateCall({ id: int }) | Rest
 
@@ -42,7 +45,10 @@ module persistence_plugin_termination_contract {
   pure def caughtUp(s: State): bool = s.startedOrder.length() == s.submittedOrder.length()
 
   // fraktor-added: outstanding work includes queued messages.
-  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded)))
+  pure def drained(s: State): bool = CALL_IDS.forall(i => s.calls.get(i).in(Set(Idle, Completed, Rejected, Discarded, ReplayFailed, ReplayCancelled)))
+
+  // fraktor-added: a replay moves on while the plugin serves its mailbox, also after admission has closed.
+  pure def replayMoves(s: State, from: CallStatus): bool = s.phase.in(Set(Running, DrainingPlugins)) and s.calls.get(1) == from
 
   // fraktor-added: start with an empty mailbox.
   action init: bool = all { state' = initial, lastAction' = Init }
@@ -226,6 +232,74 @@ module persistence_plugin_termination_contract {
     lastAction' = RejectFullStart({ panics: panics }),
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:201-225
+  // fraktor-added: a requester below /system asks for three events in batches of two.
+  action requestReplay = all {
+    state == initial,
+    state' = { ...state, calls: state.calls.set(1, ReadingHighest), submittedOrder: [1], startedOrder: [1] },
+    lastAction' = RequestReplay,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:378-387
+  action readHighest = all {
+    replayMoves(state, ReadingHighest),
+    state' = { ...state, calls: state.calls.set(1, FirstBatch) }, lastAction' = ReadHighest,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:389-402
+  // fraktor-added: no storage call is open now, but the replay still is.
+  action finishFirstBatch = all {
+    replayMoves(state, FirstBatch),
+    state' = { ...state, calls: state.calls.set(1, AwaitingAck) }, lastAction' = FinishFirstBatch,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:404-411
+  action acknowledgeBatch = all {
+    replayMoves(state, AwaitingAck),
+    state' = { ...state, calls: state.calls.set(1, SecondBatch) }, lastAction' = AcknowledgeBatch,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:389-395
+  // fraktor-added: the requester has every event and the success.
+  action finishReplay = all {
+    replayMoves(state, SecondBatch),
+    state' = { ...state, calls: state.calls.set(1, Completed) }, lastAction' = FinishReplay,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:419-420
+  action failReplay = all {
+    state.phase.in(Set(Running, DrainingPlugins)), state.calls.get(1).in(Set(ReadingHighest, FirstBatch, SecondBatch)),
+    state' = { ...state, calls: state.calls.set(1, ReplayFailed) }, lastAction' = FailReplay,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:422-424
+  // fraktor-added: the requester ends between the two batches.
+  action cancelReplay = all {
+    replayMoves(state, AwaitingAck),
+    state' = { ...state, calls: state.calls.set(1, ReplayCancelled) }, lastAction' = CancelReplay,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/journal/AsyncWriteJournal.scala:217-224
+  // fraktor-added: the requester hears of the failure while the storage still reads.
+  action lookupTimeout = all {
+    state.phase == Running, state.calls.get(1) == ReadingHighest,
+    state' = { ...state, calls: state.calls.set(1, TimedOut) }, lastAction' = LookupTimeout,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:66-84
+  // fraktor-added: a message of the plugin fails while a save is in the storage.
+  action restartStore = all {
+    state.phase == Running, state.calls.get(1) == Started, state.calls.get(2) == Idle,
+    state' = { ...state, phase: StoreRestarted }, lastAction' = RestartStore,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:66-84
+  // fraktor-added: the reference outlasts the restart, so the next incarnation gets the failure and cleans up.
+  action failAfterRestart = all {
+    state.phase == StoreRestarted,
+    state' = { ...state, phase: Discarding, calls: state.calls.set(1, Cleaning) }, lastAction' = FailAfterRestart,
+  }
+
   // fraktor-added: termination is absorbing.
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
@@ -233,6 +307,8 @@ module persistence_plugin_termination_contract {
     fillPriorityMailbox, stopWithPriorityMailbox, dispatchPastMarker,
     fillMailbox, stopWithFullMailbox, dispatchQueued, rejectFullStart(false), rejectFullStart(true),
     retryCleanup, queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
+    requestReplay, readHighest, finishFirstBatch, acknowledgeBatch, finishReplay, failReplay, cancelReplay, lookupTimeout,
+    restartStore, failAfterRestart,
     queueDuringStartup, stopDuringStartup, factoryReady, factoryFailed(false), factoryFailed(true),
     responseTimeout, failSave, finishCleanup, requestSystemTerminate, beginPluginDrain, finishSystemTerminate,
     all { state.phase == Terminated, state' = state, lastAction' = Rest },
@@ -258,6 +334,55 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: check the properties together.
   val invariant: bool = startOrderMatchesSubmission and terminationLosesNoAcceptedCall and noLateStartAfterDrain and rejectedBeforeEntry and retainedLetterCannotBlock
+
+  // fraktor-added: admission closes during the lookup, and the replay still gets both batches and its end.
+  run replayAcrossTerminationTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(rejectLateCall(2)).then(readHighest).then(finishFirstBatch).expect(invariant and not(drained(state)))
+    .then(acknowledgeBatch).then(finishReplay).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: admission closes when no storage call is open.
+  run replayBetweenBatchesTest = init.then(requestReplay).then(readHighest).then(finishFirstBatch)
+    .then(requestSystemTerminate).then(beginPluginDrain).then(rejectLateCall(2)).expect(invariant and not(drained(state)))
+    .then(acknowledgeBatch).then(finishReplay).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a failed lookup gives the admission back.
+  run failedLookupDrainTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(failReplay).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: so does a failed batch.
+  run failedBatchDrainTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(readHighest).then(failReplay).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: nobody acknowledges the batch of a requester that has ended.
+  run cancelledReplayDrainTest = init.then(requestReplay).then(readHighest).then(finishFirstBatch)
+    .then(requestSystemTerminate).then(beginPluginDrain).expect(invariant and not(drained(state)))
+    .then(cancelReplay).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a lookup that has timed out still holds the system until the storage returns.
+  run timedOutLookupDrainTest = init.then(requestReplay).then(lookupTimeout).then(requestSystemTerminate)
+    .then(beginPluginDrain).expect(invariant and not(drained(state)))
+    .then(completeCall(1)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for a second admission check behind the lookup, which abandons the replay.
+  run abandonedReplayTest = init.then(requestReplay).then(requestSystemTerminate).then(beginPluginDrain)
+    .then(all { state' = { ...state, calls: state.calls.set(1, Completed) }, lastAction' = ReadHighest })
+    .expect(drained(state))
+
+  // fraktor-added: negative control for an admission that covers only the open storage calls.
+  run releasedBetweenBatchesTest = init.then(requestReplay).then(readHighest).then(finishFirstBatch)
+    .then(requestSystemTerminate)
+    .then(all { state' = { ...state, phase: Terminated }, lastAction' = BeginPluginDrain })
+    .expect(not(terminationLosesNoAcceptedCall))
+
+  // fraktor-added: the next incarnation of the store cleans up after a save that fails behind the restart.
+  run restartedStoreCleanupTest = init.then(submitCall(1)).then(startCall(1)).then(restartStore).then(failAfterRestart)
+    .expect(invariant and not(drained(state)))
+    .then(finishCleanup).then(endWithRetainedLetter).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for a failure that ends with the incarnation that started the save.
+  run lostRestartFailureTest = init.then(submitCall(1)).then(startCall(1)).then(restartStore)
+    .then(all { state' = { ...state, phase: Discarding, calls: state.calls.set(1, Completed) }, lastAction' = FailAfterRestart })
+    .expect(drained(state))
 
   // fraktor-added: a refused cleanup token must not strand its original admission.
   run fullMailboxCleanupTest = init.then(submitCall(1)).then(startCall(1)).then(retryCleanup)

@@ -16,9 +16,11 @@
 
 //! Replays of the persistence specs through `quint-connect`.
 
+mod accepted_work_test;
 mod all_routes;
 mod all_routes_test;
 mod at_least_once_delivery_lifecycle_mbt_test;
+mod batched_replay;
 mod classic_eventsourced_mbt_test;
 mod compare_test;
 mod discarded_save;

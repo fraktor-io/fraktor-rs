@@ -57,6 +57,8 @@ impl DrainCoordinator {
     let Some((slot, _)) = self.waiting.iter().find(|(slot, _)| &slot.actor == actor) else {
       return;
     };
+    // No incarnation is left to claim a failed save, also when the last one never got to `post_stop`.
+    slot.failed_saves().stop();
     // A failed start may never bind a tracker. A stopped backend can still
     // have detached storage work that must release its own admission.
     if let Some(tracker) = slot.tracker() {

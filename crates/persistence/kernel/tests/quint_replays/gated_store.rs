@@ -52,7 +52,7 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 pub(crate) const CLEANUP: u64 = 4;
 
-type Call<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub(crate) type Call<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 enum Outcome {
   Success,
@@ -123,7 +123,7 @@ impl GatedStore {
     }
   }
 
-  async fn enter(&self, id: u64) -> Result<(), SnapshotError> {
+  pub(crate) async fn enter(&self, id: u64) -> Result<(), SnapshotError> {
     let result = poll_fn(|cx| {
       let mut gate = self.gates[id as usize - 1].lock().expect("gate");
       if let Some(result) = gate.resume.take() {

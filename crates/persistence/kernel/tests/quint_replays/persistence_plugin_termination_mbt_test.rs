@@ -39,13 +39,14 @@ use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput};
 use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutException};
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup},
-  journal::protocol::WriteResponse,
+  journal::protocol::{ReplayResponse, WriteResponse},
   snapshot::protocol::SaveSnapshotFailure,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
+use crate::batched_replay::{BatchedReplay, FIRST_BATCH, LOOKUP, SECOND_BATCH};
 use crate::discarded_save::DiscardedSave;
 use crate::full_mailbox::FullMailbox;
 use crate::gated_store::{submit, submit_to, wait, FactoryGate, FactoryResult, GatedStore, CLEANUP};
@@ -68,6 +69,7 @@ enum Phase {
   WaitingForFactory,
   StoppingUser,
   DrainingPlugins,
+  StoreRestarted,
   Discarding,
   Terminated,
 }
@@ -85,6 +87,12 @@ enum Status {
   FailureQueued,
   StoreStopped,
   Discarded,
+  ReadingHighest,
+  FirstBatch,
+  AwaitingAck,
+  SecondBatch,
+  ReplayFailed,
+  ReplayCancelled,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -508,11 +516,15 @@ struct DeadLetterReplay {
 
 impl DeadLetterReplay {
   fn bounded() -> Self {
-    Self { world: DiscardedSave::build(true), seen: Observed::default() }
+    Self { world: DiscardedSave::bounded(), seen: Observed::default() }
   }
 
   fn new() -> Self {
     Self { world: DiscardedSave::new(), seen: Observed::default() }
+  }
+
+  fn restarting() -> Self {
+    Self { world: DiscardedSave::unbounded(), seen: Observed::default() }
   }
 }
 
@@ -535,6 +547,15 @@ impl ReplayDriver for DeadLetterReplay {
         let id = self.world.storage_entry();
         self.seen.started_order.push(id);
         self.seen.calls.insert(id, Status::Started);
+      },
+      | "RestartStore" => {
+        self.world.restart();
+        self.seen.phase = Phase::StoreRestarted;
+      },
+      | "FailAfterRestart" => {
+        let status = if self.world.fail_after_restart() { Status::Cleaning } else { Status::Completed };
+        self.seen.phase = Phase::Discarding;
+        self.seen.calls.insert(1, status);
       },
       | "RetryCleanup" => {
         self.world.overflow_failure();
@@ -562,7 +583,7 @@ impl ReplayDriver for DeadLetterReplay {
       },
       | "EndWithRetainedLetter" => {
         self.seen.phase = if self.world.terminate() { Phase::Terminated } else { Phase::DrainingPlugins };
-        assert!(self.world.retained(), "diagnostics must outlive shutdown");
+        assert!(self.world.retained() || self.world.restarted(), "diagnostics must outlive shutdown");
       },
       | other => panic!("unexpected {other}"),
     }
@@ -592,9 +613,163 @@ impl State<DeadLetterReplay> for Observed {
   }
 }
 
+struct ReplayInBatches {
+  world: BatchedReplay,
+  /// The storage call that the replay waits for.
+  open: Option<u64>,
+  events: Vec<u64>,
+  seen: Observed,
+}
+
+impl ReplayInBatches {
+  fn new() -> Self {
+    Self { world: BatchedReplay::manual(), open: None, events: Vec::new(), seen: Observed::default() }
+  }
+
+  fn end_open(&mut self, succeeds: bool) {
+    let call = self.open.take().expect("an open storage call");
+    self.world.end_call(call, succeeds);
+  }
+
+  /// Sees which storage call the replay goes on with.
+  fn see_next_call(&mut self) {
+    self.open = self.world.next_call();
+    let status = match self.open {
+      | Some(LOOKUP) => Status::ReadingHighest,
+      | Some(FIRST_BATCH) => Status::FirstBatch,
+      | Some(SECOND_BATCH) => Status::SecondBatch,
+      | Some(other) => panic!("unexpected storage call {other}"),
+      | None => Status::Completed,
+    };
+    self.seen.calls.insert(1, status);
+  }
+
+  fn see_answer(&mut self) {
+    let (events, answer) = self.world.next_answer();
+    self.events.extend(events);
+    let status = match answer {
+      | ReplayResponse::RecoverySuccess { .. } => {
+        assert_eq!(self.events, [1, 2, 3], "the success comes after every event");
+        Status::Completed
+      },
+      | ReplayResponse::ReplayMessagesFailure { cause } if cause.is::<TimeoutException>() => Status::TimedOut,
+      | ReplayResponse::ReplayMessagesFailure { .. } => Status::ReplayFailed,
+      | _ => panic!("the replay has not ended"),
+    };
+    self.seen.calls.insert(1, status);
+  }
+}
+
+impl ReplayDriver for ReplayInBatches {
+  type State = Observed;
+
+  fn config() -> ReplayConfig {
+    <Shutdown as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
+      | "Init" => {},
+      | "RequestReplay" => {
+        self.world.request();
+        self.seen.submitted_order.push(1);
+        self.see_next_call();
+        self.seen.started_order.extend(self.open);
+      },
+      | "ReadHighest" => {
+        self.end_open(true);
+        self.see_next_call();
+      },
+      | "FinishFirstBatch" => {
+        self.end_open(true);
+        self.events.extend(self.world.batch_end());
+        self.seen.calls.insert(1, Status::AwaitingAck);
+      },
+      | "AcknowledgeBatch" => {
+        self.world.acknowledge();
+        self.see_next_call();
+      },
+      | "FinishReplay" => {
+        self.end_open(true);
+        self.see_answer();
+      },
+      | "FailReplay" => {
+        self.end_open(false);
+        self.see_answer();
+      },
+      | "CancelReplay" => {
+        self.world.await_requester_end();
+        self.seen.calls.insert(1, Status::ReplayCancelled);
+      },
+      | "LookupTimeout" => {
+        self.world.time_out();
+        self.see_answer();
+      },
+      | "CompleteCall" => {
+        self.end_open(true);
+        self.seen.calls.insert(1, Status::Completed);
+      },
+      | "RejectLateCall" => {
+        if self.world.admits_late_write() {
+          self.seen.calls.insert(2, Status::Started);
+        }
+      },
+      | "RequestSystemTerminate" => {
+        self.world.begin_shutdown();
+        self.seen.phase = Phase::StoppingUser;
+      },
+      | "BeginPluginDrain" => {
+        self.seen.phase = if self.world.terminated() { Phase::Terminated } else { Phase::DrainingPlugins };
+      },
+      | "FinishSystemTerminate" => {
+        if self.world.terminated() {
+          self.seen.phase = Phase::Terminated;
+        }
+      },
+      | other => panic!("unexpected {other}"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Observed> {
+    Ok(self.seen.clone())
+  }
+}
+
+impl Driver for ReplayInBatches {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<ReplayInBatches> for Observed {
+  fn from_driver(driver: &ReplayInBatches) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_matches_quint() {
+  replay_mbt(
+    SPEC,
+    &[
+      ("replayAcrossTerminationTest", 10),
+      ("replayBetweenBatchesTest", 10),
+      ("failedLookupDrainTest", 6),
+      ("failedBatchDrainTest", 7),
+      ("cancelledReplayDrainTest", 8),
+      ("timedOutLookupDrainTest", 7),
+    ],
+    ReplayInBatches::new,
+  );
+  replay_mbt(SPEC, &[("restartedStoreCleanupTest", 7)], DeadLetterReplay::restarting);
   replay_mbt(SPEC, &[("fullMailboxCleanupTest", 6)], DeadLetterReplay::bounded);
   replay_mbt(SPEC, &[("discardQueuedFailureTest", 6), ("discardLateFailureTest", 6)], DeadLetterReplay::new);
   for snapshot in [false, true] {
@@ -625,6 +800,22 @@ fn termination_matches_quint() {
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_rejects_mutants() {
+  let replays = [
+    (
+      "abandonedReplayTest",
+      r#"step 4 ReadHighest.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"FirstBatch"},"2":{"tag":"Idle"}}"#,
+    ),
+    (
+      "releasedBetweenBatchesTest",
+      r#"step 5 BeginPluginDrain.phase: expected {"tag":"Terminated"}, got {"tag":"DrainingPlugins"}"#,
+    ),
+  ];
+  assert_rejects_run_mutants(SPEC, &replays, ReplayInBatches::new);
+  let lost_failure = [(
+    "lostRestartFailureTest",
+    r#"step 4 FailAfterRestart.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,
+  )];
+  assert_rejects_run_mutants(SPEC, &lost_failure, DeadLetterReplay::restarting);
   let lost_cleanup = [(
     "lostCleanupRetryTest",
     r#"step 3 RetryCleanup.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,

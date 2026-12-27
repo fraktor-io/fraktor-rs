@@ -128,7 +128,7 @@ impl AsyncWriteJournal {
   ) -> Result<Self, ActorError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
-    let (plugin, drain) = persistence.plugin_of(&context.self_ref())?;
+    let (plugin, _, drain) = persistence.plugin_of(&context.self_ref())?;
     let settings = plugin.settings().journal().clone();
     let clock = system
       .monotonic_clock()
@@ -243,6 +243,14 @@ impl AsyncWriteJournal {
 struct StartedJournal(Result<AsyncWriteJournal, Option<ActorError>>);
 
 impl Actor for StartedJournal {
+  /// A restart runs this as well, through the default `pre_restart`.
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    if let Ok(journal) = &mut self.0 {
+      journal.replays.stop();
+    }
+    Ok(())
+  }
+
   /// Fails the start as an exception in the constructor of a Pekko journal does.
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
     match &mut self.0 {
