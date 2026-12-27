@@ -1,0 +1,14 @@
+import TcpCoalescePolicy
+#print axioms TcpCoalescePolicy.Proofs.starts_idle
+#print axioms TcpCoalescePolicy.Proofs.on_push_in_progress_buffers_only
+#print axioms TcpCoalescePolicy.Proofs.on_push_disabled_flushes_immediately
+#print axioms TcpCoalescePolicy.Proofs.on_push_at_capacity_flushes_immediately
+#print axioms TcpCoalescePolicy.Proofs.small_push_starts_probe
+#print axioms TcpCoalescePolicy.Proofs.on_write_delay_ack_flushes_on_idle_or_exhausted_or_full
+#print axioms TcpCoalescePolicy.Proofs.stale_delay_ack_ignored
+#print axioms TcpCoalescePolicy.Proofs.on_write_delay_ack_schedule_strictly_decreases_countdown
+#print axioms TcpCoalescePolicy.Proofs.on_write_ack_empty_marks_idle
+#print axioms TcpCoalescePolicy.Proofs.on_write_ack_nonempty_respects_threshold_and_disabled
+#print axioms TcpCoalescePolicy.Proofs.write_ack_rearms_delay
+#print axioms TcpCoalescePolicy.Proofs.spurious_write_ack_ignored
+#print axioms TcpCoalescePolicy.Proofs.clear_restores_idle

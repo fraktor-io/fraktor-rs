@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Internal async signals delivered from [`TcpConnectionHandle`](super::TcpConnectionHandle) to
+//! Internal async signals from delay probes and [`TcpConnectionHandle`](super::TcpConnectionHandle) to
 //! [`TcpConnectionStage`](super::TcpConnectionStage).
 
 use alloc::boxed::Box;
@@ -26,6 +26,7 @@ pub(super) enum TcpStageSignal {
   Connected(Option<Box<dyn TcpConnectionPort>>),
   ConnectFailed(PortIoError),
   PollEvents,
+  WriteDelayAck,
   ConnectionLost(PortIoError),
 }
 

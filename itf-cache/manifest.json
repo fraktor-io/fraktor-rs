@@ -31652,6 +31652,106 @@
       "qnt_closure_hash": "d728db5738e08d2949102a5fef7b03c925a3ce65a7ba18e35c8a9c62de2a41c0",
       "itf_json_hash": "38fe945b16e8d138f03eda765d51ca2ba08af6be1461827153b9bb4a6fd5a5cd"
     },
+    "tcp_coalesce_writes_contract/coalesceConsecutiveWritesTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/coalesceConsecutiveWritesTest.itf.json",
+      "kind": "test",
+      "test": "coalesceConsecutiveWritesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "9fe9aaf57e782a115d6eb77596e6aac9e734281e8e2e61f391b8977d596b96ba"
+    },
+    "tcp_coalesce_writes_contract/disabledFlushesImmediatelyTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/disabledFlushesImmediatelyTest.itf.json",
+      "kind": "test",
+      "test": "disabledFlushesImmediatelyTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "cce0ada49f2d114605d6a0f0f39f5ba9e383cb961d0f7d9097616d95874b44be"
+    },
+    "tcp_coalesce_writes_contract/idleFlushAfterOneRoundTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/idleFlushAfterOneRoundTest.itf.json",
+      "kind": "test",
+      "test": "idleFlushAfterOneRoundTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "6dfeef0b0307da7b1af98098eabab5177f05a7f0752349117d448ec83198cf40"
+    },
+    "tcp_coalesce_writes_contract/maxRoundsFlushTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/maxRoundsFlushTest.itf.json",
+      "kind": "test",
+      "test": "maxRoundsFlushTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "109d6089cb8e72113d0db6a6f90173451c0551b4c4be4fa734b1218cf4532fbb"
+    },
+    "tcp_coalesce_writes_contract/mutantCloseDuringDelayTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/mutantCloseDuringDelayTest.itf.json",
+      "kind": "test",
+      "test": "mutantCloseDuringDelayTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "48de6762ea221fa34087dd0fd6903bba887f868a2008e9a44448ffe9d25c8769"
+    },
+    "tcp_coalesce_writes_contract/mutantIgnoreCountdownLimitTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/mutantIgnoreCountdownLimitTest.itf.json",
+      "kind": "test",
+      "test": "mutantIgnoreCountdownLimitTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "a0093fe5b52ce16ac78f4218c855cc227f2da1208b8e015684666793ce6389a9"
+    },
+    "tcp_coalesce_writes_contract/mutantSkipIdleFlushTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/mutantSkipIdleFlushTest.itf.json",
+      "kind": "test",
+      "test": "mutantSkipIdleFlushTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "13797205a30d13aab2a63d455eb156543da150a9aaa89cb6eb52e70e03b71f84"
+    },
+    "tcp_coalesce_writes_contract/thresholdFlushDuringDelayTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/thresholdFlushDuringDelayTest.itf.json",
+      "kind": "test",
+      "test": "thresholdFlushDuringDelayTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "b7b2264cda679b2dfe37e1bcdecf42e2085cb01e8b0547615a277eb41bbf757a"
+    },
+    "tcp_coalesce_writes_contract/upstreamFinishDuringDelayDrainsBeforeCloseTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/upstreamFinishDuringDelayDrainsBeforeCloseTest.itf.json",
+      "kind": "test",
+      "test": "upstreamFinishDuringDelayDrainsBeforeCloseTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "b471c63c2abf4e98dae564d6d30316d176447c5aa1e54dc2d394c486df674375"
+    },
+    "tcp_coalesce_writes_contract/writeAckRearmsDelayTest": {
+      "spec": "crates/stream/kernel/specs/interface/tcp_coalesce_writes_contract.qnt",
+      "trace": "itf-cache/traces/tcp_coalesce_writes_contract/writeAckRearmsDelayTest.itf.json",
+      "kind": "test",
+      "test": "writeAckRearmsDelayTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "4ecd6bbda497cec01dcb29312d07b6c82a7298cbd9505c1a2944c2bfe6d6f61c",
+      "itf_json_hash": "c721ce7892ff88fa2a2eb85eb50acc3e59f9766b6efd8908bf3f9312d84fc242"
+    },
     "timer_numbers_impl/theLastFreeNumberComesFirstTest": {
       "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
       "trace": "itf-cache/traces/timer_numbers_impl/theLastFreeNumberComesFirstTest.itf.json",

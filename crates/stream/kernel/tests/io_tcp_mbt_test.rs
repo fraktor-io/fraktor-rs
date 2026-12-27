@@ -236,6 +236,8 @@ impl Harness {
   }
 
   fn drain(&mut self) {
+    // Deliver pending upstream pushes before draining the probes they schedule.
+    self.graph.execute(100);
     self.graph.run_async_inputs(32, 100);
     self.graph.execute(100);
     assert!(!self.graph.is_suspended());

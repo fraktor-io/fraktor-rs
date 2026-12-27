@@ -1607,6 +1607,8 @@ pub const fn fraktor_stream_kernel::kernel::io::OutputStreamSinkStage::attribute
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::new(result: Option<T>, next_step: NextParseStep<T>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::with_accept_upstream_finish(result: Option<T>, next_step: NextParseStep<T>, accept: bool) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::is_initialized(&self) -> bool	stream-converter-input-sink
+pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::coalesce_writes(&self) -> u32	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_coalesce_writes(mut self, rounds: u32) -> Self	stream-tcp-coalesce-writes
 pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_half_close(mut self, half_close: bool) -> Self	stream-io-tcp
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_cancel(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_complete(self) -> bool	stream-io-tls
@@ -1965,6 +1967,13 @@ pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::can_r
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::record_retry(self) -> Result<Self, RecoverBudgetError>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::supervision::SupervisionOutcome::resolve(directive: SupervisionDirective) -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::coalesce_writes(&self) -> u32	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::delay_countdown(&self) -> u32	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::is_delay_pending(&self) -> bool	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::is_write_in_progress(&self) -> bool	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::new(coalesce_writes: u32, write_buffer_size: usize) -> Self	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::previous_buffer_len(&self) -> usize	stream-tcp-coalesce-writes
+pub const fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::write_buffer_size(&self) -> usize	stream-tcp-coalesce-writes
 pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::new() -> Self	stream-kill-switch
 pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::register(self) -> ListenerRegistration	stream-kill-switch
 pub const fn fraktor_stream_kernel_domain::termination_signal::TerminationState::signal(self) -> Option<SignalKind>	stream-kill-switch
@@ -2736,6 +2745,7 @@ pub enum fraktor_stream_kernel_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionDirective	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionOutcome	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::tcp::TcpWriteAction	stream-tcp-coalesce-writes
 pub enum fraktor_stream_kernel_domain::termination_signal::ListenerRegistration	data-value
 pub enum fraktor_stream_kernel_domain::termination_signal::SignalKind	data-value
 pub enum fraktor_stream_kernel_domain::termination_signal::TerminationState	data-value
@@ -7442,6 +7452,10 @@ pub fn fraktor_stream_kernel_domain::port::PortState::pull_in(self) -> Result<Po
 pub fn fraktor_stream_kernel_domain::port::PortState::push_out(self) -> Result<PortTransition, PortProtocolError>	stream-port-push-out
 pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
 pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
+pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tcp-coalesce-writes
+pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_push(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_port::BlockingByteSinkPort::close(&mut self) -> Result<(), PortIoError>	stream-converter-sink
 pub fn fraktor_stream_port::BlockingByteSinkPort::flush(&mut self) -> Result<(), PortIoError>	stream-converter-stop
 pub fn fraktor_stream_port::BlockingByteSinkPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-converter-sink
@@ -10344,6 +10358,10 @@ pub fraktor_stream_kernel_domain::supervision::SupervisionDirective::Stop	gap-st
 pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::DropAndPull	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::FailStage	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::SupervisionOutcome::ResetAndPull	gap-stream-domain
+pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::BufferOnly	stream-tcp-coalesce-writes
+pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::FlushNow	stream-tcp-coalesce-writes
+pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::MarkIdle	stream-tcp-coalesce-writes
+pub fraktor_stream_kernel_domain::tcp::TcpWriteAction::ScheduleDelay	stream-tcp-coalesce-writes
 pub fraktor_stream_kernel_domain::termination_signal::ListenerRegistration::Immediate(SignalKind)	data-value
 pub fraktor_stream_kernel_domain::termination_signal::ListenerRegistration::Registered	data-value
 pub fraktor_stream_kernel_domain::termination_signal::SignalKind::Abort	data-value
@@ -10853,6 +10871,7 @@ pub mod fraktor_stream_kernel_domain::port	namespace
 pub mod fraktor_stream_kernel_domain::port::transitions	namespace
 pub mod fraktor_stream_kernel_domain::substream	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
+pub mod fraktor_stream_kernel_domain::tcp	stream-tcp-coalesce-writes
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::tls	namespace
 pub mod fraktor_stream_kernel_domain::tls::unwrap	namespace
@@ -12091,6 +12110,7 @@ pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	
 pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_kernel_domain::substream::TimerNumbers	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy	stream-tcp-coalesce-writes
 pub struct fraktor_stream_kernel_domain::tls::RecordHeader	data-value
 pub struct fraktor_stream_kernel_domain::tls::TlsDrainState	data-value
 pub struct fraktor_stream_kernel_domain::tls::TlsTransportInput	data-value

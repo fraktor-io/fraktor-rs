@@ -20,7 +20,10 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_kernel_domain::lifecycle::CancelCauseKind;
+use fraktor_stream_kernel_domain::{
+  lifecycle::CancelCauseKind,
+  tcp::{TcpCoalescePolicy, TcpWriteAction},
+};
 use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
 
 use super::{
@@ -33,12 +36,13 @@ use crate::kernel::{
   io::port_call,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
+const DEFAULT_COALESCE_WRITES: u32 = 10;
 const DEFAULT_WRITE_BUFFER_SIZE: usize = 16 * 1024;
 
 /// Sans-IO TCP connection flow stage driving a [`TcpConnectionPort`] with at most one write in
@@ -48,6 +52,7 @@ const DEFAULT_WRITE_BUFFER_SIZE: usize = 16 * 1024;
 pub struct TcpConnectionStage {
   half_close: bool,
   write_buffer_size: usize,
+  coalesce_writes: u32,
   attributes: Attributes,
 }
 
@@ -58,6 +63,7 @@ impl TcpConnectionStage {
   pub fn outbound() -> Self {
     Self {
       half_close: true,
+      coalesce_writes: DEFAULT_COALESCE_WRITES,
       write_buffer_size: DEFAULT_WRITE_BUFFER_SIZE,
       attributes: Attributes::name("tcpConnection"),
     }
@@ -82,6 +88,21 @@ impl TcpConnectionStage {
     self
   }
 
+  /// Limits how many mailbox turns may collect consecutive small writes before sending them.
+  /// The default is ten rounds (`pekko.stream.materializer.io.tcp.coalesce-writes`).
+  /// Zero sends immediately whenever the transport is free.
+  #[must_use]
+  pub const fn with_coalesce_writes(mut self, rounds: u32) -> Self {
+    self.coalesce_writes = rounds;
+    self
+  }
+
+  /// Returns the maximum number of write probes per batch, or zero when disabled.
+  #[must_use]
+  pub const fn coalesce_writes(&self) -> u32 {
+    self.coalesce_writes
+  }
+
   /// Merges stage `attributes`.
   #[must_use]
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
@@ -92,10 +113,10 @@ impl TcpConnectionStage {
 
 struct TcpConnectionCore {
   half_close: bool,
-  write_buffer_size: usize,
+  coalesce: TcpCoalescePolicy,
   connection: Option<Box<dyn TcpConnectionPort>>,
   write_buffer: Vec<u8>,
-  write_in_progress: bool,
+  delay_callback: Option<AsyncCallback<TcpStageSignal>>,
   close_pending: bool,
   terminal: bool,
   outcome: ConnectOutcomeSlot,
@@ -119,6 +140,11 @@ impl TcpConnectionCore {
         if self.connection.is_none() {
           self.fail_stage(cx, StreamError::from_error(error.clone()));
         }
+        Ok(())
+      },
+      | TcpStageSignal::WriteDelayAck => {
+        let action = self.coalesce.on_write_delay_ack(self.write_buffer.len());
+        self.apply_write_action(cx, action);
         Ok(())
       },
       | TcpStageSignal::PollEvents => self.poll_connection_events(cx),
@@ -180,6 +206,7 @@ impl TcpConnectionCore {
         }
       },
       | TcpConnectionEvent::Closed | TcpConnectionEvent::ConfirmedClosed => {
+        self.clear_write_state();
         self.terminal = true;
         cx.complete_stage();
       },
@@ -201,11 +228,10 @@ impl TcpConnectionCore {
     for fragment in elem.as_non_empty_byte_slices() {
       self.write_buffer.extend_from_slice(fragment);
     }
-    if !self.write_in_progress {
-      self.send_write_buffer(cx);
-    }
+    let action = self.coalesce.on_push(self.write_buffer.len());
+    self.apply_write_action(cx, action);
     if !self.terminal
-      && self.write_buffer.len() < self.write_buffer_size
+      && self.write_buffer.len() < self.coalesce.write_buffer_size()
       && !cx.is_closed_in(IN)
       && !cx.has_been_pulled(IN)
     {
@@ -215,15 +241,12 @@ impl TcpConnectionCore {
   }
 
   fn on_write_ack(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !self.write_in_progress {
+    let action = self.coalesce.on_write_ack(self.write_buffer.len());
+    if action == TcpWriteAction::BufferOnly {
       return Ok(());
     }
-    if self.write_buffer.is_empty() {
-      self.write_in_progress = false;
-    } else {
-      self.send_write_buffer(cx);
-    }
-    if !self.terminal && !self.write_in_progress && self.close_pending {
+    self.apply_write_action(cx, action);
+    if !self.terminal && !self.coalesce.is_write_in_progress() && self.close_pending {
       self.close_pending = false;
       self.close_connection_upstream_finished(cx);
     }
@@ -233,19 +256,26 @@ impl TcpConnectionCore {
     Ok(())
   }
 
+  fn apply_write_action(&mut self, cx: &mut StageContext<'_>, action: TcpWriteAction) {
+    match action {
+      | TcpWriteAction::BufferOnly | TcpWriteAction::MarkIdle => {},
+      | TcpWriteAction::FlushNow => self.send_write_buffer(cx),
+      | TcpWriteAction::ScheduleDelay => {
+        if let Some(callback) = &self.delay_callback {
+          callback.invoke(TcpStageSignal::WriteDelayAck);
+        }
+      },
+    }
+  }
+
   fn send_write_buffer(&mut self, cx: &mut StageContext<'_>) {
     let bytes = take(&mut self.write_buffer);
     let outcome = match self.connection.as_mut() {
       | Some(conn) => port_call(|| conn.write(bytes)),
       | None => return,
     };
-    match outcome {
-      | Ok(()) => {
-        self.write_in_progress = true;
-      },
-      | Err(error) => {
-        self.abort_and_fail(cx, error);
-      },
+    if let Err(error) = outcome {
+      self.abort_and_fail(cx, error);
     }
   }
 
@@ -253,7 +283,7 @@ impl TcpConnectionCore {
     let Some(conn) = self.connection.as_mut() else {
       return;
     };
-    if self.write_in_progress {
+    if self.coalesce.is_write_in_progress() {
       self.close_pending = true;
     } else if cx.is_closed_out(OUT) || !self.half_close {
       conn.close(TcpCloseCommand::Close);
@@ -267,12 +297,12 @@ impl TcpConnectionCore {
       return;
     };
     if self.half_close {
-      if cx.is_closed_in(IN) && !self.write_in_progress {
+      if cx.is_closed_in(IN) && !self.coalesce.is_write_in_progress() {
         conn.close(TcpCloseCommand::Close);
       } else {
         conn.resume_reading();
       }
-    } else if !self.write_in_progress {
+    } else if !self.coalesce.is_write_in_progress() {
       conn.close(TcpCloseCommand::Close);
     }
   }
@@ -284,7 +314,6 @@ impl TcpConnectionCore {
     if let Some(conn) = self.connection.as_mut() {
       conn.close(TcpCloseCommand::Abort);
     }
-    self.clear_write_state();
     self.fail_stage(cx, error);
   }
 
@@ -292,17 +321,18 @@ impl TcpConnectionCore {
     if self.terminal {
       return;
     }
-    self.clear_write_state();
     self.fail_stage(cx, error);
   }
 
   fn clear_write_state(&mut self) {
-    self.write_in_progress = false;
+    self.coalesce.clear();
+    self.delay_callback = None;
     self.write_buffer.clear();
     self.close_pending = false;
   }
 
   fn fail_stage(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
+    self.clear_write_state();
     self.terminal = true;
     complete_outcome_once(&self.outcome, Err(error.clone()));
     cx.fail_stage(error);
@@ -398,10 +428,10 @@ impl FlowStage for TcpConnectionStage {
     let core = SharedCore::new(
       TcpConnectionCore {
         half_close: self.half_close,
-        write_buffer_size: self.write_buffer_size,
+        coalesce: TcpCoalescePolicy::new(self.coalesce_writes, self.write_buffer_size),
         connection: None,
         write_buffer: Vec::new(),
-        write_in_progress: false,
+        delay_callback: None,
         close_pending: false,
         terminal: false,
         outcome: outcome.clone(),
@@ -411,6 +441,10 @@ impl FlowStage for TcpConnectionStage {
     let dispatch = core.clone();
     let callback =
       logic.async_callback(move |cx, signal: TcpStageSignal| dispatch.run(|state| state.handle_signal(cx, signal)));
+    core.run(|state| {
+      state.delay_callback = Some(callback.clone());
+      Ok(())
+    })?;
     let handle = TcpConnectionHandle::new(callback, outcome.clone());
     logic.set_pre_start(|cx| {
       cx.set_keep_going(true);
