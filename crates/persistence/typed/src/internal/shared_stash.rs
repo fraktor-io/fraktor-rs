@@ -17,12 +17,12 @@
 //! Internal command stash kept outside `on_persist_failure` supervision so waiting commands
 //! survive backoff restarts (`EventSourcedBehaviorImpl.scala:145-146,237-242`).
 
-use alloc::collections::VecDeque;
+use alloc::{collections::VecDeque, sync::Arc};
 use core::mem;
 
 use spin::Mutex;
 
-use crate::internal::Input;
+use crate::{behavior::UserStash, internal::Input};
 
 struct StashInner<M: 'static> {
   waiting: VecDeque<Input<M>>,
@@ -32,12 +32,19 @@ struct StashInner<M: 'static> {
 /// Bounded FIFO buffer for commands arriving during recovery, persisting, or snapshotting.
 pub(crate) struct SharedStash<M: 'static> {
   capacity: u64,
+  user: Option<Arc<UserStash<M>>>,
   inner: Mutex<StashInner<M>>,
 }
 
 impl<M: 'static> SharedStash<M> {
   pub(crate) fn new(capacity: u64) -> Self {
-    Self { capacity, inner: Mutex::new(StashInner { waiting: VecDeque::new(), stashed_commands: 0 }) }
+    Self { capacity, user: None, inner: Mutex::new(StashInner { waiting: VecDeque::new(), stashed_commands: 0 }) }
+  }
+
+  /// The bridge supplies its actor-owned stash. A direct effector owns its own buffers.
+  pub(crate) fn with_user_stash(mut self, user: Option<Arc<UserStash<M>>>) -> Self {
+    self.user = user;
+    self
   }
 
   /// Tries to stash `input`. Returns `Ok(())` when stashed, or `Err(input)` on overflow.
@@ -65,9 +72,10 @@ impl<M: 'static> SharedStash<M> {
     Some(input)
   }
 
-  /// Returns whether no inputs are waiting.
+  /// A poison pill can arrive before recovery has re-registered the outstanding
+  /// user turns. Inactive user messages do not delay stopping (ReplayingEvents.scala:305-309).
   pub(crate) fn is_empty(&self) -> bool {
-    self.inner.lock().waiting.is_empty()
+    self.inner.lock().waiting.is_empty() && !self.user.as_ref().is_some_and(|stash| stash.is_draining())
   }
 
   /// Returns whether any stashed command is waiting.
@@ -91,5 +99,8 @@ impl<M: 'static> SharedStash<M> {
   pub(crate) fn clear(&self) {
     let drained = self.take_all();
     drop(drained);
+    if let Some(user) = &self.user {
+      user.clear();
+    }
   }
 }

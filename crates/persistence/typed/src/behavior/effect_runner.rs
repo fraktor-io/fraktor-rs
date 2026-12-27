@@ -16,25 +16,24 @@
 
 //! Command translation and post-commit execution.
 
-use alloc::{format, vec::Vec};
+use alloc::{format, sync::Arc, vec::Vec};
 use core::any::type_name;
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  stash::StashBuffer,
 };
 use fraktor_persistence_domain::event_sourcing::effect_bridge::{
   classify_effect_dispatch, EffectDispatchPlan, SideEffectKind,
 };
 
-use super::{effect::SideEffect, Effect};
+use super::{effect::SideEffect, user_stash::UserStash, Effect};
 use crate::{internal::DroppedCommand, EffectorError, EventSourcedEffector};
 
 pub(super) fn dispatch<M, E, S>(
   ctx: &mut dyn ActorContext<M>,
   effector: &EventSourcedEffector<S, E, M>,
-  stash: &StashBuffer<M>,
+  stash: &Arc<UserStash<M>>,
   fail_on_overflow: bool,
   command: M,
   effect: Effect<E, S>,
@@ -54,11 +53,11 @@ where
   if plan.publishes_unhandled {
     ctx.on_unhandled(command);
   } else if plan.stashes_command {
-    if stash.is_full() && !fail_on_overflow {
+    if stash.buffer.is_full() && !fail_on_overflow {
       ctx.log().warn(&format!("Stash buffer is full, dropping message [{}]", type_name::<M>()));
       ctx.publish_dropped(Message::from_envelope(DroppedCommand::new(command)), "Stash buffer is full");
     } else {
-      stash.try_stash(command)?;
+      stash.buffer.try_stash(command)?;
     }
   }
   if !plan.writes_journal {
@@ -78,7 +77,7 @@ where
 fn finish<M, E, S>(
   ctx: &mut dyn ActorContext<M>,
   effector: &EventSourcedEffector<S, E, M>,
-  stash: &StashBuffer<M>,
+  stash: &Arc<UserStash<M>>,
   steps: Vec<SideEffect<S>>,
   plan: EffectDispatchPlan,
 ) -> Result<Behavior<M>, ActorError>
@@ -95,11 +94,12 @@ where
       }
     }
   })?;
-  if plan.stops_after_side_effects {
-    return Ok(Behaviors::stopped());
-  }
+  // An unstash requests a turn even when the final behavior is stopped. The host
+  // sends just the next command to dead letters in that case (Running.scala:1009-1041).
+  let next = if plan.stops_after_side_effects { Behaviors::stopped() } else { Behaviors::same() };
   if plan.unstashes_after_side_effects {
-    return stash.try_unstash_all(ctx, Behaviors::same());
+    stash.start(ctx, next)
+  } else {
+    Ok(next)
   }
-  Ok(Behaviors::same())
 }

@@ -33,6 +33,7 @@ use fraktor_actor_typed::{
 use fraktor_persistence_kernel::journal::protocol::{AtomicWrite, PersistentEnvelope, WriteMessages};
 
 use crate::{
+  behavior::UserStash,
   internal::{
     apply_and_build_reprs, request_recovery_permit, BehaviorSetup, EffectorCell, EffectorHost, PersistContinuation,
     PredicateState, SharedStash,
@@ -89,12 +90,13 @@ where
   where
     F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
-    Self::behavior_with_shared_config(Arc::new(config), on_recovered)
+    Self::behavior_with_shared_config(Arc::new(config), None, on_recovered)
   }
 
   /// Start an effector from immutable settings shared by deferred behavior instances.
   pub(crate) fn behavior_with_shared_config<F>(
     config: Arc<EventSourcedEffectorConfig<S, E>>,
+    user_stash: Option<Arc<UserStash<M>>>,
     on_recovered: F,
   ) -> Behavior<M>
   where
@@ -102,7 +104,8 @@ where
   {
     let on_recovered = Arc::new(on_recovered);
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
-      let stash = Arc::new(SharedStash::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));
+      let capacity = config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
+      let stash = Arc::new(SharedStash::new(capacity).with_user_stash(user_stash.clone()));
       let inner_config = Arc::clone(&config);
       let inner_on_recovered = Arc::clone(&on_recovered);
       let inner_stash = Arc::clone(&stash);

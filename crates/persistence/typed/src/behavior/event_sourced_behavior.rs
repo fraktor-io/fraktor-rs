@@ -22,7 +22,6 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
   context::ActorContext,
-  stash::StashBuffer,
 };
 use fraktor_persistence_domain::{
   effector::StashOverflowStrategy,
@@ -30,7 +29,7 @@ use fraktor_persistence_domain::{
 };
 use fraktor_persistence_port::PersistencePluginId;
 
-use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, Effect, ReplyEffect};
+use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
 use crate::{signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter};
 
 type Handler<M, E, S> = dyn Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> Effect<E, S> + Send + Sync;
@@ -184,17 +183,22 @@ where
     Behaviors::setup(move |_| {
       let capacity =
         config.persistence.stash_capacity.and_then(|n| usize::try_from(n.get()).ok()).unwrap_or(usize::MAX);
-      let stash = StashBuffer::new(capacity);
+      let stash = Arc::new(UserStash::new(capacity));
       let fail = config.persistence.stash_overflow_strategy.stops_actor();
       let handler = self.handler.clone();
-      EventSourcedEffector::behavior_with_shared_config(Arc::clone(&config), move |_, _, effector| {
-        let handler = handler.clone();
-        let stash = stash.clone();
-        Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
-          let effect = effector.with_state(|s| handler(s, &command, &effector))?;
-          dispatch(ctx, &effector, &stash, fail, command, effect)
-        }))
-      })
+      EventSourcedEffector::behavior_with_shared_config(
+        Arc::clone(&config),
+        Some(stash.clone()),
+        move |ctx, _, effector| {
+          let handler = handler.clone();
+          let commands = stash.clone();
+          let behavior = Behaviors::try_receive(move |ctx: &mut dyn ActorContext<M>, command: M| {
+            let effect = effector.with_state(|s| handler(s, &command, &effector))?;
+            dispatch(ctx, &effector, &commands, fail, command, effect)
+          });
+          stash.resume(ctx, behavior)
+        },
+      )
     })
   }
 }
