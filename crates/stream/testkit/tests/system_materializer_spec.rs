@@ -18,10 +18,49 @@
 
 extern crate fraktor_actor;
 
-use fraktor_stream_kernel::kernel::{attributes::Attributes, dsl::Source};
-use fraktor_stream_testkit::testkit::TestSink;
+use std::{
+  sync::Arc,
+  thread,
+  time::{Duration, Instant},
+};
 
-use super::stream_system::StreamSystem;
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  dsl::{Sink, Source},
+  graph_ops::GraphFragment,
+  materializer::{SystemMaterializer, SystemMaterializerId},
+  traversal::Keep,
+};
+use fraktor_stream_testkit::testkit::{graph::GraphSeqSink, TestSink};
+
+use super::{stream_system::StreamSystem, stream_test_kit_spec::dilated};
+
+/// `SystemMaterializerSpec.scala:39-42`: the actor system alone is enough to run a stream.
+#[test]
+fn is_provided_when_an_actor_system_is_in_scope() {
+  let mut system = StreamSystem::start();
+  let materializer = SystemMaterializer::get(system.actors());
+  let seq = Sink::from_graph(GraphFragment::from_stage(GraphSeqSink::new()));
+  let result =
+    Source::from_vec(vec![1, 2, 3]).to_mat(seq, Keep::right).run(materializer.materializer()).expect("the stream runs");
+
+  let deadline = Instant::now() + dilated(Duration::from_secs(3));
+  while result.terminal().is_none() {
+    assert!(Instant::now() < deadline, "the stream does not complete");
+    thread::sleep(dilated(Duration::from_millis(2)));
+  }
+  assert_eq!(result.terminal(), Some(Ok(())));
+  assert_eq!(result.elements(), [1, 2, 3]);
+}
+
+/// `SystemMaterializerSpec.scala:51-53`.
+#[test]
+fn is_eagerly_started_on_system_startup() {
+  let system = ActorSystem::new("SystemMaterializerEagerStartupSpec", Arc::new(ChannelBoundary::new()));
+  assert!(system.has_extension(&SystemMaterializerId));
+}
 
 #[test]
 fn default_system_materializer_runs_streams_and_derives_additional_instances() {

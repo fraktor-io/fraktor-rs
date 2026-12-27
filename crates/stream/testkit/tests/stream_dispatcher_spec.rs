@@ -15,16 +15,31 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/.../StreamDispatcherSpec.scala` (#1888, #2787).
+//!
+//! "The deprecated default stream io dispatcher" (`:34-40`) is not ported: the actor system does not know the alias
+//! `pekko.stream.default-blocking-io-dispatcher` (stream `reference.conf:204`) yet.
 
 extern crate fraktor_actor;
 
 use std::future::ready;
 
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_BLOCKING_IO_DISPATCHER_ID;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   materializer::StreamMaterializer,
   operators::lazy_future_unfold::UnfoldResourceSourceAsync,
 };
+
+use super::stream_system::StreamSystem;
+
+/// `StreamDispatcherSpec.scala:24-29`.
+#[test]
+fn the_default_blocking_io_dispatcher_is_the_one_for_actors() {
+  let mut system = StreamSystem::start();
+  let lookup = |id| system.actors().lookup_dispatcher(id).expect("a configured dispatcher");
+  let [stream, actor] = [DispatcherAttribute::IO_DISPATCHER, DEFAULT_BLOCKING_IO_DISPATCHER_ID].map(lookup);
+  assert_eq!(stream, actor);
+}
 
 #[test]
 fn default_dispatcher_attribute_matches_materializer_default() {
