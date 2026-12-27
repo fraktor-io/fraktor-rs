@@ -97,6 +97,7 @@ mod system_end_waits_mbt_test;
 mod system_guardian_mbt_test;
 mod tick_duration_warning_test;
 mod unnamed_child_names_test;
+mod unstarted_abort_unwind_mbt_test;
 mod user_guardian_watch_test;
 mod waiting_run_test;
 
@@ -11514,19 +11515,25 @@ fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on
 }
 
 /// An executor without a failure catcher, an actor `parent` below `/user`, and a function
-/// reference of the actor `owner` whose only watcher unwinds when it is told of the end (#2828).
-struct UnwindingWatcher {
-  executor: Executor,
+/// reference of the actor `owner` with one watcher, which runs a callback of the test when it
+/// is told of the end (#2828).
+struct WatchedFunctionRef {
+  executor: Arc<Executor>,
   parent: ActorRef,
   owner: ActorRef,
   watched: ActorRef,
   told: Arc<AtomicBool>,
 }
 
-impl UnwindingWatcher {
-  fn new(system: &str) -> Self {
+impl WatchedFunctionRef {
+  /// The watcher unwinds.
+  fn unwinding(system: &str) -> Self {
+    Self::new(system, || panic!("intentional watcher notification unwind"))
+  }
+
+  fn new(system: &str, on_told: impl Fn() + Send + Sync + 'static) -> Self {
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", system)));
-    let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+    let executor = Arc::new(Executor::new(root, Arc::new(ChannelBoundary::new())));
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).expect("parent");
     let owner = executor.try_spawn_user(Props::empty(), Some("owner")).expect("owner");
     executor.run_until_idle();
@@ -11534,11 +11541,24 @@ impl UnwindingWatcher {
     let told_by_handler = Arc::clone(&told);
     let watcher = executor.add_function_ref(&parent, move |_, _| {
       told_by_handler.store(true, Ordering::SeqCst);
-      panic!("intentional watcher notification unwind");
+      on_told();
     });
     let watched = executor.add_function_ref(&owner, |_, _| {}).as_actor_ref();
     executor.function_ref_watch(&watcher, &watched);
     Self { executor, parent, owner, watched, told }
+  }
+
+  /// A child of `parent` that has not started, and holds the function reference.
+  fn unstarted_child(&self) -> ActorRef {
+    let strategy = SupervisorStrategy::default_strategy();
+    let child = self
+      .executor
+      .try_spawn_child_from_weak(&self.parent, Props::empty(), Some("child"), strategy)
+      .expect("unstarted child");
+    // An unstarted child cannot register a function reference itself, so its table gets one here.
+    let children = child.actor_node().expect("node").children();
+    assert!(children.add_function_ref(self.watched.clone()).is_ok(), "the table takes the function reference");
+    child
   }
 
   /// Runs `abort` on `target`, and checks that the watcher unwinds out of it and that the
@@ -11558,7 +11578,7 @@ impl UnwindingWatcher {
 
 #[test]
 fn abort_rejected_router_head_closes_the_mailbox_when_a_watcher_unwinds() {
-  let fixture = UnwindingWatcher::new("RejectedHeadWatcherUnwind");
+  let fixture = WatchedFunctionRef::unwinding("RejectedHeadWatcherUnwind");
   fixture.assert_abort_closes_mailbox(&fixture.owner, |executor, head| {
     executor.abort_rejected_router_head(head, None);
   });
@@ -11566,14 +11586,8 @@ fn abort_rejected_router_head_closes_the_mailbox_when_a_watcher_unwinds() {
 
 #[test]
 fn abort_unstarted_child_closes_the_mailbox_when_a_watcher_unwinds() {
-  let fixture = UnwindingWatcher::new("UnstartedChildWatcherUnwind");
-  let child = fixture
-    .executor
-    .try_spawn_child_from_weak(&fixture.parent, Props::empty(), Some("child"), SupervisorStrategy::default_strategy())
-    .expect("unstarted child");
-  // An unstarted child cannot register a function reference itself, so its table gets one here.
-  let children = child.actor_node().expect("node").children();
-  assert!(children.add_function_ref(fixture.watched.clone()).is_ok(), "the table takes the function reference");
+  let fixture = WatchedFunctionRef::unwinding("UnstartedChildWatcherUnwind");
+  let child = fixture.unstarted_child();
   fixture.assert_abort_closes_mailbox(&child, |executor, child| {
     executor.abort_unstarted_child(child);
   });

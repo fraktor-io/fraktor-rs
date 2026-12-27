@@ -1,0 +1,18 @@
+{
+  "issue": 2828,
+  "behavior": "The call that throws an actor away before its start closes the mailbox before it stops the function references of the actor. So a watcher that unwinds out of the call leaves no open mailbox behind, and a message that comes later is a dead letter",
+  "spec": "crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt",
+  "module": "unstarted_abort_unwind_impl",
+  "run": "aRefusedHeadIsClosedWhenItsWatcherUnwindsTest",
+  "replay": "unstarted-abort-unwind",
+  "evidence": {
+    "operation": "Call abort_rejected_router_head or abort_unstarted_child on a system without a failure catcher, for an actor that holds a function reference whose watcher panics when it is told of the end, and send the actor a message after that",
+    "observation": "The mailbox is closed while the call is inside the watcher and after the panic has left the call, and the late message is a dead letter",
+    "pending": {
+      "quint": "Locally, quint test passes the three runs and the two mutant runs. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, unstarted_abort_unwind_matches_quint_spec passes with live Quint walks. The CI job URL is filled in after merge.",
+      "rust": "Locally, unstarted_abort_unwind_rejects_each_mutant names mutantRefusedHeadTellsFirst and mutantUnstartedChildTellsFirst, and the mailbox as the only difference. The CI job URL is filled in after merge.",
+      "before_fix": "With the old order in abort_rejected_router_head the replay diverges at abortTellsWatcher (seen.mailbox)."
+    }
+  }
+}
