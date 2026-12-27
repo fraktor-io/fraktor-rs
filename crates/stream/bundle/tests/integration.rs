@@ -43,6 +43,7 @@ mod compression_spec;
 mod deflate_spec;
 mod file_sink_spec;
 mod file_source_spec;
+mod flow_flat_map_prefix_spec;
 mod flow_section_spec;
 mod framing_spec;
 mod graph_mat_value_spec;

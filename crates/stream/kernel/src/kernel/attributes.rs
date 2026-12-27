@@ -34,6 +34,7 @@ mod input_buffer_attribute;
 mod log_levels_attribute;
 mod max_fixed_buffer_size_attribute;
 mod name_attribute;
+mod nested_materialization_cancellation_policy;
 mod stream_attributes;
 mod subscription_timeout_attribute;
 mod subscription_timeout_mode;
@@ -55,6 +56,7 @@ pub use input_buffer_attribute::InputBufferAttribute;
 pub use log_levels_attribute::LogLevelsAttribute;
 pub use max_fixed_buffer_size_attribute::MaxFixedBufferSizeAttribute;
 pub use name_attribute::NameAttribute;
+pub use nested_materialization_cancellation_policy::NestedMaterializationCancellationPolicy;
 pub use stream_attributes::StreamAttributes;
 pub use subscription_timeout_attribute::SubscriptionTimeoutAttribute;
 pub use subscription_timeout_mode::SubscriptionTimeoutMode;
@@ -94,6 +96,7 @@ impl Attributes {
         SubscriptionTimeoutMode::Cancel,
         SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS,
       ))
+      .and_attribute(NestedMaterializationCancellationPolicy::DEFAULT)
   }
 
   /// Creates an `Attributes` containing a single attribute.

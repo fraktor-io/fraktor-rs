@@ -14,12 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure state of the substream stages (`StreamOfStreams.scala`).
+//! Pure state of the substream stages (`StreamOfStreams.scala`, `FlatMapPrefix.scala`).
 
+mod flat_map_prefix_cancel;
+mod flat_map_prefix_downstream_action;
+mod nested_cancel_policy;
 mod timer_numbers;
 
 #[cfg(test)]
 #[path = "substream_test.rs"]
 mod tests;
 
+pub use flat_map_prefix_cancel::FlatMapPrefixCancel;
+pub use flat_map_prefix_downstream_action::FlatMapPrefixDownstreamAction;
+pub use nested_cancel_policy::NestedCancelPolicy;
 pub use timer_numbers::TimerNumbers;

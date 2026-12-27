@@ -5668,6 +5668,24 @@
     ],
     "scope": "\u30d5\u30a1\u30a4\u30eb source \u306f\u8aad\u307f\u53d6\u308a\u7528\u306b\u958b\u304d\u3001\u5148\u8aad\u307f\u3057\u305f\u30c7\u30fc\u30bf\u3092\u4e0b\u6d41\u3078\u6e21\u3057\u3001\u5b8c\u4e86\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u5f8c\u306b\u4e00\u5ea6\u3060\u3051\u9589\u3058\u308b\u3002"
   },
+  "stream-flat-map-prefix-cancel": {
+    "lean": [
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#always_answers",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#after_materialization_always_cancels_sub_sink",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#eager_before_mat_fails_promise_and_cancels",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#propagate_before_mat_zero_left_materializes_now",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#propagate_before_mat_nonzero_left_defers_and_pulls",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#propagate_before_mat_nonzero_left_awaits_pulled_input",
+      "tools/lean/product/FlatMapPrefixCancel/Proofs.lean#defers_iff_propagating_before_materialization"
+    ],
+    "mbt": [
+      "stream-substream-prefix-tail"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt#invariant"
+    ],
+    "scope": "What FlatMapPrefix does when its downstream cancels: cancel the nested flow once it runs, fail the materialized value and cancel at once under the eager policy, or keep the cause and pull, wait for the pulled element, or materialize now under the propagating policy. The theorems cover every input."
+  },
   "stream-frame-prefix-encoder": {
     "exclude": "pending-issue:#79",
     "reason": "The framing replay covers receive-side parsing. The encoder still needs checks for prefix bytes and size limits."
@@ -6474,7 +6492,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt#invariant"
     ],
-    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow materialized once with deferred or eager early downstream cancellation, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
+    "scope": "PrefixAndTail prefix countdown, tail SubSource handoff with keepGoing and the subscription timer, CancelTermination subscription timeout, FlatMapPrefix nested flow built by the factory and materialized once on the sub-fusing materializer, early downstream cancellation deferred or eager as NestedMaterializationCancellationPolicy says, nested input and output closed independently, and the materialized value completed or failed with NeverMaterializedError or AbruptStageTerminationError."
   },
   "stream-supervision-recovery": {
     "mbt": [

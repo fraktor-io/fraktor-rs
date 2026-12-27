@@ -1,0 +1,39 @@
+{
+  "rust_paths": [
+    "crates/stream/kernel-domain/Cargo.toml",
+    "crates/stream/kernel-domain/src/lib.rs",
+    "crates/stream/kernel-domain/src/substream.rs",
+    "crates/stream/kernel-domain/src/substream/flat_map_prefix_cancel.rs",
+    "crates/stream/kernel-domain/src/substream/flat_map_prefix_downstream_action.rs",
+    "crates/stream/kernel-domain/src/substream/nested_cancel_policy.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/FlatMapPrefixCancel.lean",
+    "tools/lean/product/FlatMapPrefixCancel/*"
+  ],
+  "axioms_file": "product/FlatMapPrefixCancel/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/stream/kernel-domain",
+    "start_from": "crate::substream::flat_map_prefix_cancel::FlatMapPrefixCancel::new,crate::substream::flat_map_prefix_cancel::FlatMapPrefixCancel::on_downstream_finish",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "FlatMapPrefixCancel.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/FlatMapPrefixCancel/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/FlatMapPrefixCancel/Funs.lean"
+      }
+    ]
+  }
+}

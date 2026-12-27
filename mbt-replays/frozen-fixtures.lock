@@ -769,8 +769,6 @@ mbt-replays/stream-subgraph-attributes-mutants.json
 mbt-replays/stream-subgraph-attributes.json
 mbt-replays/stream-substream-lifecycle-mutants.json
 mbt-replays/stream-substream-lifecycle.json
-mbt-replays/stream-substream-prefix-tail-mutants.json
-mbt-replays/stream-substream-prefix-tail.json
 mbt-replays/stream-supervision-recovery-mutants.json
 mbt-replays/stream-supervision-recovery.json
 mbt-replays/stream-supervisor-interpreter-abort-recover-swallows-abort.json

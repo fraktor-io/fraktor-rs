@@ -28,12 +28,11 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
-  error::StreamError,
+  error::{NeverMaterializedError, StreamError},
   graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
   operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, MapStage, TypedFlowStage},
   shape::{FlowShape, Inlet, Outlet},
-  stage::StageContext,
   substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},
   traversal::{Keep, NotUsed},
 };
@@ -96,25 +95,16 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   where
     In: Clone + Sync,
   {
-    let stage = FlatMapPrefixStage::binding(
-      1,
-      move |cx: &StageContext<'_>, prefix: Vec<In>, elements: SubSource<In>, results: SubSink<Out>| {
-        let host = cx
-          .sub_fusing_materializer()
-          .ok_or_else(|| StreamError::from_message("lazyFlow needs a materializer that runs its island"))?;
-        let elements = Source::from_stage("subSource", elements);
-        let results = Sink::from_stage(results);
-        let Some(first) = prefix.into_iter().next() else {
-          // The upstream has ended, so nothing passes here.
-          let ended = MapStage::try_new(|_: In| Err::<Out, _>(StreamError::from_message("lazyFlow has no flow")));
-          let graph = elements.via_stage(ended).to(results);
-          return host.materialize_graph(&graph.closed()?).map(|_| None);
-        };
-        let flow = StreamError::catching(&create)?;
-        let graph = elements.via(Flow::prepend(Source::single(first))).via_mat(flow, Keep::right).to(results);
-        host.materialize_graph(&graph.closed()?).map(Some)
-      },
-    );
+    let stage = FlatMapPrefixStage::flattening(1, move |prefix: Vec<In>| {
+      let Some(first) = prefix.into_iter().next() else {
+        // The upstream has ended, so nothing passes here.
+        let ended = MapStage::try_new(|_: In| Err::<Out, _>(StreamError::from_message("lazyFlow has no flow")));
+        let flow = Flow::from_graph(GraphFlow::from_flow_stage(ended));
+        return Ok(flow.map_materialized_value(|_| Err(StreamError::from_error(NeverMaterializedError::new(None)))));
+      };
+      let flow = StreamError::catching(&create)?;
+      Ok(Flow::prepend(Source::single(first)).via_mat(flow, Keep::right).map_materialized_value(Ok))
+    });
     Flow { graph: GraphFlow::from_flow_stage(stage) }
   }
 

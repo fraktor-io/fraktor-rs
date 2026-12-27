@@ -41,3 +41,11 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-85
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:330-359
+- id: EARS-SPT-006
+  parent: SRS-SPT-001
+  pattern: event_driven
+  text: 入れ子フローの materialize 後に下流が取り消したとき、FlatMapPrefix は入れ子フローの出力側だけを取り消し、入れ子フロー自身が取り消すか上流が終わるまで入力側を開いたまま保たなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-115
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:158-162

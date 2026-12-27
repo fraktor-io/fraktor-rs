@@ -19,7 +19,11 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 
+use fraktor_stream_kernel_domain::substream::{FlatMapPrefixCancel, FlatMapPrefixDownstreamAction, NestedCancelPolicy};
+
 use crate::kernel::{
+  attributes::{Attributes, NestedMaterializationCancellationPolicy},
+  dsl::{Flow, Sink, Source},
   error::{NeverMaterializedError, StreamError},
   operators::{basic_sources_sinks::SinkValue, FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
@@ -30,57 +34,50 @@ use crate::kernel::{
     substream_outlet::pull_in,
   },
   sync::Arc,
+  traversal::Keep,
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
-/// Binds the nested flow and returns its value, or `None` when there is no flow for the prefix.
+/// Creates the nested flow. An error in its value fails the value of the stage and not the stream.
 type FactoryDyn<In, Out, M> =
-  dyn Fn(&StageContext<'_>, Vec<In>, SubSource<In>, SubSink<Out>) -> Result<Option<M>, StreamError> + Send + Sync;
+  dyn Fn(Vec<In>) -> Result<Flow<In, Out, Result<M, StreamError>>, StreamError> + Send + Sync;
 
-/// Accumulates the first `n` elements, then binds a nested flow to the rest of the stream
-/// (`flatMapPrefix`).
+/// Accumulates the first `n` elements, then runs the rest of the stream through the flow that a
+/// factory creates from them (`flatMapPrefix`).
 ///
-/// The factory receives the prefix with the [`SubSource`] of the remaining input and the
-/// [`SubSink`] of the output, and materializes the nested flow between them. Its result completes
-/// the stage's [`SinkValue`]. When the nested flow is never materialized, the value fails with
-/// [`NeverMaterializedError`], or with `AbruptStageTerminationError` when the stage stops
-/// abruptly.
+/// The created flow gets the elements behind the prefix. It is fused into the island of this stage,
+/// beneath the attributes of the stage, and its materialized value completes the stage's
+/// [`SinkValue`]. When the flow is never materialized, the value fails with
+/// [`NeverMaterializedError`], or with `AbruptStageTerminationError` when the stage stops abruptly.
+///
+/// The [`NestedMaterializationCancellationPolicy`] attribute decides what a downstream cancellation
+/// does before the flow is materialized.
 pub struct FlatMapPrefixStage<In, Out, M> {
   n: usize,
-  propagate_to_nested_materialization: bool,
   factory: Arc<FactoryDyn<In, Out, M>>,
 }
 
-impl<In, Out, M> FlatMapPrefixStage<In, Out, M> {
-  /// Creates the stage accumulating `n` elements before calling `factory`, with the default
-  /// `EagerCancellation` policy.
+impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlatMapPrefixStage<In, Out, M> {
+  /// Creates the stage accumulating `n` elements, or fewer when the upstream completes before,
+  /// and calling `factory` with them.
+  ///
+  /// An error of `factory` fails the stream and is the cause of the [`NeverMaterializedError`].
   #[must_use]
   pub fn new(
     n: usize,
-    factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static,
+    factory: impl Fn(Vec<In>) -> Result<Flow<In, Out, M>, StreamError> + Send + Sync + 'static,
   ) -> Self {
-    Self::binding(n, move |_, prefix, source, sink| factory(prefix, source, sink).map(Some))
+    Self::flattening(n, move |prefix| factory(prefix).map(|flow| flow.map_materialized_value(Ok)))
   }
 
-  /// Creates the stage with a `factory` that also reaches the running stage.
-  pub(crate) fn binding(
+  /// Creates the stage with a flow whose materialized value may itself be a failure.
+  pub(crate) fn flattening(
     n: usize,
-    factory: impl Fn(&StageContext<'_>, Vec<In>, SubSource<In>, SubSink<Out>) -> Result<Option<M>, StreamError>
-      + Send
-      + Sync
-      + 'static,
+    factory: impl Fn(Vec<In>) -> Result<Flow<In, Out, Result<M, StreamError>>, StreamError> + Send + Sync + 'static,
   ) -> Self {
     let factory: Box<FactoryDyn<In, Out, M>> = Box::new(factory);
-    Self { n, propagate_to_nested_materialization: false, factory: Arc::from(factory) }
-  }
-
-  /// Configures whether a downstream cancellation before materialization is deferred to the
-  /// nested flow (`PropagateToNested`) instead of cancelling the stage (`EagerCancellation`).
-  #[must_use]
-  pub const fn with_propagate_to_nested_materialization(mut self, propagate: bool) -> Self {
-    self.propagate_to_nested_materialization = propagate;
-    self
+    Self { n, factory: Arc::from(factory) }
   }
 }
 
@@ -89,20 +86,40 @@ struct Core<In, Out, M> {
   prefix: Vec<In>,
   nested: Option<(SubSourceOutlet<In>, SubSinkInlet<Out>)>,
   downstream_cause: Option<Option<StreamError>>,
-  propagate: bool,
+  policy: NestedCancelPolicy,
+  attributes: Attributes,
   factory: Arc<FactoryDyn<In, Out, M>>,
   value: SinkValue<M>,
 }
 
 impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M> {
+  /// Creates the nested flow and runs it in the island of this stage (`FlatMapPrefix.scala:165-169`).
+  fn run_nested(
+    &mut self,
+    cx: &StageContext<'_>,
+    source: SubSource<In>,
+    sink: SubSink<Out>,
+  ) -> Result<Result<M, StreamError>, StreamError> {
+    let prefix = mem::take(&mut self.prefix);
+    let flow = StreamError::catching(|| (self.factory)(prefix)).and_then(|flow| flow)?;
+    let graph = Source::from_stage("subSource", source).via_mat(flow, Keep::right).to(Sink::from_stage(sink));
+    let host = cx
+      .sub_fusing_materializer()
+      .ok_or_else(|| StreamError::from_message("flatMapPrefix needs a materializer that runs its island"))?;
+    host.materialize_graph(&graph.under(&self.attributes).closed()?)
+  }
+
+  fn never_materialized(&self, cause: Option<StreamError>) {
+    self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(cause))));
+  }
+
   fn materialize_flow(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = SubSourceOutlet::new(cx, NestedPorts);
     let sink = SubSinkInlet::new(cx, NestedPorts);
-    match (self.factory)(cx, mem::take(&mut self.prefix), source.source(), sink.sink()) {
-      | Ok(Some(mat)) => self.value.complete(Ok(mat)),
-      | Ok(None) => self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(None)))),
+    match self.run_nested(cx, source.source(), sink.sink()) {
+      | Ok(mat) => self.value.complete(mat),
       | Err(err) => {
-        self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(Some(err.clone())))));
+        self.never_materialized(Some(err.clone()));
         cx.fail_stage(err);
         return Ok(());
       },
@@ -154,7 +171,7 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> InHandler for H
       match &core.nested {
         | Some((source, _)) => source.fail(err),
         | None => {
-          core.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(Some(err.clone())))));
+          core.never_materialized(Some(err.clone()));
           cx.fail_stage(err);
         },
       }
@@ -175,20 +192,32 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> OutHandler for 
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
     self.0.run(|core| {
-      if let Some((_, sink)) = &core.nested {
-        sink.cancel(cause);
-        return Ok(());
+      let cancel = FlatMapPrefixCancel::new(core.nested.is_some(), core.left, cx.has_been_pulled(IN));
+      match cancel.on_downstream_finish(core.policy) {
+        | FlatMapPrefixDownstreamAction::CancelSubSink => {
+          if let Some((_, sink)) = &core.nested {
+            sink.cancel(cause);
+          }
+          Ok(())
+        },
+        | FlatMapPrefixDownstreamAction::DeferAndPull => {
+          core.downstream_cause = Some(cause);
+          pull_in(cx, IN)
+        },
+        | FlatMapPrefixDownstreamAction::DeferAndAwaitInput => {
+          core.downstream_cause = Some(cause);
+          Ok(())
+        },
+        | FlatMapPrefixDownstreamAction::DeferAndMaterializeNow => {
+          core.downstream_cause = Some(cause);
+          core.materialize_flow(cx)
+        },
+        | FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel => {
+          core.never_materialized(cause.clone());
+          cx.cancel_stage(cause);
+          Ok(())
+        },
       }
-      if !core.propagate {
-        core.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(cause.clone()))));
-        cx.cancel_stage(cause);
-        return Ok(());
-      }
-      core.downstream_cause = Some(cause);
-      if core.left == 0 {
-        return core.materialize_flow(cx);
-      }
-      pull_in(cx, IN)
     })
   }
 }
@@ -245,13 +274,15 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlowStage for F
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let value = SinkValue::new();
+    let policy = cx.inherited().get::<NestedMaterializationCancellationPolicy>().copied().unwrap_or_default();
     let shared = SharedCore::new(
       Core {
         left: self.n,
         prefix: Vec::with_capacity(self.n),
         nested: None,
         downstream_cause: None,
-        propagate: self.propagate_to_nested_materialization,
+        policy: policy.into(),
+        attributes: cx.inherited().clone(),
         factory: self.factory.clone(),
         value: value.clone(),
       },
