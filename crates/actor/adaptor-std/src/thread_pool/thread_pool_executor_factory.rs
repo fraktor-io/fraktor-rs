@@ -37,8 +37,9 @@ mod tests;
 ///
 /// Mirrors Pekko's `ThreadPoolExecutorConfigurator` (`AbstractDispatcher.scala`);
 /// [`scaled_pool_size`] gives the number of threads the way
-/// `ThreadPoolConfig.scaledPoolSize` does. The one thread of a pinned dispatcher
-/// stays, whatever the configuration.
+/// `ThreadPoolConfig.scaledPoolSize` does. A pinned dispatcher takes the
+/// configuration too, but for the sizes, unless its settings name another executor
+/// (`Dispatchers.scala:383-393`).
 ///
 /// The settings of a dispatcher go ahead of the configuration, key by key. When
 /// they name another executor, the dispatcher gets that one, as from a
@@ -105,6 +106,11 @@ impl NumberedExecutors for ThreadPoolExecutorFactory {
     };
     Box::new(ThreadPoolExecutor::numbered(name, config, numbers))
   }
+
+  fn pinned_config(&self, settings: &ExecutorSettings) -> Option<ThreadPoolConfig> {
+    let is_own = settings.executor.is_none_or(|named| named == ExecutorKind::ThreadPool);
+    is_own.then(|| self.config.pinned_with(settings))
+  }
 }
 
 impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
@@ -117,7 +123,15 @@ impl DispatcherExecutorFactory for ThreadPoolExecutorFactory {
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::pinned(name, OwnThreadNumbers::shared()))
+    Box::new(ThreadPoolExecutor::pinned(name, None, OwnThreadNumbers::shared()))
+  }
+
+  fn create_pinned_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    Box::new(ThreadPoolExecutor::pinned(name, self.pinned_config(settings), OwnThreadNumbers::shared()))
+  }
+
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    self.pinned_config(settings).is_some()
   }
 
   fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {

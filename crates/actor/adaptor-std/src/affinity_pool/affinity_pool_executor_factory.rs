@@ -31,7 +31,7 @@ use super::{
   rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
 };
 use crate::thread_numbers::{NumberedExecutors, NumberedFactory, OwnThreadNumbers};
-use crate::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutor};
+use crate::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
 
 type QueueSelectorFactoryFn = Arc<dyn Fn() -> Arc<dyn QueueSelector> + Send + Sync>;
 type RejectionHandlerFactoryFn = Arc<dyn Fn() -> Arc<dyn RejectionHandler> + Send + Sync>;
@@ -129,6 +129,10 @@ impl NumberedExecutors for AffinityPoolExecutorFactory {
     };
     Box::new(AffinityPoolExecutor::numbered(name, config, selector, handler, numbers))
   }
+
+  fn pinned_config(&self, settings: &ExecutorSettings) -> Option<ThreadPoolConfig> {
+    ForkJoinExecutorFactory::default_dispatcher().pinned_config(settings)
+  }
 }
 
 impl DispatcherExecutorFactory for AffinityPoolExecutorFactory {
@@ -141,7 +145,15 @@ impl DispatcherExecutorFactory for AffinityPoolExecutorFactory {
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::pinned(name, OwnThreadNumbers::shared()))
+    Box::new(ThreadPoolExecutor::pinned(name, None, OwnThreadNumbers::shared()))
+  }
+
+  fn create_pinned_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    Box::new(ThreadPoolExecutor::pinned(name, self.pinned_config(settings), OwnThreadNumbers::shared()))
+  }
+
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    self.pinned_config(settings).is_some()
   }
 
   fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {

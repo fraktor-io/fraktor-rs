@@ -53,7 +53,15 @@ impl<F: NumberedExecutors + Clone + 'static> DispatcherExecutorFactory for Numbe
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::pinned(name, Arc::clone(&self.numbers)))
+    Box::new(ThreadPoolExecutor::pinned(name, None, Arc::clone(&self.numbers)))
+  }
+
+  fn create_pinned_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    Box::new(ThreadPoolExecutor::pinned(name, self.factory.pinned_config(settings), Arc::clone(&self.numbers)))
+  }
+
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    self.factory.pinned_config(settings).is_some()
   }
 
   fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {

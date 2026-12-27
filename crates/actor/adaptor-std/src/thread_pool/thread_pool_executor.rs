@@ -89,9 +89,10 @@ impl ThreadPoolExecutor {
   }
 
   /// The pool of one thread for an actor of a pinned dispatcher
-  /// (`PinnedDispatcher.scala:41`).
-  pub(crate) fn pinned(name: &str, numbers: Arc<dyn ThreadNumbers>) -> Self {
-    Self::numbered(name, ThreadPoolConfig::pinned(), numbers)
+  /// (`PinnedDispatcher.scala:41`), as `config` describes it, or else as
+  /// `ThreadPoolConfig()` does (`Dispatchers.scala:392`).
+  pub(crate) fn pinned(name: &str, config: Option<ThreadPoolConfig>, numbers: Arc<dyn ThreadNumbers>) -> Self {
+    Self::numbered(name, config.unwrap_or(ThreadPoolConfig::pinned()), numbers)
   }
 
   /// As [`new`](Self::new), with threads that take their numbers from `numbers`.

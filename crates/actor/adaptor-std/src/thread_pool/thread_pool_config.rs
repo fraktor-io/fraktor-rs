@@ -67,6 +67,14 @@ impl ThreadPoolConfig {
     Self::new(1).with_allow_core_timeout(false)
   }
 
+  /// This pool with the section `settings` of a pinned dispatcher, and one thread:
+  /// `threadPoolConfig.copy(corePoolSize = 1, maxPoolSize = 1)`
+  /// (`PinnedDispatcher.scala:41`). The sizes of the section do not count.
+  pub(crate) fn pinned_with(self, settings: &ExecutorSettings) -> Self {
+    let own = self.with_settings(&ExecutorSettings { fixed_pool_size: None, ..*settings });
+    Self { core: 1, max_pool_size: 1, ..own }
+  }
+
   /// Sets how long a thread stays idle before it ends (`keep-alive-time`).
   #[must_use]
   pub const fn with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self {

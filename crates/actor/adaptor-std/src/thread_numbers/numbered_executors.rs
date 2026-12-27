@@ -21,6 +21,8 @@ use std::sync::Arc;
 
 use fraktor_actor_port::{executor::ExecutorSettings, thread::ThreadNumbers, DispatcherExecutor};
 
+use crate::thread_pool::ThreadPoolConfig;
+
 /// Makes executors whose threads take their numbers from a given counter.
 pub(crate) trait NumberedExecutors: Send + Sync {
   /// Returns a new executor named after `name`, with `settings` ahead of what
@@ -31,4 +33,9 @@ pub(crate) trait NumberedExecutors: Send + Sync {
     settings: Option<&ExecutorSettings>,
     numbers: Arc<dyn ThreadNumbers>,
   ) -> Box<dyn DispatcherExecutor>;
+
+  /// Returns the pool of a pinned dispatcher with the section `settings`, or
+  /// `None` when the executor of that section is not a thread pool
+  /// (`Dispatchers.scala:383-393`).
+  fn pinned_config(&self, settings: &ExecutorSettings) -> Option<ThreadPoolConfig>;
 }
