@@ -36,7 +36,6 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use kernel_test_host::{with_wait_hook, WaitHook};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -55,7 +54,10 @@ use crate::kernel::{
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
   sync::Arc,
-  tests::{assert_all_rejected, dilated, rejected_as_named, resolve_seed, ChannelBoundary, CondvarSignal},
+  tests::{
+    assert_all_rejected, dilated, rejected_as_named, resolve_seed, with_wait_hook, ChannelBoundary, CondvarSignal,
+    WaitHook,
+  },
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt";
@@ -466,11 +468,15 @@ fn part_as(model: &Seen, real: &Seen, outcomes: Outcomes) -> bool {
   (outcome(model), outcome(real)) == outcomes
 }
 
+/// Whether the model's end of a walk, the first argument, and the system's
+/// part in the way that a mutant names.
+type Differs = fn(&Seen, &Seen) -> bool;
+
 // Negative controls: each mutant ends or goes on with the wait in one wrong way,
 // and the real start leaves its walks at that very look. `mutantLookOnlySleeps`
 // is the behavior before #2847, which stopped at the first idle moment.
 fn rejects_each_mutant(mode: ReplayMode) {
-  let mutants: [(&str, &str, fn(&Seen, &Seen) -> bool); 3] = [
+  let mutants: [(&str, &str, Differs); 3] = [
     ("mutantStepLookStopsAtIdle", "mutantLookStopsAtIdle", |model, real| {
       part_as(model, real, ((Wait::TimedOut, Answer::Pending), (Wait::Asleep, Answer::Pending)))
     }),

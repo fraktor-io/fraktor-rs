@@ -19,8 +19,9 @@
 //! asks for such a host by the name of its thread.
 //!
 //! A test may also take over the blocking waits of one thread with
-//! [`with_wait_hook`], and read what one thread prints with
-//! [`capture_standard_out`].
+//! [`fraktor_kernel_test_host_with_waits`], and read what one thread prints with
+//! [`fraktor_kernel_test_host_capture_standard_out`]. The kernel's tests reach
+//! both by their symbols, as the kernel reaches the host, and name no host.
 
 use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
@@ -45,24 +46,30 @@ static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
 thread_local! {
   static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
   static CATCHES: bool = thread::current().name() != Some("catches-nothing");
-  static WAIT_HOOK: RefCell<Option<Rc<dyn WaitHook>>> = const { RefCell::new(None) };
+  static WAIT_HOOK: RefCell<Option<WaitHook>> = const { RefCell::new(None) };
   static PRINTED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
-/// The blocking waits of one thread, as a test sees and steers them.
-pub trait WaitHook {
-  /// The thread reads the wait clock, which stands at `now`. Returns the
-  /// reading that the thread gets.
-  fn wait_time(&self, now: Duration) -> Duration;
-
-  /// The thread is about to sleep on a wait signal for at most `max`. Returns
-  /// how long it may sleep. The call may block.
-  fn before_sleep(&self, max: Duration) -> Duration;
+/// A test's part in the blocking waits of one thread.
+#[derive(Clone)]
+struct WaitHook {
+  /// Turns a reading of the wait clock into the one that the thread gets.
+  wait_time: Rc<dyn Fn(Duration) -> Duration>,
+  /// Turns the limit of a sleep into the time that the thread may sleep. The
+  /// call may block.
+  before_sleep: Rc<dyn Fn(Duration) -> Duration>,
 }
 
-/// Runs `body` with `hook` on the blocking waits of the calling thread.
-pub fn with_wait_hook<R>(hook: Rc<dyn WaitHook>, body: impl FnOnce() -> R) -> R {
-  struct Unhook(Option<Rc<dyn WaitHook>>);
+/// Runs `body` with the hook on the blocking waits of the calling thread.
+///
+/// The kernel's `tests/wait_hook.rs` declares this symbol with the same types.
+#[no_mangle]
+pub fn fraktor_kernel_test_host_with_waits(
+  wait_time: Rc<dyn Fn(Duration) -> Duration>,
+  before_sleep: Rc<dyn Fn(Duration) -> Duration>,
+  body: &mut dyn FnMut(),
+) {
+  struct Unhook(Option<WaitHook>);
 
   impl Drop for Unhook {
     fn drop(&mut self) {
@@ -70,18 +77,21 @@ pub fn with_wait_hook<R>(hook: Rc<dyn WaitHook>, body: impl FnOnce() -> R) -> R 
     }
   }
 
-  let _unhook = Unhook(WAIT_HOOK.replace(Some(hook)));
-  body()
+  let _unhook = Unhook(WAIT_HOOK.replace(Some(WaitHook { wait_time, before_sleep })));
+  body();
 }
 
 /// The hook of the calling thread. A thread that ends has none any more.
-fn wait_hook() -> Option<Rc<dyn WaitHook>> {
+fn wait_hook() -> Option<WaitHook> {
   WAIT_HOOK.try_with(|hook| hook.borrow().clone()).ok().flatten()
 }
 
 /// Runs `body`, and returns the lines that the calling thread writes to the
 /// standard output meanwhile.
-pub fn capture_standard_out(body: impl FnOnce()) -> Vec<String> {
+///
+/// The kernel's `tests/standard_out.rs` declares this symbol with the same types.
+#[no_mangle]
+pub fn fraktor_kernel_test_host_capture_standard_out(body: &mut dyn FnMut()) -> Vec<String> {
   let outer = PRINTED.replace(Some(Vec::new()));
   body();
   PRINTED.replace(outer).unwrap_or_default()
@@ -107,7 +117,7 @@ impl WakeSignal for TestWaitSignal {
   }
 
   fn wait(&self, max: Duration) -> bool {
-    let max = wait_hook().map_or(max, |hook| hook.before_sleep(max));
+    let max = wait_hook().map_or(max, |hook| (hook.before_sleep)(max));
     let deadline = Instant::now() + max;
     let mut raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     while !*raised {
@@ -171,7 +181,7 @@ impl ExecutionHost for KernelTestHost {
 
   fn wait_time(&self) -> Option<Duration> {
     let now = WAIT_CLOCK_ORIGIN.get_or_init(Instant::now).elapsed();
-    Some(wait_hook().map_or(now, |hook| hook.wait_time(now)))
+    Some(wait_hook().map_or(now, |hook| (hook.wait_time)(now)))
   }
 
   fn write_standard_out(&self, line: &str) {
