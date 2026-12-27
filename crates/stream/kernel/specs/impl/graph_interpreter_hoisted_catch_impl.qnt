@@ -16,6 +16,7 @@
 // | `Eager` | `RecoverSource ~> eager ~> relay ~> sink`, where the eager stage pushes and pulls at once, and the iterator panics |
 // | `Island` | an `ActorGraphInterpreter` with an endless shell that sends itself one async input |
 // | `CustomStop` | `SupervisionDecider::new`, which counts its calls in `decisions` and answers `Stop` |
+// | `got` | the elements that the sink got, as the digits of a number |
 // | `cleanups` | runs of `InOutHandler::post_stop` of `Own` and of the closing function of `Stateful` |
 // | `ran`, `sourceAsks` | the answer of `execute`, and the pulls that the source of `Relay` saw |
 // | `buffered` | `ActorGraphInterpreter::short_circuit_len` after a turn |
@@ -66,6 +67,9 @@ module graph_interpreter_hoisted_catch_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:971-978
   type Quota = { limit: int, resumes: int }
 
+  // fraktor-added: the logs of a graph. Each kind occurs at most once, in the order of the fields.
+  type Logs = { starting: bool, portEvent: bool, stopping: bool }
+
   // fraktor-added: one graph, and the contract state it has to keep.
   type State = {
     subject: Subject,
@@ -78,8 +82,8 @@ module graph_interpreter_hoisted_catch_impl {
     given: int,
     sum: int,
     broken: bool,
-    logs: List[contract::Moment],
-    got: List[int],
+    logs: Logs,
+    got: int,
     end: End,
     stopped: bool,
     cleanups: int,
@@ -99,6 +103,21 @@ module graph_interpreter_hoisted_catch_impl {
   // fraktor-added: names the step for the replay.
   var lastAction: Action
 
+  // fraktor-added: a graph that logged nothing.
+  pure val NO_LOGS: Logs = { starting: false, portEvent: false, stopping: false }
+
+  // fraktor-added: the logs with one more.
+  pure def withLog(logs: Logs, moment: contract::Moment): Logs = {
+    starting: logs.starting or moment == contract::Starting,
+    portEvent: logs.portEvent or moment == contract::PortEvent,
+    stopping: logs.stopping or moment == contract::Stopping,
+  }
+
+  // The elements that the sink got are the digits of a number, oldest first: 12 is 1 and then 2. Every element is
+  // between 1 and 9. A list costs the verification much more.
+  // fraktor-added: the elements with one more.
+  pure def withElement(got: int, element: int): int = got * 10 + element
+
   // fraktor-added: a graph before its start.
   pure def graphOf(subject: Subject, strategy: Strategy, fault: Fault): State = {
     subject: subject,
@@ -111,8 +130,8 @@ module graph_interpreter_hoisted_catch_impl {
     given: 0,
     sum: 0,
     broken: false,
-    logs: [],
-    got: [],
+    logs: NO_LOGS,
+    got: 0,
     end: Flowing,
     stopped: false,
     cleanups: 0,
@@ -135,7 +154,7 @@ module graph_interpreter_hoisted_catch_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:860-868
   pure def ended(s: State, end: End): State = {
     ...s, end: end, demand: false, asked: false, stopped: true, cleanups: cleanupsOwed(s),
-    logs: if (s.fault == InStop) s.logs.append(contract::Stopping) else s.logs,
+    logs: if (s.fault == InStop) withLog(s.logs, contract::Stopping) else s.logs,
     seen: contract::recordEnd(
       if (s.fault == InStop) contract::recordFailure(s.seen, contract::Stopping, isSupervised(s), true) else s.seen,
       true, cleanupsOwed(s), cleanupsOwed(s)),
@@ -143,7 +162,7 @@ module graph_interpreter_hoisted_catch_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-471
   pure def reported(s: State, moment: contract::Moment, hasLog: bool): State = {
-    ...s, logs: if (hasLog) s.logs.append(moment) else s.logs,
+    ...s, logs: if (hasLog) withLog(s.logs, moment) else s.logs,
     seen: contract::recordFailure(s.seen, moment, isSupervised(s), hasLog),
   }
 
@@ -153,7 +172,7 @@ module graph_interpreter_hoisted_catch_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2512-2516
   pure def withTail(s: State, isEmitted: bool): State =
     if (s.subject == Stateful) {
-      ...s, got: if (isEmitted) s.got.append(TAIL) else s.got, seen: contract::recordTail(s.seen, isEmitted),
+      ...s, got: if (isEmitted) withElement(s.got, TAIL) else s.got, seen: contract::recordTail(s.seen, isEmitted),
     } else s
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-81
@@ -170,7 +189,7 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: the element reaches the sink.
   pure def delivered(s: State, element: int): State =
-    { ...s, got: s.got.append(element), demand: false, asked: false }
+    { ...s, got: withElement(s.got, element), demand: false, asked: false }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-85
   pure def give(s: State): State = {
@@ -208,7 +227,7 @@ module graph_interpreter_hoisted_catch_impl {
     val done = { ...s, sourceDone: true, asked: false }
     val last =
       if (s.fault == InFinish) reported(done, contract::PortEvent, true)
-      else if (s.subject == Folded) { ...done, got: s.got.append(s.sum) }
+      else if (s.subject == Folded) { ...done, got: withElement(s.got, s.sum) }
       else withTail(done, true)
     if (s.broken) done else ended(last, if (s.fault == InFinish) Failed else Completed)
   }
@@ -259,8 +278,8 @@ module graph_interpreter_hoisted_catch_impl {
     val chase = contract::recordChase(failure, isSilent, not(isSilent and keepsChase))
     {
       ...s, ran: b.ran, sourceAsks: b.reached, stopped: isSilent,
-      logs: if (isSilent) s.logs else s.logs.append(contract::PortEvent),
-      got: if (s.subject == Eager) s.got.append(1) else s.got,
+      logs: if (isSilent) s.logs else withLog(s.logs, contract::PortEvent),
+      got: if (s.subject == Eager) withElement(s.got, 1) else s.got,
       end: if (s.subject == Chased) Failed else s.end,
       seen: contract::recordBatch(chase, b.handled, b.ran, b.requests, b.reached),
     }
@@ -367,9 +386,10 @@ module graph_interpreter_hoisted_catch_impl {
     lastAction' = Batch,
   }
 
+  // A turn leaves the state that it found, so one after the first shows all of them.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:1028-1034
   action nextTurn: bool = all {
-    state.subject == Island, state.started,
+    state.subject == Island, lastAction == Start,
     state' = turn(state, false, true),
     lastAction' = Turn,
   }
@@ -454,7 +474,7 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: negative control, the panic of `size_hint` goes to the interpreter.
   action mutantFailsStageOnSizeHintPanic: bool = {
-    val after = { ...state, started: true, given: 1, got: [1] }
+    val after = { ...state, started: true, given: 1, got: 1 }
     all {
       not(state.started), state.subject == Iterated, state.fault == InHint,
       state' = ended({ ...after, seen: contract::recordHint(after.seen, true) }, Failed),
@@ -478,99 +498,99 @@ module graph_interpreter_hoisted_catch_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:38-48
   run mapStopIsSilentTest = build(Mapped, Stop, InCallback)
-    .then(startGraph).then(giveOne).expect(state.got == [1] and invariant)
-    .then(askOne).then(giveOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant)
+    .then(startGraph).then(giveOne).expect(state.got == 1 and invariant)
+    .then(askOne).then(giveOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant)
 
   // fraktor-added: the same for a context flow.
   run pairStopIsSilentTest = build(Paired, Stop, InCallback)
-    .then(startGraph).then(giveOne).expect(state.got == [1] and invariant)
-    .then(askOne).then(giveOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant)
+    .then(startGraph).then(giveOne).expect(state.got == 1 and invariant)
+    .then(askOne).then(giveOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant)
 
   // fraktor-added: a fold emits nothing when it fails.
   run foldStopIsSilentTest = build(Folded, Stop, InCallback)
-    .then(startGraph).then(giveOne).then(giveOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant and state.got == [])
+    .then(startGraph).then(giveOne).then(giveOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant and state.got == 0)
 
   // fraktor-added: a fold emits its sum.
   run foldCompletesTest = build(Folded, Stop, Nowhere)
     .then(startGraph).then(giveOne).then(giveOne).then(finishSource)
-    .expect(state.got == [3] and state.end == Completed and invariant)
+    .expect(state.got == 3 and state.end == Completed and invariant)
 
   // fraktor-added: a decider of the user is always asked.
   run customDeciderIsAskedTest = build(Mapped, CustomStop, InCallback)
-    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant and state.decisions == 1)
+    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant and state.decisions == 1)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:66-90
   run resumeSkipsTheElementTest = build(Mapped, Resume, InCallback)
     .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.end == Flowing and invariant)
-    .then(giveOne).expect(state.got == [1, 3] and invariant)
+    .then(giveOne).expect(state.got == 13 and invariant)
     .then(finishSource).expect(state.end == Completed and invariant)
 
   // fraktor-added: the failure of the iterator waits for the demand, behind the completion of the source.
   run concatKeepsItsFailureTest = build(Concat, Stop, InCallback)
-    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.got == [1, 2] and invariant)
+    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.got == 12 and invariant)
     .then(finishSource).expect(state.end == Flowing and not(state.stopped) and invariant)
-    .then(askOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant)
+    .then(askOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:2512-2516
   run statefulMapEmitsItsTailTest = build(Stateful, Stop, InCallback)
-    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant and state.got == [1, TAIL])
+    .then(startGraph).then(giveOne).then(askOne).then(giveOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant and state.got == 19)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:46-90
   run iteratorStopIsSilentTest = build(Iterated, Stop, InCallback)
-    .then(startGraph).expect(state.got == [1] and invariant)
-    .then(askOne).expect(state.end == Failed and state.logs == [] and state.stopped and invariant)
+    .then(startGraph).expect(state.got == 1 and invariant)
+    .then(askOne).expect(state.end == Failed and state.logs == NO_LOGS and state.stopped and invariant)
 
   // fraktor-added: the stream goes on to the end of the iterator.
   run sizeHintPanicIsUnknownTest = build(Iterated, Stop, InHint)
-    .then(startGraph).then(askOne).expect(state.got == [1, 2] and state.end == Flowing and invariant)
-    .then(askOne).expect(state.end == Completed and state.logs == [] and invariant)
+    .then(startGraph).then(askOne).expect(state.got == 12 and state.end == Flowing and invariant)
+    .then(askOne).expect(state.end == Completed and state.logs == NO_LOGS and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:369
   run silentStageLogsItsStartTest = build(Mapped, Stop, InStart)
-    .then(startGraph).expect(state.logs == [contract::Starting] and state.end == Failed and invariant)
+    .then(startGraph).expect(state.logs == withLog(NO_LOGS, contract::Starting) and state.end == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:866
   run silentStageLogsItsStopTest = build(Mapped, Stop, InStop)
     .then(startGraph).then(giveOne).then(finishSource)
-    .expect(state.logs == [contract::Stopping] and state.end == Completed and invariant)
+    .expect(state.logs == withLog(NO_LOGS, contract::Stopping) and state.end == Completed and invariant)
 
   // fraktor-added: the seed of a fold runs in `preStart`.
   run foldSeedIsLoggedTest = build(Folded, Stop, InStart)
-    .then(startGraph).expect(state.logs == [contract::Starting] and state.end == Failed and invariant)
+    .then(startGraph).expect(state.logs == withLog(NO_LOGS, contract::Starting) and state.end == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-471
   run ownPanicStopsTheHandlerTest = build(Own, Stop, InCallback)
     .then(startGraph).then(giveOne).then(askOne).then(giveOne)
-    .expect(state.logs == [contract::PortEvent] and state.cleanups == 1 and state.end == Failed and invariant)
+    .expect(state.logs == withLog(NO_LOGS, contract::PortEvent) and state.cleanups == 1 and state.end == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:369
   run ownStartPanicStopsTheHandlerTest = build(Own, Stop, InStart)
-    .then(startGraph).expect(state.logs == [contract::Starting] and state.cleanups == 1 and invariant)
+    .then(startGraph).expect(state.logs == withLog(NO_LOGS, contract::Starting) and state.cleanups == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:654-693
   run ownFinishPanicIsLoggedTest = build(Own, Stop, InFinish)
     .then(startGraph).then(finishSource)
-    .expect(state.logs == [contract::PortEvent] and state.end == Failed and invariant)
+    .expect(state.logs == withLog(NO_LOGS, contract::PortEvent) and state.end == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:866
   run ownStopPanicIsLoggedTest = build(Own, Stop, InStop)
     .then(startGraph).then(finishSource)
-    .expect(state.logs == [contract::Stopping] and state.end == Completed and invariant)
+    .expect(state.logs == withLog(NO_LOGS, contract::Stopping) and state.end == Completed and invariant)
 
   // fraktor-added: the stage has completed, so the sink sees no failure.
   run completesThenPanicsTest = build(Own, Stop, AfterCompletion)
     .then(startGraph).then(giveOne).then(askOne).then(giveOne)
-    .expect(state.logs == [contract::PortEvent] and state.end == Completed and state.stopped and invariant)
+    .expect(state.logs == withLog(NO_LOGS, contract::PortEvent) and state.end == Completed and state.stopped and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:756-778
   run ownCompletesTest = build(Own, Stop, Nowhere)
     .then(startGraph).then(giveOne).then(finishSource)
-    .expect(state.end == Completed and state.stopped and state.logs == [] and invariant)
+    .expect(state.end == Completed and state.stopped and state.logs == NO_LOGS and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:476-484
   run panicKeepsTheBatchTest = build(Relay, Stop, InCallback)
     .then(startGraph).then(runBatch)
-    .expect(state.ran == 4 and state.sourceAsks == 2 and state.logs == [contract::PortEvent] and invariant)
+    .expect(state.ran == 4 and state.sourceAsks == 2 and state.logs == withLog(NO_LOGS, contract::PortEvent) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:804-808
   run inputRunsAheadOfTheResumeTest = build(Island, Stop, Nowhere)
@@ -580,12 +600,12 @@ module graph_interpreter_hoisted_catch_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-81
   run silentStopKeepsTheChasedPullTest = build(Chased, Stop, InCallback)
     .then(startGraph).then(runBatch)
-    .expect(state.ran == 4 and state.sourceAsks == 2 and state.logs == [] and state.end == Failed and invariant)
+    .expect(state.ran == 4 and state.sourceAsks == 2 and state.logs == NO_LOGS and state.end == Failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:553-569
   run silentStopQueuesTheChasedPushTest = build(Eager, Stop, InCallback)
     .then(startGraph).then(runBatch)
-    .expect(state.ran == 3 and state.got == [1] and state.logs == [] and invariant)
+    .expect(state.ran == 3 and state.got == 1 and state.logs == NO_LOGS and invariant)
 
   // fraktor-added: negative control.
   run mutantLogsMapStopTest = build(Mapped, Stop, InCallback)

@@ -106,13 +106,28 @@ const RUNS: &[(&str, usize)] = &[
 
 /// The mutant runs of the spec, each with the first state that the production code does not follow.
 const MUTANTS: &[(&str, &str)] = &[
-  ("mutantLogsMapStopTest", r#"step 4 Give.logs: expected [{"tag":"PortEvent"}], got []"#),
-  ("mutantLogsPairStopTest", r#"step 4 Give.logs: expected [{"tag":"PortEvent"}], got []"#),
-  ("mutantLogsFoldStopTest", r#"step 3 Give.logs: expected [{"tag":"PortEvent"}], got []"#),
-  ("mutantSilencesPreStartTest", r#"step 1 Start.logs: expected [], got [{"tag":"Starting"}]"#),
-  ("mutantSilencesPostStopTest", r#"step 2 Finish.logs: expected [], got [{"tag":"Stopping"}]"#),
+  (
+    "mutantLogsMapStopTest",
+    r#"step 4 Give.logs: expected {"portEvent":true,"starting":false,"stopping":false}, got {"portEvent":false,"starting":false,"stopping":false}"#,
+  ),
+  (
+    "mutantLogsPairStopTest",
+    r#"step 4 Give.logs: expected {"portEvent":true,"starting":false,"stopping":false}, got {"portEvent":false,"starting":false,"stopping":false}"#,
+  ),
+  (
+    "mutantLogsFoldStopTest",
+    r#"step 3 Give.logs: expected {"portEvent":true,"starting":false,"stopping":false}, got {"portEvent":false,"starting":false,"stopping":false}"#,
+  ),
+  (
+    "mutantSilencesPreStartTest",
+    r#"step 1 Start.logs: expected {"portEvent":false,"starting":false,"stopping":false}, got {"portEvent":false,"starting":true,"stopping":false}"#,
+  ),
+  (
+    "mutantSilencesPostStopTest",
+    r#"step 2 Finish.logs: expected {"portEvent":false,"starting":false,"stopping":false}, got {"portEvent":false,"starting":false,"stopping":true}"#,
+  ),
   ("mutantDropsPostStopTest", "step 4 Give.cleanups: expected 0, got 1"),
-  ("mutantSkipsTailTest", "step 4 Give.got: expected [1], got [1,9]"),
+  ("mutantSkipsTailTest", "step 4 Give.got: expected 1, got 19"),
   ("mutantResetsBudgetTest", "step 2 Batch.ran: expected 2, got 4"),
   ("mutantDropsChasedTest", "step 2 Batch.ran: expected 3, got 4"),
   ("mutantMissesFinalizationTest", "step 2 Finish.cleanups: expected 0, got 1"),
@@ -168,20 +183,44 @@ enum End {
   Failed,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "tag")]
+#[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 enum Moment {
   Starting,
   PortEvent,
   Stopping,
 }
 
+/// Which logs a graph wrote. The spec has each of them at most once, in this order.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Logs {
+  starting: bool,
+  port_event: bool,
+  stopping: bool,
+}
+
+impl Logs {
+  fn of(moments: &[Moment]) -> Self {
+    assert!(moments.windows(2).all(|pair| pair[0] < pair[1]), "a log is repeated or out of order: {moments:?}");
+    let has = |moment| moments.contains(&moment);
+    Self { starting: has(Moment::Starting), port_event: has(Moment::PortEvent), stopping: has(Moment::Stopping) }
+  }
+}
+
+/// The elements as the digits of a number, oldest first, as the spec writes them.
+fn digits(elements: &[i32]) -> i32 {
+  elements.iter().fold(0, |digits, element| {
+    assert!((1..=9).contains(element), "{element} is no digit of the spec");
+    digits * 10 + element
+  })
+}
+
 /// What the spec compares.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Observation {
-  logs: Vec<Moment>,
-  got: Vec<i32>,
+  logs: Logs,
+  got: i32,
   end: End,
   stopped: bool,
   cleanups: usize,
@@ -661,13 +700,13 @@ impl Bench {
   }
 
   fn observe(&mut self) -> Observation {
-    let logs = self.records.all();
+    let moments: Vec<_> = self.records.all().iter().map(|log| moment_of(&log.message)).collect();
     let interpreter = &mut self.graph.interpreter;
     let has_demand = !self.is_batched && !self.iterates;
     let asked = has_demand && interpreter.with_stage_context(SOURCE, |cx| cx.is_available_out(OUT)).unwrap_or_default();
     Observation {
-      logs: logs.iter().map(|log| moment_of(&log.message)).collect(),
-      got: self.notes.got.lock().expect("got").clone(),
+      logs: Logs::of(&moments),
+      got: digits(&self.notes.got.lock().expect("got")),
       end: *self.notes.end.lock().expect("end"),
       stopped: interpreter.stage(self.graph.tested).is_finalized(),
       cleanups: self.notes.cleanups.load(SeqCst),
