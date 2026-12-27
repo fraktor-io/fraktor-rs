@@ -53,19 +53,23 @@ pub struct FileSourceStage {
 impl FileSourceStage {
   /// The source of `path`.
   ///
-  /// # Panics
-  /// Panics when `chunk_size` is zero (`chunkSize must be greater than 0`).
-  #[must_use]
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] when `chunk_size` is zero (`IOSources.scala:55`).
   pub fn new(
     opener: Arc<dyn FileChannelOpenerPort>,
     path: impl Into<String>,
     chunk_size: usize,
     start_position: u64,
-  ) -> Self {
-    assert!(chunk_size > 0, "chunkSize must be greater than 0");
+  ) -> Result<Self, StreamError> {
+    if chunk_size == 0 {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(
+        "chunkSize must be greater than 0",
+      )));
+    }
     let attributes =
       Attributes::name("fileSource").and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
-    Self { opener, path: path.into(), chunk_size, start_position, attributes }
+    Ok(Self { opener, path: path.into(), chunk_size, start_position, attributes })
   }
 
   /// Adds `attributes`, for example an input buffer that bounds the read-ahead or a dispatcher

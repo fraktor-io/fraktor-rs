@@ -254,7 +254,7 @@ fn sink_stage(opener: Arc<dyn FileChannelOpenerPort>) -> FileSinkStage {
 }
 
 fn source_stage(opener: Arc<dyn FileChannelOpenerPort>) -> FileSourceStage {
-  FileSourceStage::new(opener, "f", CHUNK, 0)
+  FileSourceStage::new(opener, "f", CHUNK, 0).expect("a positive chunk size")
 }
 
 fn incomplete_count(result: &IoResultFuture) -> Option<u64> {

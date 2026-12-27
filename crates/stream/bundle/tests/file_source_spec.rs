@@ -123,7 +123,7 @@ fn chunks(text: &str, chunk_size: usize) -> Vec<String> {
 fn read_contents_from_a_file() {
   let file = test_file();
   let (mut p, _) =
-    probe_of(FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2)));
+    probe_of(FileIO::from_path_with(&file.path, 512, 0).expect("a file source").with_attributes(input_buffer(1, 2)));
   let mut expected = chunks(&test_text(), 512).into_iter();
   p.request_next(expected.next().unwrap());
   p.request_next(expected.next().unwrap());
@@ -138,7 +138,7 @@ fn read_contents_from_a_file() {
 #[test]
 fn complete_future_even_when_abrupt_termination_happened() {
   let file = test_file();
-  let source = FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2));
+  let source = FileIO::from_path_with(&file.path, 512, 0).expect("a file source").with_attributes(input_buffer(1, 2));
   let (mut p, future) = probe_of(source);
   p.request_next(test_text()[..512].to_string());
   p.shutdown();
@@ -148,7 +148,7 @@ fn complete_future_even_when_abrupt_termination_happened() {
 #[test]
 fn read_partial_contents_from_a_file() {
   let file = test_file();
-  let source = FileIO::from_path_with(&file.path, 512, 1000).expect("UTF-8 path");
+  let source = FileIO::from_path_with(&file.path, 512, 1000).expect("a file source");
   let (mut p, _) = LinearStreamProbe::<ByteString, String>::from_source_stage(
     &source,
     vec![Arc::new(MapStage::new(utf8))],
@@ -166,7 +166,7 @@ fn read_partial_contents_from_a_file() {
 #[test]
 fn be_able_to_read_not_whole_file() {
   let file = test_file();
-  let source = FileIO::from_path_with(&file.path, 512, 0).expect("UTF-8 path").with_attributes(input_buffer(1, 2));
+  let source = FileIO::from_path_with(&file.path, 512, 0).expect("a file source").with_attributes(input_buffer(1, 2));
   let (mut p, future) = probe_of(source);
   p.request_next(test_text()[..512].to_string());
   p.cancel(None);
@@ -179,7 +179,7 @@ fn complete_only_when_all_contents_of_a_file_have_been_signalled() {
   let chunk_size = 256;
   let demand_all_but_one = test_text().len() / chunk_size - 1;
   let (mut p, _) = probe_of(
-    FileIO::from_path_with(&file.path, chunk_size, 0).expect("UTF-8 path").with_attributes(input_buffer(4, 8)),
+    FileIO::from_path_with(&file.path, chunk_size, 0).expect("a file source").with_attributes(input_buffer(4, 8)),
   );
   let mut expected = chunks(&test_text(), chunk_size).into_iter();
   p.request(demand_all_but_one as u64);
@@ -203,7 +203,7 @@ fn assert_failed_io_result(source: FileSourceStage) -> StreamError {
 #[test]
 fn on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_file_which_does_not_exist() {
   let missing = temp_path("not-existing-file");
-  let error = assert_failed_io_result(FileIO::from_path(&missing.path).expect("UTF-8 path"));
+  let error = assert_failed_io_result(FileIO::from_path(&missing.path).expect("a file source"));
   assert_eq!(error.downcast_ref::<PortIoError>().map(PortIoError::kind), Some(IoErrorKind::NotFound));
 }
 
@@ -211,9 +211,20 @@ fn on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_
 fn on_error_with_failure_and_return_a_failed_io_result_when_trying_to_read_from_a_directory_instead_of_a_file() {
   let directory = temp_path("directory-instead-of-file");
   fs::create_dir(&directory.path).unwrap();
-  let error = assert_failed_io_result(FileIO::from_path(&directory.path).expect("UTF-8 path"));
+  let error = assert_failed_io_result(FileIO::from_path(&directory.path).expect("a file source"));
   assert!(error.downcast_ref::<IllegalArgumentError>().is_some(), "expected IllegalArgumentException, got {error}");
   assert_eq!(error.to_string(), format!("requirement failed: Path '{}' is a directory", directory.path.display()));
+}
+
+#[test]
+fn refuse_a_chunk_size_of_zero() {
+  let file = test_file();
+  let error = FileIO::from_path_with(&file.path, 0, 0).err().expect("a chunk size of zero is refused");
+  assert_eq!(
+    error.downcast_ref::<IllegalArgumentError>(),
+    Some(&IllegalArgumentError::requirement_failed("chunkSize must be greater than 0"))
+  );
+  assert!(FileIO::from_path_with(&file.path, 1, 0).is_ok());
 }
 
 #[test]
@@ -221,7 +232,7 @@ fn count_lines_in_real_file() {
   let (file, lines_count) = many_lines();
   for (chunk_size, read_ahead) in [(512, 2), (512, 4), (2048, 2), (2048, 4)] {
     let source = FileIO::from_path_with(&file.path, chunk_size, 0)
-      .expect("UTF-8 path")
+      .expect("a file source")
       .with_attributes(input_buffer(read_ahead, read_ahead));
     let (mut probe, _) = LinearStreamProbe::<ByteString, usize>::from_source_stage(
       &source,
@@ -236,7 +247,7 @@ fn count_lines_in_real_file() {
 #[test]
 fn complete_materialized_future_with_a_failure_if_upstream_fails() {
   let (file, _) = many_lines();
-  let source = FileIO::from_path_with(&file.path, 4, 0).expect("UTF-8 path");
+  let source = FileIO::from_path_with(&file.path, 4, 0).expect("a file source");
   let sink = ForeachSink::new(|_: ByteString| {});
   let (mut p, future, _) = LinearStreamProbe::<ByteString, ByteString>::from_source_stage_to_sink(
     &source,
@@ -255,7 +266,7 @@ fn complete_materialized_future_with_a_failure_if_upstream_fails() {
 fn not_signal_on_complete_more_than_once() {
   let file = test_file();
   let text = test_text();
-  let (mut p, _) = probe_of(FileIO::from_path_with(&file.path, 2 * text.len(), 0).expect("UTF-8 path"));
+  let (mut p, _) = probe_of(FileIO::from_path_with(&file.path, 2 * text.len(), 0).expect("a file source"));
   p.request_next(text).expect_complete().expect_no_message();
 }
 
@@ -315,7 +326,7 @@ impl FileChannelOpenerPort for ThreadRecordingOpener {
 #[test]
 fn use_dedicated_blocking_io_dispatcher_by_default() {
   let file = test_file();
-  let file_source = FileIO::from_path(&file.path).expect("UTF-8 path").into_source();
+  let file_source = FileIO::from_path(&file.path).expect("a file source").into_source();
   assert_eq!(
     file_source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
     Some(DispatcherAttribute::IO_DISPATCHER)
@@ -325,7 +336,7 @@ fn use_dedicated_blocking_io_dispatcher_by_default() {
   let thread_names = Arc::new(Mutex::new(Vec::new()));
   let opener: Arc<dyn FileChannelOpenerPort> =
     Arc::new(ThreadRecordingOpener { bytes: b"hello".to_vec(), thread_names: thread_names.clone() });
-  let source = FileSourceStage::new(opener, "virtual", 5, 0).into_source();
+  let source = FileSourceStage::new(opener, "virtual", 5, 0).expect("a positive chunk size").into_source();
   assert_eq!(
     source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
     Some(DispatcherAttribute::IO_DISPATCHER)
@@ -354,6 +365,7 @@ fn allow_overriding_the_dispatcher_using_attributes() {
   let opener: Arc<dyn FileChannelOpenerPort> =
     Arc::new(ThreadRecordingOpener { bytes: b"hello".to_vec(), thread_names: thread_names.clone() });
   let source = FileSourceStage::new(opener, "virtual", 5, 0)
+    .expect("a positive chunk size")
     .into_source()
     .add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
   assert_eq!(

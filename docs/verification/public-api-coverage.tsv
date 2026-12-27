@@ -6862,13 +6862,13 @@ pub fn fraktor_stream::dsl::Compression::zstd_decompress(max_bytes_per_chunk: i3
 pub fn fraktor_stream::dsl::Compression::zstd_decompress_with_settings(settings: &ZstdDecompressionSettings) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::zstd_with_level(level: i32, dictionary: Option<ZstdDictionary>) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::zstd_with_settings(settings: &ZstdCompressionSettings) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
-pub fn fraktor_stream::dsl::FileIO::from_path(path: &Path) -> Result<FileSourceStage, PortIoError>	stream-file-source
-pub fn fraktor_stream::dsl::FileIO::from_path_with(path: &Path, chunk_size: usize, start_position: u64) -> Result<FileSourceStage, PortIoError>	stream-file-source
+pub fn fraktor_stream::dsl::FileIO::from_path(path: &Path) -> Result<FileSourceStage, StreamError>	stream-file-source
+pub fn fraktor_stream::dsl::FileIO::from_path_with(path: &Path, chunk_size: usize, start_position: u64) -> Result<FileSourceStage, StreamError>	stream-file-source
 pub fn fraktor_stream::dsl::FileIO::to_path(path: &Path) -> Result<FileSinkStage, PortIoError>	stream-file-sink
 pub fn fraktor_stream::dsl::FileIO::to_path_with(path: &Path, options: FileWriteOptions, start_position: u64) -> Result<FileSinkStage, PortIoError>	stream-file-sink
-pub fn fraktor_stream::dsl::Framing::delimiter(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
-pub fn fraktor_stream::dsl::Framing::length_field(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
-pub fn fraktor_stream::dsl::Framing::length_field_with_compute_frame_size(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder, compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
+pub fn fraktor_stream::dsl::Framing::delimiter(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError>	stream-compression-stage
+pub fn fraktor_stream::dsl::Framing::length_field(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError>	stream-compression-stage
+pub fn fraktor_stream::dsl::Framing::length_field_with_compute_frame_size(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder, compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError>	stream-compression-stage
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol(maximum_message_length: i32) -> BidiFlow<ByteString, ByteString, ByteString, ByteString, NotUsed>	stream-compression-stage
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol_decoder(maximum_message_length: i32) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol_encoder(maximum_message_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
@@ -6884,7 +6884,7 @@ pub fn fraktor_stream::dsl::StreamConverters::as_input_stream_with(read_timeout:
 pub fn fraktor_stream::dsl::StreamConverters::as_output_stream() -> OutputStreamSource	stream-converter-output-source
 pub fn fraktor_stream::dsl::StreamConverters::as_output_stream_with(write_timeout: Duration) -> OutputStreamSource	stream-converter-output-source
 pub fn fraktor_stream::dsl::StreamConverters::from_input_stream<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static) -> InputStreamSourceStage	stream-compression-stage
-pub fn fraktor_stream::dsl::StreamConverters::from_input_stream_with<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static, chunk_size: usize) -> InputStreamSourceStage	stream-compression-stage
+pub fn fraktor_stream::dsl::StreamConverters::from_input_stream_with<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static, chunk_size: usize) -> Result<InputStreamSourceStage, StreamError>	stream-compression-stage
 pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send + 'static>(factory: impl Fn() -> io::Result<W> + Send + Sync + 'static, auto_flush: bool) -> OutputStreamSinkStage	stream-compression-stage
 pub fn fraktor_stream_adaptor_deflate::MinizDeflater::new(level: i32, nowrap: bool) -> Result<Self, PortIoError>	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	stream-compression-codec-adaptor
@@ -7290,15 +7290,15 @@ pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComple
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::fail(&self, error: StreamError)	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::offer(&self, element: T) -> OfferFuture	stream-bounded-queue
 pub fn fraktor_stream_kernel::kernel::flow_control::queue::SourceQueueWithComplete::watch_completion(&self) -> AsyncFeedback	stream-bounded-queue
-pub fn fraktor_stream_kernel::kernel::framing::DelimiterFramingStage::new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Self	stream-delimiter-runtime
+pub fn fraktor_stream_kernel::kernel::framing::DelimiterFramingStage::new(delimiter: ByteString, maximum_frame_length: i32, allow_truncation: bool) -> Result<Self, StreamError>	stream-delimiter-runtime
 pub fn fraktor_stream_kernel::kernel::framing::FramingError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::is_empty(&self) -> bool	stream-json-framing
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::new(maximum_object_length: i32) -> Self	stream-json-framing
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::offer(&mut self, input: &ByteString)	stream-json-framing
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::poll(&mut self) -> Result<Option<ByteString>, FramingError>	stream-json-framing
 pub fn fraktor_stream_kernel::kernel::framing::JsonObjectScannerStage::new(maximum_object_length: i32) -> Self	stream-json-framing
-pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::new(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder) -> Self	stream-length-field-decision
-pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::with_compute_frame_size(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder, compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::new(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder) -> Result<Self, StreamError>	stream-length-field-decision
+pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::with_compute_frame_size(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder, compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static) -> Result<Self, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::framing::SimpleFramingProtocolEncoderStage::new(maximum_message_length: i64) -> Self	stream-frame-prefix-encoder
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::active_shell_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::complete_oldest_shell(&mut self) -> bool	gap-stream-runtime
@@ -7507,13 +7507,13 @@ pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::into_sink(self) -> Sink
 pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::new(opener: Arc<dyn FileChannelOpenerPort>, path: impl Into<String>, options: FileWriteOptions, start_position: u64) -> Self	stream-file-sink
 pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-file-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::into_source(self) -> Source<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
-pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::new(opener: Arc<dyn FileChannelOpenerPort>, path: impl Into<String>, chunk_size: usize, start_position: u64) -> Self	stream-file-source
+pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::new(opener: Arc<dyn FileChannelOpenerPort>, path: impl Into<String>, chunk_size: usize, start_position: u64) -> Result<Self, StreamError>	stream-file-source
 pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-file-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::IllegalArgumentError::new(message: impl Into<String>) -> Self	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::IllegalArgumentError::requirement_failed(message: &str) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::IllegalStateError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::into_source(self) -> Source<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
-pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::new(factory: impl Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync + 'static, chunk_size: usize) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::new(factory: impl Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync + 'static, chunk_size: usize) -> Result<Self, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::new(count: u64, cause: StreamError) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::with_message(message: impl Into<String>, count: u64, cause: StreamError) -> Self	data-value
@@ -7546,7 +7546,7 @@ pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::outcome(&sel
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::poll_events(&self)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::outbound() -> Self	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-io-tcp
-pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_buffer_size(mut self, size: usize) -> Self	stream-io-tcp
+pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_buffer_size(mut self, size: usize) -> Result<Self, StreamError>	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, codec_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
 pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::with_verify_session(mut self, verify_session: impl Fn(&TlsSession) -> Result<(), StreamError> + Send + Sync + 'static) -> Self	remote-stream-connection
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime

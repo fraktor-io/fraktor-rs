@@ -31353,6 +31353,10 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/file_source_spec.rs
+    tests_not_counted:
+    - test: refuse_a_chunk_size_of_zero
+      kind: auxiliary
+      reason: 'The refused chunk size of zero (IOSources.scala:55), which no case of this Pekko spec shows (#3040).'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
@@ -34351,6 +34355,13 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/framing_spec.rs
+    tests_not_counted:
+    - test: refuse_an_empty_delimiter
+      kind: auxiliary
+      reason: 'The refused empty delimiter (Framing.scala:224), which no case of this Pekko spec shows (#3040).'
+    - test: refuse_a_length_field_that_is_not_1_to_4_bytes_long
+      kind: auxiliary
+      reason: 'The refused length of the length field (Framing.scala:73,104), which no case of this Pekko spec shows (#3040).'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/FramingTest.java
@@ -35636,6 +35647,9 @@ nodes:
     - test: allow_overriding_the_dispatcher_using_attributes
       kind: auxiliary
       reason: "#2790 で追加した、InputStreamSource の dispatcher を属性で上書きできることを確かめる補助試験。原典の InputStreamSourceSpec にこのケースは無い。"
+    - test: refuse_a_chunk_size_of_zero
+      kind: auxiliary
+      reason: 'The refused chunk size of zero (InputStreamSource.scala:43), which no case of this Pekko spec shows (#3040).'
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSpec.scala

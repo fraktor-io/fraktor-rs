@@ -192,7 +192,8 @@ impl Harness {
             Ok(Box::new(EmptyByteSource) as Box<dyn BlockingByteSourcePort>)
           },
           64,
-        );
+        )
+        .unwrap();
         let env = MaterializationEnv::empty();
         let attrs = Attributes::none();
         let (logic, _mat) = source.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).unwrap();

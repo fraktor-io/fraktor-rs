@@ -264,7 +264,7 @@ fn negative_control_gzip_header_split_mutant_shrinks_to_minimal_two_chunks() {
 }
 
 fn run_delimiter_stage_vec(chunks: &[Vec<u8>], delimiter: &[u8]) -> Result<Vec<Vec<u8>>, String> {
-  let stage = Framing::delimiter(bs(delimiter), 64, true);
+  let stage = Framing::delimiter(bs(delimiter), 64, true).expect("a delimiter");
   LinearStreamProbe::<ByteString, ByteString>::from_elements(chunks_to_byte_strings(chunks), vec![stage])
     .run_to_seq()
     .map(|frames| frames.into_iter().map(|frame| frame.to_vec()).collect())

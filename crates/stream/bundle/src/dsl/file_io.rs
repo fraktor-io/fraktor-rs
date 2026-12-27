@@ -19,7 +19,10 @@
 use std::{path::Path, sync::Arc};
 
 use fraktor_stream_adaptor_std::StdFileChannelOpener;
-use fraktor_stream_kernel::kernel::io::{FileSinkStage, FileSourceStage};
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  io::{FileSinkStage, FileSourceStage},
+};
 use fraktor_stream_port::file::{FileChannelOpenerPort, FileWriteOptions};
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 
@@ -45,8 +48,8 @@ impl FileIO {
   /// Reads `path` in chunks of 8192 bytes (`FileIO.fromPath(f)`).
   ///
   /// # Errors
-  /// Returns `InvalidArgument` when `path` is not valid UTF-8.
-  pub fn from_path(path: &Path) -> Result<FileSourceStage, PortIoError> {
+  /// Returns a [`PortIoError`] of kind `InvalidArgument` when `path` is not valid UTF-8.
+  pub fn from_path(path: &Path) -> Result<FileSourceStage, StreamError> {
     Self::from_path_with(path, DEFAULT_CHUNK_SIZE, 0)
   }
 
@@ -54,9 +57,11 @@ impl FileIO {
   /// (`FileIO.fromPath(f, chunkSize, startPosition)`).
   ///
   /// # Errors
-  /// Returns `InvalidArgument` when `path` is not valid UTF-8.
-  pub fn from_path_with(path: &Path, chunk_size: usize, start_position: u64) -> Result<FileSourceStage, PortIoError> {
-    Ok(FileSourceStage::new(opener(), utf8(path)?, chunk_size, start_position))
+  /// Returns a [`PortIoError`] of kind `InvalidArgument` when `path` is not valid UTF-8, or an
+  /// [`IllegalArgumentError`](fraktor_stream_kernel::kernel::io::IllegalArgumentError) when
+  /// `chunk_size` is zero.
+  pub fn from_path_with(path: &Path, chunk_size: usize, start_position: u64) -> Result<FileSourceStage, StreamError> {
+    FileSourceStage::new(opener(), utf8(path).map_err(StreamError::from_error)?, chunk_size, start_position)
   }
 
   /// Writes to `path`, replacing its contents (`FileIO.toPath(f)`).

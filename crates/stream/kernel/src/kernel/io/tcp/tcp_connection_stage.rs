@@ -33,7 +33,7 @@ use super::{
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
-  io::port_call,
+  io::{port_call, IllegalArgumentError},
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
@@ -79,13 +79,16 @@ impl TcpConnectionStage {
 
   /// Configures the write buffer backpressure threshold in bytes.
   ///
-  /// # Panics
-  /// Panics when `size` is zero.
-  #[must_use]
-  pub fn with_write_buffer_size(mut self, size: usize) -> Self {
-    assert!(size > 0, "writeBufferSize must be greater than 0");
+  /// # Errors
+  ///
+  /// Returns [`IllegalArgumentError`] when `size` is zero. The message has no detail, like the
+  /// `require(size > 0)` of the original (`scaladsl/Tcp.scala:408`).
+  pub fn with_write_buffer_size(mut self, size: usize) -> Result<Self, StreamError> {
+    if size == 0 {
+      return Err(StreamError::from_error(IllegalArgumentError::new("requirement failed")));
+    }
     self.write_buffer_size = size;
-    self
+    Ok(self)
   }
 
   /// Limits how many mailbox turns may collect consecutive small writes before sending them.
