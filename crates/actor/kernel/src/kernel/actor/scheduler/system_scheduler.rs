@@ -239,14 +239,31 @@ impl SystemScheduler {
     }
   }
 
-  /// Steps the wheel once by hand. A supplied scheduler is not the system's to
-  /// step, so the answer is then the one of a wheel that has a thread.
+  /// Steps the wheel once by hand, and each dedicated one that has no thread. The
+  /// answer names the shortest sleep, and is `Stopped` once none of them goes on.
+  ///
+  /// A supplied scheduler is not the system's to step, so its part of the answer is
+  /// the one of a wheel that has a thread.
   #[cfg(feature = "test-support")]
   pub(crate) fn next_tick(&self) -> TickOutcome {
-    match self.wheel() {
+    let own = match self.wheel() {
       | Some(wheel) => wheel.next_tick(),
       | None if self.is_closed() => TickOutcome::Stopped,
       | None => TickOutcome::Sleep(self.tick_duration()),
+    };
+    self.dedicated.alive().iter().fold(own, |outcome, dedicated| match dedicated.wheel() {
+      | Some(wheel) if !wheel.drives_itself() => Self::sooner(outcome, wheel.next_tick()),
+      | _ => outcome,
+    })
+  }
+
+  /// Returns the outcome that calls for the next step sooner.
+  #[cfg(feature = "test-support")]
+  fn sooner(one: TickOutcome, other: TickOutcome) -> TickOutcome {
+    match (one, other) {
+      | (TickOutcome::Advanced, _) | (_, TickOutcome::Advanced) => TickOutcome::Advanced,
+      | (TickOutcome::Stopped, open) | (open, TickOutcome::Stopped) => open,
+      | (TickOutcome::Sleep(one), TickOutcome::Sleep(other)) => TickOutcome::Sleep(one.min(other)),
     }
   }
 
@@ -280,9 +297,11 @@ impl SystemScheduler {
   }
 
   /// Returns whether a due task waits for the next drive
-  /// ([`LightArrayRevolverScheduler::has_due_work`]).
+  /// ([`LightArrayRevolverScheduler::has_due_work`]), in the wheel or in a dedicated
+  /// one that is driven along.
   pub(crate) fn has_due_work(&self) -> bool {
     self.wheel().is_some_and(|wheel| wheel.has_due_work())
+      || self.dedicated.alive().iter().any(|own| own.has_due_work())
   }
 
   /// Returns whether a budgeted turn left due work behind
