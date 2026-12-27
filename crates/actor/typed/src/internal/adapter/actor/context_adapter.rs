@@ -342,8 +342,8 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
       self,
       other,
       Box::new(message),
-      ErasedWatchMessage::never_equal,
-      ErasedWatchMessage::describe_type::<T>,
+      ErasedWatchMessage::same_object,
+      ErasedWatchMessage::describe_any::<T>,
     );
   }
 
@@ -572,7 +572,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   }
 
   fn watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>) {
-    self.watch_ref_with_eq(other, message, ErasedWatchMessage::never_equal);
+    self.watch_ref_with_eq(other, message, ErasedWatchMessage::same_object);
   }
 
   fn watch_ref_with_eq(

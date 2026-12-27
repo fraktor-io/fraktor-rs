@@ -375,7 +375,11 @@ impl Message {
 
   /// Returns whether both messages are handles of one object, as `eq` of the
   /// JVM compares two references.
-  pub(crate) fn is_same_object(&self, other: &Self) -> bool {
+  ///
+  /// Clones of a message are handles of one object. Two messages made from
+  /// equal values are not.
+  #[must_use]
+  pub fn is_same_object(&self, other: &Self) -> bool {
     Arc::ptr_eq(&self.payload, &other.payload)
   }
 

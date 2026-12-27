@@ -19,6 +19,8 @@
 // - `PrintedValues` is one whose messages have both.
 // - `Objects` is one whose messages have neither, so that each request brings
 //   another object. Two of them are different messages.
+// - `SharedObjects` is one whose messages have neither, and that keeps two
+//   objects to register them again. Each of them is the same message as itself.
 //
 // No side names the envelope in which the typed adapter hands the kernel the
 // message. The envelope lends its message out while its text is made and gets
@@ -27,7 +29,7 @@
 // are in watch_with_registration_contract.qnt.
 module watch_with_failure_text_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
-  type Messages = Values | PrintedValues | Objects
+  type Messages = Values | PrintedValues | Objects | SharedObjects
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/WatchSpec.scala:310-334
   type Request = Plain | First | Second
@@ -94,7 +96,7 @@ module watch_with_failure_text_contract {
 
   // fraktor-added: picks the messages of the watcher.
   action start: bool = {
-    nondet messages = Set(Values, PrintedValues, Objects).oneOf()
+    nondet messages = Set(Values, PrintedValues, Objects, SharedObjects).oneOf()
     startWith(messages)
   }
 
@@ -153,11 +155,25 @@ module watch_with_failure_text_contract {
     }
   }
 
+  // fraktor-added: negative control, a watcher that refuses the registered object itself (#2604).
+  action mutantRefusesTheSameObject: bool = {
+    nondet request = Set(First, Second).oneOf()
+    all {
+      isRunning(state),
+      state.messages == SharedObjects,
+      val registered = registeredOr(state, request)
+      state' = requested(state, request, false, label(state.messages, registered), label(state.messages, request)),
+    }
+  }
+
   // fraktor-added: walks that may take the mutant.
   action mutantStepRendersEnvelope: bool = any { step, mutantRendersEnvelope }
 
   // fraktor-added: walks that may take the mutant.
   action mutantStepTakesAnotherObjectForTheSame: bool = any { step, mutantTakesAnotherObjectForTheSame }
+
+  // fraktor-added: walks that may take the mutant.
+  action mutantStepRefusesTheSameObject: bool = any { step, mutantRefusesTheSameObject }
 
   // No side of a failure names the envelope.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:128-131
@@ -216,6 +232,14 @@ module watch_with_failure_text_contract {
     .then(startWith(Objects))
     .then(requestOf(First))
     .then(requestOf(First))
+    .expect(state.watcher == Failed(First) and state.fromText == TypeName and state.toText == TypeName and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
+  run sameObjectTest = init
+    .then(startWith(SharedObjects))
+    .then(requestOf(First))
+    .then(requestOf(First)).expect(state.watcher == Watching(First) and invariant)
+    .then(requestOf(Second))
     .expect(state.watcher == Failed(First) and state.fromText == TypeName and state.toText == TypeName and invariant)
 
   // fraktor-added: the negative control of #1574 breaks the invariant.

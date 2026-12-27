@@ -39,8 +39,9 @@
 use core::{any::type_name, convert::Infallible};
 use std::{io, panic::panic_any, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup, supervision::FailureDescriptions,
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef as ClassicActorRef, setup::ActorSystemSetup, supervision::FailureDescriptions},
+  message::Message as SharedMessage,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -618,4 +619,73 @@ fn watch_with_any_below_a_transformer_names_and_delivers_the_inner_message() {
   notified.tell((DiskMessage::StartWatchingWith(terminator.clone(), "disk"),));
   terminator.tell(Stop);
   assert_eq!(signalled.receive_message(), "disk");
+}
+
+/// Asks a watcher of shared messages to register `notice` for `target`.
+struct WatchWithShared {
+  target: ActorRef<Stop>,
+  notice: SharedMessage,
+}
+
+/// A watcher whose message type is the shared message of the kernel. Clones of
+/// one are handles of one object, as references are on the JVM.
+fn shared_watcher(signalled: ActorRef<String>) -> Behavior<SharedMessage> {
+  Behaviors::receive(move |context, message: SharedMessage| {
+    if let Some(WatchWithShared { target, notice }) = message.downcast_ref() {
+      context.watch_with_any(target, notice.clone());
+      return Behaviors::same();
+    }
+    signalled.tell(message.downcast_ref::<io::Error>().expect("the registered message").to_string());
+    Behaviors::stopped()
+  })
+}
+
+/// Registers one object twice, which changes nothing, and then another object
+/// that holds the same, which fails the watcher. A second watcher shows that
+/// the object registered twice arrives once.
+fn shared_message_is_the_same_only_as_itself(spawn: fn(&ActorTestKit, Behavior<SharedMessage>) -> Watch) {
+  let DiskSetup { kit, terminator, signalled, .. } = DiskSetup::new();
+  let gone = || SharedMessage::new(io::Error::other("disk"));
+  let request = |notice: &SharedMessage| WatchWithShared { target: terminator.clone(), notice: notice.clone() };
+  let start = || spawn(&kit, shared_watcher(signalled.actor_ref().clone()));
+  let (same, other) = (gone(), gone());
+  let (failing, notified) = (start(), start());
+  for watch in [&failing, &notified] {
+    watch(request(&same));
+    watch(request(&same));
+  }
+  let text = format!("{NOT_OVERWRITTEN} from [Some({0})] to [Some({0})]", type_name::<io::Error>());
+  LoggingTestKit::error(text).expect(kit.system(), || failing(request(&other)));
+  terminator.tell(Stop);
+  assert_eq!(signalled.receive_message(), "disk");
+  signalled.expect_no_message();
+}
+
+/// Sends a request to one watcher.
+type Watch = Box<dyn Fn(WatchWithShared)>;
+
+// `ActorContextAdapter.scala:118-121` hands the message to the classic
+// context, which compares it with `!=` (`DeathWatch.scala:126-132`): the same
+// object is equal to itself (#2604).
+#[test]
+fn allow_idempotent_invocations_of_watch_with_any_with_one_shared_message() {
+  shared_message_is_the_same_only_as_itself(|kit, watcher| {
+    let requests = kit.create_test_probe::<ActorRef<WatchWithShared>>();
+    let ready = requests.actor_ref().clone();
+    drop(kit.spawn(Behaviors::setup(move |context| {
+      ready.tell(context.message_adapter(SharedMessage::new::<WatchWithShared>));
+      watcher.clone()
+    })));
+    let watcher = requests.receive_message();
+    Box::new(move |request| watcher.tell(request))
+  });
+}
+
+// The behavior of another message type keeps the identity as well.
+#[test]
+fn allow_idempotent_invocations_of_watch_with_any_with_one_shared_message_below_a_transformer() {
+  shared_message_is_the_same_only_as_itself(|kit, watcher| {
+    let watcher = kit.spawn(watcher.transform_messages(|(message,): (SharedMessage,)| Some(message)));
+    Box::new(move |request| watcher.tell((SharedMessage::new(request),)))
+  });
 }

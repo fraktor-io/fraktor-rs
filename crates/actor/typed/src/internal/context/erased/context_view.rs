@@ -280,8 +280,8 @@ impl<U: Send + 'static> ActorContext<U> for ErasedContextView<'_, U> {
     self.erased.watch_ref_with_described(
       other,
       Box::new(message),
-      ErasedWatchMessage::never_equal,
-      ErasedWatchMessage::describe_type::<U>,
+      ErasedWatchMessage::same_object,
+      ErasedWatchMessage::describe_any::<U>,
     );
   }
 
