@@ -628,14 +628,17 @@ impl Driver {
     self.last_action = "completeInFlight".to_string();
   }
 
+  /// An actor whose mailbox cannot be built fails in its `Create`, the first work of
+  /// its pinned dispatcher. That work makes the executor (`Dispatcher.scala:52-66`),
+  /// and the stop of the actor gives it up again.
   fn fail_build_and_rollback(&mut self) {
     let system = self.system.as_mut().expect("system configured");
     let created_before = self.counters.created();
     let shut_before = self.counters.shut_down();
     let probe = system.system_actor_of(Props::new(|| ProbeActor).with_mailbox(PANICKING_MAILBOX), "panicking-probe");
-    assert_eq!(self.counters.created(), created_before + 1, "pinned executor was allocated before queue panic");
     drop(probe);
     self.wait_for_shutdowns(shut_before + 1, "failBuildAndRollback");
+    assert_eq!(self.counters.created(), created_before + 1, "the failed actor had one pinned executor of its own");
     self.next_slot += 1;
     self.rollback_count += 1;
     self.last_action = "failBuildAndRollback".to_string();
