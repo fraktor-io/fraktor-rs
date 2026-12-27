@@ -3,7 +3,8 @@
     "tools/xtask/crate-boundary-domain/src/*",
     "tools/xtask/xtask/src/crate_boundary.rs",
     "tools/xtask/xtask/src/cluster_boundary.rs",
-    "tools/xtask/specs/crate_boundary.qnt"
+    "tools/xtask/specs/crate_boundary.qnt",
+    "tools/xtask/specs/boundary/cluster_family_boundary.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [

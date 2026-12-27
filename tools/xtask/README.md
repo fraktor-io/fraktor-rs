@@ -143,7 +143,7 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 ## Cluster Crate Boundary
 
-- `xtask cluster-boundary`: judges the dependencies from and into the cluster crates for `scripts/check_crate_dependencies.py` (#884). It reads a JSON array with the packages of `cargo metadata` from standard input and prints one JSON object for each: `family` (`registered`, `unregistered`, or null for a name outside the family), and `findings` with the position of each forbidden dependency and the reason. It exits 1 on malformed packages. The rules are `crate-boundary-domain::cluster_family`, proven in `tools/lean/tooling/CrateBoundary/ClusterFamily.lean`. The directions are in [Section 2](../../docs/design/cluster-port-plan.md) of the plan.
+- `xtask cluster-boundary`: judges the dependencies from and into the cluster crates for `scripts/check_crate_dependencies.py` (#884). It reads a JSON array with the packages of `cargo metadata` from standard input and prints one JSON object for each: `family` (`registered`, `unregistered`, or null for a name outside the family), and `findings` with the position of each forbidden dependency and the reason. It exits 1 on malformed packages. The rules are `crate-boundary-domain::cluster_family`, proven in `tools/lean/tooling/CrateBoundary/ClusterFamily.lean`. `tools/xtask/tests/cluster_family_mbt.rs` replays `tools/xtask/specs/boundary/cluster_family_boundary.qnt` on this command. The directions are in [Section 2](../../docs/design/cluster-port-plan.md) of the plan.
 
 ## MBT Proof Parts
 
