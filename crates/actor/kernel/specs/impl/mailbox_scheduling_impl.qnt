@@ -173,7 +173,15 @@
 // about 25 steps with "invalid type: null, expected usize" (design 11.8 L1):
 //   quint run --backend=typescript --invariant=invariant --max-steps=60 \
 //     --max-samples=20000 crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
+
+// The system messages that the models of a mailbox and of its replay send. The type is a module of its
+// own so that system_replay_tail_impl.qnt imports it without the state of this model.
+module system_message_types {
+  type SysMsg = Suspend | Resume | Terminate
+}
+
 module mailbox_scheduling {
+  import system_message_types.*
   import mailbox_scheduling_rules as contract from "../boundary/mailbox_scheduling_boundary"
 
   pure val SENDERS = Set("s1", "s2")
@@ -189,7 +197,6 @@ module mailbox_scheduling {
   type Mode = Fixed | LostWakeup | CheckThenAct | ExternalSuspend | LateEnqueue | DropSystemOnClose
     | MessagesBeforeSystem | PartialDrain | CloseDuringRun | KeepQueuedRun
     | PanicKeepsScheduled | PanicAsRecoverable | SilentSystemFailure | RejectKeepsScheduled
-  type SysMsg = Suspend | Resume | Terminate
   // What an outside caller asks for: a system message, or the termination of
   // the system, closeOutside (in stage 3 also the executor's synchronous stop).
   type Outside = OSystem(SysMsg) | OStop | OShutdownPool

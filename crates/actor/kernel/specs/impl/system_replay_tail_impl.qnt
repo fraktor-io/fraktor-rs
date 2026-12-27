@@ -16,16 +16,17 @@
 // One actor without children, suspended up to twice from outside, with up to
 // three messages set aside. Each action is observed once the executor is idle.
 module system_replay_tail {
+  import system_message_types.* from "./mailbox_scheduling_impl"
+
   type Mode = Normal | DropTail
-  type Kind = Terminate | Resume | Suspend
   // Every letter of the tail has deadLetters as its sender and recipient.
-  type Letter = { kind: Kind, suppressed: bool, viaDeadLetters: bool }
+  type Letter = { kind: SysMsg, suppressed: bool, viaDeadLetters: bool }
   type Observation = { letters: List[Letter], terminated: bool }
   type State = {
     mode: Mode,
     suspends: int,
-    stash: List[Kind],
-    tail: List[Kind],
+    stash: List[SysMsg],
+    tail: List[SysMsg],
     observed: Observation,
   }
   var s: State
@@ -46,14 +47,14 @@ module system_replay_tail {
     s' = { ...s, suspends: s.suspends + 1 },
   }
 
-  action setAside(kind: Kind): bool = all {
+  action setAside(kind: SysMsg): bool = all {
     not(s.observed.terminated), s.suspends > 0, s.stash.length() < MaxSetAside,
     s' = { ...s, stash: s.stash.append(kind) },
   }
 
-  pure def letterOf(kind: Kind): Letter = { kind: kind, suppressed: kind == Terminate, viaDeadLetters: true }
+  pure def letterOf(kind: SysMsg): Letter = { kind: kind, suppressed: kind == Terminate, viaDeadLetters: true }
 
-  pure def route(st: State, kind: Kind): State = {
+  pure def route(st: State, kind: SysMsg): State = {
     val routed = { ...st, tail: st.tail.append(kind) }
     if (st.mode == DropTail) routed
     else { ...routed, observed: { ...st.observed, letters: st.observed.letters.append(letterOf(kind)) } }
@@ -62,7 +63,7 @@ module system_replay_tail {
   pure def terminate(st: State): State =
     { ...st, stash: List(), observed: { ...st.observed, terminated: true } }
 
-  pure def invoke(st: State, kind: Kind): State =
+  pure def invoke(st: State, kind: SysMsg): State =
     if (st.observed.terminated) route(st, kind)
     else match kind {
       | Terminate => terminate(st)
