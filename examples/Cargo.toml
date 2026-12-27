@@ -71,7 +71,9 @@ std = [
   "dep:fraktor-edge",
   "dep:fraktor-edge-kernel",
   "dep:fraktor-edge-port",
+  "dep:fraktor-stream",
   "dep:fraktor-stream-kernel",
+  "dep:fraktor-stream-port",
   "fraktor-actor-kernel/blocking-api",
 ]
 tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
@@ -84,7 +86,9 @@ fraktor-coordination = { path = "../crates/coordination/bundle", optional = true
 fraktor-edge = { path = "../crates/edge/bundle", optional = true }
 fraktor-edge-kernel = { path = "../crates/edge/kernel", optional = true }
 fraktor-edge-port = { path = "../crates/edge/port", optional = true }
+fraktor-stream = { path = "../crates/stream/bundle", optional = true }
 fraktor-stream-kernel = { path = "../crates/stream/kernel", optional = true }
+fraktor-stream-port = { path = "../crates/stream/port", optional = true }
 spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 tokio = { version = "1", default-features = false, features = ["rt", "time"], optional = true }
 
@@ -433,6 +437,10 @@ name = "stream_graph_dsl"
 path = "examples/stream/classic/stream_graph_dsl.rs"
 
 [[example]]
+name = "stream_io_framing_compression"
+path = "examples/stream/classic/stream_io_framing_compression.rs"
+
+[[example]]
 name = "stream_kill_switch_hub"
 path = "examples/stream/classic/stream_kill_switch_hub.rs"
 
@@ -451,3 +459,7 @@ path = "examples/stream/classic/stream_quickstart_sample.rs"
 [[example]]
 name = "stream_supervision_error_handling"
 path = "examples/stream/classic/stream_supervision_error_handling.rs"
+
+[[example]]
+name = "stream_tcp_echo"
+path = "examples/stream/classic/stream_tcp_echo.rs"

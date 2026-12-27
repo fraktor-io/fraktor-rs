@@ -1,0 +1,6 @@
+-- two lines in three chunks
+client received: Hello world!!!
+client received: What a lovely day!!!
+server: completed
+-- a line of 300 bytes
+server: failed: a line is longer than 256 bytes

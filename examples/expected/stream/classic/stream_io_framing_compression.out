@@ -1,0 +1,7 @@
+lines: ["Hello World\r!", "Hello Pekko!", "Hello Streams!", ""]
+at most 5 bytes: Read 11 bytes which is more than 5 without seeing a line terminator
+gzip: ["Hello World"]
+deflate: ["Hello World"]
+gunzip of plain text: Not in GZIP format
+file written: true
+file lines: ["Hello Pekko Stream!", "Hello file!"]

@@ -45,6 +45,10 @@ pub mod stream_collecting_subscriber;
 #[cfg(feature = "std")]
 pub mod stream_graph_dsl;
 #[cfg(feature = "std")]
+pub mod stream_io_framing_compression;
+#[cfg(feature = "std")]
+pub mod stream_io_support;
+#[cfg(feature = "std")]
 pub mod stream_kill_switch_hub;
 #[cfg(feature = "std")]
 pub mod stream_linear_operators_cookbook;
@@ -52,6 +56,8 @@ pub mod stream_linear_operators_cookbook;
 pub mod stream_supervision_error_handling;
 #[cfg(feature = "std")]
 pub mod stream_support;
+#[cfg(feature = "std")]
+pub mod stream_tcp_echo;
 #[cfg(test)]
 mod tests;
 #[cfg(feature = "std")]
