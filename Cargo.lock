@@ -730,8 +730,15 @@ version = "0.0.0"
 name = "fraktor-remote-testkit"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-kernel-domain",
+ "fraktor-config-kernel",
  "fraktor-remote-port",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

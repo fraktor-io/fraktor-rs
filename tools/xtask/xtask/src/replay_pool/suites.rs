@@ -173,6 +173,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(6),
+    step:   "Remote testkit MBT",
+    args:   &["-p", "fraktor-remote-testkit", "--test", "remote_testconductor_barrier_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(1),
     step:   "Embassy host signal MBT",
     args:   &["-p", "fraktor-actor-adaptor-embassy", "--test", "embassy_host_signal_mbt"],
