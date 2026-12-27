@@ -218,7 +218,7 @@ fn spawn_under_observer(
 #[test]
 fn on_stop_forwards_and_recreates_stopped_child_after_backoff() {
   let mut world = BackoffWorld::new("backoff-stop-test");
-  let supervisor = world.spawn(backoff_stop_props(), "echoSupervisorStop");
+  let supervisor = world.spawn(backoff_stop_props().expect("valid backoff options"), "echoSupervisorStop");
 
   assert_eq!(world.echo(&supervisor, "hello"), "hello");
   let initial = world.current_child(&supervisor).expect("initial child exists");
@@ -243,7 +243,7 @@ fn on_stop_forwards_and_recreates_stopped_child_after_backoff() {
 #[test]
 fn on_failure_recreates_failed_child_after_backoff() {
   let mut world = BackoffWorld::new("backoff-fail-test");
-  let supervisor = world.spawn(backoff_fail_props(), "echoSupervisorFail");
+  let supervisor = world.spawn(backoff_fail_props().expect("valid backoff options"), "echoSupervisorFail");
   let initial = world.current_child(&supervisor).expect("initial child exists");
 
   supervisor.tell(MyException, world.system.dead_letters());
@@ -266,7 +266,7 @@ fn on_failure_recreates_failed_child_after_backoff() {
 #[test]
 fn custom_stop_holds_restart_count_until_manual_reset() {
   let mut world = BackoffWorld::new("backoff-custom-stop-test");
-  let supervisor = world.spawn(backoff_custom_stop_props(), "echoSupervisorCustomStop");
+  let supervisor = world.spawn(backoff_custom_stop_props().expect("valid backoff options"), "echoSupervisorCustomStop");
 
   supervisor.tell(MyException, world.system.dead_letters());
   world.drive_for(PAST_FIRST_JITTER);
@@ -286,7 +286,7 @@ fn custom_stop_holds_restart_count_until_manual_reset() {
 #[test]
 fn custom_fail_auto_resets_after_ten_seconds() {
   let mut world = BackoffWorld::new("backoff-custom-fail-reset-test");
-  let supervisor = world.spawn(backoff_custom_fail_props(), "echoSupervisorCustomFail");
+  let supervisor = world.spawn(backoff_custom_fail_props().expect("valid backoff options"), "echoSupervisorCustomFail");
 
   supervisor.tell(MyException, world.system.dead_letters());
   world.drive_for(PAST_FIRST_JITTER);
@@ -307,7 +307,7 @@ fn custom_fail_escalates_kill_while_default_fail_stops_without_escalating() {
   let mut world = BackoffWorld::new("backoff-escalation-test");
 
   let (custom_supervisor, custom_escalated) =
-    spawn_under_observer(&mut world, "custom-observer", backoff_custom_fail_props());
+    spawn_under_observer(&mut world, "custom-observer", backoff_custom_fail_props().expect("valid backoff options"));
   let custom_child = world.current_child(&custom_supervisor).expect("custom-fail child exists");
   custom_child.tell(Kill, world.system.dead_letters());
   assert!(
@@ -317,7 +317,7 @@ fn custom_fail_escalates_kill_while_default_fail_stops_without_escalating() {
   assert_eq!(*custom_escalated.lock().unwrap(), vec![FailureKind::Killed]);
 
   let (default_supervisor, default_escalated) =
-    spawn_under_observer(&mut world, "default-observer", backoff_fail_props());
+    spawn_under_observer(&mut world, "default-observer", backoff_fail_props().expect("valid backoff options"));
   let default_child = world.current_child(&default_supervisor).expect("default-fail child exists");
   default_child.tell(Kill, world.system.dead_letters());
   assert!(

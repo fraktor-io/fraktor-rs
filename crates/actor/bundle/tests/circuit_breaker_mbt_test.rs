@@ -426,7 +426,8 @@ impl Driver {
     if action == "initGrowingBackoff" {
       let settings = CircuitBreakerSettings::new(1, Duration::ZERO, RESET_UNIT)
         .with_max_reset_timeout(RESET_UNIT * 100_001)
-        .with_exponential_backoff_factor(100_000.0);
+        .with_exponential_backoff_factor(100_000.0)
+        .unwrap();
       return Self::with_settings(settings, false, RESET_UNIT * 100_000, false);
     }
     let args = args(action);
@@ -444,7 +445,8 @@ impl Driver {
     let factor: f64 = args[4].parse().unwrap();
     let settings = CircuitBreakerSettings::new(max_failures, call_timeout, RESET_UNIT)
       .with_max_reset_timeout(RESET_UNIT * 5)
-      .with_exponential_backoff_factor(factor);
+      .with_exponential_backoff_factor(factor)
+      .unwrap();
     Self::with_settings(settings, refuses_call_timer, reset_limit, false)
   }
 

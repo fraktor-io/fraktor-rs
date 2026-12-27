@@ -22,10 +22,10 @@ use core::time::Duration;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::extension::ExtensionId;
+use fraktor_actor_kernel::kernel::actor::extension::{ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
-  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakersConfig,
-  CircuitBreakersRegistryId, WeakCircuitBreaker,
+  CircuitBreaker, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError, CircuitBreakerSettingsError,
+  CircuitBreakersConfig, CircuitBreakersRegistryId, WeakCircuitBreaker,
 };
 
 use super::circuit_breaker_registry_system::System;
@@ -98,7 +98,7 @@ fn explicit_empty_allowlist_and_builder_copies_use_effective_settings() {
   let mut system = System::new("CircuitBreakerDefaults", config);
   let default = CircuitBreaker::lookup("default", &mut system.system).unwrap();
   let strict = CircuitBreaker::lookup("strict", &mut system.system).unwrap();
-  let copy = default.with_random_factor(0.0).with_exponential_backoff(Duration::from_secs(60));
+  let copy = default.with_random_factor(0.0).unwrap().with_exponential_backoff(Duration::from_secs(60));
 
   for breaker in [&default, &copy, &strict] {
     assert!(matches!(
@@ -118,4 +118,24 @@ fn completion_exposes_its_concrete_cause() {
   let nested = CircuitBreakerFailureError::completion(Some(completion));
   assert!(nested.source().unwrap().is::<CircuitBreakerFailureError>());
   assert!(CircuitBreakerFailureError::completion(None).source().is_none());
+}
+
+#[test]
+fn a_section_with_an_invalid_factor_is_refused_on_every_lookup() {
+  let invalid = [
+    (Some(0.5), None, CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(0.5)),
+    (None, Some(1.5), CircuitBreakerSettingsError::RandomFactorOutOfRange(1.5)),
+  ];
+  for (exponential_backoff, random_factor, expected) in invalid {
+    let config = CircuitBreakersConfig::default().with_section(
+      "invalid",
+      CircuitBreakerConfig { exponential_backoff, random_factor, ..CircuitBreakerConfig::default() },
+    );
+    let mut system = System::new("CircuitBreakerInvalid", config);
+    for _ in 0..2 {
+      let error = CircuitBreaker::lookup("invalid", &mut system.system).err();
+      assert_eq!(error, Some(ExtensionError::new("CircuitBreakerSettingsError", expected.to_string())));
+    }
+    assert!(CircuitBreaker::lookup("valid", &mut system.system).is_ok());
+  }
 }

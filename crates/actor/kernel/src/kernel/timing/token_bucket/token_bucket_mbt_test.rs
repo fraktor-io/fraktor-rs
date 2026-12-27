@@ -79,7 +79,7 @@ struct TokenBucketDriver {
 impl Default for TokenBucketDriver {
   fn default() -> Self {
     let clock = ManualClock::new(0);
-    let bucket = TokenBucket::new(CAPACITY, PERIOD, clock.clone());
+    let bucket = TokenBucket::new(CAPACITY, PERIOD, clock.clone()).unwrap();
     Self { clock, bucket, now: 0, t0: 0, started: false, last_delay: 0 }
   }
 }
@@ -105,7 +105,7 @@ impl ReplayDriver for TokenBucketDriver {
       | "init" => {
         let t = pick_i64(step, "t")?;
         self.clock.set(t);
-        self.bucket = TokenBucket::new(CAPACITY, PERIOD, self.clock.clone());
+        self.bucket = TokenBucket::new(CAPACITY, PERIOD, self.clock.clone()).unwrap();
         self.bucket.init();
         self.now = t;
         self.t0 = t;
@@ -119,7 +119,7 @@ impl ReplayDriver for TokenBucketDriver {
       },
       | "offerStep" => {
         let cost = pick_i64(step, "cost")?;
-        self.last_delay = self.bucket.offer(cost);
+        self.last_delay = self.bucket.offer(cost).unwrap();
       },
       | action => {
         return Err(io::Error::other(format!("unexpected action `{action}`")).into());

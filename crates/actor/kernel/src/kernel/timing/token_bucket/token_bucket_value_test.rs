@@ -19,7 +19,7 @@
 //! These are not ports of Pekko cases. They cover what the integration tests
 //! in `tests/token_bucket_spec.rs` cannot see: the private state behind the
 //! invariants T1, T2, T3 and T9 of the design
-//! (docs/design/issue-188-specs.md §3), the construction and cost panics,
+//! (docs/design/issue-188-specs.md §3), the refused capacities, periods and costs,
 //! and the saturating-add difference from the original (design F1). The
 //! property check here is the design's property 2, moved next to the value
 //! by the design re-review (N1) because it reads the private fields.
@@ -29,7 +29,7 @@ use core::{
   time::Duration,
 };
 
-use super::TokenBucket;
+use super::{TokenBucket, TokenBucketError};
 use fraktor_actor_port::Clock;
 
 mod token_bucket_mbt_test;
@@ -84,36 +84,41 @@ impl SplitMix64 {
   }
 }
 
-#[test]
-#[should_panic(expected = "requirement failed: Capacity must be non-negative.")]
-fn a_negative_capacity_panics() {
-  TokenBucket::new(-1, 1, ManualClock::new(0));
+fn refusal(capacity: i64, period: i64) -> Option<TokenBucketError> {
+  TokenBucket::new(capacity, period, ManualClock::new(0)).err()
 }
 
 #[test]
-#[should_panic(expected = "requirement failed: Time between tokens must be larger than zero nanoseconds.")]
-fn a_zero_period_panics() {
-  TokenBucket::new(10, 0, ManualClock::new(0));
+fn a_negative_capacity_is_refused() {
+  assert_eq!(refusal(-1, 1), Some(TokenBucketError::NegativeCapacity(-1)));
+  assert_eq!(refusal(i64::MIN, 1), Some(TokenBucketError::NegativeCapacity(i64::MIN)));
 }
 
 #[test]
-#[should_panic(expected = "requirement failed: Time between tokens must be larger than zero nanoseconds.")]
-fn a_negative_period_panics() {
-  TokenBucket::new(10, -3, ManualClock::new(0));
+fn a_period_that_is_not_positive_is_refused() {
+  assert_eq!(refusal(10, 0), Some(TokenBucketError::NonPositivePeriod(0)));
+  assert_eq!(refusal(10, -3), Some(TokenBucketError::NonPositivePeriod(-3)));
 }
 
 #[test]
-#[should_panic(expected = "requirement failed: Capacity must be non-negative.")]
 fn the_capacity_is_checked_before_the_period() {
-  TokenBucket::new(-1, 0, ManualClock::new(0));
+  assert_eq!(refusal(-1, 0), Some(TokenBucketError::NegativeCapacity(-1)));
 }
 
 #[test]
-#[should_panic(expected = "Cost must be non-negative")]
-fn a_negative_cost_panics() {
-  let mut bucket = TokenBucket::new(10, 1, ManualClock::new(0));
+fn the_smallest_valid_capacity_and_period_are_accepted() {
+  assert_eq!(refusal(0, 1), None);
+}
+
+#[test]
+fn a_negative_cost_is_refused_and_leaves_the_bucket_unchanged() {
+  let clock = ManualClock::new(0);
+  let mut bucket = TokenBucket::new(10, 1, clock.clone()).unwrap();
   bucket.init();
-  bucket.offer(-1);
+  assert_eq!(bucket.offer(4), Ok(0));
+  clock.set(3);
+  assert_eq!(bucket.offer(-1), Err(TokenBucketError::NegativeCost(-1)));
+  assert_eq!((bucket.available_tokens, bucket.last_update), (6, 0));
 }
 
 #[test]
@@ -122,11 +127,11 @@ fn the_available_tokens_saturate_instead_of_wrapping() {
   // tokens would become `i64::MIN + 8` and then a huge positive value above
   // the capacity; with the plain add, debug builds panic.
   let clock = ManualClock::new(0);
-  let mut bucket = TokenBucket::new(10, 1, clock.clone());
+  let mut bucket = TokenBucket::new(10, 1, clock.clone()).unwrap();
   bucket.init();
-  assert_eq!(bucket.offer(1), 0);
+  assert_eq!(bucket.offer(1).unwrap(), 0);
   clock.set(i64::MAX);
-  assert_eq!(bucket.offer(0), 0);
+  assert_eq!(bucket.offer(0).unwrap(), 0);
   assert_eq!(bucket.available_tokens, 10);
 }
 
@@ -147,7 +152,7 @@ fn the_state_stays_within_the_invariants_for_random_offers() {
     let period = random.below(9) + 1;
     let start = random.pick(&STARTS);
     let clock = ManualClock::new(start);
-    let mut bucket = TokenBucket::new(capacity, period, clock.clone());
+    let mut bucket = TokenBucket::new(capacity, period, clock.clone()).unwrap();
     bucket.init();
     let mut now = start;
     // The same timeline as `now`, but never wrapped: the grid check below
@@ -170,7 +175,7 @@ fn the_state_stays_within_the_invariants_for_random_offers() {
       let cost = random.below(capacity * 2 + 5);
       let available_before = bucket.available_tokens;
       let last_update_before = bucket.last_update;
-      let delay = bucket.offer(cost);
+      let delay = bucket.offer(cost).unwrap();
       assert!(
         (0..=capacity).contains(&bucket.available_tokens),
         "seed={seed}, step={step}: T1 broken, available={} capacity={capacity}",

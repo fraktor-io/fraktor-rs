@@ -24,7 +24,7 @@
 mod worker_command;
 mod worker_handled;
 
-use std::{io, thread};
+use std::{io, num::NonZeroU32, thread};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -118,7 +118,7 @@ pub fn round_robin_group_router(key: ServiceKey<WorkerCommand>) -> Behavior<Work
 #[must_use]
 pub fn consistent_hashing_pool(
   pool_size: usize,
-  virtual_nodes_factor: u32,
+  virtual_nodes_factor: NonZeroU32,
   observer: ActorRef<WorkerHandled>,
 ) -> Behavior<WorkerCommand> {
   Routers::pool(pool_size, supervised_worker(observer))
@@ -144,6 +144,9 @@ pub fn blocking_pool(pool_size: usize, observer: ActorRef<WorkerHandled>) -> Beh
 /// Builds a group router that sends commands with the same [`WorkerCommand::hash_key`] to the same
 /// [`Receptionist`] routee (`#consistent-hashing`).
 #[must_use]
-pub fn consistent_hashing_group(key: ServiceKey<WorkerCommand>, virtual_nodes_factor: u32) -> Behavior<WorkerCommand> {
+pub fn consistent_hashing_group(
+  key: ServiceKey<WorkerCommand>,
+  virtual_nodes_factor: NonZeroU32,
+) -> Behavior<WorkerCommand> {
   Routers::group(key).with_consistent_hashing_routing(virtual_nodes_factor, WorkerCommand::hash_key).into()
 }

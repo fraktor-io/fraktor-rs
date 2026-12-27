@@ -43,6 +43,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   io::{self, Write},
+  num::NonZeroU32,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -66,6 +67,8 @@ use fraktor_examples::{
   },
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+
+const VIRTUAL_NODES_FACTOR: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 fn collect_handled(probe: &TestProbe<WorkerHandled>, count: usize) -> Vec<WorkerHandled> {
   (0..count).map(|_| probe.receive_message()).collect()
@@ -141,7 +144,7 @@ fn run_group_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io::Result
   let worker_2 = counts.get("worker-2").copied().unwrap_or(0);
   writeln!(out, "[strategy:group-round-robin] worker-1={worker_1} worker-2={worker_2}")?;
 
-  let hash_group = kit.spawn_named(consistent_hashing_group(worker_service_key(), 10), "hash-group");
+  let hash_group = kit.spawn_named(consistent_hashing_group(worker_service_key(), VIRTUAL_NODES_FACTOR), "hash-group");
   for (hash_key, text) in [("123", "Text1"), ("123", "Text2"), ("zh3", "Text3"), ("zh3", "Text4")] {
     hash_group.tell(WorkerCommand::DoKeyedLog { key: hash_key.to_owned(), text: text.to_owned() });
   }
@@ -159,7 +162,8 @@ fn run_group_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io::Result
 
 fn run_pool_strategy_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io::Result<()> {
   let hash_probe = kit.create_test_probe::<WorkerHandled>();
-  let hash_pool = kit.spawn_named(consistent_hashing_pool(4, 10, hash_probe.actor_ref().clone()), "hash-pool");
+  let hash_pool =
+    kit.spawn_named(consistent_hashing_pool(4, VIRTUAL_NODES_FACTOR, hash_probe.actor_ref().clone()), "hash-pool");
   for idx in 0..3 {
     hash_pool.tell(WorkerCommand::DoKeyedLog { key: String::from("tenant-a"), text: format!("a-{idx}") });
     hash_pool.tell(WorkerCommand::DoKeyedLog { key: String::from("tenant-b"), text: format!("b-{idx}") });

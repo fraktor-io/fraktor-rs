@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use super::CircuitBreakerSettingsError;
+
 /// The settings of a circuit breaker.
 ///
 /// Mirrors the constructor parameters of
@@ -82,30 +84,34 @@ impl CircuitBreakerSettings {
   /// Returns the settings with the factor the reset timeout grows by each
   /// time the breaker opens again.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the factor is below 1.0 or NaN, as Pekko's constructor
-  /// `require`s (`CircuitBreaker.scala:145`).
-  #[must_use]
-  pub fn with_exponential_backoff_factor(mut self, factor: f64) -> Self {
-    assert!(factor >= 1.0, "exponentialBackoffFactor must be >= 1.0, was {factor}");
+  /// Returns [`CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall`]
+  /// when the factor is below 1.0 or NaN, as Pekko's constructor `require`s
+  /// (`CircuitBreaker.scala:145`).
+  pub fn with_exponential_backoff_factor(mut self, factor: f64) -> Result<Self, CircuitBreakerSettingsError> {
+    if factor.is_nan() || factor < 1.0 {
+      return Err(CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(factor));
+    }
     self.exponential_backoff_factor = factor;
-    self
+    Ok(self)
   }
 
   /// Returns the settings with the random part of the backoff: each opening
   /// multiplies the next reset timeout by `1 + r * random_factor`, `r` drawn
   /// from 0 (inclusive) to 1 (exclusive).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the factor is outside 0.0 to 1.0 or NaN, as Pekko's
-  /// constructor `require`s (`CircuitBreaker.scala:146`).
-  #[must_use]
-  pub fn with_random_factor(mut self, random_factor: f64) -> Self {
-    assert!((0.0..=1.0).contains(&random_factor), "randomFactor must be between 0.0 and 1.0, was {random_factor}");
+  /// Returns [`CircuitBreakerSettingsError::RandomFactorOutOfRange`] when the
+  /// factor is outside 0.0 to 1.0 or NaN, as Pekko's constructor `require`s
+  /// (`CircuitBreaker.scala:146`).
+  pub fn with_random_factor(mut self, random_factor: f64) -> Result<Self, CircuitBreakerSettingsError> {
+    if !(0.0..=1.0).contains(&random_factor) {
+      return Err(CircuitBreakerSettingsError::RandomFactorOutOfRange(random_factor));
+    }
     self.random_factor = random_factor;
-    self
+    Ok(self)
   }
 
   /// Returns the number of failures that opens the breaker.

@@ -21,7 +21,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::fmt::Display;
+use core::{fmt::Display, num::NonZeroU32};
 
 use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
 
@@ -40,7 +40,7 @@ use crate::kernel::routing::MurmurHash;
 pub struct ConsistentHash<T> {
   nodes: BTreeMap<i32, T>,
   collisions: BTreeMap<i32, Vec<T>>,
-  virtual_nodes_factor: u32,
+  virtual_nodes_factor: NonZeroU32,
   node_hash_ring: Vec<i32>,
   node_ring: Vec<T>,
 }
@@ -49,13 +49,10 @@ impl<T: Clone + Display> ConsistentHash<T> {
   /// Builds a ring from `nodes` with `virtual_nodes_factor` virtual nodes per
   /// node.
   ///
-  /// # Panics
-  ///
-  /// Panics when `virtual_nodes_factor < 1`, matching Pekko's
-  /// `IllegalArgumentException("virtualNodesFactor must be >= 1")`.
+  /// The type of the factor stands for Pekko's check that
+  /// `virtualNodesFactor must be >= 1` (`ConsistentHash.scala:43`, `:135`).
   #[must_use]
-  pub fn new(nodes: impl IntoIterator<Item = T>, virtual_nodes_factor: u32) -> Self {
-    assert!(ConsistentHashRing::is_valid_virtual_nodes_factor(virtual_nodes_factor), "virtualNodesFactor must be >= 1");
+  pub fn new(nodes: impl IntoIterator<Item = T>, virtual_nodes_factor: NonZeroU32) -> Self {
     let mut ring_nodes = BTreeMap::new();
     let mut collisions = BTreeMap::new();
     for node in nodes {
@@ -66,7 +63,7 @@ impl<T: Clone + Display> ConsistentHash<T> {
 
   /// Returns the virtual-nodes factor of this ring.
   #[must_use]
-  pub const fn virtual_nodes_factor(&self) -> u32 {
+  pub const fn virtual_nodes_factor(&self) -> NonZeroU32 {
     self.virtual_nodes_factor
   }
 
@@ -96,7 +93,7 @@ impl<T: Clone + Display> ConsistentHash<T> {
     let mut collisions = self.collisions.clone();
     let node_key = node.to_string();
     let node_hash = MurmurHash::string_hash(&node_key);
-    for vnode in 1..=self.virtual_nodes_factor {
+    for vnode in 1..=self.virtual_nodes_factor.get() {
       let hash = MurmurHash::concatenate_node_hash(node_hash, vnode as i32);
       let remaining: Vec<T> = Self::claimants(&nodes, &collisions, hash)
         .into_iter()
@@ -137,7 +134,7 @@ impl<T: Clone + Display> ConsistentHash<T> {
     self.node_ring.get(index)
   }
 
-  fn from_parts(nodes: BTreeMap<i32, T>, collisions: BTreeMap<i32, Vec<T>>, virtual_nodes_factor: u32) -> Self {
+  fn from_parts(nodes: BTreeMap<i32, T>, collisions: BTreeMap<i32, Vec<T>>, virtual_nodes_factor: NonZeroU32) -> Self {
     let mut node_hash_ring = Vec::with_capacity(nodes.len());
     let mut node_ring = Vec::with_capacity(nodes.len());
     for (&hash, node) in &nodes {
@@ -179,10 +176,15 @@ impl<T: Clone + Display> ConsistentHash<T> {
     }
   }
 
-  fn claim(nodes: &mut BTreeMap<i32, T>, collisions: &mut BTreeMap<i32, Vec<T>>, node: T, virtual_nodes_factor: u32) {
+  fn claim(
+    nodes: &mut BTreeMap<i32, T>,
+    collisions: &mut BTreeMap<i32, Vec<T>>,
+    node: T,
+    virtual_nodes_factor: NonZeroU32,
+  ) {
     let node_key = node.to_string();
     let node_hash = MurmurHash::string_hash(&node_key);
-    for vnode in 1..=virtual_nodes_factor {
+    for vnode in 1..=virtual_nodes_factor.get() {
       let hash = MurmurHash::concatenate_node_hash(node_hash, vnode as i32);
       let mut others: Vec<T> = Self::claimants(nodes, collisions, hash)
         .into_iter()

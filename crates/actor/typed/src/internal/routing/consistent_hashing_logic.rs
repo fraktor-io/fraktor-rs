@@ -22,6 +22,7 @@ use alloc::{
   sync::Arc,
   vec::Vec,
 };
+use core::num::NonZeroU32;
 
 use fraktor_actor_kernel::kernel::routing::ConsistentHash;
 use fraktor_actor_kernel_domain::actor::Address;
@@ -48,17 +49,14 @@ impl<T> ConsistentHashingLogic<T> {
   /// ring for each routee, and `mapping` as the hash key of a message.
   /// Local routees are placed by their path with `base_address`.
   ///
-  /// # Panics
-  ///
-  /// Panics when `virtual_nodes_factor` is `0`, as Pekko's `require`
-  /// throws `IllegalArgumentException`.
+  /// The type of `virtual_nodes_factor` stands for Pekko's `require` that it
+  /// is a positive integer (`RoutingLogic.scala:103`).
   #[must_use]
   pub fn new(
-    virtual_nodes_factor: u32,
+    virtual_nodes_factor: NonZeroU32,
     mapping: Arc<dyn Fn(&T) -> String + Send + Sync>,
     base_address: Address,
   ) -> Self {
-    assert!(virtual_nodes_factor > 0, "requirement failed: virtualNodesFactor has to be a positive integer");
     Self {
       mapping,
       base_address,

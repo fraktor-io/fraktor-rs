@@ -160,7 +160,7 @@ fn backoff_on_stop_restarts_on_actor_dispatcher_when_default_is_blocked() {
   };
   let opts = BackoffOpts::on_stop(child_props, "child", Duration::from_millis(20), Duration::from_millis(50), 0.0);
   let supervisor = system
-    .actor_of_named(BackoffSupervisor::props(opts).with_dispatcher(WORKER_DISPATCHER), "backoff-stop")
+    .actor_of_named(BackoffSupervisor::props(opts).unwrap().with_dispatcher(WORKER_DISPATCHER), "backoff-stop")
     .expect("spawn backoff-on-stop supervisor");
 
   assert!(recv_nth(&rx, 1), "initial child must start");
@@ -190,7 +190,7 @@ fn backoff_on_restart_schedules_on_actor_dispatcher_when_default_is_blocked() {
   let opts = BackoffOpts::on_failure(child_props, "child", Duration::from_millis(20), Duration::from_millis(50), 0.0)
     .with_supervisor_strategy(strategy);
   let supervisor = system
-    .actor_of_named(BackoffSupervisor::props(opts).with_dispatcher(WORKER_DISPATCHER), "backoff-restart")
+    .actor_of_named(BackoffSupervisor::props(opts).unwrap().with_dispatcher(WORKER_DISPATCHER), "backoff-restart")
     .expect("spawn backoff-on-restart supervisor");
 
   assert!(recv_nth(&rx, 1), "initial child must start");

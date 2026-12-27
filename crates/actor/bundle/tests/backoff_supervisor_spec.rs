@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::backoff::{
-  BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOpts, BackoffSupervisor,
+  BackoffOnFailureOptions, BackoffOnStopOptions, BackoffOptionsError, BackoffOpts, BackoffSupervisor,
 };
 use fraktor_actor_kernel::kernel::pattern::{
   backoff::CurrentChild, backoff::GetCurrentChild, backoff::GetRestartCount, backoff::Reset, backoff::RestartCount,
@@ -189,7 +189,7 @@ fn restart_count(system: &mut ActorSystem, supervisor: &ActorRef) -> u32 {
 fn start_child_again_when_it_stops_when_using_backoff_on_stop() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe), -1)));
+  let supervisor = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe), -1)).unwrap());
   let c1 = current_child(&mut system, &supervisor).expect("initial child");
 
   c1.tell(PoisonPill, system.dead_letters());
@@ -207,12 +207,12 @@ fn forward_messages_to_the_child() {
   let (mut system, _clock) = new_system();
   let (probe, log) = make_probe(&mut system, "probe");
 
-  let s_stop = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe.clone()), -1)));
+  let s_stop = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe.clone()), -1)).unwrap());
   s_stop.tell("hello", system.dead_letters());
   system.run_until_idle();
   assert_eq!(log.lock().unwrap().as_slice(), &["hello"]);
 
-  let s_fail = system.actor_of(BackoffSupervisor::props(on_failure_options(Child::props(probe), -1)));
+  let s_fail = system.actor_of(BackoffSupervisor::props(on_failure_options(Child::props(probe), -1)).unwrap());
   s_fail.tell("hello", system.dead_letters());
   system.run_until_idle();
   assert_eq!(log.lock().unwrap().as_slice(), &["hello", "hello"]);
@@ -229,9 +229,10 @@ fn support_custom_supervision_strategy() {
   let restarting = SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
     .with_decider(|_, _| Directive::Restart);
 
-  let s1 = system.actor_of(BackoffSupervisor::props(
-    on_stop_options(Child::props(probe.clone()), -1).with_supervisor_strategy(stopping),
-  ));
+  let s1 = system.actor_of(
+    BackoffSupervisor::props(on_stop_options(Child::props(probe.clone()), -1).with_supervisor_strategy(stopping))
+      .unwrap(),
+  );
   let c1 = current_child(&mut system, &s1).expect("c1");
   c1.tell("boom", system.dead_letters());
   system.run_until_idle();
@@ -239,9 +240,9 @@ fn support_custom_supervision_strategy() {
   advance(&mut system, &clock, Duration::from_millis(200));
   assert_ne!(current_child(&mut system, &s1).expect("c1 restarted"), c1);
 
-  let s2 = system.actor_of(BackoffSupervisor::props(
-    on_failure_options(Child::props(probe), -1).with_supervisor_strategy(restarting),
-  ));
+  let s2 = system.actor_of(
+    BackoffSupervisor::props(on_failure_options(Child::props(probe), -1).with_supervisor_strategy(restarting)).unwrap(),
+  );
   let c2 = current_child(&mut system, &s2).expect("c2");
   c2.tell("boom", system.dead_letters());
   system.run_until_idle();
@@ -255,8 +256,9 @@ fn support_custom_supervision_strategy() {
 fn support_default_stopping_strategy_when_using_backoff_on_stop() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system
-    .actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe), -1).with_default_stopping_strategy()));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(on_stop_options(Child::props(probe), -1).with_default_stopping_strategy()).unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
@@ -282,12 +284,18 @@ fn support_manual_reset() {
     .with_decider(|_, _| Directive::Restart);
 
   let supervisors = [
-    system.actor_of(BackoffSupervisor::props(
-      on_stop_options(ManualChild::props(probe.clone()), -1).with_manual_reset().with_supervisor_strategy(stopping),
-    )),
-    system.actor_of(BackoffSupervisor::props(
-      on_failure_options(ManualChild::props(probe), -1).with_manual_reset().with_supervisor_strategy(restarting),
-    )),
+    system.actor_of(
+      BackoffSupervisor::props(
+        on_stop_options(ManualChild::props(probe.clone()), -1).with_manual_reset().with_supervisor_strategy(stopping),
+      )
+      .unwrap(),
+    ),
+    system.actor_of(
+      BackoffSupervisor::props(
+        on_failure_options(ManualChild::props(probe), -1).with_manual_reset().with_supervisor_strategy(restarting),
+      )
+      .unwrap(),
+    ),
   ];
 
   for supervisor in supervisors {
@@ -316,11 +324,14 @@ fn support_manual_reset() {
 fn reply_to_sender_if_reply_while_stopped_is_specified() {
   let (mut system, _clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_secs(100), Duration::from_secs(300), 0.2)
-      .with_max_nr_of_retries(-1)
-      .with_reply_while_stopped("child was stopped"),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_secs(100), Duration::from_secs(300), 0.2)
+        .with_max_nr_of_retries(-1)
+        .with_reply_while_stopped("child was stopped"),
+    )
+    .unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
@@ -357,11 +368,14 @@ fn use_provided_actor_while_stopped_and_with_handler_while_stopped_is_specified(
   let (mut system, _clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
   let handler = system.actor_of(Props::new(|| StoppedHandler));
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_secs(100), Duration::from_secs(300), 0.2)
-      .with_max_nr_of_retries(-1)
-      .with_handler_while_stopped(handler),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_secs(100), Duration::from_secs(300), 0.2)
+        .with_max_nr_of_retries(-1)
+        .with_handler_while_stopped(handler),
+    )
+    .unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
@@ -397,10 +411,19 @@ fn not_reply_to_sender_if_reply_while_stopped_is_not_specified() {
   });
   system.event_stream().subscribe(Some(dl_listener), EventClass::of::<DeadLetter>());
 
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(Child::props(probe.clone()), "c1", Duration::from_secs(100), Duration::from_secs(300), 0.2)
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        Child::props(probe.clone()),
+        "c1",
+        Duration::from_secs(100),
+        Duration::from_secs(300),
+        0.2,
+      )
       .with_max_nr_of_retries(-1),
-  ));
+    )
+    .unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
@@ -443,10 +466,13 @@ fn correctly_calculate_the_delay() {
 fn stop_restarting_the_child_after_reaching_max_nr_of_retries_limit_backoff_on_stop() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_stop(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
-      .with_max_nr_of_retries(2),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_stop(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
+        .with_max_nr_of_retries(2),
+    )
+    .unwrap(),
+  );
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
   let c1 = current_child(&mut system, &supervisor).expect("c1");
@@ -477,10 +503,13 @@ fn stop_restarting_the_child_after_reaching_max_nr_of_retries_limit_backoff_on_s
 fn stop_restarting_the_child_after_reaching_max_nr_of_retries_limit_backoff_on_failure() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
-      .with_max_nr_of_retries(2),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
+        .with_max_nr_of_retries(2),
+    )
+    .unwrap(),
+  );
   assert_eq!(restart_count(&mut system, &supervisor), 0);
 
   let c1 = current_child(&mut system, &supervisor).expect("c1");
@@ -511,10 +540,13 @@ fn stop_restarting_the_child_after_reaching_max_nr_of_retries_limit_backoff_on_f
 fn stop_restarting_the_child_if_final_stop_message_received_backoff_on_stop() {
   let (mut system, _clock) = new_system();
   let (probe, log) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    on_stop_options(Child::props(probe), 100)
-      .with_final_stop_message(|msg| msg.downcast_ref::<&'static str>() == Some(&"stop")),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      on_stop_options(Child::props(probe), 100)
+        .with_final_stop_message(|msg| msg.downcast_ref::<&'static str>() == Some(&"stop")),
+    )
+    .unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
 
   supervisor.tell("stop", system.dead_letters());
@@ -532,11 +564,14 @@ fn stop_restarting_the_child_if_final_stop_message_received_backoff_on_stop() {
 fn supervisor_must_not_stop_when_final_stop_message_has_not_been_received() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_stop(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
-      .with_max_nr_of_retries(100)
-      .with_final_stop_message(|msg| msg.downcast_ref::<&'static str>() == Some(&"stop")),
-  ));
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_stop(Child::props(probe), "c1", Duration::from_millis(100), Duration::from_secs(3), 0.0)
+        .with_max_nr_of_retries(100)
+        .with_final_stop_message(|msg| msg.downcast_ref::<&'static str>() == Some(&"stop")),
+    )
+    .unwrap(),
+  );
   let c1 = current_child(&mut system, &supervisor).expect("c1");
 
   c1.tell(PoisonPill, system.dead_letters());
@@ -559,7 +594,7 @@ fn supervisor_must_not_stop_when_final_stop_message_has_not_been_received() {
 fn a_retry_limit_keeps_stopping_a_killed_child_when_using_backoff_on_failure() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(on_failure_options(Child::props(probe), 2)));
+  let supervisor = system.actor_of(BackoffSupervisor::props(on_failure_options(Child::props(probe), 2)).unwrap());
   let c1 = current_child(&mut system, &supervisor).expect("initial child");
 
   c1.tell(Kill, system.dead_letters());
@@ -578,8 +613,8 @@ fn a_back_off_the_scheduler_refuses_fails_the_supervisor() {
   let (mut system, _clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
   let year = Duration::from_secs(365 * 24 * 60 * 60);
-  let supervisor =
-    system.actor_of(BackoffSupervisor::props(BackoffOpts::on_stop(Child::props(probe), "c1", year, year, 0.0)));
+  let supervisor = system
+    .actor_of(BackoffSupervisor::props(BackoffOpts::on_stop(Child::props(probe), "c1", year, year, 0.0)).unwrap());
   let c1 = current_child(&mut system, &supervisor).expect("initial child");
 
   c1.tell(PoisonPill, system.dead_letters());
@@ -598,7 +633,7 @@ fn a_back_off_the_scheduler_refuses_fails_the_supervisor() {
 fn a_start_child_after_the_supervisor_stopped_is_a_suppressed_dead_letter() {
   let (mut system, clock) = new_system();
   let (probe, _) = make_probe(&mut system, "probe");
-  let supervisor = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe), -1)));
+  let supervisor = system.actor_of(BackoffSupervisor::props(on_stop_options(Child::props(probe), -1)).unwrap());
   let c1 = current_child(&mut system, &supervisor).expect("initial child");
   c1.tell(PoisonPill, system.dead_letters());
   system.run_until_idle();
@@ -626,4 +661,41 @@ fn a_start_child_after_the_supervisor_stopped_is_a_suppressed_dead_letter() {
 
   assert_eq!(*plain.lock().unwrap(), 0, "the timer's StartChild is not a plain dead letter");
   assert_eq!(*suppressed.lock().unwrap(), 1, "the timer's StartChild is a suppressed dead letter");
+}
+
+// Not a port of a Pekko case: the `require` checks of `props`
+// (BackoffOptions.scala:381-386, :428-433) come back as values, in their order.
+#[test]
+fn backoff_supervisor_props_refuse_invalid_options() {
+  let millis = Duration::from_millis;
+  let refusals = |min: u64, max: u64, random_factor: f64, reset: Option<u64>| {
+    let mut on_stop = BackoffOpts::on_stop(Props::empty(), "c1", millis(min), millis(max), random_factor);
+    let mut on_failure = BackoffOpts::on_failure(Props::empty(), "c1", millis(min), millis(max), random_factor);
+    if let Some(reset) = reset {
+      on_stop = on_stop.with_auto_reset(millis(reset));
+      on_failure = on_failure.with_auto_reset(millis(reset));
+    }
+    [BackoffSupervisor::props(on_stop).err(), BackoffSupervisor::props(on_failure).err()]
+  };
+  let reset_error = |reset| BackoffOptionsError::ResetBackoffOutOfRange {
+    reset_backoff: millis(reset),
+    min_backoff: millis(2),
+    max_backoff: millis(3),
+  };
+
+  assert_eq!(refusals(0, 1, 2.0, Some(9)), [Some(BackoffOptionsError::ZeroMinBackoff); 2]);
+  let max_error = BackoffOptionsError::MaxBackoffBelowMin { min_backoff: millis(2), max_backoff: millis(1) };
+  assert_eq!(refusals(2, 1, 2.0, Some(9)), [Some(max_error); 2]);
+  for factor in [-0.1, 1.5, f64::INFINITY] {
+    assert_eq!(refusals(1, 2, factor, Some(9)), [Some(BackoffOptionsError::RandomFactorOutOfRange(factor)); 2]);
+  }
+  for refusal in refusals(1, 2, f64::NAN, None) {
+    assert!(matches!(refusal, Some(BackoffOptionsError::RandomFactorOutOfRange(factor)) if factor.is_nan()));
+  }
+  for reset in [1, 4] {
+    assert_eq!(refusals(2, 3, 0.0, Some(reset)), [Some(reset_error(reset)); 2]);
+  }
+  for (random_factor, reset) in [(0.0, Some(2)), (1.0, Some(3)), (0.5, None)] {
+    assert_eq!(refusals(2, 3, random_factor, reset), [None; 2]);
+  }
 }

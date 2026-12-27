@@ -243,7 +243,9 @@ fn non_one_factor_cb() -> Breaker {
   let settings = CircuitBreakerSettings::new(1, Duration::from_millis(2000), Duration::from_millis(1000))
     .with_max_reset_timeout(Duration::from_secs(24 * 60 * 60))
     .with_exponential_backoff_factor(5.0)
-    .with_random_factor(0.0);
+    .unwrap()
+    .with_random_factor(0.0)
+    .unwrap();
   Breaker::new(settings)
 }
 

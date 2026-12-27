@@ -24,6 +24,7 @@
 use std::{
   any::Any,
   collections::BTreeSet,
+  num::NonZeroU32,
   panic::{self, AssertUnwindSafe},
 };
 
@@ -113,7 +114,9 @@ fn a_consistent_hashing_pool_routes_messages_of_one_key_to_one_routee() {
   let probe = kit.create_test_probe::<(String, ActorRef<String>)>();
   let pool = kit.spawn(
     Routers::pool(4, acking(probe.actor_ref().clone()))
-      .with_consistent_hashing_routing(2, |message: &String| message.split('-').next().unwrap_or_default().to_owned())
+      .with_consistent_hashing_routing(NonZeroU32::new(2).unwrap(), |message: &String| {
+        message.split('-').next().unwrap_or_default().to_owned()
+      })
       .into(),
   );
 
@@ -148,7 +151,7 @@ fn a_resumed_pool_keeps_routing_after_its_hash_key_mapping_failed() {
   let kit = ActorTestKit::new("PoolRouterResume");
   let probe = kit.create_test_probe::<(String, ActorRef<String>)>();
   let pool: Behavior<String> = Routers::pool(2, acking(probe.actor_ref().clone()))
-    .with_consistent_hashing_routing(1, |message: &String| {
+    .with_consistent_hashing_routing(NonZeroU32::new(1).unwrap(), |message: &String| {
       assert!(message != "fail", "the mapping refuses {message}");
       message.clone()
     })

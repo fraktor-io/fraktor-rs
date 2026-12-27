@@ -25,6 +25,7 @@
 use std::{
   any::Any,
   collections::BTreeMap,
+  num::NonZeroU32,
   panic::{self, AssertUnwindSafe},
   sync::Arc,
 };
@@ -207,7 +208,7 @@ fn verify_consistent_hashing(logic: &mut ConsistentHashingLogic<i32>) -> bool {
 }
 
 /// `consitentHashingTestWithVirtualizationFactor`.
-fn consistent_hashing_test_with_virtualization_factor(kit: &ActorTestKit, virtualization_factor: u32) -> bool {
+fn consistent_hashing_test_with_virtualization_factor(kit: &ActorTestKit, virtualization_factor: NonZeroU32) -> bool {
   let mut logic = ConsistentHashingLogic::new(virtualization_factor, modulo10_mapping(), self_address(kit));
   let [ref_a, ref_b, ref_c, ref_d] = int_refs(kit, ["a", "b", "c", "d"]);
   logic.routees_updated(vec![ref_a, ref_b, ref_c, ref_d]);
@@ -215,16 +216,13 @@ fn consistent_hashing_test_with_virtualization_factor(kit: &ActorTestKit, virtua
 }
 
 // "The consistent hashing logic" must "not accept virtualization factor
-// lesser than 1" (RoutingLogicSpec.scala:163-168).
+// lesser than 1" (RoutingLogicSpec.scala:163-168): the factor is a
+// `NonZeroU32`, so a factor of 0 cannot be passed, and 1 is accepted.
 #[test]
 fn the_consistent_hashing_logic_must_not_accept_virtualization_factor_lesser_than_1() {
   let kit = ActorTestKit::new("RoutingLogicSpecFactor");
-  let address = self_address(&kit);
-  let caught = panic::catch_unwind(AssertUnwindSafe(|| {
-    drop(ConsistentHashingLogic::new(0, modulo10_mapping(), address));
-  }))
-  .expect_err("a factor of 0 is refused");
-  assert_eq!(panic_message(caught), "requirement failed: virtualNodesFactor has to be a positive integer");
+  assert_eq!(NonZeroU32::new(0), None);
+  assert!(consistent_hashing_test_with_virtualization_factor(&kit, NonZeroU32::MIN));
 }
 
 // "The consistent hashing logic" must "throw an error when there are no
@@ -232,7 +230,7 @@ fn the_consistent_hashing_logic_must_not_accept_virtualization_factor_lesser_tha
 #[test]
 fn the_consistent_hashing_logic_must_throw_an_error_when_there_are_no_routees() {
   let kit = ActorTestKit::new("RoutingLogicSpecNoRoutees");
-  let mut logic = ConsistentHashingLogic::new(1, modulo10_mapping(), self_address(&kit));
+  let mut logic = ConsistentHashingLogic::new(NonZeroU32::new(1).unwrap(), modulo10_mapping(), self_address(&kit));
   let caught =
     panic::catch_unwind(AssertUnwindSafe(|| logic.select_routee(&0))).expect_err("an empty ring has no node for a key");
   let message = panic_message(caught);
@@ -244,7 +242,7 @@ fn the_consistent_hashing_logic_must_throw_an_error_when_there_are_no_routees() 
 #[test]
 fn the_consistent_hashing_logic_must_hash_consistently() {
   let kit = ActorTestKit::new("RoutingLogicSpecHash");
-  assert!(consistent_hashing_test_with_virtualization_factor(&kit, 1));
+  assert!(consistent_hashing_test_with_virtualization_factor(&kit, NonZeroU32::MIN));
 }
 
 // "The consistent hashing logic" must "hash consistently with virtualization
@@ -252,7 +250,7 @@ fn the_consistent_hashing_logic_must_hash_consistently() {
 #[test]
 fn the_consistent_hashing_logic_must_hash_consistently_with_virtualization_factor() {
   let kit = ActorTestKit::new("RoutingLogicSpecHashFactor");
-  assert!(consistent_hashing_test_with_virtualization_factor(&kit, 13));
+  assert!(consistent_hashing_test_with_virtualization_factor(&kit, NonZeroU32::new(13).unwrap()));
 }
 
 // "The consistent hashing logic" must "hash consistently when several new
@@ -260,7 +258,7 @@ fn the_consistent_hashing_logic_must_hash_consistently_with_virtualization_facto
 #[test]
 fn the_consistent_hashing_logic_must_hash_consistently_when_several_new_added() {
   let kit = ActorTestKit::new("RoutingLogicSpecHashAdded");
-  let mut logic = ConsistentHashingLogic::new(2, modulo10_mapping(), self_address(&kit));
+  let mut logic = ConsistentHashingLogic::new(NonZeroU32::new(2).unwrap(), modulo10_mapping(), self_address(&kit));
   let [ref_a, ref_b, ref_c, ref_d] = int_refs(&kit, ["a", "b", "c", "d"]);
   logic.routees_updated(vec![ref_a.clone(), ref_b.clone(), ref_c, ref_d]);
   // every group should have the same actor ref
@@ -274,7 +272,7 @@ fn the_consistent_hashing_logic_must_hash_consistently_when_several_new_added() 
 #[test]
 fn the_consistent_hashing_logic_must_hash_consistently_when_several_new_removed() {
   let kit = ActorTestKit::new("RoutingLogicSpecHashRemoved");
-  let mut logic = ConsistentHashingLogic::new(2, modulo10_mapping(), self_address(&kit));
+  let mut logic = ConsistentHashingLogic::new(NonZeroU32::new(2).unwrap(), modulo10_mapping(), self_address(&kit));
   let [ref_a, ref_b, ref_c, ref_d] = int_refs(&kit, ["a", "b", "c", "d"]);
   logic.routees_updated(vec![ref_a.clone(), ref_b.clone()]);
   // every group should have the same actor ref

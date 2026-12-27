@@ -18,7 +18,7 @@
 
 use alloc::collections::btree_map::Entry;
 use alloc::collections::BTreeMap;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 
 use fraktor_actor_port::sync::LockFactory;
 
@@ -59,7 +59,8 @@ impl CircuitBreakersRegistry {
     let clock = system.scheduler_clock().ok_or_else(|| {
       ExtensionError::new("MissingMonotonicClock", "identified circuit breakers require a monotonic clock")
     })?;
-    let (settings, allowlist) = self.config.resolve(id);
+    let (settings, allowlist) =
+      self.config.resolve(id).map_err(|error| ExtensionError::new("CircuitBreakerSettingsError", error.to_string()))?;
     let candidate =
       CircuitBreaker::configured(self.scheduler.clone(), self.executor.clone(), settings, clock, allowlist);
     let (breaker, unused) = self.breakers.with(|breakers| match breakers.entry(id.into()) {

@@ -33,7 +33,7 @@
 // original's `Long` arithmetic does.
 //
 // The original's `require` and cost check throw `IllegalArgumentException`;
-// the port's constructor and `offer` panic with the same messages. No case
+// the port's constructor and `offer` return a `TokenBucketError`. No case
 // here passes an invalid input.
 
 use std::{
@@ -78,7 +78,7 @@ struct TestBucket {
 impl TestBucket {
   fn new(capacity: i64, period: i64) -> Self {
     let clock = ManualClock::new(0);
-    let bucket = TokenBucket::new(capacity, period, clock.clone());
+    let bucket = TokenBucket::new(capacity, period, clock.clone()).unwrap();
     Self { clock, bucket }
   }
 
@@ -87,7 +87,7 @@ impl TestBucket {
   }
 
   fn offer(&mut self, cost: i64) -> i64 {
-    self.bucket.offer(cost)
+    self.bucket.offer(cost).unwrap()
   }
 
   fn set_time(&self, time: i64) {

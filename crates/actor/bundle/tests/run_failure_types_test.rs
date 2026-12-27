@@ -310,7 +310,7 @@ fn a_decider_matches_the_refusal_of_a_state_timeout() {
 fn a_decider_matches_the_refused_child_of_a_backoff_supervisor() {
   let second = Duration::from_secs(1);
   let options = BackoffOpts::on_stop(Props::empty(), "not/a/name", second, second, 0.0);
-  let world = World::supervising::<ActorCreationError>(BackoffSupervisor::props(options));
+  let world = World::supervising::<ActorCreationError>(BackoffSupervisor::props(options).unwrap());
   world.assert_one_typed_failure("not/a/name");
 }
 

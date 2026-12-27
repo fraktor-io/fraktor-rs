@@ -19,7 +19,7 @@
 //! `Box<dyn Any + Send>` and intercepted `Listing` protocols, and supervision
 //! resume during initial unstash and active routing.
 
-use std::{any::Any, collections::BTreeSet, sync::Arc};
+use std::{any::Any, collections::BTreeSet, num::NonZeroU32, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -136,7 +136,7 @@ fn a_consistent_hashing_group_router_routes_one_key_to_one_routee_and_resumes_on
   }
 
   let group_behavior: Behavior<String> = Routers::group(key)
-    .with_consistent_hashing_routing(4, |message: &String| {
+    .with_consistent_hashing_routing(NonZeroU32::new(4).unwrap(), |message: &String| {
       assert!(message != "fail", "mapping rejects fail");
       message.split('-').next().unwrap_or_default().to_owned()
     })
@@ -275,7 +275,7 @@ fn initial_group_router_resumes_cleanly_after_unstash_failure() {
   let group = LoggingTestKit::error("mapping rejects fail during unstash").expect(kit.system(), || {
     let _launcher = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
       let group_behavior: Behavior<String> = Routers::group(key_for_setup.clone())
-        .with_consistent_hashing_routing(2, |message: &String| {
+        .with_consistent_hashing_routing(NonZeroU32::new(2).unwrap(), |message: &String| {
           assert!(message != "fail", "mapping rejects fail during unstash");
           message.clone()
         })

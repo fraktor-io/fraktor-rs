@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
     supervision::{Directive, RestartLimit, RestartWindow, SupervisorStrategy},
     Props,
   },
-  pattern::backoff::{BackoffOpts, BackoffSupervisor},
+  pattern::backoff::{BackoffOptionsError, BackoffOpts, BackoffSupervisor},
 };
 
 pub use echo::Echo;
@@ -50,21 +50,30 @@ pub fn echo_props() -> Props {
 }
 
 /// Returns [`Props`] for `#backoff-stop`: restarts the child after it stops.
-#[must_use]
-pub fn backoff_stop_props() -> Props {
+///
+/// # Errors
+///
+/// Returns a [`BackoffOptionsError`] if the backoff options are invalid.
+pub fn backoff_stop_props() -> Result<Props, BackoffOptionsError> {
   BackoffSupervisor::props(BackoffOpts::on_stop(echo_props(), CHILD_NAME, MIN_BACKOFF, MAX_BACKOFF, RANDOM_FACTOR))
 }
 
 /// Returns [`Props`] for `#backoff-fail`: restarts the child after a failure.
-#[must_use]
-pub fn backoff_fail_props() -> Props {
+///
+/// # Errors
+///
+/// Returns a [`BackoffOptionsError`] if the backoff options are invalid.
+pub fn backoff_fail_props() -> Result<Props, BackoffOptionsError> {
   BackoffSupervisor::props(BackoffOpts::on_failure(echo_props(), CHILD_NAME, MIN_BACKOFF, MAX_BACKOFF, RANDOM_FACTOR))
 }
 
 /// Returns [`Props`] for `#backoff-custom-stop`: `on_stop` with manual reset and the default
 /// stopping supervision strategy.
-#[must_use]
-pub fn backoff_custom_stop_props() -> Props {
+///
+/// # Errors
+///
+/// Returns a [`BackoffOptionsError`] if the backoff options are invalid.
+pub fn backoff_custom_stop_props() -> Result<Props, BackoffOptionsError> {
   BackoffSupervisor::props(
     BackoffOpts::on_stop(echo_props(), CHILD_NAME, MIN_BACKOFF, MAX_BACKOFF, RANDOM_FACTOR)
       .with_manual_reset()
@@ -74,8 +83,11 @@ pub fn backoff_custom_stop_props() -> Props {
 
 /// Returns [`Props`] for `#backoff-custom-fail`: `on_failure` with a 10-second auto-reset and a
 /// `OneForOneStrategy` that restarts [`MyException`] and escalates all other failures.
-#[must_use]
-pub fn backoff_custom_fail_props() -> Props {
+///
+/// # Errors
+///
+/// Returns a [`BackoffOptionsError`] if the backoff options are invalid.
+pub fn backoff_custom_fail_props() -> Result<Props, BackoffOptionsError> {
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
     .with_decider(|_, cause| if cause.is::<MyException>() { Directive::Restart } else { Directive::Escalate });
   BackoffSupervisor::props(

@@ -195,17 +195,20 @@ fn terminate_when_child_terminates() {
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(5), RestartWindow::Within(Duration::from_secs(30)))
       .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      TestActor::props(probe),
-      "someChildName",
-      Duration::from_millis(200),
-      Duration::from_secs(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe),
+        "someChildName",
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
   system.run_until_idle();
   assert_eq!(take_messages(&log), vec!["STARTED"]);
 
@@ -222,17 +225,20 @@ fn restart_the_child_with_an_exponential_back_off() {
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(5), RestartWindow::Within(Duration::from_secs(30)))
       .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      TestActor::props(probe.clone()),
-      "someChildName",
-      Duration::from_millis(200),
-      Duration::from_secs(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe.clone()),
+        "someChildName",
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
   system.run_until_idle();
   assert_eq!(take_messages(&log), vec!["STARTED"]);
 
@@ -264,17 +270,20 @@ fn stop_on_exceptions_as_dictated_by_the_supervisor_strategy() {
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(5), RestartWindow::Within(Duration::from_secs(30)))
       .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      TestActor::props(probe),
-      "someChildName",
-      Duration::from_millis(200),
-      Duration::from_secs(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe),
+        "someChildName",
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
   system.run_until_idle();
   assert_eq!(take_messages(&log), vec!["STARTED"]);
 
@@ -301,7 +310,8 @@ fn forward_messages_from_the_child_to_the_parent_of_the_supervisor() {
     )
     .with_max_nr_of_retries(-1)
     .with_supervisor_strategy(strategy),
-  );
+  )
+  .unwrap();
   let _parent = system.actor_of(TestParentActor::props(probe, sup_props));
   system.run_until_idle();
   let (msg, child) = log.lock().unwrap().remove(0);
@@ -341,17 +351,20 @@ fn accept_commands_while_child_is_terminating() {
   let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
     .with_logging_enabled(false)
     .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      Props::new(move || FailingWithChildActor { probe: probe.clone() }),
-      "someChildName",
-      Duration::from_millis(10),
-      Duration::from_millis(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        Props::new(move || FailingWithChildActor { probe: probe.clone() }),
+        "someChildName",
+        Duration::from_millis(10),
+        Duration::from_millis(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
 
   let child_fut = supervisor.ask(GetCurrentChild);
   system.run_until_idle();
@@ -430,17 +443,20 @@ fn respect_max_nr_of_retries_property_of_one_for_one_strategy() {
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(5), RestartWindow::Within(Duration::from_secs(30)))
       .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      TestActor::props(probe),
-      "someChildName",
-      Duration::from_millis(200),
-      Duration::from_secs(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe),
+        "someChildName",
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
   system.run_until_idle();
   assert_eq!(take_messages(&log), vec!["STARTED"]);
 
@@ -464,17 +480,20 @@ fn respect_within_time_range_property_of_one_for_one_strategy() {
   let strategy =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(3), RestartWindow::Within(Duration::from_secs(1)))
       .with_decider(default_stopping_decider);
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(
-      TestActor::props(probe),
-      "someChildName",
-      Duration::from_millis(300),
-      Duration::from_secs(10),
-      0.0,
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe),
+        "someChildName",
+        Duration::from_millis(300),
+        Duration::from_secs(10),
+        0.0,
+      )
+      .with_max_nr_of_retries(-1)
+      .with_supervisor_strategy(strategy),
     )
-    .with_max_nr_of_retries(-1)
-    .with_supervisor_strategy(strategy),
-  ));
+    .unwrap(),
+  );
   system.run_until_idle();
   assert_eq!(take_messages(&log), vec!["STARTED"]);
 
@@ -524,7 +543,8 @@ fn keep_restarting_when_failures_happen_outside_of_within_time_range() {
           0.0,
         )
         .with_supervisor_strategy(strategy),
-      ),
+      )
+      .unwrap(),
       "supervisor",
     )
     .expect("spawn supervisor");
@@ -601,10 +621,19 @@ fn the_backoff_strategy_keeps_the_log_filter_and_the_child_terminated_hook() {
     .with_child_terminated(move |_, _, _| {
       seen.fetch_add(1, Ordering::SeqCst);
     });
-  let supervisor = system.actor_of(BackoffSupervisor::props(
-    BackoffOpts::on_failure(TestActor::props(probe), "child", Duration::from_millis(200), Duration::from_secs(10), 0.0)
+  let supervisor = system.actor_of(
+    BackoffSupervisor::props(
+      BackoffOpts::on_failure(
+        TestActor::props(probe),
+        "child",
+        Duration::from_millis(200),
+        Duration::from_secs(10),
+        0.0,
+      )
       .with_supervisor_strategy(strategy),
-  ));
+    )
+    .unwrap(),
+  );
   system.run_until_idle();
 
   supervisor.tell(TestCmd::Throw, system.dead_letters());
