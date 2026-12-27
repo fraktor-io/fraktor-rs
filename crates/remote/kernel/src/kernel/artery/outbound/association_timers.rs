@@ -148,13 +148,13 @@ impl AssociationTimers {
 }
 
 /// Returns the task that a scheduler booked. `executor` reports that it did not take the
-/// task of a timer without a delay. A scheduler that has closed goes with its system, and
+/// task of a timer without a delay, or has no thread for it. A scheduler that has closed goes with its system, and
 /// nothing is left to stop.
 fn booked_or_reported(
   booked: Result<Arc<dyn Cancellable>, ScheduleError>,
   executor: &Arc<dyn TaskExecutor>,
 ) -> Option<Arc<dyn Cancellable>> {
-  if let Err(error @ ScheduleError::TaskRefused(_)) = &booked {
+  if let Err(error @ (ScheduleError::TaskRefused(_) | ScheduleError::TaskKeptWithoutThread(_))) = &booked {
     executor.report_failure(Some(&error.to_string()));
   }
   booked.ok()

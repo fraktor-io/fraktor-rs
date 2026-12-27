@@ -97,7 +97,7 @@ fn arm_timeout(system: &WeakActorSystem, actor: &ActorRef, timeout: Duration, wa
       }
     },
     // A timeout of zero has passed, although no dispatcher ran its task.
-    | Err(ScheduleError::TaskRefused(_)) => {
+    | Err(ScheduleError::TaskRefused(_) | ScheduleError::TaskKeptWithoutThread(_)) => {
       settle(waiter, Err(timed_out));
     },
     | Err(_) => {},
