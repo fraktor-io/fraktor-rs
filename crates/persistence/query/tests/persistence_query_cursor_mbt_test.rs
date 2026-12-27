@@ -74,6 +74,28 @@ fn offsets_and_envelope_identity() {
   assert_eq!(position, Offset::TimeBasedUuid(uuid.to_uppercase().into()));
   assert!(position < Offset::TimeBasedUuid("00000000-0000-1001-8000-000000000000".into()));
   assert_eq!(ReadJournalOffset::from(position), raw);
+  // OffsetSpec.scala:27-36.
+  let time = |uuid: &str| Offset::try_from(ReadJournalOffset::TimeBasedUuid(uuid.into())).unwrap();
+  let sorted = [
+    time("49225740-2019-11ea-a752-ffae2393b6e4"),
+    time("91be23d0-2019-11ea-a752-ffae2393b6e4"),
+    time("91f95810-2019-11ea-a752-ffae2393b6e4"),
+  ];
+  assert!(sorted.is_sorted_by(|a, b| a < b));
+  assert!(sorted[2] > sorted[0]);
+  // UUIDComparator.scala:36-38. Equal timestamps compare the lower half without a sign.
+  assert!(time("49225740-2019-11ea-7fff-ffffffffffff") < time("49225740-2019-11ea-8000-000000000000"));
+  for malformed in [
+    "",
+    "49225740-2019-11ea-a752-ffae2393b6e",
+    "49225740-2019-11ea-a752-ffae2393b6e44",
+    "49225740-2019-11ea-a752-ffae2393b6eg",
+    "4922574-02019-11ea-a752-ffae2393b6e4",
+    "49225740-2019-01ea-a752-ffae2393b6e4",
+  ] {
+    let raw = ReadJournalOffset::TimeBasedUuid(malformed.into());
+    assert!(Offset::try_from(raw).is_err(), "{malformed}");
+  }
   let mut row = event(1);
   let original = EventEnvelope::try_from(row.clone()).unwrap();
   row.timestamp_millis += 1;

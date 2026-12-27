@@ -31,6 +31,13 @@ pub enum PersistenceIdScan {
 }
 
 impl PersistenceIdScan {
+  /// Keeps an undelivered identifier. An oversized page keeps every row, so that the
+  /// page check sees its size and rejects it.
+  #[must_use]
+  pub const fn keeps(rows: usize, limit: usize, delivered: bool) -> bool {
+    rows > limit || !delivered
+  }
+
   /// Judges a page of `rows` identifiers, `fresh` of them not delivered before.
   /// `wrapped` tells that the scan began at the first identifier, and `passed`
   /// that it has reached the position it originally started from.

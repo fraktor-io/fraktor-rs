@@ -267,4 +267,11 @@ structure slice.slice_ranges.SliceRanges where
   number_of_ranges : Std.Usize
   range_size : Std.Usize
 
+/-- [fraktor_persistence_domain::time_uuid::TimeUuid]
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 24:0-27:1
+    Visibility: public -/
+structure time_uuid.TimeUuid where
+  timestamp : Std.U64
+  tail : Std.U64
+
 end fraktor_persistence_domain

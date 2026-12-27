@@ -23,7 +23,7 @@ use core::{
   mem::discriminant,
 };
 
-use fraktor_persistence_domain::QueryCursor;
+use fraktor_persistence_domain::TimeUuid;
 use fraktor_persistence_port::read_journal::{ReadJournalError, ReadJournalOffset};
 
 /// Position immediately before the next event of interest.
@@ -40,17 +40,8 @@ pub enum Offset {
   Opaque(Box<str>),
 }
 
-fn timestamp_key(uuid: &str) -> Option<(u16, u16, u32, u64)> {
-  let mut parts = uuid.split('-');
-  let mut field = |size| {
-    let part = parts.next()?;
-    (part.len() == size && part.bytes().all(|b| b.is_ascii_hexdigit())).then(|| u64::from_str_radix(part, 16).ok())?
-  };
-  let low = field(8)? as u32;
-  let mid = field(4)? as u16;
-  let high = field(4)? as u16;
-  let tail = (field(4)? << 48) | field(12)?;
-  (parts.next().is_none() && QueryCursor::time_based((high >> 12) as u8)).then_some((high, mid, low, tail))
+fn time_uuid(text: &str) -> Option<TimeUuid> {
+  TimeUuid::parse(text.as_bytes())
 }
 
 impl PartialEq for Offset {
@@ -59,7 +50,10 @@ impl PartialEq for Offset {
       | (Self::NoOffset, Self::NoOffset) => true,
       | (Self::Sequence(a), Self::Sequence(b)) => a == b,
       | (Self::Opaque(a), Self::Opaque(b)) => a == b,
-      | (Self::TimeBasedUuid(a), Self::TimeBasedUuid(b)) => a.eq_ignore_ascii_case(b),
+      | (Self::TimeBasedUuid(a), Self::TimeBasedUuid(b)) => match (time_uuid(a), time_uuid(b)) {
+        | (Some(a), Some(b)) => a == b,
+        | _ => a == b,
+      },
       | _ => false,
     }
   }
@@ -72,7 +66,7 @@ impl Hash for Offset {
       | Self::NoOffset => {},
       | Self::Sequence(n) => n.hash(state),
       | Self::Opaque(token) => token.hash(state),
-      | Self::TimeBasedUuid(uuid) => timestamp_key(uuid).hash(state),
+      | Self::TimeBasedUuid(uuid) => time_uuid(uuid).hash(state),
     }
   }
 }
@@ -82,7 +76,7 @@ impl PartialOrd for Offset {
     match (self, other) {
       | _ if self == other => Some(Ordering::Equal),
       | (Self::Sequence(a), Self::Sequence(b)) => Some(a.cmp(b)),
-      | (Self::TimeBasedUuid(a), Self::TimeBasedUuid(b)) => Some(timestamp_key(a)?.cmp(&timestamp_key(b)?)),
+      | (Self::TimeBasedUuid(a), Self::TimeBasedUuid(b)) => Some(time_uuid(a)?.order(time_uuid(b)?)),
       | _ => None,
     }
   }
@@ -94,7 +88,7 @@ impl TryFrom<ReadJournalOffset> for Offset {
     Ok(match raw {
       | ReadJournalOffset::NoOffset => Self::NoOffset,
       | ReadJournalOffset::Sequence(n) => Self::Sequence(n),
-      | ReadJournalOffset::TimeBasedUuid(s) if timestamp_key(&s).is_none() => {
+      | ReadJournalOffset::TimeBasedUuid(s) if time_uuid(&s).is_none() => {
         return Err(ReadJournalError::InvalidOffset("expected a version-one UUID".into()))
       },
       | ReadJournalOffset::TimeBasedUuid(s) => Self::TimeBasedUuid(s),

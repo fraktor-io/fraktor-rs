@@ -1227,17 +1227,29 @@ theorem query_inclusive_range (lo row hi : U64) :
   unfold QueryCursor.in_range
   split_ifs <;> simp <;> scalar_tac
 
-theorem query_uuid_version (v : U8) :
-    QueryCursor.time_based v ⦃ r => r = true ↔ v.val = 1 ⦄ := by
-  simp [QueryCursor.time_based]
+/- EventsByPersistenceIdStage.scala:121-127. The query ends with the row at its upper
+   bound, and the next read starts right after the row, without passing the last number. -/
+theorem query_after_row_spec (row last : U64) :
+    QueryCursor.after_row row last ⦃ r =>
+      r.1.val = min U64.max (row.val + 1) ∧ (r.2 = true ↔ row.val = last.val) ⦄ := by
+  simp [QueryCursor.after_row, lift, u64_saturating_add_val]
   scalar_tac
 
-/- EventsByTagQuery.scala:31-45. Neither a missing position nor an unchanged
-   resume token can identify a subsequent element. -/
-theorem query_exclusive_resume (initial present later changed : Bool) :
-    QueryCursor.advances initial present later changed ⦃ r =>
-      r = false ↔ present = false ∨ (initial = false ∧ later = false ∧ changed = false) ⦄ := by
-  cases initial <;> cases present <;> cases later <;> cases changed <;> simp [QueryCursor.advances]
+/- EventsByTagStage.scala:120-133. Only a page without rows may lack an upper offset. -/
+theorem query_reports_bound_spec (rows : Usize) (positioned : Bool) :
+    QueryCursor.reports_bound rows positioned ⦃ r =>
+      r = false ↔ 0 < rows.val ∧ positioned = false ⦄ := by
+  unfold QueryCursor.reports_bound
+  cases positioned <;> split_ifs <;> simp <;> scalar_tac
+
+/- EventsByTagQuery.scala:31-45 and EventsByTagStage.scala:120-133. Neither a missing
+   position nor an unchanged one resumes a query, and no row beyond its bound is taken. -/
+theorem query_exclusive_resume (initial present later changed beyond : Bool) :
+    QueryCursor.advances initial present later changed beyond ⦃ r =>
+      r = true ↔ present = true ∧ beyond = false ∧
+        (initial = true ∨ later = true ∨ changed = true) ⦄ := by
+  cases initial <;> cases present <;> cases later <;> cases changed <;> cases beyond <;>
+    simp [QueryCursor.advances]
 
 /- EventsByPersistenceIdStage.scala:121-143 and EventsByTagStage.scala:120-141. A finite
    query looks for its end exactly when it has nothing left to deliver. -/
@@ -1315,5 +1327,374 @@ theorem id_scan_next_has_a_position (rows fresh : Usize) (wrapped passed : Bool)
     PersistenceIdScan.after_page rows fresh wrapped passed ⦃ r => r = .Next → 0 < rows.val ⦄ := by
   cases wrapped <;> cases passed <;> simp [PersistenceIdScan.after_page] <;>
     split_ifs <;> simp <;> scalar_tac
+
+/- AllPersistenceIdsStage.scala:65-69. A page within its limit keeps the undelivered
+   names only, and an oversized page keeps all of them. -/
+theorem id_scan_keeps_spec (rows limit : Usize) (delivered : Bool) :
+    PersistenceIdScan.keeps rows limit delivered ⦃ r =>
+      r = false ↔ rows.val ≤ limit.val ∧ delivered = true ⦄ := by
+  unfold PersistenceIdScan.keeps
+  cases delivered <;> split_ifs <;> simp <;> scalar_tac
+
+open persistence_id_name
+
+private theorem is_persistence_id_loop_spec (text : Slice U8) (at_ : Usize)
+    (hat : at_.val ≤ text.val.length)
+    (hinv : ∀ i, i < at_.val → text.val[i]!.val ≤ 32) :
+    is_persistence_id_loop text at_ ⦃ r => r = true ↔ ∃ b ∈ text.val, 32 < b.val ⦄ := by
+  unfold is_persistence_id_loop
+  by_cases h : at_ < Slice.len text
+  · simp only [h, ite_true]
+    have hlt : at_.val < text.val.length := by scalar_tac
+    step as ⟨b, hb⟩
+    by_cases hgt : b > 32#u8
+    · simp only [hgt, ite_true, WP.spec_ok, true_iff]
+      refine ⟨b, ?_, by scalar_tac⟩
+      rw [hb]
+      exact List.getElem_mem hlt
+    · simp only [hgt, ite_false]
+      step as ⟨next, hnext⟩
+      apply is_persistence_id_loop_spec text next (by scalar_tac)
+      intro i hi
+      by_cases heq : i = at_.val
+      · subst heq
+        have : text.val[at_.val]! = b := by
+          rw [hb]; exact getElem!_pos text.val at_.val hlt
+        rw [this]
+        scalar_tac
+      · exact hinv i (by scalar_tac)
+  · simp only [h, ite_false, WP.spec_ok, Bool.false_eq_true, false_iff]
+    rintro ⟨b, hmem, hb⟩
+    obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hmem
+    have := hinv i (by scalar_tac)
+    simp [hi] at this
+    scalar_tac
+termination_by text.val.length - at_.val
+decreasing_by scalar_tac
+
+/- PersistenceId.scala:159-160. A name of spaces and control characters only is rejected.
+   Any other byte, also one of a character outside ASCII, makes the name valid. -/
+theorem persistence_id_valid_iff_not_blank (text : Slice U8) :
+    is_persistence_id text ⦃ r => r = true ↔ ∃ b ∈ text.val, 32 < b.val ⦄ := by
+  unfold is_persistence_id
+  exact is_persistence_id_loop_spec text 0#usize (by simp) (by simp)
+
+open time_uuid
+
+namespace Rfc4122
+
+/-- RFC 4122, section 3: the characters `0-9`, `A-F` and `a-f`. -/
+def IsHex (b : Nat) : Prop := (48 ≤ b ∧ b ≤ 57) ∨ (65 ≤ b ∧ b ≤ 70) ∨ (97 ≤ b ∧ b ≤ 102)
+
+/-- Value of a hexadecimal character. -/
+def hexVal (b : Nat) : Nat := if b ≤ 57 then b - 48 else if b ≤ 70 then b - 55 else b - 87
+
+/-- Number written by hexadecimal characters, most significant first. -/
+def hexNat (l : List U8) : Nat := l.foldl (fun n b => n * 16 + hexVal b.val) 0
+
+/-- The characters left without the hyphens. -/
+def digits (l : List U8) : List U8 := l.filter (fun b => b.val ≠ 45)
+
+/-- Places of the hyphens between groups of 8, 4, 4, 4 and 12 characters. -/
+def IsBreak (i : Nat) : Prop := i = 8 ∨ i = 13 ∨ i = 18 ∨ i = 23
+
+/-- RFC 4122, section 3: 36 characters in canonical form. -/
+def Canonical (l : List U8) : Prop :=
+  l.length = 36 ∧ ∀ i, i < 36 → (IsBreak i → l[i]!.val = 45) ∧ (¬ IsBreak i → IsHex l[i]!.val)
+
+/-- The 128 bits of a UUID text. -/
+def bits (l : List U8) : Nat := hexNat (digits l)
+
+/-- RFC 4122, section 4.1.3: the four bits above the high part of the timestamp. -/
+def version (v : Nat) : Nat := v / 2 ^ 76 % 16
+
+/-- RFC 4122, sections 4.1.2 and 4.1.4: 12 high bits, 16 middle bits and 32 low bits. -/
+def timestamp (v : Nat) : Nat :=
+  v / 2 ^ 64 % 2 ^ 12 * 2 ^ 48 + v / 2 ^ 80 % 2 ^ 16 * 2 ^ 32 + v / 2 ^ 96
+
+end Rfc4122
+
+open Rfc4122 in
+private theorem digit_spec (b : U8) :
+    digit b ⦃ r => (r = none → ¬ IsHex b.val) ∧
+      ∀ d, r = some d → IsHex b.val ∧ d.val = hexVal b.val ∧ d.val < 16 ⦄ := by
+  unfold digit IsHex hexVal
+  split_ifs <;> (repeat step) <;> simp <;> scalar_tac
+
+private theorem hyphen_at_spec (i : Usize) :
+    hyphen_at i ⦃ r => r = true ↔ Rfc4122.IsBreak i.val ⦄ := by
+  unfold hyphen_at Rfc4122.IsBreak
+  split_ifs <;> simp <;> scalar_tac
+
+private def breaksBefore (i : Nat) : Nat :=
+  (if 8 < i then 1 else 0) + (if 13 < i then 1 else 0) +
+    (if 18 < i then 1 else 0) + (if 23 < i then 1 else 0)
+
+private theorem digits_take_succ (l : List U8) (i : Nat) (h : i < l.length) :
+    Rfc4122.digits (l.take (i + 1)) =
+      Rfc4122.digits (l.take i) ++ (if (l[i]!).val = 45 then [] else [l[i]!]) := by
+  rw [List.take_add_one]
+  simp only [Rfc4122.digits, List.filter_append, h, List.getElem?_eq_getElem, Option.toList,
+    getElem!_pos]
+  split_ifs with hb <;> simp [hb]
+
+private theorem hexNat_append (l : List U8) (b : U8) :
+    Rfc4122.hexNat (l ++ [b]) = Rfc4122.hexNat l * 16 + Rfc4122.hexVal b.val := by
+  unfold Rfc4122.hexNat
+  rw [List.foldl_append]
+  rfl
+
+private theorem breaks_at (i : Nat) (h : Rfc4122.IsBreak i) :
+    breaksBefore (i + 1) = breaksBefore i + 1 := by
+  rcases h with rfl | rfl | rfl | rfl <;> rfl
+
+private theorem breaks_elsewhere (i : Nat) (h : ¬ Rfc4122.IsBreak i) :
+    breaksBefore (i + 1) = breaksBefore i := by
+  unfold Rfc4122.IsBreak at h
+  unfold breaksBefore
+  split_ifs <;> scalar_tac
+
+private theorem digits_left (n i : Nat) (hi : i < 36) (h : n + breaksBefore i = i) : n < 32 := by
+  unfold breaksBefore at h
+  split_ifs at h <;> scalar_tac
+
+open Rfc4122 in
+private theorem bits_loop_spec (text : Slice U8) (value : U128) (at_ : Usize)
+    (hlen : text.val.length = 36) (hat : at_.val ≤ 36)
+    (hinv : ∀ i, i < at_.val →
+      (IsBreak i → text.val[i]!.val = 45) ∧ (¬ IsBreak i → IsHex text.val[i]!.val))
+    (hval : value.val = hexNat (digits (text.val.take at_.val)))
+    (hbound : value.val < 16 ^ (digits (text.val.take at_.val)).length)
+    (hcount : (digits (text.val.take at_.val)).length + breaksBefore at_.val = at_.val) :
+    bits_loop text value at_ ⦃ r =>
+      (r = none → ¬ Canonical text.val) ∧
+      ∀ v, r = some v → Canonical text.val ∧ v.val = Rfc4122.bits text.val ⦄ := by
+  unfold bits_loop
+  by_cases h : at_ < 36#usize
+  · simp only [h, ite_true]
+    have hlt : at_.val < 36 := by scalar_tac
+    step as ⟨b, hb⟩
+    have hbyte : text.val[at_.val]! = b := by
+      rw [hb]; exact getElem!_pos text.val at_.val (by rw [hlen]; exact hlt)
+    have htake := digits_take_succ text.val at_.val (by rw [hlen]; exact hlt)
+    rw [hbyte] at htake
+    step with hyphen_at_spec as ⟨isBreak, hbreak⟩
+    cases isBreak with
+    | true =>
+      have hbr : IsBreak at_.val := hbreak.mp rfl
+      simp only [ite_true]
+      by_cases hne : b != 45#u8
+      · simp only [hne, ite_true, WP.spec_ok]
+        refine ⟨fun _ hc => ?_, by simp⟩
+        have := (hc.2 at_.val hlt).1 hbr
+        rw [hbyte] at this
+        simp at hne
+        exact hne (by scalar_tac)
+      · simp only [hne, Bool.false_eq_true, ite_false]
+        have hb45 : b.val = 45 := by simp at hne; scalar_tac
+        step as ⟨next, hnext⟩
+        simp only [hb45, ite_true, List.append_nil] at htake
+        apply bits_loop_spec text value next hlen (by scalar_tac)
+        · intro i hi
+          by_cases heq : i = at_.val
+          · subst heq
+            exact ⟨fun _ => by rw [hbyte]; exact hb45, fun hn => absurd hbr hn⟩
+          · exact hinv i (by scalar_tac)
+        · rw [hnext, htake]; exact hval
+        · rw [hnext, htake]; exact hbound
+        · rw [hnext, htake]
+          have := breaks_at at_.val hbr
+          scalar_tac
+    | false =>
+      have hbr : ¬ IsBreak at_.val := fun hb => by simpa using hbreak.mpr hb
+      simp only [Bool.false_eq_true, ite_false]
+      step with digit_spec as ⟨o, hnone, hsome⟩
+      cases o with
+      | none =>
+        simp only [WP.spec_ok]
+        refine ⟨fun _ hc => ?_, by simp⟩
+        have := (hc.2 at_.val hlt).2 hbr
+        rw [hbyte] at this
+        exact hnone rfl this
+      | some d =>
+        obtain ⟨hhex, hd, hd16⟩ := hsome d rfl
+        have hb45 : b.val ≠ 45 := by unfold IsHex at hhex; scalar_tac
+        simp only [hb45, ite_false] at htake
+        have hstep : (digits (text.val.take at_.val)).length < 32 :=
+          digits_left _ _ hlt hcount
+        have hpow : 16 ^ ((digits (text.val.take at_.val)).length + 1) ≤ 16 ^ 32 :=
+          Nat.pow_le_pow_right (by decide) hstep
+        have hnew : value.val * 16 + d.val <
+            16 ^ ((digits (text.val.take at_.val)).length + 1) := by
+          rw [Nat.pow_succ]
+          exact lt_of_lt_of_le (Nat.add_lt_add_left hd16 _) (by
+            rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right 16 hbound)
+        have hmax : value.val * 16 + d.val < 340282366920938463463374607431768211456 :=
+          lt_of_lt_of_le hnew (hpow.trans (by decide))
+        clear hpow hbound
+        step as ⟨shifted, hshifted⟩
+        step as ⟨wide, hwide⟩
+        step as ⟨value1, hvalue1⟩
+        step as ⟨next, hnext⟩
+        have hv1 : value1.val = value.val * 16 + d.val := by scalar_tac
+        apply bits_loop_spec text value1 next hlen (by scalar_tac)
+        · intro i hi
+          by_cases heq : i = at_.val
+          · subst heq
+            exact ⟨fun hn => absurd hn hbr, fun _ => by rw [hbyte]; exact hhex⟩
+          · exact hinv i (by scalar_tac)
+        · rw [hnext, htake, hv1, hval, hd]
+          exact (hexNat_append _ b).symm
+        · rw [hnext, htake, hv1, List.length_append]; exact hnew
+        · rw [hnext, htake, List.length_append]
+          have := breaks_elsewhere at_.val hbr
+          simp only [List.length_singleton]
+          scalar_tac
+  · simp only [h, ite_false, WP.spec_ok]
+    have heq : at_.val = 36 := by scalar_tac
+    rw [heq] at hval hinv
+    have hall : text.val.take 36 = text.val := List.take_of_length_le (by rw [hlen])
+    rw [hall] at hval
+    refine ⟨by simp, fun v hv => ?_⟩
+    cases hv
+    exact ⟨⟨hlen, hinv⟩, hval⟩
+termination_by 36 - at_.val
+decreasing_by all_goals scalar_tac
+
+private theorem bits_spec (text : Slice U8) :
+    time_uuid.bits text ⦃ r =>
+      (r = none → ¬ Rfc4122.Canonical text.val) ∧
+      ∀ v, r = some v → Rfc4122.Canonical text.val ∧ v.val = Rfc4122.bits text.val ⦄ := by
+  unfold time_uuid.bits
+  by_cases h : text.val.length = 36
+  · have hl : ¬ (Slice.len text != 36#usize) = true := by simp; scalar_tac
+    simp only [hl]
+    exact bits_loop_spec text 0#u128 0#usize h (by simp) (by simp)
+      (by simp [Rfc4122.hexNat, Rfc4122.digits]) (by simp [Rfc4122.digits])
+      (by simp [Rfc4122.digits, breaksBefore])
+  · have hl : (Slice.len text != 36#usize) = true := by simp; scalar_tac
+    simp only [hl, ite_true, WP.spec_ok]
+    exact ⟨fun _ hc => h hc.1, by simp⟩
+
+private theorem from_bits_spec (value : U128) :
+    TimeUuid.from_bits value ⦃ r =>
+      (r = none ↔ Rfc4122.version value.val ≠ 1) ∧
+      ∀ u, r = some u → u.timestamp.val = Rfc4122.timestamp value.val ∧
+        u.tail.val = value.val % 2 ^ 64 ⦄ := by
+  unfold TimeUuid.from_bits Rfc4122.version Rfc4122.timestamp
+  step as ⟨i, hi⟩
+  step as ⟨head, hhead⟩
+  have hh : head.val = value.val / 18446744073709551616 := by
+    rw [hhead, UScalar.cast_val_eq, hi]
+    exact Nat.mod_eq_of_lt (by scalar_tac)
+  have hver : head.val / 4096 = value.val / 75557863725914323419136 := by
+    rw [hh, Nat.div_div_eq_div_mul]
+  have hmiddle : head.val / 65536 = value.val / 1208925819614629174706176 := by
+    rw [hh, Nat.div_div_eq_div_mul]
+  have hlowest : head.val / 4294967296 = value.val / 79228162514264337593543950336 := by
+    rw [hh, Nat.div_div_eq_div_mul]
+  step as ⟨i1, hi1⟩
+  step as ⟨i2, hi2⟩
+  by_cases h : i2 != 1#u64
+  · simp only [h, ite_true, WP.spec_ok]
+    simp at h
+    refine ⟨by simp; scalar_tac, by simp⟩
+  · simp only [h, Bool.false_eq_true, ite_false]
+    simp at h
+    step as ⟨low, hlow⟩
+    step as ⟨i3, hi3⟩
+    step as ⟨mid, hmid⟩
+    step as ⟨high, hhigh⟩
+    step as ⟨i4, hi4⟩
+    step as ⟨i5, hi5⟩
+    step as ⟨i6, hi6⟩
+    step as ⟨timestamp, hts⟩
+    step as ⟨i7, hi7⟩
+    step as ⟨i8, hi8⟩
+    have ht : i8.val = value.val % 18446744073709551616 := by
+      rw [hi8, UScalar.cast_val_eq, hi7]
+      exact Nat.mod_eq_of_lt (by scalar_tac)
+    refine ⟨by simp; scalar_tac, fun u hu => ?_⟩
+    cases hu
+    exact ⟨by simp; scalar_tac, by simp; scalar_tac⟩
+
+/- Offset.scala:56-59 takes a UUID of version one only and does not look at the variant.
+   UUIDComparator.scala:35-38 reads the timestamp and the lower 64 bits, whose layout is
+   that of RFC 4122, section 4.1.2. Every text of any length is covered. -/
+theorem time_uuid_parse_spec (text : Slice U8) :
+    TimeUuid.parse text ⦃ r =>
+      (r = none ↔
+        ¬ Rfc4122.Canonical text.val ∨ Rfc4122.version (Rfc4122.bits text.val) ≠ 1) ∧
+      ∀ u, r = some u →
+        u.timestamp.val = Rfc4122.timestamp (Rfc4122.bits text.val) ∧
+        u.tail.val = Rfc4122.bits text.val % 2 ^ 64 ⦄ := by
+  unfold TimeUuid.parse
+  apply WP.spec_bind (bits_spec text)
+  rintro (_ | v) ⟨hnone, hsome⟩
+  · simp [hnone rfl]
+  · obtain ⟨hc, hv⟩ := hsome v rfl
+    apply WP.spec_mono (from_bits_spec v)
+    intro r hr
+    rw [← hv]
+    simpa [hc] using hr
+
+/- Offset.scala:57-59. A text of any other length has no position. -/
+theorem time_uuid_rejects_wrong_length (text : Slice U8) :
+    text.val.length ≠ 36 → TimeUuid.parse text ⦃ r => r = none ⦄ := by
+  intro h
+  apply WP.spec_mono (time_uuid_parse_spec text)
+  intro r hr
+  exact hr.1.mpr (Or.inl fun hc => h hc.1)
+
+/- UUIDComparator.scala:35-38. The timestamp decides, and the lower 64 bits do so for
+   equal timestamps. Both are compared without a sign. -/
+theorem time_uuid_order_spec (a b : TimeUuid) :
+    TimeUuid.order a b ⦃ r =>
+      (r = .lt ↔ a.timestamp.val < b.timestamp.val ∨
+        (a.timestamp.val = b.timestamp.val ∧ a.tail.val < b.tail.val)) ∧
+      (r = .gt ↔ b.timestamp.val < a.timestamp.val ∨
+        (a.timestamp.val = b.timestamp.val ∧ b.tail.val < a.tail.val)) ∧
+      (r = .eq ↔ a = b) ⦄ := by
+  have hext : a = b ↔ a.timestamp.val = b.timestamp.val ∧ a.tail.val = b.tail.val := by
+    constructor
+    · rintro rfl; exact ⟨rfl, rfl⟩
+    · rintro ⟨h1, h2⟩
+      cases a; cases b
+      simp only [TimeUuid.mk.injEq]
+      exact ⟨UScalar.eq_of_val_eq h1, UScalar.eq_of_val_eq h2⟩
+  rw [hext]
+  unfold TimeUuid.order
+  split_ifs <;> simp <;> scalar_tac
+
+/- UUIDComparator.scala:24-26 implements a comparator: exchanging the arguments
+   exchanges the answer. -/
+theorem time_uuid_order_antisymmetric (a b : TimeUuid) :
+    (do let r ← TimeUuid.order a b
+        let s ← TimeUuid.order b a
+        ok (r, s)) ⦃ p => p.2 = p.1.swap ⦄ := by
+  apply WP.spec_bind (time_uuid_order_spec a b)
+  intro r hr
+  apply WP.spec_bind (time_uuid_order_spec b a)
+  intro s hs
+  simp only [WP.spec_ok]
+  cases r <;> cases s <;> simp [Ordering.swap] at hr hs ⊢ <;> scalar_tac
+
+/- UUIDComparator.scala:24-26 implements a comparator, which orders a chain. -/
+theorem time_uuid_order_transitive (a b c : TimeUuid) :
+    (do let r ← TimeUuid.order a b
+        let s ← TimeUuid.order b c
+        let t ← TimeUuid.order a c
+        ok (r, s, t)) ⦃ p => p.1 = .lt → p.2.1 = .lt → p.2.2 = .lt ⦄ := by
+  apply WP.spec_bind (time_uuid_order_spec a b)
+  intro r hr
+  apply WP.spec_bind (time_uuid_order_spec b c)
+  intro s hs
+  apply WP.spec_bind (time_uuid_order_spec a c)
+  intro t ht
+  simp only [WP.spec_ok]
+  intro h1 h2
+  have h1 := hr.1.mp h1
+  have h2 := hs.1.mp h2
+  exact ht.1.mpr (by scalar_tac)
 
 end PersistenceDomain.Proofs

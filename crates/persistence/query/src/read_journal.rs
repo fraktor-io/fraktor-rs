@@ -79,7 +79,7 @@ resume_after!((u64, u64), (Offset, Bound), (Option<PersistenceId>, Bound));
 
 /// Keeps the bound of the first page of a finite query. A row needs a position to be bounded by.
 fn capture<T>(bound: Bound, page: &QueryPage<T, ReadJournalOffset>, live: bool) -> Result<Bound, ReadJournalError> {
-  if !page.rows.is_empty() && page.highest == ReadJournalOffset::NoOffset {
+  if !QueryCursor::reports_bound(page.rows.len(), page.highest != ReadJournalOffset::NoOffset) {
     return Err(invalid());
   }
   Ok(if QueryCursor::captures_bound(bound.is_some(), live) { Some(page.highest.clone()) } else { bound })
@@ -99,11 +99,12 @@ fn by_id<P: Pages>(port: P, live: bool, id: PersistenceId, from: u64, to: u64) -
         .into_iter()
         .map(|row| {
           let row = EventEnvelope::try_from(row)?;
-          if row.persistence_id != id || !QueryCursor::in_range(next, row.sequence_nr, to.min(page.highest)) {
+          let end = QueryCursor::upper_bound(to, page.highest, false);
+          if row.persistence_id != id || !QueryCursor::in_range(next, row.sequence_nr, end) {
             return Err(invalid());
           }
-          next = row.sequence_nr.saturating_add(1);
-          let upper = row.sequence_nr == to;
+          let upper;
+          (next, upper) = QueryCursor::after_row(row.sequence_nr, to);
           Ok((row, (next, to), upper))
         })
         .collect()
@@ -131,8 +132,8 @@ fn by_tag<P: Pages>(port: P, live: bool, tag: String, offset: Offset) -> Source<
             row.offset != Offset::NoOffset,
             previous < row.offset,
             opaque,
-          ) || last.as_ref().is_some_and(|last| row.offset > *last)
-          {
+            last.as_ref().is_some_and(|last| row.offset > *last),
+          ) {
             return Err(invalid());
           }
           previous = row.offset.clone();
@@ -157,7 +158,13 @@ fn current_ids<P: Pages>(port: P) -> Source<PersistenceId> {
         .into_iter()
         .map(|name| {
           let id = PersistenceId::new(name).ok_or_else(invalid)?;
-          if !QueryCursor::advances(cursor.is_none(), true, cursor.as_ref().is_some_and(|prev| prev < &id), false) {
+          if !QueryCursor::advances(
+            cursor.is_none(),
+            true,
+            cursor.as_ref().is_some_and(|prev| prev < &id),
+            false,
+            false,
+          ) {
             return Err(invalid());
           }
           cursor = Some(id.clone());
@@ -186,12 +193,11 @@ async fn discover<P: Pages>(port: P, delivered: DeliveredIds, limit: usize) -> P
     let mut fresh = VecDeque::new();
     for name in names {
       let id = PersistenceId::new(name).ok_or_else(invalid)?;
-      if !QueryCursor::advances(scan.is_none(), true, scan.as_ref().is_some_and(|prev| prev < &id), false) {
+      if !QueryCursor::advances(scan.is_none(), true, scan.as_ref().is_some_and(|prev| prev < &id), false, false) {
         return Err(invalid());
       }
       scan = Some(id.clone());
-      // The stage must see every row of an oversized page to reject it.
-      if rows > limit || !seen.contains(&id) {
+      if PersistenceIdScan::keeps(rows, limit, seen.contains(&id)) {
         fresh.push_back((id.clone(), id, false));
       }
     }
