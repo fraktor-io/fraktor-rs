@@ -107,12 +107,28 @@ module scheduler_task_hand_over {
     fastRanOnDispatcher' = fastRanOnDispatcher,
   }
 
+  // Nothing is left to do once the slow task is released and the fast task was due. The terminal
+  // stutter keeps Apalache from reporting that end as a deadlock.
+  action idle = all {
+    slowReleased,
+    fastDue,
+    mode' = mode,
+    slowScheduled' = slowScheduled,
+    slowRunning' = slowRunning,
+    slowReleased' = slowReleased,
+    fastScheduled' = fastScheduled,
+    fastDue' = fastDue,
+    fastCompleted' = fastCompleted,
+    fastRanOnDispatcher' = fastRanOnDispatcher,
+  }
+
   action step = any {
     scheduleSlow,
     startSlow,
     scheduleFast,
     dueFast,
     releaseSlow,
+    idle,
   }
 
   val dueTaskHandedOver =

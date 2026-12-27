@@ -258,6 +258,8 @@ impl ReplayDriver for HandOverDriver {
         self.actual.slow_released = true;
         Ok(())
       },
+      // Both tasks have run: the system does nothing more, and the state is compared again.
+      | "idle" => Ok(()),
       | other => Err(IoError::other(format!("unexpected action {other}")).into()),
     }
   }

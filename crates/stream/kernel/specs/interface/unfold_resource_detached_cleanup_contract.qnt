@@ -27,6 +27,7 @@ module unfold_resource_detached_cleanup_contract {
     | CancelWhileReading
     | WakeReadUnderLock
     | DropSystemWhileReading
+    | Idle
 
   type State = {
     resOpen: bool,
@@ -89,12 +90,22 @@ module unfold_resource_detached_cleanup_contract {
     lastAction' = DropSystemWhileReading,
   }
 
+  // Nothing is left to do once the stage has stopped and the read is over. The terminal stutter keeps
+  // Apalache from reporting that end as a deadlock.
+  action idle: bool = all {
+    s.stageCancelled,
+    not(s.readPending),
+    s' = s,
+    lastAction' = Idle,
+  }
+
   action step: bool = any {
     createResource,
     startRead,
     cancelWhileReading,
     wakeReadUnderLock,
     dropSystemWhileReading,
+    idle,
   }
 
   val noReentrantWake = not(s.wakeReentrant)
