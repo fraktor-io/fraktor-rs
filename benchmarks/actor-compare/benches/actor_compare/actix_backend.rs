@@ -80,7 +80,7 @@ impl Backend for Actix {
             (index, Arc::new(move |work| actor.try_send(work).expect("Actix rejected a message")) as Address)
           })
           .collect();
-        reply.send(addresses).ok().expect("publish Actix actors");
+        reply.send(addresses).expect("publish Actix actors");
       }));
     }
     let mut addresses: Vec<(usize, Address)> =

@@ -89,7 +89,7 @@ struct SpawnBatch {
 impl SpawnBatch {
   fn spawn(&self, create: impl FnMut(ActorInit) -> Address) {
     let addresses = self.actors.iter().cloned().map(create).collect();
-    self.reply.send(addresses).ok().expect("publish fraktor actors");
+    self.reply.send(addresses).expect("publish fraktor actors");
   }
 }
 

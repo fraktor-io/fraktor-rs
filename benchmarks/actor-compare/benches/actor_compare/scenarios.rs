@@ -9,7 +9,7 @@ use std::{
   time::Duration,
 };
 
-use criterion::{black_box, Bencher};
+use criterion::black_box;
 
 use super::protocol::{await_reply, ActorInit, Address, Backend, Batch, Rally, Receipt, Tally, Work};
 
@@ -18,6 +18,12 @@ pub(super) const MESSAGES: usize = 10_000;
 pub(super) const ACTORS: usize = 1_000;
 pub(super) const PAIR_ROUNDS: usize = 300;
 const PRODUCERS: usize = 4;
+
+/// Runs a scenario's batch as often as the measurement needs. Set-up and
+/// tear-down of the scenario stay outside of `repeat`.
+pub(super) trait Repeat {
+  fn repeat(&mut self, batch: impl FnMut());
+}
 
 struct RunningActors {
   addresses: Vec<Address>,
@@ -62,14 +68,14 @@ fn snapshot(address: &Address) -> Tally {
   black_box(await_reply(&received, "snapshot"))
 }
 
-pub(super) fn ping_pong(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+pub(super) fn ping_pong(batches: &mut impl Repeat, backend: &mut dyn Backend) {
   let pair = RunningActors::spawn(backend, 2, None);
   let [initiator, responder] = pair.addresses.as_slice() else { unreachable!("expected two actors") };
   assert_eq!(snapshot(initiator), Tally::default());
   assert_eq!(snapshot(responder), Tally::default());
   let (complete, completed) = channel();
   let expected = sequence_tally(ROUNDS);
-  bencher.iter(|| {
+  batches.repeat(|| {
     Rally::start(initiator, responder, black_box(ROUNDS), complete.clone());
     assert_eq!(black_box(await_reply(&completed, "ping-pong")), expected);
     assert_eq!(snapshot(responder), expected);
@@ -78,12 +84,12 @@ pub(super) fn ping_pong(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
 }
 
 /// Runs `PAIRS` ping-pongs of `PAIR_ROUNDS` round trips at the same time.
-pub(super) fn ping_pong_pairs<const PAIRS: usize>(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+pub(super) fn ping_pong_pairs<const PAIRS: usize>(batches: &mut impl Repeat, backend: &mut dyn Backend) {
   let actors = RunningActors::spawn(backend, 2 * PAIRS, None);
   let (complete, completed) = channel();
   let expected = sequence_tally(PAIR_ROUNDS);
   let (pairs, _) = actors.addresses.as_chunks::<2>();
-  bencher.iter(|| {
+  batches.repeat(|| {
     for [initiator, responder] in pairs {
       Rally::start(initiator, responder, black_box(PAIR_ROUNDS), complete.clone());
     }
@@ -99,11 +105,11 @@ pub(super) fn ping_pong_pairs<const PAIRS: usize>(bencher: &mut Bencher<'_>, bac
 
 /// Gives each of `ACTORS` idle actors `MICROS` microseconds of work, one after
 /// the other, and waits for all of them.
-pub(super) fn burst<const ACTORS: usize, const MICROS: u64>(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+pub(super) fn burst<const ACTORS: usize, const MICROS: u64>(batches: &mut impl Repeat, backend: &mut dyn Backend) {
   let actors = RunningActors::spawn(backend, ACTORS, None);
   let (reply, received) = channel();
   let expected = |id| Tally { count: 1, checksum: id };
-  bencher.iter(|| {
+  batches.repeat(|| {
     for address in &actors.addresses {
       address(Work::Busy(black_box(Duration::from_micros(MICROS)), reply.clone()));
     }
@@ -118,20 +124,20 @@ fn tell_range(address: &Address, first: usize, end: usize) {
   }
 }
 
-pub(super) fn tell_throughput(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+pub(super) fn tell_throughput(batches: &mut impl Repeat, backend: &mut dyn Backend) {
   let (complete, completed) = channel();
   let actor = RunningActors::spawn(backend, 1, Some(Batch { size: MESSAGES, complete }));
   let address = &actor.addresses[0];
   assert_eq!(snapshot(address), Tally::default());
   let expected = sequence_tally(MESSAGES);
-  bencher.iter(|| {
+  batches.repeat(|| {
     tell_range(address, 0, MESSAGES);
     assert_eq!(black_box(await_reply(&completed, "tell delivery")), expected);
   });
   actor.stop(|_| Tally::default());
 }
 
-pub(super) fn mpsc_contention(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
+pub(super) fn mpsc_contention(batches: &mut impl Repeat, backend: &mut dyn Backend) {
   let (complete, completed) = channel();
   let actor = RunningActors::spawn(backend, 1, Some(Batch { size: MESSAGES, complete }));
   let address = &actor.addresses[0];
@@ -161,7 +167,7 @@ pub(super) fn mpsc_contention(bencher: &mut Bencher<'_>, backend: &mut dyn Backe
         start
       })
       .collect();
-    bencher.iter(|| {
+    batches.repeat(|| {
       for producer in &producers {
         producer.send(()).expect("start a batch on each producer");
       }
@@ -174,17 +180,22 @@ pub(super) fn mpsc_contention(bencher: &mut Bencher<'_>, backend: &mut dyn Backe
   actor.stop(|_| Tally::default());
 }
 
-pub(super) fn spawn_lifecycle(bencher: &mut Bencher<'_>, backend: &mut dyn Backend) {
-  bencher.iter(|| spawn_lifecycle_batch(backend, ACTORS));
+pub(super) fn spawn_lifecycle(batches: &mut impl Repeat, backend: &mut dyn Backend) {
+  batches.repeat(|| hold_actors(backend, ACTORS, || ()));
 }
 
-pub(super) fn spawn_lifecycle_batch(backend: &mut dyn Backend, count: usize) {
+/// Spawns `count` actors, waits until each has answered one message, runs
+/// `holding` while all of them are idle, and stops them.
+pub(super) fn hold_actors(backend: &mut dyn Backend, count: usize, holding: impl FnOnce()) {
   let expected = |id| Tally { count: 1, checksum: id };
   let actors = RunningActors::spawn(backend, count, None);
-  let (reply, received) = channel();
-  for (id, address) in actors.addresses.iter().enumerate() {
-    address(Work::Probe(black_box(id), reply.clone()));
+  {
+    let (reply, received) = channel();
+    for (id, address) in actors.addresses.iter().enumerate() {
+      address(Work::Probe(black_box(id), reply.clone()));
+    }
+    check_batch(&received, count, "first reply", expected);
   }
-  check_batch(&received, count, "first reply", expected);
+  holding();
   actors.stop(expected);
 }
