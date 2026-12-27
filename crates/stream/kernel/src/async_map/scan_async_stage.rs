@@ -230,23 +230,21 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> InHandler for ScanA
 impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> OutHandler for ScanAsyncHandler<In, Out> {
   /// `onPull` (`Ops.scala:553`); the zero handler emits the zero (`Ops.scala:492-496,501-504`).
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let (phase, current) = self.core.state.with(|state| {
-      let phase = state.phase;
-      if phase == ScanPhase::AwaitingZeroPull {
+    let zero = self.core.state.with(|state| match state.phase {
+      | ScanPhase::AwaitingZeroPull => {
         state.element_handled = true;
         state.phase = ScanPhase::Running;
-      }
-      (phase, state.current.clone())
-    });
-    match phase {
-      | ScanPhase::AwaitingZeroPull => cx.push(OUT, current).map_err(protocol_failure),
-      | ScanPhase::ZeroThenComplete => {
-        cx.push(OUT, current).map_err(protocol_failure)?;
-        cx.complete_stage();
-        Ok(())
+        Some((state.current.clone(), false))
       },
-      | ScanPhase::Running => safe_pull(cx),
+      | ScanPhase::ZeroThenComplete => Some((state.current.clone(), true)),
+      | ScanPhase::Running => None,
+    });
+    let Some((zero, completes)) = zero else { return safe_pull(cx) };
+    cx.push(OUT, zero).map_err(protocol_failure)?;
+    if completes {
+      cx.complete_stage();
     }
+    Ok(())
   }
 }
 
