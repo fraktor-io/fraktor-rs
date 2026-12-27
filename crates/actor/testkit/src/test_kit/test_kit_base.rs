@@ -692,5 +692,5 @@ fn spawn_test_actor(
 ) -> ActorRef {
   let props = TestActor::props(queue);
   let props = if calling_thread { props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID) } else { props };
-  system.system_actor_of(props, name).unwrap_or_else(|error| panic!("the test actor {name} could not start: {error:?}"))
+  system.system_actor_of(props, name).unwrap_or_else(|error| panic!("the test actor {name} could not start: {error}"))
 }
