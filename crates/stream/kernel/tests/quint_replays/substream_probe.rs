@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry},
+  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode, SupervisionStrategyAttribute},
     error::StreamError,
@@ -324,7 +324,7 @@ impl SubstreamProbe {
     (slot, self.next_key)
   }
 
-  fn advance(&mut self, by: Duration) {
+  pub(crate) fn advance(&mut self, by: Duration) {
     self.clock.advance(by);
     self.registry.fire_due(&mut self.graph, EVENTS);
     self.settle();
@@ -432,6 +432,12 @@ impl SubstreamProbe {
   /// How many timers are booked.
   pub(crate) fn booked(&self) -> usize {
     self.registry.queued()
+  }
+
+  /// The numbers of the timers that are booked.
+  pub(crate) fn booked_numbers(&self) -> Vec<u32> {
+    let active = |number: &u32| self.registry.slot(STAGE, TimerKey::new(*number)).is_some_and(|slot| slot.is_active());
+    (0..8).filter(active).collect()
   }
 
   pub(crate) fn observe(&self) -> Observation {
