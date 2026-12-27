@@ -51,7 +51,7 @@ fn a_stage_waits_for_the_cell_of_its_supervisor() {
     // `/system` runs on the internal dispatcher, and it has not handled the `Supervise` yet.
     let supervisor = StreamSupervisor::start(&system).expect("supervisor");
     let stage = source_stage(&supervisor);
-    (system, supervisor.actor_ref().path().clone(), stage)
+    (system, supervisor.actor_ref().path(), stage)
   });
 
   let (_logic, reference) = stage.expect("the supervisor has its cell now");
