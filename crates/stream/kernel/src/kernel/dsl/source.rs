@@ -17,7 +17,7 @@
 //! Reusable stream `Source` blueprint (`Source.single`, `Source.failed`, `Source.fromPublisher`,
 //! `SourceSpec.scala:56-64`).
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{string::String, vec::Vec};
 use core::{fmt, iter};
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
@@ -29,7 +29,7 @@ use super::{
 };
 use crate::kernel::{
   attributes::Attributes,
-  boundary::{Publisher, RetainedPublisher},
+  boundary::Publisher,
   error::StreamError,
   graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
@@ -41,6 +41,10 @@ use crate::kernel::{
   sync::Arc,
   traversal::{Keep, NotUsed, SourceModule},
 };
+
+#[cfg(test)]
+#[path = "source_test.rs"]
+mod tests;
 
 /// A reusable stream producer blueprint emitting elements of type `Out` and materializing `Mat`.
 pub struct Source<Out, Mat = NotUsed> {
@@ -104,17 +108,7 @@ impl<Out: Send + 'static> Source<Out> {
   /// The consumer subscribes to it: the actor of the next stage, or the subscriber of the next sink.
   #[must_use]
   pub fn from_publisher(publisher: Arc<dyn Publisher<Out>>) -> Self {
-    let module = SourceModule::new(move |cx| {
-      let Some(materializer) = cx.env().materializer() else {
-        return Ok((publisher.clone(), NotUsed));
-      };
-      let retained: Box<dyn Publisher<Out>> = Box::new(RetainedPublisher::new(
-        publisher.clone(),
-        materializer.registry_weak(),
-        materializer.shutdown_flag_arc(),
-      ));
-      Ok((Arc::from(retained), NotUsed))
-    });
+    let module = SourceModule::new(move |_| Ok((publisher.clone(), NotUsed)));
     Self { graph: GraphFragment::new(move |builder| Ok(builder.add_source_module(module))) }
   }
 }

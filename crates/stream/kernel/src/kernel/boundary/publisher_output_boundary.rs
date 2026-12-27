@@ -129,7 +129,7 @@ impl InHandler for OutputInHandler {
       }
     });
     if let Some(subscriber) = subscriber {
-      subscriber.on_next(element)?;
+      deliver(&self.state, || subscriber.on_next(element))?;
     }
     pull_on_demand(&self.state, cx)
   }
@@ -145,6 +145,13 @@ impl InHandler for OutputInHandler {
     cx.complete_stage();
     Ok(())
   }
+}
+
+// A subscriber that rejects a signal must be detached before stage failure runs postStop.
+fn deliver(state: &LockCell<OutputState>, signal: impl FnOnce() -> Result<(), StreamError>) -> Result<(), StreamError> {
+  StreamError::catching(signal).flatten().inspect_err(|_| {
+    drop(state.with(|st| mem::replace(&mut st.downstream, Downstream::Cancelled)));
+  })
 }
 
 fn handle_event(
@@ -164,7 +171,7 @@ fn handle_event(
       });
       if let Some(subscriber) = pending {
         let subscription: Box<dyn Subscription> = Box::new(BoundarySubscription { to_island });
-        subscriber.on_subscribe(Arc::from(subscription))?;
+        deliver(state, || subscriber.on_subscribe(Arc::from(subscription)))?;
       }
       Ok(())
     },
@@ -214,8 +221,8 @@ fn end(state: &Arc<LockCell<OutputState>>, reason: Option<StreamError>) -> Resul
 
 fn refuse(subscriber: &ErasedSubscriber, reason: Option<StreamError>) -> Result<(), StreamError> {
   let cancelled: Box<dyn Subscription> = Box::new(NoopSubscription);
-  let subscribed = StreamError::catching(|| subscriber.on_subscribe(Arc::from(cancelled))).flatten();
-  subscribed.and(finish(subscriber, reason))
+  subscriber.on_subscribe(Arc::from(cancelled))?;
+  finish(subscriber, reason)
 }
 
 fn finish(subscriber: &ErasedSubscriber, reason: Option<StreamError>) -> Result<(), StreamError> {

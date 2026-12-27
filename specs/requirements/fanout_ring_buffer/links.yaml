@@ -9,6 +9,8 @@ quint:
   - init
   - step
   - idle
+  - idleAs
+  - removeSubscriber
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -49,22 +51,31 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/ResizableMultiReaderRingBuffer.scala:89-125
   SCN-SFB-002:
     quint_runs:
+    - fanoutRejectedDeliveryKeepsPeerTest
+    - fanoutLastReaderRejectsTest
     - fanoutPartialCancelAndLateSubscriberTest
     - fanoutBothCursorsDrainAndLateSubWhileNonEmptyTest
     quint_invariants:
+    - rejectedReaderRemoved
+    - survivingReaderAdvances
     - partialCancelKeepsRemainingAlive
     - lateSubscriberReceivesTerminalSignal
     quint_actions:
+    - fanoutRejectNext
     - fanoutSubscribe
     - fanoutCancelSub
     - fanoutUpstreamComplete
     - fanoutCompleteAfterDrain
     mbt_replays:
+    - mbt-replays/stream-fanout-rejection.json
     - mbt-replays/stream-fanout-ring-buffer.json
     rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_replays_all_runs
     - crates/stream/kernel/tests/fanout_ring_buffer_mbt_test.rs::fanout_ring_buffer_runs_replay
     - crates/stream/testkit/tests/fanout_publisher_behavior_spec.rs::keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
     pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:134-142
+    - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:262-279
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:59-81
     - stream/src/main/scala/org/apache/pekko/stream/impl/FanoutPublisherBridgeStage.scala:123-127
   SCN-SFB-003:
@@ -124,6 +135,24 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:205-220
     - stream/src/main/scala/org/apache/pekko/stream/impl/SubscriberManagement.scala:235-248
 negative_control_runs:
+  bugSurvivorStalledTest:
+    ears_ids:
+    - EARS-SFB-005
+    breaks:
+    - survivingReaderAdvances
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
+  bugRejectedReaderKeptTest:
+    ears_ids:
+    - EARS-SFB-005
+    breaks:
+    - rejectedReaderRemoved
+    mbt_replays:
+    - mbt-replays/stream-fanout-rejection-mutants.json
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/fanout_rejection_mbt_test.rs::fanout_rejection_rejects_broken_traces
   bugFanoutDeliveryDuringSubscribeTest:
     ears_ids:
     - EARS-SFB-007

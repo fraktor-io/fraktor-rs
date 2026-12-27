@@ -20,14 +20,14 @@ use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
 use core::{any::Any, mem};
 
 use super::{
-  mat_value_stack::MatValueStack, pending_islands::PendingIslands, phase_island::PhaseIsland,
-  traversal_wiring::TraversalWiring, wire_end::WireEnd, MatValue, Traversal, TraversalStep,
+  mat_value_stack::MatValueStack, pending_islands::PendingIslands, pending_subscriptions::PendingSubscriptions,
+  phase_island::PhaseIsland, traversal_wiring::TraversalWiring, wire_end::WireEnd, MatValue, Traversal, TraversalStep,
 };
 use crate::{
   async_time::SharedClock,
   kernel::{
     attributes::{Attributes, InputBufferAttribute},
-    boundary::{IslandInputBoundary, IslandOutputBoundary, Publisher, PublisherOutputBoundary},
+    boundary::{IslandInputBoundary, IslandOutputBoundary, Publisher, PublisherOutputBoundary, RetainedPublisher},
     error::StreamError,
     interpreter::GraphInterpreter,
     stage::{CreateContext, MaterializationEnv, StageLogic},
@@ -50,6 +50,7 @@ pub(crate) struct MaterializedTraversal {
   pub(crate) empty_default_island: bool,
   pub(crate) cross_island_wire_count: usize,
   pub(crate) value: MatValue,
+  pub(crate) subscriptions: PendingSubscriptions,
 }
 
 struct Visit {
@@ -86,6 +87,7 @@ impl MaterializedTraversal {
     let wiring = TraversalWiring::of(traversal)?;
     let pending = PendingIslands::new(wiring.islands.len(), env, clock);
     let defaults = env.defaults().map_or_else(Attributes::none, Clone::clone);
+    let subscriptions = PendingSubscriptions::new();
     let mut visit = Visit {
       attributes: vec![defaults.and(attributes)],
       entered: vec![defaults.and(root_attributes).and(attributes)],
@@ -96,11 +98,12 @@ impl MaterializedTraversal {
       values: MatValueStack::default(),
     };
     let value = match visit.run(traversal, &wiring, &pending).and_then(|value| {
-      visit.connect_boundaries(&wiring)?;
+      visit.connect_boundaries(&wiring, env, &subscriptions)?;
       Ok(value)
     }) {
       | Ok(value) => value,
       | Err(err) => {
+        subscriptions.abort(&err);
         visit.abort_all(&err);
         return Err(err);
       },
@@ -129,7 +132,13 @@ impl MaterializedTraversal {
         },
       );
     }
-    Ok(Self { islands, empty_default_island, cross_island_wire_count: wiring.cross_island_wire_count(), value })
+    Ok(Self {
+      subscriptions,
+      islands,
+      empty_default_island,
+      cross_island_wire_count: wiring.cross_island_wire_count(),
+      value,
+    })
   }
 }
 
@@ -232,7 +241,17 @@ impl Visit {
   /// Bridges each wire that leaves an island (`createPublisher`, `takePublisher`): by an output and an
   /// input boundary between two actors, by one boundary next to a source or sink module, and by a
   /// direct subscription between two modules.
-  fn connect_boundaries(&mut self, wiring: &TraversalWiring) -> Result<(), StreamError> {
+  fn connect_boundaries(
+    &mut self,
+    wiring: &TraversalWiring,
+    env: &MaterializationEnv,
+    subscriptions: &PendingSubscriptions,
+  ) -> Result<(), StreamError> {
+    for publisher in self.sources.values_mut() {
+      let retained: Box<dyn Publisher<Box<dyn Any + Send>>> =
+        Box::new(RetainedPublisher::new(publisher.clone(), env.materializer(), subscriptions.tracker()));
+      *publisher = Arc::from(retained);
+    }
     for wire in &wiring.boundary_wires {
       match (wire.from, wire.to) {
         | (WireEnd::Stage { island: from, connection: out }, WireEnd::Stage { island: to, connection }) => {
