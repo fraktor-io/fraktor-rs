@@ -6556,10 +6556,16 @@
     "scope": "Real actors, for every pair of batch sizes from none to three events: the batch writes, the snapshot requests (answered by the store that refuses them), the queries of both contexts, the plugin ids, and what RecoveryContext refuses during a replay and allows on RecoveryCompleted. A snapshot store that accepts requests is not covered here."
   },
   "persistence-classic-failure-hooks": {
+    "mbt": [
+      "persistence-panicking-hooks"
+    ],
     "pbt": [
       "crates/persistence/kernel/tests/classic_eventsourced_spec/context_operations_test.rs#classic_failure_hooks_run_before_the_actor_stops"
     ],
-    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops."
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt#invariant"
+    ],
+    "scope": "Real actors, for one to four stored events and every place of the unreadable one: a failed write and a failed replay call their hook with the event, and the actor then stops. Real actors follow the contract when an event, RecoveryCompleted, or the hook of a replay success, a failed recovery or a failed write panics under a supervisor that resumes (#3196)."
   },
   "persistence-eventsourced-mode": {
     "lean": [

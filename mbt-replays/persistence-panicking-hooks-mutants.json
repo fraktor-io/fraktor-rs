@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/persistence_panicking_hooks_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/panicking_hooks_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "panicking_hooks_mbt_test::persistent_actors_reject_each_broken_settlement"
+}
