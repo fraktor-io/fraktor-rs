@@ -50,10 +50,18 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
+use crate::mbt_support_test::{assert_rejects_mutants, replay_cached_runs, replay_mbt, Mutant};
 
 const SPEC: &str =
   concat!(env!("CARGO_MANIFEST_DIR"), "/specs/interface/unfold_resource_detached_cleanup_contract.qnt");
+
+/// The runs with their number of states.
+const RUNS: &[(&str, usize)] = &[
+  ("cancelAndWakeUnderLockClosesWithoutReentrancyTest", 5),
+  ("cancelAndSystemDropStillClosesTest", 5),
+  ("restsAfterTheWakeTest", 6),
+  ("restsAfterTheSystemDropTest", 6),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,6 +264,8 @@ impl ReplayDriver for CleanupDriver {
           thread::sleep(dilated(Duration::from_millis(2)));
         }
       },
+      // The stage has stopped and the read is over: nothing is done, and the state is compared again.
+      | "Idle" => {},
       | other => panic!("unknown action {other}"),
     }
     Ok(())
@@ -293,8 +303,13 @@ impl State<CleanupDriver> for Observation {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn unfold_resource_detached_cleanup_replays_all_runs() {
-  let runs = [("cancelAndWakeUnderLockClosesWithoutReentrancyTest", 5), ("cancelAndSystemDropStillClosesTest", 5)];
-  replay_mbt(SPEC, &runs, CleanupDriver::default);
+  replay_mbt(SPEC, RUNS, CleanupDriver::default);
+}
+
+/// The same from the cached traces, which need no quint, so that a plain `cargo test` notices a divergence.
+#[test]
+fn unfold_resource_detached_cleanup_follows_the_cached_runs() {
+  replay_cached_runs("unfold_resource_detached_cleanup_contract", RUNS, CleanupDriver::default);
 }
 
 #[test]
