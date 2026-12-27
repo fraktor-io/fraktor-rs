@@ -2,7 +2,6 @@
 
 use std::num::NonZeroUsize;
 
-use fraktor_actor_adaptor_tokio::TokioSpawner;
 use tokio::runtime::{Builder, Runtime};
 
 use super::{
@@ -17,7 +16,7 @@ pub(super) type BackendFactory = fn(&Runtime) -> Box<dyn Backend>;
 /// The implementations compared, each on one stream-processing worker.
 pub(super) const BACKENDS: [(&str, BackendFactory); 4] = [
   ("fraktor_stream_std", |_| Box::new(FraktorStream::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
-  ("fraktor_stream_tokio", |rt| Box::new(FraktorStream::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
+  ("fraktor_stream_tokio", |rt| Box::new(FraktorStream::new(Executor::Tokio(rt.handle().clone())))),
   ("tokio_stream_futures", |rt| Box::new(TokioStreamFutures(rt.handle().clone()))),
   ("actix_stream_handler", |_| Box::new(Actix::new())),
 ];

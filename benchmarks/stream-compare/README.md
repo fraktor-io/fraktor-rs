@@ -11,7 +11,7 @@ No baseline figures are published here yet. A [scheduled workflow](#scheduled-wo
 | Implementation | What runs the stream |
 | --- | --- |
 | `fraktor_stream_std` | `fraktor-stream-kernel`, materialized by `SystemMaterializer` on a default dispatcher with `ForkJoinExecutorFactory::new(1)`. |
-| `fraktor_stream_tokio` | The same graphs with `TokioSpawner` wired into the default dispatcher, on a Tokio runtime with 1 worker. |
+| `fraktor_stream_tokio` | The same graphs with `TokioDispatcherExecutorFactory` as the executor of the default dispatcher, on a Tokio runtime with 1 worker. |
 | `tokio_stream_futures` | `futures-util` combinators, `tokio_stream::wrappers::ReceiverStream` and bounded `tokio::sync::mpsc` channels, folded in a task on a Tokio runtime with 1 worker. |
 | `actix_stream_handler` | The same streams, folded by an actor through `actix::StreamHandler` on 1 Arbiter. The tasks that feed it run on the same Arbiter. |
 

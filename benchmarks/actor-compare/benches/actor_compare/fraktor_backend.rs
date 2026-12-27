@@ -3,7 +3,6 @@
 use std::{
   num::NonZeroUsize,
   sync::{
-    atomic::{AtomicBool, Ordering},
     mpsc::{channel, Sender},
     Arc,
   },
@@ -11,7 +10,7 @@ use std::{
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
-use fraktor_actor_adaptor_tokio::TokioSpawner;
+use fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
@@ -22,44 +21,14 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, TaskSpawner};
+use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_actor_typed::{
   actor_system::ActorSystem as TypedActorSystem,
   behavior::{Behavior, Behaviors},
 };
+use tokio::runtime::Handle;
 
 use super::protocol::{await_reply, ActorInit, Address, Backend, Work, Worker, TIMEOUT};
-
-struct TokioDispatcherFactory(TokioSpawner);
-
-struct TokioDispatcher {
-  tasks:  TokioSpawner,
-  closed: AtomicBool,
-}
-
-impl DispatcherExecutor for TokioDispatcher {
-  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
-    if self.closed.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task).into());
-    }
-    drop(self.tasks.spawn(async move { task.run() }));
-    Ok(())
-  }
-
-  fn shutdown(&self) {
-    self.closed.store(true, Ordering::Release);
-  }
-}
-
-impl DispatcherExecutorFactory for TokioDispatcherFactory {
-  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(TokioDispatcher { tasks: self.0.clone(), closed: AtomicBool::new(false) })
-  }
-
-  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.create(name)
-  }
-}
 
 /// What runs the default dispatcher's mailboxes.
 pub(super) enum Executor {
@@ -67,13 +36,13 @@ pub(super) enum Executor {
   ForkJoin(NonZeroUsize),
   /// A `ThreadPoolExecutor` of this many threads.
   ThreadPool(NonZeroUsize),
-  /// Tasks spawned on a Tokio runtime.
-  Tokio(TokioSpawner),
+  /// One worker for each worker thread of a Tokio runtime.
+  Tokio(Handle),
 }
 
 fn setup(executor: Executor) -> ActorSystemSetup {
   let dispatcher: Arc<dyn DispatcherExecutorFactory> = match executor {
-    | Executor::Tokio(spawner) => Arc::new(TokioDispatcherFactory(spawner)),
+    | Executor::Tokio(runtime) => Arc::new(TokioDispatcherExecutorFactory::new(&runtime)),
     | Executor::ForkJoin(threads) => Arc::new(ForkJoinExecutorFactory::new(threads)),
     | Executor::ThreadPool(threads) => Arc::new(ThreadPoolExecutorFactory::new(threads)),
   };
@@ -83,7 +52,7 @@ fn setup(executor: Executor) -> ActorSystemSetup {
 
 struct SpawnBatch {
   actors: Vec<ActorInit>,
-  reply:  Sender<Vec<Address>>,
+  reply: Sender<Vec<Address>>,
 }
 
 impl SpawnBatch {

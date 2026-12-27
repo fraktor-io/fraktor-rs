@@ -7,7 +7,6 @@ use std::{
 };
 
 use criterion::{Bencher, BenchmarkId, Criterion, SamplingMode, Throughput};
-use fraktor_actor_adaptor_tokio::TokioSpawner;
 use tokio::runtime::Runtime;
 
 mod actix_backend;
@@ -52,7 +51,7 @@ const THREADED_BACKENDS: [(&str, ThreadedBackendFactory); 6] = [
   ("fraktor_classic_thread_pool", |_, threads| Box::new(FraktorClassic::new(Executor::ThreadPool(threads)))),
   ("fraktor_classic_std", |_, threads| Box::new(FraktorClassic::new(Executor::ForkJoin(threads)))),
   ("fraktor_typed_std", |_, threads| Box::new(FraktorTyped::new(Executor::ForkJoin(threads)))),
-  ("fraktor_classic_tokio", |rt, _| Box::new(FraktorClassic::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
+  ("fraktor_classic_tokio", |rt, _| Box::new(FraktorClassic::new(Executor::Tokio(rt.handle().clone())))),
   ("actix", |_, threads| Box::new(Actix::new(threads))),
   ("ractor", |rt, _| Box::new(Ractor(rt.handle().clone()))),
 ];

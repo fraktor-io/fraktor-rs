@@ -2,7 +2,6 @@
 
 use std::num::NonZeroUsize;
 
-use fraktor_actor_adaptor_tokio::TokioSpawner;
 use tokio::runtime::{Builder, Runtime};
 
 use super::{
@@ -20,8 +19,8 @@ pub(super) type BackendFactory = fn(&Runtime) -> Box<dyn Backend>;
 pub(super) const BACKENDS: [(&str, BackendFactory); 8] = [
   ("fraktor_classic_std", |_| Box::new(FraktorClassic::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
   ("fraktor_typed_std", |_| Box::new(FraktorTyped::new(Executor::ForkJoin(NonZeroUsize::MIN)))),
-  ("fraktor_classic_tokio", |rt| Box::new(FraktorClassic::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
-  ("fraktor_typed_tokio", |rt| Box::new(FraktorTyped::new(Executor::Tokio(TokioSpawner::new(rt.handle()))))),
+  ("fraktor_classic_tokio", |rt| Box::new(FraktorClassic::new(Executor::Tokio(rt.handle().clone())))),
+  ("fraktor_typed_tokio", |rt| Box::new(FraktorTyped::new(Executor::Tokio(rt.handle().clone())))),
   ("actix", |_| Box::new(Actix::new(NonZeroUsize::MIN))),
   ("ractor", |rt| Box::new(Ractor(rt.handle().clone()))),
   ("kameo", |_| Box::new(Kameo)),

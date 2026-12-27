@@ -3,23 +3,17 @@
 use std::{
   marker::PhantomData,
   num::NonZeroUsize,
-  sync::{
-    atomic::{AtomicBool, Ordering},
-    mpsc::Sender,
-    Arc,
-  },
+  sync::{mpsc::Sender, Arc},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
-use fraktor_actor_adaptor_tokio::TokioSpawner;
+use fraktor_actor_adaptor_tokio::dispatcher::TokioDispatcherExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, TaskSpawner,
-};
+use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_stream_kernel::{
   async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   async_time::FlowWithContext,
@@ -38,54 +32,24 @@ use fraktor_stream_kernel::{
     traversal::{Keep, NotUsed},
   },
 };
+use tokio::runtime::Handle;
 
 use super::protocol::{
   keep, scale, transform, Absorb, Backend, Inlet, Tally, Workload, AGGREGATE_BUFFER, BATCH_MAX, BUFFER, ELEMENTS,
   PARALLELISM, TIMEOUT,
 };
 
-struct TokioDispatcherFactory(TokioSpawner);
-
-struct TokioDispatcher {
-  tasks:  TokioSpawner,
-  closed: AtomicBool,
-}
-
-impl DispatcherExecutor for TokioDispatcher {
-  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
-    if self.closed.load(Ordering::Acquire) {
-      return Err(RejectedExecution::new(task).into());
-    }
-    drop(self.tasks.spawn(async move { task.run() }));
-    Ok(())
-  }
-
-  fn shutdown(&self) {
-    self.closed.store(true, Ordering::Release);
-  }
-}
-
-impl DispatcherExecutorFactory for TokioDispatcherFactory {
-  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(TokioDispatcher { tasks: self.0.clone(), closed: AtomicBool::new(false) })
-  }
-
-  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    self.create(name)
-  }
-}
-
 /// What runs the default dispatcher's mailboxes, and with them the stream's actors.
 pub(super) enum Executor {
   /// A `ForkJoinExecutor` of this many threads, as the std default dispatcher.
   ForkJoin(NonZeroUsize),
-  /// Tasks spawned on a Tokio runtime.
-  Tokio(TokioSpawner),
+  /// One worker for each worker thread of a Tokio runtime.
+  Tokio(Handle),
 }
 
 fn setup(executor: Executor) -> ActorSystemSetup {
   let dispatcher: Arc<dyn DispatcherExecutorFactory> = match executor {
-    | Executor::Tokio(spawner) => Arc::new(TokioDispatcherFactory(spawner)),
+    | Executor::Tokio(runtime) => Arc::new(TokioDispatcherExecutorFactory::new(&runtime)),
     | Executor::ForkJoin(threads) => Arc::new(ForkJoinExecutorFactory::new(threads)),
   };
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, dispatcher, Throughput::new(5));
@@ -123,14 +87,16 @@ impl<S: SourceStage, T: 'static> GraphStage for SourceGraph<S, T> {
 
 fn source<T: Send + 'static, S: SourceStage>(stage: S) -> Source<T, S::Mat>
 where
-  S::Mat: Send + 'static, {
+  S::Mat: Send + 'static,
+{
   Source::from_graph(GraphFragment::from_stage(SourceGraph(stage, PhantomData)))
 }
 
 fn flow<S: TypedFlowStage>(stage: S) -> Flow<S::In, S::Out, S::Mat>
 where
   S::In: Send + 'static,
-  S::Out: Send + 'static, {
+  S::Out: Send + 'static,
+{
   Flow::from_graph(GraphFlow::from_flow_stage(stage))
 }
 
@@ -218,7 +184,7 @@ impl Drop for Queue {
 }
 
 pub(super) struct FraktorStream {
-  system:       ActorSystem,
+  system: ActorSystem,
   materializer: StreamMaterializer,
 }
 
