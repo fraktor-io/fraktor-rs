@@ -3111,6 +3111,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::compare_to(&sel
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::downgrade(&self) -> WeakActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::for_remote_path(path: ActorPath) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::has_mailbox_messages(&self) -> bool	persistence-plugin-termination
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_empty_local(&self) -> bool	remote-actor-ref-resolve-cache
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_local(&self) -> bool	remote-actor-ref-resolve-cache

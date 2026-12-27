@@ -466,8 +466,11 @@ impl ActorRef {
   }
 
   /// Returns whether this handle's mailbox currently holds any pending normal
-  /// messages.
-  pub(crate) fn has_mailbox_messages(&self) -> bool {
+  /// messages. The message that the actor is processing is not among them, and
+  /// a handle without a mailbox, such as a remote one, answers `false`.
+  ///
+  /// Mirrors `Cell.hasMessages` (`ActorCell.scala:350-354`).
+  pub fn has_mailbox_messages(&self) -> bool {
     self.mailbox_endpoint().is_some_and(|mailbox| mailbox.has_messages())
   }
 

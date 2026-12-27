@@ -2,7 +2,7 @@
 // spec-kind: interface
 // spec-version: 0.2.0
 //
-// A plugin starts calls in mailbox order. Completion may overtake an older call.
+// A plugin starts calls in mailbox order, and shutdown waits for every queued call in any order. Completion may overtake an older call.
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:409-424, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-55, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:135-138
 // spec: persistence/src/test/scala/org/apache/pekko/persistence/LoadPluginSpec.scala:61-72
@@ -12,7 +12,7 @@ module persistence_plugin_termination_contract {
   pure val CALL_IDS = Set(1, 2)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381
-  type SystemPhase = Running | MailboxFull | WaitingForSpace | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Discarding | Terminated
+  type SystemPhase = Running | MailboxFull | WaitingForSpace | PriorityMailbox | MarkerAhead | StartingPlugin | WaitingForFactory | StoppingUser | DrainingPlugins | Discarding | Terminated
 
   // fraktor-added: observations at the mailbox, store entry and return.
   type CallStatus = Idle | Queued | Started | TimedOut | Cleaning | Completed | Rejected | FailureQueued | StoreStopped | Discarded
@@ -22,6 +22,7 @@ module persistence_plugin_termination_contract {
 
   // fraktor-added: replay labels.
   type Action = Init | SubmitCall({ id: int }) | StartCall({ id: int }) | CompleteCall({ id: int })
+    | FillPriorityMailbox | StopWithPriorityMailbox | DispatchPastMarker
     | FillMailbox | StopWithFullMailbox | DispatchQueued | RejectFullStart({ panics: bool })
     | QueueDuringStartup | StopDuringStartup | FactoryReady | FactoryFailed({ panics: bool })
     | RetryCleanup | QueueFailureBeforeStop | StopBeforeFailure | RetainDeadLetter | EndWithRetainedLetter
@@ -195,9 +196,32 @@ module persistence_plugin_termination_contract {
     lastAction' = DispatchQueued,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:804-810
+  // fraktor-added: a stable priority queue ranks the identity request ahead of both storage requests.
+  action fillPriorityMailbox = all {
+    state == initial,
+    state' = { ...state, phase: PriorityMailbox, calls: Map(1 -> Queued, 2 -> Queued), submittedOrder: [1, 2] },
+    lastAction' = FillPriorityMailbox,
+  }
+
+  // fraktor-added: the marker is sent last and is the next envelope that the plugin takes.
+  action stopWithPriorityMailbox = all {
+    state.phase == PriorityMailbox,
+    state' = { ...state, phase: MarkerAhead }, lastAction' = StopWithPriorityMailbox,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:350-354
+  // fraktor-added: a marker that finds messages in the mailbox leaves admission open and is sent again.
+  // Only a marker that finds it empty seals the prefix, whatever order the mailbox has.
+  action dispatchPastMarker = all {
+    state.phase == MarkerAhead,
+    state' = { ...state, phase: DrainingPlugins, calls: Map(1 -> Started, 2 -> Started), startedOrder: [1, 2] },
+    lastAction' = DispatchPastMarker,
+  }
+
   // fraktor-added: death watch settles the barrier if construction fails before the first dequeue.
   action rejectFullStart(panics: bool): bool = all {
-    state.phase == WaitingForSpace,
+    state.phase.in(Set(WaitingForSpace, MarkerAhead)),
     state' = { ...state, phase: Terminated, calls: Map(1 -> Rejected, 2 -> Rejected) },
     lastAction' = RejectFullStart({ panics: panics }),
   }
@@ -206,6 +230,7 @@ module persistence_plugin_termination_contract {
   action step: bool = any {
     nondet i = CALL_IDS.oneOf()
     any { submitCall(i), startCall(i), completeCall(i), rejectLateCall(i) },
+    fillPriorityMailbox, stopWithPriorityMailbox, dispatchPastMarker,
     fillMailbox, stopWithFullMailbox, dispatchQueued, rejectFullStart(false), rejectFullStart(true),
     retryCleanup, queueFailureBeforeStop, stopBeforeFailure, retainDeadLetter, endWithRetainedLetter,
     queueDuringStartup, stopDuringStartup, factoryReady, factoryFailed(false), factoryFailed(true),
@@ -261,6 +286,24 @@ module persistence_plugin_termination_contract {
     .then(completeCall(2)).then(completeCall(1))
     .then(all { state' = state, lastAction' = FinishSystemTerminate })
     .expect(drained(state) and state.phase == DrainingPlugins)
+
+  // fraktor-added: a marker that overtakes both requests must not close admission.
+  run priorityMailboxDrainTest = init.then(fillPriorityMailbox).then(stopWithPriorityMailbox).then(dispatchPastMarker)
+    .then(completeCall(2)).expect(invariant and not(drained(state)))
+    .then(completeCall(1)).then(finishSystemTerminate).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a refused constructor retires the marker of a priority mailbox.
+  run priorityMailboxFailedStartTest = init.then(fillPriorityMailbox).then(stopWithPriorityMailbox)
+    .then(rejectFullStart(false)).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: a panicking constructor retires it as well.
+  run priorityMailboxPanicTest = init.then(fillPriorityMailbox).then(stopWithPriorityMailbox)
+    .then(rejectFullStart(true)).expect(invariant and state.phase == Terminated)
+
+  // fraktor-added: negative control for closing admission at a marker that overtook both requests.
+  run overtakenRequestsTest = init.then(fillPriorityMailbox).then(stopWithPriorityMailbox)
+    .then(all { state' = { ...state, phase: Terminated }, lastAction' = DispatchPastMarker })
+    .expect(not(terminationLosesNoAcceptedCall))
 
   // fraktor-added: stop with the failure still queued and keep the dead letter through termination.
   run discardQueuedFailureTest = init.then(submitCall(1)).then(startCall(1)).then(queueFailureBeforeStop)
