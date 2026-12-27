@@ -2584,6 +2584,171 @@ def actor.selection_anchor.SelectionAnchor.for_unparseable
   : Result actor.selection_anchor.SelectionAnchor := do
   ok actor.selection_anchor.SelectionAnchor.DeadLetters
 
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCloneClone.clone
+  (self : actor.selection_element_verdict.SelectionElementVerdict) :
+  Result actor.selection_element_verdict.SelectionElementVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCloneClone
+  : core.clone.Clone actor.selection_element_verdict.SelectionElementVerdict
+  := {
+  clone :=
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreMarkerCopy
+  : core.marker.Copy actor.selection_element_verdict.SelectionElementVerdict
+  := {
+  cloneInst :=
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:22-28:27
+    Visibility: public -/
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreFmtDebug.fmt
+  (self : actor.selection_element_verdict.SelectionElementVerdict)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | actor.selection_element_verdict.SelectionElementVerdict.Name =>
+    core.fmt.Formatter.write_str f (toStr "Name")
+  | actor.selection_element_verdict.SelectionElementVerdict.InvalidUid =>
+    core.fmt.Formatter.write_str f (toStr "InvalidUid")
+  | actor.selection_element_verdict.SelectionElementVerdict.PathSeparator =>
+    core.fmt.Formatter.write_str f (toStr "PathSeparator")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:22-28:27 -/
+@[reducible]
+def actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreFmtDebug
+  : core.fmt.Debug actor.selection_element_verdict.SelectionElementVerdict := {
+  fmt :=
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict> for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:29-28:38
+    Visibility: public -/
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpPartialEqSelectionElementVerdict.eq
+  (self : actor.selection_element_verdict.SelectionElementVerdict)
+  (other : actor.selection_element_verdict.SelectionElementVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict> for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:29-28:38 -/
+@[reducible]
+impl_def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpPartialEqSelectionElementVerdict
+  : core.cmp.PartialEq actor.selection_element_verdict.SelectionElementVerdict
+  actor.selection_element_verdict.SelectionElementVerdict := {
+  eq :=
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpPartialEqSelectionElementVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpPartialEqSelectionElementVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:29-28:38 -/
+@[reducible]
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.selection_element_verdict.SelectionElementVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:40-28:42 -/
+@[reducible]
+impl_def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq actor.selection_element_verdict.SelectionElementVerdict := {
+  partialEqInst :=
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpPartialEqSelectionElementVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::hash]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:44-28:48
+    Visibility: public -/
+def
+  actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreHashHash.hash
+  {__H : Type _} (corehashHasherInst : core.hash.Hasher __H)
+  (self : actor.selection_element_verdict.SelectionElementVerdict)
+  (state : __H) :
+  Result __H
+  := do
+  let self1 := read_discriminant self
+  Isize.Insts.CoreHashHash.hash corehashHasherInst self1 state
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::selection_element_verdict::{impl core::hash::Hash for fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 28:44-28:48 -/
+@[reducible]
+def actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreHashHash
+  : core.hash.Hash actor.selection_element_verdict.SelectionElementVerdict := {
+  hash := fun {H : Type} (corehashHasherInst : core.hash.Hasher H) =>
+    actor.selection_element_verdict.SelectionElementVerdict.Insts.CoreHashHash.hash
+    corehashHasherInst
+}
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::for_lookup]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 45:2-51:3
+    Visibility: public -/
+def actor.selection_element_verdict.SelectionElementVerdict.for_lookup
+  (uid_is_readable : Bool) :
+  Result actor.selection_element_verdict.SelectionElementVerdict
+  := do
+  if uid_is_readable
+  then ok actor.selection_element_verdict.SelectionElementVerdict.Name
+  else ok actor.selection_element_verdict.SelectionElementVerdict.InvalidUid
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::for_received_path]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 59:2-67:3
+    Visibility: public -/
+def actor.selection_element_verdict.SelectionElementVerdict.for_received_path
+  (uid_is_readable : Bool) (has_separator : Bool) :
+  Result actor.selection_element_verdict.SelectionElementVerdict
+  := do
+  if uid_is_readable
+  then
+    if has_separator
+    then
+      ok actor.selection_element_verdict.SelectionElementVerdict.PathSeparator
+    else ok actor.selection_element_verdict.SelectionElementVerdict.Name
+  else ok actor.selection_element_verdict.SelectionElementVerdict.InvalidUid
+
+/-- [fraktor_actor_kernel_domain::actor::selection_element_verdict::{fraktor_actor_kernel_domain::actor::selection_element_verdict::SelectionElementVerdict}::for_told_path]:
+    Source: 'crates/actor/kernel-domain/src/actor/selection_element_verdict.rs', lines 76:2-82:3
+    Visibility: public -/
+def actor.selection_element_verdict.SelectionElementVerdict.for_told_path
+  (has_separator : Bool) :
+  Result actor.selection_element_verdict.SelectionElementVerdict
+  := do
+  if has_separator
+  then ok actor.selection_element_verdict.SelectionElementVerdict.PathSeparator
+  else ok actor.selection_element_verdict.SelectionElementVerdict.Name
+
 /-- [fraktor_actor_kernel_domain::actor::setting_retention::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_retention::SettingRetention}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/setting_retention.rs', lines 30:9-30:14
     Visibility: public -/
