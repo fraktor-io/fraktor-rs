@@ -67,6 +67,7 @@ mod cancel_receive_timeout_spec;
 mod classic_actor_system_provider_test;
 mod classic_supervising_typed_spec;
 mod classic_watching_typed_spec;
+mod consistent_hashing_logic_test;
 mod context_ask_delivery_test;
 mod context_ask_failure_test;
 mod context_ask_terminated_test;
