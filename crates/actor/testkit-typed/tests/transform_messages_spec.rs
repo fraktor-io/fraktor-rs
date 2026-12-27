@@ -147,7 +147,9 @@ fn transform_messages_should_be_possible_to_combine_with_inner_timers() {
   let probe_ref = probe.actor_ref().clone();
 
   let behavior = Behaviors::with_timers(move |timers| {
-    timers.start_single_timer("a", String::from("a"), Duration::from_millis(10));
+    timers
+      .start_single_timer("a", String::from("a"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
     let probe_ref = probe_ref.clone();
     Behaviors::receive_message(move |msg: String| {
       probe_ref.tell(msg);
@@ -172,7 +174,9 @@ fn transform_messages_should_be_possible_to_combine_with_outer_timers() {
   let probe_ref = probe.actor_ref().clone();
 
   let behavior = Behaviors::with_timers(move |timers| {
-    timers.start_single_timer("a", String::from("a"), Duration::from_millis(10));
+    timers
+      .start_single_timer("a", String::from("a"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
     let probe_ref = probe_ref.clone();
     Behaviors::receive_message(move |msg: String| {
       probe_ref.tell(msg);

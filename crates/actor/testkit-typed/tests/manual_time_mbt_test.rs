@@ -119,9 +119,9 @@ impl Replay {
     let manual_time = self.manual_time.clone();
     let ticker = self.kit.spawn(Behaviors::with_timers(move |timers| {
       if repeats {
-        timers.start_timer_with_fixed_delay("tick", Command::Tick, delay);
+        timers.start_timer_with_fixed_delay("tick", Command::Tick, delay).expect("the scheduler takes the timer");
       } else {
-        timers.start_single_timer("tick", Command::Tick, delay);
+        timers.start_single_timer("tick", Command::Tick, delay).expect("the scheduler takes the timer");
       }
       let probe = probe.clone();
       let delivered = Arc::clone(&delivered);

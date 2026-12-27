@@ -38,6 +38,7 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -48,7 +49,6 @@ use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 
 use core::mem;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use std::panic;
 const TICK: Duration = Duration::from_millis(10);
 
 struct ManualClock {
@@ -160,7 +160,7 @@ enum Command {
     key: &'static str,
     slot: Arc<AtomicBool>,
   },
-  StartFixedRateCatchingRejection {
+  StartFixedRateKeepingRejection {
     key: &'static str,
     id: i32,
     interval: Duration,
@@ -189,7 +189,7 @@ impl Actor for TimerProbeActor {
     };
     match cmd {
       | Command::StartFixedRate { key, id, interval } => {
-        context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval);
+        context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval)?;
       },
       | Command::StartFixedRateWithInitial { key, id, initial, interval } => {
         context.timers().start_timer_at_fixed_rate_with_initial(
@@ -197,29 +197,27 @@ impl Actor for TimerProbeActor {
           Message::new(Command::Tick(id)),
           initial,
           interval,
-        );
+        )?;
       },
       | Command::StartFixedDelay { key, id, delay } => {
-        context.timers().start_timer_with_fixed_delay(key, Message::new(Command::Tick(id)), delay);
+        context.timers().start_timer_with_fixed_delay(key, Message::new(Command::Tick(id)), delay)?;
       },
       | Command::StartSingle { key, id, timeout } => {
-        context.timers().start_single_timer(key, Message::new(Command::Tick(id)), timeout);
+        context.timers().start_single_timer(key, Message::new(Command::Tick(id)), timeout)?;
       },
       | Command::CancelAll => {
         context.timers().cancel_all();
       },
       | Command::CancelAllAndStartFixedRate { key, id, interval } => {
         context.timers().cancel_all();
-        context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval);
+        context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval)?;
       },
       | Command::QueryActive { key, slot } => {
         slot.store(context.timers().is_timer_active(key), Ordering::Release);
       },
-      | Command::StartFixedRateCatchingRejection { key, id, interval, rejected, active_after } => {
-        let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| {
-          context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval);
-        }));
-        rejected.store(outcome.is_err(), Ordering::Release);
+      | Command::StartFixedRateKeepingRejection { key, id, interval, rejected, active_after } => {
+        let outcome = context.timers().start_timer_at_fixed_rate(key, Message::new(Command::Tick(id)), interval);
+        rejected.store(matches!(outcome, Err(ScheduleError::InvalidPeriod(_))), Ordering::Release);
         active_after.store(context.timers().is_timer_active(key), Ordering::Release);
       },
       | Command::Crash => {
@@ -568,7 +566,7 @@ fn cancel_all_is_idempotent_and_allows_restarting_same_key() {
 
 // Pekko v2.0.0 Timers.scala:249, TimerSchedulerImpl.scala:86-105,
 // LightArrayRevolverScheduler.scala:145 (`checkPeriod`):
-// A zero interval is rejected (panic / IllegalArgumentException) and the prior
+// A zero interval is rejected (`IllegalArgumentException`) and the prior
 // timer for the same key is cancelled before scheduling fails.
 #[test]
 fn start_timer_at_fixed_rate_zero_interval_rejects_and_cancels_prior() {
@@ -605,7 +603,7 @@ fn start_timer_at_fixed_rate_zero_interval_rejection_cancels_prior_without_resta
   let rejected = Arc::new(AtomicBool::new(false));
   let active_after = Arc::new(AtomicBool::new(true));
   actor.tell(
-    Command::StartFixedRateCatchingRejection {
+    Command::StartFixedRateKeepingRejection {
       key: "k",
       id: 2,
       interval: Duration::ZERO,
@@ -618,7 +616,7 @@ fn start_timer_at_fixed_rate_zero_interval_rejection_cancels_prior_without_resta
 
   assert!(rejected.load(Ordering::Acquire), "a zero interval must be rejected");
   assert!(!active_after.load(Ordering::Acquire), "the rejection must have cancelled the prior timer for the key");
-  assert_eq!(starts.load(Ordering::Acquire), 1, "the caught rejection must not restart the actor");
+  assert_eq!(starts.load(Ordering::Acquire), 1, "a rejection that the actor handles must not restart the actor");
   drive_for(&mut system, &clock, Duration::from_millis(300), TICK);
   assert!(take_ticks(&ticks).is_empty(), "prior timer must not fire after zero-interval rejection");
 }

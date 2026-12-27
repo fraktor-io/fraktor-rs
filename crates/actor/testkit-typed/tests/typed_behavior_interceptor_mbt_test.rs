@@ -418,7 +418,9 @@ fn heterogeneous_inner_self_send_and_inner_timers_bypass_outer_interceptor() {
   let probe_ref = probe.actor_ref().clone();
 
   let behavior = Behaviors::with_timers(move |timers| {
-    timers.start_single_timer("tick", String::from("from-timer"), Duration::from_millis(10));
+    timers
+      .start_single_timer("tick", String::from("from-timer"), Duration::from_millis(10))
+      .expect("the scheduler takes the timer");
     let probe_ref = probe_ref.clone();
     Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, msg: String| {
       assert!(ctx.as_erased_context().is_some());

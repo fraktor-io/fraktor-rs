@@ -218,7 +218,7 @@ fn try_setup_try_with_stash_and_try_with_timers_propagate_errors() {
   assert_eq!(err.downcast_ref::<DomainErr>(), Some(&DomainErr { code: 21, detail: "stash_setup" }));
 
   let timer_err = Behaviors::try_with_timers::<u32, _>(|timers| {
-    timers.start_single_timer("k", 1, Duration::from_secs(1));
+    timers.start_single_timer("k", 1, Duration::from_secs(1)).expect("the scheduler takes the timer");
     fail_domain(22, "timer_setup")?;
     Ok(Behaviors::ignore())
   });

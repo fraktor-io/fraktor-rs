@@ -108,7 +108,9 @@ fn under_test(children: Children, schedule_target: ActorRef<u32>) -> Behavior<Co
         | Command::ScheduleOnce => {
           context.schedule_once(Duration::from_secs(1), &schedule_target, 7);
         },
-        | Command::StartTimer(key) => timers.start_single_timer(key, Command::Timeout, Duration::from_secs(1)),
+        | Command::StartTimer(key) => timers
+          .start_single_timer(key, Command::Timeout, Duration::from_secs(1))
+          .expect("the scheduler takes the timer"),
         | Command::CancelTimer(key) => timers.cancel(key),
         | Command::CancelAllTimers => timers.cancel_all(),
         | Command::Timeout => {},

@@ -102,7 +102,9 @@ fn timer_actor(observed: Arc<Mutex<Observed>>) -> Behavior<Command> {
       if let Some(generation) = state.rearm.take() {
         let key = "A";
         state.generations.insert(key, generation);
-        timers.start_timer_with_fixed_delay(key, Command::Tick { key, generation }, DELAY);
+        timers
+          .start_timer_with_fixed_delay(key, Command::Tick { key, generation }, DELAY)
+          .expect("the scheduler takes the timer");
       }
       state.record_active(&timers);
     }
@@ -117,9 +119,9 @@ fn timer_actor(observed: Arc<Mutex<Observed>>) -> Behavior<Command> {
             observed.generations.insert(key, generation);
             let tick = Command::Tick { key, generation };
             if repeat {
-              timers.start_timer_with_fixed_delay(key, tick, DELAY);
+              timers.start_timer_with_fixed_delay(key, tick, DELAY).expect("the scheduler takes the timer");
             } else {
-              timers.start_single_timer(key, tick, DELAY);
+              timers.start_single_timer(key, tick, DELAY).expect("the scheduler takes the timer");
             }
             Behaviors::same()
           },
@@ -159,7 +161,9 @@ fn timer_actor(observed: Arc<Mutex<Observed>>) -> Behavior<Command> {
 fn failing_timer_setup(key: &'static str, generation: u64) -> Behavior<Command> {
   Behaviors::with_timers(move |timers: TimerScheduler<Command>| {
     // The first tick is queued now and the next reservation is still live.
-    timers.start_timer_with_fixed_delay_with_initial(key, Command::Tick { key, generation }, Duration::ZERO, DELAY);
+    timers
+      .start_timer_with_fixed_delay_with_initial(key, Command::Tick { key, generation }, Duration::ZERO, DELAY)
+      .expect("the scheduler takes the timer");
     panic_any(TestError::new("timer factory failed"));
   })
 }
@@ -400,7 +404,7 @@ fn zero_delay_single_timer_is_delivered_when_scheduled_inline() {
   let setup = ActorSystemSetup::empty().with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32));
   let system = ActorSystem::with_setup(
     Behaviors::with_timers(move |timers: TimerScheduler<&'static str>| {
-      timers.start_single_timer("zero", "fired", Duration::ZERO);
+      timers.start_single_timer("zero", "fired", Duration::ZERO).expect("the scheduler takes the timer");
       let delivered_in_actor = Arc::clone(&delivered_in_actor);
       Behaviors::receive_message(move |msg: &'static str| {
         if msg == "fired" {
@@ -424,7 +428,7 @@ fn panicking_child_setup_cancels_repeating_timer_reservation() {
   let guardian: Behavior<()> = Behaviors::setup(|ctx| {
     let _child = ctx.spawn(
       Behaviors::with_timers(|timers: TimerScheduler<&'static str>| {
-        timers.start_timer_with_fixed_delay("leak", "tick", DELAY);
+        timers.start_timer_with_fixed_delay("leak", "tick", DELAY).expect("the scheduler takes the timer");
         panic!("setup failure after starting repeating timer");
       }),
       "failing-child",

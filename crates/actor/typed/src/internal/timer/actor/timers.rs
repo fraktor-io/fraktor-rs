@@ -26,7 +26,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef,
-  actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler},
+  actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler},
 };
 use spin::Mutex;
 
@@ -75,7 +75,7 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     Self { owner, self_ref, scheduler, timers: Mutex::new((TimerGeneration::initial(), Vec::new())) }
   }
 
-  fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) {
+  fn start_timer(&self, key: TimerKey, msg: T, delay: Duration, repeat: Repeat) -> Result<(), ScheduleError> {
     let message_type = (&msg as &dyn Any)
       .downcast_ref::<ErasedTimerPayload>()
       .map_or_else(|| ErasedTimerPayload::unwrapped_type_id(&msg), ErasedTimerPayload::message_type_id);
@@ -125,7 +125,7 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
             .map(|index| timers.1.remove(index))
         };
         drop(removed);
-        panic!("the timer {key:?} could not be scheduled: {error}");
+        return Err(error);
       },
     };
     let (previous, cancel_now) = {
@@ -140,28 +140,41 @@ impl<T: Clone + Send + Sync + 'static> ActorTimers<T> {
     if let Some(task) = cancel_now {
       task.cancel();
     }
+    Ok(())
   }
 }
 
 impl<T: Clone + Send + Sync + 'static> TimerSchedulerImpl<T> for ActorTimers<T> {
-  fn start_single_timer(&self, key: TimerKey, msg: T, delay: Duration) {
-    self.start_timer(key, msg, delay, Repeat::Once);
+  fn start_single_timer(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError> {
+    self.start_timer(key, msg, delay, Repeat::Once)
   }
 
-  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration) {
-    self.start_timer(key, msg, delay, Repeat::FixedDelay(delay));
+  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError> {
+    self.start_timer(key, msg, delay, Repeat::FixedDelay(delay))
   }
 
-  fn start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration) {
-    self.start_timer(key, msg, delay, Repeat::FixedDelay(initial_delay));
+  fn start_timer_with_fixed_delay_with_initial(
+    &self,
+    key: TimerKey,
+    msg: T,
+    initial_delay: Duration,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.start_timer(key, msg, delay, Repeat::FixedDelay(initial_delay))
   }
 
-  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration) {
-    self.start_timer(key, msg, interval, Repeat::FixedRate(interval));
+  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration) -> Result<(), ScheduleError> {
+    self.start_timer(key, msg, interval, Repeat::FixedRate(interval))
   }
 
-  fn start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration) {
-    self.start_timer(key, msg, interval, Repeat::FixedRate(initial_delay));
+  fn start_timer_at_fixed_rate_with_initial(
+    &self,
+    key: TimerKey,
+    msg: T,
+    initial_delay: Duration,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.start_timer(key, msg, interval, Repeat::FixedRate(initial_delay))
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {

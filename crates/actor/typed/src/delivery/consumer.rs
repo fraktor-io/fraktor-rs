@@ -19,7 +19,7 @@
 use alloc::collections::VecDeque;
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{scheduler::ScheduleError, supervision::ActorError};
 use fraktor_actor_typed_domain::{ChunkCollection, DeliveryArrival, DeliveryStash, DeliveryWindow};
 
 use super::{
@@ -94,16 +94,16 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
   }
 
-  pub(super) fn start_retry_timer(&mut self) {
+  pub(super) fn start_retry_timer(&mut self) -> Result<(), ScheduleError> {
     self.retry_interval = self.settings.resend_interval_min;
     self.timers.start_timer_with_fixed_delay(
       RETRY_TIMER_KEY,
       ConsumerController(ConsumerCommand::Retry),
       self.retry_interval,
-    );
+    )
   }
 
-  fn schedule_next_retry(&mut self) {
+  fn schedule_next_retry(&mut self) -> Result<(), ScheduleError> {
     if self.retry_interval < self.settings.resend_interval_max {
       let nanos = self.retry_interval.as_nanos();
       let grown_nanos = nanos.saturating_add(nanos / 2);
@@ -116,15 +116,17 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           RETRY_TIMER_KEY,
           ConsumerController(ConsumerCommand::Retry),
           self.retry_interval,
-        );
+        )?;
       }
     }
+    Ok(())
   }
 
-  fn reset_retry_timer(&mut self) {
+  fn reset_retry_timer(&mut self) -> Result<(), ScheduleError> {
     if self.retry_interval != self.settings.resend_interval_min {
-      self.start_retry_timer();
+      self.start_retry_timer()?;
     }
+    Ok(())
   }
 
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
@@ -139,7 +141,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     match command.0 {
       | ConsumerCommand::Start(destination) => self.start(ctx, destination)?,
       | ConsumerCommand::Register(producer) if self.producer.as_ref() != Some(&producer) => {
-        self.start_retry_timer();
+        self.start_retry_timer()?;
         producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
         self.registering = Some(producer);
         self.resending = false;
@@ -212,7 +214,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if self.in_flight.is_some() {
       return Ok(());
     }
-    self.schedule_next_retry();
+    self.schedule_next_retry()?;
     if let Some(reg) = &self.registering {
       reg.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
     } else if self.resending {
@@ -249,7 +251,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
     if initial_start {
       // ConsumerControllerImpl.scala:151-155, 285: RetryTimer starts fresh upon initial Start.
-      self.start_retry_timer();
+      self.start_retry_timer()?;
     }
     self.deliver_stashed(ctx)?;
     Ok(())
@@ -372,8 +374,8 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   ) -> Result<(), ActorError> {
     if let Some(window) = self.window.collect(envelope.seq_nr, self.settings.flow_control_window) {
       self.advertise(window, self.confirmed, false)?;
+      self.start_retry_timer()?;
       self.window = window;
-      self.start_retry_timer();
     }
     self.resending = false;
     self.received = envelope.seq_nr;
@@ -392,7 +394,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     // Pekko resets the timer before it reads the message, and the timer is not in `State`, so a failure
     // does not undo this (`ConsumerControllerImpl.scala:233-266, 308`).
     if !self.resending {
-      self.reset_retry_timer();
+      self.reset_retry_timer()?;
     }
     let associated = self.producer.as_ref() == Some(&sequenced.producer_controller);
     let registering = self.registering.is_some();
@@ -412,7 +414,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           from_seq_nr: 0,
         }));
         self.stash.clear();
-        self.start_retry_timer();
+        self.start_retry_timer()?;
         self.resending = true;
       },
       | DeliveryArrival::Next => {
@@ -425,7 +427,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           from_seq_nr: expected,
         }));
         self.stash.clear();
-        self.start_retry_timer();
+        self.start_retry_timer()?;
         self.resending = true;
       },
       | DeliveryArrival::RetryRequest => {
@@ -487,7 +489,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       self.advertise(window, seq_nr, false)?;
       if window.through > self.window.through {
         // ConsumerControllerImpl.scala:581: reset interval since Request was just sent.
-        self.start_retry_timer();
+        self.start_retry_timer()?;
       }
     } else if ack {
       acknowledge(self.producer.as_ref(), self.registration_id, seq_nr);

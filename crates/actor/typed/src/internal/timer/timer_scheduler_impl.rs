@@ -18,6 +18,8 @@
 
 use core::time::Duration;
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+
 use crate::timer::TimerKey;
 
 /// Object-safe implementation trait for a typed actor's timer scheduler.
@@ -25,19 +27,61 @@ use crate::timer::TimerKey;
 /// Mirrors `TimerSchedulerCrossDslSupport[T]`.
 pub trait TimerSchedulerImpl<T: 'static>: Send + Sync {
   /// Starts a one-shot timer that sends `msg` after `delay`.
-  fn start_single_timer(&self, key: TimerKey, msg: T, delay: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_single_timer(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>;
 
   /// Starts a periodic timer with fixed `delay` between executions.
-  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>;
 
   /// Starts a periodic timer with `initial_delay` and fixed `delay`.
-  fn start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_with_fixed_delay_with_initial(
+    &self,
+    key: TimerKey,
+    msg: T,
+    initial_delay: Duration,
+    delay: Duration,
+  ) -> Result<(), ScheduleError>;
 
   /// Starts a periodic timer at fixed `interval`.
-  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration) -> Result<(), ScheduleError>;
 
   /// Starts a periodic timer at fixed `interval` after `initial_delay`.
-  fn start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration);
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of the actor system's scheduler when it
+  /// refuses the timer. No timer is active under `key` then: the one it named
+  /// before is already cancelled.
+  fn start_timer_at_fixed_rate_with_initial(
+    &self,
+    key: TimerKey,
+    msg: T,
+    initial_delay: Duration,
+    interval: Duration,
+  ) -> Result<(), ScheduleError>;
 
   /// Returns whether a timer with `key` is currently active.
   fn is_timer_active(&self, key: &TimerKey) -> bool;

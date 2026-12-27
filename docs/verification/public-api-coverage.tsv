@@ -4028,11 +4028,11 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle::write_
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	classic-actor-timers
-pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration) -> Result<(), ScheduleError>	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration) -> Result<(), ScheduleError>	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration) -> Result<(), ScheduleError>	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	classic-actor-timers
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::allocate(capacity: usize) -> Self	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::clear(&mut self)	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::flip(&mut self)	serialization-buffer
@@ -5340,11 +5340,11 @@ pub fn fraktor_actor_typed::internal::routing::RoutingLogic::select_routee(&mut 
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::cancel(&self, key: &TimerKey)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::cancel_all(&self)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::is_timer_active(&self, key: &TimerKey) -> bool	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_single_timer(&self, key: TimerKey, msg: T, delay: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration)	gap-typed-runtime
+pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_single_timer(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate(&self, key: TimerKey, msg: T, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay(&self, key: TimerKey, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::internal::timer::TimerSchedulerImpl::start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: T, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
 pub fn fraktor_actor_typed::logging::ActorLogger::clear_mdc(&self)	typed-transform-messages
 pub fn fraktor_actor_typed::logging::ActorLogger::debug(&self, message: &str)	gap-actor-event
 pub fn fraktor_actor_typed::logging::ActorLogger::describe_failure(&self, _error: &ActorError) -> Option<ActorError>	gap-actor-event
@@ -5523,11 +5523,11 @@ pub fn fraktor_actor_typed::timer::TimerScheduler::cancel(&self, key: impl Into<
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel_all(&self)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::is_timer_active(&self, key: impl Into<TimerKey>) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::new(inner: Arc<dyn TimerSchedulerImpl<T>>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed::timer::TimerScheduler::start_single_timer(&self, key: impl Into<TimerKey>, msg: T, delay: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate(&self, key: impl Into<TimerKey>, msg: T, interval: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, interval: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay(&self, key: impl Into<TimerKey>, msg: T, delay: Duration)	gap-typed-runtime
-pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, delay: Duration)	gap-typed-runtime
+pub fn fraktor_actor_typed::timer::TimerScheduler::start_single_timer(&self, key: impl Into<TimerKey>, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate(&self, key: impl Into<TimerKey>, msg: T, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, interval: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay(&self, key: impl Into<TimerKey>, msg: T, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
+pub fn fraktor_actor_typed::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&self, key: impl Into<TimerKey>, msg: T, initial_delay: Duration, delay: Duration) -> Result<(), ScheduleError>	typed-actor-timers
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::declare(&mut self, child: K, parent: K) -> Vec<SubclassRoute<K>>	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::eventstream::SubclassLinks::reaches(&self, from: K, to: K) -> bool	typed-event-subclass-links
 pub fn fraktor_actor_typed_domain::receptionist::Registry::deregister(&mut self, key: &K, actor: &A) -> Option<bool>	typed-receptionist

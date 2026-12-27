@@ -19,13 +19,13 @@ const MAX_WAITING: usize = 2;
 /// Starts a refill timer on the first request and releases waiters in arrival order.
 pub fn rate_limiter(refill_every: Duration) -> Behavior<Command> {
   Behaviors::with_timers(move |timers| {
-    Behaviors::receive_message(move |command| {
+    Behaviors::try_receive_message(move |command| {
       let Command::Acquire(request) = command else {
-        return Behaviors::unhandled();
+        return Ok(Behaviors::unhandled());
       };
-      timers.start_timer_with_fixed_delay("refill", Command::Refill, refill_every);
+      timers.start_timer_with_fixed_delay("refill", Command::Refill, refill_every)?;
       grant(request);
-      depleted(VecDeque::new())
+      Ok(depleted(VecDeque::new()))
     })
   })
 }

@@ -25,7 +25,7 @@ use super::{
   TimerMsgHeader, TimerOwnerId, TimerScheduler,
 };
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::scheduler::{Scheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{ScheduleError, Scheduler, TaskExecutor};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
@@ -115,7 +115,13 @@ impl TimerSchedulerImpl {
     }
   }
 
-  fn start_timer(&mut self, key: &str, message: Message, timeout: Duration, mode: TimerMode) {
+  fn start_timer(
+    &mut self,
+    key: &str,
+    message: Message,
+    timeout: Duration,
+    mode: TimerMode,
+  ) -> Result<(), ScheduleError> {
     self.cancel(key);
     self.timer_gen += 1;
     let generation = self.timer_gen;
@@ -161,22 +167,24 @@ impl TimerSchedulerImpl {
       ),
     };
 
-    let task = match scheduled {
-      | Ok(handle) => handle,
-      | Err(error) => panic!("{error}"),
-    };
-
+    let task = scheduled?;
     self.timers.insert(String::from(key), TimerEntry { message, repeat, generation, task });
+    Ok(())
   }
 }
 
 impl TimerScheduler for TimerSchedulerImpl {
-  fn start_single_timer(&mut self, key: &str, message: Message, timeout: Duration) {
-    self.start_timer(key, message, timeout, TimerMode::Single);
+  fn start_single_timer(&mut self, key: &str, message: Message, timeout: Duration) -> Result<(), ScheduleError> {
+    self.start_timer(key, message, timeout, TimerMode::Single)
   }
 
-  fn start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration) {
-    self.start_timer_with_fixed_delay_with_initial(key, message, delay, delay);
+  fn start_timer_with_fixed_delay(
+    &mut self,
+    key: &str,
+    message: Message,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.start_timer_with_fixed_delay_with_initial(key, message, delay, delay)
   }
 
   fn start_timer_with_fixed_delay_with_initial(
@@ -185,12 +193,17 @@ impl TimerScheduler for TimerSchedulerImpl {
     message: Message,
     initial_delay: Duration,
     delay: Duration,
-  ) {
-    self.start_timer(key, message, delay, TimerMode::FixedDelay { initial_delay });
+  ) -> Result<(), ScheduleError> {
+    self.start_timer(key, message, delay, TimerMode::FixedDelay { initial_delay })
   }
 
-  fn start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration) {
-    self.start_timer_at_fixed_rate_with_initial(key, message, interval, interval);
+  fn start_timer_at_fixed_rate(
+    &mut self,
+    key: &str,
+    message: Message,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.start_timer_at_fixed_rate_with_initial(key, message, interval, interval)
   }
 
   fn start_timer_at_fixed_rate_with_initial(
@@ -199,8 +212,8 @@ impl TimerScheduler for TimerSchedulerImpl {
     message: Message,
     initial_delay: Duration,
     interval: Duration,
-  ) {
-    self.start_timer(key, message, interval, TimerMode::FixedRate { initial_delay });
+  ) -> Result<(), ScheduleError> {
+    self.start_timer(key, message, interval, TimerMode::FixedRate { initial_delay })
   }
 
   fn is_timer_active(&self, key: &str) -> bool {

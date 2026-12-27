@@ -75,21 +75,21 @@ struct TimerActor {
 
 impl Actor for TimerActor {
   fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
-    context.timers().start_single_timer("tick", Message::new("new-instance"), Duration::from_secs(60));
+    context.timers().start_single_timer("tick", Message::new("new-instance"), Duration::from_secs(60))?;
     Ok(())
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<&str>() {
       | Some(&"arm") => {
-        context.timers().start_single_timer("tick", Message::new("first"), Duration::from_millis(20));
+        context.timers().start_single_timer("tick", Message::new("first"), Duration::from_millis(20))?;
       },
       | Some(&"act") => match self.action {
         | Action::Cancel => {
           context.timers().cancel("tick");
         },
         | Action::Replace => {
-          context.timers().start_single_timer("tick", Message::new("second"), Duration::from_secs(60));
+          context.timers().start_single_timer("tick", Message::new("second"), Duration::from_secs(60))?;
         },
         | Action::RestartWithSameKey => {
           return Err(ActorError::message("boom"));

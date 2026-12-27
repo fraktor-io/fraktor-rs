@@ -396,7 +396,10 @@ struct TickerActor {
 impl TickerActor {
   fn arm(&self, context: &mut ActorContext<'_>, number: u32) {
     let msg = TickMsg { number, armed_at: self.host.now() };
-    context.timers().start_single_timer("embassy-tick", Message::new(msg), self.delay);
+    context
+      .timers()
+      .start_single_timer("embassy-tick", Message::new(msg), self.delay)
+      .expect("the scheduler takes the timer");
   }
 }
 

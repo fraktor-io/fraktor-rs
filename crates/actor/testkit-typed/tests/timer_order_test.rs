@@ -101,8 +101,8 @@ fn typed_timers_of_the_same_time_send_in_order() {
   let (reports, reported) = channel();
   let reports = Arc::new(Mutex::new(reports));
   let guardian = Behaviors::with_timers(move |timers: TimerScheduler<&'static str>| {
-    timers.start_single_timer("first", "first", dilated(DELAY));
-    timers.start_single_timer("second", "second", dilated(DELAY));
+    timers.start_single_timer("first", "first", dilated(DELAY)).expect("the scheduler takes the timer");
+    timers.start_single_timer("second", "second", dilated(DELAY)).expect("the scheduler takes the timer");
     let reports = Arc::clone(&reports);
     Behaviors::receive_message(move |message| {
       reports.lock().unwrap().send(message).unwrap_or(());

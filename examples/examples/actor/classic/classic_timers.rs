@@ -91,8 +91,8 @@ impl TimerActor {
 
 impl Actor for TimerActor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    ctx.timers().start_single_timer(TICK_KEY, Message::new(TimerMessage::FirstTick), Duration::from_millis(500));
-    ctx.timers().start_single_timer(REPLACE_KEY, Message::new(TimerMessage::Superseded), Duration::from_millis(300));
+    ctx.timers().start_single_timer(TICK_KEY, Message::new(TimerMessage::FirstTick), Duration::from_millis(500))?;
+    ctx.timers().start_single_timer(REPLACE_KEY, Message::new(TimerMessage::Superseded), Duration::from_millis(300))?;
     self.record("pre_start scheduled FirstTick (500ms) and Superseded (300ms)".to_string());
     Ok(())
   }
@@ -103,7 +103,11 @@ impl Actor for TimerActor {
     };
     match msg {
       | TimerMessage::ReplaceKey => {
-        ctx.timers().start_single_timer(REPLACE_KEY, Message::new(TimerMessage::Replaced), Duration::from_millis(200));
+        ctx.timers().start_single_timer(
+          REPLACE_KEY,
+          Message::new(TimerMessage::Replaced),
+          Duration::from_millis(200),
+        )?;
         let active = ctx.timers().is_timer_active(REPLACE_KEY);
         self.record(format!("replaced timer key={REPLACE_KEY} active={active}"));
       },
@@ -114,7 +118,11 @@ impl Actor for TimerActor {
         self.record("received Replaced (prior timer for key was superseded)".to_string());
       },
       | TimerMessage::FirstTick => {
-        ctx.timers().start_timer_with_fixed_delay(TICK_KEY, Message::new(TimerMessage::Tick), Duration::from_secs(1));
+        ctx.timers().start_timer_with_fixed_delay(
+          TICK_KEY,
+          Message::new(TimerMessage::Tick),
+          Duration::from_secs(1),
+        )?;
         self.record("received FirstTick -> started fixed-delay Tick (1000ms)".to_string());
       },
       | TimerMessage::Tick => {

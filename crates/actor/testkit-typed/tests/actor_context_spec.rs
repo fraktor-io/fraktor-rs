@@ -901,7 +901,7 @@ fn an_actor_context_with_timers_delivers_single_timer_in_real_system() {
   let reply = probe.actor_ref().clone();
 
   let _actor = kit.spawn(Behaviors::with_timers(move |timers| {
-    timers.start_single_timer("k", String::from("tick"), delay);
+    timers.start_single_timer("k", String::from("tick"), delay).expect("the scheduler takes the timer");
     let reply = reply.clone();
     Behaviors::receive_message(move |msg: String| {
       reply.tell(msg);

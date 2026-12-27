@@ -77,7 +77,7 @@ impl Actor for SnapshotCollector {
       context.watch(stream_actor)?;
       stream_actor.tell(SnapshotRequest, self_ref.clone());
     }
-    context.timers().start_single_timer("SnapshotTimeout", Message::new(SnapshotTimeout), self.timeout);
+    context.timers().start_single_timer("SnapshotTimeout", Message::new(SnapshotTimeout), self.timeout)?;
     Ok(())
   }
 

@@ -47,14 +47,14 @@ impl DeviceGroupQuery {
         ctx.watch_with(device_ref, DeviceGroupQueryCommand::DeviceTerminated { device_id: device_id.clone() });
         device_ref.tell(DeviceCommand::ReadTemperature { request_id: 0, reply_to: respond_adapter.clone() });
       }
-      Behaviors::with_timers(move |timers: TimerScheduler<DeviceGroupQueryCommand>| {
-        timers.start_single_timer("collection-timeout", DeviceGroupQueryCommand::CollectionTimeout, timeout);
-        active(QueryState {
+      Behaviors::try_with_timers(move |timers: TimerScheduler<DeviceGroupQueryCommand>| {
+        timers.start_single_timer("collection-timeout", DeviceGroupQueryCommand::CollectionTimeout, timeout)?;
+        Ok(active(QueryState {
           request_id,
           requester: requester.clone(),
           replies_so_far: BTreeMap::new(),
           still_waiting: still_waiting.clone(),
-        })
+        }))
       })
     })
   }

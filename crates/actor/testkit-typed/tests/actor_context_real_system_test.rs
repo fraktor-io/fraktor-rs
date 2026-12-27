@@ -197,7 +197,10 @@ fn timer_scheduler_fires_scheduled_message_in_real_system() {
 
   let actor = kit.spawn(Behaviors::receive(|ctx, message: TimerMsg| match message {
     | TimerMsg::Start(reply_to) => {
-      ctx.timer_scheduler().start_single_timer("tick", TimerMsg::Tick(reply_to), Duration::from_millis(10));
+      ctx
+        .timer_scheduler()
+        .start_single_timer("tick", TimerMsg::Tick(reply_to), Duration::from_millis(10))
+        .expect("the scheduler takes the timer");
       Behaviors::same()
     },
     | TimerMsg::Tick(reply_to) => {

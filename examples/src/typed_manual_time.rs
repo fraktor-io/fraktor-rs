@@ -40,26 +40,26 @@ pub use tock::Tock;
 /// Schedules a single [`Tick`] after `delay` and notifies `reply_to` with [`Tock`] when it fires.
 #[must_use]
 pub fn single_tick_actor(delay: Duration, reply_to: ActorRef<Tock>) -> Behavior<Tick> {
-  Behaviors::with_timers(move |timer| {
-    timer.start_single_timer("tick", Tick, delay);
+  Behaviors::try_with_timers(move |timer| {
+    timer.start_single_timer("tick", Tick, delay)?;
     let reply_to = reply_to.clone();
-    Behaviors::receive_message(move |_: Tick| {
+    Ok(Behaviors::receive_message(move |_: Tick| {
       reply_to.tell(Tock);
       Behaviors::same()
-    })
+    }))
   })
 }
 
 /// Schedules a fixed-delay [`Tick`] every `interval` and notifies `reply_to` with [`Tock`] on each tick.
 #[must_use]
 pub fn repeated_tick_actor(interval: Duration, reply_to: ActorRef<Tock>) -> Behavior<Tick> {
-  Behaviors::with_timers(move |timer| {
-    timer.start_timer_with_fixed_delay("tick", Tick, interval);
+  Behaviors::try_with_timers(move |timer| {
+    timer.start_timer_with_fixed_delay("tick", Tick, interval)?;
     let reply_to = reply_to.clone();
-    Behaviors::receive_message(move |_: Tick| {
+    Ok(Behaviors::receive_message(move |_: Tick| {
       reply_to.tell(Tock);
       Behaviors::same()
-    })
+    }))
   })
 }
 
@@ -78,23 +78,23 @@ where
   F: Fn() + Send + Sync + 'static,
 {
   let on_slow_bump = Arc::new(on_slow_bump);
-  Behaviors::with_timers(move |timer| {
-    timer.start_timer_with_fixed_delay("T", TimerCommand::Tick(1), interval);
+  Behaviors::try_with_timers(move |timer| {
+    timer.start_timer_with_fixed_delay("T", TimerCommand::Tick(1), interval)?;
     reply_to.tell(TimerEvent::Started);
 
     let reply_to = reply_to.clone();
     let on_slow_bump = Arc::clone(&on_slow_bump);
-    Behaviors::receive_message(move |command| match command {
+    Ok(Behaviors::try_receive_message(move |command| match command {
       | TimerCommand::Tick(generation) => {
         reply_to.tell(TimerEvent::Tock(generation));
-        Behaviors::same()
+        Ok(Behaviors::same())
       },
       | TimerCommand::SlowThenBump(next_generation) => {
         on_slow_bump();
-        timer.start_timer_with_fixed_delay("T", TimerCommand::Tick(next_generation), interval);
+        timer.start_timer_with_fixed_delay("T", TimerCommand::Tick(next_generation), interval)?;
         reply_to.tell(TimerEvent::SlowThenBumpAck);
-        Behaviors::same()
+        Ok(Behaviors::same())
       },
-    })
+    }))
   })
 }

@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -361,6 +362,58 @@ fn custom_20ms_tick_rejects_over_limit_with_prefix_free_pekko_text() {
     world.send(&fsm, event);
     assert_eq!(world.errors(), [EXPECTED_OVER_20MS], "{event}");
   }
+}
+
+/// Starts the timers of the kernel's `TimerScheduler` with a delay the scheduler refuses.
+struct RefusedTimerActor {
+  log: Log,
+  starts: Arc<AtomicU64>,
+}
+
+impl Actor for RefusedTimerActor {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.starts.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let timers = context.timers();
+    let started = match message.downcast_ref::<&'static str>().copied() {
+      | Some("single") => timers.start_single_timer("t", Message::new("fired"), OVER_20MS),
+      | Some("delay") => timers.start_timer_with_fixed_delay("t", Message::new("fired"), OVER_20MS),
+      | Some("rate") => timers.start_timer_at_fixed_rate("t", Message::new("fired"), OVER_20MS),
+      | Some("escalate") => return Ok(timers.start_single_timer("t", Message::new("fired"), OVER_20MS)?),
+      | _ => return Ok(()),
+    };
+    let refusal = started.expect_err("the scheduler refuses the timer");
+    assert_eq!(refusal, ScheduleError::DelayTooLong(EXPECTED_OVER_20MS.to_string()));
+    let active = timers.is_timer_active("t");
+    self.log.lock().unwrap().push(format!("refused, active: {active}"));
+    Ok(())
+  }
+}
+
+/// `TimerSchedulerImpl.scala:98-108`: a refusal leaves `startTimer` before the timer is added. The
+/// host has no catcher, so a panic of the kernel would end this test.
+#[test]
+fn a_refused_actor_timer_is_an_error_on_a_host_without_a_catcher() {
+  let mut world = World::new(TICK_20MS, false);
+  let log = world.log.clone();
+  let starts = Arc::new(AtomicU64::new(0));
+  let counted = starts.clone();
+  let actor = world.spawn(Props::new(move || RefusedTimerActor { log: log.clone(), starts: counted.clone() }));
+
+  for start in ["single", "delay", "rate"] {
+    world.send(&actor, start);
+  }
+  assert_eq!(world.log(), ["refused, active: false"; 3]);
+  assert_eq!(starts.load(Ordering::SeqCst), 1);
+  assert!(world.errors().is_empty(), "got {:?}", world.errors());
+
+  // An actor that passes the refusal on is restarted by its supervisor.
+  world.send(&actor, "escalate");
+  assert_eq!(starts.load(Ordering::SeqCst), 2);
+  assert_eq!(world.errors(), [EXPECTED_OVER_20MS]);
 }
 
 #[cfg(not(windows))]

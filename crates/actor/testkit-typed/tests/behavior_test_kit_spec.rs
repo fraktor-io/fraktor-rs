@@ -205,16 +205,19 @@ fn parent_init() -> Behavior<Command> {
             let key = ServiceKey::new(name);
             context.system().receptionist().tell(Receptionist::register(&key, context.self_ref()));
           },
-          | Command::Schedule { key, delay, mode, cmd } => match mode {
-            | TimerMode::SingleMode => timers.start_single_timer(key, *cmd, delay),
-            | TimerMode::FixedDelayMode => timers.start_timer_with_fixed_delay_with_initial(key, *cmd, delay, delay),
-            | TimerMode::FixedDelayModeWithInitialDelay(initial_delay) => {
-              timers.start_timer_with_fixed_delay_with_initial(key, *cmd, initial_delay, delay);
-            },
-            | TimerMode::FixedRateMode => timers.start_timer_at_fixed_rate_with_initial(key, *cmd, delay, delay),
-            | TimerMode::FixedRateModeWithInitialDelay(initial_delay) => {
-              timers.start_timer_at_fixed_rate_with_initial(key, *cmd, initial_delay, delay);
-            },
+          | Command::Schedule { key, delay, mode, cmd } => {
+            let started = match mode {
+              | TimerMode::SingleMode => timers.start_single_timer(key, *cmd, delay),
+              | TimerMode::FixedDelayMode => timers.start_timer_with_fixed_delay_with_initial(key, *cmd, delay, delay),
+              | TimerMode::FixedDelayModeWithInitialDelay(initial_delay) => {
+                timers.start_timer_with_fixed_delay_with_initial(key, *cmd, initial_delay, delay)
+              },
+              | TimerMode::FixedRateMode => timers.start_timer_at_fixed_rate_with_initial(key, *cmd, delay, delay),
+              | TimerMode::FixedRateModeWithInitialDelay(initial_delay) => {
+                timers.start_timer_at_fixed_rate_with_initial(key, *cmd, initial_delay, delay)
+              },
+            };
+            started.expect("the scheduler takes the timer");
           },
           | Command::CancelSchedule(key) => {
             timers.cancel(key);
@@ -983,7 +986,9 @@ fn a_spawned_child_can_use_with_timers_and_record_timer_effects() {
   let parent = Behaviors::receive(move |context, msg| match msg {
     | ParentMsg::SpawnTimerChild => {
       let child = Behaviors::with_timers(|timers| {
-        timers.start_single_timer("k", ChildMsg::Tick, Duration::from_millis(50));
+        timers
+          .start_single_timer("k", ChildMsg::Tick, Duration::from_millis(50))
+          .expect("the scheduler takes the timer");
         Behaviors::empty()
       });
       *child_slot_in.lock().unwrap() = Some(context.spawn(child, "timer-child"));

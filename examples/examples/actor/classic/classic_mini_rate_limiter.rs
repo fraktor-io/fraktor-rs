@@ -163,7 +163,7 @@ impl Actor for Limiter {
       REPLENISH_TIMER_KEY,
       Message::new(ReplenishTokens),
       self.config.token_refresh_period,
-    );
+    )?;
     Ok(())
   }
 

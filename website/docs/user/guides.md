@@ -208,24 +208,24 @@ fn collect(
   timers: TimerScheduler<Command>,
   pending: Vec<String>,
 ) -> Behavior<Command> {
-  Behaviors::receive_message(move |command| match command {
+  Behaviors::try_receive_message(move |command| match command {
     Command::Add(item) => {
       let mut next = pending.clone();
       next.push(item);
       if pending.is_empty() {
-        timers.start_single_timer("flush-batch", Command::Timeout, after);
+        timers.start_single_timer("flush-batch", Command::Timeout, after)?;
       } else if next.len() == max_size.get() {
         timers.cancel("flush-batch");
         target.tell(next);
-        return collect(target.clone(), max_size, after, timers.clone(), Vec::new());
+        return Ok(collect(target.clone(), max_size, after, timers.clone(), Vec::new()));
       }
-      collect(target.clone(), max_size, after, timers.clone(), next)
+      Ok(collect(target.clone(), max_size, after, timers.clone(), next))
     }
     Command::Timeout if !pending.is_empty() => {
       target.tell(pending.clone());
-      collect(target.clone(), max_size, after, timers.clone(), Vec::new())
+      Ok(collect(target.clone(), max_size, after, timers.clone(), Vec::new()))
     }
-    Command::Timeout => Behaviors::unhandled(),
+    Command::Timeout => Ok(Behaviors::unhandled()),
   })
 }
 ```

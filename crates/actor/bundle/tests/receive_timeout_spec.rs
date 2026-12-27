@@ -409,12 +409,14 @@ fn gets_timeout_while_receiving_not_influence_messages_scheduled_with_timers() {
   let tick_interval = dilated_millis(&spec, 20);
   let timeout = dilated_millis(&spec, 150);
   let start = move |context: &mut ActorContext<'_>| {
-    context.timers().start_timer_with_fixed_delay("transparentTick", Message::new(TransparentTick), tick_interval);
-    context.timers().start_timer_with_fixed_delay(
-      "identifyTick",
-      Message::new(Identify::new(Option::<()>::None)),
-      tick_interval,
-    );
+    context
+      .timers()
+      .start_timer_with_fixed_delay("transparentTick", Message::new(TransparentTick), tick_interval)
+      .expect("the scheduler takes the timer");
+    context
+      .timers()
+      .start_timer_with_fixed_delay("identifyTick", Message::new(Identify::new(Option::<()>::None)), tick_interval)
+      .expect("the scheduler takes the timer");
     context.set_receive_timeout(finite(timeout));
   };
   let timeout_actor = spec.system_mut().actor_of(anonymous(start, move |_context, message| {

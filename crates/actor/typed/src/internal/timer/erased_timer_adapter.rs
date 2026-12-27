@@ -19,6 +19,8 @@
 use alloc::{boxed::Box, sync::Arc};
 use core::{any::Any, time::Duration};
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
+
 use crate::{
   internal::timer::{actor::ActorTimers, ErasedTimerPayload, TimerSchedulerImpl},
   timer::TimerKey,
@@ -42,12 +44,22 @@ impl ErasedTimerAdapter {
 }
 
 impl TimerSchedulerImpl<Arc<dyn Any + Send + Sync>> for ErasedTimerAdapter {
-  fn start_single_timer(&self, key: TimerKey, msg: Arc<dyn Any + Send + Sync>, delay: Duration) {
-    self.timers.start_single_timer(key, ErasedTimerPayload::new(msg, self.clone_message), delay);
+  fn start_single_timer(
+    &self,
+    key: TimerKey,
+    msg: Arc<dyn Any + Send + Sync>,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.start_single_timer(key, ErasedTimerPayload::new(msg, self.clone_message), delay)
   }
 
-  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: Arc<dyn Any + Send + Sync>, delay: Duration) {
-    self.timers.start_timer_with_fixed_delay(key, ErasedTimerPayload::new(msg, self.clone_message), delay);
+  fn start_timer_with_fixed_delay(
+    &self,
+    key: TimerKey,
+    msg: Arc<dyn Any + Send + Sync>,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.start_timer_with_fixed_delay(key, ErasedTimerPayload::new(msg, self.clone_message), delay)
   }
 
   fn start_timer_with_fixed_delay_with_initial(
@@ -56,17 +68,22 @@ impl TimerSchedulerImpl<Arc<dyn Any + Send + Sync>> for ErasedTimerAdapter {
     msg: Arc<dyn Any + Send + Sync>,
     initial_delay: Duration,
     delay: Duration,
-  ) {
+  ) -> Result<(), ScheduleError> {
     self.timers.start_timer_with_fixed_delay_with_initial(
       key,
       ErasedTimerPayload::new(msg, self.clone_message),
       initial_delay,
       delay,
-    );
+    )
   }
 
-  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: Arc<dyn Any + Send + Sync>, interval: Duration) {
-    self.timers.start_timer_at_fixed_rate(key, ErasedTimerPayload::new(msg, self.clone_message), interval);
+  fn start_timer_at_fixed_rate(
+    &self,
+    key: TimerKey,
+    msg: Arc<dyn Any + Send + Sync>,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.start_timer_at_fixed_rate(key, ErasedTimerPayload::new(msg, self.clone_message), interval)
   }
 
   fn start_timer_at_fixed_rate_with_initial(
@@ -75,13 +92,13 @@ impl TimerSchedulerImpl<Arc<dyn Any + Send + Sync>> for ErasedTimerAdapter {
     msg: Arc<dyn Any + Send + Sync>,
     initial_delay: Duration,
     interval: Duration,
-  ) {
+  ) -> Result<(), ScheduleError> {
     self.timers.start_timer_at_fixed_rate_with_initial(
       key,
       ErasedTimerPayload::new(msg, self.clone_message),
       initial_delay,
       interval,
-    );
+    )
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {

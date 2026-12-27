@@ -152,7 +152,9 @@ fn verify_delayed_message_is_detected(
   let timer_started_ref = timer_started.actor_ref().clone();
   kit.spawn_with_props(
     Behaviors::with_timers(move |timers| {
-      timers.start_single_timer("unexpected", "unexpected".to_owned(), Duration::from_millis(1));
+      timers
+        .start_single_timer("unexpected", "unexpected".to_owned(), Duration::from_millis(1))
+        .expect("the scheduler takes the timer");
       timer_started_ref.tell(());
       let target_ref = target_ref.clone();
       Behaviors::receive_message(move |message: String| {

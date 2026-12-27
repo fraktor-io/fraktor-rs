@@ -235,16 +235,19 @@ impl Target {
 
   fn bump(&mut self, context: &mut ActorContext<'_>) {
     self.bump_count += 1;
-    context.timers().start_timer_with_fixed_delay("T", Message::new(Tick(self.bump_count)), self.interval);
+    context
+      .timers()
+      .start_timer_with_fixed_delay("T", Message::new(Tick(self.bump_count)), self.interval)
+      .expect("the scheduler takes the timer");
   }
 }
 
 impl Actor for Target {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if self.repeat {
-      context.timers().start_timer_with_fixed_delay("T", Message::new(Tick(self.bump_count)), self.interval);
+      context.timers().start_timer_with_fixed_delay("T", Message::new(Tick(self.bump_count)), self.interval)?;
     } else {
-      context.timers().start_single_timer("T", Message::new(Tick(self.bump_count)), self.interval);
+      context.timers().start_single_timer("T", Message::new(Tick(self.bump_count)), self.interval)?;
     };
     Ok(())
   }
@@ -279,7 +282,7 @@ impl Actor for Target {
     } else if message.is::<Throw>() {
       panic!("simulated exc");
     } else if message.is::<AutoReceive>() {
-      context.timers().start_single_timer("A", Message::new(PoisonPill), self.interval);
+      context.timers().start_single_timer("A", Message::new(PoisonPill), self.interval)?;
     };
     Ok(())
   }
@@ -759,7 +762,7 @@ impl Actor for FailingTimerActor {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<StartTimer>() {
-      context.timers().start_single_timer("key", Message::new(Scheduled), Duration::from_millis(10));
+      context.timers().start_single_timer("key", Message::new(Scheduled), Duration::from_millis(10))?;
     } else if message.is::<Scheduled>() {
       panic!("simulated exc");
     };
@@ -801,7 +804,7 @@ struct ActorWithTimerAndStash {
 
 impl Actor for ActorWithTimerAndStash {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    context.timers().start_single_timer("key", Message::new("scheduled"), Duration::from_millis(50));
+    context.timers().start_single_timer("key", Message::new("scheduled"), Duration::from_millis(50))?;
     Ok(())
   }
 
@@ -896,7 +899,7 @@ impl Actor for ReceiveTimeoutTimerActor {
       "transparent",
       Message::new(TransparentTimerTick),
       Duration::from_millis(30),
-    );
+    )?;
     Ok(())
   }
 
@@ -945,14 +948,14 @@ fn timers_discard_timers_from_failed_pre_start_after_initialization_restart() {
     fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
       let attempt = self.attempts.fetch_add(1, Ordering::AcqRel) + 1;
       if attempt == 1 {
-        context.timers().start_single_timer("stale-only", Message::new(Tick(99)), Duration::from_millis(20));
-        context.timers().start_single_timer("T", Message::new(Tick(1)), Duration::from_millis(10));
+        context.timers().start_single_timer("stale-only", Message::new(Tick(99)), Duration::from_millis(20))?;
+        context.timers().start_single_timer("T", Message::new(Tick(1)), Duration::from_millis(10))?;
         panic!("simulated pre_start failure");
       }
       if context.timers().is_timer_active("stale-only") || context.timers().is_timer_active("T") {
         self.saw_active_on_retry.store(true, Ordering::Release);
       }
-      context.timers().start_single_timer("T", Message::new(Tick(2)), Duration::from_millis(50));
+      context.timers().start_single_timer("T", Message::new(Tick(2)), Duration::from_millis(50))?;
       Ok(())
     }
 

@@ -40,7 +40,7 @@ impl Actor for Worker {
     if message.downcast_ref::<u32>().is_some() {
       self.handled.fetch_add(1, Ordering::AcqRel);
     } else if message.downcast_ref::<Arm>().is_some() {
-      context.timers().start_single_timer("tick", Message::new(Tick(self.host.now())), DELAY);
+      context.timers().start_single_timer("tick", Message::new(Tick(self.host.now())), DELAY)?;
     } else if let Some(Tick(armed_at)) = message.downcast_ref::<Tick>() {
       self.ticks.lock().unwrap().push(self.host.now() - *armed_at);
     }

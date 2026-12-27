@@ -23,6 +23,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   internal::timer::TimerSchedulerImpl,
@@ -136,24 +137,41 @@ impl<M: Clone + Send + Sync + 'static, E: 'static> StubbedTimerScheduler<M, E> {
 }
 
 impl<M: Clone + Send + Sync + 'static, E: Send + 'static> TimerSchedulerImpl<M> for StubbedTimerScheduler<M, E> {
-  fn start_single_timer(&self, key: TimerKey, msg: M, delay: Duration) {
+  fn start_single_timer(&self, key: TimerKey, msg: M, delay: Duration) -> Result<(), ScheduleError> {
     self.start_timer(key, msg, delay, TimerMode::SingleMode);
+    Ok(())
   }
 
-  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: M, delay: Duration) {
+  fn start_timer_with_fixed_delay(&self, key: TimerKey, msg: M, delay: Duration) -> Result<(), ScheduleError> {
     self.start_timer(key, msg, delay, TimerMode::FixedDelayMode);
+    Ok(())
   }
 
-  fn start_timer_with_fixed_delay_with_initial(&self, key: TimerKey, msg: M, initial_delay: Duration, delay: Duration) {
+  fn start_timer_with_fixed_delay_with_initial(
+    &self,
+    key: TimerKey,
+    msg: M,
+    initial_delay: Duration,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
     self.start_timer(key, msg, delay, TimerMode::FixedDelayModeWithInitialDelay(initial_delay));
+    Ok(())
   }
 
-  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: M, interval: Duration) {
+  fn start_timer_at_fixed_rate(&self, key: TimerKey, msg: M, interval: Duration) -> Result<(), ScheduleError> {
     self.start_timer(key, msg, interval, TimerMode::FixedRateMode);
+    Ok(())
   }
 
-  fn start_timer_at_fixed_rate_with_initial(&self, key: TimerKey, msg: M, initial_delay: Duration, interval: Duration) {
+  fn start_timer_at_fixed_rate_with_initial(
+    &self,
+    key: TimerKey,
+    msg: M,
+    initial_delay: Duration,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
     self.start_timer(key, msg, interval, TimerMode::FixedRateModeWithInitialDelay(initial_delay));
+    Ok(())
   }
 
   fn is_timer_active(&self, key: &TimerKey) -> bool {

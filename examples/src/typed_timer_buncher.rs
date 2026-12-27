@@ -46,20 +46,20 @@ struct Buncher {
 
 impl Buncher {
   fn collect(self, pending: Vec<String>) -> Behavior<Command> {
-    Behaviors::receive_message(move |command| match command {
+    Behaviors::try_receive_message(move |command| match command {
       | Command::Add(item) => {
         let mut next = pending.clone();
         next.push(item);
         if pending.is_empty() {
-          self.timers.start_single_timer(BATCH_TIMER, Command::Timeout, self.after);
+          self.timers.start_single_timer(BATCH_TIMER, Command::Timeout, self.after)?;
         } else if next.len() == self.max_size.get() {
           self.timers.cancel(BATCH_TIMER);
-          return self.flush(next);
+          return Ok(self.flush(next));
         }
-        self.clone().collect(next)
+        Ok(self.clone().collect(next))
       },
-      | Command::Timeout if !pending.is_empty() => self.flush(pending.clone()),
-      | Command::Timeout => Behaviors::unhandled(),
+      | Command::Timeout if !pending.is_empty() => Ok(self.flush(pending.clone())),
+      | Command::Timeout => Ok(Behaviors::unhandled()),
     })
   }
 
