@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
-      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, partialWith, runPartial, runPartialRewriting, runPartialGrowing, stepRewriting, stepGrowing, idle]
+      model_internal: [init, initWith, initWithBudget, initLinks, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, initOptionalLinkKeepsCycle, step, stepLinks, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, partialWith, runPartial, runPartialRewriting, runPartialGrowing, stepRewriting, stepGrowing, idle]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -18,10 +18,10 @@ scenarios:
     lean_theorems: [fraktor_config_domain.optional_missing_not_error, fraktor_config_domain.required_missing_not_value]
     upstream_sources: [HOCON.md#substitutions@v1.4.9, HOCON.md#substitution-fallback-to-environment-variables@v1.4.9]
   SCN-CRES-002:
-    quint_runs: [requiredCycleDetectedTest, optionalLinkCycleOmittedTest]
+    quint_runs: [requiredCycleDetectedTest, optionalLinkCycleOmittedTest, mixedLinkCycleUnresolvedTest]
     quint_invariants: [cycleIffGraphCycle]
     mbt_replays: [mbt-replays/config-resolution.json]
-    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::visit_stack_push_rejects_cycles_and_enforces_capacity, crates/config/domain/tests/config_resolve_test.rs::visit_stack_pop_restores_state_after_push, crates/config/domain/tests/config_resolve_test.rs::visit_stack_clamps_capacity_to_max_capacity, crates/config/kernel/tests/config_resolve_test.rs::resolve_required_cycles_report_chain, crates/config/kernel/tests/config_resolve_test.rs::optional_link_cycles_act_like_undefined]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::visit_stack_push_rejects_cycles_and_enforces_capacity, crates/config/domain/tests/config_resolve_test.rs::visit_stack_pop_restores_state_after_push, crates/config/domain/tests/config_resolve_test.rs::visit_stack_clamps_capacity_to_max_capacity, crates/config/kernel/tests/config_resolve_test.rs::resolve_required_cycles_report_chain, crates/config/kernel/tests/config_resolve_test.rs::optional_link_cycles_act_like_undefined, crates/config/kernel/tests/config_resolve_test.rs::a_path_lookup_through_an_optional_link_of_a_cycle_is_unresolved_for_every_key_order, crates/config/kernel/tests/config_resolve_test.rs::cycles_of_required_links_only_stay_cycles_for_every_key_order]
     lean_theorems: [fraktor_config_domain.push_rejects_iff_member, fraktor_config_domain.push_depth_le_capacity, fraktor_config_domain.pop_push_id]
     upstream_sources: [HOCON.md#substitutions@v1.4.9]
   SCN-CRES-003:
@@ -32,10 +32,10 @@ scenarios:
     lean_theorems: [fraktor_config_domain.expansion_bytes_le_max, fraktor_config_domain.expansion_steps_le_max, fraktor_config_domain.expansion_exhaust_sticky]
     upstream_sources: [HOCON.md#substitutions@v1.4.9]
   SCN-CRES-004:
-    quint_runs: [resolvedChainTest, optionalMissingRemovesTest, requiredCycleDetectedTest, optionalLinkCycleOmittedTest, budgetExceededTest, partialKeepsReferenceBelowUndefinedTest, partialKeepsReferenceOnLoopTest, partialOmitsOptionalBelowStringTest]
+    quint_runs: [resolvedChainTest, optionalMissingRemovesTest, requiredCycleDetectedTest, optionalLinkCycleOmittedTest, budgetExceededTest, partialKeepsReferenceBelowUndefinedTest, partialKeepsReferenceOnLoopTest, partialOmitsOptionalBelowStringTest, partialKeepsReferenceIntoMixedCycleTest]
     quint_invariants: [noPartialSuccess, cycleIffGraphCycle, optionalMissingRemoves, budgetBound, partialKeepsReference]
     mbt_replays: [mbt-replays/config-resolution.json]
-    rust_tests: [crates/config/kernel/tests/config_resolve_test.rs::resolve_scalars_paths_objects_chains_and_forward_references, crates/config/kernel/tests/config_resolve_test.rs::unresolved_value_equality_not_resolved_error_and_partial_reads, crates/config/kernel/tests/config_resolve_test.rs::partial_resolution_keeps_a_reference_below_an_unresolved_substitution_as_written, crates/config/kernel/tests/fuzz_regressions_test.rs::partial_resolution_of_a_recursive_path_lookup_never_grows_a_path]
+    rust_tests: [crates/config/kernel/tests/config_resolve_test.rs::resolve_scalars_paths_objects_chains_and_forward_references, crates/config/kernel/tests/config_resolve_test.rs::unresolved_value_equality_not_resolved_error_and_partial_reads, crates/config/kernel/tests/config_resolve_test.rs::partial_resolution_keeps_a_reference_below_an_unresolved_substitution_as_written, crates/config/kernel/tests/config_resolve_test.rs::partial_resolution_keeps_references_into_a_cycle_with_an_optional_link_as_written, crates/config/kernel/tests/fuzz_regressions_test.rs::partial_resolution_of_a_recursive_path_lookup_never_grows_a_path]
     upstream_sources: [HOCON.md#substitutions@v1.4.9, PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]
   SCN-CRES-005:
     quint_runs: [mergeStackOrderTest]
@@ -61,3 +61,6 @@ negative_control_runs:
   - run: partialGrowingBreaksRuleTest
     breaks: [partialKeepsReference]
     ears: [EARS-CRES-008]
+  - run: initOptionalLinkKeepsCycle
+    breaks: [cycleIffGraphCycle]
+    ears: [EARS-CRES-003]

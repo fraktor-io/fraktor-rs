@@ -5,7 +5,11 @@
 use std::{fs, path::PathBuf, str::from_utf8};
 
 use fraktor_config_domain::text::NestingBudget;
-use fraktor_config_kernel::{resolve::ResolveOptions, value::ConfigValue, Config, ConfigError};
+use fraktor_config_kernel::{
+  resolve::ResolveOptions,
+  value::{ConfigValue, Unresolved},
+  Config, ConfigError,
+};
 
 fn assert_parse_oracle(name: &str, text: &str, budget: NestingBudget) {
   match Config::parse_str_with_budget(text, budget) {
@@ -58,6 +62,13 @@ fn partial_resolution_of_a_recursive_path_lookup_never_grows_a_path() {
     matches!(strict, Err(ConfigError::UnresolvedSubstitution { ref path, .. }) if path == "k2.k0"),
     "strict={strict:?}"
   );
-  let partial = cfg.resolve_with(options.with_allow_unresolved(true));
-  assert!(matches!(partial, Err(ConfigError::Cycle { .. })), "partial={partial:?}");
+  // `${?k7}` is a link of the cycle, so it counts as a missing value and nothing fails (#3186).
+  let partial = cfg.resolve_with(options.with_allow_unresolved(true)).expect("partial resolve");
+  for (key, kept) in [("k0", "k2.k0"), ("k2", "k0.k1"), ("k7", "k0.k1")] {
+    let value = partial.root().get(key);
+    assert!(
+      matches!(value, Some(ConfigValue::Unresolved(Unresolved::Substitution { path, .. })) if path.render() == kept),
+      "{key}={value:?}"
+    );
+  }
 }

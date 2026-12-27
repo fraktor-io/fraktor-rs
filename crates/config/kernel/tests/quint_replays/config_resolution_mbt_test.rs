@@ -15,7 +15,12 @@ use crate::mbt_support_test::{extract_states, field_bigint, field_str, field_str
 
 const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
 const POSITIVE_SAMPLES: usize = 40;
+const LINK_SAMPLES: usize = 60;
 const MUTANT_SAMPLES: usize = 40;
+
+const fn link_walks(init: &'static str) -> Walks {
+  Walks { main: "config_resolution", init, step: "stepLinks", samples: LINK_SAMPLES }
+}
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
   Walks { main: "config_resolution", init, step: "step", samples }
@@ -120,6 +125,53 @@ fn replay_partial_traces(traces: &[ConfigValue]) -> Result<BTreeMap<&'static str
   Ok(seen)
 }
 
+/// The same graph of links, read one step below its keys: `0 = ${?<key>.x}` is resolved first, so its
+/// lookup follows the links before any other field does. A literal is an object that has `x`.
+fn build_path_lookup(
+  key: &str,
+  kind: &BTreeMap<String, String>,
+  target: &BTreeMap<String, String>,
+  fb_kind: &BTreeMap<String, String>,
+) -> String {
+  let mut doc = format!("0 = ${{?{key}.x}}\n");
+  for line in build_hocon(kind, target, fb_kind).lines() {
+    match line.split_once(" = \"") {
+      | Some((name, text)) => doc.push_str(&format!("{name} = {{ x = \"{text} }}\n")),
+      | None => doc.push_str(&format!("{line}\n")),
+    }
+  }
+  doc
+}
+
+/// The class of a strict resolve: `none`, `unresolved` or `cycle`.
+fn resolve_class(doc: &str) -> &'static str {
+  match Config::parse_str(doc).unwrap_or_else(|e| panic!("parse `{doc}` failed: {e}")).resolve() {
+    | Ok(_) => "none",
+    | Err(ConfigError::UnresolvedSubstitution { .. }) => "unresolved",
+    | Err(ConfigError::Cycle { .. }) => "cycle",
+    | Err(other) => panic!("unexpected error variant for `{doc}`: {other:?}"),
+  }
+}
+
+/// The first key whose lookup below it does not end as the spec expects, with the class it got.
+///
+/// With a cycle of required links in the graph, the lookup may meet a missing value first, and a
+/// budget counts other steps here, so only the other two outcomes are compared.
+fn path_lookup_divergence(
+  kind: &BTreeMap<String, String>,
+  target: &BTreeMap<String, String>,
+  fb_kind: &BTreeMap<String, String>,
+  expected_err: &str,
+) -> Option<(&'static str, &'static str)> {
+  if !matches!(expected_err, "none" | "unresolved") {
+    return None;
+  }
+  ["a", "b", "c"]
+    .into_iter()
+    .map(|key| (key, resolve_class(&build_path_lookup(key, kind, target, fb_kind))))
+    .find(|(_, actual)| *actual != expected_err)
+}
+
 fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
   let mut resolved_checks = 0usize;
   for (trace_index, trace) in traces.iter().enumerate() {
@@ -211,6 +263,17 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
           }
         },
       }
+
+      if let Some((key, actual)) = path_lookup_divergence(&kind, &target, &fb_kind, expected_err) {
+        return Err(Mismatch {
+          trace_index,
+          step_index,
+          action: action.to_owned(),
+          field: "errKind",
+          expected: format!("{expected_err} for a lookup below {key}"),
+          actual: actual.to_owned(),
+        });
+      }
     }
   }
   Ok(resolved_checks)
@@ -230,6 +293,19 @@ fn config_resolution_matches_quint_spec() {
   assert!(
     partial.contains_key("asWritten") && partial.contains_key("omitted"),
     "expected both outcomes of a partial resolve in positive traces, got {partial:?}"
+  );
+
+  let (link_checks, link_partial) = run_mbt(
+    SPEC,
+    link_walks("initLinks"),
+    "config_resolution_mbt_test::config_resolution_matches_quint_spec",
+    |traces| Ok::<_, Mismatch>((replay_traces(traces)?, replay_partial_traces(traces)?)),
+  )
+  .expect("traces of links only must match");
+  assert!(link_checks > 0, "expected at least one runResolve step in traces of links only");
+  assert!(
+    link_partial.contains_key("asWritten") && link_partial.contains_key("omitted"),
+    "expected both outcomes of a partial resolve in traces of links only, got {link_partial:?}"
   );
 }
 
@@ -312,4 +388,20 @@ fn config_resolution_rejects_growing_reference() {
   assert_eq!(mismatch.field, "reference");
   assert_eq!(mismatch.expected, "badPath");
   assert_eq!(mismatch.actual, "asWritten");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_optional_link_keeps_cycle() {
+  let mismatch = run_mbt(
+    SPEC,
+    link_walks("initOptionalLinkKeepsCycle"),
+    "config_resolution_mbt_test::config_resolution_rejects_optional_link_keeps_cycle",
+    replay_traces,
+  )
+  .expect_err("optionalLinkKeepsCycle mutant must diverge from Config::resolve");
+  assert_eq!(mismatch.action, "runResolve");
+  assert_eq!(mismatch.field, "errKind");
+  assert_eq!(mismatch.expected, "cycle");
+  assert_eq!(mismatch.actual, "unresolved");
 }

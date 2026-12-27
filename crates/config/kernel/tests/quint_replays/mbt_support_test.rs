@@ -44,9 +44,9 @@ pub(crate) struct Walks {
 }
 
 impl Walks {
-  /// The name of the cached trace file: the step, or `init` when the step is the regular one.
+  /// The name of the cached trace file: `init`, or the step when only the step is not the regular one.
   fn cache_name(&self) -> &'static str {
-    if self.step == "step" {
+    if self.init != "init" || self.step == "step" {
       self.init
     } else {
       self.step

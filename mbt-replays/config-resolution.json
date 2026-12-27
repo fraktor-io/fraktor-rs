@@ -14,7 +14,8 @@
     "config-resolution-optional-missing-fails",
     "config-resolution-reverse-merge-order",
     "config-resolution-rewritten-reference",
-    "config-resolution-growing-reference"
+    "config-resolution-growing-reference",
+    "config-resolution-optional-link-keeps-cycle"
   ],
   "test": "config_resolution_mbt_test::config_resolution_matches_quint_spec"
 }
