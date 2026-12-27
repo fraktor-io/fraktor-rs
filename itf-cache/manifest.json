@@ -21377,6 +21377,104 @@
       "qnt_closure_hash": "bb8f11cfbad5d49d116ce9f9d3928a2f4e5b7060e2e007fed8d228b6279b65ed",
       "itf_json_hash": "9bd900ef81b45f98bb49dca9f990e867addf17dfa5b49d5a4de7f31cd862e442"
     },
+    "persistence_typed_replayed_state_contract/brokenEventWithHandlerTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/brokenEventWithHandlerTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_replayed_state_contract",
+      "test": "brokenEventWithHandlerTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "03e97ddd6da550b8175311f9e4d4981ad8c56be360efe7c09d26f0491ad0a874"
+    },
+    "persistence_typed_replayed_state_contract/brokenEventWithoutHandlerTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/brokenEventWithoutHandlerTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_replayed_state_contract",
+      "test": "brokenEventWithoutHandlerTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "017d8e3fa5b89d9e3d1abe46ebafc82bd821944450ff7c826f899bb605406bc2"
+    },
+    "persistence_typed_replayed_state_contract/completeWithHandlerTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/completeWithHandlerTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_replayed_state_contract",
+      "test": "completeWithHandlerTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "4662c0d70f0326fa2c3dc9595075457dc0d51b3933d133a6a1a14054fe5b7bf5"
+    },
+    "persistence_typed_replayed_state_contract/completeWithoutHandlerTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/completeWithoutHandlerTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_replayed_state_contract",
+      "test": "completeWithoutHandlerTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "2c9c1e0ca97da9286ea9f27a7f007426c4edff8baed30106b77f9aace097fc12"
+    },
+    "persistence_typed_replayed_state_contract/failedReplayWithHandlerTest": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/failedReplayWithHandlerTest.itf.json",
+      "kind": "test",
+      "main": "persistence_typed_replayed_state_contract",
+      "test": "failedReplayWithHandlerTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "6e0ce0e251d5aad100ef8c10c4acfb1cb01782940feff43f9519ed3ba2af18f9"
+    },
+    "persistence_typed_replayed_state_contract/init": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/init.itf.json",
+      "kind": "run",
+      "main": "persistence_typed_replayed_state_contract",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "6b7442e0052735a3e3645e74c1407585fc818467a65f1361b2266b910e657b30"
+    },
+    "persistence_typed_replayed_state_contract/mutant/BugBrokenEventIsSkipped": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/mutant/BugBrokenEventIsSkipped.itf.json",
+      "kind": "test",
+      "test": "brokenEventWithoutHandlerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "95fb106603626b5e84b310c4342e9eef86ef00a64cdf560fa45aef7721e0c78a"
+    },
+    "persistence_typed_replayed_state_contract/mutant/BugFailureForgetsTheState": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/mutant/BugFailureForgetsTheState.itf.json",
+      "kind": "test",
+      "test": "brokenEventWithHandlerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "b16815dbc05627a6f36e7360107f0a49bd8eef777ae4817f8627f109cb2bbfc1"
+    },
+    "persistence_typed_replayed_state_contract/mutant/BugFailureShowsTheBrokenEvent": {
+      "spec": "crates/persistence/typed/specs/interface/persistence_typed_replayed_state_contract.qnt",
+      "trace": "itf-cache/traces/persistence_typed_replayed_state_contract/mutant/BugFailureShowsTheBrokenEvent.itf.json",
+      "kind": "test",
+      "test": "brokenEventWithHandlerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "e9a2ac37a31bd2ebf4161aa418caa875aa5d78dac0dcab8177b8667a48eb032f",
+      "itf_json_hash": "b23cd35c99c4060e86cbdf6bc7cf6c13c2e4d4d2b69e8dada7c9fbec237704d4"
+    },
     "pipe_to_self_panic_contract/init": {
       "spec": "crates/actor/typed/specs/interface/pipe_to_self_panic_contract.qnt",
       "trace": "itf-cache/traces/pipe_to_self_panic_contract/init.itf.json",

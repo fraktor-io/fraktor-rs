@@ -18,5 +18,6 @@
 
 mod controlled_journal;
 mod journal_actor_test;
+mod replayed_record_test;
 mod response_order_spec;
 mod write_messages_spec;

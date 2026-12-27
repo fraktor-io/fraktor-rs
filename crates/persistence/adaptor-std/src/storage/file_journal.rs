@@ -20,6 +20,7 @@ use std::{
   collections::{BTreeMap, BTreeSet},
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
+  mem,
   path::{Path, PathBuf},
   sync::{Arc, Condvar, Mutex},
 };
@@ -36,7 +37,7 @@ use fraktor_persistence_port::journal::{
 use crate::{
   driver::{dispatcher_of, BlockingPortFuture},
   storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
+    append_log_frame, atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, invalid,
     sync_dir, write_bytes, write_str, Cursor, RootLock,
   },
 };
@@ -54,6 +55,46 @@ struct OwnedRead {
   from: u64,
   to: u64,
   max: u64,
+}
+
+/// Encodes log frames one behind the other, and keeps its buffers for the next ones.
+#[derive(Default)]
+struct FrameBuffers {
+  body: Vec<u8>,
+  frames: Vec<u8>,
+}
+
+impl FrameBuffers {
+  /// The capacity that a buffer may keep. One huge event must not hold its memory for ever.
+  const MAX_KEPT_CAPACITY: usize = 1024 * 1024;
+
+  /// Forgets the frames, and gives back the memory of an unusually large one.
+  fn clear(&mut self) {
+    for buffer in [&mut self.body, &mut self.frames] {
+      buffer.clear();
+      buffer.shrink_to(Self::MAX_KEPT_CAPACITY);
+    }
+  }
+
+  fn append_batch(&mut self, records: &[JournalRecord]) -> io::Result<()> {
+    let body = &mut self.body;
+    body.clear();
+    body.push(TAG_BATCH);
+    let count = u32::try_from(records.len()).map_err(|_| invalid("batch too large"))?;
+    body.extend_from_slice(&count.to_le_bytes());
+    for r in records {
+      encode_record(r, body)?;
+    }
+    append_log_frame(JOURNAL_MAGIC, body, &mut self.frames)
+  }
+
+  fn append_high_water(&mut self, pid: &str, highest: u64) -> io::Result<()> {
+    self.body.clear();
+    self.body.push(TAG_HIGH_WATER);
+    write_str(&mut self.body, pid)?;
+    self.body.extend_from_slice(&highest.to_le_bytes());
+    append_log_frame(JOURNAL_MAGIC, &self.body, &mut self.frames)
+  }
 }
 
 enum JournalFrame {
@@ -87,6 +128,9 @@ struct FileJournalCore {
   meta: Mutex<JournalMeta>,
   /// Notified when a persistence ID leaves [`JournalMeta::changing`].
   log_released: Condvar,
+  /// The buffers of the last write. A write takes them out while it runs, and one that overlaps it
+  /// starts with new ones.
+  buffers: Mutex<FrameBuffers>,
 }
 
 /// The right to change the log of one persistence ID, until it is dropped.
@@ -161,6 +205,7 @@ impl FileJournal {
           changing: BTreeSet::new(),
         }),
         log_released: Condvar::new(),
+        buffers: Mutex::default(),
       }),
       replay_dispatcher,
     })
@@ -329,6 +374,15 @@ impl FileJournalCore {
   }
 
   fn exec_write(&self, batches: Vec<JournalWriteBatch>) -> WriteResult {
+    let mut buffers = mem::take(&mut *self.buffers.lock().unwrap_or_else(|e| e.into_inner()));
+    let result = self.write_batches(batches, &mut buffers);
+    buffers.clear();
+    let replaced = mem::replace(&mut *self.buffers.lock().unwrap_or_else(|e| e.into_inner()), buffers);
+    drop(replaced);
+    result
+  }
+
+  fn write_batches(&self, batches: Vec<JournalWriteBatch>, buffers: &mut FrameBuffers) -> WriteResult {
     let mut decisions = Vec::with_capacity(batches.len());
     for batch in batches {
       if batch.is_empty() {
@@ -338,9 +392,10 @@ impl FileJournalCore {
       let pid = batch.persistence_id().to_owned();
       let records = batch.into_records();
       let max_seq = records.iter().map(|r| r.sequence_nr).max().unwrap_or(0);
-      let frame = encode_batch_frame(&records).map_err(io_err)?;
+      buffers.clear();
+      buffers.append_batch(&records).map_err(io_err)?;
       let _turn = self.log_turn(&pid);
-      self.append_log_frame(&pid, &frame).map_err(io_err)?;
+      self.append_log_frame(&pid, &buffers.frames).map_err(io_err)?;
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.highest.entry(pid.clone()).or_insert(0);
       *entry = (*entry).max(max_seq);
@@ -434,9 +489,9 @@ impl FileJournalCore {
     };
     let frames = decode_all_frames(&data)?;
     let highest = self.exec_read_highest(pid);
-    let mut rewritten = Vec::new();
+    let mut rewritten = FrameBuffers::default();
     if highest > 0 {
-      rewritten.extend_from_slice(&encode_high_water(pid, highest).map_err(io_err)?);
+      rewritten.append_high_water(pid, highest).map_err(io_err)?;
     }
     for frame in frames {
       rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
@@ -448,7 +503,7 @@ impl FileJournalCore {
       entry.epoch = entry.epoch.wrapping_add(1);
     }
     let mut renamed = false;
-    let write_res = atomic_write_file(self.root(), &path, &rewritten, |dir| {
+    let write_res = atomic_write_file(self.root(), &path, &rewritten.frames, |dir| {
       renamed = true;
       let generation = self.mark_dir_sync_dirty(pid);
       sync_parent(dir)?;
@@ -460,7 +515,7 @@ impl FileJournalCore {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.log_state.entry(key).or_default();
       if renamed {
-        entry.committed_len = rewritten.len() as u64;
+        entry.committed_len = rewritten.frames.len() as u64;
       }
       entry.deleting = false;
       entry.epoch = entry.epoch.wrapping_add(1);
@@ -597,16 +652,16 @@ fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
   Ok(frames)
 }
 
-fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut Vec<u8>) -> Result<(), JournalError> {
+fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut FrameBuffers) -> Result<(), JournalError> {
   match frame {
     | JournalFrame::Batch(mut records) => {
       records.retain(|r| r.persistence_id != pid || r.sequence_nr > to_seq);
       if !records.is_empty() {
-        out.extend_from_slice(&encode_batch_frame(&records).map_err(io_err)?);
+        out.append_batch(&records).map_err(io_err)?;
       }
     },
     | JournalFrame::HighWater { pid: ref p, highest } if p != pid => {
-      out.extend_from_slice(&encode_high_water(p, highest).map_err(io_err)?);
+      out.append_high_water(p, highest).map_err(io_err)?;
     },
     | JournalFrame::HighWater { .. } => {},
   }
@@ -634,34 +689,22 @@ fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryC
   Ok(())
 }
 
-fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
-  let mut body = vec![TAG_BATCH];
-  let count = u32::try_from(records.len()).map_err(|_| invalid("batch too large"))?;
-  body.extend_from_slice(&count.to_le_bytes());
-  for r in records {
-    write_str(&mut body, &r.persistence_id)?;
-    body.extend_from_slice(&r.sequence_nr.to_le_bytes());
-    write_bytes(&mut body, &r.payload)?;
-    body.extend_from_slice(&r.serializer_id.to_le_bytes());
-    write_str(&mut body, &r.manifest)?;
-    write_str(&mut body, &r.adapter_manifest)?;
-    write_str(&mut body, &r.writer_uuid)?;
-    body.extend_from_slice(&r.timestamp_millis.to_le_bytes());
-    let tag_count = u32::try_from(r.tags.len()).map_err(|_| invalid("too many tags"))?;
-    body.extend_from_slice(&tag_count.to_le_bytes());
-    for tag in &r.tags {
-      write_str(&mut body, tag)?;
-    }
-    body.push(u8::from(r.deleted));
+fn encode_record(r: &JournalRecord, body: &mut Vec<u8>) -> io::Result<()> {
+  write_str(body, &r.persistence_id)?;
+  body.extend_from_slice(&r.sequence_nr.to_le_bytes());
+  write_bytes(body, &r.payload)?;
+  body.extend_from_slice(&r.serializer_id.to_le_bytes());
+  write_str(body, &r.manifest)?;
+  write_str(body, &r.adapter_manifest)?;
+  write_str(body, &r.writer_uuid)?;
+  body.extend_from_slice(&r.timestamp_millis.to_le_bytes());
+  let tag_count = u32::try_from(r.tags.len()).map_err(|_| invalid("too many tags"))?;
+  body.extend_from_slice(&tag_count.to_le_bytes());
+  for tag in &r.tags {
+    write_str(body, tag)?;
   }
-  encode_log_frame(JOURNAL_MAGIC, &body)
-}
-
-fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
-  let mut body = vec![TAG_HIGH_WATER];
-  write_str(&mut body, pid)?;
-  body.extend_from_slice(&highest.to_le_bytes());
-  encode_log_frame(JOURNAL_MAGIC, &body)
+  body.push(u8::from(r.deleted));
+  Ok(())
 }
 
 fn decode_frame_body(body: &[u8]) -> io::Result<JournalFrame> {

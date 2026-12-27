@@ -34,5 +34,7 @@ mod pekko_retention_and_adapter_spec;
 mod persistence_typed_effector_mbt_test;
 mod persistence_typed_effector_pool_mbt_test;
 mod recovery_permitter_spec;
+mod replayed_state_mbt_test;
+mod replayed_state_spec;
 mod signals_driver;
 mod threadless_boundary;

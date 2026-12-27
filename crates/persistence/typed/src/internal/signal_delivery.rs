@@ -40,6 +40,10 @@ pub(crate) fn deliver_config_signal<S, E, M: 'static>(
   signal: &EffectorSignal,
   catch_and_log: bool,
 ) -> Result<bool, ActorError> {
+  // Without a handler, a broken event may have taken the state along.
+  if cell.setup.config.signal_handler.is_none() {
+    return Ok(log_default_persistence_signal(ctx, signal));
+  }
   deliver_with_state(ctx, cell, &cell.state(), signal, catch_and_log)
 }
 

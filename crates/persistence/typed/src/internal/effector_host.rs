@@ -340,11 +340,11 @@ where
   }
 
   fn fold_replayed_event(&self, event: &E) -> Result<(), ActorError> {
-    let state = self.cell.state();
+    let mut state = Some(self.cell.take_state_for_replay());
     let mut updated = None;
-    // The copy is made inside: a `Clone` that panics fails the recovery like `apply_event` does.
+    // A copy, if one is needed, is made inside: a `Clone` that panics fails the recovery like `apply_event` does.
     let caught = execution_host().catch(&mut || {
-      updated = Some((self.cell.setup.config.apply_event)(S::clone(&state), event));
+      updated = state.take().map(|state| (self.cell.setup.config.apply_event)(Arc::unwrap_or_clone(state), event));
     });
     caught.map_err(ActorError::from_panic_payload)?;
     if let Some(next_state) = updated {

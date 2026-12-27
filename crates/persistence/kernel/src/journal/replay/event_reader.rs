@@ -92,7 +92,7 @@ impl EventReader {
       if record.deleted {
         return Ok(());
       }
-      let events = reader.adapt(&record).map_err(|cause| {
+      let events = reader.adapt(record).map_err(|cause| {
         let stop = JournalError::Serialization(cause.to_string().into());
         seen.fail(cause);
         stop
@@ -113,11 +113,17 @@ impl EventReader {
 
   /// Makes the events that the actor gets for `record`, turning panics into
   /// failures (`WriteJournalBase.scala:36-40`, `AsyncWriteJournal.scala:328-340`).
-  fn adapt(&self, record: &JournalRecord) -> Result<Vec<PersistentRepr>, ActorError> {
+  fn adapt(&self, record: JournalRecord) -> Result<Vec<PersistentRepr>, ActorError> {
     catch_panic(|| {
-      let repr = PersistentRepr::from_journal_record(record, &self.serialization)?;
-      let payloads = self.adapters.for_event(&repr.payload).from_journal(&repr.payload, &repr.manifest)?;
-      Ok(payloads.into_iter().map(|payload| PersistentRepr { payload, ..repr.clone() }).collect())
+      let repr = PersistentRepr::from_owned_journal_record(record, &self.serialization)?;
+      let mut payloads = self.adapters.for_event(&repr.payload).from_journal(&repr.payload, &repr.manifest)?;
+      let Some(last) = payloads.pop() else {
+        return Ok(Vec::new());
+      };
+      // The last event takes the envelope over, so the usual single event copies nothing.
+      let mut events: Vec<_> = payloads.into_iter().map(|payload| PersistentRepr { payload, ..repr.clone() }).collect();
+      events.push(PersistentRepr { payload: last, ..repr });
+      Ok(events)
     })
   }
 }

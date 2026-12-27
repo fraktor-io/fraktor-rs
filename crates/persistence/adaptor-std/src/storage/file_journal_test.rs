@@ -44,9 +44,9 @@ use fraktor_persistence_testkit::{
   tck::{drive_port_future, file_dispatcher},
 };
 
-use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
+use super::{FileJournal, FrameBuffers, OwnedRead};
 use crate::storage::{
-  atomic_io::{ensure_dir_durable, sync_dir},
+  atomic_io::{append_log_frame, crc32, ensure_dir_durable, sync_dir},
   FileDurableStateStore, LocalSnapshotStore,
 };
 
@@ -73,6 +73,18 @@ impl Drop for TempDir {
   fn drop(&mut self) {
     fs::remove_dir_all(&self.0).ok();
   }
+}
+
+fn encode_batch_frame(records: &[JournalRecord]) -> io::Result<Vec<u8>> {
+  let mut buffers = FrameBuffers::default();
+  buffers.append_batch(records)?;
+  Ok(buffers.frames)
+}
+
+fn encode_high_water(pid: &str, highest: u64) -> io::Result<Vec<u8>> {
+  let mut buffers = FrameBuffers::default();
+  buffers.append_high_water(pid, highest)?;
+  Ok(buffers.frames)
 }
 
 struct TestDriver(Duration);
@@ -937,4 +949,90 @@ fn delete_messages_to_removes_events_and_payloads_from_disk_while_keeping_highes
   assert_eq!(drv.drive(reopened.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
   let reopened_seqs: Vec<u64> = replay_all(&reopened, "erase").expect("replay").iter().map(|r| r.sequence_nr).collect();
   assert_eq!(reopened_seqs, vec![7, 8, 9, 10]);
+}
+
+/// The frame as it was laid out before the buffers were reused, each part in a buffer of its own.
+fn reference_frame(body: &[u8]) -> Vec<u8> {
+  // One block for each run of up to 254 bytes. A run that a zero has ended goes without the zero.
+  fn cobs(input: &[u8]) -> Vec<u8> {
+    let (mut out, mut block) = (Vec::new(), Vec::new());
+    for &byte in input {
+      if byte != 0 {
+        block.push(byte);
+      }
+      if byte == 0 || block.len() == 254 {
+        out.push(block.len() as u8 + 1);
+        out.append(&mut block);
+      }
+    }
+    out.push(block.len() as u8 + 1);
+    out.append(&mut block);
+    out
+  }
+  let encoded = cobs(body);
+  let mut header = b"FJ01".to_vec();
+  header.extend((encoded.len() as u32).to_le_bytes());
+  header.extend(crc32(body).to_le_bytes());
+  header.extend(crc32(&header).to_le_bytes());
+  [vec![0], cobs(&header), encoded].concat()
+}
+
+/// The bytes on disk do not depend on what the buffers held before.
+#[test]
+fn reused_buffers_lay_frames_out_as_new_ones_do() {
+  let mut frames = Vec::new();
+  let mut body = Vec::new();
+  for len in [0, 1, 700, 253, 254, 255, 508, 3] {
+    for byte in [0, 7] {
+      body.clear();
+      body.resize(len, byte);
+      frames.clear();
+      append_log_frame(*b"FJ01", &body, &mut frames).expect("encode");
+      assert_eq!(frames, reference_frame(&body), "{len} bytes of {byte}");
+      // A second frame goes behind the first one.
+      append_log_frame(*b"FJ01", b"next", &mut frames).expect("encode");
+      assert_eq!(frames, [reference_frame(&body), reference_frame(b"next")].concat());
+    }
+  }
+}
+
+/// Every write uses the buffers of the one before, also one that has failed.
+#[test]
+fn writes_reuse_the_buffers_and_persist_the_same_frames() {
+  let dir = TempDir::new("reused-buffers");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
+  let write = |record: JournalRecord| {
+    let batch = JournalWriteBatch::new(record.persistence_id.clone(), vec![record]).expect("batch");
+    driver().drive(journal.write_messages(vec![batch])).expect("driver")
+  };
+  let addresses = || {
+    let buffers = journal.core.buffers.lock().expect("buffers");
+    assert!(buffers.body.is_empty() && buffers.frames.is_empty(), "no write leaves its bytes behind");
+    (buffers.body.as_ptr(), buffers.frames.as_ptr())
+  };
+  let large = JournalRecord { payload: vec![9; 4096], ..record("orders", 1) };
+  write(large.clone()).expect("write");
+  let first = addresses();
+
+  // A directory in the place of the log makes the write fail.
+  let blocked = journal.core.log_path("blocked");
+  fs::create_dir(&blocked).expect("block the log");
+  write(record("blocked", 1)).expect_err("the log is a directory");
+  assert_eq!(addresses(), first, "a failed write gives the buffers back");
+
+  write(record("orders", 2)).expect("write");
+  assert_eq!(addresses(), first, "a smaller write allocates no buffer");
+
+  let expected = [large, record("orders", 2)].map(|r| encode_batch_frame(&[r]).expect("encode")).concat();
+  assert_eq!(fs::read(journal.core.log_path("orders")).expect("read the log"), expected);
+}
+
+#[test]
+fn a_huge_write_does_not_keep_its_memory() {
+  let mut buffers = FrameBuffers::default();
+  let huge = JournalRecord { payload: vec![1; 2 * FrameBuffers::MAX_KEPT_CAPACITY], ..record("orders", 1) };
+  buffers.append_batch(&[huge]).expect("encode");
+  buffers.clear();
+  assert!(buffers.body.capacity() <= FrameBuffers::MAX_KEPT_CAPACITY);
+  assert!(buffers.frames.capacity() <= FrameBuffers::MAX_KEPT_CAPACITY);
 }

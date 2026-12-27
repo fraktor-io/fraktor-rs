@@ -74,7 +74,8 @@ struct CellMeta<E, M: 'static> {
 pub(crate) struct EffectorCell<S, E, M: 'static> {
   pub(crate) setup: BehaviorSetup<S, E>,
   pub(crate) stash: Arc<SharedStash<M>>,
-  state: Mutex<Arc<S>>,
+  /// `None` only while an event is replayed, and after an event broke, see `take_state_for_replay`.
+  state: Mutex<Option<Arc<S>>>,
   updated_state: Mutex<Option<S>>,
   meta: Mutex<CellMeta<E, M>>,
 }
@@ -95,7 +96,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     Self {
       setup,
       stash,
-      state: Mutex::new(Arc::new(initial_state)),
+      state: Mutex::new(Some(Arc::new(initial_state))),
       updated_state: Mutex::new(None),
       meta: Mutex::new(meta),
     }
@@ -104,13 +105,24 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   /// Returns the committed state. It stays in the cell, so a reader on another thread neither hides
   /// it nor puts an old one back, and no lock is held while user code reads it.
   pub(crate) fn state(&self) -> Arc<S> {
-    Arc::clone(&self.state.lock())
+    self.state.lock().clone().expect("nobody asks for the state that a broken event has taken along")
+  }
+
+  /// Returns the state for the event handler, which moves it on to the next one.
+  ///
+  /// Pekko shows the signal handler the state before an event that broke
+  /// (`ReplayingEvents.scala:195-199,271`), and nobody else can see a state before the recovery has
+  /// ended. So the state stays in the cell, and has to be copied, only when there is a signal handler.
+  pub(crate) fn take_state_for_replay(&self) -> Arc<S> {
+    if self.setup.config.signal_handler.is_some() {
+      return self.state();
+    }
+    self.state.lock().take().expect("an event that broke ends the replay")
   }
 
   /// Replaces the committed state, and drops the old one with no lock held.
   pub(crate) fn replace_state(&self, new_state: S) {
-    let new_state = Arc::new(new_state);
-    let previous = mem::replace(&mut *self.state.lock(), new_state);
+    let previous = self.state.lock().replace(Arc::new(new_state));
     drop(previous);
   }
 

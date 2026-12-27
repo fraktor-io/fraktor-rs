@@ -107,4 +107,25 @@ impl PersistentRepr {
       sender: None,
     })
   }
+
+  /// Decodes a [`JournalRecord`] as [`from_journal_record`](Self::from_journal_record) does, and moves
+  /// its fields instead of copying them.
+  pub(crate) fn from_owned_journal_record(
+    record: JournalRecord,
+    serialization: &Serialization,
+  ) -> Result<Self, SerializationError> {
+    let payload =
+      serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
+    Ok(Self {
+      persistence_id: record.persistence_id,
+      sequence_nr: record.sequence_nr,
+      writer_uuid: record.writer_uuid,
+      timestamp_millis: record.timestamp_millis,
+      manifest: record.adapter_manifest,
+      tags: record.tags,
+      deleted: record.deleted,
+      payload,
+      sender: None,
+    })
+  }
 }
