@@ -16,18 +16,20 @@
 
 //! A connected TCP socket as the connection stage drives it (`TcpStages.scala`, `io_tcp.qnt`).
 
+use alloc::vec::Vec;
+
 use super::{TcpCloseCommand, TcpConnectionEvent};
 use crate::PortIoError;
 
 /// Sans-IO view of one TCP connection: at most one write in flight, acknowledged by
 /// [`TcpConnectionEvent::WriteAck`], and explicit close commands.
 pub trait TcpConnectionPort: Send {
-  /// Starts writing `bytes`; the stage sends the next write only after the `WriteAck`
-  /// (`singleWriteInFlight`).
+  /// Takes ownership of the write buffer. The stage sends the next buffer only
+  /// after [`TcpConnectionEvent::WriteAck`] (`singleWriteInFlight`).
   ///
   /// # Errors
   /// Returns the failure when the connection cannot accept the write.
-  fn write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>;
+  fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError>;
 
   /// Sends a close command (`closeOnlyAfterWritesDrained` is the stage's duty).
   fn close(&mut self, command: TcpCloseCommand);

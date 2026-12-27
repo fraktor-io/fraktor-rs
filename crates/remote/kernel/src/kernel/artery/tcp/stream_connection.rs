@@ -16,13 +16,17 @@
 
 //! A connection of an adaptor behind the port of the TCP stage.
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_remote_port::tcp::{ConnectionCloseCommand, ConnectionEvent, RemoteTcpConnectionPort};
 use fraktor_stream_port::{
   tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort},
   IoErrorKind, PortIoError,
 };
+
+#[cfg(test)]
+#[path = "stream_connection_test.rs"]
+mod tests;
 
 /// Speaks for the connection in the terms of the stage.
 pub(super) struct StreamConnection {
@@ -36,8 +40,8 @@ impl StreamConnection {
 }
 
 impl TcpConnectionPort for StreamConnection {
-  fn write(&mut self, bytes: &[u8]) -> Result<(), PortIoError> {
-    self.connection.write(bytes.to_vec());
+  fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError> {
+    self.connection.write(bytes);
     Ok(())
   }
 

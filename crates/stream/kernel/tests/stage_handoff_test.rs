@@ -477,10 +477,10 @@ fn the_zstd_decoder_reads_each_fragment_where_it_lies() {
 struct Socket(Arc<Mutex<Vec<usize>>>, Calls);
 
 impl TcpConnectionPort for Socket {
-  fn write(&mut self, bytes: &[u8]) -> Result<(), PortIoError> {
+  fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError> {
     self.0.lock().unwrap().push(bytes.len());
     if bytes.len() < LARGE {
-      record(&self.1, bytes);
+      record(&self.1, &bytes);
     }
     Ok(())
   }

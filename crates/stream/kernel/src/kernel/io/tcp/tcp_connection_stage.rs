@@ -236,7 +236,7 @@ impl TcpConnectionCore {
   fn send_write_buffer(&mut self, cx: &mut StageContext<'_>) {
     let bytes = take(&mut self.write_buffer);
     let outcome = match self.connection.as_mut() {
-      | Some(conn) => port_call(|| conn.write(&bytes)),
+      | Some(conn) => port_call(|| conn.write(bytes)),
       | None => return,
     };
     match outcome {

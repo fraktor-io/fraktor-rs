@@ -87,9 +87,9 @@ struct RecordingTcpPort {
 }
 
 impl TcpConnectionPort for RecordingTcpPort {
-  fn write(&mut self, bytes: &[u8]) -> Result<(), PortIoError> {
+  fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError> {
     let mut rec = self.record.lock().unwrap();
-    rec.writes.push(bytes.to_vec());
+    rec.writes.push(bytes);
     rec.in_flight_writes += 1;
     Ok(())
   }
