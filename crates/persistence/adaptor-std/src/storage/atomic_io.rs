@@ -24,7 +24,7 @@ use std::{
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Write},
   path::{Path, PathBuf},
-  process,
+  process, str,
   sync::{
     atomic::{AtomicU64, Ordering},
     Mutex, OnceLock,
@@ -576,9 +576,17 @@ impl<'a> Cursor<'a> {
     Ok(u64::from_le_bytes(self.read_exact(8)?.try_into().map_err(|_| invalid("u64"))?))
   }
 
-  pub(crate) fn read_bytes(&mut self) -> io::Result<Vec<u8>> {
+  fn read_slice(&mut self) -> io::Result<&'a [u8]> {
     let len = self.read_u32()? as usize;
-    Ok(self.read_exact(len)?.to_vec())
+    self.read_exact(len)
+  }
+
+  pub(crate) fn read_bytes(&mut self) -> io::Result<Vec<u8>> {
+    Ok(self.read_slice()?.to_vec())
+  }
+
+  pub(crate) fn read_str_slice(&mut self) -> io::Result<&'a str> {
+    str::from_utf8(self.read_slice()?).map_err(|err| io::Error::new(ErrorKind::InvalidData, err))
   }
 
   pub(crate) fn read_str(&mut self) -> io::Result<String> {

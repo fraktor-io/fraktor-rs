@@ -368,9 +368,9 @@ fn should_filter_split_manifest_and_tag_adapted_events_across_single_and_batch_w
   assert_eq!(*live_out.lock().expect("live"), ["a", "drop", "split"]);
   let rows = journal.rows.lock().expect("rows").clone();
   assert_eq!(rows.len(), 3);
-  assert_eq!(rows[0].adapter_manifest, "len:1");
+  assert_eq!(rows[0].adapter_manifest.as_ref(), "len:1");
   assert_eq!(rows[0].tags, ["tag:a"]);
-  assert_eq!(rows[2].adapter_manifest, "len:5");
+  assert_eq!(rows[2].adapter_manifest.as_ref(), "len:5");
   assert_eq!(rows[2].tags, ["tag:split"]);
 
   // Replay through the same adapter: "drop" is filtered out, "split" expands into two events,

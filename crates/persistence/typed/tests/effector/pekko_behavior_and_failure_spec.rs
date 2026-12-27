@@ -879,11 +879,11 @@ fn should_replay_bounded_batches_and_isolate_timed_out_replay_across_restart() {
     actor_instance_id: -1,
     response: ReplayResponse::ReplayedMessage(
       PersistentRepr {
-        persistence_id: "batched-entity".to_string(),
+        persistence_id: "batched-entity".into(),
         sequence_nr: 1,
-        writer_uuid: "stale-writer".to_string(),
+        writer_uuid: "stale-writer".into(),
         timestamp_millis: 0,
-        manifest: "id".to_string(),
+        manifest: "id".into(),
         tags: Vec::new(),
         deleted: false,
         payload: Message::new(999_u64),

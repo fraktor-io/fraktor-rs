@@ -88,7 +88,7 @@ fn journal_record(pid: &str, seq: u64) -> JournalRecord {
     payload: vec![seq as u8],
     serializer_id: 1,
     manifest: "evt".into(),
-    adapter_manifest: String::new(),
+    adapter_manifest: Default::default(),
     writer_uuid: "w-1".into(),
     timestamp_millis: seq * 10,
     tags: Vec::new(),

@@ -58,7 +58,7 @@ fn replayed((sequence_nr, writer): Event) -> ReplayResponse {
     sequence_nr,
     writer_uuid: writer.into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Arc::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(sequence_nr),

@@ -325,13 +325,13 @@ impl PersistentActorBehavior for Member {
 
 fn event_of(actor: i64) -> JournalRecord {
   JournalRecord {
-    persistence_id: actor.to_string(),
+    persistence_id: actor.to_string().into(),
     sequence_nr: 1,
     payload: Vec::new(),
     serializer_id: 0,
-    manifest: String::new(),
-    adapter_manifest: String::new(),
-    writer_uuid: String::new(),
+    manifest: Default::default(),
+    adapter_manifest: Default::default(),
+    writer_uuid: Default::default(),
     timestamp_millis: 0,
     tags: Vec::new(),
     deleted: false,

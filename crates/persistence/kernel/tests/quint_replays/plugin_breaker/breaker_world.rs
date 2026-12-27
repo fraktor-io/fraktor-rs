@@ -300,7 +300,7 @@ fn event() -> PersistentEnvelope {
     sequence_nr: 1,
     writer_uuid: "writer".into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Default::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(String::from("event")),

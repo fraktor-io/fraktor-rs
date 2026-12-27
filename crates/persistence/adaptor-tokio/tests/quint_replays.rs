@@ -212,7 +212,9 @@ impl Supervisor {
       | (
         WriteResponse::WriteMessagesSuccessful,
         WriteResponse::WriteMessageSuccess { persistent, actor_instance_id: 1 },
-      ) if persistent.persistence_id == "supervised" && self.journal.raw_record_count("supervised") == 1 => true,
+      ) if persistent.persistence_id.as_ref() == "supervised" && self.journal.raw_record_count("supervised") == 1 => {
+        true
+      },
       | (
         WriteResponse::WriteMessagesFailed { write_count: 1, cause },
         WriteResponse::WriteMessageFailure { actor_instance_id: 1, .. },

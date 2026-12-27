@@ -185,7 +185,9 @@ impl JournalPort for MemJournal {
     let matching: Vec<_> = self
       .rows()
       .into_iter()
-      .filter(|r| r.persistence_id == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr))
+      .filter(|r| {
+        r.persistence_id.as_ref() == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr)
+      })
       .take(max as usize)
       .collect();
     if self.event_gate.is_holding() {
@@ -208,7 +210,11 @@ impl JournalPort for MemJournal {
 
   fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
     self.deleted_events_to.lock().expect("deleted").push(to_sequence_nr);
-    self.rows.lock().expect("rows").retain(|r| r.persistence_id != persistence_id || r.sequence_nr > to_sequence_nr);
+    self
+      .rows
+      .lock()
+      .expect("rows")
+      .retain(|r| r.persistence_id.as_ref() != persistence_id || r.sequence_nr > to_sequence_nr);
     ready(Ok(()))
   }
 
@@ -218,7 +224,7 @@ impl JournalPort for MemJournal {
     self.read_gate.gate(move |reply| match reply {
       | OpReply::Ok => {
         let highest =
-          rows.lock().expect("rows").iter().filter(|r| r.persistence_id == pid).map(|r| r.sequence_nr).max();
+          rows.lock().expect("rows").iter().filter(|r| r.persistence_id.as_ref() == pid).map(|r| r.sequence_nr).max();
         Ok(highest.unwrap_or(0))
       },
       | OpReply::Fail | OpReply::Reject => Err(JournalError::IoFailure("highest seq read failed".into())),

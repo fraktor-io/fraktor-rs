@@ -167,7 +167,8 @@ fn taken(log: &Log) -> Vec<String> {
 #[test]
 fn classic_context_operations_write_recover_and_answer() {
   for (first, second) in (0..4).flat_map(|first| (0..4).map(move |second| (first, second))) {
-    let mut system = build_system(MemJournal::default());
+    let journal = MemJournal::default();
+    let mut system = build_system(journal.clone());
     let (log, received) = (Log::default(), Log::default());
     let destination = {
       let received = Arc::clone(&received);
@@ -193,6 +194,15 @@ fn classic_context_operations_write_recover_and_answer() {
     actor.tell(WriteAll { stashing, passing }, actor.no_sender());
     system.run_until_idle();
     assert_eq!(taken(&log), written);
+    {
+      let store = journal.0.lock().expect("journal");
+      let rows = &store["operations"];
+      assert_eq!(rows.len(), 2 + written.len());
+      for row in &rows[1..] {
+        assert!(Arc::ptr_eq(&row.persistence_id, &rows[0].persistence_id));
+        assert!(Arc::ptr_eq(&row.writer_uuid, &rows[0].writer_uuid));
+      }
+    }
 
     actor.tell("who".to_owned(), destination.clone());
     system.run_until_idle();

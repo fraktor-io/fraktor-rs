@@ -89,16 +89,11 @@ fn check_events(adapter: Option<Read>, expected: &[&str]) {
     assert_eq!(e.timestamp_millis, 0);
     assert_eq!(e.tags, ["tag"]);
     assert!(!e.deleted && e.sender.is_none());
+    assert_eq!(e.persistence_id.as_ptr() as usize, buffers[0]);
+    assert_eq!(e.writer_uuid.as_ptr() as usize, buffers[1]);
+    assert_eq!(e.manifest.as_ptr() as usize, buffers[2]);
     if i + 1 == rows.len() {
-      assert_eq!(
-        [
-          e.persistence_id.as_ptr() as usize,
-          e.writer_uuid.as_ptr() as usize,
-          e.manifest.as_ptr() as usize,
-          e.tags.as_ptr() as usize
-        ],
-        buffers
-      );
+      assert_eq!(e.tags.as_ptr() as usize, buffers[3]);
     }
   }
 }

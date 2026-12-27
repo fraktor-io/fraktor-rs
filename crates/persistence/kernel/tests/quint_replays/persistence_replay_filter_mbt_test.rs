@@ -55,7 +55,7 @@ impl Filter {
   }
 
   fn emit(&mut self, records: Vec<JournalRecord>) {
-    self.emitted.extend(records.into_iter().map(|r| Row { seq: r.sequence_nr, writer: r.writer_uuid }));
+    self.emitted.extend(records.into_iter().map(|r| Row { seq: r.sequence_nr, writer: r.writer_uuid.to_string() }));
   }
 }
 
@@ -74,9 +74,9 @@ fn record(seq: u64, writer: String) -> JournalRecord {
     sequence_nr: seq,
     payload: Vec::new(),
     serializer_id: 1,
-    manifest: String::new(),
-    adapter_manifest: String::new(),
-    writer_uuid: writer,
+    manifest: Default::default(),
+    adapter_manifest: Default::default(),
+    writer_uuid: writer.into(),
     timestamp_millis: 0,
     tags: Vec::new(),
     deleted: false,

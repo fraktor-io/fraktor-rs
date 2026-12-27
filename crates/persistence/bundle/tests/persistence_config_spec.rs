@@ -120,7 +120,7 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
     sequence_nr: 1,
     writer_uuid: "w1".into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Default::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new("event-1".to_string()),

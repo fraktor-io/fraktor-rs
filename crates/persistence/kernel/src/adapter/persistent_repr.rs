@@ -22,6 +22,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   message::Message,
   serialization::{Serialization, SerializationError, SerializerId},
+  sync::Arc,
 };
 use fraktor_persistence_port::journal::JournalRecord;
 
@@ -29,15 +30,15 @@ use fraktor_persistence_port::journal::JournalRecord;
 #[derive(Clone)]
 pub struct PersistentRepr {
   /// Persistence identifier of the owning entity.
-  pub persistence_id: String,
+  pub persistence_id: Arc<str>,
   /// 1-based sequence number assigned to this event.
   pub sequence_nr: u64,
   /// Writer instance UUID that produced this event.
-  pub writer_uuid: String,
+  pub writer_uuid: Arc<str>,
   /// Event timestamp in milliseconds since the Unix epoch.
   pub timestamp_millis: u64,
   /// Event adapter manifest string (`WriteEventAdapter::manifest` / `ReadEventAdapter::from_journal`).
-  pub manifest: String,
+  pub manifest: Arc<str>,
   /// Read-side query tags associated with this event.
   pub tags: Vec<String>,
   /// Whether this event has been logically marked deleted.
@@ -62,19 +63,18 @@ impl PersistentRepr {
   pub fn to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError> {
     let serializer = serialization.find_serializer_for(&self.payload)?;
     let bytes = serializer.to_binary(&self.payload)?;
-    let serializer_manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
-      string_manifest.manifest(&self.payload).into_owned()
-    } else {
-      String::new()
+    let serializer_manifest = match serializer.as_string_manifest().map(|s| s.manifest(&self.payload)) {
+      | Some(manifest) if !manifest.is_empty() => Arc::from(manifest),
+      | _ => Arc::default(),
     };
     Ok(JournalRecord {
-      persistence_id: self.persistence_id.clone(),
+      persistence_id: Arc::clone(&self.persistence_id),
       sequence_nr: self.sequence_nr,
       payload: bytes,
       serializer_id: serializer.identifier().value(),
       manifest: serializer_manifest,
-      adapter_manifest: self.manifest.clone(),
-      writer_uuid: self.writer_uuid.clone(),
+      adapter_manifest: Arc::clone(&self.manifest),
+      writer_uuid: Arc::clone(&self.writer_uuid),
       timestamp_millis: self.timestamp_millis,
       tags: self.tags.clone(),
       deleted: self.deleted,
@@ -96,11 +96,11 @@ impl PersistentRepr {
     let payload =
       serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
     Ok(Self {
-      persistence_id: record.persistence_id.clone(),
+      persistence_id: Arc::clone(&record.persistence_id),
       sequence_nr: record.sequence_nr,
-      writer_uuid: record.writer_uuid.clone(),
+      writer_uuid: Arc::clone(&record.writer_uuid),
       timestamp_millis: record.timestamp_millis,
-      manifest: record.adapter_manifest.clone(),
+      manifest: Arc::clone(&record.adapter_manifest),
       tags: record.tags.clone(),
       deleted: record.deleted,
       payload,

@@ -26,13 +26,13 @@ const EDGES: [u64; 6] = [0, 1, 2, 7, u64::MAX - 1, u64::MAX];
 
 fn record(persistence_id: &str, sequence_nr: u64) -> JournalRecord {
   JournalRecord {
-    persistence_id: persistence_id.to_owned(),
+    persistence_id: persistence_id.into(),
     sequence_nr,
     payload: Vec::new(),
     serializer_id: 1,
-    manifest: String::new(),
-    adapter_manifest: String::new(),
-    writer_uuid: String::new(),
+    manifest: Default::default(),
+    adapter_manifest: Default::default(),
+    writer_uuid: Default::default(),
     timestamp_millis: 0,
     tags: Vec::new(),
     deleted: false,
@@ -61,7 +61,7 @@ fn write_batch_accepts_only_records_of_its_own_persistence_id() {
     for cells in batches() {
       let records: Vec<JournalRecord> = cells.iter().map(|(id, nr)| record(id, *nr)).collect();
       let expected_ok = cells.iter().all(|(id, _)| *id == owner);
-      match JournalWriteBatch::new(owner.to_owned(), records.clone()) {
+      match JournalWriteBatch::new(owner.into(), records.clone()) {
         | Ok(batch) => {
           assert!(expected_ok, "accepted a foreign record for {owner}: {cells:?}");
           assert_eq!(batch.persistence_id(), owner);
@@ -85,7 +85,7 @@ fn write_batch_sequence_bounds_are_min_and_max_of_its_records() {
     let owner = "pid-1";
     let numbers: Vec<u64> = cells.iter().map(|(_, nr)| *nr).collect();
     let records = numbers.iter().map(|nr| record(owner, *nr)).collect();
-    let batch = JournalWriteBatch::new(owner.to_owned(), records).expect("single owner");
+    let batch = JournalWriteBatch::new(owner.into(), records).expect("single owner");
     assert_eq!(batch.lowest_sequence_nr(), numbers.iter().copied().min(), "lowest of {numbers:?}");
     assert_eq!(batch.highest_sequence_nr(), numbers.iter().copied().max(), "highest of {numbers:?}");
   }

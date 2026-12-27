@@ -16,13 +16,13 @@
 
 //! Serialized event record exchanged across the journal port boundary.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 
 /// Serialized event record stored in or replayed from a [`crate::journal::JournalPort`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalRecord {
   /// Persistence identifier of the owning entity.
-  pub persistence_id: String,
+  pub persistence_id: Arc<str>,
   /// 1-based sequence number. Raw records from overlapping writers can share a number.
   pub sequence_nr: u64,
   /// Serialized event payload bytes.
@@ -30,11 +30,11 @@ pub struct JournalRecord {
   /// Serializer identifier used to encode `payload`.
   pub serializer_id: i32,
   /// Optional serializer manifest string.
-  pub manifest: String,
+  pub manifest: Arc<str>,
   /// Optional event-adapter manifest string carried independently from `manifest`.
-  pub adapter_manifest: String,
+  pub adapter_manifest: Arc<str>,
   /// Identifier of the writer instance that produced this record.
-  pub writer_uuid: String,
+  pub writer_uuid: Arc<str>,
   /// Event timestamp in milliseconds since the Unix epoch.
   pub timestamp_millis: u64,
   /// Read-side query tags associated with this event.

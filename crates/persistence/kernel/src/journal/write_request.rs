@@ -65,6 +65,7 @@ fn adapt(repr: &Arc<PersistentRepr>, adapters: &EventAdapters) -> Result<Arc<Per
   }
   let payload = adapter.to_journal(&repr.payload)?;
   let manifest = adapter.manifest(&repr.payload)?;
+  let manifest = if manifest.is_empty() { Arc::default() } else { Arc::from(manifest) };
   Ok(Arc::new(PersistentRepr { payload, manifest, ..PersistentRepr::clone(repr) }))
 }
 
@@ -92,7 +93,7 @@ pub(super) async fn store(
 fn serialize(write: &[Arc<PersistentRepr>], serialization: &Serialization) -> Result<JournalWriteBatch, ActorError> {
   catch_panic(|| {
     let records = write.iter().map(|repr| repr.to_journal_record(serialization)).collect::<Result<Vec<_>, _>>()?;
-    Ok(JournalWriteBatch::new(write[0].persistence_id.clone(), records)?)
+    Ok(JournalWriteBatch::new(Arc::clone(&write[0].persistence_id), records)?)
   })
 }
 

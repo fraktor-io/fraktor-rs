@@ -21,6 +21,7 @@ use alloc::{format, string::ToString, sync::Arc};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef as ClassicActorRef, supervision::ActorError};
+use fraktor_actor_kernel::kernel::sync::Arc as KernelArc;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
 use fraktor_persistence_kernel::extension::Persistence;
@@ -34,6 +35,7 @@ use crate::{
 /// resolved for one incarnation of the aggregate (`BehaviorSetup.scala:55-138`).
 pub(crate) struct BehaviorSetup<S, E> {
   pub(crate) config: Arc<EventSourcedEffectorConfig<S, E>>,
+  pub(crate) persistence_id: KernelArc<str>,
   pub(crate) writer: WriterIdentity,
   pub(crate) self_classic: ClassicActorRef,
   pub(crate) reply_forwarder: ClassicActorRef,
@@ -128,6 +130,7 @@ impl<S, E> BehaviorSetup<S, E> {
       })
       .ok_or_else(|| ActorError::message("EventSourcedEffector requires a running actor system"))??;
     Ok(Self {
+      persistence_id: KernelArc::from(config.persistence.persistence_id.as_str()),
       config,
       writer,
       self_classic,

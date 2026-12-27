@@ -120,31 +120,22 @@ impl EventReader {
         self.serialization.deserialize(&record.payload, SerializerId::new(record.serializer_id), &record.manifest)?;
       let mut payloads = self.adapters.for_event(&payload).read_owned(payload, &record.adapter_manifest)?.peekable();
       // Finish adaptation before sending any event. Build envelopes lazily so a single
-      // pass-through needs no temporary vector, and fan-out copies metadata only N-1 times.
+      // pass-through needs no temporary vector. Only earlier events need a copy of the tags.
       Ok(from_fn(move || {
         let payload = payloads.next()?;
         let last = payloads.peek().is_none();
         Some(PersistentRepr {
-          persistence_id: replay_field(&mut record.persistence_id, last),
+          persistence_id: Arc::clone(&record.persistence_id),
           sequence_nr: record.sequence_nr,
-          writer_uuid: replay_field(&mut record.writer_uuid, last),
+          writer_uuid: Arc::clone(&record.writer_uuid),
           timestamp_millis: record.timestamp_millis,
-          manifest: replay_field(&mut record.adapter_manifest, last),
-          tags: replay_field(&mut record.tags, last),
+          manifest: Arc::clone(&record.adapter_manifest),
+          tags: if last { mem::take(&mut record.tags) } else { record.tags.clone() },
           deleted: record.deleted,
           payload,
           sender: None,
         })
       }))
     })
-  }
-}
-
-/// Each envelope needs its own metadata. The last one takes the original allocation.
-fn replay_field<T: Clone + Default>(field: &mut T, last: bool) -> T {
-  if last {
-    mem::take(field)
-  } else {
-    field.clone()
   }
 }

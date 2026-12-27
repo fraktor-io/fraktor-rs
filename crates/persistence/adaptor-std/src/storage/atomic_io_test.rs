@@ -23,9 +23,24 @@ use std::{
 };
 
 use super::{
-  crc32, encode_log_frame_into, ensure_dir_durable_with, invalid, sync_dir, LOG_FRAME_DELIM, LOG_HEADER_COBS_LEN,
-  LOG_HEADER_RAW_LEN,
+  crc32, encode_log_frame_into, ensure_dir_durable_with, invalid, sync_dir, Cursor, LOG_FRAME_DELIM,
+  LOG_HEADER_COBS_LEN, LOG_HEADER_RAW_LEN,
 };
+
+#[test]
+fn cursor_borrows_validated_text_from_the_frame() {
+  let bytes = [2, 0, 0, 0, 0xc3, 0xa9, 0, 0, 0, 0];
+  let mut cursor = Cursor::new(&bytes);
+  let text = cursor.read_str_slice().unwrap();
+  assert_eq!(text, "é");
+  assert_eq!(text.as_ptr(), bytes[4..].as_ptr());
+  assert_eq!(cursor.read_str_slice().unwrap(), "");
+  assert!(cursor.is_exhausted());
+
+  for malformed in [[1, 0, 0, 0, 0xff], [2, 0, 0, 0, b'a']] {
+    assert_eq!(Cursor::new(&malformed).read_str_slice().unwrap_err().kind(), ErrorKind::InvalidData);
+  }
+}
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 

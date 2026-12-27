@@ -211,7 +211,9 @@ impl JournalPort for MbtJournal {
       .lock()
       .expect("rows")
       .iter()
-      .filter(|r| r.persistence_id == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr))
+      .filter(|r| {
+        r.persistence_id.as_ref() == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr)
+      })
       .take(max as usize)
       .cloned()
       .collect();
@@ -223,7 +225,11 @@ impl JournalPort for MbtJournal {
       let mut guard = self.deleted_to.lock().expect("deleted");
       guard[idx] = guard[idx].max(to_sequence_nr);
     }
-    self.rows.lock().expect("rows").retain(|r| r.persistence_id != persistence_id || r.sequence_nr > to_sequence_nr);
+    self
+      .rows
+      .lock()
+      .expect("rows")
+      .retain(|r| r.persistence_id.as_ref() != persistence_id || r.sequence_nr > to_sequence_nr);
     ready(Ok(()))
   }
 
@@ -236,7 +242,7 @@ impl JournalPort for MbtJournal {
     self.read_gate.gate(persistence_id, move |reply| match reply {
       | Reply::Ok => {
         let max_seq =
-          rows.lock().expect("rows").iter().filter(|r| r.persistence_id == pid).map(|r| r.sequence_nr).max();
+          rows.lock().expect("rows").iter().filter(|r| r.persistence_id.as_ref() == pid).map(|r| r.sequence_nr).max();
         Ok(max_seq.unwrap_or(0))
       },
       | Reply::Fail | Reply::Reject => Err(JournalError::IoFailure("read io failure".into())),

@@ -88,7 +88,7 @@ impl Spec {
       let WriteResponse::WriteMessageSuccess { persistent, .. } = probe.expect_msg_type() else {
         panic!("event {sequence_nr} is stored");
       };
-      assert_eq!((persistent.sequence_nr, persistent.persistence_id.as_str()), (sequence_nr, PID));
+      assert_eq!((persistent.sequence_nr, persistent.persistence_id.as_ref()), (sequence_nr, PID));
       assert_eq!(persistent.sender.as_ref(), Some(&sender));
     }
   }

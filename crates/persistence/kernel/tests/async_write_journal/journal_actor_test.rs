@@ -314,7 +314,7 @@ fn the_journal_stores_the_adapted_event_and_the_actor_gets_its_own_back() {
   assert_eq!(persistent.payload.downcast_ref::<String>().map(String::as_str), Some("event 1"));
   let written = spec.store.take_written();
   let record = &written[0][0].records()[0];
-  assert_eq!((record.adapter_manifest.as_str(), record.payload.as_slice()), ("of event 1", &b"upgraded"[..]));
+  assert_eq!((record.adapter_manifest.as_ref(), record.payload.as_slice()), ("of event 1", &b"upgraded"[..]));
 }
 
 #[test]

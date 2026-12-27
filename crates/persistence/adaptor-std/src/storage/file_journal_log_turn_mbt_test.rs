@@ -191,7 +191,7 @@ impl Scene {
     thread::spawn(move || {
       match change {
         | Change::Write => {
-          let batch = JournalWriteBatch::new(id.clone(), vec![record(&id, sequence_nr)]).expect("batch");
+          let batch = JournalWriteBatch::new(id.as_str().into(), vec![record(&id, sequence_nr)]).expect("batch");
           assert_eq!(driver().drive(journal.write_messages(vec![batch])), Ok(Ok(vec![Ok(())])));
         },
         | Change::Delete => assert_eq!(driver().drive(journal.delete_messages_to(&id, 0)), Ok(Ok(()))),

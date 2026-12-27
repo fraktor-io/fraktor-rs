@@ -750,7 +750,7 @@ fn classic_writer_uuid_is_a_new_random_uuid_for_each_incarnation() {
   system.run_until_idle();
 
   let store = journal.0.lock().expect("journal");
-  let uuids: Vec<String> = store.values().flatten().map(|record| record.writer_uuid.clone()).collect();
+  let uuids: Vec<String> = store.values().flatten().map(|record| record.writer_uuid.to_string()).collect();
   assert_eq!(uuids.len(), 2);
   assert_ne!(uuids[0], uuids[1]);
   for uuid in uuids {

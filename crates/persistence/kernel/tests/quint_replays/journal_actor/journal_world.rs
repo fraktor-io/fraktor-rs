@@ -136,7 +136,7 @@ pub(super) fn write_of(persistence_id: &str, sequence_nr: u64) -> PersistentEnve
     sequence_nr,
     writer_uuid: "writer".into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Default::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(format!("event {sequence_nr}")),
