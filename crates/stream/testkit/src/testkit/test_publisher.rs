@@ -28,13 +28,15 @@ use fraktor_stream_kernel::kernel::{
   sync::{Arc, Weak},
 };
 
-use super::PublisherEvent;
+use super::{time_factor::dilated, PublisherEvent};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
 
 struct TestPublisherState<T> {
   subscriber: Option<Arc<dyn Subscriber<T>>>,
   events: VecDeque<PublisherEvent>,
+  /// Whether the probe has its subscription (`StreamTestKit.scala:314`).
+  subscribed: bool,
   pending_request: i64,
 }
 
@@ -75,7 +77,12 @@ impl<T: Send + 'static> TestPublisher<T> {
     let probe = Arc::new(Self {
       auto_request,
       self_ref: Mutex::new(None),
-      state: Mutex::new(TestPublisherState { subscriber: None, events: VecDeque::new(), pending_request: 0 }),
+      state: Mutex::new(TestPublisherState {
+        subscriber: None,
+        events: VecDeque::new(),
+        subscribed: false,
+        pending_request: 0,
+      }),
       notify: Condvar::new(),
     });
     let weak = Arc::downgrade(&probe);
@@ -95,7 +102,7 @@ impl<T: Send + 'static> TestPublisher<T> {
     Self::build(true)
   }
 
-  /// Expects a `Subscribe` event.
+  /// Expects a `Subscribe` event, which gives the probe its subscription.
   ///
   /// # Panics
   ///
@@ -103,31 +110,36 @@ impl<T: Send + 'static> TestPublisher<T> {
   /// `PublisherEvent::Subscribe`.
   pub fn expect_subscription(&self) {
     match self.expect_event() {
-      | PublisherEvent::Subscribe => {},
+      | PublisherEvent::Subscribe => self.state.lock().unwrap_or_else(|e| e.into_inner()).subscribed = true,
       | other => panic!("expected Subscribe, got {other:?}"),
     }
   }
 
-  /// Pops the next [`PublisherEvent`], waiting up to `DEFAULT_TIMEOUT` for asynchronous signals.
+  /// Pops the next [`PublisherEvent`], waiting up to the default timeout of 3 seconds, which
+  /// `FRAKTOR_TEST_TIME_FACTOR` dilates (`TestKit.scala:252`).
   ///
   /// # Panics
   ///
   /// Panics if no [`PublisherEvent`] arrives before the default timeout.
   pub fn expect_event(&self) -> PublisherEvent {
-    let deadline = Instant::now() + DEFAULT_TIMEOUT;
+    let timeout = dilated(DEFAULT_TIMEOUT);
+    let deadline = Instant::now() + timeout;
     let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
     loop {
       if let Some(event) = guard.events.pop_front() {
+        // The test of a manual probe holds the subscription of each `Subscribe` that it takes.
+        guard.subscribed |= !self.auto_request && event == PublisherEvent::Subscribe;
         return event;
       }
       let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "expected PublisherEvent, but timed out waiting");
+      assert!(!remaining.is_zero(), "timeout ({timeout:?}) during expectMsg while waiting for PublisherEvent");
       let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
       guard = next_guard;
     }
   }
 
-  /// Expects a [`PublisherEvent`] matching `pf`, panicking if `pf` returns `None`.
+  /// Expects a [`PublisherEvent`] matching `pf`, panicking if `pf` returns `None`. The event is
+  /// consumed in both cases (`TestKit.scala:485-491`).
   ///
   /// # Panics
   ///
@@ -138,32 +150,27 @@ impl<T: Send + 'static> TestPublisher<T> {
     pf(&event).unwrap_or_else(|| panic!("expected PublisherEvent matching partial function, got {event:?}"))
   }
 
-  /// Expects `RequestMore(n)` and adds `n` to `pending_request` (`TestPublisherSubscriberSpec.scala:72-82`).
+  /// Expects `RequestMore(n)` and adds `n` to `pending_request` (`StreamTestKit.scala:346-350`).
+  ///
+  /// A probe that does not have its subscription yet expects `Subscribe` first, so a convenience
+  /// probe whose `Subscribe` was taken by [`Self::expect_event`] or [`Self::expect_event_pf`] fails.
   ///
   /// # Panics
   ///
-  /// Panics if no event arrives before the default timeout or the next non-subscribe event is not
-  /// `PublisherEvent::RequestMore`.
+  /// Panics if an event does not arrive before the default timeout, if the probe has no
+  /// subscription and the next event is not `PublisherEvent::Subscribe`, or if the event after that
+  /// is not `PublisherEvent::RequestMore`.
   pub fn expect_request(&self) -> i64 {
-    let deadline = Instant::now() + DEFAULT_TIMEOUT;
-    let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-    loop {
-      if matches!(guard.events.front(), Some(PublisherEvent::Subscribe)) {
-        guard.events.pop_front();
-      }
-      if let Some(event) = guard.events.pop_front() {
-        return match event {
-          | PublisherEvent::RequestMore(n) => {
-            guard.pending_request = guard.pending_request.saturating_add(n);
-            n
-          },
-          | other => panic!("expected RequestMore, got {other:?}"),
-        };
-      }
-      let remaining = deadline.saturating_duration_since(Instant::now());
-      assert!(!remaining.is_zero(), "expected RequestMore, but timed out waiting");
-      let (next_guard, _) = self.notify.wait_timeout(guard, remaining).unwrap_or_else(|e| e.into_inner());
-      guard = next_guard;
+    if !self.state.lock().unwrap_or_else(|e| e.into_inner()).subscribed {
+      self.expect_subscription();
+    }
+    match self.expect_event() {
+      | PublisherEvent::RequestMore(n) => {
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        guard.pending_request = guard.pending_request.saturating_add(n);
+        n
+      },
+      | other => panic!("expected RequestMore, got {other:?}"),
     }
   }
 

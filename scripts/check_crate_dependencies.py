@@ -173,7 +173,8 @@ DEV_ONLY = {
     # traits (`DispatcherExecutor`, `LockFactory`) are in the port (#2792).
     STREAM_BUNDLE: {BUNDLE, PORT, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
     # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
-    STREAM_TESTKIT: {KERNEL},
+    # The probe replay reads cached Quint traces through the ITF testkit.
+    STREAM_TESTKIT: {KERNEL, TESTKIT_ITF},
     # The typed source and sink tests replay cached Quint traces through the ITF testkit.
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED, TESTKIT_ITF},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
