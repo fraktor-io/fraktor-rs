@@ -26,21 +26,26 @@ use fraktor_stream_kernel::kernel::{
 use super::encoder_stage as logic;
 use crate::kernel::{
   association::DuplicateHandshakeStage as Router,
+  control::{HandshakeReq, UniqueAddress},
   envelope::{LaneEnvelope, PooledFrame},
-  serialization::ArteryMessageSerializer,
+  serialization::MarkerIdentity,
 };
 use alloc::vec::Vec;
+use fraktor_actor_kernel::kernel::{actor::actor_system::WeakActorSystem, message::Message};
 
 /// Copies initial handshake requests for every lane, draining copies before pulling another input.
 pub struct DuplicateHandshakeReqStage {
   inner: Router,
+  system: WeakActorSystem,
 }
 
 impl DuplicateHandshakeReqStage {
   /// Creates a fanout stage with at least one lane.
+  ///
+  /// The serialization of `system` says how a handshake request looks.
   #[must_use]
-  pub fn new(lanes: usize) -> Self {
-    Self { inner: Router::new(lanes) }
+  pub fn new(lanes: usize, system: WeakActorSystem) -> Self {
+    Self { inner: Router::new(lanes), system }
   }
 }
 
@@ -54,8 +59,11 @@ impl FlowStage for DuplicateHandshakeReqStage {
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let stage = self.inner;
+    let address = self.system.dead_letters().path().root().address().clone();
+    let from = UniqueAddress::new(address.clone(), self.system.uid() as u64);
+    let marker = MarkerIdentity::of(&self.system, &Message::new(HandshakeReq::new(from, address)))?;
     Ok(logic::stage("Artery.DuplicateHandshakeReq", input, output, cx, move |env: LaneEnvelope<PooledFrame>, cx| {
-      if env.association.is_none() && env.is_marker(ArteryMessageSerializer::HANDSHAKE_REQ_MANIFEST) {
+      if env.association.is_none() && marker.matches(&env.header) {
         let copies: Vec<_> = stage.initial_lanes().map(|lane| env.copy_for_lane(lane)).collect();
         cx.emit_multiple(logic::OUT, copies).map_err(StreamError::from_protocol)
       } else {

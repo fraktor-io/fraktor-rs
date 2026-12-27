@@ -23,8 +23,17 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use alloc::boxed::Box;
+use alloc::{
+  boxed::Box,
+  format,
+  string::{String, ToString},
+};
 
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::WeakActorSystem,
+  address::AddressDisplay,
+  logging::{LogClass, LogLevel, LogPublisher},
+};
 use fraktor_remote_kernel_domain::{envelope_header::FixedHeader, framing::FrameLength};
 use fraktor_remote_port::RemoteSerializerPort;
 
@@ -35,16 +44,19 @@ use crate::kernel::{
 };
 
 /// Rebuilds messages inside one lane, returning the frame even when a callback unwinds.
+///
+/// It logs each frame that the serializer rejects to the event stream, and goes on.
 pub struct DeserializerStage<M, S> {
+  system: WeakActorSystem,
   serializer: S,
   instruments: Box<dyn Fn() -> RemoteInstruments<M> + Send + Sync>,
 }
 
 impl<M, S> DeserializerStage<M, S> {
-  /// Creates a lane with its own serializer.
+  /// Creates a lane with its own serializer, which reports to the event stream of `system`.
   #[must_use]
-  pub fn new(serializer: S) -> Self {
-    Self { serializer, instruments: Box::new(|| RemoteInstruments::none()) }
+  pub fn new(system: WeakActorSystem, serializer: S) -> Self {
+    Self { system, serializer, instruments: Box::new(|| RemoteInstruments::none()) }
   }
 
   /// Builds receive instruments for each materialization.
@@ -53,6 +65,24 @@ impl<M, S> DeserializerStage<M, S> {
     self.instruments = Box::new(factory);
     self
   }
+}
+
+// Codecs.scala:691-700. The port gives no reason for a rejection, so the event has no cause.
+fn report(system: &WeakActorSystem, envelope: &LaneEnvelope<PooledFrame>) {
+  let Some(events) = system.event_stream() else { return };
+  let from = envelope
+    .association
+    .as_ref()
+    .map_or_else(|| String::from("unknown"), |peer| AddressDisplay::new(peer.remote().address()).to_string());
+  let manifest = match &envelope.header.manifest {
+    | HeaderRef::Literal(text) => text.to_string(),
+    | HeaderRef::Compressed(id) => format!("compressed {id}"),
+  };
+  LogPublisher::new(&events, "Artery.Deserializer", LogClass::new(0)).log(
+    LogLevel::Error,
+    "Failed to deserialize message from [{}] with serializer id [{}] and manifest [{}].",
+    &[from, envelope.header.serializer.to_string(), manifest],
+  );
 }
 
 fn path(reference: &Option<HeaderRef>) -> Option<&str> {
@@ -75,6 +105,7 @@ where
     output: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let system = self.system.clone();
     let serializer = self.serializer.clone();
     let mut instruments = (self.instruments)();
     Ok(logic::stage("Artery.Deserializer", input, output, cx, move |env: LaneEnvelope<PooledFrame>, cx| {
@@ -85,6 +116,9 @@ where
         },
         | HeaderRef::Compressed(_) => None,
       };
+      if decoded.is_none() {
+        report(&system, &env);
+      }
       let output = decoded.map(|message| {
         let instrumented = InstrumentedMessage {
           recipient: path(&env.header.recipient),

@@ -23,6 +23,7 @@ pub mod artery;
 mod artery_message_serializer;
 mod artery_serialization_setup;
 mod compression_limits;
+mod marker_identity;
 mod message_container_serializer;
 mod message_serializer;
 mod misc_message_serializer;
@@ -41,6 +42,7 @@ pub(crate) use actor_ref_resolve_cache::{ActorRefResolveCache, RemoteDaemonLooku
 pub use artery_message_serializer::ArteryMessageSerializer;
 pub use artery_serialization_setup::ArterySerializationSetup;
 pub use compression_limits::CompressionLimits;
+pub(crate) use marker_identity::MarkerIdentity;
 pub use message_container_serializer::MessageContainerSerializer;
 pub use message_serializer::MessageSerializer;
 pub use misc_message_serializer::MiscMessageSerializer;

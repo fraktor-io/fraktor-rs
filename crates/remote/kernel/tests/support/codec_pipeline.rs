@@ -16,7 +16,7 @@
 
 //! A graph interpreter for each boundary, including an independent deserializer per lane.
 
-use super::serializing_system;
+use super::{flush_serializer::FlushSerializer, serializing_system};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -136,6 +136,7 @@ fn instruments(events: Arc<Mutex<Vec<&'static str>>>) -> RemoteInstruments<Packe
 #[derive(Clone)]
 struct Serializer {
   artery: u32,
+  flush: (u32, &'static str),
 }
 impl RemoteSerializerPort<Packet> for Serializer {
   type Error = &'static str;
@@ -143,14 +144,18 @@ impl RemoteSerializerPort<Packet> for Serializer {
     if *p == Packet::Data(250) {
       return Err("no serializer");
     }
-    Ok(if matches!(p, Packet::Handshake | Packet::Flush) { self.artery } else { 71 })
+    Ok(match p {
+      | Packet::Handshake => self.artery,
+      | Packet::Flush => self.flush.0,
+      | _ => 71,
+    })
   }
   fn manifest<'a>(&'a self, p: &'a Packet) -> Result<Cow<'a, str>, &'static str> {
     Ok(Cow::Borrowed(match p {
       | Packet::Data(251) => return Err("no manifest"),
       | Packet::Data(252) => "not ASCII: é",
       | Packet::Handshake => "d",
-      | Packet::Flush => "o",
+      | Packet::Flush => self.flush.1,
       | _ => "data",
     }))
   }
@@ -171,7 +176,7 @@ impl RemoteSerializerPort<Packet> for Serializer {
   fn deserialize(&self, id: u32, manifest: &str, bytes: &[u8]) -> Option<Packet> {
     match (id, manifest, bytes) {
       | (id, "d", bytes) if id == self.artery => HandshakeReq::decode(bytes).ok().map(|_| Packet::Handshake),
-      | (id, "o", []) if id == self.artery => Some(Packet::Flush),
+      | (id, manifest, []) if (id, manifest) == self.flush => Some(Packet::Flush),
       | (71, "data", [255]) => panic!("deserializer unwound"),
       | (71, "data", [n]) if *n > 0 => Some(Packet::Data(*n)),
       | _ => None,
@@ -296,7 +301,11 @@ pub(super) fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>
   let seen = reports.clone();
   let listener = system.function_ref("reports", move |_, message| {
     let text = if let Some(error) = message.downcast_ref::<Error>() {
-      format!("{} {}", error.message().map(ToString::to_string).unwrap_or_default(), error.cause_message().unwrap())
+      format!(
+        "{} {}",
+        error.message().map(ToString::to_string).unwrap_or_default(),
+        error.cause_message().unwrap_or_default()
+      )
     } else {
       let dropped = message.downcast_ref::<Dropped>().expect("an error or a dropped message");
       let packet = dropped.message().downcast_ref::<Packet>().expect("the message itself");
@@ -311,15 +320,35 @@ pub(super) fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<String>>
   reports
 }
 
+/// How the settings of the system differ from the default ones.
+#[derive(Clone, Copy)]
+pub enum Binding {
+  /// The Artery serializer has this identifier.
+  Artery(u32),
+  /// `Flush` has a serializer of its own.
+  OwnFlush,
+}
+
 impl Pipeline {
-  /// Runs on a system whose settings may give the Artery serializer the identifier `configured`.
-  pub fn new(n: usize, configured: Option<u32>) -> Self {
-    let artery = configured.unwrap_or(17);
-    let mut system = configured.map_or_else(serializing_system::start_system, |id| {
-      let id = SerializerId::new(id as i32);
-      let settings = SerializationSettings::default().with_identifier(ArteryMessageSerializer::NAME, id);
-      serializing_system::start_system_with(ActorSystemSetup::empty().with_setup(settings))
-    });
+  pub fn new(n: usize, binding: Option<Binding>) -> Self {
+    let (artery, flush, mut system) = match binding {
+      | None => (17, (17, "o"), serializing_system::start_system()),
+      | Some(Binding::Artery(id)) => {
+        let settings =
+          SerializationSettings::default().with_identifier(ArteryMessageSerializer::NAME, SerializerId::new(id as i32));
+        (id, (id, "o"), serializing_system::start_system_with(ActorSystemSetup::empty().with_setup(settings)))
+      },
+      | Some(Binding::OwnFlush) => {
+        let flush = (FlushSerializer::ID, FlushSerializer::MANIFEST);
+        (
+          17,
+          flush,
+          serializing_system::start_system_with(ActorSystemSetup::empty().with_setup(FlushSerializer::setup())),
+        )
+      },
+    };
+    let serializer = Serializer { artery, flush };
+    let weak = system.downgrade();
     // The contract fixes the lane of this actor, which its random incarnation decides (`ArteryTransport.scala:1039-1042`).
     let deployed = (0..)
       .map(|n| system.function_ref(&format!("deployed-{n}"), |_, _| {}))
@@ -346,7 +375,7 @@ impl Pipeline {
     let events = Arc::new(Mutex::new(Vec::new()));
     let sent = events.clone();
     let received = events.clone();
-    let encoder = EncoderStage::new(system.downgrade(), 4, pool.clone(), Serializer { artery })
+    let encoder = EncoderStage::new(system.downgrade(), 4, pool.clone(), serializer.clone())
       .with_association(move || outbound.lock().unwrap().clone())
       .with_instruments(move || instruments(sent.clone()));
     let clock = Arc::new(ManualClock::new(Duration::ZERO));
@@ -371,12 +400,14 @@ impl Pipeline {
       slots,
       encoder: Pipe::new(encoder),
       decoder: Pipe::with_clock(decoder, clock),
-      handshake: Pipe::new(DuplicateHandshakeReqStage::new(n)),
-      flush: Pipe::new(DuplicateFlushStage::new(n)),
+      handshake: Pipe::new(DuplicateHandshakeReqStage::new(n, weak.clone())),
+      flush: Pipe::new(DuplicateFlushStage::new(n, weak.clone())),
       lanes: (0..n)
         .map(|_| {
           let log = received.clone();
-          Pipe::new(DeserializerStage::new(Serializer { artery }).with_instruments(move || instruments(log.clone())))
+          Pipe::new(
+            DeserializerStage::new(weak.clone(), serializer.clone()).with_instruments(move || instruments(log.clone())),
+          )
         })
         .collect(),
     }
@@ -488,7 +519,7 @@ impl Pipeline {
   }
 
   pub fn reset_flush(&mut self, lanes: usize) {
-    self.flush = Pipe::new(DuplicateFlushStage::new(lanes));
+    self.flush = Pipe::new(DuplicateFlushStage::new(lanes, self._system.downgrade()));
   }
   pub fn send(&mut self, p: Packet) -> Vec<(usize, Packet)> {
     self.encode(p).map_or_else(Vec::new, |frame| self.consume(frame))

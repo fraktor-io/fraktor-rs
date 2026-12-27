@@ -16,7 +16,7 @@
 
 //! Envelope metadata retained through partitioning and deserialization.
 
-use super::{CodecAssociation, EnvelopeHeader, HeaderRef, PooledFrame};
+use super::{CodecAssociation, EnvelopeHeader, PooledFrame};
 use crate::kernel::{queue_distribution::ActorSelectionQueueDistributor, serialization::SerializerIdentities};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
@@ -56,11 +56,6 @@ impl LaneEnvelope<PooledFrame> {
 
   pub(crate) fn payload(&self) -> Option<&[u8]> {
     self.message.bytes().get(self.offset..)
-  }
-
-  pub(crate) fn is_marker(&self, manifest: &str) -> bool {
-    self.header.serializer == self.serializers.artery()
-      && matches!(&self.header.manifest, HeaderRef::Literal(text) if text.as_ref() == manifest)
   }
 
   pub(crate) fn copy_for_lane(&self, lane: usize) -> Self {

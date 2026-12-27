@@ -160,6 +160,11 @@ impl ArteryMessageSerializer {
     Err(Self::unsupported_type(message))
   }
 
+  /// Whether `message` is one of Artery itself, whatever serializer is bound to it (Pekko's `ArteryMessage`).
+  pub(crate) fn is_artery_message(message: &Message) -> bool {
+    Self::lifecycle_manifest(message).or_else(|| Self::delivery_and_compression_manifest(message)).is_some()
+  }
+
   fn lifecycle_manifest(message: &Message) -> Option<&'static str> {
     if message.downcast_ref::<HandshakeReq>().is_some() {
       return Some(Self::HANDSHAKE_REQ_MANIFEST);
