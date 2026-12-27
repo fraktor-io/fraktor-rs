@@ -62,7 +62,7 @@ impl TransportKillSwitch {
     self.switch.abort(StreamError::from_error(TransportShutdownError));
   }
 
-  pub(super) const fn switch(&self) -> &SharedKillSwitch {
+  pub(in crate::kernel::artery) const fn switch(&self) -> &SharedKillSwitch {
     &self.switch
   }
 }
