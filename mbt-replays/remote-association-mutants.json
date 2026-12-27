@@ -4,20 +4,10 @@
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": [
-    "crates/remote/kernel/tests/remote_association_reject_local_uid_traces.json",
-    "crates/remote/kernel/tests/remote_association_collision_overwrites_owner_traces.json",
-    "crates/remote/kernel/tests/remote_association_deliver_quarantined_uid_traces.json",
-    "crates/remote/kernel/tests/remote_association_quarantined_peer_known_traces.json",
-    "crates/remote/kernel/tests/remote_association_harmless_is_plain_traces.json",
-    "crates/remote/kernel/tests/remote_association_harmless_not_quarantined_traces.json",
-    "crates/remote/kernel/tests/remote_association_plain_is_harmless_traces.json"
-  ],
-  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "mode": "quint-connect",
   "package": "fraktor-remote-kernel",
   "target": "remote_association_mbt_test",
-  "job": "check",
-  "step": "cargo test",
+  "job": "quint",
+  "step": "Remote kernel MBT",
   "test": "remote_association_rejects_mutants"
 }

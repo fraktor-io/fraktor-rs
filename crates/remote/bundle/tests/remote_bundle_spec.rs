@@ -323,8 +323,8 @@ fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payloa
   listener_a.close(&rec);
   listener_b.close(&rec);
 
-  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
-  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert!(reg_b.association_by_address(local_a.address()).is_some(), "B knows A");
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(local_a.uid())), "Deliver");
   assert_eq!(data_frames, vec![(2, b"hello-over-alias".to_vec()), (2, b"follow-up-msg".to_vec())]);
 }
 
@@ -377,8 +377,8 @@ fn std_remote_bundle_reuses_established_canonical_association_for_outbound_alias
   listener_a.close(&rec);
   listener_b.close(&rec);
 
-  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
-  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert!(reg_b.association_by_address(local_a.address()).is_some(), "B knows A");
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(local_a.uid())), "Deliver");
   assert_eq!(data_frames, vec![(2, b"canonical-msg".to_vec()), (2, b"outbound-alias-msg".to_vec())]);
 }
 
@@ -537,8 +537,8 @@ async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_deliver
   listener_a.close(&rec);
   listener_b.close(&rec);
 
-  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
-  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert!(reg_b.association_by_address(local_a.address()).is_some(), "B knows A");
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(local_a.uid())), "Deliver");
   assert_eq!(data_frames, vec![(2, b"tokio-hello-alias".to_vec()), (2, b"tokio-follow-up".to_vec())]);
 }
 
@@ -592,7 +592,7 @@ async fn tokio_remote_bundle_reuses_established_canonical_association_for_outbou
   listener_a.close(&rec);
   listener_b.close(&rec);
 
-  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
-  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert!(reg_b.association_by_address(local_a.address()).is_some(), "B knows A");
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(local_a.uid())), "Deliver");
   assert_eq!(data_frames, vec![(2, b"tokio-canonical-msg".to_vec()), (2, b"tokio-outbound-alias-msg".to_vec())]);
 }

@@ -257,7 +257,7 @@ impl ReplayDriver for UnifiedDriver {
       },
       | "QuarantinePeer1" => {
         let peer1_uid = self.registry.association(self.assoc1).and_then(|a| a.peer_uid()).expect("peer1 uid");
-        self.registry.quarantine_uid(self.assoc1, peer1_uid, false);
+        self.registry.quarantine_uid(self.assoc1, peer1_uid, false, self.tick);
       },
       | "SendUserOrdinary" => {
         let routed = self
@@ -552,7 +552,7 @@ fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_s
 
   // Quarantining UID 10 gates both AssociationRegistry::send and SystemMessage sends,
   // while persisting across incarnation 20 and re-gating if UID 10 returns.
-  registry.quarantine_uid(assoc_id, 10, false);
+  registry.quarantine_uid(assoc_id, 10, false, 2);
   let blocked = registry.send(peer.clone(), b"dropped".to_vec(), 3);
   assert!(blocked.delivered().is_empty() && blocked.handshake_req().is_none());
   assert_eq!(

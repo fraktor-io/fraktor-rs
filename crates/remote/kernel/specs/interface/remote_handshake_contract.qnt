@@ -4,7 +4,8 @@ module remote_handshake {
   // association.phase tracks fraktor_remote_kernel_domain::handshake::HandshakePhase.
   // Handshake.scala:81-219,242-335 and Association.scala:289-328.
   // One association and one outbound lane. The peer and timer supply events.
-  // Known retired UIDs are inputs from the quarantine boundary in the port plan §4.2.
+  // `known` holds every UID that the peer has or had (Association.scala:1178-1205). Each is admitted unless it
+  // is retired. Retired UIDs are inputs from the quarantine boundary in the port plan §4.2.
   // The five lane phases carry no payload. Scalar labels keep phase comparisons small in the bounded check.
   type Phase = str
   pure val Start: Phase = "Start"
@@ -20,7 +21,7 @@ module remote_handshake {
   type Output = NothingSent | RequestSent(Request) | UserSent
   type Incoming = NoIncoming | Dropped | Delivered(int)
   type Association = {
-    phase: Phase, peerUid: int, retired: Set[int],
+    phase: Phase, peerUid: int, known: Set[int], retired: Set[int],
     timeoutArmed: bool, retryArmed: bool, demand: bool, offer: bool,
     pending: bool, injectionDue: bool, idleLongEnough: bool,
     inputAfterProbe: bool, deferredDeadline: bool, heldDuringProbe: bool, originWasKnown: bool,
@@ -31,7 +32,17 @@ module remote_handshake {
     admissibleReceipt: bool, completionDropped: bool,
   }
 
+  // The step that a replay plays. A mutant has the name of the step that it breaks.
+  type Action =
+    | Init | InitKnown | FirstPull | NextPull | RetryTick | OfferUser | SendUser | AcceptProbedInput
+    | InjectTick | IdleElapsed | LivenessTick
+    | ReceiveHandshake({ message: Handshake, controlLane: bool })
+    | CompleteHandshake | ReentrantPull | FinishCallback
+    | ReceiveUser({ uid: int })
+    | Timeout | PullStoppedLane | CancelLane | RestartLane | RetirePeer
+
   var association: Association
+  var lastAction: Action
 
   pure val local = { address: "local", uid: 11 }
   pure val remote = { address: "remote", uid: 21 }
@@ -48,8 +59,8 @@ module remote_handshake {
 
   pure def livenessEnabled(stream: int): bool = stream == 1
 
-  pure def fresh(uid: int, retired: Set[int]): Association = {
-    phase: Start, peerUid: uid, retired: retired, timeoutArmed: true, retryArmed: false,
+  pure def fresh(uid: int, known: Set[int], retired: Set[int]): Association = {
+    phase: Start, peerUid: uid, known: known, retired: retired, timeoutArmed: true, retryArmed: false,
     demand: false, offer: false, pending: false, injectionDue: false, idleLongEnough: false,
     inputAfterProbe: false, deferredDeadline: false, heldDuringProbe: false, originWasKnown: false,
     requests: 0, users: 0, output: NothingSent, deferred: NoCompletion, inCallback: false,
@@ -71,8 +82,8 @@ module remote_handshake {
     injectionDue: false, injectTicked: false, idleLongEnough: false,
   }
 
-  action init = association' = fresh(unregistered, Set())
-  action initKnown = association' = fresh(remote.uid, Set())
+  action init = all { association' = fresh(unregistered, Set(), Set()), lastAction' = Init }
+  action initKnown = all { association' = fresh(remote.uid, Set(remote.uid), Set()), lastAction' = InitKnown }
 
   pure def firstPulled(a: Association): Association =
     if (a.peerUid != unregistered) completeLane(a, true) else { ...a, phase: Waiting, retryArmed: true }
@@ -83,6 +94,7 @@ module remote_handshake {
     val pulled = firstPulled(a)
     all {
       available(a) and a.phase == Start,
+      lastAction' = FirstPull,
       association' = if (alwaysSend or not(known)) sendRequest(pulled) else pulled,
     }
   }
@@ -91,16 +103,19 @@ module remote_handshake {
 
   action nextPull = all {
     available(association) and association.phase != Start and not(association.demand),
+    lastAction' = NextPull,
     association' = { ...association, demand: true, inputAfterProbe: false, heldDuringProbe: false },
   }
 
   action retryTick = all {
     available(association) and association.retryArmed and association.demand,
+    lastAction' = RetryTick,
     association' = sendRequest(association),
   }
 
   action offerUser = all {
     available(association) and not(association.offer),
+    lastAction' = OfferUser,
     association' = { ...association, offer: true },
   }
 
@@ -109,6 +124,7 @@ module remote_handshake {
     all {
       available(a) and a.demand and (a.pending or a.offer),
       a.phase == Completed or not(waitForCompletion),
+      lastAction' = SendUser,
       association' =
         if (a.pending)
           { ...a, pending: false, demand: false, users: a.users + 1, output: UserSent }
@@ -124,6 +140,7 @@ module remote_handshake {
     val a = association
     all {
       available(a) and a.inputAfterProbe and a.offer and not(a.demand or a.pending),
+      lastAction' = AcceptProbedInput,
       association' = if (holdInput) {
         ...a, offer: false, pending: true, inputAfterProbe: false, heldDuringProbe: true,
         injectionDue: false, injectTicked: false, idleLongEnough: a.idleLongEnough and not(a.injectionDue),
@@ -139,6 +156,7 @@ module remote_handshake {
     val a = association
     all {
       running(a) and a.requests >= 1 and not(a.injectionDue),
+      lastAction' = InjectTick,
       association' = {
         ...a, injectTicked: true,
         injectionDue: keepEarly or (a.phase == Completed and not(a.inCallback)),
@@ -150,6 +168,7 @@ module remote_handshake {
 
   action idleElapsed = all {
     available(association) and not(association.idleLongEnough),
+    lastAction' = IdleElapsed,
     association' = { ...association, idleLongEnough: true, respondedSinceIdle: false },
   }
 
@@ -157,6 +176,7 @@ module remote_handshake {
     val a = association
     all {
       available(a) and a.phase == Completed and a.demand and a.idleLongEnough and not(a.pending),
+      lastAction' = LivenessTick,
       // Handshake.scala:176-178: only the HandshakeRsp marks the association as used again.
       association' = { ...a, demand: false, inputAfterProbe: true, requests: a.requests + 1, output: RequestSent(request) },
     }
@@ -197,6 +217,7 @@ module remote_handshake {
       from.address == remote.address
     all {
       a.deferred == NoCompletion,
+      lastAction' = ReceiveHandshake({ message: message, controlLane: controlLane }),
       association' =
         if (admissible and not(suppressCompletion))
           { ...received, deferred: Completing(message), admissibleReceipt: true }
@@ -237,7 +258,7 @@ module remote_handshake {
     else {
       val renews = renewAlways or replacesPeer(a.peerUid, peer.uid)
       val registered = {
-        ...callback, peerUid: peer.uid,
+        ...callback, peerUid: peer.uid, known: a.known.union(Set(peer.uid)),
         idleLongEnough: a.idleLongEnough and not(renews),
         renewedAtCallback: a.idleLongEnough and renews,
         replies: if (isRequest(message)) a.replies + 1 else a.replies,
@@ -254,6 +275,7 @@ module remote_handshake {
     val a = association
     all {
       a.deferred != NoCompletion,
+      lastAction' = CompleteHandshake,
       association' = match a.deferred {
         | Completing(message) =>
           publishCompletion(a, message, rejectRetired, cancelDeadline, renewAlways, notifyStopped)
@@ -265,6 +287,7 @@ module remote_handshake {
   // The mutant that completes a handshake but leaves it waiting, so a later one waits without a receipt.
   action completeKeepingDeferred = all {
     association.deferred != NoCompletion,
+    lastAction' = CompleteHandshake,
     association' = match association.deferred {
       | Completing(message) => { ...publishCompletion(association, message, false, true, false, false), deferred: association.deferred }
       | NoCompletion => association
@@ -281,6 +304,7 @@ module remote_handshake {
 
   action reenterWith(deferPull: bool): bool = all {
     association.inCallback,
+    lastAction' = ReentrantPull,
     association' = if (deferPull) { ...association, demand: true, inputAfterProbe: false, heldDuringProbe: false } else sendRequest(association),
   }
 
@@ -290,6 +314,7 @@ module remote_handshake {
     val a = { ...association, inCallback: false }
     all {
       association.inCallback,
+      lastAction' = FinishCallback,
       association' = if (association.deferredDeadline and applyDeadline) shutDown(a, TimedOut)
         else if (a.phase == Start and a.demand) sendRequest(firstPulled(a)) else a,
     }
@@ -297,18 +322,29 @@ module remote_handshake {
 
   action finishCallback = finishCallbackWith(true)
 
-  // `zeroAsUnregistered` is the mutant that reads the unknown UID as 0, as a sentinel would.
-  action receiveUserChecking(uid: int, zeroAsUnregistered: bool, requireRunning: bool): bool = {
-    val peer = if (zeroAsUnregistered and association.peerUid == unregistered) 0 else association.peerUid
+  // Handshake.scala:318-335: a message is delivered when the peer has or had its UID, whatever the state of
+  // the lane. `zeroAsUnregistered` is the mutant that reads the unknown UID as 0, as a sentinel would.
+  // `requireCurrent` is the mutant that forgets the UIDs that were replaced.
+  action receiveUserGuarded(
+    uid: int, zeroAsUnregistered: bool, requireRunning: bool, requireCurrent: bool
+  ): bool = {
+    val a = association
+    val known = a.known.contains(uid) and not(a.retired.contains(uid))
+    val sentinel = zeroAsUnregistered and a.peerUid == unregistered and uid == 0
+    val delivers = and {
+      known or sentinel,
+      not(requireRunning) or running(a),
+      not(requireCurrent) or uid == a.peerUid,
+    }
     all {
-      association.deferred == NoCompletion,
-      association' = { ...association,
-        originWasKnown: uid == association.peerUid and not(association.retired.contains(uid)), incoming:
-        if (uid == peer and not(association.retired.contains(uid)) and (not(requireRunning) or running(association)))
-          Delivered(uid) else Dropped },
+      a.deferred == NoCompletion,
+      lastAction' = ReceiveUser({ uid: uid }),
+      association' = { ...a, originWasKnown: known, incoming: if (delivers) Delivered(uid) else Dropped },
     }
   }
 
+  action receiveUserChecking(uid: int, zeroAsUnregistered: bool, requireRunning: bool): bool =
+    receiveUserGuarded(uid, zeroAsUnregistered, requireRunning, false)
   action receiveUserWith(uid: int, zeroAsUnregistered: bool): bool = receiveUserChecking(uid, zeroAsUnregistered, false)
   action receiveUser(uid: int): bool = receiveUserWith(uid, false)
 
@@ -320,6 +356,7 @@ module remote_handshake {
 
   action timeoutWith(cleanup: bool): bool = all {
     running(association) and association.timeoutArmed,
+    lastAction' = Timeout,
     association' = if (association.inCallback)
       { ...association, deferredDeadline: association.deferredDeadline or not(association.demand) }
       else if (cleanup) shutDown(association, TimedOut) else { ...association, phase: TimedOut },
@@ -327,17 +364,19 @@ module remote_handshake {
 
   action timeout = timeoutWith(true)
 
-  action pullStoppedLane = all { not(running(association)), association' = association }
+  action pullStoppedLane = all { not(running(association)), lastAction' = PullStoppedLane, association' = association }
 
   action cancelLane = all {
     running(association),
+    lastAction' = CancelLane,
     association' = shutDown(association, Stopped),
   }
 
   action restartLane = all {
     not(running(association)),
+    lastAction' = RestartLane,
     association' = {
-      ...fresh(association.peerUid, association.retired),
+      ...fresh(association.peerUid, association.known, association.retired),
       deferred: association.deferred, admissibleReceipt: association.admissibleReceipt,
     },
   }
@@ -346,8 +385,9 @@ module remote_handshake {
   // uniqueRemoteAddress.
   action retirePeer = all {
     available(association) and association.peerUid != unregistered,
+    lastAction' = RetirePeer,
     association' = {
-      ...fresh(association.peerUid, association.retired.union(Set(association.peerUid))),
+      ...fresh(association.peerUid, association.known, association.retired.union(Set(association.peerUid))),
       deferred: association.deferred, admissibleReceipt: association.admissibleReceipt,
     },
   }
@@ -432,7 +472,13 @@ module remote_handshake {
     | NoIncoming => true
   }
 
+  // The current UID and the quarantined ones are UIDs of the peer.
+  val peerIsKnown =
+    (association.peerUid != unregistered implies association.known.contains(association.peerUid)) and
+      association.retired.subseteq(association.known)
+
   val invariant = and {
+    peerIsKnown,
     beginsWithRequest, userAfterCompletion, canonicalDestination,
     retiredUidNeverDelivered, retiredHandshakeCompletes, terminalLaneClean, callbackDoesNotSend, timersMatchLanePhase,
     renewsOnlyOnReplacement, responseRenews, tickMarksInjection, receiptDeferred, deliveredFromPeer,
@@ -466,6 +512,7 @@ module remote_handshake {
   action mutantSkipResponseTouchStep = any { step, receiveTouching(ResponseFrom(remote), true, true, false) }
   action mutantProbedInputStep = any { step, acceptProbedInputWith(false) }
   action mutantCallbackDeadlineStep = any { step, finishCallbackWith(false) }
+  action mutantForgetEarlierUidStep = any { step, receiveUserGuarded(remote.uid, false, false, true) }
   action mutantStoppedUserStep = any { step, receiveUserChecking(remote.uid, false, true) }
 
   run firstPullSendsRequestTest =
@@ -525,6 +572,26 @@ module remote_handshake {
       .then(completeHandshake)
       .expect(association.peerUid == remote.uid and association.inCallback and association.retired.contains(remote.uid))
       .then(finishCallback).then(receiveUser(remote.uid)).expect(association.incoming == Dropped)
+
+  // Association.scala:1178-1205: a new UID of the peer is added to the ones that it had.
+  run earlierUidIsDeliveredTest =
+    initKnown.then(receiveHandshake(RequestFrom({ ...inboundRequest, from: replacement }), true))
+      .then(completeHandshake).then(finishCallback)
+      .expect(association.peerUid == replacement.uid and association.known == Set(remote.uid, replacement.uid))
+      .then(receiveUser(remote.uid)).expect(association.incoming == Delivered(remote.uid) and invariant)
+      .then(retirePeer).then(receiveUser(replacement.uid)).expect(association.incoming == Dropped and invariant)
+      .then(receiveUser(remote.uid)).expect(association.incoming == Delivered(remote.uid) and invariant)
+      .then(receiveUser(99)).expect(association.incoming == Dropped and invariant)
+
+  run earlierQuarantinedUidIsDroppedTest =
+    initKnown.then(retirePeer).then(receiveHandshake(ResponseFrom(replacement), true))
+      .then(completeHandshake).then(finishCallback)
+      .then(receiveUser(remote.uid)).expect(association.incoming == Dropped and invariant)
+      .then(receiveUser(replacement.uid)).expect(association.incoming == Delivered(replacement.uid) and invariant)
+
+  run bugForgetEarlierUidTest =
+    initKnown.then(receiveHandshake(ResponseFrom(replacement), true)).then(completeHandshake)
+      .then(receiveUserGuarded(remote.uid, false, false, true)).expect(not(admissionFollowsOrigin))
 
   run requestTimestampsTest =
     init.then(idleElapsed)

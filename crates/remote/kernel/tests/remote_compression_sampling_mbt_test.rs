@@ -512,7 +512,7 @@ fn the_end_of_the_inbound_side_stops_its_timers_and_only_them() {
 
 /// The manifests that `kind` table of `peer` offers, if it has anything new; the offer is acknowledged.
 fn offered_manifests(peer: &mut Harness) -> Option<Vec<String>> {
-  let offer = peer.association.advertise_used(TableKind::Manifest)?;
+  let offer = peer.association.advertise_used(TableKind::Manifest).pop()?;
   peer.ack(&offer);
   let CompressionMessage::Advertisement { table, .. } = offer else {
     panic!("expected an advertisement");
@@ -579,8 +579,8 @@ fn compression_max_limits_and_off_are_enforced_per_table_and_sketch() {
     assert!(!harness.association.timers().is_scheduled(TimerKey::AdvertiseActorRefs));
     assert!(!harness.association.timers().is_scheduled(TimerKey::AdvertiseManifests));
     harness.send_user("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m1");
-    assert_eq!(harness.association.advertise_used(TableKind::ActorRef), None);
-    assert_eq!(harness.association.advertise_used(TableKind::Manifest), None);
+    assert_eq!(harness.association.advertise_used(TableKind::ActorRef), Vec::new());
+    assert_eq!(harness.association.advertise_used(TableKind::Manifest), Vec::new());
   }
 
   // actor-refs off, manifests max = 4 with CountMinSketch.
@@ -598,9 +598,9 @@ fn compression_max_limits_and_off_are_enforced_per_table_and_sketch() {
       harness.send_user("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", &manifest);
     }
   }
-  assert_eq!(harness.association.advertise_used(TableKind::ActorRef), None);
+  assert_eq!(harness.association.advertise_used(TableKind::ActorRef), Vec::new());
   let Some(CompressionMessage::Advertisement { kind: TableKind::Manifest, table, .. }) =
-    harness.association.advertise_used(TableKind::Manifest)
+    harness.association.advertise_used(TableKind::Manifest).pop()
   else {
     panic!("expected manifest advertisement");
   };
@@ -621,7 +621,7 @@ fn a_table_above_the_default_size_is_advertised_and_installed() {
     harness.send_user(&sender, "pekko://local@localhost:2551/user/b", &format!("manifest-{idx}"));
   }
   for (kind, least) in [(TableKind::ActorRef, 301), (TableKind::Manifest, 300)] {
-    let Some(CompressionMessage::Advertisement { table, .. }) = harness.association.advertise_used(kind) else {
+    let Some(CompressionMessage::Advertisement { table, .. }) = harness.association.advertise_used(kind).pop() else {
       panic!("expected an advertisement of {kind:?}");
     };
     assert_eq!(table.dictionary().len(), least, "{kind:?}");

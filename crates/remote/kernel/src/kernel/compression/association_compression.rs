@@ -24,8 +24,9 @@ use super::{
 };
 use crate::kernel::{artery::artery_settings::CompressionValues, control::UniqueAddress};
 
-/// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
-/// are dropped together, so neither can outlive the peer incarnation it was built for.
+/// The actor-ref and class-manifest tables an association shares with one UID of its peer. Both kinds
+/// are dropped together (`InboundCompressions.scala:217-220`), so neither can outlive the peer incarnation
+/// it was built for.
 ///
 /// Actor refs are kept as the paths the envelope header carries (`HeaderRef::Literal`); resolving a
 /// path to an `ActorRef` belongs to the layer that knows the actor system.
@@ -134,14 +135,6 @@ impl AssociationCompression {
   ) -> Option<CompressionMessage> {
     let table = self.of_kind(kind).next_advertisement(may_offer)?;
     Some(CompressionMessage::Advertisement { kind, from: local.clone(), table })
-  }
-
-  /// A handshake registered `peer_uid`; the tables of another incarnation are dropped
-  /// (`Association.scala:296-320`).
-  pub(crate) fn on_handshake(&mut self, peer_uid: u64) {
-    if peer_uid != self.manifests().peer_uid() {
-      *self = Self::new(peer_uid, self.settings);
-    }
   }
 
   /// The peer was quarantined; its tables are dropped in both directions

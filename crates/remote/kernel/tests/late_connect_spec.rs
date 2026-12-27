@@ -73,7 +73,7 @@ fn be_established_after_initial_lazy_restart() {
   assert_eq!(b_flushed, vec!["ping2"]);
 
   // System A admits "ping2" from system B.
-  assert_eq!(system_a.evaluate_inbound(first.association_id(), addr_b.uid()), InboundDeliveryDecision::Deliver);
+  assert_eq!(system_a.evaluate_inbound(addr_b.uid()), InboundDeliveryDecision::Deliver);
 
   // System A now sends "ping3" to system B: lazy restart sees B's UID is already known,
   // completes immediately, emits HandshakeReq + delivers "ping3".
@@ -82,6 +82,6 @@ fn be_established_after_initial_lazy_restart() {
   assert_eq!(a_send.delivered(), &["ping3"]);
   assert_eq!(system_a.association(first.association_id()).map(|a| a.phase()), Some(HandshakePhase::Completed));
 
-  let b_assoc_for_a = system_b.association_by_address(addr_a.address()).expect("B knows A").id();
-  assert_eq!(system_b.evaluate_inbound(b_assoc_for_a, addr_a.uid()), InboundDeliveryDecision::Deliver);
+  assert!(system_b.association_by_address(addr_a.address()).is_some(), "B knows A");
+  assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 }

@@ -75,12 +75,12 @@ fn allow_for_timeout_and_later_connect() {
     | other => panic!("expected AcceptedResponse on system A, got {other:?}"),
   };
   assert_eq!(flushed, vec!["hello2"]);
-  let b_assoc_for_a = system_b.association_by_address(addr_a.address()).expect("B knows A").id();
-  assert_eq!(system_b.evaluate_inbound(b_assoc_for_a, addr_a.uid()), InboundDeliveryDecision::Deliver);
+  assert!(system_b.association_by_address(addr_a.address()).is_some(), "B knows A");
+  assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 
   // Subsequent messages on the established association are delivered immediately.
   let ping = system_a.send(addr_b.address().clone(), "ping", clock.now_nanos());
   assert!(ping.handshake_req().is_none());
   assert_eq!(ping.delivered(), &["ping"]);
-  assert_eq!(system_b.evaluate_inbound(b_assoc_for_a, addr_a.uid()), InboundDeliveryDecision::Deliver);
+  assert_eq!(system_b.evaluate_inbound(addr_a.uid()), InboundDeliveryDecision::Deliver);
 }

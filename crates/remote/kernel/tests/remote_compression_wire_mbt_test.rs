@@ -400,6 +400,35 @@ fn a_message_with_an_unknown_actor_ref_still_confirms_its_manifest_table() {
   assert_eq!(inbound_state(&receiver, TableKind::Manifest), (version(1), false));
 }
 
+/// A UID that the peer had before is still admitted, but the handshake of the next one closed its tables
+/// (`Association.scala:313-322`, `InboundCompressions.scala:217-220`).
+#[test]
+fn an_earlier_uid_is_delivered_but_its_ids_resolve_only_while_its_tables_are_open() {
+  for (kind, unknown) in
+    [(TableKind::ActorRef, EnvelopeError::UnknownActorRef), (TableKind::Manifest, EnvelopeError::UnknownManifest)]
+  {
+    let (mut sender, mut receiver) = connected();
+    let literal = sender.send(message("m"));
+    receiver.advertise(kind, &["m"]);
+    let mut header = header_of(&literal);
+    match kind {
+      | TableKind::ActorRef => (header.actor_ref_table_version, header.recipient) = (1, Some(HeaderRef::Compressed(0))),
+      | TableKind::Manifest => (header.manifest_table_version, header.manifest) = (1, HeaderRef::Compressed(0)),
+    }
+    let compressed = frame_of(&header);
+    let resolved = receiver.receive(StreamId::Ordinary, &compressed);
+    assert!(matches!(resolved, Received::Delivered { .. }), "{kind:?} is open: {resolved:?}");
+
+    let mut restarted = System::sender(RESTARTED_SENDER);
+    handshake(&mut restarted, &mut receiver);
+    // The new incarnation shares a table under the same version, which holds something else.
+    receiver.advertise(kind, &["other"]);
+    assert_eq!(receiver.receive(StreamId::Ordinary, &compressed), Received::Dropped(unknown), "{kind:?} is closed");
+    assert_eq!(receiver.receive(StreamId::Ordinary, &literal), delivered("m"), "{kind:?}: a literal needs no table");
+    assert_eq!(inbound_state(&receiver, kind), (version(0), true), "{kind:?}: the current table is not confirmed");
+  }
+}
+
 /// Advertises version 1 to a connected sender and returns the outcome; nothing may be acknowledged.
 fn refused_advertisement(from: UniqueAddress, origin_uid: u64, entries: usize, stream: StreamId) -> Received {
   let (mut sender, _receiver) = connected();
@@ -752,6 +781,8 @@ fn remote_compression_wire_rejects_each_mutant() {
     ("initTakesAckOfEarlierSender", "receiveAck", &["activeVersion", "advertising"]),
     ("initRefusesTableBeforeAck", "receiveMessage", &["activeVersion", "advertising", "outcome"]),
     ("initSendsLiteralWithTable", "sendMessage", &["messages"]),
+    ("initRefusesEarlierSender", "receiveMessage", &["outcome"]),
+    ("initResolvesClosedTable", "receiveMessage", &["outcome"]),
   ] {
     for kind in [TableKind::ActorRef, TableKind::Manifest] {
       let (outcome, log) = replay(kind, mutant);

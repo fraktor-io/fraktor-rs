@@ -33,8 +33,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `user_input_disposition` | `remote_handshake.qnt` | `sendUser`, `acceptProbedInput`, `probedInputWaitsForPull` |
 | `stopped_lane_ends` | `remote_handshake.qnt` | `cancelLane`, `terminalLaneClean` |
 | `completion_requires_peer_and_destination` | `remote_handshake.qnt` | `receiveWith(_, _, true)`, `canonicalDestination` |
-| `retired_uid_never_delivered` | `remote_handshake.qnt` | `receiveUser`, `retiredUidNeverDelivered` |
-| `unregistered_peer_never_delivered`, `delivers_exact_peer` | `remote_handshake.qnt` | `receiveUser`, `deliveredFromPeer` |
+| `inbound_delivery_iff_registered_and_not_quarantined`, `inbound_delivery_unknown_iff_unregistered`, `inbound_delivery_quarantined_iff`, `inbound_delivery_is_delivered_iff` | `remote_association_contract.qnt` | `inboundMessage`, `deliversExactlyKnownUids`, `unregisteredUidIsUnknown`, `uidStaysWithItsOwner` |
 | `liveness_probe_interval_max`, `liveness_probe_only_on_control` | `remote_handshake.qnt` | `livenessInterval`, `livenessEnabled`, `livenessSettingsTest` |
 | `renews_only_on_replacement` | `remote_handshake.qnt` | `replacesPeer`, `renewsOnlyOnReplacement` |
 | `response_records_use` | `remote_handshake.qnt` | `receiveTouching(_, _, _, true)`, `responseRenews` |
@@ -1159,29 +1158,6 @@ theorem renews_only_on_replacement (registered : Option U64) (uid : U64) :
     by_cases h : r = uid <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews, h]
     exact fun equal => h (UScalar.val_eq_imp r uid equal)
 
-/- Informal: `delivers` requires the origin not to be retired. -/
-theorem retired_uid_never_delivered (origin : U64) (peer : Option U64) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer true = ok false := by
-  cases peer <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
-
-/- Informal: nothing is delivered before a peer UID is registered, whatever the origin UID. -/
-theorem unregistered_peer_never_delivered (origin : U64) (retired : Bool) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin none retired = ok false := by
-  simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
-
-/- Informal: delivery succeeds exactly when the registered UID matches the origin and has not
-retired. The none and mismatched branches both return false. -/
-theorem delivers_exact_peer (origin : U64) (peer : Option U64) (retired : Bool) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer retired = ok true ↔
-      peer = some origin ∧ retired = false := by
-  cases peer with
-  | none => simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
-  | some uid =>
-    by_cases h : origin = uid
-    · subst uid
-      cases retired <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
-    · simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers, h, Ne.symm h]
-
 theorem liveness_probe_interval_max (quarantineIdle retry : U128) :
     handshake.liveness_probe_interval.LivenessProbeInterval.nanos quarantineIdle retry ⦃ interval =>
       interval.val = max (quarantineIdle.val / 10) retry.val ⦄ := by
@@ -1907,61 +1883,50 @@ theorem uid_registration_decision_spec
       · simp [heq, WP.spec_ok]
   · simp [WP.spec_ok]
 
-/- Informal: `InboundDeliveryDecision.evaluate` delivers a normal message iff the origin UID is
-owned by `connection_association`, matches the active `peer_uid`, and is `NotQuarantined`
-(`remote_association.qnt`: `deliveryMatchesInvariant`). -/
-theorem inbound_delivery_requires_owner_active_uid_and_not_quarantined
-    (origin : U64) (conn : U32) (owner : Option U32)
-    (peer : Option U64) (q : UidQuarantineStatus) :
-    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-      origin conn owner peer q ⦃ d =>
-      (d = InboundDeliveryDecision.Deliver) ↔
-        (owner = some conn ∧ peer = some origin ∧ q = UidQuarantineStatus.NotQuarantined) ⦄ := by
+/- Informal: a message is delivered iff `associationsByUid` holds an association for its origin UID
+(`Codecs.scala:428`, `Handshake.scala:330-335`) and that association does not have the UID quarantined
+(`InboundQuarantineCheck.scala:43-76`). `status` is the quarantine status there, `none` without such an
+association. Neither the connection nor the current UID of the peer is an input
+(`Association.scala:1178-1205`; `remote_association_contract.qnt`: `deliversExactlyKnownUids`,
+`uidStaysWithItsOwner`). -/
+theorem inbound_delivery_iff_registered_and_not_quarantined (status : Option UidQuarantineStatus) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate status ⦃ d =>
+      (d = InboundDeliveryDecision.Deliver) ↔ status = some UidQuarantineStatus.NotQuarantined ⦄ := by
   unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-  cases owner with
+  cases status with
   | none => simp [WP.spec_ok]
-  | some o =>
-    by_cases ho : o = conn
-    · subst ho
-      cases q <;> cases peer with
-      | none => simp [WP.spec_ok]
-      | some p =>
-        by_cases hp : p = origin
-        · subst hp; simp [WP.spec_ok]
-        · simp [hp, WP.spec_ok]
-    · simp [ho, WP.spec_ok]
+  | some q => cases q <;> simp [WP.spec_ok]
 
-/- Informal: on cross-association UID collision (`owner = some existing`, `colliding ≠ existing`),
-normal delivery from `colliding` is halted with `DropUidOwnerMismatch`, while the owning
-association `existing` keeps delivering when active and not quarantined
-(`remote_association.qnt`: `collisionHaltsCollidingPeer`). -/
-theorem inbound_delivery_collision_halts_colliding_peer_preserves_owner
-    (origin : U64) (existing colliding : U32) (peer : Option U64)
-    (q : UidQuarantineStatus) (hne : existing ≠ colliding) :
-    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-      origin colliding (some existing) peer q ⦃ d =>
-      d = InboundDeliveryDecision.DropUidOwnerMismatch ⦄ ∧
-    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-      origin existing (some existing) (some origin) UidQuarantineStatus.NotQuarantined ⦃ d =>
-      d = InboundDeliveryDecision.Deliver ⦄ := by
+/- Informal: a UID without a registered association is unknown, and only such a UID is: `InboundHandshake`
+drops the message before `InboundQuarantineCheck` sees it (`Handshake.scala:318-335`,
+`ArteryTransport.scala:961-969`). It holds for a UID that `removeUnusedQuarantinedByUid` removed
+(`Association.scala:1240-1264`; `remote_association_contract.qnt`: `unregisteredUidIsUnknown`). -/
+theorem inbound_delivery_unknown_iff_unregistered (status : Option UidQuarantineStatus) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate status ⦃ d =>
+      (d = InboundDeliveryDecision.DropUnknownOrigin) ↔ status = none ⦄ := by
   unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-  constructor
-  · simp [hne, WP.spec_ok]
-  · simp [WP.spec_ok]
+  cases status with
+  | none => simp [WP.spec_ok]
+  | some q => cases q <;> simp [WP.spec_ok]
 
-/- Informal: any quarantined or harmlessly-quarantined UID owned by the connection is always
-dropped regardless of `peer_uid`, including when a delayed old-UID `HandshakeRsp` re-registered
-that quarantined UID (`remote_association.qnt`: `quarantinedUidNeverDelivered`). -/
-theorem inbound_delivery_quarantined_always_dropped
-    (origin : U64) (conn : U32) (peer : Option U64) :
-    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-      origin conn (some conn) peer UidQuarantineStatus.Quarantined ⦃ d =>
-      d = InboundDeliveryDecision.DropQuarantined ⦄ ∧
-    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-      origin conn (some conn) peer UidQuarantineStatus.HarmlessQuarantined ⦃ d =>
-      d = InboundDeliveryDecision.DropHarmlessQuarantined ⦄ := by
+/- Informal: a registered UID that is quarantined is dropped as quarantined, and as harmless exactly when the
+quarantine is (`InboundQuarantineCheck.scala:43-76`; `remote_association_contract.qnt`:
+`deliversExactlyKnownUids`). -/
+theorem inbound_delivery_quarantined_iff (status : Option UidQuarantineStatus) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate status ⦃ d =>
+      ((d = InboundDeliveryDecision.DropQuarantined) ↔ status = some UidQuarantineStatus.Quarantined) ∧
+      ((d = InboundDeliveryDecision.DropHarmlessQuarantined) ↔
+        status = some UidQuarantineStatus.HarmlessQuarantined) ⦄ := by
   unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
-  exact ⟨by simp [WP.spec_ok], by simp [WP.spec_ok]⟩
+  cases status with
+  | none => simp [WP.spec_ok]
+  | some q => cases q <;> simp [WP.spec_ok]
+
+/- Informal: `is_delivered` holds exactly for `Deliver` (`push(out, env)`, `Handshake.scala:318-320`). -/
+theorem inbound_delivery_is_delivered_iff (d : InboundDeliveryDecision) :
+    association_state.inbound_delivery_decision.InboundDeliveryDecision.is_delivered d = ok true ↔
+      d = InboundDeliveryDecision.Deliver := by
+  cases d <;> simp [association_state.inbound_delivery_decision.InboundDeliveryDecision.is_delivered]
 
 -- ============================================================================
 -- 10. Heavy hitters and Count-Min Sketch (`remote_heavy_hitters.qnt`)

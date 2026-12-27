@@ -32,6 +32,7 @@ use fraktor_remote_kernel_domain::{
     UidQuarantineStatus,
   },
   handshake::HandshakePhase,
+  outbound_stream::IdleAssociation,
 };
 
 use super::{OutboundDispatch, RoutedSend, RoutedSendOutcome};
@@ -48,7 +49,7 @@ use crate::kernel::{
 #[path = "remote_association_test.rs"]
 mod tests;
 
-fn duration_nanos(duration: Duration) -> u64 {
+pub(super) fn duration_nanos(duration: Duration) -> u64 {
   u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
 
@@ -333,12 +334,33 @@ impl<M> RemoteAssociation<M> {
     (transition, flushed)
   }
 
-  pub(super) fn quarantine_uid(&mut self, uid: u64, harmless: bool) {
-    self.quarantined.insert(uid);
-    if harmless {
-      self.harmless_quarantined.insert(uid);
+  /// Pekko quarantines the current UID only. A request for another one is ignored, except that the system
+  /// messages for the incarnation before the current one are cleared (`Association.scala:554-615`).
+  pub(super) fn quarantine_uid(&mut self, uid: u64, harmless: bool, now_nanos: u64) {
+    if self.peer_uid() == Some(uid) && self.quarantined.insert(uid) {
+      if harmless {
+        self.harmless_quarantined.insert(uid);
+      }
+      // `newQuarantined` starts a new timestamp (`ArteryTransport.scala:211-221`).
+      self.last_used_nanos = now_nanos;
     }
     self.system_delivery.request_clear(uid);
+  }
+
+  /// Records a use at `now_nanos` (`lastUsedTimestamp`).
+  pub(super) const fn touch(&mut self, now_nanos: u64) {
+    self.last_used_nanos = now_nanos;
+  }
+
+  /// Whether the registry removes this association, because it was not used for `after_nanos` and its
+  /// current UID is quarantined or unknown (`Association.scala:1215-1262`).
+  pub(super) fn is_unused(&self, now_nanos: u64, after_nanos: u64) -> bool {
+    IdleAssociation::at(now_nanos, self.last_used_nanos, self.uid_state()).is_removable(after_nanos)
+  }
+
+  /// Takes the user messages that wait for the handshake.
+  pub fn drain_waiting(&mut self) -> Vec<M> {
+    self.outbound_queue.drain(..).collect()
   }
 
   pub(super) fn enqueue_outbound(

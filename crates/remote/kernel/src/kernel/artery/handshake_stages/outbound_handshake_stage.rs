@@ -188,11 +188,8 @@ impl<M: Send + 'static> FlowStage for OutboundHandshakeStage<M> {
     logic.set_out_handler(0, Box::new(handler()));
     registry.attach(id, Box::new(handler()));
     let completed = handler();
-    let owner = self.peer.clone();
+    // The first completion releases the lane, whatever became of that UID since (Handshake.scala:82-88).
     let callback = logic.async_callback(move |cx, uid| {
-      if !owner.is_current(uid) {
-        return Ok(());
-      }
       completed.advance(cx, |lane| {
         lane.publish_peer(uid);
         lane.finish_callback();

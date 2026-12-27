@@ -67,6 +67,19 @@ impl Walk {
     let seen = self.streams.probe.seen();
     seen.responses + seen.notices + seen.flush.len() + seen.hints
   }
+  fn late_handshake(&mut self, request: bool) -> &'static str {
+    let message = if request {
+      Message::new(HandshakeReq::new(remote(), local().address().clone()))
+    } else {
+      Message::new(HandshakeRsp::new(remote()))
+    };
+    self.streams.send(message, !request, false);
+    if self.event == "Restarted" {
+      "TakenBack"
+    } else {
+      "LateFrame"
+    }
+  }
   fn restart(&mut self, retire: bool) -> &'static str {
     if retire {
       self.streams.peer.quarantine(&remote(), false);
@@ -81,6 +94,9 @@ impl Walk {
   }
 
   fn inbound(&mut self, action: &str, picks: &Picks<'_>) -> &'static str {
+    if action == "lateHandshake" {
+      return self.late_handshake(picks.get("isRequest"));
+    }
     let s = &mut self.streams;
     match action {
       | "unknown" | "mutantUnknown" => {
@@ -100,14 +116,6 @@ impl Walk {
       | "retiredPayload" => {
         s.send(Message::new(22), false, false);
         "Refused"
-      },
-      | "lateHandshake" => {
-        if picks.get::<bool>("isRequest") {
-          s.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
-        } else {
-          s.send(Message::new(HandshakeRsp::new(remote())), true, false);
-        }
-        "LateFrame"
       },
       | "livePayload" | "mutantDropLive" => {
         s.send_from(3, Message::new(20), false, false);
@@ -152,7 +160,7 @@ impl Walk {
         s.end_control();
         "Draining"
       },
-      | "expire" => {
+      | "expire" | "mutantIgnoreLate" => {
         s.tick(1);
         "Expired"
       },
@@ -261,6 +269,15 @@ fn artery_handshake_stages_match_quint_spec() {
     assert!(restarted.contains(action), "no walk of restartStep takes {action}");
   }
   actions.extend(restarted);
+  let (driver, log) = drive("takenBackStep", Walk::new());
+  let outcome = if is_cache_mode() {
+    replay_cached(driver, "artery_handshake_stages_contract/takenBackStep")
+  } else {
+    run_test(driver, config("takenBackStep", 6, 4))
+  };
+  let taken_back = log.assert_followed(outcome);
+  let path = ["init", "unknown", "request", "mutantReplacePeer", "lateHandshake", "control", "expire"];
+  assert_eq!(taken_back, path.map(str::to_owned).into());
   let all = [
     "init",
     "pull",
@@ -300,6 +317,8 @@ fn artery_handshake_stages_reject_each_mutant() {
     ("mutantStepStale", "mutantDropLive", "forwarded", 5, json!(false), json!(true)),
     // Admission that knows the current incarnation only loses what the replaced one still has in flight.
     ("mutantStepDropEarlier", "mutantDropEarlier", "forwarded", 4, json!(false), json!(true)),
+    // A peer that refuses the late handshake keeps the other incarnation, so the hint quarantines nothing.
+    ("mutantStepIgnoreLate", "mutantIgnoreLate", "harmless", 6, json!(false), json!(true)),
     ("mutantStepDeadline", "mutantLoseDeadline", "scheduled", 4, json!(false), json!(true)),
     ("mutantUnknown", "mutantUnknown", "forwarded", 1, json!(true), json!(false)),
     ("mutantOrdinary", "mutantOrdinary", "scheduled", 1, json!(true), json!(false)),

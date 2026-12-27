@@ -43,13 +43,4 @@ theorem notice_suppression (harmless propagate heartbeat notice : Bool) :
       .ok (decide (heartbeat = false ∧ notice = false ∧ (harmless = true → propagate = true))) := by
   cases harmless <;> cases propagate <;> cases heartbeat <;> cases notice <;> simp [notify_quarantine]
 
--- Association.scala:289-330,1184-1205, ArteryTransport.scala:203-219.
--- The liveAfterRestartTest contract requires the live binding to survive an
--- old frame. The identifiers have no chronological order, including zero.
-theorem live_peer_survives_late_handshake (live incoming : U64) (superseded quarantined : Bool) :
-    ∃ update : Option U64, registration_candidate incoming superseded quarantined = .ok update ∧
-      ((superseded = true ∨ quarantined = true) → update.getD live = live ∧ update = none) ∧
-      (superseded = false → quarantined = false → update = some incoming) := by
-  cases superseded <;> cases quarantined <;> simp [registration_candidate]
-
 end ArteryHandshakeStages.Proofs

@@ -214,6 +214,16 @@ fn the_observer_comes_after_the_origin_checks() {
     system.association.quarantine_peer();
     system
   };
+  let restarted = || {
+    let mut system = known();
+    system.handshake(OTHER_UID);
+    system
+  };
+  let quarantined_restarted = || {
+    let mut system = quarantined();
+    system.handshake(OTHER_UID);
+    system
+  };
   let quarantined_again_known = || {
     let mut system = quarantined();
     system.handshake(PEER);
@@ -225,6 +235,10 @@ fn the_observer_comes_after_the_origin_checks() {
     ("known, other UID", known(), OTHER_UID, Some(RefusedOrigin::Unknown)),
     ("quarantined", quarantined(), PEER, Some(RefusedOrigin::Quarantined)),
     ("quarantined, handshake", quarantined_again_known(), PEER, Some(RefusedOrigin::Quarantined)),
+    ("restarted, current UID", restarted(), OTHER_UID, None),
+    ("restarted, earlier UID", restarted(), PEER, None),
+    ("quarantined and restarted, earlier UID", quarantined_restarted(), PEER, Some(RefusedOrigin::Quarantined)),
+    ("quarantined and restarted, current UID", quarantined_restarted(), OTHER_UID, None),
   ] {
     for stream in STREAMS {
       let observed = stream == StreamId::Control;
@@ -239,7 +253,11 @@ fn the_observer_comes_after_the_origin_checks() {
       let (table, received) = system.table(origin, stream);
       let expected = match refusal {
         | Some(reason) => refused(InboundMessage::Compression(table), origin, reason),
-        | None => Received { acknowledged: usize::from(observed), ..Received::default() },
+        // Only the current UID shares its tables (`ArteryTransport.scala:531-533`).
+        | None => {
+          let current = system.association.state().peer_uid() == Some(origin);
+          Received { acknowledged: usize::from(observed && current), ..Received::default() }
+        },
       };
       assert_eq!(received, expected, "a table: {case} on {stream:?}");
     }
@@ -295,12 +313,37 @@ fn the_observer_publishes_for_this_system_only() {
   }
 }
 
-/// The part of the spec's state that the public API shows.
+/// The spec's state as the public API and the last message show it.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 struct Observed {
   peer: u64,
+  known: BTreeSet<u64>,
   retired: BTreeSet<u64>,
   outcome: String,
+  origin: u64,
+  stream: String,
+  for_this_system: bool,
+}
+
+/// The message that the system received last, if the last action was one.
+#[derive(Clone, Copy)]
+struct LastMessage {
+  origin: u64,
+  stream: StreamId,
+  for_this_system: bool,
+}
+
+impl LastMessage {
+  const NONE: Self = Self { origin: 0, stream: StreamId::Control, for_this_system: false };
+
+  fn stream_name(self) -> &'static str {
+    match self.stream {
+      | StreamId::Control => "control",
+      | StreamId::Ordinary => "ordinary",
+      | StreamId::Large => "large",
+    }
+  }
 }
 
 /// What a test reads after the runner has consumed the driver.
@@ -315,6 +358,7 @@ struct Log {
 struct NoticeDriver {
   system: System,
   outcome: &'static str,
+  last: LastMessage,
   log: Log,
 }
 
@@ -375,6 +419,7 @@ impl ReplayDriver for NoticeDriver {
     let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
+    self.last = LastMessage::NONE;
     self.outcome = match action {
       | init if init.starts_with("init") => {
         self.system = System::new();
@@ -395,11 +440,14 @@ impl ReplayDriver for NoticeDriver {
           | "otherAddress" => UniqueAddress::new(address("other", 2551), LOCAL_UID),
           | other => panic!("the driver does not know the target `{other}`"),
         };
-        let origin = pick(step, "noticeUid");
-        outcome_of(&self.system.notice(origin, stream(step, "noticeStream"), to))
+        let (origin, stream) = (pick(step, "noticeUid"), stream(step, "noticeStream"));
+        self.last = LastMessage { origin, stream, for_this_system: to == this_system() };
+        outcome_of(&self.system.notice(origin, stream, to))
       },
       | "receiveTable" => {
-        let (_, received) = self.system.table(pick(step, "tableUid"), stream(step, "tableStream"));
+        let (origin, stream) = (pick(step, "tableUid"), stream(step, "tableStream"));
+        self.last = LastMessage { origin, stream, for_this_system: true };
+        let (_, received) = self.system.table(origin, stream);
         outcome_of(&received)
       },
       | other => panic!("the driver does not know the action `{other}`"),
@@ -411,8 +459,12 @@ impl ReplayDriver for NoticeDriver {
     let state = self.system.association.state();
     let observed = Observed {
       peer: state.peer_uid().unwrap_or(0),
+      known: state.known().clone(),
       retired: state.retired().clone(),
       outcome: self.outcome.to_owned(),
+      origin: self.last.origin,
+      stream: self.last.stream_name().to_owned(),
+      for_this_system: self.last.for_this_system,
     };
     Ok(ComparedState { observed, log: Some(self.log.clone()) })
   }
@@ -435,7 +487,7 @@ impl Driver for NoticeDriver {
 /// Replays the walks that start with the action `init` of the spec using `FRAKTOR_MBT_MODE`.
 fn replay(init: &str) -> (Result<()>, Log) {
   let log = Log::default();
-  let driver = NoticeDriver { system: System::new(), outcome: "none", log: log.clone() };
+  let driver = NoticeDriver { system: System::new(), outcome: "none", last: LastMessage::NONE, log: log.clone() };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
       let entry_id = format!("remote_quarantine_notice_contract/{init}");
@@ -482,6 +534,8 @@ fn remote_quarantine_notice_rejects_each_mutant() {
   let refused = ["unknown", "quarantined"].as_slice();
   for (mutant, actions, implementation, spec) in [
     ("initBreaksKnownOriginRule", any, ["unknown"].as_slice(), ["published", "applied", "ignored"].as_slice()),
+    ("initForgetsEarlierPeer", any, &["published", "ignored"], &["unknown"]),
+    ("initTakesTableOfEarlierPeer", &["receiveTable"], &["ignored"], &["applied"]),
     ("initBreaksQuarantineRule", any, &["quarantined"], &["published", "applied", "ignored"]),
     ("initBreaksTargetRule", notice, &["ignored"], &["published"]),
     ("initBreaksPublication", notice, &["published"], &["ignored"]),
@@ -496,6 +550,6 @@ fn remote_quarantine_notice_rejects_each_mutant() {
     let (actual, expected) = compared.as_ref().expect("the replay compared a state");
     let outcomes = (actual.outcome.as_str(), expected.outcome.as_str());
     assert!(implementation.contains(&outcomes.0) && spec.contains(&outcomes.1), "`{mutant}` diverges on {outcomes:?}");
-    assert_eq!((actual.peer, &actual.retired), (expected.peer, &expected.retired), "`{mutant}`");
+    assert_eq!(&Observed { outcome: expected.outcome.clone(), ..actual.clone() }, expected, "`{mutant}`");
   }
 }

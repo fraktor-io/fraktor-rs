@@ -28,8 +28,6 @@
 //   message with the reason and publishes it. See docs/pekko-differences/453-dropped-event.yaml.
 // - Pekko answers a message of a quarantined peer with `Quarantined`. The kernel does not yet. See
 //   docs/pekko-differences/446-quarantined-origin-reply.yaml.
-// - Pekko still knows the UID of a peer that restarted. The model has one incarnation of the peer.
-//   See docs/pekko-differences/446-earlier-incarnations.yaml.
 // - `mutant`, `read*`, and `observation` exist only to observe the walk. Pekko has no such state.
 //
 // Actions and the production code they replay on:
@@ -40,7 +38,8 @@
 // - `receiveCompressed`  -> a frame with a manifest id through `InboundConnection::receive`
 // - `receiveTwoInAChunk` -> two frames in one call of `InboundConnection::receive`
 //
-// Model bounds: one peer, one stranger, one table version in use, and at most two frames per chunk.
+// Model bounds: one incarnation of the peer (remote_quarantine_notice.qnt has two), one stranger, one
+// table version in use, and at most two frames per chunk.
 // Actor refs resolve like manifests; remote_compression_wire.qnt covers them. Only frames with an id
 // arrive on every stream, as nothing else in this order depends on the stream.
 module remote_inbound_deserialization {

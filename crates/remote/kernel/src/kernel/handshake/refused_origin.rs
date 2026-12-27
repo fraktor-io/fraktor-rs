@@ -20,9 +20,8 @@
 /// The check that refused a decoded message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RefusedOrigin {
-  /// No handshake completed yet, or the UID is not the one of the current peer. Pekko publishes
-  /// `Dropped` for a UID that it never knew. It delivers the message of an earlier incarnation of the
-  /// peer (`docs/pekko-differences/446-earlier-incarnations.yaml`).
+  /// The peer completed no handshake with this UID since the association was created. Pekko publishes
+  /// `Dropped` for such a message.
   Unknown,
   /// The UID was quarantined. Pekko drops such a message without `Dropped`.
   Quarantined,

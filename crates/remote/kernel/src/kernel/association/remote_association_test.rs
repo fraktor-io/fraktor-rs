@@ -140,7 +140,7 @@ fn full_control_queue_returns_the_system_message_and_quarantines_a_known_peer() 
 fn quarantine_returns_the_refused_message() {
   let mut association = association();
   association.apply_handshake_uid(10, 1);
-  association.quarantine_uid(10, false);
+  association.quarantine_uid(10, false, 2);
 
   for kind in [OutboundMessageKind::UserMessage, OutboundMessageKind::SystemMessage] {
     assert_eq!(
@@ -168,7 +168,7 @@ fn the_termination_hint_goes_to_every_queue_in_use() {
 fn a_quarantined_association_gets_no_termination_hint() {
   let mut association = association();
   association.apply_handshake_uid(10, 1);
-  association.quarantine_uid(10, false);
+  association.quarantine_uid(10, false, 2);
   assert_eq!(association.send_termination_hint(&7), 0);
   assert_eq!(association.router().pending_control(), 0);
 }

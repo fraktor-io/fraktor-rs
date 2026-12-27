@@ -461,8 +461,6 @@ mbt-replays/quint-shards-publishes-without-every.json
 mbt-replays/quint-shards.json
 mbt-replays/recency-list-mutants.json
 mbt-replays/recency-list.json
-mbt-replays/remote-association-mutants.json
-mbt-replays/remote-association.json
 mbt-replays/remote-compression-mutants.json
 mbt-replays/remote-compression.json
 mbt-replays/remote-control-junction-mutants.json
@@ -477,8 +475,6 @@ mbt-replays/remote-failure-detector-mutants.json
 mbt-replays/remote-failure-detector.json
 mbt-replays/remote-framing-mutants.json
 mbt-replays/remote-framing.json
-mbt-replays/remote-handshake-mutants.json
-mbt-replays/remote-handshake.json
 mbt-replays/remote-heavy-hitters-mutants.json
 mbt-replays/remote-heavy-hitters.json
 mbt-replays/remote-idle-shutdown-mutants.json

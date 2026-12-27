@@ -14,7 +14,7 @@
   "axioms_file": "product/ArteryHandshakeStages/Axioms.lean",
   "extract": {
     "crate_dir": "crates/remote/kernel-domain",
-    "start_from": "crate::artery_handshake_stage::inbound_admission_decision::decide_inbound_gate,crate::artery_handshake_stage::inbound_admission_decision::notify_quarantine,crate::artery_handshake_stage::inbound_admission_decision::registration_candidate,crate::artery_handshake_stage::termination_hint_decision::on_termination_hint",
+    "start_from": "crate::artery_handshake_stage::inbound_admission_decision::decide_inbound_gate,crate::artery_handshake_stage::inbound_admission_decision::notify_quarantine,crate::artery_handshake_stage::termination_hint_decision::on_termination_hint",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
