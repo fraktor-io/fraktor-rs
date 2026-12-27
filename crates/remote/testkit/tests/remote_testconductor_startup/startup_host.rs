@@ -62,7 +62,7 @@ fn note(seen: &Mutex<View>, link: &str, told: &ToClient) {
   let counts = match &told.0 {
     | ClientOp::Done => &mut seen.done,
     | ClientOp::BarrierResult(result) if result.name == "initial startup" && !result.success => &mut seen.rejected,
-    | ClientOp::BarrierResult(_) => return,
+    | _ => return,
   };
   *counts.entry(link.to_owned()).or_default() += 1;
 }

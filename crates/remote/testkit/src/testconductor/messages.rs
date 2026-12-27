@@ -18,16 +18,26 @@
 
 mod barrier_result;
 mod client_op;
+mod command_op;
 mod enter_barrier;
 mod fail_barrier;
+mod get_address;
 mod remove_client;
 mod remove_node;
+mod server_op;
+mod termination;
 mod to_client;
+mod to_server;
 
 pub use barrier_result::BarrierResult;
 pub use client_op::ClientOp;
+pub use command_op::CommandOp;
 pub use enter_barrier::EnterBarrier;
 pub use fail_barrier::FailBarrier;
+pub use get_address::GetAddress;
 pub use remove_client::RemoveClient;
 pub use remove_node::RemoveNode;
+pub use server_op::ServerOp;
+pub use termination::Termination;
 pub use to_client::ToClient;
+pub use to_server::ToServer;

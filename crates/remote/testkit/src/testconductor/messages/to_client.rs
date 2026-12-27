@@ -17,7 +17,7 @@
 use super::{BarrierResult, ClientOp};
 
 /// Asks the connection of a client to send `0` to it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToClient(pub ClientOp);
 
 impl ToClient {
