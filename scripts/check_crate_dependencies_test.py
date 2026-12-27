@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from check_crate_dependencies import KERNEL_TEST_ALLOWED, violations  # noqa: E402
+from check_crate_dependencies import CLUSTER_ALLOWED, KERNEL_TEST_ALLOWED, violations  # noqa: E402
 
 
 def package(name: str, *dependencies: tuple[str, str | None]) -> dict:
@@ -346,6 +346,64 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata = workspace(package("fraktor-actor-adaptor-std"))
                     metadata["packages"].append(package(source, (target, kind)))
                     self.assertEqual(violations(metadata), [f"{source} depends on {target} ({kind or 'normal'})"])
+
+    def test_cluster_crates_can_arrive_one_by_one(self) -> None:
+        for name, dependencies in CLUSTER_ALLOWED.items():
+            with self.subTest(name=name):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(package(name, *((target, None) for target in sorted(dependencies))))
+                self.assertEqual(violations(metadata), [])
+
+    def test_only_the_cluster_kernel_and_the_bundles_may_use_the_config_kernel(self) -> None:
+        self.assertEqual(
+            {name for name, dependencies in CLUSTER_ALLOWED.items() if "fraktor-config-kernel" in dependencies},
+            {"fraktor-cluster-kernel", "fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding"},
+        )
+
+    def test_cluster_forbidden_edges_fail_in_every_kind(self) -> None:
+        cases = (
+            ("fraktor-cluster-domain", "spin"),
+            ("fraktor-cluster-domain", "fraktor-actor-kernel-domain"),
+            ("fraktor-cluster-domain", "fraktor-config-kernel"),
+            ("fraktor-distributed-data-domain", "spin"),
+            ("fraktor-distributed-data-port", "fraktor-actor-port"),
+            ("fraktor-cluster-sharding-domain", "fraktor-cluster-domain"),
+            ("fraktor-coordination", "fraktor-cluster-kernel"),
+            ("fraktor-cluster-kernel", "fraktor-cluster"),
+            ("fraktor-cluster-kernel", "fraktor-config"),
+            ("fraktor-cluster-kernel", "fraktor-remote"),
+            ("fraktor-cluster-kernel", "fraktor-remote-kernel-domain"),
+            ("fraktor-cluster-kernel", "fraktor-cluster-tools"),
+            ("fraktor-cluster-kernel", "parking_lot"),
+            ("fraktor-cluster-tools", "fraktor-distributed-data-kernel"),
+            ("fraktor-distributed-data-kernel", "fraktor-cluster-tools"),
+            ("fraktor-distributed-data-adaptor-lmdb", "fraktor-distributed-data-kernel"),
+            ("fraktor-cluster-sharding-kernel", "fraktor-persistence-kernel"),
+            ("fraktor-cluster-sharding-kernel", "fraktor-cluster-typed"),
+            ("fraktor-remote-kernel", "fraktor-cluster-kernel"),
+            ("fraktor-persistence-kernel", "fraktor-cluster-kernel"),
+            ("unlisted-tool", "fraktor-cluster-domain"),
+        )
+        for name, target in cases:
+            for kind in (None, "dev", "build"):
+                with self.subTest(name=name, target=target, kind=kind):
+                    metadata = workspace(package("fraktor-actor-adaptor-std"))
+                    metadata["packages"].append(package(name, (target, kind)))
+                    self.assertEqual(violations(metadata), [f"{name} depends on {target} ({kind or 'normal'})"])
+
+    def test_a_cluster_crate_must_be_registered(self) -> None:
+        for name in ("fraktor-cluster-port", "fraktor-distributed-data-typed", "fraktor-coordination-kernel"):
+            with self.subTest(name=name):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(package(name))
+                self.assertEqual(violations(metadata), [f"{name} is not a registered crate of the cluster family"])
+
+    def test_the_cluster_kernels_cannot_use_a_logging_facade(self) -> None:
+        for name in ("fraktor-coordination", "fraktor-cluster-kernel", "fraktor-cluster-sharding-kernel"):
+            with self.subTest(name=name):
+                metadata = workspace(package("fraktor-actor-adaptor-std"))
+                metadata["packages"].append(package(name, ("tracing", None)))
+                self.assertEqual(violations(metadata), [f"{name} depends on the logging facade tracing (normal)"])
 
     def test_remote_kernel_cannot_use_a_logging_facade(self) -> None:
         metadata = workspace(package("fraktor-actor-adaptor-std"))
