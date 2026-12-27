@@ -2,7 +2,7 @@
 //! `xtask qnt-spec-lint` and `xtask spec-kind` on a proof part of a 1-step induction (#3212). The
 //! valid tree is the example of docs/design/spec-kind.md section 4.4 with the templates of section
 //! 9.4. Every other test makes one change to it and names what both commands say.
-use std::{fs, path::Path};
+use std::{fs, path::Path, process::Output};
 
 use serde_json::{json, Value};
 use tempfile::{tempdir, TempDir};
@@ -26,6 +26,17 @@ const KEPT: &str = "contract::contractHolds(model::state.seen)";
 fn documented<'a>(document: &'a str, path: &str) -> &'a str {
   let (_, rest) = document.split_once(&format!("`{path}`:\n\n```quint\n")).unwrap_or_else(|| panic!("no {path}"));
   rest.split_once("```\n").unwrap().0
+}
+
+/// `xtask qnt-spec-lint <root>` as a developer starts it, also when the test itself runs in CI: the
+/// trees here have no commit to compare the ratchets with, and a run in CI needs one.
+fn qnt_spec_lint(root: &Path) -> Output {
+  let mut command = xtask_cli();
+  command.arg("qnt-spec-lint").arg(root);
+  for name in ["GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "MBT_BASE_SHA"] {
+    command.env_remove(name);
+  }
+  command.output().unwrap()
 }
 
 struct Tree(TempDir);
@@ -79,7 +90,7 @@ impl Tree {
 
   /// `<rule>: <message>` of every error that `qnt-spec-lint` prints for the part.
   fn lint(&self) -> Vec<String> {
-    let output = xtask_cli().args(["qnt-spec-lint"]).arg(self.root()).output().unwrap();
+    let output = qnt_spec_lint(self.root());
     let stderr = String::from_utf8(output.stderr).unwrap();
     let errors: Vec<String> = stderr
       .lines()
@@ -403,7 +414,7 @@ fn a_tree_without_registrations_has_no_part() {
   assert_eq!(tree.lint(), ordinary_lint());
   // A `quint-verify` that is there and cannot be read stops the command.
   write(tree.root(), "quint-verify", "");
-  let output = xtask_cli().args(["qnt-spec-lint"]).arg(tree.root()).output().unwrap();
+  let output = qnt_spec_lint(tree.root());
   let stderr = String::from_utf8(output.stderr).unwrap();
   assert!(!output.status.success() && stderr.contains("quint-verify: "), "{stderr}");
 }
