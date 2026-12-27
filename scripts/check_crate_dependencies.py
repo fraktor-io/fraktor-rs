@@ -104,9 +104,8 @@ REMOTE_ALLOWED = {
         CONFIG_KERNEL,
         "fraktor-stream",
     },
-    # The controller and the barriers of a multi-node test are actors that read `pekko.testconductor`
-    # (`Conductor.scala:436-692`, #459).
-    REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, KERNEL, KERNEL_DOMAIN, BUNDLE, CONFIG_KERNEL, "fraktor-testkit"},
+    # The controller and the barriers of a multi-node test are actors (`Conductor.scala:436-692`, #459).
+    REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, KERNEL, KERNEL_DOMAIN, BUNDLE, "fraktor-testkit"},
 }
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
