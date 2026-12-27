@@ -268,6 +268,14 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.resolve_actor_ref(path))
   }
 
+  /// Resolves the text of a path to a handle, as `ActorRefProvider.resolveActorRef(path: String)` does.
+  ///
+  /// The provider of the system answers. It can keep the handles of the texts that it has seen lately, as the
+  /// remote provider does. A text that is no path resolves to the dead letters.
+  pub fn resolve_actor_ref_str(&self, path: &str) -> ActorRef {
+    Executor::lend(&self.executor, |executor| executor.resolve_actor_ref_str(path))
+  }
+
   /// Asks `target` to stop. Its watchers are told once it has stopped.
   ///
   /// Mirrors `org.apache.pekko.actor.ActorSystem.stop`. An actor with a mailbox

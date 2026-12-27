@@ -20,6 +20,7 @@
 mod actor_of_request;
 mod actor_ref_provider_factory;
 mod bubble_walker;
+mod dead_letter_unwrapper;
 mod guardian;
 mod local_actor_ref_provider;
 mod provider_trait;
@@ -30,6 +31,7 @@ mod system_provider;
 pub use actor_of_request::ActorOfRequest;
 pub use actor_ref_provider_factory::ActorRefProviderFactory;
 pub(crate) use bubble_walker::BubbleWalker;
+pub use dead_letter_unwrapper::DeadLetterUnwrapper;
 pub(crate) use guardian::Guardian;
 pub use local_actor_ref_provider::LocalActorRefProvider;
 pub use provider_trait::ActorRefProvider;

@@ -30,6 +30,7 @@ fraktor-remote-kernel-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 fraktor-stream-kernel = { workspace = true }
 fraktor-stream-port = { workspace = true }
+spin = { version = "0.9", default-features = false, features = ["once", "portable_atomic"] }
 
 [dev-dependencies]
 fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
@@ -129,3 +130,11 @@ path = "tests/artery_message_serializer_spec.rs"
 [[test]]
 name = "remote_watcher_runtime_test"
 path = "tests/remote_watcher_runtime_test.rs"
+
+[[test]]
+name = "remote_actor_ref_provider_spec"
+path = "tests/remote_actor_ref_provider_spec.rs"
+
+[[test]]
+name = "remote_actor_ref_provider_mbt_test"
+path = "tests/remote_actor_ref_provider_mbt_test.rs"

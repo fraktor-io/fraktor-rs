@@ -16,12 +16,18 @@
 
 //! The provider of the actor references of a system.
 
+use alloc::format;
+use alloc::string::String;
+
 use fraktor_actor_kernel_domain::actor::Address;
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_ref_provider::ActorOfRequest;
-use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::actor_ref_provider::{ActorOfRequest, DeadLetterUnwrapper};
+use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::address::AddressDisplay;
+use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
+use crate::kernel::sync::Arc;
 
 #[cfg(test)]
 #[path = "provider_trait_test.rs"]
@@ -49,6 +55,20 @@ mod tests;
 /// of a pool and the routees the pool adds later, and not the routees that are
 /// created together with the head.
 pub trait ActorRefProvider: Send + Sync {
+  /// Completes the provider once the guardians and the loggers of `system` run, and before the system is handed
+  /// to its creator.
+  ///
+  /// Mirrors what a provider adds to `ActorRefProvider.init` after `local.init(system)`
+  /// (`RemoteActorRefProvider.scala:235-283`). The local provider is ready before this call.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigurationError`] when the provider cannot start. The system then terminates, and its creator
+  /// gets the error (`ActorSystem.scala:1093-1112`).
+  fn init(&self, _system: &ActorSystem) -> Result<(), ConfigurationError> {
+    Ok(())
+  }
+
   /// Returns the path of the root guardian, which carries no remote address.
   ///
   /// Mirrors `ActorRefProvider.rootPath`.
@@ -65,6 +85,12 @@ pub trait ActorRefProvider: Send + Sync {
   ///
   /// Mirrors `ActorRefProvider.getExternalAddressFor`.
   fn external_address_for(&self, address: &Address) -> Option<Address>;
+
+  /// Returns the reference that a selection at `address` starts from.
+  ///
+  /// Mirrors `ActorRefProvider.rootGuardianAt`: the root guardian of this system, or what stands for the one of
+  /// another system.
+  fn root_guardian_at(&self, address: &Address) -> ActorRef;
 
   /// Creates the actor `request` describes and returns its reference.
   ///
@@ -85,4 +111,31 @@ pub trait ActorRefProvider: Send + Sync {
   ///
   /// Mirrors `ActorRefProvider.resolveActorRef`.
   fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef;
+
+  /// Resolves the text of a path to a reference, or to the dead letters when `path` is not the text of one.
+  ///
+  /// Mirrors `ActorRefProvider.resolveActorRef(path: String)`.
+  fn resolve_actor_ref_str(&self, path: &str) -> ActorRef;
+
+  /// Returns the uid of this system when the provider has one of its own, such as that of its transport.
+  ///
+  /// Mirrors `ActorRefProvider.systemUid`. Without one the system keeps the uid it drew at its start.
+  fn system_uid(&self) -> Option<i64> {
+    None
+  }
+
+  /// Returns the text of [`default_address`](Self::default_address).
+  ///
+  /// Mirrors `ActorRefProvider.addressString`.
+  fn address_string(&self) -> String {
+    format!("{}", AddressDisplay::new(self.default_address()))
+  }
+
+  /// Returns what takes the messages out of the envelopes of this provider before they become dead letters.
+  ///
+  /// The system asks once, when it is built. Mirrors the dead letters reference that the remote provider gives to
+  /// its local one (`RemoteActorRefProvider.scala:198`).
+  fn dead_letter_unwrapper(&self) -> Option<Arc<dyn DeadLetterUnwrapper>> {
+    None
+  }
 }

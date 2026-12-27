@@ -48,7 +48,7 @@ use fraktor_actor_port::execution_host;
 use fraktor_actor_port::sync::LockFactory;
 use portable_atomic::Ordering;
 
-use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
@@ -737,7 +737,12 @@ impl ActorRef {
       }
     };
     let name = format!("{prefix}${}", NEXT_REPLIER.fetch_add(1, Ordering::Relaxed));
-    let root = self.path().root().clone();
+    // The reply comes to the system that asks, so the address is not that of a remote target
+    // (`provider.tempPath`, `AskSupport.scala:598`).
+    let root = match &system_tables {
+      | Some(system) if !self.is_local() => RootActorPath::new(system.root_address()),
+      | _ => self.path().root().clone(),
+    };
     let path = ActorPath::from_root(root).with_child("temp").with_child(&name);
     let fn_boundary = Arc::new(match dead_letters {
       | Some(dead_letters) => FunctionBoundary::new_naming_recipient(Arc::new(handler), dead_letters),

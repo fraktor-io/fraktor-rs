@@ -288,8 +288,16 @@ impl ActorRefProvider for GivenProvider {
     }
   }
 
+  fn root_guardian_at(&self, address: &Address) -> ActorRef {
+    self.local.root_guardian_at(address)
+  }
+
   fn resolve_actor_ref(&self, path: &ActorPath) -> ActorRef {
     self.local.resolve_actor_ref(path)
+  }
+
+  fn resolve_actor_ref_str(&self, path: &str) -> ActorRef {
+    self.local.resolve_actor_ref_str(path)
   }
 }
 

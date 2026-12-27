@@ -27206,7 +27206,7 @@ nodes:
     module: remote
     class: RemoteActorRefProviderSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -27217,14 +27217,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-kernel
+    test_file: crates/remote/kernel/tests/remote_actor_ref_provider_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RemoteActorSelectionSpec.scala
   name: remote:RemoteActorSelectionSpec
   kind: test

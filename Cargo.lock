@@ -738,6 +738,7 @@ dependencies = [
  "quint-connect",
  "serde",
  "serde_json",
+ "spin",
 ]
 
 [[package]]

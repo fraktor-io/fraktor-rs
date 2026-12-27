@@ -31,7 +31,7 @@ fn a_kept_provider_does_not_keep_the_system() {
   let kept: Arc<StdMutex<Option<LocalActorRefProvider>>> = Arc::default();
   let slot = Arc::clone(&kept);
   let factory = move |local: LocalActorRefProvider| {
-    assert!(local.system().is_none(), "the provider comes before the system");
+    assert!(local.owner().upgrade().is_none(), "the provider comes before the system");
     *slot.lock().unwrap() = Some(local.clone());
     Ok(Arc::from(Box::new(local) as Box<dyn ActorRefProvider>))
   };
@@ -46,5 +46,5 @@ fn a_kept_provider_does_not_keep_the_system() {
   drop(system);
 
   assert!(handle.upgrade().is_none(), "the provider must not own the system");
-  assert!(local.system().is_none());
+  assert!(local.owner().upgrade().is_none());
 }
