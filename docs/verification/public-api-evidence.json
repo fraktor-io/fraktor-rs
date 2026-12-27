@@ -3089,7 +3089,7 @@
     "quint": [
       "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt#invariant"
     ],
-    "scope": "The five Artery flow stages transport pooled frames through header resolution, handshake and flush fanout, partitioning and lane deserialization. The replay checks delivery order and pool occupancy across successes, failures and cancellation."
+    "scope": "The five Artery flow stages transport pooled frames through header resolution, handshake and flush fanout, partitioning and lane deserialization. The replay checks delivery order and pool occupancy across successes, failures and cancellation, and the bounded wait for a remote-deployed recipient."
   },
   "remote-artery-codec-routing": {
     "lean": [
@@ -3134,6 +3134,23 @@
       "crates/remote/kernel/specs/interface/artery_handshake_stages_contract.qnt#invariant"
     ],
     "scope": "Artery lane registration, timed requests, inbound admission, quarantine notifications and replies to flush and termination markers. The stream context supplies the stage index for timer registration."
+  },
+  "remote-artery-recipient-retry": {
+    "lean": [
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#only_an_unbanned_unresolved_recipient_waits",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#a_resolved_recipient_ends_the_wait",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#a_failed_retry_uses_one_attempt",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#every_wait_is_bounded",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#an_absent_recipient_is_retried_twenty_one_times",
+      "tools/lean/product/ArteryCodecStages/Proofs.lean#banned_recipients_stay_bounded"
+    ],
+    "mbt": [
+      "remote-artery-codec-lanes"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt#invariant"
+    ],
+    "scope": "Every flag, attempt count and count of banned recipients: which envelopes wait, when a wait ends, and that it ends after 21 retries. The replay drives the wait through the decoder stage."
   },
   "remote-artery-immutable-long-map": {
     "pbt": [

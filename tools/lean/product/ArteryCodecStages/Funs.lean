@@ -61,4 +61,61 @@ def artery_codec_stage.lane_duplication_plan.duplication_count
          else ok 1#usize
   else ok 1#usize
 
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry::RECIPIENT_RETRY_ATTEMPTS]
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs', lines 23:0-23:45
+    Visibility: public -/
+@[global_simps, irreducible]
+def artery_codec_stage.recipient_retry.RECIPIENT_RETRY_ATTEMPTS : Std.U32 :=
+  20#u32
+
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry::BANNED_RECIPIENT_CAPACITY]
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs', lines 29:0-29:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def artery_codec_stage.recipient_retry.BANNED_RECIPIENT_CAPACITY : Std.Usize :=
+  100#usize
+
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry::on_decoded_recipient]:
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs', lines 35:0-41:1
+    Visibility: public -/
+def artery_codec_stage.recipient_retry.on_decoded_recipient
+  (unresolved : Bool) (banned : Bool) :
+  Result artery_codec_stage.recipient_retry_action.RecipientRetryAction
+  := do
+  if unresolved
+  then
+    if banned
+    then
+      ok artery_codec_stage.recipient_retry_action.RecipientRetryAction.Forward
+    else
+      ok (artery_codec_stage.recipient_retry_action.RecipientRetryAction.Wait
+        artery_codec_stage.recipient_retry.RECIPIENT_RETRY_ATTEMPTS)
+  else
+    ok artery_codec_stage.recipient_retry_action.RecipientRetryAction.Forward
+
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry::on_retried_recipient]:
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs', lines 45:0-53:1
+    Visibility: public -/
+def artery_codec_stage.recipient_retry.on_retried_recipient
+  (unresolved : Bool) (attempts_left : Std.U32) :
+  Result artery_codec_stage.recipient_retry_action.RecipientRetryAction
+  := do
+  if unresolved
+  then
+    if attempts_left > 0#u32
+    then
+      let i ← attempts_left - 1#u32
+      ok (artery_codec_stage.recipient_retry_action.RecipientRetryAction.Wait
+        i)
+    else ok artery_codec_stage.recipient_retry_action.RecipientRetryAction.Ban
+  else
+    ok artery_codec_stage.recipient_retry_action.RecipientRetryAction.Forward
+
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry::forgets_banned_recipients]:
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry.rs', lines 57:0-59:1
+    Visibility: public -/
+def artery_codec_stage.recipient_retry.forgets_banned_recipients
+  (banned : Std.Usize) : Result Bool := do
+  ok (banned >= artery_codec_stage.recipient_retry.BANNED_RECIPIENT_CAPACITY)
+
 end fraktor_remote_kernel_domain

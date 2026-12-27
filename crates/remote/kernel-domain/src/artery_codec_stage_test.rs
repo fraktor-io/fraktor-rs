@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{duplication_count, partition_inbound_lane};
+use super::{
+  duplication_count, forgets_banned_recipients, on_decoded_recipient, on_retried_recipient, partition_inbound_lane,
+  RecipientRetryAction,
+};
 
 #[test]
 fn partitions_match_signed_int_remainders() {
@@ -29,4 +32,22 @@ fn partitions_match_signed_int_remainders() {
       assert_eq!(duplication_count(n, h, f), if h || f { n.max(1) } else { 1 });
     }
   }
+}
+
+#[test]
+fn an_unresolved_recipient_is_looked_up_twenty_one_more_times() {
+  assert_eq!(on_decoded_recipient(false, false), RecipientRetryAction::Forward);
+  assert_eq!(on_decoded_recipient(true, true), RecipientRetryAction::Forward);
+  let (mut action, mut retries) = (on_decoded_recipient(true, false), 0);
+  while let RecipientRetryAction::Wait { attempts_left } = action {
+    assert_eq!(on_retried_recipient(false, attempts_left), RecipientRetryAction::Forward);
+    action = on_retried_recipient(true, attempts_left);
+    retries += 1;
+  }
+  assert_eq!((action, retries), (RecipientRetryAction::Ban, 21));
+}
+
+#[test]
+fn the_banned_recipients_are_forgotten_at_one_hundred() {
+  assert_eq!([0, 99, 100, usize::MAX].map(forgets_banned_recipients), [false, false, true, true]);
 }

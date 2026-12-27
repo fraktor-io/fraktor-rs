@@ -20,4 +20,15 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_kernel_domain
 
+/-- [fraktor_remote_kernel_domain::artery_codec_stage::recipient_retry_action::RecipientRetryAction]
+    Source: 'crates/remote/kernel-domain/src/artery_codec_stage/recipient_retry_action.rs', lines 21:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive artery_codec_stage.recipient_retry_action.RecipientRetryAction where
+| Forward : artery_codec_stage.recipient_retry_action.RecipientRetryAction
+| Wait :
+  Std.U32 →
+  artery_codec_stage.recipient_retry_action.RecipientRetryAction
+| Ban : artery_codec_stage.recipient_retry_action.RecipientRetryAction
+
 end fraktor_remote_kernel_domain

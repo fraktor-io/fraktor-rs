@@ -1725,6 +1725,20 @@
       "qnt_closure_hash": "523a20f0c8ea8a66d2ebce97b5e6cae895013d311e0dea6f33f5a96ec013b843",
       "itf_json_hash": "17ae62ad47cf635c39477c37ff925f161f0b01e2f438a9277b0e6df34bb669eb"
     },
+    "artery_codec_lanes_contract/absentStep": {
+      "spec": "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt",
+      "trace": "itf-cache/traces/artery_codec_lanes_contract/absentStep.itf.json",
+      "kind": "run",
+      "main": "artery_codec_lanes_contract",
+      "init": "init",
+      "step": "absentStep",
+      "seed": "0x2802",
+      "max_samples": 4,
+      "max_steps": 30,
+      "mbt": true,
+      "qnt_closure_hash": "c69c627cb198a8326191d0fd5670359364310a0f87bdfc1989ae2ac97bba36b5",
+      "itf_json_hash": "29ebd4941f7579ecd5a345ab1e8524d20c3a847309c78ee79cff4318d442fb70"
+    },
     "artery_codec_lanes_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/artery_codec_lanes_contract.qnt",
       "trace": "itf-cache/traces/artery_codec_lanes_contract/init.itf.json",
@@ -1732,11 +1746,11 @@
       "main": "artery_codec_lanes_contract",
       "init": "init",
       "seed": "0x2802",
-      "max_samples": 12,
+      "max_samples": 24,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "913565ffda5aef851634b9e86d5f474ed5039513bb879e5d6d2dcb963383ee31",
-      "itf_json_hash": "0de5c43af64eefea00f1b5d0063921f5fbcdb26b87a8652a855cbfe133a22bd3"
+      "qnt_closure_hash": "c69c627cb198a8326191d0fd5670359364310a0f87bdfc1989ae2ac97bba36b5",
+      "itf_json_hash": "38a098dd14feaf8722d8439b3aff4f6f20bc4774fab4edeb213f8dd8f2011cea"
     },
     "artery_control_stages_contract/controlStep": {
       "spec": "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt",

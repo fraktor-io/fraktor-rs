@@ -22,6 +22,13 @@ mod tests;
 
 mod inbound_lane_partition;
 mod lane_duplication_plan;
+mod recipient_retry;
+mod recipient_retry_action;
 
 pub use inbound_lane_partition::partition_inbound_lane;
 pub use lane_duplication_plan::duplication_count;
+pub use recipient_retry::{
+  forgets_banned_recipients, on_decoded_recipient, on_retried_recipient, BANNED_RECIPIENT_CAPACITY,
+  RECIPIENT_RETRY_ATTEMPTS, RECIPIENT_RETRY_INTERVAL_MILLIS,
+};
+pub use recipient_retry_action::RecipientRetryAction;

@@ -21,6 +21,7 @@ mod deserializer_stage;
 mod duplicate_flush_stage;
 mod duplicate_handshake_req_stage;
 mod encoder_stage;
+mod remote_recipients;
 
 pub use decoder_stage::DecoderStage;
 pub use deserializer_stage::DeserializerStage;

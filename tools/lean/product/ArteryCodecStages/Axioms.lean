@@ -5,3 +5,9 @@ import ArteryCodecStages
 #print axioms ArteryCodecStages.handshake_and_flush_reach_every_lane
 #print axioms ArteryCodecStages.same_recipient_and_origin_same_lane
 #print axioms ArteryCodecStages.zero_and_one_lane_safe
+#print axioms ArteryCodecStages.only_an_unbanned_unresolved_recipient_waits
+#print axioms ArteryCodecStages.a_resolved_recipient_ends_the_wait
+#print axioms ArteryCodecStages.a_failed_retry_uses_one_attempt
+#print axioms ArteryCodecStages.every_wait_is_bounded
+#print axioms ArteryCodecStages.an_absent_recipient_is_retried_twenty_one_times
+#print axioms ArteryCodecStages.banned_recipients_stay_bounded

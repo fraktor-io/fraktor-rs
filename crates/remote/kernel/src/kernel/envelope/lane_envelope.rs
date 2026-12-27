@@ -17,9 +17,9 @@
 //! Envelope metadata retained through partitioning and deserialization.
 
 use super::{CodecAssociation, EnvelopeHeader, HeaderRef, PooledFrame};
-use crate::kernel::{queue_distribution::ActorSelectionQueueDistributor, serialization::MessageContainerSerializer};
+use crate::kernel::{queue_distribution::ActorSelectionQueueDistributor, serialization::SerializerIdentities};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_remote_kernel_domain::{artery_codec_stage::partition_inbound_lane, envelope_header::ControlManifest};
+use fraktor_remote_kernel_domain::artery_codec_stage::partition_inbound_lane;
 
 /// A decoded envelope containing a pooled frame until its lane replaces it with the message.
 pub struct LaneEnvelope<T> {
@@ -36,6 +36,8 @@ pub struct LaneEnvelope<T> {
   /// Serialized frame or reconstructed message.
   pub message: T,
   pub(crate) offset: usize,
+  /// What the serializers of the receiving system write as their identifiers.
+  pub(crate) serializers: SerializerIdentities,
 }
 
 impl LaneEnvelope<PooledFrame> {
@@ -46,7 +48,7 @@ impl LaneEnvelope<PooledFrame> {
       return self.lane;
     };
     let mut key = recipient.uid();
-    if self.header.serializer == MessageContainerSerializer::DEFAULT_ID.value() as u32 {
+    if self.header.serializer == self.serializers.selection() {
       key = self.payload().and_then(ActorSelectionQueueDistributor::path_hash_from_bytes).unwrap_or(key);
     }
     partition_inbound_lane(lanes, key as u64, self.header.origin_uid)
@@ -57,7 +59,7 @@ impl LaneEnvelope<PooledFrame> {
   }
 
   pub(crate) fn is_marker(&self, manifest: &str) -> bool {
-    self.header.serializer == ControlManifest::ARTERY_SERIALIZER
+    self.header.serializer == self.serializers.artery()
       && matches!(&self.header.manifest, HeaderRef::Literal(text) if text.as_ref() == manifest)
   }
 
@@ -70,6 +72,7 @@ impl LaneEnvelope<PooledFrame> {
       lane,
       message: self.message.copy_for_lane(),
       offset: self.offset,
+      serializers: self.serializers,
     }
   }
 
@@ -82,6 +85,7 @@ impl LaneEnvelope<PooledFrame> {
       lane: self.lane,
       message,
       offset: 0,
+      serializers: self.serializers,
     }
   }
 }

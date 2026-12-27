@@ -14,35 +14,45 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Resolve the inbound header before partitioning (Codecs.scala:420-522).
+//! Resolve the inbound header before partitioning (Codecs.scala:420-627).
 
-use fraktor_stream_kernel::kernel::{
-  error::StreamError,
-  operators::{FlowStage, TypedFlowStage},
-  stage::{CreateContext, StageLogic},
-  traversal::NotUsed,
+use alloc::boxed::Box;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_path::ActorPath, actor_ref::ActorRef, actor_system::WeakActorSystem},
+  sync::{Arc, SpinLockFactory},
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::sync::LockFactory;
+use fraktor_remote_kernel_domain::compression_table::HitSampler;
+use fraktor_stream_kernel::{
+  async_time::{TimerHandler, TimerKey},
+  kernel::{
+    error::StreamError,
+    operators::{FlowStage, TypedFlowStage},
+    stage::{CreateContext, StageContext, StageLogic},
+    traversal::NotUsed,
+  },
 };
 
-use super::encoder_stage as logic;
+use super::{encoder_stage as logic, remote_recipients::RemoteRecipients};
 use crate::kernel::{
   compression::AssociationCompression,
   envelope::{CodecAssociation, EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, LaneEnvelope, PooledFrame},
-  serialization::ActorRefResolveCache,
+  serialization::{ActorRefResolveCache, RemoteDaemonLookup, SerializerIdentities},
+  sync::LockCell,
 };
-use alloc::string::ToString;
-use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
-  sync::Arc,
-};
-use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::compression_table::HitSampler;
 
 /// Decodes framed headers, resolves actor references and samples compression hits per peer.
+///
+/// An envelope for a remote-deployed actor that is not created yet waits here for about a second,
+/// and holds back what follows it. The stage needs the timers of its materialization.
 pub struct DecoderStage {
   system: WeakActorSystem,
   address: Option<Address>,
   lookup: Arc<dyn Fn(u64) -> Option<CodecAssociation> + Send + Sync>,
   clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+  remote_daemon: RemoteDaemonLookup,
 }
 
 impl DecoderStage {
@@ -54,58 +64,110 @@ impl DecoderStage {
     lookup: impl Fn(u64) -> Option<CodecAssociation> + Send + Sync + 'static,
     clock: impl Fn() -> u64 + Send + Sync + 'static,
   ) -> Self {
-    Self { system, address, lookup: Arc::new(lookup), clock: Arc::new(clock) }
+    Self {
+      system,
+      address,
+      lookup: Arc::new(lookup),
+      clock: Arc::new(clock),
+      remote_daemon: Arc::new(|_: &ActorPath| None),
+    }
+  }
+
+  /// Looks up the actors that peers deployed here, whose paths begin with `/remote`.
+  ///
+  /// The actor tree of the system does not hold them. `find` returns nothing for an actor that is
+  /// not created yet, and the decoder then asks again.
+  #[must_use]
+  pub fn with_remote_daemon(mut self, find: impl Fn(&ActorPath) -> Option<ActorRef> + Send + Sync + 'static) -> Self {
+    self.remote_daemon = Arc::new(find);
+    self
   }
 }
 
-fn resolve(
-  header: &mut EnvelopeHeader,
-  mut tables: Option<&mut AssociationCompression>,
-  sample: bool,
-) -> Result<(), EnvelopeError> {
+fn resolve(header: &mut EnvelopeHeader, mut tables: Option<&mut AssociationCompression>) -> Result<(), EnvelopeError> {
   header.resolve_actor_refs(tables.as_deref_mut().map(|c| c.actor_refs_mut().inbound_mut()))?;
-  let manifest = header.resolve_manifest(tables.as_deref_mut().map(|c| c.manifests_mut().inbound_mut()))?;
-  if let Some(tables) = tables.filter(|_| sample) {
-    for reference in [&header.sender, &header.recipient] {
-      if let Some(HeaderRef::Literal(path)) = reference {
-        tables.hit_actor_ref(path);
-      }
-    }
-    tables.hit_manifest(&manifest);
-  }
+  let manifest = header.resolve_manifest(tables.map(|c| c.manifests_mut().inbound_mut()))?;
   header.manifest = HeaderRef::Literal(manifest);
   Ok(())
 }
 
-fn actor(cache: &mut ActorRefResolveCache, reference: &Option<HeaderRef>) -> Option<ActorRef> {
-  match reference {
-    | Some(HeaderRef::Literal(text)) => Some(cache.resolve(text.to_string())),
-    | _ => None,
+// A recipient that did not resolve is no hit (Codecs.scala:494-501).
+fn count_hits(header: &EnvelopeHeader, unresolved: bool, tables: &mut AssociationCompression) {
+  for reference in [&header.sender, if unresolved { &None } else { &header.recipient }] {
+    if let Some(HeaderRef::Literal(path)) = reference {
+      tables.hit_actor_ref(path);
+    }
+  }
+  if let HeaderRef::Literal(manifest) = &header.manifest {
+    tables.hit_manifest(manifest);
   }
 }
 
-fn decode(
-  frame: PooledFrame,
-  cache: &mut ActorRefResolveCache,
-  lookup: &dyn Fn(u64) -> Option<CodecAssociation>,
-  sample: bool,
-) -> Option<LaneEnvelope<PooledFrame>> {
-  let (mut header, offset) = EnvelopeDecoder::decode_frame(frame.bytes())?;
-  let association = lookup(header.origin_uid).filter(|a| a.remote().uid() == header.origin_uid);
-  match &association {
-    | Some(peer) => peer.with_compression(|tables| resolve(&mut header, Some(tables), sample)),
-    | None => resolve(&mut header, None, false),
+struct Decoder {
+  recipients: RemoteRecipients,
+  serializers: SerializerIdentities,
+  lookup: Arc<dyn Fn(u64) -> Option<CodecAssociation> + Send + Sync>,
+  clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+  sampler: HitSampler,
+}
+
+impl Decoder {
+  fn samples(&mut self) -> bool {
+    let now = (self.clock)();
+    if now.saturating_sub(self.sampler.tick_timestamp_nanos()) >= HitSampler::NANOS_PER_SECOND {
+      self.sampler = self.sampler.on_tick(now);
+    }
+    let (next, sample) = self.sampler.record_message(true);
+    self.sampler = next;
+    sample
   }
-  .ok()?;
-  Some(LaneEnvelope {
-    recipient: actor(cache, &header.recipient),
-    sender: actor(cache, &header.sender),
-    association,
-    lane: 0,
-    offset,
-    header,
-    message: frame,
-  })
+
+  /// Returns the envelope and whether its recipient is still to be created.
+  fn decode(&mut self, frame: PooledFrame) -> Option<(LaneEnvelope<PooledFrame>, bool)> {
+    let sample = self.samples();
+    let (mut header, offset) = EnvelopeDecoder::decode_frame(frame.bytes())?;
+    let is_literal = matches!(header.recipient, Some(HeaderRef::Literal(_)));
+    let association = (self.lookup)(header.origin_uid).filter(|a| a.remote().uid() == header.origin_uid);
+    match &association {
+      | Some(peer) => peer.with_compression(|tables| resolve(&mut header, Some(tables))),
+      | None => resolve(&mut header, None),
+    }
+    .ok()?;
+    let recipient = self.recipients.resolve(&header.recipient);
+    // A compressed recipient was resolved when its table was built (Codecs.scala:432-439).
+    let unresolved = is_literal && recipient.as_ref().is_some_and(ActorRefResolveCache::is_unresolved_remote);
+    let sender = self.recipients.resolve(&header.sender);
+    if let Some(peer) = association.as_ref().filter(|_| sample) {
+      peer.with_compression(|tables| count_hits(&header, unresolved, tables));
+    }
+    let serializers = self.serializers;
+    let envelope =
+      LaneEnvelope { recipient, sender, association, lane: 0, offset, serializers, header, message: frame };
+    Some((envelope, unresolved))
+  }
+}
+
+#[derive(Clone)]
+struct Shared(Arc<LockCell<Option<Decoder>>>);
+
+impl Shared {
+  // All handlers run on this interpreter. Move the decoder out, because it calls the actor system
+  // and drops frames.
+  fn advance<R>(&self, run: impl FnOnce(&mut Decoder) -> R) -> Result<R, StreamError> {
+    let mut decoder = self.0.with(Option::take).ok_or_else(|| StreamError::from_message("decoder stopped"))?;
+    let result = run(&mut decoder);
+    self.0.with(|slot| *slot = Some(decoder));
+    Ok(result)
+  }
+}
+
+impl TimerHandler for Shared {
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    match self.advance(|decoder| decoder.recipients.retry())? {
+      | Some(envelope) => logic::forward(cx, Some(envelope)),
+      | None => Ok(()),
+    }
+  }
 }
 
 impl FlowStage for DecoderStage {
@@ -117,19 +179,41 @@ impl FlowStage for DecoderStage {
     output: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
-    let mut cache = ActorRefResolveCache::new(self.system.clone(), self.address.clone());
-    let lookup = Arc::clone(&self.lookup);
-    let clock = Arc::clone(&self.clock);
-    let mut sampler = HitSampler::new(clock());
-    Ok(logic::stage("Artery.Decoder", input, output, cx, move |frame: PooledFrame, cx| {
-      let now = clock();
-      if now.saturating_sub(sampler.tick_timestamp_nanos()) >= HitSampler::NANOS_PER_SECOND {
-        sampler = sampler.on_tick(now);
+    let registry = cx.env().timers().ok_or_else(|| StreamError::from_message("the decoder requires stage timers"))?;
+    let id = cx.stage_id().ok_or_else(|| StreamError::from_message("missing decoder stage index"))?;
+    let serializers = SerializerIdentities::of(&self.system)?;
+    let timers = registry.stage_timers(id);
+    let cache = ActorRefResolveCache::with_remote_daemon(
+      self.system.clone(),
+      self.address.clone(),
+      Arc::clone(&self.remote_daemon),
+    );
+    let decoder = Decoder {
+      recipients: RemoteRecipients::new(cache, timers.clone()),
+      serializers,
+      lookup: Arc::clone(&self.lookup),
+      clock: Arc::clone(&self.clock),
+      sampler: HitSampler::new((self.clock)()),
+    };
+    let shared = Shared(Arc::new(LockCell::new(SpinLockFactory.new_lock(), Some(decoder))));
+    registry.attach(id, Box::new(shared.clone()));
+    let receiver = shared.clone();
+    let (mut stage, mat) = logic::stage("Artery.Decoder", input, output, cx, move |frame: PooledFrame, cx| {
+      let decoded = receiver.advance(|decoder| {
+        decoder.decode(frame).map(|(envelope, unresolved)| decoder.recipients.admit(envelope, unresolved))
+      })?;
+      match decoded {
+        // The retry timer pushes the envelope later. Pull nothing until then.
+        | Some(None) => Ok(()),
+        | Some(envelope) => logic::forward(cx, envelope),
+        | None => logic::forward::<LaneEnvelope<PooledFrame>>(cx, None),
       }
-      let (next, sample) = sampler.record_message(true);
-      sampler = next;
-      logic::forward(cx, decode(frame, &mut cache, lookup.as_ref(), sample))
-    }))
+    });
+    stage.set_post_stop(move || {
+      drop(shared.0.with(Option::take));
+      timers.release();
+    });
+    Ok((stage, mat))
   }
 }
 
