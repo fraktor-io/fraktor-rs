@@ -14,16 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `mapAsyncUnordered` (`MapAsyncUnordered`, `Ops.scala:1495-1602`).
+//! `mapAsyncUnordered` (`MapAsyncUnordered`, `Ops.scala:1503-1607`).
 
-use alloc::{
-  boxed::Box,
-  collections::{BTreeMap, VecDeque},
-  vec,
-};
+use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::{
   future::Future,
-  task::{Poll, Waker},
+  pin::Pin,
+  task::{Context, Poll, Waker},
 };
 
 use fraktor_stream_kernel_domain::{
@@ -48,24 +45,181 @@ use crate::{
   },
 };
 
+#[cfg(test)]
+#[path = "map_async_unordered_stage_test.rs"]
+mod tests;
+
+/// What a future completed with. `None` is Pekko's `null` element.
+type Outcome<Out> = Result<Option<Out>, StreamError>;
 type BoxedMapAsyncFn<In, Out> = Box<dyn Fn(In) -> Result<StageFuture<Option<Out>>, StreamError> + Send + Sync>;
 type MapAsyncFn<In, Out> = Arc<dyn Fn(In) -> Result<StageFuture<Option<Out>>, StreamError> + Send + Sync>;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-struct Running<Out> {
+/// The largest number of slots that a stage reserves room for when it starts. The pool grows beyond
+/// that only as far as elements are in flight together, however large `parallelism` is.
+const INITIAL_POOL_CAP: usize = 64;
+
+/// Completes with `Some` of what `F` completes with, without a state machine around it.
+struct SomeFuture<F>(F);
+
+impl<F, Out> Future for SomeFuture<F>
+where
+  F: Future<Output = Result<Out, StreamError>>,
+{
+  type Output = Result<Option<Out>, StreamError>;
+
+  #[inline]
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    // SAFETY: the pin of `SomeFuture` is structural for its only field. The type has no `Unpin` of
+    // its own, so it is `Unpin` only if `F` is. It has no `Drop`, is not `repr(packed)`, and
+    // nothing else hands out `&mut F` or moves `F` out.
+    let future = unsafe { self.map_unchecked_mut(|wrapper| &mut wrapper.0) };
+    future.poll(cx).map(|result| result.map(Some))
+  }
+}
+
+/// The slot of the element being started or polled, with the generation that the element has.
+struct SlotLease {
+  index: usize,
+  generation: u64,
+  waker: Waker,
+  gate: WakeGate,
+}
+
+/// The place of one running future. It outlives its element, so that `waker` and `gate` serve the
+/// next one as well. `generation` counts the elements.
+struct UnorderedSlot<Out> {
+  occupied: bool,
+  generation: u64,
   future: Option<StageFuture<Option<Out>>>,
   waker: Waker,
   gate: WakeGate,
 }
 
+/// What a completed future left to do.
+enum Completion<Out> {
+  /// The element has left its slot, so its result is dropped.
+  Stale(Outcome<Out>),
+  /// A `null` element was dropped.
+  Skipped {
+    todo_is_zero: bool,
+  },
+  Emit(Out),
+  /// The element waits for demand.
+  Buffered,
+  Failed {
+    error: StreamError,
+    todo_is_zero: bool,
+  },
+}
+
 /// The running futures, the results waiting for demand, and `todo` against the parallelism.
+///
+/// Every slot is in `free_slots` or one of the `in_flight` occupied ones. `in_flight` and the
+/// length of `buffer` add up to what `budget` holds.
 struct UnorderedState<Out> {
-  running: BTreeMap<u64, Running<Out>>,
+  slots: Vec<UnorderedSlot<Out>>,
+  free_slots: Vec<usize>,
+  in_flight: usize,
   buffer: VecDeque<Out>,
   budget: InFlightBudget,
-  next_id: u64,
+}
+
+impl<Out> UnorderedState<Out> {
+  fn new(parallelism: MapAsyncParallelism) -> Self {
+    let cap = usize::try_from(parallelism.get()).map_or(INITIAL_POOL_CAP, |wanted| wanted.min(INITIAL_POOL_CAP));
+    Self {
+      slots: Vec::with_capacity(cap),
+      free_slots: Vec::with_capacity(cap),
+      in_flight: 0,
+      buffer: VecDeque::new(),
+      budget: InFlightBudget::new(parallelism),
+    }
+  }
+
+  /// Gives a new element a free slot, or returns the index of the slot to make.
+  fn acquire_free(&mut self) -> Result<SlotLease, usize> {
+    let index = self.free_slots.pop().ok_or(self.slots.len())?;
+    let slot = self.slots.get_mut(index).ok_or(index)?;
+    slot.occupied = true;
+    slot.generation = slot.generation.wrapping_add(1);
+    let lease = SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() };
+    self.count_started();
+    Ok(lease)
+  }
+
+  /// Adds the slot of `waker` and `gate` for a new element.
+  fn push_new_slot(&mut self, waker: Waker, gate: WakeGate) -> SlotLease {
+    let index = self.slots.len();
+    self.slots.push(UnorderedSlot {
+      occupied: true,
+      generation: 1,
+      future: None,
+      waker: waker.clone(),
+      gate: gate.clone(),
+    });
+    self.count_started();
+    SlotLease { index, generation: 1, waker, gate }
+  }
+
+  fn count_started(&mut self) {
+    self.in_flight += 1;
+    if let Some(budget) = self.budget.take() {
+      self.budget = budget;
+    }
+  }
+
+  /// The slot `index` as long as it holds the element of `generation`.
+  fn active_mut(&mut self, index: usize, generation: u64) -> Option<&mut UnorderedSlot<Out>> {
+    self.slots.get_mut(index).filter(|slot| slot.occupied && slot.generation == generation)
+  }
+
+  /// Takes the running future of slot `index` to poll it. A slot without one gives its gate, if
+  /// there is such a slot: the wake came from a future that has completed.
+  fn take_running(&mut self, index: usize) -> Result<(StageFuture<Option<Out>>, SlotLease), Option<WakeGate>> {
+    let slot = self.slots.get_mut(index).ok_or(None)?;
+    let future = slot.future.take().ok_or_else(|| Some(slot.gate.clone()))?;
+    Ok((future, SlotLease { index, generation: slot.generation, waker: slot.waker.clone(), gate: slot.gate.clone() }))
+  }
+
+  /// Stores `future` until its next wake. One whose element has left the slot comes back, for the
+  /// caller to drop outside the lock.
+  fn store_running(&mut self, lease: &SlotLease, future: StageFuture<Option<Out>>) -> Option<StageFuture<Option<Out>>> {
+    match self.active_mut(lease.index, lease.generation) {
+      | Some(slot) => slot.future.replace(future),
+      | None => Some(future),
+    }
+  }
+
+  /// Frees the slot of `lease` and counts its `result`.
+  fn complete(&mut self, lease: &SlotLease, result: Outcome<Out>, out_available: bool) -> Completion<Out> {
+    let Some(slot) = self.active_mut(lease.index, lease.generation) else {
+      return Completion::Stale(result);
+    };
+    slot.occupied = false;
+    self.free_slots.push(lease.index);
+    self.in_flight -= 1;
+    match result {
+      | Ok(Some(element)) if !out_available => {
+        self.buffer.push_back(element);
+        Completion::Buffered
+      },
+      | Ok(Some(element)) => {
+        self.budget = self.budget.release();
+        Completion::Emit(element)
+      },
+      | Ok(None) => {
+        self.budget = self.budget.release();
+        Completion::Skipped { todo_is_zero: self.budget.held() == 0 }
+      },
+      | Err(error) => {
+        self.budget = self.budget.release();
+        Completion::Failed { error, todo_is_zero: self.budget.held() == 0 }
+      },
+    }
+  }
 }
 
 struct UnorderedCore<Out> {
@@ -81,6 +235,10 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
 
   fn try_pull_with_room(&self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let has_room = self.state.with(|state| state.budget.has_room());
+    Self::try_pull_if(cx, has_room)
+  }
+
+  fn try_pull_if(cx: &mut StageContext<'_>, has_room: bool) -> Result<(), StreamError> {
     if has_room && !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
       cx.pull(IN).map_err(protocol_failure)
     } else {
@@ -89,122 +247,128 @@ impl<Out: Send + 'static> UnorderedCore<Out> {
   }
 
   fn try_pull(cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
-      cx.pull(IN).map_err(protocol_failure)
-    } else {
+    Self::try_pull_if(cx, true)
+  }
+
+  fn complete_or_pull(cx: &mut StageContext<'_>, todo_is_zero: bool) -> Result<(), StreamError> {
+    if cx.is_closed_in(IN) && todo_is_zero {
+      cx.complete_stage();
       Ok(())
+    } else {
+      Self::try_pull(cx)
     }
   }
 
-  /// A future completed with `result` (`futureCompleted`, `Ops.scala:1545-1566`).
-  fn future_completed(
+  /// The future of `lease` completed with `result` (`futureCompleted`, `Ops.scala:1554-1575`).
+  fn complete_slot(
     &self,
     cx: &mut StageContext<'_>,
-    result: Result<Option<Out>, StreamError>,
+    lease: &SlotLease,
+    result: Outcome<Out>,
   ) -> Result<(), StreamError> {
-    match result {
-      | Ok(None) => {
-        // A `null` element is dropped.
-        self.state.with(|state| state.budget = state.budget.release());
+    let out_available = cx.is_available_out(OUT);
+    match self.state.with(|state| state.complete(lease, result, out_available)) {
+      | Completion::Stale(result) => {
+        drop(result);
+        Ok(())
+      },
+      | Completion::Buffered => Ok(()),
+      | Completion::Skipped { todo_is_zero } => Self::complete_or_pull(cx, todo_is_zero),
+      | Completion::Emit(element) => {
+        Self::try_pull(cx)?;
+        cx.push(OUT, element).map_err(protocol_failure)?;
         if cx.is_closed_in(IN) && self.todo_is_zero() {
           cx.complete_stage();
-          Ok(())
-        } else {
-          Self::try_pull(cx)
-        }
-      },
-      | Ok(Some(element)) => {
-        if cx.is_available_out(OUT) {
-          self.state.with(|state| state.budget = state.budget.release());
-          Self::try_pull(cx)?;
-          cx.push(OUT, element).map_err(protocol_failure)?;
-          if cx.is_closed_in(IN) && self.todo_is_zero() {
-            cx.complete_stage();
-          }
-        } else {
-          let mut waiting = Some(element);
-          self.state.with(|state| state.buffer.extend(waiting.take()));
-          drop(waiting);
         }
         Ok(())
       },
-      | Err(error) => {
-        self.state.with(|state| state.budget = state.budget.release());
+      | Completion::Failed { error, todo_is_zero } => {
         if self.decider.decide(&error) == SupervisionDirective::Stop {
           cx.fail_stage(error);
           return Ok(());
         }
         self.failure_log.resumed(&error);
-        if cx.is_closed_in(IN) && self.todo_is_zero() {
-          cx.complete_stage();
-          Ok(())
-        } else {
-          Self::try_pull(cx)
-        }
+        Self::complete_or_pull(cx, todo_is_zero)
       },
     }
   }
 
-  fn on_future_wake(&self, cx: &mut StageContext<'_>, id: u64) -> Result<(), StreamError> {
-    let taken = self.state.with(|state| {
-      state
-        .running
-        .get_mut(&id)
-        .and_then(|running| running.future.take().map(|future| (future, running.waker.clone(), running.gate.clone())))
-    });
-    let Some((mut future, waker, gate)) = taken else {
-      return Ok(());
+  /// The future in slot `index` woke the stage: poll it again.
+  ///
+  /// A waker outlives its future, so the wake can come from an earlier element of the slot. Then
+  /// the slot is free, or the poll is one too many for the running future.
+  fn on_future_wake(&self, cx: &mut StageContext<'_>, index: usize) -> Result<(), StreamError> {
+    let (mut future, lease) = match self.state.with(|state| state.take_running(index)) {
+      | Ok(running) => running,
+      | Err(gate) => {
+        if let Some(gate) = gate {
+          gate.reopen();
+        }
+        return Ok(());
+      },
     };
-    gate.reopen();
-    match poll_user(&mut future, &waker) {
+    lease.gate.reopen();
+    match poll_user(&mut future, &lease.waker) {
       | Poll::Pending => {
-        let mut pending = Some(future);
-        self.state.with(|state| {
-          if let Some(running) = state.running.get_mut(&id) {
-            running.future = pending.take();
-          }
-        });
-        drop(pending);
+        let left_over = self.state.with(|state| state.store_running(&lease, future));
+        drop(left_over);
         Ok(())
       },
       | Poll::Ready(result) => {
         drop(future);
-        let finished = self.state.with(|state| state.running.remove(&id));
-        drop(finished);
-        self.future_completed(cx, result)
+        self.complete_slot(cx, &lease, result)
       },
     }
   }
+}
+
+/// What `on_push` does after it started a future.
+enum StartNext {
+  /// The future runs, and the stage has room for another element or not.
+  Pull { has_room: bool },
+  /// The element moved on, so the room has to be read again.
+  NeedPullCheck,
 }
 
 struct UnorderedIn<In, Out> {
   f: MapAsyncFn<In, Out>,
   core: Arc<UnorderedCore<Out>>,
-  callback: AsyncCallback<u64>,
+  callback: AsyncCallback<usize>,
 }
 
 impl<In: Send + 'static, Out: Send + 'static> UnorderedIn<In, Out> {
-  fn start(&mut self, cx: &mut StageContext<'_>, mut future: StageFuture<Option<Out>>) -> Result<(), StreamError> {
-    let id = self.core.state.with(|state| {
-      state.next_id += 1;
-      if let Some(budget) = state.budget.take() {
-        state.budget = budget;
-      }
-      state.next_id
-    });
-    let (waker, gate) = self.callback.waker(id);
-    match poll_user(&mut future, &waker) {
+  /// Takes a slot. Only a stage with more futures in flight than ever before makes a waker.
+  fn acquire_slot(&self) -> SlotLease {
+    match self.core.state.with(UnorderedState::acquire_free) {
+      | Ok(lease) => lease,
+      | Err(index) => {
+        let (waker, gate) = self.callback.waker(index);
+        let lease = self.core.state.with(|state| state.push_new_slot(waker, gate));
+        debug_assert_eq!(lease.index, index, "only `start` adds slots");
+        lease
+      },
+    }
+  }
+
+  fn start(
+    &mut self,
+    cx: &mut StageContext<'_>,
+    mut future: StageFuture<Option<Out>>,
+  ) -> Result<StartNext, StreamError> {
+    let lease = self.acquire_slot();
+    // A wake for an earlier element of the slot may have closed the gate.
+    lease.gate.reopen();
+    match poll_user(&mut future, &lease.waker) {
       | Poll::Pending => {
-        let mut running = Some(Running { future: Some(future), waker, gate });
-        let replaced =
-          self.core.state.with(|state| running.take().and_then(|running| state.running.insert(id, running)));
-        drop(replaced);
-        drop(running);
-        Ok(())
+        let (left_over, has_room) =
+          self.core.state.with(|state| (state.store_running(&lease, future), state.budget.has_room()));
+        drop(left_over);
+        Ok(StartNext::Pull { has_room })
       },
       | Poll::Ready(result) => {
         drop(future);
-        self.core.future_completed(cx, result)
+        self.core.complete_slot(cx, &lease, result)?;
+        Ok(StartNext::NeedPullCheck)
       },
     }
   }
@@ -214,7 +378,11 @@ impl<In: Send + 'static, Out: Send + 'static> InHandler for UnorderedIn<In, Out>
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element: In = cx.grab(IN)?;
     match (self.f)(element) {
-      | Ok(future) => self.start(cx, future)?,
+      | Ok(future) => {
+        if let StartNext::Pull { has_room } = self.start(cx, future)? {
+          return UnorderedCore::<Out>::try_pull_if(cx, has_room);
+        }
+      },
       | Err(error) => {
         if self.core.decider.decide(&error) == SupervisionDirective::Stop {
           cx.fail_stage(error);
@@ -300,7 +468,7 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
   where
     Fut: Future<Output = Result<Out, StreamError>> + Send + 'static,
   {
-    Self::new_optional(parallelism, move |element| f(element).map(|future| async move { future.await.map(Some) }))
+    Self::new_optional(parallelism, move |element| f(element).map(SomeFuture))
   }
 
   /// Creates the reusable stage of `f`, whose future may complete with `None`, with `parallelism`.
@@ -368,22 +536,16 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
     decider: SupervisionDecider,
     failure_log: FailureLog,
   ) -> (StageLogic, MapAsyncUnorderedStatus) {
-    let state = Arc::new(LockCell::new(UnorderedState {
-      running: BTreeMap::new(),
-      buffer: VecDeque::new(),
-      budget: InFlightBudget::new(self.parallelism),
-      next_id: 0,
-    }));
+    let state = Arc::new(LockCell::new(UnorderedState::new(self.parallelism)));
     let status = MapAsyncUnorderedStatus::new();
     let view = Arc::downgrade(&state);
-    status.attach(move || {
-      view.upgrade().map_or((0, 0), |state| state.with(|state| (state.running.len(), state.buffer.len())))
-    });
+    status
+      .attach(move || view.upgrade().map_or((0, 0), |state| state.with(|state| (state.in_flight, state.buffer.len()))));
     let core = Arc::new(UnorderedCore { state, decider, failure_log });
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("MapAsyncUnordered");
     let callback_core = core.clone();
-    let callback = logic.async_callback(move |cx, id: u64| callback_core.on_future_wake(cx, id));
+    let callback = logic.async_callback(move |cx, slot: usize| callback_core.on_future_wake(cx, slot));
     logic.set_in_handler(IN.index(), Box::new(UnorderedIn { f: self.f.clone(), core: core.clone(), callback }));
     logic.set_out_handler(OUT.index(), Box::new(UnorderedOut { core }));
     (logic, status)

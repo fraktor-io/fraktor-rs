@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Unit tests of the slot pool of `MapAsyncStage`.
+
+extern crate std;
+
+use alloc::{boxed::Box, string::ToString, vec::Vec};
+use core::{
+  future::{poll_fn, ready, Future, Ready},
+  marker::PhantomPinned,
+  mem::size_of,
+  pin::{pin, Pin},
+  ptr::from_ref,
+  task::{Context, Poll, Waker},
+};
+
+use fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism;
+
+use super::{BufferRoom, OrderedBuffer, SlotLease, SomeFuture, Started, WakeAction, INITIAL_POOL_CAP};
+use crate::{
+  async_map::StageFuture,
+  kernel::{error::StreamError, stage::WakeGate},
+};
+
+fn pending() -> StageFuture<Option<i32>> {
+  Box::pin(poll_fn(|_| Poll::Pending))
+}
+
+fn parallelism(value: i32) -> MapAsyncParallelism {
+  MapAsyncParallelism::validate(value).expect("a positive parallelism")
+}
+
+/// Leases a slot as `start` does.
+fn lease(pool: &mut OrderedBuffer<i32>) -> SlotLease {
+  match pool.acquire_free() {
+    | Ok(lease) => lease,
+    | Err(index) => {
+      let lease = pool.push_new_slot(Waker::noop().clone(), WakeGate::new());
+      assert_eq!(lease.index, index);
+      lease
+    },
+  }
+}
+
+fn run(pool: &mut OrderedBuffer<i32>) -> SlotLease {
+  let lease = lease(pool);
+  assert!(pool.commit_active(lease.index, Started::Running(pending())).is_ok());
+  lease
+}
+
+/// Ends the running future of `lease` as a wake does.
+fn finish(pool: &mut OrderedBuffer<i32>, lease: &SlotLease, element: i32) -> WakeAction<i32> {
+  assert!(pool.take_running(lease.index).is_ok());
+  let (left_over, action) = pool.complete(lease, Ok(Some(element)), true);
+  assert!(left_over.is_none());
+  action
+}
+
+#[test]
+fn a_huge_parallelism_makes_only_the_slots_in_use() {
+  let mut pool = OrderedBuffer::new(parallelism(i32::MAX));
+  assert!(pool.slots.is_empty());
+  assert!(pool.slots.capacity() <= INITIAL_POOL_CAP);
+  for element in 0..1_000 {
+    let lease = run(&mut pool);
+    assert_eq!((lease.index, lease.generation), (0, element + 1));
+    assert!(matches!(finish(&mut pool, &lease, 7), WakeAction::Emit(7)));
+  }
+  assert_eq!(pool.slots.len(), 1);
+}
+
+#[test]
+fn an_earlier_element_does_not_touch_the_next_one_in_its_slot() {
+  let mut pool = OrderedBuffer::new(parallelism(1));
+  let earlier = run(&mut pool);
+  assert!(matches!(finish(&mut pool, &earlier, 1), WakeAction::Emit(1)));
+  let next = run(&mut pool);
+  assert_eq!(next.index, earlier.index);
+  assert!(pool.active_mut(earlier.index, earlier.generation).is_none());
+  let (left_over, action) = pool.complete(&earlier, Ok(Some(1)), true);
+  assert!(matches!(left_over, Some(Ok(Some(1)))), "the caller drops the result");
+  assert!(matches!(action, WakeAction::Pull(BufferRoom { empty: false, has_room: false })));
+  assert!(pool.take_running(next.index).is_ok(), "the next future still runs");
+}
+
+#[test]
+fn a_wake_of_a_slot_without_a_running_future_gives_its_gate() {
+  let mut pool = OrderedBuffer::new(parallelism(2));
+  assert!(matches!(pool.take_running(0), Err(None)), "no such slot");
+  let first = run(&mut pool);
+  let second = run(&mut pool);
+  assert!(matches!(finish(&mut pool, &second, 2), WakeAction::Pull(_)));
+  assert!(matches!(pool.take_running(second.index), Err(Some(_))), "a result behind an earlier element");
+  assert!(matches!(finish(&mut pool, &first, 1), WakeAction::Emit(1)));
+  assert!(matches!(pool.take_running(first.index), Err(Some(_))), "a free slot");
+}
+
+#[test]
+fn a_full_buffer_gives_the_element_back_and_frees_its_slot() {
+  let mut pool = OrderedBuffer::new(parallelism(1));
+  run(&mut pool);
+  let refused = lease(&mut pool);
+  let back = pool.commit_active(refused.index, Started::Completed(Ok(Some(9))));
+  assert!(matches!(back, Err(Started::Completed(Ok(Some(9))))));
+  assert_eq!((pool.order.len(), pool.free_slots.as_slice()), (1, [refused.index].as_slice()));
+}
+
+/// Notes its address in every poll and is ready in the second one.
+struct Pinned {
+  polled_at: Vec<usize>,
+  _pinned: PhantomPinned,
+}
+
+impl Future for Pinned {
+  type Output = Result<usize, StreamError>;
+
+  fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let address = from_ref(&*self).addr();
+    // SAFETY: only the list changes, and nothing is moved out of `self`.
+    let polled_at = unsafe { &mut self.get_unchecked_mut().polled_at };
+    polled_at.push(address);
+    match polled_at.as_slice() {
+      | [first, second] => Poll::Ready(Ok(usize::from(first == second))),
+      | _ => Poll::Pending,
+    }
+  }
+}
+
+#[test]
+fn some_future_keeps_the_pin_of_its_future() {
+  let mut future = pin!(SomeFuture(Pinned { polled_at: Vec::new(), _pinned: PhantomPinned }));
+  let mut cx = Context::from_waker(Waker::noop());
+  assert!(future.as_mut().poll(&mut cx).is_pending());
+  assert!(matches!(future.as_mut().poll(&mut cx), Poll::Ready(Ok(Some(1)))), "polled at one address");
+}
+
+#[test]
+fn some_future_passes_a_failure_on_and_adds_nothing_to_the_size() {
+  let failed = pin!(SomeFuture(ready(Err::<i32, _>(StreamError::from_message("boom")))));
+  let Poll::Ready(Err(error)) = failed.poll(&mut Context::from_waker(Waker::noop())) else {
+    panic!("a failure");
+  };
+  assert_eq!(error.to_string(), "boom");
+  type Inner = Ready<Result<i32, StreamError>>;
+  assert_eq!(size_of::<SomeFuture<Inner>>(), size_of::<Inner>());
+}

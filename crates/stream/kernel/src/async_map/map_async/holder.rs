@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One element of ordered `mapAsync` (`MapAsync.Holder`, `Ops.scala:1323-1347`).
+//! The reusable slot of one element of ordered `mapAsync` (`MapAsync.Holder`, `Ops.scala:1323-1347`).
 
 use core::task::Waker;
 
@@ -27,9 +27,13 @@ use crate::{
 
 /// The future of one element, its outcome once ready, and the directive cached for its failure.
 ///
-/// A completed `None` is Pekko's `null` element, which the stage skips.
+/// A completed `None` is Pekko's `null` element, which the stage skips. Pekko allocates a holder
+/// for each element. Here the slot outlives its element, so that `waker` and `gate` serve the
+/// next one as well. `generation` counts the elements: what an earlier element left behind is not
+/// written to a later one.
 pub(crate) struct MapAsyncHolder<Out> {
-  pub(crate) id: u64,
+  pub(crate) occupied: bool,
+  pub(crate) generation: u64,
   pub(crate) future: Option<StageFuture<Option<Out>>>,
   pub(crate) waker: Waker,
   pub(crate) gate: WakeGate,
@@ -38,6 +42,11 @@ pub(crate) struct MapAsyncHolder<Out> {
 }
 
 impl<Out> MapAsyncHolder<Out> {
+  /// Creates a slot without an element.
+  pub(crate) const fn empty(waker: Waker, gate: WakeGate) -> Self {
+    Self { occupied: false, generation: 0, future: None, waker, gate, result: None, directive: DirectiveCache::new() }
+  }
+
   pub(crate) const fn slot(&self) -> HeadSlot {
     match &self.result {
       | None => HeadSlot::Pending,
