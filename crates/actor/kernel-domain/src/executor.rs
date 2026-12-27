@@ -27,6 +27,8 @@ mod pool_drain_input;
 mod runs_before_yield;
 mod termination_settle_decision;
 mod termination_settle_input;
+mod worker_count_decision;
+mod worker_count_input;
 
 #[cfg(test)]
 mod calling_thread_lock_decision_test;
@@ -42,6 +44,8 @@ mod pool_drain_decision_test;
 mod runs_before_yield_test;
 #[cfg(test)]
 mod termination_settle_decision_test;
+#[cfg(test)]
+mod worker_count_decision_test;
 
 pub use calling_thread_lock_decision::CallingThreadLockDecision;
 pub use calling_thread_queue_visits::CallingThreadQueueVisits;
@@ -52,3 +56,5 @@ pub use pool_drain_input::PoolDrainInput;
 pub use runs_before_yield::RunsBeforeYield;
 pub use termination_settle_decision::TerminationSettleDecision;
 pub use termination_settle_input::TerminationSettleInput;
+pub use worker_count_decision::WorkerCountDecision;
+pub use worker_count_input::WorkerCountInput;

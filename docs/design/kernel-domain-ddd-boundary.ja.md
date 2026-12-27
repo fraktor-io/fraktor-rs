@@ -98,6 +98,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `executor/pool_drain_decision.rs`・`pool_drain_input.rs` | `PoolDrainDecision`・`PoolDrainInput` | PoolDrain | 抽出 |
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | 抽出 |
 | `executor/termination_settle_decision.rs`・`termination_settle_input.rs` | `TerminationSettleDecision`・`TerminationSettleInput` | TerminationSettle | 抽出 |
+| `executor/worker_count_decision.rs`・`worker_count_input.rs` | `WorkerCountDecision`・`WorkerCountInput` | WorkerCount | 抽出 |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`・`ReceiveTimeoutState`・`ReceiveTimeoutTask` | ReceiveTimeout | 抽出 |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | 手書きの模型（`rust_paths` が空） |
 | `supervision/hook_outcome_resolution.rs` | `HookOutcomeResolution` | HookOutcomeResolution | 抽出 |
