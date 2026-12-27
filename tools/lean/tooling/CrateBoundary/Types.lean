@@ -52,13 +52,14 @@ inductive verdict.Verdict where
 | FacadeNotOptional : verdict.Verdict
 
 /-- [crate_boundary_domain::package_family::PackageFamily]
-    Source: 'crate-boundary-domain/src/package_family.rs', lines 4:0-13:1
+    Source: 'crate-boundary-domain/src/package_family.rs', lines 4:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive package_family.PackageFamily where
 | Config : package_family.PackageFamily
 | Integrator : package_family.PackageFamily
 | RemoteKernel : package_family.PackageFamily
+| ClusterKernel : package_family.PackageFamily
 | Other : package_family.PackageFamily
 
 end crate_boundary_domain

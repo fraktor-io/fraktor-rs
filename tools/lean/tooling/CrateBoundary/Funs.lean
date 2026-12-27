@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace crate_boundary_domain
 
 /-- [crate_boundary_domain::boundary_verdict]:
-    Source: 'crate-boundary-domain/src/lib.rs', lines 19:0-42:1
+    Source: 'crate-boundary-domain/src/lib.rs', lines 23:0-46:1
     Visibility: public -/
 def boundary_verdict
   (package : package_family.PackageFamily)
@@ -70,6 +70,20 @@ def boundary_verdict
     | dependency_family.DependencyFamily.Fraktor => ok verdict.Verdict.Allowed
     | dependency_family.DependencyFamily.External => ok verdict.Verdict.Allowed
   | package_family.PackageFamily.RemoteKernel =>
+    match dependency with
+    | dependency_family.DependencyFamily.ConfigKernel =>
+      match kind with
+      | dependency_kind.DependencyKind.Normal => ok verdict.Verdict.Allowed
+      | dependency_kind.DependencyKind.Build =>
+        ok verdict.Verdict.ReachesConfig
+      | dependency_kind.DependencyKind.Dev => ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.ConfigFacade =>
+      ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.ConfigInner =>
+      ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.Fraktor => ok verdict.Verdict.Allowed
+    | dependency_family.DependencyFamily.External => ok verdict.Verdict.Allowed
+  | package_family.PackageFamily.ClusterKernel =>
     match dependency with
     | dependency_family.DependencyFamily.ConfigKernel =>
       match kind with

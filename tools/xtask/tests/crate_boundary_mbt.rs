@@ -19,6 +19,7 @@ use std::{
 };
 use workflow_verify::xtask_cli;
 
+const CLUSTER_KERNEL: &str = "fraktor-cluster-kernel";
 const TRACES: &str = include_str!("crate_boundary_traces.json");
 const FACADE_ANY_KIND: &str = include_str!("crate_boundary_facade_any_kind_traces.json");
 const EXTERNAL_ALLOWED: &str = include_str!("crate_boundary_external_allowed_traces.json");
@@ -202,12 +203,13 @@ struct KernelView {
 struct Declared {
   action:   String,
   edge:     KernelEdge,
+  optional: bool,
   rejected: Option<String>,
 }
 
-/// Declares the kernel edges of a walk one by one in a real workspace.
+/// Declares the edges of a walk one by one in a real workspace, each with its `optional` flag.
 struct KernelReplay {
-  edges:    BTreeSet<KernelEdge>,
+  edges:    BTreeMap<KernelEdge, bool>,
   observed: (bool, BTreeSet<Violation>),
   log:      Rc<RefCell<Vec<Declared>>>,
 }
@@ -224,6 +226,7 @@ impl Driver for KernelReplay {
       let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} picks {name}", step.action_taken));
       String::deserialize(value.clone()).unwrap()
     };
+    let mut optional = false;
     let edge = match step.action_taken.as_str() {
       | "init" => {
         self.edges.clear();
@@ -232,17 +235,29 @@ impl Driver for KernelReplay {
       },
       | "remoteKernelEdge" => kernel_edge("fraktor-remote-kernel", &picked("dependency"), &picked("kind")),
       | "actorKernelEdge" => kernel_edge("fraktor-actor-kernel", &picked("dependency"), &picked("kind")),
+      | "clusterKernelEdge" => kernel_edge(CLUSTER_KERNEL, &picked("dependency"), &picked("kind")),
+      | "clusterOtherEdge" => kernel_edge(&picked("package"), &picked("dependency"), &picked("kind")),
+      | "clusterFacadeEdge" => {
+        let kind = picked("kind");
+        let picked_optional = step.nondet_picks.get("optional").expect("clusterFacadeEdge picks optional");
+        optional = bool::deserialize(picked_optional.clone()).unwrap() && kind != "dev";
+        kernel_edge(&picked("package"), &picked("dependency"), &kind)
+      },
+      | "mutantClusterDomain" => kernel_edge("fraktor-cluster-domain", "fraktor-config-kernel", "normal"),
+      | "mutantClusterEntry" => kernel_edge(CLUSTER_KERNEL, "fraktor-config", "normal"),
+      | "mutantClusterDev" => kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "dev"),
+      | "mutantClusterFacade" => kernel_edge("fraktor-cluster", "fraktor-config-kernel", "normal"),
       | "mutantAnyKernel" => kernel_edge("fraktor-actor-kernel", "fraktor-config-kernel", "normal"),
       | "mutantAnyEntry" => kernel_edge("fraktor-remote-kernel", "fraktor-config", "normal"),
       | "mutantAnyKind" => kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "build"),
       | other => panic!("unknown action {other}"),
     };
-    self.edges.insert(edge.clone());
+    self.edges.insert(edge.clone(), optional);
     let edges: Vec<Value> = self
       .edges
       .iter()
-      .map(|(package, dependency, kind)| {
-        json!({ "package": package, "dependency": dependency, "kind": kind, "optional": false, "path": true })
+      .map(|((package, dependency, kind), optional)| {
+        json!({ "package": package, "dependency": dependency, "kind": kind, "optional": optional, "path": true })
       })
       .collect();
     self.observed = observe_edges("kernel", &edges);
@@ -252,7 +267,7 @@ impl Driver for KernelReplay {
       .iter()
       .find(|(package, dependency, kind, _)| (package, dependency, kind) == (&edge.0, &edge.1, &edge.2))
       .map(|(.., reason)| reason.clone());
-    self.log.borrow_mut().push(Declared { action: step.action_taken.clone(), edge, rejected });
+    self.log.borrow_mut().push(Declared { action: step.action_taken.clone(), edge, optional, rejected });
     Ok(())
   }
 }
@@ -270,7 +285,7 @@ impl State<KernelReplay> for KernelView {
 
 fn replay_kernels(step: &str, max_samples: usize, max_steps: usize) -> (quint_connect::Result<()>, Vec<Declared>) {
   let log = Rc::new(RefCell::new(Vec::new()));
-  let driver = KernelReplay { edges: BTreeSet::new(), observed: (true, BTreeSet::new()), log: Rc::clone(&log) };
+  let driver = KernelReplay { edges: BTreeMap::new(), observed: (true, BTreeSet::new()), log: Rc::clone(&log) };
   let result = run_test(driver, Config {
     test_name:  format!("crate boundary {step}"),
     gen_config: RunConfig {
@@ -309,31 +324,88 @@ fn crate_boundary_replays_the_remote_kernel_exception() {
   }
 }
 
+/// The approved exception of the cluster kernel (2026-12-27, #884) passes, a cluster bundle takes config
+/// only as an optional normal dependency, and every other cluster edge into config is rejected.
+#[test]
+fn crate_boundary_replays_the_cluster_family() {
+  let (result, declared) = replay_kernels("clusterStep", 10, 16);
+  result.unwrap();
+  let approved = kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "normal");
+  for entry in &declared {
+    let expected = match entry.action.as_str() {
+      | "clusterFacadeEdge" => (!(entry.edge.2 == "normal" && entry.optional)).then_some("facade-not-optional"),
+      | _ => (entry.edge != approved).then_some("reaches-config"),
+    };
+    assert_eq!(entry.rejected.as_deref(), expected, "{entry:?}");
+  }
+  for edge in [
+    approved,
+    kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "build"),
+    kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "dev"),
+    kernel_edge(CLUSTER_KERNEL, "fraktor-config", "normal"),
+  ] {
+    assert!(declared.iter().any(|entry| entry.edge == edge), "{edge:?} is never replayed");
+  }
+  for package in ["fraktor-cluster-domain", "fraktor-distributed-data-port", "fraktor-cluster-sharding-kernel"] {
+    assert!(declared.iter().any(|entry| entry.edge.0 == package), "{package} is never replayed");
+  }
+  for package in ["fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding"] {
+    for passes in [true, false] {
+      let seen = declared.iter().any(|entry| entry.edge.0 == package && entry.rejected.is_none() == passes);
+      assert!(seen, "{package} is never replayed with passes = {passes}");
+    }
+  }
+}
+
 /// The walk must stop at `mutant`, where the spec waves an edge through that the real command rejects.
-fn assert_kernel_mutant_rejected(step: &str, mutant: &str, edge: KernelEdge) {
+fn assert_kernel_mutant_rejected(step: &str, mutant: &str, edge: KernelEdge, reason: &str) {
   let (result, declared) = replay_kernels(step, 4, 16);
   let error = result.expect_err("the real command must reject the waved edge");
   assert!(error.to_string().contains("State invariant failed"), "{mutant}: {error:#}");
   let last = declared.last().expect("a declared edge");
   assert_eq!(last.action, mutant, "action of the first divergence: {last:?}");
   assert_eq!(last.edge, edge, "edge of the first divergence");
-  assert_eq!(last.rejected.as_deref(), Some("reaches-config"), "{mutant}: verdict of the real command");
+  assert_eq!(last.rejected.as_deref(), Some(reason), "{mutant}: verdict of the real command");
 }
 
 #[test]
 fn crate_boundary_rejects_an_exception_for_any_kernel() {
   let edge = kernel_edge("fraktor-actor-kernel", "fraktor-config-kernel", "normal");
-  assert_kernel_mutant_rejected("kernelStepAnyKernel", "mutantAnyKernel", edge);
+  assert_kernel_mutant_rejected("kernelStepAnyKernel", "mutantAnyKernel", edge, "reaches-config");
 }
 
 #[test]
 fn crate_boundary_rejects_an_exception_for_any_entry_crate() {
   let edge = kernel_edge("fraktor-remote-kernel", "fraktor-config", "normal");
-  assert_kernel_mutant_rejected("kernelStepAnyEntry", "mutantAnyEntry", edge);
+  assert_kernel_mutant_rejected("kernelStepAnyEntry", "mutantAnyEntry", edge, "reaches-config");
 }
 
 #[test]
 fn crate_boundary_rejects_an_exception_for_any_table() {
   let edge = kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "build");
-  assert_kernel_mutant_rejected("kernelStepAnyKind", "mutantAnyKind", edge);
+  assert_kernel_mutant_rejected("kernelStepAnyKind", "mutantAnyKind", edge, "reaches-config");
+}
+
+#[test]
+fn crate_boundary_rejects_a_cluster_exception_for_the_domain() {
+  let edge = kernel_edge("fraktor-cluster-domain", "fraktor-config-kernel", "normal");
+  assert_kernel_mutant_rejected("clusterStepDomain", "mutantClusterDomain", edge, "reaches-config");
+}
+
+#[test]
+fn crate_boundary_rejects_a_cluster_exception_for_the_config_bundle() {
+  let edge = kernel_edge(CLUSTER_KERNEL, "fraktor-config", "normal");
+  assert_kernel_mutant_rejected("clusterStepEntry", "mutantClusterEntry", edge, "reaches-config");
+}
+
+#[test]
+fn crate_boundary_rejects_a_cluster_exception_for_dev_dependencies() {
+  let edge = kernel_edge(CLUSTER_KERNEL, "fraktor-config-kernel", "dev");
+  assert_kernel_mutant_rejected("clusterStepDev", "mutantClusterDev", edge, "reaches-config");
+}
+
+#[test]
+fn crate_boundary_rejects_a_cluster_bundle_with_mandatory_config() {
+  let edge = kernel_edge("fraktor-cluster", "fraktor-config-kernel", "normal");
+  assert_kernel_mutant_rejected("clusterStepFacade", "mutantClusterFacade", edge, "facade-not-optional");
 }

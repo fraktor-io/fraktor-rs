@@ -4,6 +4,7 @@ import CrateBoundary
 #print axioms crate_boundary_domain.outbound_family_closed
 #print axioms crate_boundary_domain.inbound_kernel_free
 #print axioms crate_boundary_domain.remote_kernel_exception_only
+#print axioms crate_boundary_domain.cluster_kernel_exception_only
 #print axioms crate_boundary_domain.config_reached_only_by_facade_or_exception
 #print axioms crate_boundary_domain.facade_optional_only
 #print axioms crate_boundary_domain.external_crates_rejected

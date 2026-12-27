@@ -12,10 +12,14 @@ pub use package_family::PackageFamily;
 
 /// Decide one dependency edge. Config crates stay inside their family in every
 /// dependency kind; outside it, only a facade may reach config, and only
-/// through an optional normal dependency on an entry crate. The one approved
-/// exception (2026-12-27, #3101) is the normal dependency of
-/// `fraktor-remote-kernel` on `fraktor-config-kernel`, which reads the `Config`
-/// values that arrive in messages (Pekko `MiscMessageSerializer.scala:553-556`).
+/// through an optional normal dependency on an entry crate. Two exceptions are
+/// approved, both for a normal dependency on `fraktor-config-kernel`:
+///
+/// - `fraktor-remote-kernel` (2026-12-27, #3101) reads the `Config` values that
+///   arrive in messages (Pekko `MiscMessageSerializer.scala:553-556`).
+/// - `fraktor-cluster-kernel` (2026-12-27, #884) sends, parses and compares the
+///   `Config` of a joining node (Pekko `ClusterMessageSerializer.scala:265-281`,
+///   `JoinConfigCompatChecker.scala:40,78-98`).
 pub fn boundary_verdict(
   package: PackageFamily,
   dependency: DependencyFamily,
@@ -30,7 +34,7 @@ pub fn boundary_verdict(
       | DependencyKind::Normal if optional => Verdict::Allowed,
       | _ => Verdict::FacadeNotOptional,
     },
-    | (PackageFamily::RemoteKernel, DependencyFamily::ConfigKernel) => match kind {
+    | (PackageFamily::RemoteKernel | PackageFamily::ClusterKernel, DependencyFamily::ConfigKernel) => match kind {
       | DependencyKind::Normal => Verdict::Allowed,
       | _ => Verdict::ReachesConfig,
     },
