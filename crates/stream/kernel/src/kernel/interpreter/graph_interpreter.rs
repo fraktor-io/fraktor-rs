@@ -24,9 +24,9 @@ mod tests;
 use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec::Vec};
 use core::{mem, time::Duration};
 
-use fraktor_actor_port::execution_host;
+use fraktor_actor_port::{execution_host, PanicPayload};
 use fraktor_stream_kernel_domain::{
-  interpreter::{ChaseBudget, EventBudget},
+  interpreter::{ChaseBudget, EventBudget, StagePanicDecision, StagePanicMoment, StagePanicVerdict},
   port::{PortEvent, PortPhase, PortState},
 };
 
@@ -43,7 +43,7 @@ use crate::kernel::{
   shape::{InletId, OutletId},
   stage::{
     callback::StageSharedEnv, AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, InHandler,
-    OutHandler, StageContext, StageLogic,
+    InletHandler, OutHandler, OutletHandler, StageContext, StageLogic,
   },
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
@@ -54,6 +54,22 @@ const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 
 const fn abort_limit(input_buffer_max: u32) -> usize {
   (input_buffer_max as usize).saturating_mul(16 * 2)
+}
+
+/// Borrows everything but the stage of `$parts` for one callback. A method cannot, because the
+/// stage stays borrowed beside it.
+macro_rules! stage_context {
+  ($interpreter:ident, $parts:expr) => {
+    StageContext::new(
+      &mut $interpreter.connections,
+      &mut $interpreter.event_queue,
+      &mut $interpreter.chase_budget,
+      &mut $interpreter.chased_push,
+      &mut $interpreter.chased_pull,
+      $parts,
+      &mut $interpreter.pending_finalizations,
+    )
+  };
 }
 
 type PushInstrumentationHook = Box<dyn FnMut(usize) + Send>;
@@ -68,6 +84,8 @@ pub struct GraphInterpreter {
   chased_push: Option<usize>,
   chased_pull: Option<usize>,
   active_stage: Option<usize>,
+  /// Whether a panic of the running callback fails `active_stage` without a log.
+  active_silent_stop: bool,
   initialized_stages: usize,
   running_stages: usize,
   pending_finalizations: usize,
@@ -83,6 +101,8 @@ pub struct GraphInterpreter {
   stage_errors_default_log_level: LogLevel,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
   output_boundaries: Vec<BoundaryAbortHook>,
+  /// Whether a stage has a batch to flush. Only the creation of a stage installs the flush hook.
+  has_output_boundaries: bool,
   abort_limit: usize,
   executed_events: usize,
 }
@@ -92,6 +112,7 @@ impl GraphInterpreter {
   #[must_use]
   pub fn new(stages: Vec<StageLogic>, connections: Vec<Connection>) -> Self {
     let running_stages = stages.len();
+    let has_output_boundaries = stages.iter().any(StageLogic::has_boundary_flush);
     Self {
       stages,
       connections,
@@ -101,6 +122,7 @@ impl GraphInterpreter {
       chased_push: None,
       chased_pull: None,
       active_stage: None,
+      active_silent_stop: false,
       initialized_stages: 0,
       running_stages,
       pending_finalizations: 0,
@@ -116,6 +138,7 @@ impl GraphInterpreter {
       stage_errors_default_log_level: LogLevel::Error,
       supervisor_abort: None,
       output_boundaries: Vec::new(),
+      has_output_boundaries,
       abort_limit: abort_limit(DEFAULT_INPUT_BUFFER_MAX),
       executed_events: 0,
     }
@@ -269,6 +292,9 @@ impl GraphInterpreter {
   /// Flushes sender-side batches on all output boundary stages in this interpreter
   /// (`GraphInterpreterShell.flushOutputs`, `ActorGraphInterpreter.scala:878-885`).
   pub fn flush_outputs(&self) {
+    if !self.has_output_boundaries {
+      return;
+    }
     for stage in &self.stages {
       stage.flush_boundary();
     }
@@ -289,20 +315,9 @@ impl GraphInterpreter {
       self.stages[stage_id].bind_async(binding, shared_env.clone());
       self.stages[stage_id].mark_started();
       self.initialized_stages = stage_id + 1;
-      let mut handler = self.stages[stage_id].take_in_out_handler();
-      let hook = self.stages[stage_id].take_pre_start();
-      if handler.is_some() || hook.is_some() {
-        let outcome = self.run_stage_action(stage_id, |cx| {
-          handler.as_mut().map_or(Ok(()), |handler| handler.pre_start(cx))?;
-          hook.map_or(Ok(()), |hook| hook(cx))
-        });
-        if let Some(handler) = handler {
-          self.stages[stage_id].restore_in_out_handler(handler);
-        }
-        if let Err(error) = outcome {
-          self.error_log.report(StageMoment::Starting, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
-          self.fail_active_stage(stage_id, error);
-        }
+      if let Err(error) = self.run_pre_start(stage_id) {
+        self.log_failure(StagePanicMoment::PreStart, stage_id, &error);
+        self.fail_active_stage(stage_id, error);
       }
       self.after_stage_has_run(stage_id);
     }
@@ -384,14 +399,10 @@ impl GraphInterpreter {
     }
     let effective_chase_limit = if self.fuzzing_state.is_some() { 0 } else { self.chase_limit };
     let mut budget = EventBudget::new(u32::try_from(event_limit).unwrap_or(u32::MAX));
-    while let Some(next_budget) = budget.consume_one() {
-      let Some(conn_id) = self.dequeue_connection() else {
-        break;
-      };
-      budget = next_budget;
-      self.chase_budget = ChaseBudget::new(effective_chase_limit, budget.remaining());
-      self.process_event(conn_id);
-      self.drain_chased_events();
+    // One catch for the whole loop: only a panic pays for entering it again. The budget stays
+    // outside, so an event that panicked still counts.
+    while let Err(payload) = execution_host().catch(&mut || self.run_events(&mut budget, effective_chase_limit)) {
+      self.recover_from_panic(payload);
     }
     self.chase_budget = self.chase_budget.abort();
     self.executed_events = self.executed_events.wrapping_add(budget.processed as usize);
@@ -459,7 +470,7 @@ impl GraphInterpreter {
     self.deferred_stage_drains.clear();
     for stage_id in 0..self.stages.len() {
       if let Err(error) = self.stages[stage_id].force_finalize() {
-        self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
+        self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
       }
     }
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
@@ -562,6 +573,7 @@ impl GraphInterpreter {
     }
     let outcome = self.run_stage_action(stage_id, action);
     if let Err(error) = outcome {
+      self.log_failure(StagePanicMoment::AsyncCallback, stage_id, &error);
       self.fail_active_stage(stage_id, error);
     }
     self.after_stage_has_run(stage_id);
@@ -607,15 +619,7 @@ impl GraphInterpreter {
       return None;
     }
     let parts = self.stages[stage_id].split_parts_mut();
-    let mut cx = StageContext::new(
-      &mut self.connections,
-      &mut self.event_queue,
-      &mut self.chase_budget,
-      &mut self.chased_push,
-      &mut self.chased_pull,
-      parts,
-      &mut self.pending_finalizations,
-    );
+    let mut cx = stage_context!(self, parts);
     let result = action(&mut cx);
     self.after_stage_has_run(stage_id);
     Some(result)
@@ -637,6 +641,40 @@ impl GraphInterpreter {
     let conn_id = self.event_queue.pop_front()?;
     self.connections[conn_id].set_queued(false);
     Some(conn_id)
+  }
+
+  /// Runs queued events and the events that they chase until `budget` or the queue is empty.
+  fn run_events(&mut self, budget: &mut EventBudget, chase_limit: u32) {
+    while let Some(next_budget) = budget.consume_one() {
+      let Some(conn_id) = self.dequeue_connection() else {
+        break;
+      };
+      *budget = next_budget;
+      self.chase_budget = ChaseBudget::new(chase_limit, budget.remaining());
+      self.process_event(conn_id);
+      self.drain_chased_events();
+    }
+  }
+
+  /// Fails the stage whose port event panicked (`reportStageError`, `GraphInterpreter.scala:454-485`).
+  /// What was chased is back in the queue afterwards, so the loop goes on with the next event.
+  fn recover_from_panic(&mut self, payload: PanicPayload) {
+    let active = self.active_stage.take();
+    let verdict = self.panic_verdict(StagePanicMoment::PortEvent, active);
+    let Some(stage_id) = active.filter(|_| verdict != StagePanicVerdict::ReThrow) else {
+      execution_host().resume(payload);
+    };
+    let error = StreamError::from_panic_payload(payload);
+    if verdict == StagePanicVerdict::LogAndFail {
+      self.report_stage_error(stage_id, error);
+    } else {
+      self.fail_active_stage(stage_id, error);
+    }
+    self.after_stage_has_run(stage_id);
+  }
+
+  const fn panic_verdict(&self, moment: StagePanicMoment, stage: Option<usize>) -> StagePanicVerdict {
+    StagePanicDecision::classify(moment, stage.is_some(), self.active_silent_stop).verdict()
   }
 
   fn drain_chased_events(&mut self) {
@@ -697,14 +735,8 @@ impl GraphInterpreter {
         // the timer cancels the inlet (`GraphStage.scala:142-145,775-788`).
         return;
       }
-      if let Some(mut handler) = self.stages[stage_id].take_in_handler(in_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| handler.on_push(cx));
-        self.stages[stage_id].restore_in_handler(in_idx, handler);
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
-        self.after_stage_has_run(stage_id);
-      }
+      self.active_silent_stop = self.stages[stage_id].silent_stop_on_push();
+      self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_push(cx));
     }
   }
 
@@ -718,21 +750,12 @@ impl GraphInterpreter {
         return;
       }
       if self.stages[stage_id].has_pending_emit(out_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| cx.flush_one_pending_emit(OutletId::new(out_idx)));
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
-        self.after_stage_has_run(stage_id);
+        self.active_silent_stop = false;
+        self.run_without_handler(stage_id, |cx| cx.flush_one_pending_emit(OutletId::new(out_idx)));
         return;
       }
-      if let Some(mut handler) = self.stages[stage_id].take_out_handler(out_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| handler.on_pull(cx));
-        self.stages[stage_id].restore_out_handler(out_idx, handler);
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
-        self.after_stage_has_run(stage_id);
-      }
+      self.active_silent_stop = self.stages[stage_id].silent_stop_on_pull();
+      self.run_out_handler(stage_id, out_idx, |mut handler, cx| handler.on_pull(cx));
     }
   }
 
@@ -749,14 +772,8 @@ impl GraphInterpreter {
       if self.stages[stage_id].is_finalized() {
         return;
       }
-      if let Some(mut handler) = self.stages[stage_id].take_out_handler(out_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| handler.on_downstream_finish(cx, cause));
-        self.stages[stage_id].restore_out_handler(out_idx, handler);
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
-      }
-      self.after_stage_has_run(stage_id);
+      self.active_silent_stop = false;
+      self.run_out_handler(stage_id, out_idx, |mut handler, cx| handler.on_downstream_finish(cx, cause));
     }
   }
 
@@ -772,23 +789,16 @@ impl GraphInterpreter {
       if self.stages[stage_id].is_finalized() {
         return;
       }
+      self.active_silent_stop = false;
       if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
         self.stages[stage_id].mark_deferred_inlet_terminated(in_idx);
-        let outcome = self.run_stage_action(stage_id, |cx| {
+        self.run_without_handler(stage_id, |cx| {
           cx.complete_stage();
           Ok(())
         });
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
-      } else if let Some(mut handler) = self.stages[stage_id].take_in_handler(in_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| handler.on_upstream_finish(cx));
-        self.stages[stage_id].restore_in_handler(in_idx, handler);
-        if let Err(error) = outcome {
-          self.report_stage_error(stage_id, error);
-        }
+      } else {
+        self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_upstream_finish(cx));
       }
-      self.after_stage_has_run(stage_id);
     }
   }
 
@@ -806,26 +816,94 @@ impl GraphInterpreter {
       if self.stages[stage_id].is_finalized() {
         return;
       }
+      self.active_silent_stop = false;
       if self.stages[stage_id].is_inlet_cancel_deferred(in_idx) {
         self.stages[stage_id].mark_deferred_inlet_terminated(in_idx);
-        let outcome = self.run_stage_action(stage_id, |cx| {
+        self.run_without_handler(stage_id, |cx| {
           cx.fail_stage(error);
           Ok(())
         });
-        if let Err(err) = outcome {
-          self.report_stage_error(stage_id, err);
-        }
-      } else if let Some(mut handler) = self.stages[stage_id].take_in_handler(in_idx) {
-        let outcome = self.run_stage_action(stage_id, |cx| handler.on_upstream_failure(cx, error));
-        self.stages[stage_id].restore_in_handler(in_idx, handler);
-        if let Err(err) = outcome {
-          self.report_stage_error(stage_id, err);
-        }
+      } else {
+        self.run_in_handler(stage_id, in_idx, |mut handler, cx| handler.on_upstream_failure(cx, error));
       }
+    }
+  }
+
+  /// Runs a port event of inlet `index` in its handler. A panic unwinds to [`execute`](Self::execute).
+  fn run_in_handler(
+    &mut self,
+    stage_id: usize,
+    index: usize,
+    event: impl FnOnce(InletHandler<'_>, &mut StageContext<'_>) -> Result<(), StreamError>,
+  ) {
+    let outcome = match self.stages[stage_id].split_in_handler_and_parts_mut(index) {
+      | Some((handler, parts)) => {
+        self.active_stage = Some(stage_id);
+        event(handler, &mut stage_context!(self, parts))
+      },
+      | None => Ok(()),
+    };
+    self.finish_port_event(stage_id, outcome);
+  }
+
+  /// Like [`run_in_handler`](Self::run_in_handler), for outlet `index`.
+  fn run_out_handler(
+    &mut self,
+    stage_id: usize,
+    index: usize,
+    event: impl FnOnce(OutletHandler<'_>, &mut StageContext<'_>) -> Result<(), StreamError>,
+  ) {
+    let outcome = match self.stages[stage_id].split_out_handler_and_parts_mut(index) {
+      | Some((handler, parts)) => {
+        self.active_stage = Some(stage_id);
+        event(handler, &mut stage_context!(self, parts))
+      },
+      | None => Ok(()),
+    };
+    self.finish_port_event(stage_id, outcome);
+  }
+
+  /// Runs a port event that the interpreter handles for the stage.
+  fn run_without_handler(
+    &mut self,
+    stage_id: usize,
+    event: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>,
+  ) {
+    self.active_stage = Some(stage_id);
+    let parts = self.stages[stage_id].split_parts_mut();
+    let outcome = event(&mut stage_context!(self, parts));
+    self.finish_port_event(stage_id, outcome);
+  }
+
+  /// Ends a port event that did not panic. An error that it returned is always logged. Every port
+  /// that closes a stage counts in `pending_finalizations` (`GraphInterpreter.scala:513-515`).
+  fn finish_port_event(&mut self, stage_id: usize, outcome: Result<(), StreamError>) {
+    self.active_stage = None;
+    if let Err(error) = outcome {
+      self.report_stage_error(stage_id, error);
+    }
+    if self.pending_finalizations > 0 {
       self.after_stage_has_run(stage_id);
     }
   }
 
+  fn run_pre_start(&mut self, stage_id: usize) -> Result<(), StreamError> {
+    let hook = self.stages[stage_id].take_pre_start();
+    let (handler, parts) = self.stages[stage_id].split_in_out_handler_and_parts_mut();
+    if handler.is_none() && hook.is_none() {
+      return Ok(());
+    }
+    self.active_stage = Some(stage_id);
+    let mut cx = stage_context!(self, parts);
+    let outcome = StreamError::catching(|| {
+      handler.map_or(Ok(()), |handler| handler.pre_start(&mut cx))?;
+      hook.map_or(Ok(()), |hook| hook(&mut cx))
+    });
+    self.active_stage = None;
+    outcome.unwrap_or_else(Err)
+  }
+
+  /// Runs `action` outside [`execute`](Self::execute), so it catches its own panic.
   fn run_stage_action(
     &mut self,
     stage_id: usize,
@@ -833,26 +911,18 @@ impl GraphInterpreter {
   ) -> Result<(), StreamError> {
     self.active_stage = Some(stage_id);
     let parts = self.stages[stage_id].split_parts_mut();
-    let mut cx = StageContext::new(
-      &mut self.connections,
-      &mut self.event_queue,
-      &mut self.chase_budget,
-      &mut self.chased_push,
-      &mut self.chased_pull,
-      parts,
-      &mut self.pending_finalizations,
-    );
-    let mut action = Some(action);
-    let mut outcome = Ok(());
-    let caught = execution_host().catch(&mut || {
-      if let Some(f) = action.take() {
-        outcome = f(&mut cx);
-      }
-    });
+    let mut cx = stage_context!(self, parts);
+    let outcome = StreamError::catching(|| action(&mut cx));
     self.active_stage = None;
-    match caught {
-      | Ok(()) => outcome,
-      | Err(payload) => Err(StreamError::from_panic_payload(payload)),
+    outcome.unwrap_or_else(Err)
+  }
+
+  /// Logs a failure outside the port events: always one of `preStart` and `postStop`, and never one
+  /// of an async callback (`GraphInterpreter.scala:369,597-604,866`).
+  fn log_failure(&self, moment: StagePanicMoment, stage_id: usize, error: &StreamError) {
+    if self.panic_verdict(moment, Some(stage_id)) == StagePanicVerdict::LogAndFail {
+      let moment = if moment == StagePanicMoment::PreStart { StageMoment::Starting } else { StageMoment::Stopping };
+      self.error_log.report(moment, &self.stages[stage_id].log_name(), LogLevel::Error, error);
     }
   }
 
@@ -869,22 +939,14 @@ impl GraphInterpreter {
   /// `GraphInterpreter.scala:860-868`).
   fn finalize_stage(&mut self, stage_id: usize) {
     if let Err(error) = self.stages[stage_id].finalize() {
-      self.error_log.report(StageMoment::Stopping, &self.stages[stage_id].log_name(), LogLevel::Error, &error);
+      self.log_failure(StagePanicMoment::PostStop, stage_id, &error);
     }
   }
 
   // Fails the stage and aborts chasing, re-enqueuing chased slots.
   fn fail_active_stage(&mut self, stage_id: usize, error: StreamError) {
     let parts = self.stages[stage_id].split_parts_mut();
-    let mut cx = StageContext::new(
-      &mut self.connections,
-      &mut self.event_queue,
-      &mut self.chase_budget,
-      &mut self.chased_push,
-      &mut self.chased_pull,
-      parts,
-      &mut self.pending_finalizations,
-    );
+    let mut cx = stage_context!(self, parts);
     cx.fail_stage(error);
     self.chase_budget = self.chase_budget.abort();
     if let Some(conn_id) = self.chased_push.take() {

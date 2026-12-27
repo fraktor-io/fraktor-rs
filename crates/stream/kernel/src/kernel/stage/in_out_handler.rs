@@ -17,8 +17,6 @@
 //! One handler for both ports of a linear stage (`GraphStageLogic with InHandler with OutHandler`,
 //! `GraphStage.scala:694-697`).
 
-use alloc::boxed::Box;
-
 use super::{InHandler, OutHandler, StageContext};
 use crate::kernel::error::StreamError;
 
@@ -87,13 +85,14 @@ pub trait InOutHandler: Send {
   }
 }
 
-/// The handler of an inlet while it runs an event: the one of both ports, or the inlet's own.
-pub(crate) enum InletHandler {
-  Both(Box<dyn InOutHandler>),
-  Own(Box<dyn InHandler>),
+/// The handler that takes the events of an inlet, borrowed from its stage: the one of both ports, or
+/// the inlet's own.
+pub(crate) enum InletHandler<'a> {
+  Both(&'a mut dyn InOutHandler),
+  Own(&'a mut dyn InHandler),
 }
 
-impl InHandler for InletHandler {
+impl InHandler for InletHandler<'_> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     match self {
       | Self::Both(handler) => handler.on_push(cx),
@@ -116,13 +115,14 @@ impl InHandler for InletHandler {
   }
 }
 
-/// The handler of an outlet while it runs an event: the one of both ports, or the outlet's own.
-pub(crate) enum OutletHandler {
-  Both(Box<dyn InOutHandler>),
-  Own(Box<dyn OutHandler>),
+/// The handler that takes the events of an outlet, borrowed from its stage: the one of both ports, or
+/// the outlet's own.
+pub(crate) enum OutletHandler<'a> {
+  Both(&'a mut dyn InOutHandler),
+  Own(&'a mut dyn OutHandler),
 }
 
-impl OutHandler for OutletHandler {
+impl OutHandler for OutletHandler<'_> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     match self {
       | Self::Both(handler) => handler.on_pull(cx),

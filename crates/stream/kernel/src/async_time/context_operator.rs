@@ -33,6 +33,14 @@ pub(crate) trait ContextOperator<I, T>: Send {
   /// Fails when a callback of the user panicked; the element is dropped.
   fn push(&mut self, element: I) -> Result<ContextStep<T>, StreamError>;
 
+  /// Lets a panic of [`push`](Self::push) unwind instead of turning it into an `Err`, and returns
+  /// whether the operator can do so. The stage asks for it when every failure stops the stream.
+  ///
+  /// An operator that keeps a failure for a later demand always catches it itself.
+  fn let_panics_unwind(&mut self) -> bool {
+    false
+  }
+
   /// Forgets what `Supervision.Restart` resets. Most operators keep nothing that it resets.
   fn restart(&mut self) {}
 

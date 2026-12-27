@@ -90,7 +90,7 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
     Self::build(
       "scan",
       move || StreamError::catching(|| (zero.clone(), Some(zero.clone()))),
-      move |state, input| supervised(StreamError::catching(|| f(state, input).map(|()| (Some(state.clone()), false)))),
+      move |state, input| f(state, input).map(|()| (Some(state.clone()), false)).map_err(StreamError::from_error),
       |_| Ok(None),
       false,
     )
@@ -151,10 +151,7 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
       "fold",
       move || StreamError::catching(|| (zero.clone(), None)),
       move |state, input| {
-        supervised(StreamError::catching(|| {
-          f(state, input)?;
-          keep_going(state).map(|more| (None, !more))
-        }))
+        f(state, input).and_then(|()| keep_going(state)).map(|more| (None, !more)).map_err(StreamError::from_error)
       },
       |state| Ok(Some(state)),
       false,
@@ -190,7 +187,7 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
     Self::build(
       "statefulMap",
       move || supervised(StreamError::catching(&create)).map(|state| (state, None)),
-      move |state, input| supervised(StreamError::catching(|| f(state, input))).map(|value| (Some(value), false)),
+      move |state, input| f(state, input).map(|value| (Some(value), false)).map_err(StreamError::from_error),
       move |state| supervised(StreamError::catching(|| close(state))),
       true,
     )
@@ -208,12 +205,17 @@ impl<In: Send + 'static, Out: Send + 'static> AccumulateStage<In, Out> {
     let finish: Arc<Finish<S, Out>> = Arc::from(Box::new(finish) as Box<Finish<S, Out>>);
     let install: Box<Install> = Box::new(move |logic, decider| {
       logic.set_label(label);
+      // A stage that closes its state emits what the state left before it fails, so it handles the
+      // panic itself (`closeStateAndFail`, `Ops.scala:2482,2512-2516`).
+      let catches_panics = close_on_stop || !decider.is_stopping();
+      logic.set_silent_stop_on_push(!catches_panics);
       logic.set_in_out_handler(Box::new(Accumulator {
         state: None,
         seed: seed.clone(),
         advance: advance.clone(),
         finish: finish.clone(),
         close_on_stop,
+        catches_panics,
         decider,
         pending_failure: None,
       }));
@@ -244,7 +246,7 @@ impl<T: Send + 'static> AccumulateStage<T, T> {
       || Ok((None::<T>, None)),
       move |state, input| {
         match state {
-          | Some(value) => supervised(StreamError::catching(|| f(value, input)))?,
+          | Some(value) => f(value, input).map_err(StreamError::from_error)?,
           | None => *state = Some(input),
         }
         Ok((None, false))
@@ -284,6 +286,8 @@ struct Accumulator<In, S, Out> {
   advance: Arc<Advance<In, S, Out>>,
   finish: Arc<Finish<S, Out>>,
   close_on_stop: bool,
+  /// Whether a panic of `advance` is caught here. If not, the interpreter fails the stage.
+  catches_panics: bool,
   decider: SupervisionDecider,
   pending_failure: Option<(Out, StreamError)>,
 }
@@ -350,7 +354,12 @@ impl<In, S, Out: Send + 'static> Accumulator<In, S, Out> {
     let Some(state) = self.state.as_mut() else {
       return Err(StreamError::from_message("input without accumulator"));
     };
-    match (self.advance)(state, input) {
+    let advanced = if self.catches_panics {
+      StreamError::catching(|| (self.advance)(state, input)).unwrap_or_else(Err)
+    } else {
+      (self.advance)(state, input)
+    };
+    match advanced {
       | Ok((output, done)) => {
         if done {
           return self.complete(cx);
