@@ -41,6 +41,19 @@
 // The model checker writes out each definition at each use, and copies an argument to every place that reads
 // it. So a state that a definition returns gets a name before the next definition takes it.
 //
+// The invariant is proved by induction (#3212). `init` is every pool that `start` chooses from. Beside this file,
+// each `std_fork_join_handover_<part>_impl` takes one step from any arrangement that keeps the invariant, and one
+// file for all of it does not finish in time. `step` is the union of the groups below, so no action is left out:
+//
+// | group of actions | nobody looks | a look is under way |
+// |---|---|---|
+// | `poolStep` | `pool` | none, each asks for `isFree` |
+// | `summonStep` | `summon` | none, each asks for `isFree` |
+// | `callbackStep` | `callback` | `callback_in_look` |
+// | `pushStep` | `push` | `push_in_look` |
+// | `visitStep` | none, each asks for a look | `callback_in_look` |
+// | `settleStep` | none, it asks for a look | `settle_take` for `Take` and `Expire`, `settle_replace` for the rest |
+//
 // The actions from `submitAtRest` on are for the replay. Each is a run of the steps above in one order, up to
 // the point where all threads rest. The replay holds a lock to bring this order about on real threads.
 //
@@ -737,17 +750,22 @@ module std_fork_join_handover_impl {
   pure def startOf(busy: int, sleeping: int, streak: int, lifo: bool): State =
     poolOf(2, busy, sleeping, streak, false, lifo)
 
-  // fraktor-added: any arrangement that keeps `rulesKept`, with at most two tasks in each queue and two
-  // submissions of each kind from outside on their way. The check takes one step from here. So its answer holds
-  // for walks of any length within these numbers, races included. The numbers of the tasks are fixed, because no
-  // rule but the order of the claims depends on them. While a look is under way the counts at the gate are those
+  // fraktor-added: the state becomes `s`.
+  action become(s: State): bool = state' = s
+
+  // fraktor-added: `go` takes over from any arrangement that keeps `rulesKept`, with at most two tasks in each queue
+  // and two submissions of each kind from outside on their way. The proof takes one step from here. So its answer
+  // holds for walks of any length within these numbers, races included. The numbers of the tasks are fixed, because
+  // no rule but the order of the claims depends on them. While a look is under way the counts at the gate are those
   // of now, since every submission calls then and nobody reads them.
   //
-  // It is the only branch, and `start` is not one: the model checker would merge the two states, and then no
-  // longer know the tasks as constants. `everyStartKeepsTheRulesTest` covers the states of `start`. A choice that
-  // breaks a rule by itself stands for the nearest one that keeps it, so that a random walk finds a beginning.
-  // The choices that depend on others come last, because the simulator tries those again first.
-  action init: bool = {
+  // `lookers`, `lanesLeft`, `ends` and `errands` are what the look may be. A proof leaves out what its actions refuse,
+  // and the solver is much faster without it. A choice that breaks a rule by itself stands for the nearest one that
+  // keeps it, so that a random walk finds a beginning. The choices that depend on others come last, because the
+  // simulator tries those again first.
+  action arrange(
+    lookers: Set[int], lanesLeft: Set[Set[int]], ends: Set[bool], errands: Set[Errand], go: State => bool
+  ): bool = {
     nondet lifo = Set(false, true).oneOf()
     nondet closed = Set(false, true).oneOf()
     nondet tickets = ANY_TICKETS.powerset().oneOf()
@@ -757,10 +775,10 @@ module std_fork_join_handover_impl {
     nondet streaks = WORKERS.setOfMaps(0.to(contract::LOCAL_CLAIM_CAP)).oneOf()
     nondet passes = WORKERS.setOfMaps(0.to(contract::LOCAL_CLAIM_CAP)).oneOf()
     nondet turns = WORKERS.setOfMaps(0.to(4)).oneOf()
-    nondet looker = 0.to(4).oneOf()
-    nondet errand = Set(Take, Expire, Replace, Block).oneOf()
-    nondet unvisited = WORKERS.powerset().oneOf()
-    nondet outside = Set(false, true).oneOf()
+    nondet looker = lookers.oneOf()
+    nondet errand = errands.oneOf()
+    nondet unvisited = lanesLeft.oneOf()
+    nondet outside = ends.oneOf()
     nondet parallelism = Set(2, 3).oneOf()
     nondet signalled = 0.to(4).oneOf()
     nondet outsideCalls = 0.to(2).oneOf()
@@ -801,8 +819,24 @@ module std_fork_join_handover_impl {
       ...chosen,
       gate: { ...view, looking: looker != 0, full: if (looker == 0) view.full else full and mayBeFull },
     }
-    all { rulesKept(arrangement), state' = arrangement }
+    all { rulesKept(arrangement), go(arrangement) }
   }
+
+  // fraktor-added: any arrangement in which nobody holds the pool's lock. Then no rule and no action reads `look`, so one
+  // value stands for all.
+  action arrangeFree(go: State => bool): bool = arrange(Set(0), Set(Set()), Set(false), Set(Take), go)
+
+  // fraktor-added: any arrangement with a look under way.
+  action arrangeLook(go: State => bool): bool =
+    arrange(WORKERS, WORKERS.powerset(), Set(false, true), Set(Take, Expire, Replace, Block), go)
+
+  // fraktor-added: any arrangement with a look for one of `errands` that has gone through all queues. `settleLook`
+  // asks for that.
+  action arrangeSettle(errands: Set[Errand], go: State => bool): bool =
+    arrange(WORKERS, Set(Set()), Set(true), errands, go)
+
+  // fraktor-added: any arrangement, for the tests.
+  action anywhere: bool = any { arrangeFree(become), arrangeLook(become) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:50-58
   action start: bool = {
@@ -813,157 +847,233 @@ module std_fork_join_handover_impl {
     state' = { ...pool, expires: expires }
   }
 
+  // fraktor-added: the beginning of the model.
+  action init: bool = start
+
   // fraktor-added: a task from outside goes to its queue.
-  action submit: bool = all { state.tickets.size() < MAX_QUEUED, state' = pushed(state, 0) }
+  action submitFrom(s: State, go: State => bool): bool = all { s.tickets.size() < MAX_QUEUED, go(pushed(s, 0)) }
 
   // fraktor-added: a callback submits to its own pool.
-  action fork(w: int): bool = all {
-    state.tickets.size() < MAX_QUEUED,
-    Set(Running, Blocked).contains(state.workers.get(w).phase),
-    state.workers.get(w).call == NoCall,
-    state' = pushed(state, w),
+  action forkFrom(s: State, w: int, go: State => bool): bool = all {
+    s.tickets.size() < MAX_QUEUED,
+    Set(Running, Blocked).contains(s.workers.get(w).phase),
+    s.workers.get(w).call == NoCall,
+    go(pushed(s, w)),
   }
 
   // fraktor-added: a submission from outside gets the pool's lock.
-  action summonForOutside: bool = all {
-    isFree(state),
-    state.outsideCalls > 0,
-    state' = calledOutside(state, OwnQueue),
+  action summonForOutsideFrom(s: State, go: State => bool): bool = all {
+    isFree(s),
+    s.outsideCalls > 0,
+    go(calledOutside(s, OwnQueue)),
   }
 
   // fraktor-added: the same for one that has found a look under way.
-  action recountForOutside: bool = all {
-    isFree(state),
-    state.outsideRecounts > 0,
-    state' = calledOutside(state, AllQueues),
+  action recountForOutsideFrom(s: State, go: State => bool): bool = all {
+    isFree(s),
+    s.outsideRecounts > 0,
+    go(calledOutside(s, AllQueues)),
   }
 
   // fraktor-added: the submission of a callback gets the pool's lock.
-  action summonForCallback(w: int): bool = all {
-    isFree(state),
-    state.workers.get(w).call != NoCall,
-    state' = called(state, w),
+  action summonForCallbackFrom(s: State, w: int, go: State => bool): bool = all {
+    isFree(s),
+    s.workers.get(w).call != NoCall,
+    go(called(s, w)),
   }
 
   // fraktor-added: a callback returns, and its worker finds the next task without the pool's lock.
-  action claimNext(w: int): bool = all {
-    state.workers.get(w).phase == Running,
-    state.workers.get(w).call == NoCall,
-    not(state.gate.surplus),
-    state.tickets != Set(),
-    state' = claimed(state, w),
+  action claimNextFrom(s: State, w: int, go: State => bool): bool = all {
+    s.workers.get(w).phase == Running,
+    s.workers.get(w).call == NoCall,
+    not(s.gate.surplus),
+    s.tickets != Set(),
+    go(claimed(s, w)),
   }
 
   // fraktor-added: a callback returns, and its worker finds no task. One may arrive meanwhile.
-  action searchFails(w: int): bool = all {
-    state.workers.get(w).phase == Running,
-    state.workers.get(w).call == NoCall,
-    state' = moved(state, w, Searched),
+  action searchFailsFrom(s: State, w: int, go: State => bool): bool = all {
+    s.workers.get(w).phase == Running,
+    s.workers.get(w).call == NoCall,
+    go(moved(s, w, Searched)),
   }
 
   // fraktor-added: a callback panics.
-  action panicIn(w: int): bool = all {
-    state.workers.get(w).phase == Running,
-    state.workers.get(w).call == NoCall,
-    state' = moved(state, w, Panicked),
+  action panicInFrom(s: State, w: int, go: State => bool): bool = all {
+    s.workers.get(w).phase == Running,
+    s.workers.get(w).call == NoCall,
+    go(moved(s, w, Panicked)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/resources/reference.conf:501-514
-  action enterBlocking(w: int): bool = all {
-    state.workers.get(w).phase == Running,
-    state.workers.get(w).call == NoCall,
-    state' = { ...state, workers: state.workers.setBy(w, it => { ...it, phase: Entering }) },
+  action enterBlockingFrom(s: State, w: int, go: State => bool): bool = all {
+    s.workers.get(w).phase == Running,
+    s.workers.get(w).call == NoCall,
+    go({ ...s, workers: s.workers.setBy(w, it => { ...it, phase: Entering }) }),
   }
 
   // fraktor-added: a callback leaves its blocking section. The pool may have a worker too many then.
-  action leaveBlocking(w: int): bool = all {
-    isFree(state),
-    state.workers.get(w).phase == Blocked,
-    state.workers.get(w).call == NoCall,
-    state' = unblocked(state, w),
+  action leaveBlockingFrom(s: State, w: int, go: State => bool): bool = all {
+    isFree(s),
+    s.workers.get(w).phase == Blocked,
+    s.workers.get(w).call == NoCall,
+    go(unblocked(s, w)),
   }
 
   // fraktor-added: a thread that is on its way gets the pool's lock.
-  action openLook(w: int): bool = all {
-    isFree(state),
-    isComing(state, w),
-    state' = {
-      val errand = errandOf(state.workers.get(w).phase)
-      opened(state, w, errand)
-    },
+  action openLookFrom(s: State, w: int, go: State => bool): bool = all {
+    isFree(s),
+    isComing(s, w),
+    go({
+      val errand = errandOf(s.workers.get(w).phase)
+      opened(s, w, errand)
+    }),
   }
 
   // fraktor-added: a sleeping worker wakes for a signal, for the close, or because it is one too many.
-  action wake(w: int): bool = all {
-    isFree(state),
-    state.workers.get(w).phase == Asleep,
-    wakes(state),
-    state' = woken(state, w),
+  action wakeFrom(s: State, w: int, go: State => bool): bool = all {
+    isFree(s),
+    s.workers.get(w).phase == Asleep,
+    wakes(s),
+    go(woken(s, w)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinPoolConstants.scala:22
-  action expire(w: int): bool = all {
-    isFree(state),
-    state.workers.get(w).phase == Asleep,
-    not(wakes(state)),
-    state' = opened(state, w, Expire),
+  action expireFrom(s: State, w: int, go: State => bool): bool = all {
+    isFree(s),
+    s.workers.get(w).phase == Asleep,
+    not(wakes(s)),
+    go(opened(s, w, Expire)),
   }
 
   // fraktor-added: the look takes the lock of a lane.
-  action visitLane(w: int): bool = all {
-    not(isFree(state)),
-    state.look.lanes.contains(w),
-    state' = laneVisited(state, w),
+  action visitLaneFrom(s: State, w: int, go: State => bool): bool = all {
+    not(isFree(s)),
+    s.look.lanes.contains(w),
+    go(laneVisited(s, w)),
   }
 
   // fraktor-added: the look takes the lock of the outside queue.
-  action visitOutside: bool = all {
-    not(isFree(state)),
-    state.look.lanes == Set(),
-    not(state.look.outside),
-    state' = outsideVisited(state),
+  action visitOutsideFrom(s: State, go: State => bool): bool = all {
+    not(isFree(s)),
+    s.look.lanes == Set(),
+    not(s.look.outside),
+    go(outsideVisited(s)),
   }
 
   // fraktor-added: the look is over, and the pool's lock is free again. It is `settled`, with one branch for each
   // outcome, so that the model checker takes them one by one.
-  action settleLook: bool = all {
-    not(isFree(state)),
-    state.look.outside,
+  action settleLookFrom(s: State, go: State => bool): bool = all {
+    not(isFree(s)),
+    s.look.outside,
     any {
-      all { outcomeOf(state) == LooksAgain, state' = opened(state, state.look.worker, state.look.errand) },
-      all { outcomeOf(state) == HandsOn, state' = handedOn(state) },
-      all { outcomeOf(state) == Claims, state' = claimedAndSummoned(state) },
-      all { outcomeOf(state) == Leaves, state' = ended(state) },
-      all { outcomeOf(state) == Sleeps, state' = fellAsleep(state) },
-      all { outcomeOf(state) == Replaces, state' = replaced(state) },
-      all { outcomeOf(state) == Blocks, state' = blocked(state) },
+      all { outcomeOf(s) == LooksAgain, go(opened(s, s.look.worker, s.look.errand)) },
+      all { outcomeOf(s) == HandsOn, go(handedOn(s)) },
+      all { outcomeOf(s) == Claims, go(claimedAndSummoned(s)) },
+      all { outcomeOf(s) == Leaves, go(ended(s)) },
+      all { outcomeOf(s) == Sleeps, go(fellAsleep(s)) },
+      all { outcomeOf(s) == Replaces, go(replaced(s)) },
+      all { outcomeOf(s) == Blocks, go(blocked(s)) },
     },
   }
 
   // fraktor-added: the pool closes.
-  action close: bool = all { isFree(state), not(state.closed), state' = closedPool(state) }
+  action closeFrom(s: State, go: State => bool): bool = all { isFree(s), not(s.closed), go(closedPool(s)) }
+
+  // fraktor-added: a thread gets the pool's lock for a look or leaves a blocking section, or the pool closes.
+  action poolStep(s: State, w: int, go: State => bool): bool = any {
+    leaveBlockingFrom(s, w, go),
+    openLookFrom(s, w, go),
+    wakeFrom(s, w, go),
+    expireFrom(s, w, go),
+    closeFrom(s, go),
+  }
+
+  // fraktor-added: a submission gets the pool's lock.
+  action summonStep(s: State, w: int, go: State => bool): bool = any {
+    summonForOutsideFrom(s, go),
+    recountForOutsideFrom(s, go),
+    summonForCallbackFrom(s, w, go),
+  }
+
+  // fraktor-added: a callback ends, or begins to block. It needs no lock of the pool.
+  action callbackStep(s: State, w: int, go: State => bool): bool = any {
+    claimNextFrom(s, w, go),
+    searchFailsFrom(s, w, go),
+    panicInFrom(s, w, go),
+    enterBlockingFrom(s, w, go),
+  }
+
+  // fraktor-added: a task goes to a queue. It needs no lock of the pool.
+  action pushStep(s: State, w: int, go: State => bool): bool = any { submitFrom(s, go), forkFrom(s, w, go) }
+
+  // fraktor-added: the look goes on to the next queue.
+  action visitStep(s: State, w: int, go: State => bool): bool = any { visitLaneFrom(s, w, go), visitOutsideFrom(s, go) }
+
+  // fraktor-added: the look ends.
+  action settleStep(s: State, go: State => bool): bool = settleLookFrom(s, go)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action submit: bool = submitFrom(state, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action fork(w: int): bool = forkFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action summonForOutside: bool = summonForOutsideFrom(state, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action recountForOutside: bool = recountForOutsideFrom(state, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action summonForCallback(w: int): bool = summonForCallbackFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action claimNext(w: int): bool = claimNextFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action searchFails(w: int): bool = searchFailsFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action panicIn(w: int): bool = panicInFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action enterBlocking(w: int): bool = enterBlockingFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action leaveBlocking(w: int): bool = leaveBlockingFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action openLook(w: int): bool = openLookFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action wake(w: int): bool = wakeFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action expire(w: int): bool = expireFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action visitLane(w: int): bool = visitLaneFrom(state, w, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action visitOutside: bool = visitOutsideFrom(state, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action settleLook: bool = settleLookFrom(state, become)
+
+  // fraktor-added: the action of the model, for the runs below.
+  action close: bool = closeFrom(state, become)
 
   // fraktor-added: next-state relation of the model.
   action step: bool = {
     nondet w = WORKERS.oneOf()
     any {
-      submit,
-      fork(w),
-      summonForOutside,
-      recountForOutside,
-      summonForCallback(w),
-      claimNext(w),
-      searchFails(w),
-      panicIn(w),
-      enterBlocking(w),
-      leaveBlocking(w),
-      openLook(w),
-      wake(w),
-      expire(w),
-      visitLane(w),
-      visitOutside,
-      settleLook,
-      close,
+      poolStep(state, w, become),
+      summonStep(state, w, become),
+      callbackStep(state, w, become),
+      pushStep(state, w, become),
+      visitStep(state, w, become),
+      settleStep(state, become),
     }
   }
 
@@ -1400,7 +1510,7 @@ module std_fork_join_handover_impl {
   }
 
   // fraktor-added: the gate shows what the rules and the summons count one by one.
-  run viewIsMadeOfItsPartsTest = init.expect(viewOf(state) == {
+  run viewIsMadeOfItsPartsTest = anywhere.expect(viewOf(state) == {
     asleep: asleep(state),
     signalled: state.signalled,
     starting: count(state, Starting),
