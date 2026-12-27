@@ -47,6 +47,32 @@ main_module() {
       else empty end' "$ir"
 }
 
+# True when `quint-verify/<base>.json` registers `$spec` as a valid 1-step
+# `proof_part_of` spec whose parent exists, is distinct, is registered, and is
+# not itself a proof part (matching #3232 / #3236). Any malformed, missing,
+# chained, or non-1-step registration returns non-zero so the spec falls back
+# to the normal `run` requirement.
+is_proof_part() {
+  local spec=${1#./} base=$2 reg="quint-verify/$2.json" parent parent_base parent_reg
+  [ -f "$reg" ] || return 1
+  parent=$(jq -r --arg spec "$spec" '
+    if .spec == $spec
+      and (.proof_part_of | type == "string")
+      and (.proof_part_of | length > 0)
+      and .proof_part_of != $spec
+      and .max_steps == 1
+      and ((has("full_max_steps") | not) or .full_max_steps == 1)
+    then .proof_part_of else empty end' "$reg" 2>/dev/null) || return 1
+  [ -n "$parent" ] || return 1
+  [ -f "$parent" ] || return 1
+  parent_base=$(basename "$parent" .qnt)
+  parent_reg="quint-verify/$parent_base.json"
+  [ -f "$parent_reg" ] || return 1
+  jq -e --arg parent "$parent" '
+    .spec == $parent and ((has("proof_part_of") | not) or .proof_part_of == null)
+  ' "$parent_reg" >/dev/null 2>&1 || return 1
+}
+
 # Runs quint with stdout in the regular file $1, then copies it to the log.
 # Node writes to a pipe without blocking, and quint calls process.exit right
 # after printing, which drops whatever a full pipe has not taken yet (#2452).
@@ -151,6 +177,12 @@ check_definitions() {
     runs+=("$name")
     case $name in *Test) ;; *) bad+=("$name") ;; esac
   done < <(jq -r --arg m "$main" '.modules[] | select(.name == $m) | .declarations[] | select(.qualifier == "run") | .name' "$ir")
+  if is_proof_part "$spec" "$base"; then
+    [ ${#runs[@]} -eq 0 ] || fail "$spec" "proof_part_of module $main must define no run (found: ${runs[*]})" || return 1
+    lap "$dir" typecheck
+    echo "Proof part module $main: run-free per proof_part_of; skipping quint test."
+    return 0
+  fi
   [ ${#runs[@]} -gt 0 ] || fail "$spec" "module $main defines no run; every spec needs at least one" || return 1
   [ ${#bad[@]} -eq 0 ] || fail "$spec" "quint test skips these runs because their names do not end in Test: ${bad[*]}" || return 1
   lap "$dir" typecheck
@@ -300,7 +332,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 export quint samples
-export -f check_job check_spec check_definitions fail lap main_module now_ms quint_to
+export -f check_job check_spec check_definitions fail is_proof_part lap main_module now_ms quint_to
 
 # Give the pool and all its children one process group for signal cleanup.
 set -m

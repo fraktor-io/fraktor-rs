@@ -685,6 +685,99 @@ class QuintCheckSpecsTest(unittest.TestCase):
         self.assertIn("run --main=system_message_list", ok_renamed.stdout)
         self.assertNotIn("--main=system_message_list_induction", ok_renamed.stdout)
 
+    def test_valid_proof_part_skips_quint_test_while_invalid_and_normal_runless_specs_fail(self):
+        self.add_crate("crates/demo", pkg_name="fraktor-demo")
+        impl_dir = self.root / "crates" / "demo" / "specs" / "impl"
+        impl_dir.mkdir(parents=True, exist_ok=True)
+        reg_dir = self.root / "quint-verify"
+        reg_dir.mkdir(parents=True, exist_ok=True)
+
+        parent_spec = "crates/demo/specs/impl/parent_impl.qnt"
+        (self.root / parent_spec).write_text("// ok\n", encoding="utf-8")
+        (reg_dir / "parent_impl.json").write_text(
+            json.dumps({"spec": parent_spec, "main": "parent_impl", "max_steps": 5}),
+            encoding="utf-8",
+        )
+
+        # Action-only module (no `run`, not a pure library): fails normally, passes when registered as valid proof_part_of.
+        action_only = json.dumps([{"kind": "def", "name": "step", "qualifier": "action", "expr": {"kind": "bool"}}])
+
+        part_spec = "crates/demo/specs/impl/parent_part_impl.qnt"
+        (self.root / part_spec).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
+        (reg_dir / "parent_part_impl.json").write_text(
+            json.dumps({
+                "spec": part_spec,
+                "main": "parent_part_impl",
+                "proof_part_of": parent_spec,
+                "max_steps": 1,
+                "full_max_steps": 1,
+            }),
+            encoding="utf-8",
+        )
+
+        # Positive: valid proof_part_of skips `quint test` and still runs `quint typecheck` + `quint run`.
+        ok = self.check()
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+        groups = self.groups(ok.stdout)
+        self.assertIn("Proof part module parent_part_impl: run-free per proof_part_of; skipping quint test.", groups[part_spec])
+        self.assertNotIn(f"stdout test {part_spec}", groups[part_spec])
+        self.assertIn(f"stdout run {part_spec}", groups[part_spec])
+        self.assertEqual([name for name, _ in phase_times(groups[part_spec])], ["typecheck", "run"])
+
+        # Negative 1: a proof_part_of spec that defines a `run` is rejected.
+        bad_run_part = "crates/demo/specs/impl/bad_run_part_impl.qnt"
+        (self.root / bad_run_part).write_text("// ok\n", encoding="utf-8")
+        (reg_dir / "bad_run_part_impl.json").write_text(
+            json.dumps({
+                "spec": bad_run_part,
+                "main": "bad_run_part_impl",
+                "proof_part_of": parent_spec,
+                "max_steps": 1,
+            }),
+            encoding="utf-8",
+        )
+
+        # Negative 2: a normal spec with no `run` still fails.
+        normal_runless = "crates/demo/specs/impl/normal_runless_impl.qnt"
+        (self.root / normal_runless).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
+
+        # Negative 3: invalid proof_part_of registrations (missing parent, max_steps != 1, chained) fail with `defines no run`.
+        invalid_cases = {
+            "missing_parent_part_impl": {
+                "spec": "crates/demo/specs/impl/missing_parent_part_impl.qnt",
+                "main": "missing_parent_part_impl",
+                "proof_part_of": "crates/demo/specs/impl/no_such_parent_impl.qnt",
+                "max_steps": 1,
+            },
+            "bad_steps_part_impl": {
+                "spec": "crates/demo/specs/impl/bad_steps_part_impl.qnt",
+                "main": "bad_steps_part_impl",
+                "proof_part_of": parent_spec,
+                "max_steps": 2,
+            },
+            "chained_part_impl": {
+                "spec": "crates/demo/specs/impl/chained_part_impl.qnt",
+                "main": "chained_part_impl",
+                "proof_part_of": part_spec,
+                "max_steps": 1,
+            },
+        }
+        for stem, payload in invalid_cases.items():
+            (self.root / payload["spec"]).write_text(f"// declarations:{action_only}\n", encoding="utf-8")
+            (reg_dir / f"{stem}.json").write_text(json.dumps(payload), encoding="utf-8")
+
+        neg = self.check()
+        self.assertEqual(neg.returncode, 1, neg.stdout + neg.stderr)
+        neg_groups = self.groups(neg.stdout)
+        self.assertIn("proof_part_of module bad_run_part_impl must define no run", "\n".join(neg_groups[bad_run_part]))
+        self.assertIn("defines no run; every spec needs at least one", "\n".join(neg_groups[normal_runless]))
+        for payload in invalid_cases.values():
+            with self.subTest(spec=payload["spec"]):
+                self.assertIn(
+                    "defines no run; every spec needs at least one",
+                    "\n".join(neg_groups[payload["spec"]]),
+                )
+
     def wait_for(self, path):
         deadline = time.monotonic() + 10
         while not path.exists():
