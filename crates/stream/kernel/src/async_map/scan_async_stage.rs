@@ -44,8 +44,6 @@ type ScanFn<In, Out> = dyn Fn(Out, In) -> Result<StageFuture<Option<Out>>, Strea
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
-/// `ReactiveStreamsCompliance.ElementMustNotBeNullMsg`.
-const ELEMENT_MUST_NOT_BE_NULL: &str = "Element must not be null, rule 2.13";
 
 /// Which handlers the stage runs (`setHandlers`, `Ops.scala:488-506,551`).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -136,7 +134,7 @@ impl<In: Send + 'static, Out: Clone + Send + Sync + 'static> ScanCore<In, Out> {
         self.set_element_handled(true);
         outcome
       },
-      | Ok(None) => self.supervise(cx, StreamError::from_message(ELEMENT_MUST_NOT_BE_NULL)),
+      | Ok(None) => self.supervise(cx, StreamError::element_must_not_be_null()),
       | Err(error) => self.supervise(cx, error),
     }
   }

@@ -71,6 +71,12 @@ impl StreamError {
     Self::from_error(MessageStreamError::new(message))
   }
 
+  /// The failure of a `null` element (`ReactiveStreamsCompliance.elementMustNotBeNullException`).
+  #[must_use]
+  pub(crate) fn element_must_not_be_null() -> Self {
+    Self::from_message("Element must not be null, rule 2.13")
+  }
+
   /// Converts a caught panic payload (`ExecutionHost::catch`) into a `StreamError`.
   #[must_use]
   pub fn from_panic_payload(payload: Box<dyn Any + Send>) -> Self {
