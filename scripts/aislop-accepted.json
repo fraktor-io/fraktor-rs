@@ -368,48 +368,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/actor_system.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/actor_system.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/extension/id.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/extension/id.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/extension/id.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/pattern/status_reply.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/pattern/status_reply.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/remote/kernel/src/kernel/failure_detector/deadline_failure_detector.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
@@ -824,24 +782,6 @@
           "engine": "lint",
           "rule": "clippy/clippy::missing_panics_doc",
           "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/typed/src/context/actor_context.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/typed/src/context/ask_request.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/typed/src/context/pipe_to_self_request.rs",
           "message": "docs for function which may panic missing `# Panics` section"
         },
         {

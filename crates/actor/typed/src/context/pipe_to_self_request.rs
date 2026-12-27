@@ -60,6 +60,11 @@ impl<T: 'static> PipeToSelfRequest<T> {
   /// Erases `future`, whose result `map_result` adapts. A panic of `future`,
   /// or a refusal by its dispatcher, is a failure too: `map_result` gets
   /// [`PipedFailure::Panicked`].
+  ///
+  /// # Panics
+  ///
+  /// Never panics in practice: the adaptation only checks that the outcome has the
+  /// type that `future` was erased from, which always holds.
   pub fn new<V: Send + 'static, E: Send + 'static>(
     future: impl Future<Output = Result<V, E>> + Send + 'static,
     map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static,
