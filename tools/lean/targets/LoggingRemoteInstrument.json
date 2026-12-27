@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/remote/kernel-domain/src/logging_remote_instrument.rs",
+    "crates/remote/kernel-domain/src/logging_remote_instrument/payload_size_report.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/LoggingRemoteInstrument.lean",
+    "tools/lean/product/LoggingRemoteInstrument/*"
+  ],
+  "axioms_file": "product/LoggingRemoteInstrument/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/kernel-domain",
+    "start_from": "crate::logging_remote_instrument::payload_size_report::PayloadSizeReport::of",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LoggingRemoteInstrument.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/LoggingRemoteInstrument/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/LoggingRemoteInstrument/Funs.lean"
+      }
+    ]
+  }
+}

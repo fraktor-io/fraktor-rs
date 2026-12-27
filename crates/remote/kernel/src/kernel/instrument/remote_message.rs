@@ -16,8 +16,12 @@
 
 //! What an instrument is called for (`Codecs.scala:153-162,675-692`).
 
+use fraktor_remote_kernel_domain::system_message::ReplyKind;
+
 use crate::kernel::{
-  compression::CompressionMessage, handshake::HandshakeMessage, quarantine::Quarantined,
+  compression::{CompressionMessage, TableKind},
+  handshake::HandshakeMessage,
+  quarantine::Quarantined,
   system_message::SystemDeliveryMessage,
 };
 
@@ -34,4 +38,42 @@ pub enum RemoteMessage<'a, M> {
   Compression(&'a CompressionMessage),
   /// A system message with its sequence number, or its `Ack` or `Nack`.
   System(&'a SystemDeliveryMessage<M>),
+}
+
+impl<M> RemoteMessage<'_, M> {
+  /// The name of the class of the message (`clazz.getName`, `RemoteInstrument.scala:136-148`). The messages
+  /// of Artery itself have their Pekko names, and `user` names those of the user.
+  pub(super) fn class_name(&self, user: fn(&M) -> &'static str) -> &'static str {
+    match self {
+      | Self::User(message) => user(message),
+      | Self::Handshake(HandshakeMessage::Request(_)) => {
+        "org.apache.pekko.remote.artery.OutboundHandshake$HandshakeReq"
+      },
+      | Self::Handshake(HandshakeMessage::Response(_)) => {
+        "org.apache.pekko.remote.artery.OutboundHandshake$HandshakeRsp"
+      },
+      | Self::Quarantined(_) => "org.apache.pekko.remote.artery.Quarantined",
+      | Self::Compression(CompressionMessage::Advertisement { kind: TableKind::ActorRef, .. }) => {
+        "org.apache.pekko.remote.artery.compress.CompressionProtocol$ActorRefCompressionAdvertisement"
+      },
+      | Self::Compression(CompressionMessage::Ack { kind: TableKind::ActorRef, .. }) => {
+        "org.apache.pekko.remote.artery.compress.CompressionProtocol$ActorRefCompressionAdvertisementAck"
+      },
+      | Self::Compression(CompressionMessage::Advertisement { kind: TableKind::Manifest, .. }) => {
+        "org.apache.pekko.remote.artery.compress.CompressionProtocol$ClassManifestCompressionAdvertisement"
+      },
+      | Self::Compression(CompressionMessage::Ack { kind: TableKind::Manifest, .. }) => {
+        "org.apache.pekko.remote.artery.compress.CompressionProtocol$ClassManifestCompressionAdvertisementAck"
+      },
+      | Self::System(SystemDeliveryMessage::Envelope { .. }) => {
+        "org.apache.pekko.remote.artery.SystemMessageDelivery$SystemMessageEnvelope"
+      },
+      | Self::System(SystemDeliveryMessage::Reply { kind: ReplyKind::Ack, .. }) => {
+        "org.apache.pekko.remote.artery.SystemMessageDelivery$Ack"
+      },
+      | Self::System(SystemDeliveryMessage::Reply { kind: ReplyKind::Nack, .. }) => {
+        "org.apache.pekko.remote.artery.SystemMessageDelivery$Nack"
+      },
+    }
+  }
 }

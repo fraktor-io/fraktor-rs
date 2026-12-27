@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/logging_remote_instrument_contract.qnt",
+  "source": "crates/remote/kernel/tests/logging_remote_instrument/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "logging_remote_instrument_mbt_test",
+  "test": "logging_remote_instrument::replay::logging_remote_instrument_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

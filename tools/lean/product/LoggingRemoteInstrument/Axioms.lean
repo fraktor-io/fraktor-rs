@@ -1,0 +1,7 @@
+import LoggingRemoteInstrument
+
+#print axioms LoggingRemoteInstrument.Proofs.report_refines
+#print axioms LoggingRemoteInstrument.Proofs.silent_below_the_threshold
+#print axioms LoggingRemoteInstrument.Proofs.first_iff_no_maximum_and_threshold_reached
+#print axioms LoggingRemoteInstrument.Proofs.new_maximum_iff_above_the_known_one
+#print axioms LoggingRemoteInstrument.Proofs.silent_within_ten_percent

@@ -449,8 +449,9 @@ impl Message {
     self.payload.type_name()
   }
 
-  /// Returns the payload type name to use in dead letter logs.
-  pub(crate) fn unwrapped_type_name(&self) -> &'static str {
+  /// Returns the type name of the payload, or of the message inside a typed envelope. Logs name a
+  /// message by it, as Pekko names the class of a `WrappedMessage`'s message.
+  pub fn unwrapped_type_name(&self) -> &'static str {
     self.payload.unwrapped_type_name()
   }
 

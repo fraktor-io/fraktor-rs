@@ -1455,6 +1455,7 @@ pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::i
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::length(self) -> u32	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::new(id: InstrumentId, length: u32) -> Self	remote-instrument-entry
 pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::word(self) -> u32	remote-instrument-entry
+pub const fn fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::of(threshold: i32, known: Option<i32>, size: i32) -> Self	remote-payload-size-report
 pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::at(now_nanos: u64, last_used_nanos: u64, uid_state: RemoteUidState) -> Self	remote-idle-association
 pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::is_removable(self, remove_after_nanos: u64) -> bool	remote-idle-association
 pub const fn fraktor_remote_kernel_domain::outbound_stream::IdleAssociation::on_tick(self, stop_after_nanos: u64, quarantine_after_nanos: u64) -> IdleAction	remote-idle-association
@@ -2795,6 +2796,7 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
+pub enum fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport	remote-payload-size-report
 pub enum fraktor_remote_kernel_domain::outbound_stream::IdleAction	remote-idle-association
 pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundRestart	remote-outbound-stream-end
 pub enum fraktor_remote_kernel_domain::outbound_stream::OutboundStreamEnd	remote-outbound-stream-end
@@ -3653,6 +3655,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::log<A: fmt::D
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::new(event_stream: &EventStream, log_source: &str, log_class: LogClass) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::set_mdc(&mut self, mdc: Option<&Mdc>)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::warning_with_cause<C, A>(&self, cause: C, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + 'static, A: fmt::Display	stream-stage-error-log
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogPublisher::with_filter(event_stream: &EventStream, log_source: &str, log_class: LogClass, filter: Arc<dyn LoggingFilter>) -> Self	remote-logging-instrument
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::message(&self) -> &str	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerInitializationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::LoggerSpec::default_logger() -> Self	gap-actor-event
@@ -4326,6 +4329,7 @@ pub fn fraktor_actor_kernel::kernel::message::Message::new<M: Any + Send + Sync>
 pub fn fraktor_actor_kernel::kernel::message::Message::payload_type_name(&self) -> &'static str	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_erased_payload(self) -> Result<Box<dyn Any + Send>, Self>	message-owned-payload
 pub fn fraktor_actor_kernel::kernel::message::Message::try_into_inner<T: Any>(self) -> Result<T, Self>	gap-data-types
+pub fn fraktor_actor_kernel::kernel::message::Message::unwrapped_type_name(&self) -> &'static str	remote-logging-instrument
 pub fn fraktor_actor_kernel::kernel::message::Message::with_display<M: Any + Send + Sync + fmt::Display>(payload: M) -> Self	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::message_type_id(&self) -> TypeId	data-value
 pub fn fraktor_actor_kernel::kernel::message::MessageEnvelope::receive_timeout_type_id(&self) -> TypeId	data-value
@@ -6514,12 +6518,15 @@ pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::con
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::liveness_probe_interval(&self) -> Duration	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::instrument::InstrumentError::new(reason: impl Into<Cow<'static, str>>) -> Self	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::LoggingRemoteInstrument::new(system: &ActorSystem, log_frame_size_exceeding: usize, user_class: fn (&M) -> &'static str) -> Self	remote-logging-instrument
+pub fn fraktor_remote_kernel::kernel::instrument::LoggingRemoteInstrument::user_class(message: &Message) -> &'static str	remote-logging-instrument
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::identifier(&self) -> InstrumentId	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration) -> Result<(), InstrumentError>	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::read_metadata(&mut self, message: &InstrumentedMessage<'_, M>, frame: &[u8]) -> Result<(), InstrumentError>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::serialization_timing_enabled(&self) -> bool	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstrument::write_metadata(&mut self, message: &InstrumentedMessage<'_, M>, write: &mut dyn FnMut(&[u8])) -> Result<(), InstrumentError>	remote-instruments
+pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::create(system: &ActorSystem, settings: &ArterySettings, mut configured: Vec<Box<dyn RemoteInstrument<M>>>, user_class: fn (&M) -> &'static str, clock: impl RemoteClockPort + Send + 'static) -> Self where M: 'static	remote-logging-instrument
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::deserialize(&mut self, message: &InstrumentedMessage<'_, M>, mut entries: MetadataEntries<'_>)	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_received(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sent(&mut self, message: &InstrumentedMessage<'_, M>, size: usize, time: Duration)	remote-instrument-hooks
@@ -10466,6 +10473,9 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::Read	remote-instrument-entry
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipEntry	remote-instrument-entry
 pub fraktor_remote_kernel_domain::instrument_metadata::EntryMatch::SkipLocal	remote-instrument-entry
+pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::First { maximum: i32 }	remote-payload-size-report
+pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::NewMaximum { maximum: i32 }	remote-payload-size-report
+pub fraktor_remote_kernel_domain::logging_remote_instrument::PayloadSizeReport::Silent	remote-payload-size-report
 pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Nothing	remote-idle-association
 pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::Quarantine	remote-idle-association
 pub fraktor_remote_kernel_domain::outbound_stream::IdleAction::StopStreams	remote-idle-association
@@ -11453,6 +11463,7 @@ pub mod fraktor_remote_kernel_domain::flush	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
+pub mod fraktor_remote_kernel_domain::logging_remote_instrument	namespace
 pub mod fraktor_remote_kernel_domain::outbound_stream	namespace
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
 pub mod fraktor_remote_kernel_domain::remote_daemon	namespace
@@ -12385,6 +12396,7 @@ pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-valu
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel::kernel::instrument::InstrumentError	data-value
 pub struct fraktor_remote_kernel::kernel::instrument::InstrumentedMessage<'a, M>	data-value
+pub struct fraktor_remote_kernel::kernel::instrument::LoggingRemoteInstrument<M>	remote-logging-instrument
 pub struct fraktor_remote_kernel::kernel::instrument::MetadataEntries<'a>	data-value
 pub struct fraktor_remote_kernel::kernel::instrument::RemoteInstruments<M>	data-value
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter<M>	remote-large-message-stream

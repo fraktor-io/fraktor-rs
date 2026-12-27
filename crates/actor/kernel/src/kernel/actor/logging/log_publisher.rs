@@ -119,8 +119,9 @@ impl LogPublisher {
   ///
   /// Mirrors `new BusLogging(eventStream, logSource, logClass, logFilter)`,
   /// which `ActorSystemImpl` makes for its own `log`
-  /// (`ActorSystem.scala:991-994`).
-  pub(crate) fn with_filter(
+  /// (`ActorSystem.scala:991-994`). `Logging(system, source)` passes the filter of
+  /// the system, which [`EventStream::logging_filter`] returns.
+  pub fn with_filter(
     event_stream: &EventStream,
     log_source: &str,
     log_class: LogClass,
