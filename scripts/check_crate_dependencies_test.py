@@ -585,6 +585,22 @@ class CrateDependenciesTest(unittest.TestCase):
             violations(metadata), ["fraktor-stream-adaptor-deflate depends on fraktor-stream-kernel (normal)"]
         )
 
+    def test_typed_streams_use_the_domain_and_replay_traces_only_in_tests(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        metadata = workspace(adaptor)
+        typed = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream-typed")
+        typed["dependencies"].append({"name": "fraktor-stream-kernel-domain", "kind": None})
+        replay = {"name": "fraktor-testkit-itf", "kind": "dev"}
+        typed["dependencies"].append(replay)
+        self.assertEqual(violations(metadata), [])
+        for kind in (None, "build"):
+            with self.subTest(kind=kind):
+                replay["kind"] = kind
+                self.assertEqual(
+                    violations(metadata),
+                    [f"fraktor-stream-typed depends on fraktor-testkit-itf ({kind or 'normal'})"],
+                )
+
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         for target in ("fraktor-stream-testkit", "fraktor-testkit-pbt"):

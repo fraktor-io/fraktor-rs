@@ -667,6 +667,7 @@ fn replay(run: &str) -> Result<usize, String> {
 }
 
 #[test]
+#[ignore = "run with the Quint replay suite"]
 fn stream_typed_actor_source_sink_replays_all_positive_traces() {
   let runs = [
     ("actorSourceDrainAndAckTest", 7),
@@ -690,6 +691,7 @@ fn stream_typed_actor_source_sink_replays_all_positive_traces() {
 }
 
 #[test]
+#[ignore = "run with the Quint replay suite"]
 fn stream_typed_actor_source_sink_rejects_each_mutant() {
   let mutants = [
     ("bugSourceLeakActorAfterCancelTest", "step 3 Cancel.sourceActorAlive: expected true, got false"),
