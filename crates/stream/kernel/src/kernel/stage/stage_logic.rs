@@ -55,6 +55,13 @@ pub(crate) type StagePartsMut<'a> = (
   &'a mut StageAsync,
 );
 
+/// The handlers of a stage, borrowed apart from the rest of it.
+struct StageHandlersMut<'a> {
+  in_out: Option<&'a mut (dyn InOutHandler + 'static)>,
+  inlets: &'a mut [Option<Box<dyn InHandler>>],
+  outlets: &'a mut [Option<Box<dyn OutHandler>>],
+}
+
 /// Holds handlers, connection indices, deferred emit queues, and lifecycle state for one stage.
 pub struct StageLogic {
   label: Option<Cow<'static, str>>,
@@ -68,6 +75,10 @@ pub struct StageLogic {
   in_handlers: PortSlots<Option<Box<dyn InHandler>>>,
   out_handlers: PortSlots<Option<Box<dyn OutHandler>>>,
   in_out_handler: Option<Box<dyn InOutHandler>>,
+  /// Whether a panic of `on_push` can only come from a supervised function whose decider stops.
+  silent_stop_on_push: bool,
+  /// The same for `on_pull`.
+  silent_stop_on_pull: bool,
   emitting: PortSlots<EmittingLifecycleState>,
   emit_heads: PortSlots<Option<Box<dyn Any + Send>>>,
   emit_iters: PortSlots<VecDeque<EmitIter>>,
@@ -104,6 +115,8 @@ impl StageLogic {
       in_handlers: PortSlots::from_fn(inlets, |_| None),
       out_handlers: PortSlots::from_fn(outlets, |_| None),
       in_out_handler: None,
+      silent_stop_on_push: false,
+      silent_stop_on_pull: false,
       emitting: PortSlots::from_fn(outlets, |_| EmittingLifecycleState::new()),
       emit_heads: PortSlots::from_fn(outlets, |_| None),
       emit_iters: PortSlots::from_fn(outlets, |_| VecDeque::new()),
@@ -267,6 +280,7 @@ impl StageLogic {
     self.deferred_cancels.iter().filter(|d| d.is_pending()).map(|d| InletId::new(d.inlet())).collect()
   }
 
+  #[inline]
   pub(crate) fn is_inlet_cancel_deferred(&self, index: usize) -> bool {
     self.deferred_cancels.iter().any(|d| d.inlet() == index && d.is_pending())
   }
@@ -295,6 +309,29 @@ impl StageLogic {
   pub fn set_in_out_handler(&mut self, handler: Box<dyn InOutHandler>) {
     debug_assert!(self.in_connections.len() == 1 && self.out_connections.len() == 1);
     self.in_out_handler = Some(handler);
+  }
+
+  /// Makes a panic of `on_push` fail the stage without a log, as Pekko does for a supervised
+  /// function under `Supervision.Stop` (`Ops.scala:73-81`).
+  ///
+  /// Only a stage whose `on_push` calls such a function outside `StreamError::catching`, with a
+  /// decider that [always stops](SupervisionDecider::is_stopping), sets this.
+  pub(crate) fn set_silent_stop_on_push(&mut self, silent: bool) {
+    self.silent_stop_on_push = silent;
+  }
+
+  /// Like [`set_silent_stop_on_push`](Self::set_silent_stop_on_push), for `on_pull`
+  /// (`IteratorSource.scala:44-86`).
+  pub(crate) fn set_silent_stop_on_pull(&mut self, silent: bool) {
+    self.silent_stop_on_pull = silent;
+  }
+
+  pub(crate) const fn silent_stop_on_push(&self) -> bool {
+    self.silent_stop_on_push
+  }
+
+  pub(crate) const fn silent_stop_on_pull(&self) -> bool {
+    self.silent_stop_on_pull
   }
 
   /// Returns whether inlet `index` currently has an installed handler.
@@ -351,6 +388,11 @@ impl StageLogic {
     if let Some(hook) = &self.on_boundary_flush {
       hook();
     }
+  }
+
+  /// Returns whether this stage is an output boundary with a batch to flush.
+  pub(crate) const fn has_boundary_flush(&self) -> bool {
+    self.on_boundary_flush.is_some()
   }
 
   /// Registers the abrupt-termination handler of an input boundary stage
@@ -417,17 +459,65 @@ impl StageLogic {
   }
 
   pub(crate) fn split_parts_mut(&mut self) -> StagePartsMut<'_> {
-    (
-      &self.in_connections,
-      &self.out_connections,
+    self.split_handlers_and_parts_mut().1
+  }
+
+  /// Borrows the handler of inlet `index` beside the parts that its context changes.
+  ///
+  /// The handler stays in the stage, so the stage can still run its `post_stop` after a panic
+  /// unwound out of it.
+  pub(crate) fn split_in_handler_and_parts_mut(
+    &mut self,
+    index: usize,
+  ) -> Option<(InletHandler<'_>, StagePartsMut<'_>)> {
+    let (handlers, parts) = self.split_handlers_and_parts_mut();
+    let handler = match handlers.in_out {
+      | Some(handler) if index == 0 => InletHandler::Both(handler),
+      | _ => InletHandler::Own(handlers.inlets[index].as_deref_mut()?),
+    };
+    Some((handler, parts))
+  }
+
+  /// Like [`split_in_handler_and_parts_mut`](Self::split_in_handler_and_parts_mut), for outlet `index`.
+  pub(crate) fn split_out_handler_and_parts_mut(
+    &mut self,
+    index: usize,
+  ) -> Option<(OutletHandler<'_>, StagePartsMut<'_>)> {
+    let (handlers, parts) = self.split_handlers_and_parts_mut();
+    let handler = match handlers.in_out {
+      | Some(handler) if index == 0 => OutletHandler::Both(handler),
+      | _ => OutletHandler::Own(handlers.outlets[index].as_deref_mut()?),
+    };
+    Some((handler, parts))
+  }
+
+  /// Borrows the handler of both ports, if the stage has one, beside the parts that its context changes.
+  pub(crate) fn split_in_out_handler_and_parts_mut(
+    &mut self,
+  ) -> (Option<&mut (dyn InOutHandler + 'static)>, StagePartsMut<'_>) {
+    let (handlers, parts) = self.split_handlers_and_parts_mut();
+    (handlers.in_out, parts)
+  }
+
+  #[inline]
+  fn split_handlers_and_parts_mut(&mut self) -> (StageHandlersMut<'_>, StagePartsMut<'_>) {
+    let handlers = StageHandlersMut {
+      in_out: self.in_out_handler.as_deref_mut(),
+      inlets: &mut self.in_handlers,
+      outlets: &mut self.out_handlers,
+    };
+    let parts = (
+      &*self.in_connections,
+      &*self.out_connections,
       &mut self.shutdown,
-      &mut self.emitting,
-      &mut self.emit_heads,
-      &mut self.emit_iters,
+      &mut *self.emitting,
+      &mut *self.emit_heads,
+      &mut *self.emit_iters,
       self.cancellation_strategy,
       &mut self.deferred_cancels,
       &mut self.async_parts,
-    )
+    );
+    (handlers, parts)
   }
 
   pub(crate) fn shutdown_mut(&mut self) -> &mut ShutdownCounter {
@@ -436,56 +526,6 @@ impl StageLogic {
 
   pub(crate) fn has_pending_emit(&self, out_idx: usize) -> bool {
     self.emit_heads[out_idx].is_some()
-  }
-
-  pub(crate) fn take_in_out_handler(&mut self) -> Option<Box<dyn InOutHandler>> {
-    self.in_out_handler.take()
-  }
-
-  pub(crate) fn restore_in_out_handler(&mut self, handler: Box<dyn InOutHandler>) {
-    if self.in_out_handler.is_none() {
-      self.in_out_handler = Some(handler);
-    }
-  }
-
-  pub(crate) fn take_in_handler(&mut self, index: usize) -> Option<InletHandler> {
-    if index == 0 {
-      if let Some(handler) = self.take_in_out_handler() {
-        return Some(InletHandler::Both(handler));
-      }
-    }
-    self.in_handlers[index].take().map(InletHandler::Own)
-  }
-
-  pub(crate) fn restore_in_handler(&mut self, index: usize, handler: InletHandler) {
-    match handler {
-      | InletHandler::Both(handler) => self.restore_in_out_handler(handler),
-      | InletHandler::Own(handler) => {
-        if self.in_handlers[index].is_none() {
-          self.in_handlers[index] = Some(handler);
-        }
-      },
-    }
-  }
-
-  pub(crate) fn take_out_handler(&mut self, index: usize) -> Option<OutletHandler> {
-    if index == 0 {
-      if let Some(handler) = self.take_in_out_handler() {
-        return Some(OutletHandler::Both(handler));
-      }
-    }
-    self.out_handlers[index].take().map(OutletHandler::Own)
-  }
-
-  pub(crate) fn restore_out_handler(&mut self, index: usize, handler: OutletHandler) {
-    match handler {
-      | OutletHandler::Both(handler) => self.restore_in_out_handler(handler),
-      | OutletHandler::Own(handler) => {
-        if self.out_handlers[index].is_none() {
-          self.out_handlers[index] = Some(handler);
-        }
-      },
-    }
   }
 
   pub(crate) fn take_pre_start(&mut self) -> Option<PreStartHook> {

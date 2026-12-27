@@ -35,12 +35,13 @@ type BoxedSameKeyFn<O> = Box<dyn Fn(&O, &O) -> bool + Send + Sync>;
 struct EachPair<G, F> {
   make: Arc<G>,
   step: F,
+  catches_panics: bool,
 }
 
 impl<G: Fn() -> F, F> EachPair<G, F> {
   fn new(make: Arc<G>) -> Self {
     let step = make();
-    Self { make, step }
+    Self { make, step, catches_panics: true }
   }
 }
 
@@ -50,7 +51,16 @@ where
   F: FnMut(O, C) -> ContextStep<T> + Send,
 {
   fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<T>, StreamError> {
-    StreamError::catching(|| (self.step)(element, context))
+    if self.catches_panics {
+      StreamError::catching(|| (self.step)(element, context))
+    } else {
+      Ok((self.step)(element, context))
+    }
+  }
+
+  fn let_panics_unwind(&mut self) -> bool {
+    self.catches_panics = false;
+    true
   }
 
   // `LimitWeighted` starts its budget again (`Ops.scala:874-876`), and `DropRepeated` forgets the last

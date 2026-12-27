@@ -21,26 +21,51 @@ use core::error::Error;
 
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
-use super::{FlowStage, PullUpstreamOutHandler, TypedFlowStage};
+use super::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
 };
 
-type MapFn<In, Out> = Arc<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>;
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+
+/// The function of the user, without a catch of its own.
+enum MapKind<In, Out> {
+  Plain(Arc<dyn Fn(In) -> Out + Send + Sync>),
+  Fallible(Arc<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync>),
+}
+
+impl<In, Out> Clone for MapKind<In, Out> {
+  fn clone(&self) -> Self {
+    match self {
+      | Self::Plain(f) => Self::Plain(f.clone()),
+      | Self::Fallible(f) => Self::Fallible(f.clone()),
+    }
+  }
+}
+
+impl<In, Out> MapKind<In, Out> {
+  fn apply(&self, elem: In) -> Result<Out, StreamError> {
+    match self {
+      | Self::Plain(f) => Ok(f(elem)),
+      | Self::Fallible(f) => f(elem),
+    }
+  }
+}
 
 /// Reusable operator that applies a function to each element; failures go through the supervision
 /// decider.
 ///
-/// `new` keeps the Pekko signature and routes panics through `ExecutionHost::catch`;
+/// `new` keeps the Pekko signature and routes panics to the decider;
 /// `try_new` routes `Err` through the same decider path on every host.
 pub struct MapStage<In, Out> {
-  f: MapFn<In, Out>,
+  f: MapKind<In, Out>,
   attributes: Attributes,
 }
 
@@ -54,9 +79,8 @@ impl<In: Send + 'static, Out: Send + 'static> MapStage<In, Out> {
   /// Creates a reusable `map` operator (`Flow.map`).
   #[must_use]
   pub fn new(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self {
-    let boxed: Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync> =
-      Box::new(move |elem| StreamError::catching(|| f(elem)));
-    Self { f: Arc::from(boxed), attributes: Attributes::none() }
+    let boxed: Box<dyn Fn(In) -> Out + Send + Sync> = Box::new(f);
+    Self { f: MapKind::Plain(Arc::from(boxed)), attributes: Attributes::none() }
   }
 
   /// Creates a reusable `try_map` operator whose `Err` is supervised like a thrown exception.
@@ -66,12 +90,8 @@ impl<In: Send + 'static, Out: Send + 'static> MapStage<In, Out> {
     E: Error + Send + Sync + 'static,
   {
     let boxed: Box<dyn Fn(In) -> Result<Out, StreamError> + Send + Sync> =
-      Box::new(move |elem| match StreamError::catching(|| f(elem)) {
-        | Ok(Ok(value)) => Ok(value),
-        | Ok(Err(error)) => Err(StreamError::from_error(error)),
-        | Err(panic) => Err(panic),
-      });
-    Self { f: Arc::from(boxed), attributes: Attributes::none() }
+      Box::new(move |elem| f(elem).map_err(StreamError::from_error));
+    Self { f: MapKind::Fallible(Arc::from(boxed)), attributes: Attributes::none() }
   }
 
   /// Adds `attributes` (for example a supervision strategy) to this operator.
@@ -82,26 +102,37 @@ impl<In: Send + 'static, Out: Send + 'static> MapStage<In, Out> {
   }
 }
 
-struct MapInHandler<In, Out> {
-  f: MapFn<In, Out>,
+struct MapHandler<In, Out> {
+  f: MapKind<In, Out>,
   decider: SupervisionDecider,
+  /// False when the decider always stops: then a panic goes to the interpreter, which fails the stage.
+  catches_panics: bool,
 }
 
-impl<In: Send + 'static, Out: Send + 'static> InHandler for MapInHandler<In, Out> {
+impl<In: Send + 'static, Out: Send + 'static> InOutHandler for MapHandler<In, Out> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<In>(InletId::new(0))?;
-    match (self.f)(elem) {
-      | Ok(value) => cx.push(OutletId::new(0), value).map_err(StreamError::from_protocol),
+    let elem = cx.grab::<In>(IN)?;
+    let mapped = if self.catches_panics {
+      StreamError::catching(|| self.f.apply(elem)).unwrap_or_else(Err)
+    } else {
+      self.f.apply(elem)
+    };
+    match mapped {
+      | Ok(value) => cx.push(OUT, value).map_err(StreamError::from_protocol),
       | Err(error) => match self.decider.resolve_outcome(&error) {
         | SupervisionOutcome::FailStage => {
           cx.fail_stage(error);
           Ok(())
         },
         | SupervisionOutcome::DropAndPull | SupervisionOutcome::ResetAndPull => {
-          cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+          cx.pull(IN).map_err(StreamError::from_protocol)
         },
       },
     }
+  }
+
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(IN).map_err(StreamError::from_protocol)
   }
 }
 
@@ -125,8 +156,9 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for MapStage<In, Out> {
     logic.set_label("map");
     logic.set_supervision_decider(decider.clone());
     logic.set_attributes(&effective);
-    logic.set_in_handler(0, Box::new(MapInHandler { f: self.f.clone(), decider }));
-    logic.set_out_handler(0, Box::new(PullUpstreamOutHandler));
+    let catches_panics = !decider.is_stopping();
+    logic.set_silent_stop_on_push(!catches_panics);
+    logic.set_in_out_handler(Box::new(MapHandler { f: self.f.clone(), decider, catches_panics }));
     Ok((logic, NotUsed))
   }
 }

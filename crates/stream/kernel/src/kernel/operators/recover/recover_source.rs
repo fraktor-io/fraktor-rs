@@ -185,6 +185,23 @@ struct IterOutHandler<T> {
   factory: ResultIterFactory<T>,
   iter: Option<ResultIter<T>>,
   decider: SupervisionDecider,
+  /// False when the decider always stops: then a panic goes to the interpreter, which fails the stage.
+  catches_panics: bool,
+}
+
+impl<T> IterOutHandler<T> {
+  fn new(factory: ResultIterFactory<T>, decider: SupervisionDecider) -> Self {
+    let catches_panics = !decider.is_stopping();
+    Self { factory, iter: None, decider, catches_panics }
+  }
+
+  fn supervised<R>(catches_panics: bool, call: impl FnOnce() -> R) -> Result<R, StreamError> {
+    if catches_panics {
+      StreamError::catching(call)
+    } else {
+      Ok(call())
+    }
+  }
 }
 
 impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
@@ -192,7 +209,7 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
     let mut retried = false;
     loop {
       if self.iter.is_none() {
-        match StreamError::catching(|| (self.factory)()) {
+        match Self::supervised(self.catches_panics, || (self.factory)()) {
           | Ok(iter) => self.iter = Some(iter),
           | Err(err) => {
             if retried {
@@ -219,7 +236,7 @@ impl<T: Send + 'static> OutHandler for IterOutHandler<T> {
       let Some(iter) = self.iter.as_mut() else {
         continue;
       };
-      match StreamError::catching(|| iter.next()) {
+      match Self::supervised(self.catches_panics, || iter.next()) {
         | Ok(Some(Ok(element))) => {
           cx.push(OutletId::new(0), element).map_err(StreamError::from_protocol)?;
           // A hint is optional. A failed probe leaves exhaustion unknown until the next pull.
@@ -305,10 +322,12 @@ impl<T: Send + 'static> SourceStage for RecoverSource<T> {
         let factory = factory.clone();
         let boxed: BoxedResultIterFactory<T> = Box::new(move || Box::new(factory().map(Ok)) as ResultIter<T>);
         let result_factory: ResultIterFactory<T> = Arc::from(boxed);
-        logic.set_out_handler(0, Box::new(IterOutHandler { factory: result_factory, iter: None, decider }));
+        logic.set_silent_stop_on_pull(decider.is_stopping());
+        logic.set_out_handler(0, Box::new(IterOutHandler::new(result_factory, decider)));
       },
       | BlueprintKind::Switched(factory) => {
-        logic.set_out_handler(0, Box::new(IterOutHandler { factory: factory.clone(), iter: None, decider }));
+        logic.set_silent_stop_on_pull(decider.is_stopping());
+        logic.set_out_handler(0, Box::new(IterOutHandler::new(factory.clone(), decider)));
       },
     }
     Ok((logic, NotUsed))

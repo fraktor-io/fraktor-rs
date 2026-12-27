@@ -148,12 +148,14 @@ where
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let decider = cx.inherited().supervision_decider();
-    let handler =
-      ContextHandler::<Op, I, T> { operator: (self.make)(), decider: decider.clone(), _elements: PhantomData };
+    let mut operator = (self.make)();
+    let silent_stop = decider.is_stopping() && operator.let_panics_unwind();
+    let handler = ContextHandler::<Op, I, T> { operator, decider: decider.clone(), _elements: PhantomData };
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label(self.name);
     logic.set_supervision_decider(decider);
     logic.set_attributes(cx.inherited());
+    logic.set_silent_stop_on_push(silent_stop);
     logic.set_in_out_handler(Box::new(handler));
     Ok((logic, NotUsed))
   }
