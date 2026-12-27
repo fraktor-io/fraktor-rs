@@ -429,6 +429,14 @@ name = "stream_custom_graph_stage_sample"
 path = "examples/stream/classic/stream_custom_graph_stage_sample.rs"
 
 [[example]]
+name = "stream_graph_dsl"
+path = "examples/stream/classic/stream_graph_dsl.rs"
+
+[[example]]
+name = "stream_kill_switch_hub"
+path = "examples/stream/classic/stream_kill_switch_hub.rs"
+
+[[example]]
 name = "stream_linear_operators_cookbook"
 path = "examples/stream/classic/stream_linear_operators_cookbook.rs"
 

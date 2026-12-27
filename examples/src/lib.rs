@@ -41,6 +41,12 @@ pub mod coordination_lease;
 pub mod edge_gateway_lifecycle;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod stream_collecting_subscriber;
+#[cfg(feature = "std")]
+pub mod stream_graph_dsl;
+#[cfg(feature = "std")]
+pub mod stream_kill_switch_hub;
+#[cfg(feature = "std")]
 pub mod stream_linear_operators_cookbook;
 #[cfg(feature = "std")]
 pub mod stream_supervision_error_handling;

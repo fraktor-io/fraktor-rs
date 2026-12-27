@@ -1,0 +1,6 @@
+broadcast and merge: [31, 31, 32, 32, 33, 33, 34, 34, 35, 35, 36, 36, 37, 37, 38, 38, 39, 39, 40, 40]
+completed: true
+materialized: ("top", "bottom")
+top: items=[2] completed
+bottom: items=[2] completed
+zip without a downstream: UnwiredPort

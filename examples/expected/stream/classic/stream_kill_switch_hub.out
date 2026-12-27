@@ -1,0 +1,16 @@
+unique before shutdown: items=[1, 2] running
+unique after shutdown: items=[1, 2] completed
+unique after abort: items=[1] failed: boom!
+shared after shutdown, first: items=[1, 2] completed
+shared after shutdown, second: items=[1] completed
+shared after abort, first: items=[1] failed: boom!
+shared after abort, second: items=[1] failed: boom!
+merge hub: ["Hello!", "Hub!"]
+merge hub still running: true
+broadcast hub, slow: items=[1] running
+broadcast hub, fast: items=[1, 2, 3, 4] running
+broadcast hub, slow after 3 more: items=[1, 2, 3, 4] running
+broadcast hub, fast after 3 more: items=[1, 2, 3, 4, 5, 6, 7, 8] running
+publish-subscribe, left early: items=["Hello world!"] completed
+publish-subscribe, stayed: items=["Hello world!", "Bye!"] running
+publish-subscribe, joined late: items=["Bye!"] running
