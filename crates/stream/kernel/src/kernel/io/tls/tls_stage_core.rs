@@ -24,7 +24,7 @@ use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::tls::{
-  RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput,
+  TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput, TlsUnwrapHandshake, TlsUnwrapStatus,
 };
 use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession};
 use fraktor_stream_port::PortIoError;
@@ -593,7 +593,8 @@ impl TlsStageCore {
       },
     };
     self.unread = source.get(result.bytes_consumed..).map_or_else(Vec::new, <[u8]>::to_vec);
-    self.unread_incomplete = leaves_incomplete_record(&result, &self.unread);
+    self.unread_incomplete =
+      unwrap_status(result.status).leaves_incomplete_record(unwrap_handshake(result.handshake_status), &self.unread);
     let progressed = result.bytes_consumed > 0 || result.bytes_produced > 0;
     match (result.status, result.handshake_status) {
       | (TlsEngineStatus::Closed, _) => {
@@ -715,23 +716,23 @@ impl TlsStageCore {
   }
 }
 
-/// Whether an unwrap leaves only the start of a record. Pekko unwraps the rest of its buffer at once and hears
-/// `BUFFER_UNDERFLOW`, but puts the rest back unread behind `NEED_WRAP` and `FINISHED` (`doUnwrap`,
-/// `TlsGraphStage.scala:512-548`).
-fn leaves_incomplete_record(result: &TlsEngineResult, unread: &[u8]) -> bool {
-  match (result.status, result.handshake_status) {
-    | (TlsEngineStatus::BufferUnderflow, _) => true,
-    | (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap | TlsHandshakeStatus::Finished) => false,
-    | (TlsEngineStatus::Ok, _) => !holds_complete_record(unread),
-    | (TlsEngineStatus::Closed | TlsEngineStatus::BufferOverflow, _) => false,
+/// The status of an unwrap in the words of the domain.
+const fn unwrap_status(status: TlsEngineStatus) -> TlsUnwrapStatus {
+  match status {
+    | TlsEngineStatus::Ok => TlsUnwrapStatus::Ok,
+    | TlsEngineStatus::BufferOverflow => TlsUnwrapStatus::BufferOverflow,
+    | TlsEngineStatus::BufferUnderflow => TlsUnwrapStatus::BufferUnderflow,
+    | TlsEngineStatus::Closed => TlsUnwrapStatus::Closed,
   }
 }
 
-/// `hasCompleteTlsRecord` (`TlsEngineHelpers.scala:69-84`).
-fn holds_complete_record(bytes: &[u8]) -> bool {
-  let &[content_type, major_version, _, high, low, ..] = bytes else {
-    return false;
-  };
-  let fragment_length = usize::from(u16::from_be_bytes([high, low]));
-  RecordHeader { content_type, major_version, fragment_length }.is_complete_in(bytes.len())
+/// The handshake status of an unwrap in the words of the domain.
+const fn unwrap_handshake(status: TlsHandshakeStatus) -> TlsUnwrapHandshake {
+  match status {
+    | TlsHandshakeStatus::NotHandshaking => TlsUnwrapHandshake::NotHandshaking,
+    | TlsHandshakeStatus::Finished => TlsUnwrapHandshake::Finished,
+    | TlsHandshakeStatus::NeedWrap => TlsUnwrapHandshake::NeedWrap,
+    | TlsHandshakeStatus::NeedUnwrap => TlsUnwrapHandshake::NeedUnwrap,
+    | TlsHandshakeStatus::NeedTask => TlsUnwrapHandshake::NeedTask,
+  }
 }

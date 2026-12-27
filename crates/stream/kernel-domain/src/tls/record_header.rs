@@ -50,4 +50,14 @@ impl RecordHeader {
     }
     held >= HEADER_SIZE + self.fragment_length
   }
+
+  /// Returns `true` when `held` starts with a complete record; less than a header is none.
+  #[must_use]
+  pub const fn is_complete_at_start_of(held: &[u8]) -> bool {
+    if held.len() < HEADER_SIZE {
+      return false;
+    }
+    let fragment_length = (held[3] as usize) * 256 + held[4] as usize;
+    Self { content_type: held[0], major_version: held[1], fragment_length }.is_complete_in(held.len())
+  }
 }

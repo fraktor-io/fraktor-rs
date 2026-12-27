@@ -4601,6 +4601,9 @@
       "tools/lean/product/StreamDomain/Proofs.lean#tls_transport_input_needs_bytes_iff",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_transport_input_depleted_iff",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_record_complete_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_record_at_start_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_unwrap_leaves_incomplete_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_unwrap_classifies",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_ends_inbound_iff",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_complete_record_keeps_inbound_open"
     ],

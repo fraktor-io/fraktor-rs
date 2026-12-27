@@ -110,6 +110,9 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `tls_transport_input_needs_bytes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `holdRecord`・`readHeldRecord`, `truncationComesAfterTheRecords` |
 | `tls_transport_input_depleted_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
 | `tls_record_complete_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `hasCompleteTlsRecord` / `deliverBeforeAPartialTail`, `truncationComesAfterTheRecords` |
+| `tls_record_at_start_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `hasCompleteTlsRecord` / `deliverBeforeAPartialTail`, `truncationComesAfterTheRecords` |
+| `tls_unwrap_leaves_incomplete_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `partialUnderflow`・`deliverBeforeAPartialTail`・`recordNeedsWrap`, `truncationComesAfterTheRecords` |
+| `tls_unwrap_classifies` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `partialUnderflow`・`bufferOverflow`・`peerCloseNotify`, `truncationComesAfterTheRecords` |
 | `tls_ends_inbound_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
 | `tls_complete_record_keeps_inbound_open` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`recordNeedsWrap`, `truncationComesAfterTheRecords` |
 -/
@@ -1830,6 +1833,125 @@ theorem tls_record_complete_iff (h : tls.record_header.RecordHeader) (held : Std
             simp; scalar_tac
           | vis e k => rw [hs] at hadd; exact ((WP.spec_vis e k).mp hadd).elim
           | div => rw [hs] at hadd; exact (WP.spec_div.mp hadd).elim
+
+/-- The bytes start with a record that the engine can work on: all five bytes of the header are there, and either
+the header is one that the engine refuses or the whole fragment follows it (`TlsEngineHelpers.scala:69-84`). -/
+def StartsWithRecord : List Std.U8 → Prop
+  | content :: major :: _ :: high :: low :: fragment =>
+    major.val ≠ 3 ∨ content.val < 20 ∨ 23 < content.val ∨
+      18432 < high.val * 256 + low.val ∨ high.val * 256 + low.val ≤ fragment.length
+  | _ => False
+
+private theorem ok_of_spec {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ v => p v ⦄) :
+    ∃ v, r = ok v ∧ p v := by
+  cases r with
+  | ret v => exact ⟨v, rfl, (WP.spec_ok v).mp h⟩
+  | vis e k => exact ((WP.spec_vis e k).mp h).elim
+  | div => exact (WP.spec_div.mp h).elim
+
+private theorem record_complete_total (h : tls.record_header.RecordHeader) (held : Std.Usize) :
+    ∃ b, tls.record_header.RecordHeader.is_complete_in h held = ok b := by
+  obtain ⟨c, m, n⟩ := h
+  unfold tls.record_header.RecordHeader.is_complete_in
+  simp only [global_simps]
+  split
+  · exact ⟨_, rfl⟩
+  · split
+    · exact ⟨_, rfl⟩
+    · split
+      · exact ⟨_, rfl⟩
+      · split
+        · exact ⟨_, rfl⟩
+        · obtain ⟨size, hsize, _⟩ :=
+            ok_of_spec (Std.Usize.add_spec (x := 5#usize) (y := n) (by scalar_tac))
+          exact ⟨decide (held ≥ size), by simp [hsize]⟩
+
+private theorem record_at_start_spec (held : Slice Std.U8) :
+    ∃ b, tls.record_header.RecordHeader.is_complete_at_start_of held = ok b ∧
+      (b = true ↔ StartsWithRecord held.val) := by
+  unfold tls.record_header.RecordHeader.is_complete_at_start_of
+  simp only [global_simps]
+  match bytes : held.val with
+  | [] =>
+    have hsize : held.val.length < 5 := by simp [bytes]
+    have hlen : Slice.len held < 5#usize := by scalar_tac
+    exact ⟨false, by rw [ite_eq_left hlen], by simp [StartsWithRecord]⟩
+  | [_] =>
+    have hsize : held.val.length < 5 := by simp [bytes]
+    have hlen : Slice.len held < 5#usize := by scalar_tac
+    exact ⟨false, by rw [ite_eq_left hlen], by simp [StartsWithRecord]⟩
+  | [_, _] =>
+    have hsize : held.val.length < 5 := by simp [bytes]
+    have hlen : Slice.len held < 5#usize := by scalar_tac
+    exact ⟨false, by rw [ite_eq_left hlen], by simp [StartsWithRecord]⟩
+  | [_, _, _] =>
+    have hsize : held.val.length < 5 := by simp [bytes]
+    have hlen : Slice.len held < 5#usize := by scalar_tac
+    exact ⟨false, by rw [ite_eq_left hlen], by simp [StartsWithRecord]⟩
+  | [_, _, _, _] =>
+    have hsize : held.val.length < 5 := by simp [bytes]
+    have hlen : Slice.len held < 5#usize := by scalar_tac
+    exact ⟨false, by rw [ite_eq_left hlen], by simp [StartsWithRecord]⟩
+  | content :: major :: version :: high :: low :: fragment =>
+    have hsize : held.val.length = fragment.length + 5 := by simp [bytes]
+    have hheld : (Slice.len held).val = fragment.length + 5 := by scalar_tac
+    have hlen : ¬ (Slice.len held < 5#usize) := by scalar_tac
+    have h0 : Slice.index_usize held 0#usize = ok content := by simp [Slice.index_usize, bytes]
+    have h1 : Slice.index_usize held 1#usize = ok major := by simp [Slice.index_usize, bytes]
+    have h3 : Slice.index_usize held 3#usize = ok high := by simp [Slice.index_usize, bytes]
+    have h4 : Slice.index_usize held 4#usize = ok low := by simp [Slice.index_usize, bytes]
+    have hhigh : (UScalar.cast .Usize high : Std.Usize).val = high.val := by
+      have hcast := UScalar.cast_inBounds_spec .Usize high (by scalar_tac)
+      simpa only [lift, WP.spec_ok] using hcast
+    have hlow : (UScalar.cast .Usize low : Std.Usize).val = low.val := by
+      have hcast := UScalar.cast_inBounds_spec .Usize low (by scalar_tac)
+      simpa only [lift, WP.spec_ok] using hcast
+    obtain ⟨shifted, hshift, vshift⟩ := ok_of_spec
+      (Std.Usize.mul_spec (x := UScalar.cast .Usize high) (y := 256#usize) (by scalar_tac))
+    obtain ⟨size, hsum, vsum⟩ := ok_of_spec
+      (Std.Usize.add_spec (x := shifted) (y := UScalar.cast .Usize low) (by scalar_tac))
+    obtain ⟨b, hb⟩ :=
+      record_complete_total ⟨content, major, size⟩ (Slice.len held)
+    have hiff := tls_record_complete_iff ⟨content, major, size⟩ (Slice.len held)
+    refine ⟨b, ?_, ?_⟩
+    · rw [ite_eq_right hlen]
+      simp only [h0, h1, h3, h4, hshift, hsum, hb, lift, bind_tc_ok]
+    · rw [hb] at hiff
+      have hval : size.val = high.val * 256 + low.val := by scalar_tac
+      simp only [ok.injEq] at hiff
+      rw [hiff]
+      simp only [StartsWithRecord, hheld, hval, Nat.add_le_add_iff_right]
+
+/- Informal: the held bytes count as a record exactly when they start with one that the engine can work on, for
+every byte string (`TlsEngineHelpers.scala:69-84`). -/
+theorem tls_record_at_start_iff (held : Slice Std.U8) :
+    tls.record_header.RecordHeader.is_complete_at_start_of held = ok true ↔ StartsWithRecord held.val := by
+  obtain ⟨b, hb, hiff⟩ := record_at_start_spec held
+  rw [hb, ← hiff]
+  simp
+
+/- Informal: only the start of a record is left exactly after `BUFFER_UNDERFLOW`, or after an `OK` that lets
+Pekko unwrap the rest at once when no record is in that rest. Bytes put back behind `NEED_WRAP` or `FINISHED`,
+and bytes behind `CLOSED` or `BUFFER_OVERFLOW`, are never taken for a partial record
+(`TlsGraphStage.scala:512-552`). -/
+theorem tls_unwrap_leaves_incomplete_iff (st : tls.tls_unwrap_status.TlsUnwrapStatus)
+    (hs : tls.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
+    tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok true ↔
+      (st = .BufferUnderflow ∨
+        (st = .Ok ∧ hs ≠ .NeedWrap ∧ hs ≠ .Finished ∧ ¬ StartsWithRecord unread.val)) := by
+  obtain ⟨b, hb, hiff⟩ := record_at_start_spec unread
+  unfold tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
+  rw [← hiff]
+  cases st <;> cases hs <;> cases b <;> simp [hb]
+
+/- Informal: the classification never fails, whatever the engine answers and whatever bytes are left, so the end
+of the transport input is always judged (`TlsGraphStage.scala:1063-1066`). -/
+theorem tls_unwrap_classifies (st : tls.tls_unwrap_status.TlsUnwrapStatus)
+    (hs : tls.tls_unwrap_handshake.TlsUnwrapHandshake) (unread : Slice Std.U8) :
+    ∃ b, tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record st hs unread = ok b := by
+  obtain ⟨b, hb, _⟩ := record_at_start_spec unread
+  unfold tls.tls_unwrap_status.TlsUnwrapStatus.leaves_incomplete_record
+  cases st <;> cases hs <;> simp [hb]
 
 /- Informal: a depleted transport input closes the inbound side exactly in the three phases that still read for
 the user, and a drain of accepted plaintext goes first (`TlsGraphStage.scala:350-358`, `426-427`). -/
