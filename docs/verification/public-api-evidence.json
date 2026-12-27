@@ -6131,7 +6131,7 @@
     "quint": [
       "crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt#invariant"
     ],
-    "scope": "Mutable message and signal handlers share one actor instance. Replays check borrow release, re-entry, supervision, replacement and termination."
+    "scope": "The first message or signal binds mutable state to one actor. Replays check rejection of foreign contexts, borrow release, re-entry with and without supervision, replacement and termination."
   },
   "typed-stub-system-lifecycle": {
     "quint": [

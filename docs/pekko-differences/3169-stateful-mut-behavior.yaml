@@ -6,6 +6,8 @@ pekko_source: >-
   AbstractBehavior stores and checks its context. A nested call may access the same mutable instance.
 current_behavior: >-
   Rust lends the context on each call and offers fallible handlers returning ActorError without unwinding.
+  The first message or signal binds the instance to the receiving actor's path and incarnation.
+  A different actor fails with WrongActorContextError before a message or signal handler runs.
   Only one handler can hold a mutable reference to the instance. Synchronous re-entry or concurrent
   access through a clone fails with ReentrantBehaviorBorrowError. A deferred setup can replay stashed
   messages after the outer borrow ends. See `crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt`.

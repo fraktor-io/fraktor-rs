@@ -305,7 +305,8 @@ impl<T: 'static> Behavior<T> {
   ///
   /// # Panics
   ///
-  /// Panics if this behavior is `same` or `unhandled`.
+  /// Panics for `same`, `unhandled`, or a mutable instance supplied directly.
+  /// Create mutable state inside [`Behaviors::setup`] to give each restart a fresh instance.
   #[must_use]
   pub fn on_failure<E: Any + Send + Sync + 'static>(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>
   where
@@ -319,7 +320,8 @@ impl<T: 'static> Behavior<T> {
   ///
   /// # Panics
   ///
-  /// Panics if this behavior is `same` or `unhandled`.
+  /// Panics for `same`, `unhandled`, or a mutable instance supplied directly.
+  /// Create mutable state inside [`Behaviors::setup`] to give each restart a fresh instance.
   #[must_use]
   pub fn on_failure_any(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>
   where

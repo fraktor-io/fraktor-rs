@@ -11155,6 +11155,7 @@ pub struct fraktor_actor_typed::context::EffectorScope	persistence-typed-effecto
 pub struct fraktor_actor_typed::context::EffectorTurn	persistence-typed-effector
 pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::context::WrongActorContextError	typed-stateful-behavior
 pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerControllerSettings	typed-delivery

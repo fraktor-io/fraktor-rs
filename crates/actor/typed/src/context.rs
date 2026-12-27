@@ -25,6 +25,7 @@ mod pipe_to_self_request;
 mod piped_failure;
 mod schedule_once_payload;
 mod sent_ask;
+mod wrong_actor_context_error;
 
 pub use actor_context::{ActorContext, ErasedMessageAdapter};
 pub use ask_request::{AskRequest, ErasedAskRequestFactory, ErasedAskRequestSender, ErasedAskResponseMapper};
@@ -37,3 +38,4 @@ pub use pipe_to_self_request::{PipeToSelfRequest, PipedAdaptation};
 pub use piped_failure::PipedFailure;
 pub use schedule_once_payload::ScheduleOncePayload;
 pub use sent_ask::SentAsk;
+pub use wrong_actor_context_error::WrongActorContextError;
