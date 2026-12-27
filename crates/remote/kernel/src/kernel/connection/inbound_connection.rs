@@ -27,7 +27,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort
 
 use super::{ConnectionError, InboundEvent, InboundMessage, ReplyRoute};
 use crate::kernel::{
-  compression::InboundSampling,
+  compression::{InboundSampling, TableKind},
   control::ControlCodec,
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
@@ -230,16 +230,23 @@ impl<S> InboundConnection<S> {
     T: RemoteTimerPort,
     C: RemoteClockPort,
   {
-    let origin_uid = envelope.header().origin_uid;
+    let header = envelope.header();
+    let origin_uid = header.origin_uid;
     // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
     // count hits (`InboundCompressions.scala:615-633`).
     let mut compression = match stream {
-      | StreamId::Ordinary => association.admitted_compression(origin_uid),
+      | StreamId::Ordinary => {
+        let is_id = |reference: &HeaderRef| matches!(reference, HeaderRef::Compressed(_));
+        if [&header.recipient, &header.sender].into_iter().flatten().any(is_id) {
+          association.look_up(origin_uid, TableKind::ActorRef);
+        }
+        if is_id(&header.manifest) {
+          association.look_up(origin_uid, TableKind::Manifest);
+        }
+        association.admitted_compression(origin_uid)
+      },
       | StreamId::Control | StreamId::Large => None,
     };
-    if let Some(tables) = compression.as_deref_mut() {
-      tables.look_up(envelope.header());
-    }
     // Both tables are read before the message is dropped, as each may switch on its first use.
     let actor_refs =
       envelope.resolve_actor_refs(compression.as_deref_mut().map(|tables| tables.actor_refs_mut().inbound_mut()));
