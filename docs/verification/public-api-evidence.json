@@ -4443,6 +4443,23 @@
     ],
     "scope": "fraktor-remote-testkit \u306e\u6c7a\u5b9a\u7684\u306a\u507d\u30af\u30ed\u30c3\u30af\u30fb\u507d\u30bf\u30a4\u30de\uff08\u98fd\u548c\u6642\u306b\u518d\u767b\u9332\u3057\u306a\u3044\u56fa\u5b9a\u9045\u5ef6\u3092\u542b\u3080\uff09\u30fb\u507d\u30c8\u30e9\u30f3\u30b9\u30dd\u30fc\u30c8\u306e\u632f\u308b\u821e\u3044\u3092\u691c\u8a3c\u3059\u308b\u3002"
   },
+  "remote-testkit-barrier": {
+    "lean": [
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#barrier_completes_iff_nobody_is_missing",
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#deadline_only_gets_shorter",
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#duplicate_during_startup_fails_all",
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#failed_latch_rejects_all_barriers",
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#lost_client_faults_iff_somebody_waits",
+      "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#startup_releases_exactly_with_the_last_participant"
+    ],
+    "mbt": [
+      "remote-testconductor-barrier"
+    ],
+    "quint": [
+      "crates/remote/testkit/specs/interface/remote_testconductor_barrier_contract.qnt#invariant"
+    ],
+    "scope": "The controller and the barrier coordinator of the multi-node test conductor. A walk registers, removes, and loses clients, enters, gives up, and times out barriers on the real actors, and compares what each client is told and which failure the log names, with a negative control for each of seven rules. The 31 cases of BarrierSpec and the 3 cases of ControllerSpec add the startup of the participants and the queries."
+  },
   "remote-throwable": {
     "mbt": [
       "remote-throwable"

@@ -29090,7 +29090,7 @@ nodes:
     module: remote-tests
     class: BarrierSpec
     test_cases_approx: 31
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29101,14 +29101,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 31
+    ported: 31
+    passing: 31
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-testkit
+    test_file: crates/remote/testkit/tests/barrier_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/testconductor/ControllerSpec.scala
   name: remote-tests:ControllerSpec
   kind: test
@@ -29116,7 +29117,7 @@ nodes:
     module: remote-tests
     class: ControllerSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -29127,14 +29128,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-remote-testkit
+    test_file: crates/remote/testkit/tests/controller_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: remote-tests/src/test/scala/org/apache/pekko/remote/classic/RemotingFailedToBindSpec.scala
   name: remote-tests:RemotingFailedToBindSpec
   kind: test

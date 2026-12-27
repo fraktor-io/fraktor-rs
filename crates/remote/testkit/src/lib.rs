@@ -18,6 +18,8 @@
 //!
 //! Provides [`FakeClock`], [`FakeTimer`], and [`FakeTransport`] so remoting unit specs and MBT
 //! replays run deterministically without real wall-clock sleeps or OS sockets.
+//!
+//! The module [`testconductor`] has the controller and the barriers of multi-node tests (#459).
 
 #![deny(
   clippy::doc_markdown,
@@ -33,6 +35,7 @@ extern crate fraktor_testkit as _;
 mod fake_clock;
 mod fake_timer;
 mod fake_transport;
+pub mod testconductor;
 
 pub use fake_clock::FakeClock;
 pub use fake_timer::FakeTimer;

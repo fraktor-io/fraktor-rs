@@ -104,7 +104,9 @@ REMOTE_ALLOWED = {
         CONFIG_KERNEL,
         "fraktor-stream",
     },
-    REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, "fraktor-testkit"},
+    # The controller and the barriers of a multi-node test are actors that read `pekko.testconductor`
+    # (`Conductor.scala:436-692`, #459).
+    REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, KERNEL, KERNEL_DOMAIN, BUNDLE, CONFIG_KERNEL, "fraktor-testkit"},
 }
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
@@ -179,6 +181,7 @@ DEV_ONLY = {
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_ITF, TESTKIT_PBT},
     REMOTE_KERNEL: {REMOTE_TESTKIT, TESTKIT_ITF},
+    REMOTE_TESTKIT: {TESTKIT_ITF},
     # The test of the configured allow list starts an actor system with the serializers of remoting.
     # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
     # The replay of a connection runs its flow on both adaptors as well.

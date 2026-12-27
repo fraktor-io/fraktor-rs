@@ -463,6 +463,24 @@ class CrateDependenciesTest(unittest.TestCase):
                     metadata["packages"].append(package(source, (target, kind)))
                     self.assertEqual(violations(metadata), [f"{source} depends on {target} ({kind or 'normal'})"])
 
+    def test_the_remote_testkit_runs_actors_and_replays_only_in_its_tests(self) -> None:
+        metadata = workspace(package("fraktor-actor-adaptor-std"))
+        testkit = package(
+            "fraktor-remote-testkit",
+            ("fraktor-actor", None),
+            ("fraktor-actor-kernel", None),
+            ("fraktor-actor-kernel-domain", None),
+            ("fraktor-config-kernel", None),
+            ("fraktor-remote-kernel", None),
+            ("fraktor-remote-port", None),
+            ("fraktor-testkit", None),
+            ("fraktor-testkit-itf", "dev"),
+        )
+        metadata["packages"].append(testkit)
+        self.assertEqual(violations(metadata), [])
+        testkit["dependencies"].append({"name": "fraktor-testkit-itf", "kind": None})
+        self.assertEqual(violations(metadata), ["fraktor-remote-testkit depends on fraktor-testkit-itf (normal)"])
+
     def test_every_edge_of_a_cluster_crate_has_the_direction_of_the_plan(self) -> None:
         packages = []
         expected = []

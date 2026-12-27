@@ -1,0 +1,42 @@
+{
+  "rust_paths": [
+    "crates/remote/testkit/src/testconductor/barrier_domain.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/barrier_effect.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/barrier_input.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/barrier_machine.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/barrier_phase.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/barrier_transition.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/coordination_fault.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/startup_gate.rs",
+    "crates/remote/testkit/src/testconductor/barrier_domain/startup_outcome.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RemoteTestConductorBarrier.lean",
+    "tools/lean/product/RemoteTestConductorBarrier/*"
+  ],
+  "axioms_file": "product/RemoteTestConductorBarrier/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/testkit",
+    "start_from": "crate::testconductor::barrier_domain::barrier_machine::BarrierMachine::new,crate::testconductor::barrier_domain::barrier_machine::BarrierMachine::after_restart,crate::testconductor::barrier_domain::barrier_machine::BarrierMachine::step,crate::testconductor::barrier_domain::startup_gate::StartupGate::new,crate::testconductor::barrier_domain::startup_gate::StartupGate::register",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RemoteTestConductorBarrier.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RemoteTestConductorBarrier/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RemoteTestConductorBarrier/Funs.lean"
+      }
+    ]
+  }
+}
