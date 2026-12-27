@@ -205,8 +205,8 @@ impl Fixture {
 
   /// Steps the scheduler until it sleeps, then moves the clock tick by tick
   /// and returns how long the task took to fire. The first step stands for the
-  /// background driver: scheduling a task raises its signal, which is kept
-  /// until the driver waits, so its next step files the task at once.
+  /// next look of the background driver, which files the task before the clock
+  /// moves on.
   fn time_to_fire(&self, fired: &AtomicBool) -> Duration {
     self.catch_up();
     let mut waited = Duration::ZERO;
@@ -377,8 +377,9 @@ fn the_background_driver_files_a_task_scheduled_after_its_clock_read() {
 
   next_wait();
   assert_eq!(fixture.queued(), 0, "the held step filed the task before its first wait");
-  // Scheduling the task raised the signal, so the first wait ends at once and
-  // the driver steps up to the clock before the second.
+  // The call raises no signal. The sleep of the driver ends, and the driver steps
+  // up to the clock before its second wait.
+  fixture.scheduler.inner.wake_driver();
   next_wait();
   for (elapsed, due) in [(DELAY - TICK * 6, false), (TICK, true)] {
     fixture.clock.advance(elapsed);

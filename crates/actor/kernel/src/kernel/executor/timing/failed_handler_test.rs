@@ -19,8 +19,9 @@
 //! (`ActorCell.scala:567-585`).
 //!
 //! The platform sees both. The report hands a task to the dispatcher of the
-//! parent, and the booking wakes the thread of the scheduler. Nothing here runs
-//! on a thread of its own: the test runs every task itself.
+//! parent, and the booking asks the boundary for the signal of a caller that
+//! waits. Nothing here runs on a thread of its own: the test runs every task
+//! itself.
 
 use std::boxed::Box;
 use std::mem;
@@ -114,9 +115,7 @@ impl DispatcherExecutorFactory for TestExecutor {
 }
 
 impl WakeSignal for Platform {
-  fn notify(&self) {
-    self.note(Event::TimeoutBooked);
-  }
+  fn notify(&self) {}
 
   fn wait(&self, _max: Duration) -> bool {
     true
@@ -138,7 +137,10 @@ impl ThreadSpawner for HeldThreads {
   }
 }
 
-struct StillBoundary(ChannelBoundary);
+struct StillBoundary {
+  channel: ChannelBoundary,
+  platform: Platform,
+}
 
 impl ShardBoundary for StillBoundary {
   fn monotonic_time(&self) -> Option<Duration> {
@@ -150,23 +152,29 @@ impl ShardBoundary for StillBoundary {
   }
 
   fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
+    self.channel.post(envelope);
   }
 
   fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
+    self.channel.poll()
   }
 
   fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
+    self.channel.poll_within(max)
   }
 
   fn has_pending(&self) -> bool {
-    self.0.has_pending()
+    self.channel.has_pending()
+  }
+
+  /// The scheduler asks for this signal in every scheduling call.
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.platform.note(Event::TimeoutBooked);
+    None
   }
 
   fn close(&self) {
-    self.0.close();
+    self.channel.close();
   }
 }
 
@@ -210,7 +218,8 @@ fn a_failed_handler_reports_the_failure_before_it_books_the_receive_timeout() {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(platform.clone())))
     .with_setup(dispatchers);
-  let mut system = ActorSystem::with_setup("FailureOrder", Arc::new(StillBoundary(ChannelBoundary::new())), setup);
+  let boundary = StillBoundary { channel: ChannelBoundary::new(), platform: platform.clone() };
+  let mut system = ActorSystem::with_setup("FailureOrder", Arc::new(boundary), setup);
   let own = platform.clone();
   let parent = system.actor_of(Props::new(move || Parent(own.clone())).with_dispatcher("parent"));
   system.run_until_idle();

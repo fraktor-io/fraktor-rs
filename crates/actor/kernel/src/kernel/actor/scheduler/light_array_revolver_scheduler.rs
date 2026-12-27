@@ -216,7 +216,9 @@ impl SchedulerInner {
     self.enqueue(TaskHolder::new(task, ticks, executor).with_catcher(self.failure_catcher()))
   }
 
-  /// Puts a task on the queue and wakes the driver to take it in.
+  /// Puts a task on the queue. The background driver takes it in before its next
+  /// sleep, at most a tick later, and is not woken for it
+  /// (`LightArrayRevolverScheduler.scala:235-236`, 331-338).
   fn enqueue(&self, holder: TaskHolder) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     let holder = Arc::new(holder);
     let queued = Arc::clone(&holder);
@@ -232,7 +234,6 @@ impl SchedulerInner {
       self.file_queue();
     }
     self.clock.notify_scheduled();
-    self.wake_driver();
     Ok(holder.cancellation_handle())
   }
 

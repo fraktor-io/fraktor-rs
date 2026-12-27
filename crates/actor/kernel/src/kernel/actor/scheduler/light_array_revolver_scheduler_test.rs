@@ -73,6 +73,9 @@ mod stale_clock_read_test;
 // Replays scheduler_clock_read_impl.qnt traces on the scheduler (#2276, #3020, #3044).
 mod scheduler_clock_read_mbt_test;
 
+// The sleep of the scheduler's thread, which only `close` cuts short (#3245).
+mod driver_sleep_test;
+
 // The wheel of a system that is driven by hand.
 mod hand_moved_wheel_test;
 
