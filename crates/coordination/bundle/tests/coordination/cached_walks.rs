@@ -92,7 +92,7 @@ pub(crate) fn record_evidence(spec: &str, steps: usize) {
     .ok()
     .filter(|name| !name.is_empty())
     .or_else(|| thread::current().name().map(str::to_owned));
-  let line = json!({ "spec": format!("crates/coordination/{spec}"), "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
+  let line = json!({ "spec": format!("crates/coordination/bundle/{spec}"), "test": test, "steps": steps, "exit_code": 0, "mode": "quint-connect" });
   let mut file = OpenOptions::new().create(true).append(true).open(path).expect("the evidence file opens");
   file.write_all(format!("{line}\n").as_bytes()).expect("the evidence is written");
 }
@@ -100,5 +100,5 @@ pub(crate) fn record_evidence(spec: &str, steps: usize) {
 fn repository() -> PathBuf {
   env::var_os("FRAKTOR_ITF_CACHE_ROOT")
     .filter(|root| !root.is_empty())
-    .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), PathBuf::from)
+    .map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."), PathBuf::from)
 }

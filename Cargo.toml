@@ -14,8 +14,8 @@ members = [
     "crates/cluster-sharding/kernel-domain",
     "crates/config/domain",
     "crates/config/kernel",
-    "crates/coordination",
-    "crates/coordination-domain",
+    "crates/coordination/bundle",
+    "crates/coordination/domain",
     "crates/distributed-data/domain",
     "crates/edge/adaptor-tokio",
     "crates/edge/bundle",
@@ -78,8 +78,8 @@ fraktor-cluster-domain = { version = "0.0.0", path = "crates/cluster/domain" }
 fraktor-cluster-sharding-kernel-domain = { version = "0.0.0", path = "crates/cluster-sharding/kernel-domain" }
 fraktor-config-domain = { version = "0.0.0", path = "crates/config/domain" }
 fraktor-config-kernel = { version = "0.0.0", path = "crates/config/kernel" }
-fraktor-coordination = { version = "0.0.0", path = "crates/coordination" }
-fraktor-coordination-domain = { version = "0.0.0", path = "crates/coordination-domain" }
+fraktor-coordination = { version = "0.0.0", path = "crates/coordination/bundle" }
+fraktor-coordination-domain = { version = "0.0.0", path = "crates/coordination/domain" }
 fraktor-distributed-data-domain = { version = "0.0.0", path = "crates/distributed-data/domain" }
 fraktor-edge = { version = "0.0.0", path = "crates/edge/bundle" }
 fraktor-edge-adaptor-tokio = { version = "0.0.0", path = "crates/edge/adaptor-tokio" }
