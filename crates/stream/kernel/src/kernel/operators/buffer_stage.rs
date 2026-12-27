@@ -21,13 +21,13 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::buffering::{BufferOverflowAction, BufferOverflowPolicy, OverflowStrategyKind};
 
-use super::{FlowStage, OverflowStrategy, SharedCore, TypedFlowStage};
+use super::{FlowStage, OverflowStrategy, TypedFlowStage};
 use crate::kernel::{
   attributes::{Attributes, MaxFixedBufferSizeAttribute},
   buffer::{BufferFactory, StreamBuffer},
   error::{BufferOverflowError, StreamError},
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
 
@@ -70,6 +70,17 @@ struct BufferCore<T> {
 }
 
 impl<T: Send + 'static> BufferCore<T> {
+  fn enqueue_and_pull(&mut self, cx: &mut StageContext<'_>, elem: T) -> Result<(), StreamError> {
+    self.buffer.enqueue(elem)?;
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+}
+
+impl<T: Send + 'static> InOutHandler for BufferCore<T> {
+  fn pre_start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab_boxed::<T>(IN)?;
     // A pulled outlet means the buffer is empty, so the element bypasses it.
@@ -102,9 +113,11 @@ impl<T: Send + 'static> BufferCore<T> {
     }
   }
 
-  fn enqueue_and_pull(&mut self, cx: &mut StageContext<'_>, elem: T) -> Result<(), StreamError> {
-    self.buffer.enqueue(elem)?;
-    cx.pull(IN).map_err(StreamError::from_protocol)
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if self.buffer.is_empty() {
+      cx.complete_stage();
+    }
+    Ok(())
   }
 
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -121,39 +134,6 @@ impl<T: Send + 'static> BufferCore<T> {
     } else {
       cx.pull(IN).map_err(StreamError::from_protocol)
     }
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) {
-    if self.buffer.is_empty() {
-      cx.complete_stage();
-    }
-  }
-}
-
-struct BufferInHandler<T> {
-  core: SharedCore<BufferCore<T>>,
-}
-
-impl<T: Send + 'static> InHandler for BufferInHandler<T> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_push(cx))
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| {
-      core.on_upstream_finish(cx);
-      Ok(())
-    })
-  }
-}
-
-struct BufferOutHandler<T> {
-  core: SharedCore<BufferCore<T>>,
-}
-
-impl<T: Send + 'static> OutHandler for BufferOutHandler<T> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_pull(cx))
   }
 }
 
@@ -175,10 +155,7 @@ impl<T: Send + 'static> FlowStage for BufferStage<T> {
     logic.set_attributes(&effective);
     match BufferFactory::create::<T>(self.size, max_fixed) {
       | Ok(buffer) => {
-        let core = SharedCore::new(BufferCore { buffer, size: self.size, strategy: self.strategy }, "buffer");
-        logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-        logic.set_in_handler(0, Box::new(BufferInHandler { core: core.clone() }));
-        logic.set_out_handler(0, Box::new(BufferOutHandler { core }));
+        logic.set_in_out_handler(Box::new(BufferCore { buffer, size: self.size, strategy: self.strategy }))
       },
       | Err(error) => logic.set_pre_start(move |cx| {
         cx.fail_stage(error.into());

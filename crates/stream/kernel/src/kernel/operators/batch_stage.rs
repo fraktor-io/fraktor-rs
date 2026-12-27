@@ -25,12 +25,12 @@ use fraktor_stream_kernel_domain::{
   supervision::SupervisionOutcome,
 };
 
-use super::{FlowStage, SharedCore};
+use super::FlowStage;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
@@ -224,6 +224,39 @@ impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
     self.budget = self.budget.restart();
   }
 
+  /// Emits the aggregate and seeds the next one with the pending element (`Ops.scala:1079-1105`).
+  fn flush(&mut self, cx: &mut StageContext<'_>) -> Result<FlushOutcome, StreamError> {
+    if let Some(agg) = self.agg.take() {
+      cx.push(OUT, agg).map_err(StreamError::from_protocol)?;
+      self.budget = self.budget.flush_and_reseed(None);
+    }
+    let Some(pending) = self.pending.take() else {
+      return Ok(FlushOutcome::Continue);
+    };
+    let reseeded = (self.cost_fn)(&pending).and_then(|cost| (self.seed)(pending).map(|agg| (cost, agg)));
+    match reseeded {
+      | Ok((cost, agg)) => {
+        self.agg = Some(agg);
+        self.budget = self.budget.flush_and_reseed(Some(cost));
+      },
+      | Err(error) => match self.decider.resolve_outcome(&error) {
+        | SupervisionOutcome::FailStage => {
+          cx.fail_stage(error);
+          return Ok(FlushOutcome::Stopped);
+        },
+        | SupervisionOutcome::DropAndPull => {},
+        | SupervisionOutcome::ResetAndPull => self.restart_state(),
+      },
+    }
+    Ok(FlushOutcome::Continue)
+  }
+}
+
+impl<In: Send + 'static, Out: Send + 'static> InOutHandler for BatchCore<In, Out> {
+  fn pre_start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let elem = cx.grab::<In>(IN)?;
     let cost = match (self.cost_fn)(&elem) {
@@ -277,37 +310,11 @@ impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
     Ok(())
   }
 
-  /// Emits the aggregate and seeds the next one with the pending element (`Ops.scala:1079-1105`).
-  fn flush(&mut self, cx: &mut StageContext<'_>) -> Result<FlushOutcome, StreamError> {
-    if let Some(agg) = self.agg.take() {
-      cx.push(OUT, agg).map_err(StreamError::from_protocol)?;
-      self.budget = self.budget.flush_and_reseed(None);
-    }
-    let Some(pending) = self.pending.take() else {
-      return Ok(FlushOutcome::Continue);
-    };
-    let reseeded = (self.cost_fn)(&pending).and_then(|cost| (self.seed)(pending).map(|agg| (cost, agg)));
-    match reseeded {
-      | Ok((cost, agg)) => {
-        self.agg = Some(agg);
-        self.budget = self.budget.flush_and_reseed(Some(cost));
-      },
-      | Err(error) => match self.decider.resolve_outcome(&error) {
-        | SupervisionOutcome::FailStage => {
-          cx.fail_stage(error);
-          return Ok(FlushOutcome::Stopped);
-        },
-        | SupervisionOutcome::DropAndPull => {},
-        | SupervisionOutcome::ResetAndPull => self.restart_state(),
-      },
-    }
-    Ok(FlushOutcome::Continue)
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) {
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     if self.agg.is_none() {
       cx.complete_stage();
     }
+    Ok(())
   }
 
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -350,33 +357,6 @@ impl<In: Send + 'static, Out: Send + 'static> BatchCore<In, Out> {
   }
 }
 
-struct BatchInHandler<In, Out> {
-  core: SharedCore<BatchCore<In, Out>>,
-}
-
-impl<In: Send + 'static, Out: Send + 'static> InHandler for BatchInHandler<In, Out> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_push(cx))
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| {
-      core.on_upstream_finish(cx);
-      Ok(())
-    })
-  }
-}
-
-struct BatchOutHandler<In, Out> {
-  core: SharedCore<BatchCore<In, Out>>,
-}
-
-impl<In: Send + 'static, Out: Send + 'static> OutHandler for BatchOutHandler<In, Out> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_pull(cx))
-  }
-}
-
 impl<In: Send + 'static, Out: Send + 'static> FlowStage for BatchStage<In, Out> {
   type Mat = NotUsed;
 
@@ -388,25 +368,20 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for BatchStage<In, Out> 
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
-    let core = SharedCore::new(
-      BatchCore {
-        cost_fn: self.cost_fn.clone(),
-        seed: self.seed.clone(),
-        aggregate: self.aggregate.clone(),
-        decider: decider.clone(),
-        budget: BatchBudget::new(self.max),
-        agg: None,
-        pending: None,
-      },
-      "batch",
-    );
+    let core = BatchCore {
+      cost_fn: self.cost_fn.clone(),
+      seed: self.seed.clone(),
+      aggregate: self.aggregate.clone(),
+      decider: decider.clone(),
+      budget: BatchBudget::new(self.max),
+      agg: None,
+      pending: None,
+    };
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("batch");
     logic.set_supervision_decider(decider);
     logic.set_attributes(&effective);
-    logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-    logic.set_in_handler(0, Box::new(BatchInHandler { core: core.clone() }));
-    logic.set_out_handler(0, Box::new(BatchOutHandler { core }));
+    logic.set_in_out_handler(Box::new(core));
     Ok((logic, NotUsed))
   }
 }

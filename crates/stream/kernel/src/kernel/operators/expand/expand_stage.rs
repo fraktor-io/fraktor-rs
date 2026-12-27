@@ -22,12 +22,12 @@ use core::error::Error;
 use fraktor_stream_kernel_domain::supervision::SupervisionOutcome;
 
 use super::{ExpandIter, Expander, ExtrapolationExpander, IteratorExpander};
-use crate::kernel::operators::{FlowStage, SharedCore};
+use crate::kernel::operators::FlowStage;
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InOutHandler, StageContext, StageLogic},
   supervision::SupervisionDecider,
   sync::Arc,
   traversal::NotUsed,
@@ -177,6 +177,8 @@ impl<T: Clone + Send + Sync + 'static> ExpandStage<T, T> {
 struct ExpandCore<In, Out> {
   expander: Box<dyn Expander<In, Out>>,
   decider: SupervisionDecider,
+  /// Element of `extrapolate` to accept before the first upstream element.
+  initial: Option<In>,
   /// Element read ahead by `has_next` (Pekko's `iterator.hasNext`).
   peeked: Option<Out>,
   expanded: bool,
@@ -246,6 +248,35 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
     }
   }
 
+  /// A failed `hasNext` / `next` leaves the iterator corrupt, so `Resume` resets it like `Restart`.
+  fn on_iterator_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    if self.decider.resolve_outcome(&error) == SupervisionOutcome::FailStage {
+      cx.fail_stage(error);
+      return Ok(());
+    }
+    self.restart_state();
+    if cx.is_closed_in(IN) {
+      cx.complete_stage();
+      Ok(())
+    } else {
+      Self::pull_if_open(cx)
+    }
+  }
+}
+
+impl<In: Send + 'static, Out: Send + 'static> InOutHandler for ExpandCore<In, Out> {
+  fn pre_start(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    match self.initial.take() {
+      | Some(initial) => self.accept(cx, initial),
+      | None => cx.pull(IN).map_err(StreamError::from_protocol),
+    }
+  }
+
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let elem = cx.grab::<In>(IN)?;
+    self.accept(cx, elem)
+  }
+
   fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     match self.has_next() {
       | Ok(true) if !self.expanded => Ok(()),
@@ -276,46 +307,6 @@ impl<In: Send + 'static, Out: Send + 'static> ExpandCore<In, Out> {
       | Err(error) => self.on_iterator_failure(cx, error),
     }
   }
-
-  /// A failed `hasNext` / `next` leaves the iterator corrupt, so `Resume` resets it like `Restart`.
-  fn on_iterator_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    if self.decider.resolve_outcome(&error) == SupervisionOutcome::FailStage {
-      cx.fail_stage(error);
-      return Ok(());
-    }
-    self.restart_state();
-    if cx.is_closed_in(IN) {
-      cx.complete_stage();
-      Ok(())
-    } else {
-      Self::pull_if_open(cx)
-    }
-  }
-}
-
-struct ExpandInHandler<In, Out> {
-  core: SharedCore<ExpandCore<In, Out>>,
-}
-
-impl<In: Send + 'static, Out: Send + 'static> InHandler for ExpandInHandler<In, Out> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let elem = cx.grab::<In>(IN)?;
-    self.core.run(|core| core.accept(cx, elem))
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_upstream_finish(cx))
-  }
-}
-
-struct ExpandOutHandler<In, Out> {
-  core: SharedCore<ExpandCore<In, Out>>,
-}
-
-impl<In: Send + 'static, Out: Send + 'static> OutHandler for ExpandOutHandler<In, Out> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.core.run(|core| core.on_pull(cx))
-  }
 }
 
 impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out> {
@@ -329,21 +320,13 @@ impl<In: Send + 'static, Out: Send + 'static> FlowStage for ExpandStage<In, Out>
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let effective = cx.inherited().and(&self.attributes);
     let decider = effective.supervision_decider();
-    let core = SharedCore::new(
-      ExpandCore { expander: (self.make_expander)(), decider: decider.clone(), peeked: None, expanded: false },
-      "expand",
-    );
+    let expander = (self.make_expander)();
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
     logic.set_label("expand");
-    logic.set_supervision_decider(decider);
+    logic.set_supervision_decider(decider.clone());
     logic.set_attributes(&effective);
-    let start = core.clone();
-    match self.make_initial.as_ref().map(|make| StreamError::catching(|| make())).transpose()? {
-      | Some(initial) => logic.set_pre_start(move |cx| start.run(|core| core.accept(cx, initial))),
-      | None => logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol)),
-    }
-    logic.set_in_handler(0, Box::new(ExpandInHandler { core: core.clone() }));
-    logic.set_out_handler(0, Box::new(ExpandOutHandler { core }));
+    let initial = self.make_initial.as_ref().map(|make| StreamError::catching(|| make())).transpose()?;
+    logic.set_in_out_handler(Box::new(ExpandCore { expander, decider, initial, peeked: None, expanded: false }));
     Ok((logic, NotUsed))
   }
 }
