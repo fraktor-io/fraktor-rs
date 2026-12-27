@@ -14,7 +14,7 @@
 | `actor/classic/` | Classic アクター |
 | `actor/typed/` | Typed アクター |
 | `actor/adaptor/` | 実行アダプタ・独自ポート・最小の疎通サンプル |
-| `stream/classic/` | `fraktor-stream-kernel` の API を使うストリーム |
+| `stream/classic/` | `fraktor-stream` と `fraktor-stream-kernel` の API を使うストリーム |
 | `coordination/` | `fraktor-coordination` のリース |
 | `edge/` | エッジのゲートウェイとデバイス |
 | `remote/` | Artery TCP リモート通信 |
@@ -80,6 +80,13 @@ cargo run -p fraktor-examples --example edge_gateway_lifecycle
 
 ```sh
 cargo run -p fraktor-examples --example coordination_lease_lifecycle
+```
+
+ストリーム入出力サンプル（TCP のサンプルは空いているループバックポートを使う）:
+
+```sh
+cargo run -p fraktor-examples --example stream_io_framing_compression
+cargo run -p fraktor-examples --example stream_tcp_echo
 ```
 
 ## `no_std`・組込みビルドの検証
@@ -228,11 +235,13 @@ uv run python3 scripts/check_examples_output.py --all-features
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | 停止したワーカーを補充するプール | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | 独自のストリームステージ | なし |
 | [`stream_graph_dsl`](examples/stream/classic/stream_graph_dsl.rs) | ストリームのグラフ DSL | なし |
+| [`stream_io_framing_compression`](examples/stream/classic/stream_io_framing_compression.rs) | フレーミング・圧縮・ファイル入出力 | なし |
 | [`stream_kill_switch_hub`](examples/stream/classic/stream_kill_switch_hub.rs) | ストリームのキルスイッチとハブ | なし |
 | [`stream_linear_operators_cookbook`](examples/stream/classic/stream_linear_operators_cookbook.rs) | ストリームの線形オペレーターとシンク | なし |
 | [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | ストリームのマテリアライザと属性 | なし |
 | [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | ストリーム入門 | なし |
 | [`stream_supervision_error_handling`](examples/stream/classic/stream_supervision_error_handling.rs) | ストリームの監督とエラー処理 | なし |
+| [`stream_tcp_echo`](examples/stream/classic/stream_tcp_echo.rs) | TCP エコーサーバーとクライアント | なし |
 
 #### Typed だけのサンプル
 
@@ -345,6 +354,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 86 | `stream_supervision_error_handling` | ストリームの失敗処理：既定の停止、グラフ全体または一部の区間への `SupervisionDecider` による `Resume`・`Restart`、`recover`、`recoverWithRetries` | 中級 | stream | `docs/src/test/scala/docs/stream/FlowErrorDocSpec.scala`（`#stop`, `#resume`, `#resume-section`, `#restart-section`, `#recover`, `#recoverWithRetries`） |
 | 87 | `stream_graph_dsl` | `GraphDsl` による分岐（`Broadcast`）と合流（`Merge`）・同じ Flow の再利用と 2 つの materialized value・未接続ポートのエラー | 初級 | stream | `docs/src/test/scala/docs/stream/GraphDSLDocSpec.scala`（`#simple-graph-dsl`, `#graph-dsl-reusing-a-flow`, `#simple-graph`） |
 | 88 | `stream_kill_switch_hub` | `KillSwitches::single` / `KillSwitches::shared` の `shutdown` と `abort`・実行中の消費側へ生産側をつなぐ `MergeHub`・実行中の生産側へ消費側をつなぐ `BroadcastHub`・両者をつないだ publish-subscribe チャネル | 中級 | stream | `docs/src/test/scala/docs/stream/KillSwitchDocSpec.scala`（`#unique-shutdown`, `#unique-abort`, `#shared-shutdown`, `#shared-abort`）, `docs/src/test/scala/docs/stream/HubsDocSpec.scala`（`#merge-hub`, `#broadcast-hub`, `#pub-sub-1`, `#pub-sub-2`） |
+| 89 | `stream_io_framing_compression` | `Framing::delimiter` による分割されたバイト列からの行の取り出し、`Compression` による gzip と deflate の圧縮・展開、`FileIO` による gzip ファイルの書き込みと読み取り、長すぎる行と gzip でない入力の失敗 | 初級 | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala`（`#parse-lines`）, `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala`（`#decompress-gzip`）, `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala`（`#file-source`, `#file-sink`） |
+| 90 | `stream_tcp_echo` | 空いているループバックポート上の TCP エコーサーバーとクライアント（エコーの `Flow` とつないだ `TcpConnectionStage`、両側のフレーミング、ハーフクローズ、長すぎる行）。`fraktor-stream` にはまだ `Tcp.bind` と `Tcp.outgoingConnection` がないため、ソケットはサンプル自身が開く | 中級 | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala`（`#echo-server-simple-handle`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -392,6 +403,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `stream_supervision_error_handling_test` は実行例と同じグラフを実際の `ActorSystem` 上で動かし、各戦略の結果を確かめる。負の対照として、合わない判定関数、一致しない `recover` の関数、試行回数 0 でも動かす（`cargo test -p fraktor-examples --test integration stream_supervision_error_handling_test`）。
 - `stream_graph_dsl_test` は実行例と同じグラフを動かし、両方の分岐が `Merge` に届くこと、要求した数だけ配送されること、2 つの Sink の materialized value が残ること、下流のない `Zip` が拒否されることを確かめる（`cargo test -p fraktor-examples --test integration stream_graph_dsl_test`）。
 - `stream_kill_switch_hub_test` は実行例と同じグラフを動かし、`shutdown` と `abort` がそのスイッチのストリームだけを完了・失敗させること、使用済みの `SharedKillSwitch` が後から始めたストリームも終わらせること、`MergeHub` が生産側の失敗後も動き続けること、`BroadcastHub` がバッファの範囲内で全要素を各消費側へ届け、完了と失敗を後から来た消費側にも伝えること、publish-subscribe チャネルに購読側が出入りできること、不正なバッファサイズが拒否されることを確かめる（`cargo test -p fraktor-examples --test integration stream_kill_switch_hub_test`）。
+- `stream_io_framing_compression_test` は実行例と同じパイプラインを動かし、チャンクの境界をまたぐ行、gzip と deflate の圧縮・展開、gzip ファイルの読み書きを確かめる。失敗する例として、`maximum_frame_length` を超える行、空の区切り、圧縮されていない入力、書き換えた gzip のチェックサム、存在しないファイルも確かめる（`cargo test -p fraktor-examples --test integration stream_io_framing_compression_test`）。
+- `stream_tcp_echo_test` は実行例と同じエコーサーバーとクライアントを空いているループバックポートで動かし、応答と両側の終了を、5,000 行の順序も含めて確かめる。失敗や切断の例として、最大長を超える行、行の途中または接続直後に閉じるクライアント、拒否された接続も確かめる（`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

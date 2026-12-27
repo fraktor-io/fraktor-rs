@@ -14,7 +14,7 @@ The folders of `examples/examples/` follow the `crates/<group>/<role>` split.
 | `actor/classic/` | Classic actors |
 | `actor/typed/` | Typed actors |
 | `actor/adaptor/` | Execution adaptors, custom ports, and the smoke example |
-| `stream/classic/` | Streams on the `fraktor-stream-kernel` API |
+| `stream/classic/` | Streams on the `fraktor-stream` and `fraktor-stream-kernel` APIs |
 | `coordination/` | Leases with `fraktor-coordination` |
 | `edge/` | Edge gateway and devices |
 | `remote/` | Artery TCP remoting |
@@ -80,6 +80,13 @@ Lease acquire and release with `fraktor-coordination`:
 
 ```sh
 cargo run -p fraktor-examples --example coordination_lease_lifecycle
+```
+
+Stream IO examples (the TCP example uses a free loopback port):
+
+```sh
+cargo run -p fraktor-examples --example stream_io_framing_compression
+cargo run -p fraktor-examples --example stream_tcp_echo
 ```
 
 ## `no_std` and Embedded Build Verification
@@ -228,11 +235,13 @@ These have no one-to-one Typed counterpart. `stream/typed/` has no examples yet,
 | [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | Worker pool that replaces stopped workers | `typed_routers` |
 | [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | Custom stream stage | None |
 | [`stream_graph_dsl`](examples/stream/classic/stream_graph_dsl.rs) | Stream graph DSL | None |
+| [`stream_io_framing_compression`](examples/stream/classic/stream_io_framing_compression.rs) | Framing, compression, and file IO | None |
 | [`stream_kill_switch_hub`](examples/stream/classic/stream_kill_switch_hub.rs) | Stream kill switches and hubs | None |
 | [`stream_linear_operators_cookbook`](examples/stream/classic/stream_linear_operators_cookbook.rs) | Linear stream operators and sinks | None |
 | [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | Stream materializer and attributes | None |
 | [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | Stream quickstart | None |
 | [`stream_supervision_error_handling`](examples/stream/classic/stream_supervision_error_handling.rs) | Stream supervision and error handling | None |
+| [`stream_tcp_echo`](examples/stream/classic/stream_tcp_echo.rs) | TCP echo server and client | None |
 
 #### Typed-Only Examples
 
@@ -345,6 +354,8 @@ These have no one-to-one Classic counterpart.
 | 86 | `stream_supervision_error_handling` | Stream failures: default stop, `Resume` and `Restart` with a `SupervisionDecider` for a graph or one section, `recover`, and `recoverWithRetries` | Intermediate | stream | `docs/src/test/scala/docs/stream/FlowErrorDocSpec.scala` (`#stop`, `#resume`, `#resume-section`, `#restart-section`, `#recover`, `#recoverWithRetries`) |
 | 87 | `stream_graph_dsl` | `GraphDsl` fan-out (`Broadcast`) and fan-in (`Merge`), one flow used twice with two materialized values, and the error for a port that is left open | Beginner | stream | `docs/src/test/scala/docs/stream/GraphDSLDocSpec.scala` (`#simple-graph-dsl`, `#graph-dsl-reusing-a-flow`, `#simple-graph`) |
 | 88 | `stream_kill_switch_hub` | `KillSwitches::single` / `KillSwitches::shared` with `shutdown` and `abort`, `MergeHub` producers attached to a running consumer, `BroadcastHub` consumers attached to a running producer, and both hubs joined to a publish-subscribe channel | Intermediate | stream | `docs/src/test/scala/docs/stream/KillSwitchDocSpec.scala` (`#unique-shutdown`, `#unique-abort`, `#shared-shutdown`, `#shared-abort`), `docs/src/test/scala/docs/stream/HubsDocSpec.scala` (`#merge-hub`, `#broadcast-hub`, `#pub-sub-1`, `#pub-sub-2`) |
+| 89 | `stream_io_framing_compression` | Lines from chunked bytes with `Framing::delimiter`, gzip and deflate round trips with `Compression`, a gzip file written and read with `FileIO`, and the failures of a line that is too long and of input that is not gzip data | Beginner | stream | `docs/src/test/scala/docs/stream/cookbook/RecipeParseLines.scala` (`#parse-lines`), `docs/src/test/scala/docs/stream/cookbook/RecipeDecompress.scala` (`#decompress-gzip`), `docs/src/test/scala/docs/stream/io/StreamFileDocSpec.scala` (`#file-source`, `#file-sink`) |
+| 90 | `stream_tcp_echo` | TCP echo server and client on a free loopback port (`TcpConnectionStage` joined with an echo flow, framing on both sides, half-close, and a line that is too long). The example opens the sockets itself, as `fraktor-stream` has no `Tcp.bind` or `Tcp.outgoingConnection` yet | Intermediate | stream | `docs/src/test/scala/docs/stream/io/StreamTcpDocSpec.scala` (`#echo-server-simple-handle`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -392,6 +403,8 @@ These have no one-to-one Classic counterpart.
 - `stream_supervision_error_handling_test`: Runs the graphs of the example on a real `ActorSystem` and verifies the result of each strategy. As negative controls it also runs them with a decider that does not fit, a `recover` function that does not match, and zero attempts (`cargo test -p fraktor-examples --test integration stream_supervision_error_handling_test`).
 - `stream_graph_dsl_test`: Runs the same graphs and verifies that both branches reach the `Merge`, that demand limits what is delivered, that the materialized values of both sinks are kept, and that a `Zip` without a downstream is rejected (`cargo test -p fraktor-examples --test integration stream_graph_dsl_test`).
 - `stream_kill_switch_hub_test`: Runs the same graphs and verifies that `shutdown` completes and `abort` fails exactly the streams of the switch, that a used `SharedKillSwitch` also ends later streams, that a `MergeHub` outlives a failed producer, that a `BroadcastHub` gives every element to each consumer within its buffer and passes completion and failure on to later ones, that subscribers enter and leave a publish-subscribe channel, and that invalid buffer sizes are rejected (`cargo test -p fraktor-examples --test integration stream_kill_switch_hub_test`).
+- `stream_io_framing_compression_test`: Runs the same pipelines and verifies lines across chunk borders, gzip and deflate round trips, and a gzip file. Negative controls are a line over `maximum_frame_length`, an empty delimiter, input that is not compressed, a changed gzip checksum, and a missing file (`cargo test -p fraktor-examples --test integration stream_io_framing_compression_test`).
+- `stream_tcp_echo_test`: Runs the same echo server and client on a free loopback port and verifies the answers and the end of both sides, including 5,000 lines in order. Negative controls are a line over the maximum length, a client that closes inside a line or at once, and a refused connection (`cargo test -p fraktor-examples --test integration stream_tcp_echo_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.
