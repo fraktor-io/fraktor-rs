@@ -3745,6 +3745,24 @@
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
   },
+  "remote-remoting-terminator": {
+    "lean": [
+      "tools/lean/product/RemotingTerminator/Proofs.lean#transition_refines",
+      "tools/lean/product/RemotingTerminator/Proofs.lean#transport_shuts_down_iff_daemon_is_done",
+      "tools/lean/product/RemotingTerminator/Proofs.lean#hook_completes_iff_transport_ended",
+      "tools/lean/product/RemotingTerminator/Proofs.lean#effects_follow_the_plan"
+    ],
+    "mbt": [
+      "remote-remoting-terminator"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt#registersWithInternalsOnly",
+      "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt#transportWaitsForDaemon",
+      "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt#systemWaitsForTransport",
+      "crates/remote/kernel/specs/interface/remoting_terminator_contract.qnt#phaseMatchesProgress"
+    ],
+    "scope": "The terminator of the remote provider registers its hook with the system guardian, waits for the remote daemon, shuts the transport down, and releases the guardian for a success and for a failure of the transport (#453)."
+  },
   "remote-restart-counter": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_new_spec",

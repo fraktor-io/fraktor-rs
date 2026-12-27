@@ -1,0 +1,9 @@
+import RemotingTerminator
+
+#print axioms RemotingTerminator.Proofs.transition_refines
+#print axioms RemotingTerminator.Proofs.registers_iff_internals_arrive_first
+#print axioms RemotingTerminator.Proofs.transport_shuts_down_iff_daemon_is_done
+#print axioms RemotingTerminator.Proofs.hook_completes_iff_transport_ended
+#print axioms RemotingTerminator.Proofs.unhandled_iff_phase_stays
+#print axioms RemotingTerminator.Proofs.finished_is_absorbing
+#print axioms RemotingTerminator.Proofs.effects_follow_the_plan

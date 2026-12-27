@@ -75,6 +75,10 @@ name = "artery_transport_shutdown_spec"
 path = "tests/artery_transport_shutdown_spec.rs"
 
 [[test]]
+name = "remoting_terminator_spec"
+path = "tests/remoting_terminator_spec.rs"
+
+[[test]]
 name = "system_message_acker_spec"
 path = "tests/system_message_acker_spec.rs"
 

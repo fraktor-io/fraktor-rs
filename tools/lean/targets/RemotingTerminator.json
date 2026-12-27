@@ -1,0 +1,36 @@
+{
+  "rust_paths": [
+    "crates/remote/kernel-domain/src/shutdown.rs",
+    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_action.rs",
+    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_event.rs",
+    "crates/remote/kernel-domain/src/shutdown/remoting_terminator_phase.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/RemotingTerminator.lean",
+    "tools/lean/product/RemotingTerminator/*"
+  ],
+  "axioms_file": "product/RemotingTerminator/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/remote/kernel-domain",
+    "start_from": "crate::shutdown::remoting_terminator_phase::RemotingTerminatorPhase::transition",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "RemotingTerminator.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/RemotingTerminator/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/RemotingTerminator/Funs.lean"
+      }
+    ]
+  }
+}

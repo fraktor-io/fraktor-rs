@@ -16,7 +16,10 @@ current_behavior: >-
   the listener and closes the connections. ArteryFailedToBindSpec checks the
   error of the listener instead of the start of a system, so its case is not
   counted as ported. The FlushOnShutdown actor and ArteryTransportShutdown hold
-  the steps, but no transport starts them. FlushOnShutdownSpec and
+  the steps, but no transport starts them. RemotingTerminator holds the end of
+  the system back until the remote daemon and the transport have shut down, but
+  no provider starts it, and no transport implements its RemoteShutdownHandle.
+  FlushOnShutdownSpec and
   ArteryTransportShutdownSpec run against them, so their cases are not counted
   as ported. See "Component or system" in
   docs/guides/testing-and-verification.md. Pekko runs
