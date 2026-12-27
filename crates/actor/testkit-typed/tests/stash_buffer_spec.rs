@@ -21,7 +21,7 @@ use std::panic::{self, AssertUnwindSafe};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{error::BehaviorProtocolError, Behavior, Behaviors},
   context::ActorContext,
   stash::{StashBuffer, StashOverflowError},
 };
@@ -312,12 +312,13 @@ fn a_stash_buffer_must_be_able_to_clear_while_unstashing() {
 
 // A StashBuffer must "fail quick on invalid start behavior".
 #[test]
-#[should_panic(expected = "Cannot unstash with unhandled as starting behavior")]
 fn a_stash_buffer_must_fail_quick_on_invalid_start_behavior() {
   let mut context = context();
   let stash = StashBuffer::<String>::new(10);
   stash.stash(text("one"));
-  stash.unstash_all(&mut context, Behaviors::unhandled());
+  let error =
+    stash.try_unstash_all(&mut context, Behaviors::unhandled()).expect_err("unhandled cannot start an unstash");
+  assert_eq!(error.downcast_ref::<BehaviorProtocolError>(), Some(&BehaviorProtocolError::UnhandledUnstashStart));
 }
 
 // A StashBuffer must "answer thruthfully about its capacity".

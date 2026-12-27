@@ -17,7 +17,7 @@
 //! A behavior that handles its inputs itself.
 
 use alloc::boxed::Box;
-use core::any::{self, Any, TypeId};
+use core::any::Any;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
@@ -85,30 +85,13 @@ pub trait ExtensibleBehavior<T: 'static>: Send + Sync {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorError`] when message handling fails.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `message` is not of type `T`.
+  /// Returns [`ActorError`] when message handling fails, or when `message` is
+  /// not of type `T`.
   fn receive_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError>
   where
     T: Send + 'static,
   {
-    let message = match message.downcast::<TypeMismatchMessage>() {
-      | Ok(mismatch) => return Err(mismatch.into_error()),
-      | Err(message) => message,
-    };
-    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
-      let wrapped: Box<dyn Any + Send> = Box::new(message);
-      *wrapped.downcast::<T>().expect("T is Box<dyn Any + Send>")
-    } else {
-      match message.downcast::<T>() {
-        | Ok(typed) => *typed,
-        | Err(_) => {
-          panic!("a typed behavior expecting {} received a message of an incompatible type", any::type_name::<T>())
-        },
-      }
-    };
+    let typed = TypeMismatchMessage::typed_message::<T>(message)?;
     self.receive(ctx, typed)
   }
 

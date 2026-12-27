@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{boxed::Box, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, format, sync::Arc, vec::Vec};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
@@ -30,11 +30,15 @@ use fraktor_actor_kernel::kernel::actor::{
 use super::InterceptorBehavior;
 use crate::{
   actor_ref::ActorRef,
-  behavior::{AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget},
+  behavior::{
+    error::BehaviorProtocolError, AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, Behaviors, ExtensibleBehavior,
+    PartialReceive, ReceiveTarget, Signal,
+  },
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
   internal::{behavior::ErasedInterceptorBehavior, context::erased::ErasedActorContext, supervision::SupervisorSignal},
   logging::ActorLogger,
   props::Props,
+  stash::StashBuffer,
   timer::TimerScheduler,
 };
 
@@ -151,6 +155,25 @@ struct PassThroughInterceptor {
   seen: Arc<AtomicUsize>,
 }
 
+impl CountingContext {
+  fn try_delegate_to(&mut self, behavior: Behavior<u32>) -> Result<Behavior<u32>, ActorError> {
+    (self as &mut dyn ActorContext<u32>).try_delegate(behavior, 1)
+  }
+}
+
+/// A behavior that keeps the default `receive_any`.
+struct Extensible;
+
+impl ExtensibleBehavior<u32> for Extensible {
+  fn receive(&self, _ctx: &mut dyn ActorContext<u32>, _message: u32) -> Result<Behavior<u32>, ActorError> {
+    Ok(Behaviors::same())
+  }
+
+  fn receive_signal(&self, _ctx: &mut dyn ActorContext<u32>, _signal: &Signal) -> Result<Behavior<u32>, ActorError> {
+    Ok(Behaviors::same())
+  }
+}
+
 impl BehaviorInterceptor<u32, u32> for PassThroughInterceptor {
   fn around_receive(
     &self,
@@ -226,4 +249,71 @@ fn homogeneous_deduplicate_still_starts_and_deduplicates_deferred_results() {
   let before = seen.load(Ordering::Relaxed);
   let _ = deduplicated.interpret_message(&mut ctx, 99).expect("deduplicated receive succeeds");
   assert_eq!(seen.load(Ordering::Relaxed) - before, 1, "duplicate interceptor must be deduplicated");
+}
+
+/// Returns the protocol failure that `result` holds, not a panic and not a bare text.
+fn protocol_error<R>(result: Result<R, ActorError>) -> BehaviorProtocolError {
+  let error = result.err().expect("the run returns the failure");
+  error.downcast_ref::<BehaviorProtocolError>().expect("the failure keeps its type").clone()
+}
+
+#[test]
+fn special_and_deferred_behaviors_return_a_typed_failure_for_an_input() {
+  let mut ctx = CountingContext::new();
+  for behavior in [Behaviors::same(), Behaviors::unhandled()] {
+    let expected = BehaviorProtocolError::NotExecutable { behavior: format!("{behavior:?}") };
+    assert_eq!(protocol_error(behavior.interpret_message(&mut ctx, 1)), expected);
+    assert_eq!(protocol_error(behavior.interpret_signal(&mut ctx, &Signal::PostStop)), expected);
+    assert_eq!(protocol_error(behavior.interpret_any_message(&mut ctx, Box::new(1_u32))), expected);
+    assert_eq!(protocol_error(ctx.try_delegate_to(behavior)), expected);
+  }
+  let deferred = Behaviors::setup(|_| Behaviors::empty::<u32>());
+  let expected = BehaviorProtocolError::DeferredNotStarted { behavior: format!("{deferred:?}") };
+  assert_eq!(protocol_error(deferred.interpret_message(&mut ctx, 1)), expected);
+  assert_eq!(protocol_error(deferred.interpret_any_message(&mut ctx, Box::new(1_u32))), expected);
+}
+
+#[test]
+fn a_message_of_another_type_returns_a_typed_failure() {
+  let mut ctx = CountingContext::new();
+  let receive = Behaviors::receive_message(|_: u32| Behaviors::same());
+  let extensible = Behavior::from_extensible(Arc::new(Extensible));
+  for behavior in [receive, extensible] {
+    assert_eq!(
+      protocol_error(behavior.interpret_any_message(&mut ctx, Box::new("text"))),
+      BehaviorProtocolError::IncompatibleMessage { expected: "u32" }
+    );
+  }
+}
+
+#[test]
+fn an_unstash_that_starts_with_unhandled_returns_a_typed_failure_and_keeps_the_messages() {
+  let mut ctx = CountingContext::new();
+  let stash = StashBuffer::<u32>::new(1);
+  assert!(stash.try_stash(1).is_ok());
+  let result = stash.try_unstash_all(&mut ctx, Behaviors::unhandled());
+  assert_eq!(protocol_error(result), BehaviorProtocolError::UnhandledUnstashStart);
+  assert_eq!(stash.size(), 1);
+}
+
+#[test]
+fn two_different_transform_messages_return_a_typed_failure_with_both_places() {
+  let mut ctx = CountingContext::new();
+  let inner = Behaviors::receive_message(|_: u32| Behaviors::same()).transform_messages(|m: u32| Some(m));
+  let outer = inner.transform_messages(|m: u32| Some(m));
+  match protocol_error(outer.start(&mut ctx)) {
+    | BehaviorProtocolError::TransformMessagesConflict { outer, inner } => {
+      assert_eq!(outer.file(), file!());
+      assert_eq!(outer.line(), inner.line() + 1);
+    },
+    | other => panic!("expected a conflict, got {other:?}"),
+  }
+}
+
+#[test]
+fn a_context_without_an_erased_view_returns_a_typed_failure_when_the_type_changes() {
+  let mut ctx = CountingContext::new();
+  let started =
+    Behaviors::receive_message(|_: &'static str| Behaviors::same()).transform_messages(|_: u32| Some("text"));
+  assert_eq!(protocol_error(started.start(&mut ctx)), BehaviorProtocolError::MissingErasedContext);
 }

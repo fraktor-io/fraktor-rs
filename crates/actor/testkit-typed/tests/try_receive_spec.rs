@@ -38,7 +38,8 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SignalTarget, SupervisorStrategy,
+    error::BehaviorProtocolError, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,
+    SignalTarget, SupervisorStrategy,
   },
   context::ActorContext,
 };
@@ -416,4 +417,35 @@ fn unified_failure_cause_preserves_type_identity_and_logging_metadata() {
   assert!(log_warn.cause_name().is_some_and(|name| name.contains("DomainErr")));
   assert_eq!(log_warn.cause_message(), Some("domain error 60: log"));
   assert_eq!(log_warn.cause_type_id(), Some(TypeId::of::<DomainErr>()));
+}
+
+/// On a host that cannot catch a panic, supervision matches the type of a
+/// behavior misuse and the actor goes on with the next message.
+#[test]
+fn no_catcher_supervises_a_misused_behavior_by_the_type_of_its_failure() {
+  let handled = Arc::new(AtomicUsize::new(0));
+  let seen = handled.clone();
+  let child = Behaviors::setup(move |_| {
+    let seen = seen.clone();
+    Behaviors::try_receive(move |ctx, message: &'static str| {
+      match message {
+        | "delegate" => return ctx.try_delegate(Behaviors::same(), message),
+        | "transform" => {
+          let inner =
+            Behaviors::receive_message(|_: &'static str| Behaviors::same()).transform_messages(Some::<&'static str>);
+          return Ok(inner.transform_messages(Some::<&'static str>));
+        },
+        | _ => seen.fetch_add(1, Ordering::SeqCst),
+      };
+      Ok(Behaviors::same())
+    })
+  });
+  let root = Behaviors::supervise(child).on_failure::<BehaviorProtocolError>(SupervisorStrategy::resume());
+  let typed = ActorSystem::new(root, "misuse-no-catcher", Arc::new(NoCatcherBoundary::new()));
+  for message in ["delegate", "count", "transform", "count"] {
+    typed.tell(message);
+  }
+  typed.classic().downgrade().run_until_idle();
+  assert_eq!(handled.load(Ordering::SeqCst), 2);
+  drop(typed.terminate());
 }

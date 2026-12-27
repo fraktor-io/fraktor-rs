@@ -31,7 +31,7 @@ static NEXT_TRANSFORMER_ID: AtomicUsize = AtomicUsize::new(1);
 /// `Behavior.transformMessages`: clones of the same `MessageTransformer`
 /// share one identity so stacking them deduplicates to a single interceptor,
 /// whereas two separately created transformers have distinct identities and
-/// panic when stacked.
+/// fail the actor when stacked.
 pub struct MessageTransformer<O: 'static, I: 'static> {
   id: u64,
   location: &'static Location<'static>,

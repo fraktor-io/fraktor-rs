@@ -23,7 +23,7 @@ use core::{any::Any, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
-  behavior::{AnyBehaviorInterceptor, Behavior, PartialReceive, Signal},
+  behavior::{error::BehaviorProtocolError, AnyBehaviorInterceptor, Behavior, PartialReceive, Signal},
   context::ActorContext,
   internal::supervision::SupervisorSignal,
 };
@@ -60,7 +60,10 @@ pub(crate) trait ErasedInterceptorBehavior<O: 'static>: Send + Sync {
 
   /// Returns whether `predicate` holds for this interceptor or any interceptor
   /// nested beneath it in the behavior stack.
-  fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool;
+  fn exists_interceptor_in_stack(
+    &self,
+    predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> Result<bool, BehaviorProtocolError>,
+  ) -> Result<bool, BehaviorProtocolError>;
 
   /// Returns this stack without the interceptors `predicate` holds for, or
   /// `None` when it has none of them.

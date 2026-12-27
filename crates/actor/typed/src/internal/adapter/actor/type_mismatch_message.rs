@@ -17,10 +17,12 @@
 //! Internal marker carrying a type-mismatched raw message delivered to
 //! `ActorAdapter::receive`.
 
-use alloc::format;
-use core::any::Any;
+use alloc::{boxed::Box, format};
+use core::any::{type_name, Any, TypeId};
 
 use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+
+use crate::behavior::error::BehaviorProtocolError;
 
 /// Carries a raw message whose type does not match a typed actor's protocol
 /// `T`, so `Behaviors::ignore` ignores it, `Behaviors::empty` leaves it
@@ -48,6 +50,30 @@ impl TypeMismatchMessage {
 
   pub(crate) fn downcast_ref<M: Any + Send + Sync + 'static>(&self) -> Option<&M> {
     self.message.downcast_ref::<M>()
+  }
+
+  /// Takes the message of type `T` out of `message`, the input of a behavior
+  /// that handles `T`. A `T` that is itself a box takes `message` as it is.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`Self::into_error`] for this marker, and
+  /// [`BehaviorProtocolError::IncompatibleMessage`] for a message of another
+  /// type, where Pekko's cast throws a `ClassCastException`.
+  pub(crate) fn typed_message<T: 'static>(message: Box<dyn Any + Send>) -> Result<T, ActorError> {
+    let message = match message.downcast::<Self>() {
+      | Ok(mismatch) => return Err(mismatch.into_error()),
+      | Err(message) => message,
+    };
+    let typed = if TypeId::of::<T>() == TypeId::of::<Box<dyn Any + Send>>() {
+      let boxed: Box<dyn Any> = Box::new(message);
+      boxed.downcast::<T>().ok()
+    } else {
+      message.downcast::<T>().ok()
+    };
+    typed
+      .map(|typed| *typed)
+      .ok_or_else(|| BehaviorProtocolError::IncompatibleMessage { expected: type_name::<T>() }.into())
   }
 
   pub(crate) fn into_error(self) -> ActorError {

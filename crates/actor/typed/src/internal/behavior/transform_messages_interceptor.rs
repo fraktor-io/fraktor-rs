@@ -63,24 +63,11 @@ impl<O: Send + 'static, I: Send + 'static> BehaviorInterceptor<O, I> for Transfo
   }
 
   fn is_same(&self, other: &AnyBehaviorInterceptor<'_>) -> bool {
-    let other_info = other.transform_messages_info();
-    let decision = match other_info {
-      | Some((other_id, _)) => InterceptorDecision::decide_transform_is_same(self.transformer.id(), true, other_id),
-      | None => InterceptorDecision::decide_transform_is_same(self.transformer.id(), false, 0),
-    };
-    match decision {
-      | InterceptorDecision::SameTransform => true,
-      | InterceptorDecision::TransformConflict => {
-        let (_, other_loc) = other_info.expect("conflict requires other transform_messages info");
-        panic!(
-          "transformMessages can only be used one time in the same behavior stack. One defined in {}, and another in \
-           {}",
-          self.transformer.location(),
-          other_loc,
-        );
-      },
-      | _ => false,
-    }
+    let (is_transform, other_id) = other.transform_messages_info().map_or((false, 0), |(id, _)| (true, id));
+    matches!(
+      InterceptorDecision::decide_transform_is_same(self.transformer.id(), is_transform, other_id),
+      InterceptorDecision::SameTransform
+    )
   }
 
   fn transform_messages_info(&self) -> Option<(u64, &'static Location<'static>)> {

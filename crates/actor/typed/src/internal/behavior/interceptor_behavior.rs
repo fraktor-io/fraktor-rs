@@ -30,8 +30,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   behavior::{
-    AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive, PreStartTarget, ReceiveTarget, Signal,
-    SignalTarget,
+    error::BehaviorProtocolError, AnyBehaviorInterceptor, Behavior, BehaviorInterceptor, PartialReceive,
+    PreStartTarget, ReceiveTarget, Signal, SignalTarget,
   },
   context::{ActorContext, EffectorTurn},
   internal::{
@@ -97,6 +97,26 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
     self.deduplicate(started, ctx)
   }
 
+  /// Returns whether `other` stands for this interceptor.
+  ///
+  /// Mirrors the `isSame` of `TransformMessagesInterceptor`
+  /// (`InterceptorImpl.scala:226-236`), which throws for another matcher.
+  /// [`BehaviorInterceptor::is_same`] has no failure, so the conflict is found
+  /// here, where the start of the behavior returns it.
+  fn is_duplicate(&self, other: &AnyBehaviorInterceptor<'_>) -> Result<bool, BehaviorProtocolError> {
+    if let (Some((id, outer)), Some((other_id, inner))) =
+      (self.interceptor.transform_messages_info(), other.transform_messages_info())
+    {
+      if matches!(
+        InterceptorDecision::decide_transform_is_same(id, true, other_id),
+        InterceptorDecision::TransformConflict
+      ) {
+        return Err(BehaviorProtocolError::TransformMessagesConflict { outer, inner });
+      }
+    }
+    Ok(self.interceptor.is_same(other))
+  }
+
   fn deduplicate(&self, result: Behavior<I>, ctx: &mut dyn ActorContext<O>) -> Result<Behavior<O>, ActorError> {
     if matches!(
       InterceptorDecision::decide_deduplicate(result.is_unhandled(), result.is_same(), result.is_alive(), false),
@@ -121,7 +141,7 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
       let started_o = same_typed.start(ctx)?;
       cast_same_type(started_o)
     } else {
-      panic!("ActorContext must support erased context view for heterogeneous deduplicate");
+      return Err(BehaviorProtocolError::MissingErasedContext.into());
     };
     if matches!(
       InterceptorDecision::decide_deduplicate(started.is_unhandled(), started.is_same(), started.is_alive(), false),
@@ -129,18 +149,13 @@ impl<O: Send + 'static, I: Send + 'static> InterceptorBehavior<O, I> {
     ) {
       return Ok(started.into_special_or_terminal::<O>());
     }
-    let interceptor = self.interceptor.as_ref();
-    let duplicate = started.exists_interceptor_in_stack(&|other| interceptor.is_same(other));
+    let duplicate = started.exists_interceptor_in_stack(&|other| self.is_duplicate(other))?;
     match InterceptorDecision::decide_deduplicate(false, false, true, duplicate) {
       | InterceptorDecision::ReturnUnwrapped => {
         if TypeId::of::<O>() == TypeId::of::<I>() {
           Ok(cast_same_type(started))
         } else {
-          panic!(
-            "duplicate interceptor matched across incompatible outer/inner message types ({} vs {})",
-            type_name::<O>(),
-            type_name::<I>(),
-          )
+          Err(BehaviorProtocolError::IncompatibleDuplicate { outer: type_name::<O>(), inner: type_name::<I>() }.into())
         }
       },
       | _ => Ok(Behavior::intercepted(Arc::new(self.replace_nested(started)))),
@@ -167,7 +182,7 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
       let started_o = same_typed.start(ctx)?;
       cast_same_type(started_o)
     } else {
-      panic!("ActorContext must support erased context view for heterogeneous start");
+      return Err(BehaviorProtocolError::MissingErasedContext.into());
     };
     if started.is_instance(&self.nested) {
       Ok(None)
@@ -234,8 +249,11 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     self.deduplicate(result, ctx)
   }
 
-  fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
-    predicate(&self.view()) || self.nested.exists_interceptor_in_stack(predicate)
+  fn exists_interceptor_in_stack(
+    &self,
+    predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> Result<bool, BehaviorProtocolError>,
+  ) -> Result<bool, BehaviorProtocolError> {
+    Ok(predicate(&self.view())? || self.nested.exists_interceptor_in_stack(predicate)?)
   }
 
   fn without_interceptors(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> Option<Behavior<O>> {
