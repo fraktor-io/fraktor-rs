@@ -595,6 +595,30 @@ fn daemon_msg_create_config_keeps_substitutions_unresolved() {
   }
 }
 
+/// `Deployer.scala:112` layers the configurations. A field below a substitution, or an object above one, is
+/// written as a layer of its own. Observed on `com.typesafe:config:1.4.9`.
+#[test]
+fn daemon_msg_create_config_writes_a_field_and_the_substitution_at_its_path() {
+  let node = node();
+  let resizer = ResizerSection { rampup_rate: Given(1e21), ..ResizerSection::empty() };
+  let fields =
+    DeploymentSection { within: Given(Duration::from_secs(5)), resizer: Given(resizer), ..DeploymentSection::empty() };
+  let waits = read(&node, "within = ${b}, resizer = ${c}").expect("a section");
+  for (layered, json) in [
+    (
+      waits.clone().with_fallback(fields.clone()),
+      "{\"resizer\":{\"rampup-rate\":1.0E21},\"resizer\":${c},\"within\":\"5000000000ns\",\"within\":${b}}",
+    ),
+    (
+      fields.with_fallback(waits),
+      "{\"resizer\":${c},\"resizer\":{\"rampup-rate\":1.0E21},\"within\":\"5000000000ns\"}",
+    ),
+  ] {
+    assert_eq!(write(&node, &layered).expect("a section"), json);
+    assert_eq!(rewrite(&node, json).expect("the same Config"), json);
+  }
+}
+
 /// `ConfigException.NotResolved` comes when the value is read. Its neighbours are read as ever.
 #[test]
 fn daemon_msg_create_config_refuses_to_read_an_unresolved_value() {

@@ -25,7 +25,7 @@ use fraktor_actor_port::executor::ExecutorSettings;
 use super::{
   deployment_value::DeploymentValue, number_of_instances::NumberOfInstances,
   optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection, resizer_section::ResizerSection,
-  router_selection::RouterSelection, setting_tree::SettingTree,
+  router_selection::RouterSelection, setting_tree::SettingTree, typed_setting::TypedSetting,
 };
 
 #[cfg(test)]
@@ -37,6 +37,9 @@ const NR_OF_INSTANCES: NumberOfInstances = NumberOfInstances::Value(1);
 const WITHIN: Duration = Duration::from_secs(5);
 const VIRTUAL_NODES_FACTOR: u32 = 10;
 const TAIL_CHOPPING_INTERVAL: Duration = Duration::from_millis(10);
+
+/// Whether the field at a path, with its value and whether that is an object, stays.
+type Keep<'a> = dyn FnMut(&[&str], &dyn TypedSetting, bool) -> bool + 'a;
 
 /// One section of `pekko.actor.deployment`, as a typed value.
 ///
@@ -103,7 +106,9 @@ pub struct DeploymentSection {
   /// too when a peer sent a value that its field does not write back as it
   /// came: the field is unset for `null` or a value that it cannot hold, and
   /// holds what the key reads as otherwise, such as `1` for `1.5`. The field
-  /// counts when it is set to something else afterwards. A router named by
+  /// counts when it is set to something else afterwards. A value that waits for a substitution leaves its field
+  /// unset and is here as [`DeploymentValue::Substitution`] or [`DeploymentValue::DelayedMerge`]; the
+  /// [`Deployer`](super::Deployer) refuses a section that holds one. A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
   pub settings: BTreeMap<String, DeploymentValue>,
@@ -162,18 +167,31 @@ impl DeploymentSection {
   ///
   /// The paths of [`settings`](Self::settings) name keys of the same
   /// configuration: a value here that is no object, `null` too, hides what
-  /// `other` has at its path and beneath it, in a field or in `settings`. Two settings of which one waits for a
-  /// substitution are both kept, as [`DeploymentValue::DelayedMerge`]. A field has no such form, so the
-  /// preferred side alone counts where the other side has a field.
+  /// `other` has at its path and beneath it, in a field or in `settings`. Two values of which one waits for a
+  /// substitution are both kept in `settings`, as [`DeploymentValue::DelayedMerge`], and the field is unset.
+  /// The keys of [`pool_dispatcher`](Self::pool_dispatcher) have no form as a setting, so that field stays given.
   #[must_use]
   pub fn with_fallback(mut self, mut other: DeploymentSection) -> Self {
-    let settings = SettingTree::from_settings(mem::take(&mut self.settings));
+    let mut settings = SettingTree::from_settings(mem::take(&mut self.settings));
     let mut other_settings = SettingTree::from_settings(mem::take(&mut other.settings));
-    self.retain_fields(&mut |path, is_object| {
+    let pool_dispatcher =
+      self.pool_dispatcher.clone().with_fallback_nested(other.pool_dispatcher.clone(), ExecutorSettings::with_fallback);
+    let executor_waits = [&settings, &other_settings].iter().any(|tree| tree.waits(&["pool-dispatcher"], true));
+    self.retain_fields(&mut |path, value, is_object| {
+      if other_settings.waits(path, is_object) {
+        settings.adopt(path, value.setting());
+        return false;
+      }
       other_settings.yield_to(path, is_object);
       true
     });
-    other.retain_fields(&mut |path, is_object| !settings.hides(path, is_object));
+    other.retain_fields(&mut |path, value, is_object| {
+      if settings.waits(path, true) {
+        other_settings.adopt(path, value.setting());
+        return false;
+      }
+      !settings.hides(path, is_object)
+    });
     Self {
       router: self.router.with_fallback(other.router),
       nr_of_instances: self.nr_of_instances.with_fallback(other.nr_of_instances),
@@ -189,18 +207,20 @@ impl DeploymentSection {
         .with_fallback(presence(other.pool_dispatcher_given))
         .given()
         .is_some(),
-      pool_dispatcher: self
-        .pool_dispatcher
-        .with_fallback_nested(other.pool_dispatcher, ExecutorSettings::with_fallback),
+      pool_dispatcher: if executor_waits {
+        pool_dispatcher
+      } else {
+        self.pool_dispatcher.with_fallback_nested(other.pool_dispatcher, ExecutorSettings::with_fallback)
+      },
       routees_paths: self.routees_paths.with_fallback(other.routees_paths),
       tail_chopping_interval: self.tail_chopping_interval.with_fallback(other.tail_chopping_interval),
       settings: settings.with_fallback(other_settings).into_settings(),
     }
   }
 
-  /// Unsets each field that is given and that `keep` refuses. `keep` takes the path of the field, and
-  /// whether the field holds an object.
-  fn retain_fields(&mut self, keep: &mut dyn FnMut(&[&str], bool) -> bool) {
+  /// Unsets each field that is given and that `keep` refuses. `keep` takes the path of the field, its value, and
+  /// whether the field holds an object. The keys of an object come before it.
+  fn retain_fields(&mut self, keep: &mut Keep<'_>) {
     retain(&mut self.router, &["router"], keep);
     retain(&mut self.nr_of_instances, &["nr-of-instances"], keep);
     retain(&mut self.within, &["within"], keep);
@@ -209,22 +229,22 @@ impl DeploymentSection {
     retain(&mut self.mailbox, &["mailbox"], keep);
     retain(&mut self.routees_paths, &["routees", "paths"], keep);
     retain(&mut self.tail_chopping_interval, &["tail-chopping-router", "interval"], keep);
-    if self.has_pool_dispatcher() && !keep(&["pool-dispatcher"], true) {
+    if self.has_pool_dispatcher() && !keep(&["pool-dispatcher"], &(), true) {
       self.pool_dispatcher_given = false;
       self.pool_dispatcher = DeploySetting::NotGiven;
     }
-    if self.resizer.given().is_some() && !keep(&["resizer"], true) {
-      self.resizer = DeploySetting::NotGiven;
-    }
     if let DeploySetting::Given(resizer) = &mut self.resizer {
-      resizer.retain_fields(&mut |key| keep(&["resizer", key], false));
+      resizer.retain_fields(&mut |key, value| keep(&["resizer", key], value, false));
+      if !keep(&["resizer"], &(), true) {
+        self.resizer = DeploySetting::NotGiven;
+      }
     }
     let exploring = "optimal-size-exploring-resizer";
-    if self.optimal_size_exploring_resizer.given().is_some() && !keep(&[exploring], true) {
-      self.optimal_size_exploring_resizer = DeploySetting::NotGiven;
-    }
     if let DeploySetting::Given(resizer) = &mut self.optimal_size_exploring_resizer {
-      resizer.retain_fields(&mut |key| keep(&[exploring, key], false));
+      resizer.retain_fields(&mut |key, value| keep(&[exploring, key], value, false));
+      if !keep(&[exploring], &(), true) {
+        self.optimal_size_exploring_resizer = DeploySetting::NotGiven;
+      }
     }
   }
 
@@ -263,6 +283,11 @@ impl DeploymentSection {
     *self.tail_chopping_interval.given_or(&TAIL_CHOPPING_INTERVAL)
   }
 
+  /// The path of the first setting that waits for a substitution, itself or inside a list or an object.
+  pub(crate) fn unresolved_path(&self) -> Option<&str> {
+    self.settings.iter().find(|(_, value)| value.holds_unresolved()).map(|(path, _)| path.as_str())
+  }
+
   /// Whether the section configures a `pool-dispatcher`, either by setting
   /// [`pool_dispatcher_given`](Self::pool_dispatcher_given) or by providing
   /// [`pool_dispatcher`](Self::pool_dispatcher) settings.
@@ -276,8 +301,8 @@ impl DeploymentSection {
   }
 }
 
-fn retain<T>(field: &mut DeploySetting<T>, path: &[&str], keep: &mut dyn FnMut(&[&str], bool) -> bool) {
-  if field.given().is_some() && !keep(path, false) {
+fn retain<T: TypedSetting>(field: &mut DeploySetting<T>, path: &[&str], keep: &mut Keep<'_>) {
+  if field.given().is_some_and(|value| !keep(path, value, false)) {
     *field = DeploySetting::NotGiven;
   }
 }

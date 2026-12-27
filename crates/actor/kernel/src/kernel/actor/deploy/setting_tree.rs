@@ -18,6 +18,7 @@
 
 use alloc::{
   collections::BTreeMap,
+  format,
   string::{String, ToString},
   vec,
   vec::Vec,
@@ -107,11 +108,24 @@ impl SettingTree {
     }
   }
 
+  /// Inserts `value`. The keys of an object get paths of their own.
   fn insert(&mut self, parts: &[String], path: String, value: DeploymentValue) {
+    match value {
+      | DeploymentValue::Object(fields) if !fields.is_empty() => {
+        for (key, field) in fields {
+          let field_path = format!("{path}.{}", Self::part(&key));
+          self.insert(&[parts, &[key]].concat(), field_path, field);
+        }
+      },
+      | value => self.insert_leaf(parts, path, value),
+    }
+  }
+
+  fn insert_leaf(&mut self, parts: &[String], path: String, value: DeploymentValue) {
     let Some((key, rest)) = parts.split_first() else {
       return;
     };
-    let is_object = !rest.is_empty() || matches!(&value, DeploymentValue::Object(fields) if fields.is_empty());
+    let is_object = !rest.is_empty() || matches!(value, DeploymentValue::Object(_));
     if !is_object {
       self.nodes.insert(key.clone(), Node::Value(path, value));
       return;
@@ -124,7 +138,7 @@ impl SettingTree {
       if rest.is_empty() {
         object.written = Some(path);
       } else {
-        object.insert(rest, path, value);
+        object.insert_leaf(rest, path, value);
       }
     }
   }
@@ -138,6 +152,38 @@ impl SettingTree {
       }
     }
     self
+  }
+
+  /// Whether a value at `path`, or above it, waits for a substitution. The value at `path` itself counts only
+  /// when `at_path` says so.
+  pub(super) fn waits(&self, path: &[&str], at_path: bool) -> bool {
+    let Some((key, rest)) = path.split_first() else {
+      return false;
+    };
+    match self.nodes.get(*key) {
+      | Some(Node::Value(_, value)) => (at_path || !rest.is_empty()) && value.is_unresolved(),
+      | Some(Node::Object(object)) => object.waits(rest, at_path),
+      | None => false,
+    }
+  }
+
+  /// Takes the value of a field. What the tree has at `path` already is the same value as it was written.
+  pub(super) fn adopt(&mut self, path: &[&str], value: DeploymentValue) {
+    if !self.holds(path) {
+      let parts: Vec<String> = path.iter().copied().map(String::from).collect();
+      self.insert(&parts, path.join("."), value);
+    }
+  }
+
+  fn holds(&self, path: &[&str]) -> bool {
+    let Some((key, rest)) = path.split_first() else {
+      return true;
+    };
+    match self.nodes.get(*key) {
+      | Some(Node::Object(object)) => object.holds(rest),
+      | Some(Node::Value(..)) => true,
+      | None => false,
+    }
   }
 
   /// Whether a fallback's value at `path` is hidden. An object there is merged with an object here.
@@ -196,6 +242,23 @@ impl SettingTree {
       }
       rest = after.strip_prefix('.')?;
     }
+  }
+
+  /// Writes `key` as a part of a path, in quotes when [`parts`](Self::parts) would not read it back otherwise.
+  fn part(key: &str) -> String {
+    if !key.is_empty() && !key.contains('.') && !key.starts_with('"') {
+      return key.to_string();
+    }
+    let mut part = String::from("\"");
+    for character in key.chars() {
+      match character {
+        | '"' | '\\' => part.extend(['\\', character]),
+        | control if control < ' ' => part.push_str(&format!("\\u{:04x}", u32::from(control))),
+        | other => part.push(other),
+      }
+    }
+    part.push('"');
+    part
   }
 
   fn unquoted(characters: &mut Chars<'_>) -> Option<String> {
