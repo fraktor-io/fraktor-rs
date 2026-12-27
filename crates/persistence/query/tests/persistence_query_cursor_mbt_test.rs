@@ -1,0 +1,509 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Materialized read-journal queries under controlled storage completions.
+
+use std::{
+  future::{ready, Future, Ready},
+  num::NonZeroUsize,
+  path::Path,
+  pin::Pin,
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+  },
+  task::{Context, Poll, Waker},
+  time::Duration,
+};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, extension::ExtensionId, setup::ActorSystemSetup};
+use fraktor_actor_kernel::kernel::{
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
+};
+use fraktor_persistence_port::{
+  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
+  PersistencePluginId, PersistencePluginRegistry,
+};
+use fraktor_persistence_query::{
+  CurrentEventsByPersistenceIdQuery, CurrentEventsByTagQuery, CurrentPersistenceIdsQuery, EventEnvelope,
+  EventsByPersistenceIdQuery, EventsByTagQuery, Offset, PersistenceId, PersistenceIdsQuery, PersistenceQuery,
+  PortReadJournal, ReadJournalSettings,
+};
+use fraktor_stream_kernel::kernel::{dsl::Source, materializer::StreamMaterializer, stage_actor::StreamSupervisor};
+use fraktor_stream_testkit::testkit::{StreamTestKit, TestSink, TestSubscriber};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, TestConfig},
+  Config as DriverConfig, Driver, Result as QuintResult, State, Step,
+};
+use serde::{Deserialize, Serialize};
+
+#[test]
+fn offsets_and_envelope_identity() {
+  assert!(PersistenceId::new("").is_none());
+  assert!(PersistenceId::new(" \t").is_none());
+  assert_eq!(PersistenceId::new(" a ").unwrap().as_str(), " a ");
+  assert!(Offset::try_from(ReadJournalOffset::TimeBasedUuid("12345678-0000-4000-8000-000000000000".into())).is_err());
+  assert!(Offset::Sequence(1) < Offset::Sequence(2));
+  let uuid = "ffffffff-ffff-1000-8000-000000000000";
+  let raw = ReadJournalOffset::TimeBasedUuid(uuid.into());
+  let position = Offset::try_from(raw.clone()).unwrap();
+  assert_eq!(position, Offset::TimeBasedUuid(uuid.to_uppercase().into()));
+  assert!(position < Offset::TimeBasedUuid("00000000-0000-1001-8000-000000000000".into()));
+  assert_eq!(ReadJournalOffset::from(position), raw);
+  let mut row = event(1);
+  let original = EventEnvelope::try_from(row.clone()).unwrap();
+  row.timestamp_millis += 1;
+  row.tags.clear();
+  assert_eq!(original, EventEnvelope::try_from(row).unwrap());
+}
+
+fn event(n: u64) -> ReadJournalEnvelope {
+  ReadJournalEnvelope {
+    offset: ReadJournalOffset::Sequence(n),
+    persistence_id: "a".into(),
+    sequence_nr: n,
+    payload: vec![7],
+    serializer_id: 1,
+    manifest: "raw".into(),
+    timestamp_millis: 42,
+    tags: vec!["red".into()],
+  }
+}
+
+type Page<T> = Result<Vec<T>, ReadJournalError>;
+
+#[derive(Default)]
+struct Port {
+  calls: AtomicUsize,
+  gate: Mutex<Option<Sender<Option<Waker>>>>,
+  released: AtomicBool,
+}
+
+struct Pending<'a>(&'a Port);
+
+impl Future for Pending<'_> {
+  type Output = Page<ReadJournalEnvelope>;
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    if self.0.released.load(Ordering::Acquire) {
+      return Poll::Ready(Ok(vec![event(1), event(2)]));
+    }
+    self.0.gate.lock().unwrap().as_ref().unwrap().send(Some(cx.waker().clone())).unwrap();
+    Poll::Pending
+  }
+}
+
+impl Drop for Pending<'_> {
+  fn drop(&mut self) {
+    if let Some(tx) = self.0.gate.lock().unwrap().take() {
+      drop(tx.send(None));
+    }
+  }
+}
+
+impl ReadJournalPort for Port {
+  type EventsByIdFuture<'a> = Ready<Page<ReadJournalEnvelope>>;
+  type EventsByTagFuture<'a> = Pin<Box<dyn Future<Output = Page<ReadJournalEnvelope>> + Send + 'a>>;
+  type IdsFuture<'a> = Ready<Page<String>>;
+  type ChangesFuture<'a> = Ready<Page<ReadJournalChange>>;
+
+  fn events_by_persistence_id(&self, id: &str, from: u64, to: u64, limit: usize) -> Self::EventsByIdFuture<'_> {
+    assert_eq!((id, limit), ("a", 2));
+    ready(Ok((from.max(1)..=to.min(3)).take(limit).map(event).collect()))
+  }
+
+  fn events_by_tag<'a>(
+    &'a self,
+    tag: &'a str,
+    offset: &'a ReadJournalOffset,
+    limit: usize,
+  ) -> Self::EventsByTagFuture<'a> {
+    assert_eq!(limit, 2);
+    let call = self.calls.fetch_add(1, Ordering::SeqCst);
+    let next = match offset {
+      | ReadJournalOffset::NoOffset => 1,
+      | ReadJournalOffset::Sequence(n) => n + 1,
+      | _ => panic!("unexpected token"),
+    };
+    match tag {
+      | "Pending" => Box::pin(Pending(self)),
+      | "Live" if call > 0 => Box::pin(Pending(self)),
+      | "Live" | "Finite" => Box::pin(ready(Ok(vec![]))),
+      | "Error" => Box::pin(ready(Err(ReadJournalError::Unavailable("offline".into())))),
+      | "duplicate" => Box::pin(ready(Ok(vec![event(1), event(1)]))),
+      | "oversize" => Box::pin(ready(Ok(vec![event(1), event(2), event(3)]))),
+      | _ => Box::pin(ready(Ok((next..=3).take(limit).map(event).collect()))),
+    }
+  }
+
+  fn persistence_ids(&self, cursor: Option<&str>, limit: usize) -> Self::IdsFuture<'_> {
+    ready(Ok(["a", "b", "c"].into_iter().filter(|id| Some(*id) > cursor).take(limit).map(String::from).collect()))
+  }
+
+  fn durable_state_changes(&self, _: &str, _: &ReadJournalOffset, _: usize) -> Self::ChangesFuture<'_> {
+    ready(Err(ReadJournalError::UnsupportedQuery("changes".into())))
+  }
+}
+
+impl PersistencePluginRegistry for Port {
+  fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
+    (id.as_str() == "journal").then_some(self)
+  }
+  fn journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
+    None
+  }
+  fn snapshot_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
+    None
+  }
+  fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
+    None
+  }
+}
+
+fn host() -> (ActorSystem, StreamMaterializer) {
+  let boundary = Arc::new(ChannelBoundary::new());
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, boundary.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
+    .with_executor(
+      INTERNAL_DISPATCHER_ID,
+      boundary.internal_dispatcher_executor_factory().unwrap(),
+      Throughput::new(5),
+    );
+  let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+  let system = ActorSystem::with_setup("Query", boundary, setup);
+  let mat = StreamMaterializer::defaults().with_supervisor(&StreamSupervisor::start(&system).unwrap());
+  (system, mat)
+}
+
+fn settings() -> ReadJournalSettings {
+  ReadJournalSettings { page_size: NonZeroUsize::new(2).unwrap(), refresh_interval: Duration::from_millis(8) }
+}
+
+fn timeout() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(5))
+}
+
+#[test]
+fn paging_and_bounds() {
+  let (mut system, mat) = host();
+  let port = Arc::new(Port::default());
+  let extension = PersistenceQuery::new(port, settings()).get(&mut system).unwrap();
+  assert!(extension.read_journal_for(&PersistencePluginId::new("missing").unwrap()).is_none());
+  let j = extension.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap();
+  let ids = j.current_persistence_ids().run_with(&TestSink::probe(), &mat).unwrap().to_strict(timeout());
+  assert_eq!(ids.iter().map(PersistenceId::as_str).collect::<Vec<_>>(), ["a", "b", "c"]);
+  let live = j.persistence_ids().run_with(&TestSink::probe(), &mat).unwrap();
+  live.request(1).expect_next(ids[0].clone()).cancel();
+  let empty = j.events_by_persistence_id(PersistenceId::new("a").unwrap(), 0, 0);
+  empty.run_with(&TestSink::probe(), &mat).unwrap().request(1).expect_complete();
+  let source = j.current_events_by_persistence_id(PersistenceId::new("a").unwrap(), 0, 4);
+  for _ in 0..2 {
+    let events = source.run_with(&TestSink::probe(), &mat).unwrap().to_strict(timeout());
+    assert_eq!(events.iter().map(|e| e.sequence_nr).collect::<Vec<_>>(), [1, 2, 3]);
+  }
+  let rows = j
+    .current_events_by_tag("red".into(), Offset::Sequence(1))
+    .run_with(&TestSink::probe(), &mat)
+    .unwrap()
+    .to_strict(timeout());
+  assert_eq!(rows.iter().map(|e| e.sequence_nr).collect::<Vec<_>>(), [2, 3]);
+  for tag in ["oversize", "duplicate"] {
+    let probe = j.events_by_tag(tag.into(), Offset::NoOffset).run_with(&TestSink::probe(), &mat).unwrap();
+    let error = probe.request(1).expect_error();
+    assert!(error.to_string().contains(if tag == "oversize" { "page size" } else { "non-advancing" }));
+  }
+}
+
+fn query(
+  j: &(impl EventsByTagQuery + CurrentEventsByTagQuery + EventsByPersistenceIdQuery),
+  action: &str,
+) -> Source<EventEnvelope> {
+  match action {
+    | "Upper" => j.events_by_persistence_id(PersistenceId::new("a").unwrap(), 1, 1),
+    | "Finite" => j.current_events_by_tag(action.into(), Offset::NoOffset),
+    | _ => j.events_by_tag(action.into(), Offset::NoOffset),
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+struct Phase {
+  tag: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Observed {
+  phase: Phase,
+  emitted: u64,
+  cursor: u64,
+  #[serde(skip)]
+  record: Option<Record>,
+}
+
+type Record = Arc<Mutex<String>>;
+
+impl PartialEq for Observed {
+  fn eq(&self, other: &Self) -> bool {
+    let (actual, expected, record) = match (&self.record, &other.record) {
+      | (Some(r), None) => (self, other, r),
+      | (None, Some(r)) => (other, self, r),
+      | _ => return (&self.phase, self.cursor, self.emitted) == (&other.phase, other.cursor, other.emitted),
+    };
+    let difference = if expected.cursor != actual.cursor {
+      format!("cursor {} {}", expected.cursor, actual.cursor)
+    } else if expected.emitted != actual.emitted {
+      format!("emitted {} {}", expected.emitted, actual.emitted)
+    } else if expected.phase != actual.phase {
+      format!("phase {} {}", expected.phase.tag, actual.phase.tag)
+    } else {
+      return true;
+    };
+    record.lock().unwrap().push_str(&format!(" {difference}"));
+    false
+  }
+}
+
+impl Observed {
+  fn empty() -> Self {
+    Self { phase: Phase { tag: "Idle".into() }, emitted: 0, cursor: 0, record: None }
+  }
+}
+
+struct World {
+  _system: ActorSystem,
+  mat: StreamMaterializer,
+  port: Arc<Port>,
+  registered: bool,
+  probe: Option<Arc<TestSubscriber<EventEnvelope>>>,
+  pending: Option<(Waker, Receiver<Option<Waker>>)>,
+  state: Observed,
+  mutant: &'static str,
+  last: Arc<Mutex<String>>,
+}
+
+impl World {
+  fn start(&mut self, action: &str) {
+    let (tx, rx) = channel();
+    self.port = Arc::new(Port::default());
+    *self.port.gate.lock().unwrap() = Some(tx);
+    let source = if self.registered {
+      let ext = PersistenceQuery::new(self.port.clone(), settings());
+      query(&ext.read_journal_for(&PersistencePluginId::new("journal").unwrap()).unwrap(), action)
+    } else {
+      query(&PortReadJournal::new(self.port.clone(), settings()), action)
+    };
+    let probe = source.run_with(&TestSink::probe(), &self.mat).unwrap();
+    probe.expect_subscription();
+    assert_eq!(self.port.calls.load(Ordering::SeqCst), 0, "no read before demand");
+    probe.request(1);
+    self.probe = Some(probe.clone());
+    self.state.phase.tag = match action {
+      | "Pending" | "Live" => {
+        let wake = rx.recv_timeout(timeout()).expect("read polled").unwrap();
+        self.pending = Some((wake, rx));
+        probe.expect_no_message();
+        if action == "Live" {
+          assert_eq!(self.port.calls.load(Ordering::SeqCst), 2, "timer refreshed the empty result");
+          "Polling"
+        } else {
+          "Reading"
+        }
+      },
+      | "Finite" => {
+        probe.expect_complete();
+        "Completed"
+      },
+      | "Error" => {
+        assert!(probe.expect_error().to_string().contains("offline"));
+        "Failed"
+      },
+      | "Upper" => {
+        self.state.cursor = probe.expect_next_pf(|e| Some(e.sequence_nr));
+        self.state.emitted += 1;
+        probe.expect_complete();
+        "Completed"
+      },
+      | "First" => self.consume(),
+      | _ => panic!("unexpected action {action}"),
+    }
+    .into();
+  }
+
+  fn consume(&mut self) -> &'static str {
+    let probe = self.probe.as_ref().unwrap();
+    self.state.cursor = probe.expect_next_pf(|e| match e.offset {
+      | Offset::Sequence(n) => Some(n),
+      | _ => None,
+    });
+    self.state.emitted += 1;
+    probe.expect_no_message();
+    assert_eq!(self.port.calls.load(Ordering::SeqCst), 1, "one bounded page");
+    if self.state.emitted == 1 {
+      "Buffered"
+    } else {
+      "Drained"
+    }
+  }
+
+  fn apply(&mut self, action: &str) {
+    match action {
+      | "Init" => {
+        self.state = Observed::empty();
+        self.pending = None;
+        self.probe = None;
+      },
+      | "Second" => {
+        self.probe.as_ref().unwrap().request(1);
+        self.state.phase.tag = self.consume().into();
+      },
+      | "Cancel" => {
+        StreamTestKit::assert_all_stages_stopped(&self.mat, || {
+          self.probe.as_ref().unwrap().cancel();
+        });
+        if let Some((_, rx)) = &self.pending {
+          assert!(rx.recv_timeout(timeout()).unwrap().is_none(), "future dropped");
+        }
+        self.state.phase.tag = "Cancelled".into();
+      },
+      | "Late" | "Resume" => {
+        if let Some((wake, _)) = self.pending.take() {
+          self.port.released.store(true, Ordering::Release);
+          wake.wake();
+        }
+        if action == "Resume" {
+          self.state.phase.tag = self.consume().into();
+        } else {
+          self.probe.as_ref().unwrap().expect_no_message();
+        }
+      },
+      | "End" => self.probe.as_ref().unwrap().expect_no_message(),
+      | _ => self.start(action),
+    }
+  }
+}
+
+impl ReplayDriver for World {
+  type State = Observed;
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], nondet: &["state", "actionName"] }
+  }
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
+    self.apply(action);
+    *self.last.lock().unwrap() = action.into();
+    match self.mutant {
+      | "mutantAdvanceBeyondDemand" if action == "First" => self.state.cursor = 2,
+      | "mutantEmitLateAfterCancel" if action == "Late" && self.state.emitted == 0 => self.state.emitted += 1,
+      | "mutantCompleteLiveOnEmpty" if action == "Live" => self.state.phase.tag = "Completed".into(),
+      | "mutantPollFiniteOnEmpty" if action == "Finite" => self.state.phase.tag = "Polling".into(),
+      | ""
+      | "mutantAdvanceBeyondDemand"
+      | "mutantEmitLateAfterCancel"
+      | "mutantCompleteLiveOnEmpty"
+      | "mutantPollFiniteOnEmpty" => {},
+      | other => panic!("unknown mutant {other}"),
+    }
+    Ok(())
+  }
+  fn observe_state(&self) -> QuintResult<Observed> {
+    Ok(Observed { record: Some(self.last.clone()), ..self.state.clone() })
+  }
+}
+
+impl Driver for World {
+  type State = Observed;
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<World> for Observed {
+  fn from_driver(driver: &World) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+const SPEC: &str = "specs/interface/persistence_query_cursor_contract.qnt";
+
+fn replay(registered: bool, mutant: &'static str) -> (QuintResult, String) {
+  let (system, mat) = host();
+  let last = Arc::new(Mutex::new(String::new()));
+  let world = World {
+    _system: system,
+    mat,
+    port: Arc::default(),
+    registered,
+    probe: None,
+    pending: None,
+    state: Observed::empty(),
+    mutant,
+    last: last.clone(),
+  };
+  let result = match ReplayMode::from_env().unwrap() {
+    | ReplayMode::Cache => ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      "persistence_query_cursor_contract/cursorTest",
+      world,
+    ),
+    | ReplayMode::Live => run_test(
+      world,
+      TestRunner {
+        test_name: "cursorTest".into(),
+        gen_config: TestConfig {
+          spec: SPEC.into(),
+          main: None,
+          test: "cursorTest".into(),
+          max_samples: Some(1),
+          seed: "0x951".into(),
+        },
+      },
+    ),
+  };
+  let action = last.lock().unwrap().clone();
+  (result, action)
+}
+
+#[test]
+#[ignore = "requires the cached Quint trace or the Quint executable"]
+fn cursor_matches_quint() {
+  for registered in [false, true] {
+    let (result, last) = replay(registered, "");
+    result.unwrap();
+    assert_eq!(last, "Error");
+  }
+}
+
+#[test]
+#[ignore = "requires the cached Quint trace or the Quint executable"]
+fn cursor_rejects_mutants() {
+  for (mutant, action, field, expected, actual) in [
+    ("mutantAdvanceBeyondDemand", "First", "cursor", "1", "2"),
+    ("mutantEmitLateAfterCancel", "Late", "emitted", "0", "1"),
+    ("mutantCompleteLiveOnEmpty", "Live", "phase", "Polling", "Completed"),
+    ("mutantPollFiniteOnEmpty", "Finite", "phase", "Completed", "Polling"),
+  ] {
+    let (result, last) = replay(true, mutant);
+    assert_eq!(last, format!("{action} {field} {expected} {actual}"), "{mutant}: {result:?}");
+    assert!(format!("{:#}", result.expect_err(mutant)).to_lowercase().contains("state invariant failed"), "{last}");
+  }
+}

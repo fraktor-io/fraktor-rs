@@ -2819,6 +2819,29 @@
     ],
     "scope": "Drive concrete futures through pending polls, repeated or late wakes, shutdown, timeout and a single terminal result on a synchronous worker."
   },
+  "persistence-query-cursor": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_pull_buffered",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_never_fetches_zero_limit",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_cancelled_ignores_late_page",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_stale_generation_ignored",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_completes_on_empty_page",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_live_polls_on_empty_page",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_page_bound",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_cursor_advances_only_on_delivery",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_upper_bound_completes_even_when_live",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_inclusive_range",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_uuid_version",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume"
+    ],
+    "mbt": [
+      "persistence-query-cursor"
+    ],
+    "quint": [
+      "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt#invariant"
+    ],
+    "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
+  },
   "persistence-read-journal-port": {
     "mbt": [
       "persistence-read-journal-port"

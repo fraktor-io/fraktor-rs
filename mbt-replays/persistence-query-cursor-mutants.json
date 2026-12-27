@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt",
+  "source": "crates/persistence/query/tests/persistence_query_cursor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-query",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-query",
+  "target": "persistence_query_cursor_mbt_test",
+  "test": "cursor_rejects_mutants",
+  "job": "quint",
+  "step": "Persistence query MBT"
+}

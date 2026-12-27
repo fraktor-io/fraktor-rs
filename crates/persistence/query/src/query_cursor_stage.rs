@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! One outstanding request per materialization. An empty live page keeps its pull.
+
+use alloc::{boxed::Box, collections::VecDeque, task::Wake, vec::Vec};
+use core::{
+  future::Future,
+  marker::PhantomData,
+  pin::Pin,
+  task::{Context, Poll, Waker},
+};
+
+use fraktor_persistence_domain::QueryCursor;
+use fraktor_persistence_port::read_journal::ReadJournalError;
+use fraktor_stream_kernel::{
+  async_time::{StageTimers, TimerHandler, TimerKey},
+  kernel::{
+    dsl::Source,
+    error::StreamError,
+    graph_ops::{GraphFragment, GraphStage},
+    shape::{Outlet, OutletId},
+    stage::{callback::AsyncCallback, CreateContext, OutHandler, StageContext, StageLogic},
+    sync::{Arc, LockCell},
+    traversal::NotUsed,
+  },
+};
+
+use crate::ReadJournalSettings;
+
+const OUT: OutletId = OutletId::new(0);
+
+pub(crate) type Page<T, C> = Result<VecDeque<(T, C, bool)>, ReadJournalError>;
+
+struct QueryCursorStage<T, C, F> {
+  start: C,
+  live: bool,
+  settings: ReadJournalSettings,
+  read: Arc<dyn Fn(C, usize) -> F + Send + Sync>,
+  output: PhantomData<fn() -> T>,
+}
+
+pub(crate) fn source<T, C, F>(
+  start: C,
+  live: bool,
+  settings: ReadJournalSettings,
+  read: impl Fn(C, usize) -> F + Send + Sync + 'static,
+) -> Source<T>
+where
+  T: Send + 'static,
+  C: Clone + Send + Sync + 'static,
+  F: Future<Output = Page<T, C>> + Send + 'static,
+{
+  let stage = QueryCursorStage { start, live, settings, read: Arc::new(read), output: PhantomData };
+  Source::from_graph(GraphFragment::from_stage::<QueryCursorStage<T, C, F>>(stage))
+}
+
+struct PageWake(AsyncCallback<u64>, u64);
+
+impl Wake for PageWake {
+  fn wake(self: Arc<Self>) {
+    self.0.invoke(self.1);
+  }
+}
+
+struct Driver<T, C, F> {
+  read: Arc<dyn Fn(C, usize) -> F + Send + Sync>,
+  settings: ReadJournalSettings,
+  live: bool,
+  phase: QueryCursor,
+  cursor: C,
+  delivered: u64,
+  generation: u64,
+  rows: VecDeque<(T, C, bool)>,
+  pending: Option<(Pin<Box<F>>, Waker)>,
+  timers: Option<StageTimers>,
+}
+
+impl<T, C, F> Driver<T, C, F>
+where
+  T: Send + 'static,
+  C: Clone,
+  F: Future<Output = Page<T, C>>,
+{
+  fn pull(&mut self, cx: &mut StageContext<'_>, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
+    if !cx.is_available_out(OUT) || self.pending.is_some() {
+      return Ok(());
+    }
+    self.generation = self.generation.wrapping_add(1);
+    self.phase = self.phase.on_pull(self.rows.len(), self.generation);
+    if let QueryCursor::Fetching(generation) = self.phase {
+      let limit = QueryCursor::limit(self.settings.page_size.get());
+      let wake = Waker::from(Arc::new(PageWake(callback.clone(), generation)));
+      self.pending = Some((Box::pin((self.read)(self.cursor.clone(), limit)), wake));
+      return self.poll(cx, generation);
+    }
+    self.emit(cx)
+  }
+
+  fn poll(&mut self, cx: &mut StageContext<'_>, generation: u64) -> Result<(), StreamError> {
+    if !self.phase.accepts(generation) || !cx.is_available_out(OUT) {
+      return Ok(());
+    }
+    let Some((future, waker)) = self.pending.as_mut() else {
+      return Ok(());
+    };
+    let Poll::Ready(page) = future.as_mut().poll(&mut Context::from_waker(waker)) else {
+      return Ok(());
+    };
+    self.pending = None;
+    self.rows = page.map_err(StreamError::from_error)?;
+    self.phase = self.phase.on_page_received(generation, self.rows.len(), self.settings.page_size.get(), self.live);
+    match self.phase {
+      | QueryCursor::WaitingPoll => {
+        let timers = self.timers.as_ref().ok_or_else(|| StreamError::from_message("live query needs stage timers"))?;
+        if self.settings.refresh_interval.is_zero() {
+          return Err(StreamError::from_message("live refresh interval must be positive"));
+        }
+        timers.schedule_once(TimerKey::STAGE, self.settings.refresh_interval);
+      },
+      | QueryCursor::Failed => return Err(StreamError::from_message("read journal exceeded page size")),
+      | QueryCursor::Completed => cx.complete_stage(),
+      | _ => return self.emit(cx),
+    }
+    Ok(())
+  }
+
+  fn emit(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if let Some((element, next, upper)) = self.rows.pop_front() {
+      cx.push(OUT, element).map_err(StreamError::from_protocol)?;
+      self.cursor = next;
+      (self.phase, self.delivered) = self.phase.on_deliver(self.delivered, upper);
+      if self.phase == QueryCursor::Completed {
+        cx.complete_stage();
+      }
+    }
+    Ok(())
+  }
+}
+
+// The interpreter serializes the three callbacks. Move the driver out before polling
+// plugin code or dropping its future so neither operation runs under the lock.
+struct Handler<D>(Arc<LockCell<Option<D>>>, AsyncCallback<u64>);
+
+fn drive<D>(slot: &LockCell<Option<D>>, f: impl FnOnce(&mut D) -> Result<(), StreamError>) -> Result<(), StreamError> {
+  if let Some(mut driver) = slot.with(Option::take) {
+    f(&mut driver)?;
+    slot.with(|d| *d = Some(driver));
+  }
+  Ok(())
+}
+
+impl<T, C, F> OutHandler for Handler<Driver<T, C, F>>
+where
+  T: Send + 'static,
+  C: Clone + Send + Sync,
+  F: Future<Output = Page<T, C>> + Send,
+{
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    drive(&self.0, |d| d.pull(cx, &self.1))
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    if let Some(mut driver) = self.0.with(Option::take) {
+      driver.phase = QueryCursor::Cancelled;
+      drop(driver);
+    }
+    cx.cancel_stage(cause);
+    Ok(())
+  }
+}
+
+impl<D: Send> TimerHandler for Handler<D>
+where
+  Self: OutHandler,
+{
+  fn on_timer(&mut self, cx: &mut StageContext<'_>, _: TimerKey) -> Result<(), StreamError> {
+    self.on_pull(cx)
+  }
+}
+
+impl<T, C, F> GraphStage for QueryCursorStage<T, C, F>
+where
+  T: Send + 'static,
+  C: Clone + Send + Sync + 'static,
+  F: Future<Output = Page<T, C>> + Send + 'static,
+{
+  type Shape = Outlet<T>;
+  type Mat = NotUsed;
+  fn inlet_count(&self) -> usize {
+    0
+  }
+  fn outlet_count(&self) -> usize {
+    1
+  }
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inputs: Vec<usize>,
+    outputs: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(inputs, outputs);
+    logic.set_label("ReadJournal");
+    let timer = cx.env().timers().zip(cx.stage_id()).filter(|_| self.live);
+    let timers = timer.map(|(registry, id)| registry.stage_timers(id));
+    let driver = Driver {
+      live: self.live,
+      settings: self.settings,
+      read: self.read.clone(),
+      phase: QueryCursor::Idle,
+      cursor: self.start.clone(),
+      delivered: 0,
+      generation: 0,
+      rows: VecDeque::new(),
+      pending: None,
+      timers: timers.clone(),
+    };
+    let slot = Arc::new(LockCell::new(Some(driver)));
+    let active = slot.clone();
+    let callback = logic.async_callback(move |cx, generation| drive(&active, |d| d.poll(cx, generation)));
+    logic.set_out_handler(0, Box::new(Handler(slot.clone(), callback.clone())));
+    if let Some((registry, id)) = timer {
+      registry.attach(id, Box::new(Handler(slot.clone(), callback)));
+    }
+    logic.set_post_stop(move || {
+      if let Some(timers) = timers {
+        timers.release();
+      }
+      drop(slot.with(Option::take));
+    });
+    Ok((logic, NotUsed))
+  }
+}

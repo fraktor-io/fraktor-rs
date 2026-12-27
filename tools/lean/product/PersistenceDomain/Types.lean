@@ -231,6 +231,19 @@ structure plugin_drain.plugin_drain_state.PluginDrainState where
   phase : plugin_drain.plugin_drain_phase.PluginDrainPhase
   in_flight : Std.U64
 
+/-- [fraktor_persistence_domain::query_cursor::QueryCursor]
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 21:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive query_cursor.QueryCursor where
+| Idle : query_cursor.QueryCursor
+| Fetching : Std.U64 → query_cursor.QueryCursor
+| EmitBuffered : query_cursor.QueryCursor
+| WaitingPoll : query_cursor.QueryCursor
+| Completed : query_cursor.QueryCursor
+| Cancelled : query_cursor.QueryCursor
+| Failed : query_cursor.QueryCursor
+
 /-- [fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash]
     Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 24:0-26:1
     Visibility: public -/
