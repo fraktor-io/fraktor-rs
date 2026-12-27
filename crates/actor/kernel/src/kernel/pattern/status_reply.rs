@@ -135,6 +135,10 @@ impl StatusReply {
   }
 
   /// Returns the successful value or the error carried by the reply.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error that a failed reply carries.
   pub fn get_value(&self) -> Result<&Message, &(dyn Error + Send + Sync + 'static)> {
     self.result.as_ref().map_err(Arc::as_ref)
   }
@@ -163,6 +167,10 @@ impl StatusReply {
   ///
   /// Returns the successful value or propagates the original error from either
   /// the future or the reply.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of `future`, or the error that a failed reply carries.
   pub async fn flatten_status_future(
     future: impl Future<Output = Result<Self, Arc<dyn Error + Send + Sync>>>,
   ) -> Result<Message, Arc<dyn Error + Send + Sync>> {

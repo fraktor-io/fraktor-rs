@@ -68,6 +68,10 @@ impl Serialization {
   }
 
   /// Finds a serializer bound to the given type or one of its supertypes.
+  ///
+  /// # Errors
+  ///
+  /// Returns a `NotSerializable` error when no binding covers `ty`.
   pub fn serializer_for(&self, ty: &SerializableType) -> Result<Arc<dyn Serializer>, SerializationError> {
     self
       .bindings
@@ -78,6 +82,16 @@ impl Serialization {
   }
 
   /// Finds a serializer for this message, routing absent values to [`NullSerializer`].
+  ///
+  /// # Errors
+  ///
+  /// Returns a `NotSerializable` error when the type of the payload is not
+  /// registered or no binding covers it.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the null serializer is not registered. Every registry holds it
+  /// from the start, so a caller does not see this panic.
   pub fn find_serializer_for(&self, message: &Message) -> Result<Arc<dyn Serializer>, SerializationError> {
     if NullSerializer::is_null_message(message) {
       return Ok(self.serializer_by_identity(SerializerId::NULL).expect("the null serializer is always registered"));
@@ -87,6 +101,11 @@ impl Serialization {
   }
 
   /// Finds the serializer for the message and writes its payload.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of [`find_serializer_for`](Self::find_serializer_for)
+  /// when no serializer takes the message, or else the error of the serializer.
   pub fn serialize(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
     self.find_serializer_for(message)?.to_binary(message)
   }
@@ -137,6 +156,12 @@ impl Serialization {
   /// A serializer with a buffer interface reads directly at the cursor.
   /// Otherwise the byte-array interface receives the remaining bytes with the
   /// same manifest handling as [`deserialize`](Self::deserialize).
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of the serializer, or `NotSerializable` when no
+  /// serializer has `id`, no registered type has the name that the serializer
+  /// asks for, or the configured nesting depth allows no payload.
   pub fn deserialize_buffer(
     &self,
     buffer: &mut ByteBuffer,

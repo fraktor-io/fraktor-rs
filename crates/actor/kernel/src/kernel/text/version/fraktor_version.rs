@@ -38,6 +38,11 @@ impl FraktorVersion {
   /// "SNAPSHOT or unknown - you're on your own" rule. Unlike the original,
   /// which throws `NumberFormatException` on a number that overflows `Int`,
   /// the numbers are compared as digit strings and never overflow.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnsupportedFraktorVersion`] when both versions parse and
+  /// `current_version` does not satisfy `required_version`.
   pub fn require(
     library_name: &str,
     required_version: &str,

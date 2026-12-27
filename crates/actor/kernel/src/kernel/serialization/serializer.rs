@@ -37,9 +37,19 @@ pub trait Serializer: Send + Sync + 'static {
   fn include_manifest(&self) -> bool;
 
   /// Serializes a message to a byte vector.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`SerializationError`] of a serializer that does not take or
+  /// cannot write `message`.
   fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>;
 
   /// Deserializes bytes, given the optional type hint and the enclosing context.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`SerializationError`] of a serializer that cannot read a
+  /// message from `bytes` with `manifest`.
   fn deserialize_binary(
     &self,
     bytes: &[u8],

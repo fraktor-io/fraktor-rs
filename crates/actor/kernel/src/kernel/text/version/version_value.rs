@@ -57,6 +57,14 @@ impl Version {
   /// that fits `i32` becomes the first number; otherwise it is the qualifier.
   /// The dynver number is read without failing the parse: when it does not fit,
   /// the remainder stays with the qualifier.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`VersionParseError::Empty`] for an empty text,
+  /// [`VersionParseError::UnsupportedSegmentCount`] when no segment or more than
+  /// three segments are left, and [`VersionParseError::InvalidNumber`] when a
+  /// number that a text of two or three segments requires does not read as an
+  /// `i32`.
   pub fn parse(text: &str) -> Result<Self, VersionParseError> {
     let segments = split_segments(text);
     let mut numbers = [0i32; 4];

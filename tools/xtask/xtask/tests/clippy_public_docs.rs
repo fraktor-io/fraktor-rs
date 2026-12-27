@@ -14,12 +14,13 @@ const PANICS: &str = "clippy::missing_panics_doc";
 const SAFETY: &str = "clippy::missing_safety_doc";
 
 // A library whose missing documentation stays at warning level.
-const ADVISORY_CRATE: &str = "fraktor-actor-kernel";
+const ADVISORY_CRATE: &str = "fraktor-examples";
 // Libraries without a public documentation warning, whose `#![deny(...)]` the wrapper must not downgrade.
 const PROMOTED_CRATES: &[&str] = &[
   "fraktor-actor",
   "fraktor-actor-adaptor-std",
   "fraktor-actor-adaptor-tokio",
+  "fraktor-actor-kernel",
   "fraktor-actor-kernel-domain",
   "fraktor-actor-port",
   "fraktor-actor-typed",
@@ -234,7 +235,7 @@ fn a_scoped_check_does_not_replay_warnings_for_workspace_dependencies() {
   write_library(
     &consumer,
     "fraktor-stream-port",
-    "/// Reads the value.\npub fn read() -> u8 { fraktor_actor_kernel::value() }",
+    "/// Reads the value.\npub fn read() -> u8 { fraktor_examples::value() }",
   );
   let manifest = consumer.join("Cargo.toml");
   let manifest_text = fs::read_to_string(&manifest).unwrap();
@@ -303,7 +304,7 @@ fn observe(case: &str) -> Output {
       write_library(
         &consumer,
         "fraktor-stream-port",
-        "/// Reads the value.\npub fn read() -> u8 { fraktor_actor_kernel::value() }",
+        "/// Reads the value.\npub fn read() -> u8 { fraktor_examples::value() }",
       );
       let manifest = consumer.join("Cargo.toml");
       let text = fs::read_to_string(&manifest).unwrap();

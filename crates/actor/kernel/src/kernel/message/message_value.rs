@@ -387,6 +387,11 @@ impl Message {
   }
 
   /// Calls `inspect` with a borrow of the concrete payload as `dyn Any`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the payload has been moved out. The methods that move it out
+  /// consume the message, so a caller does not see this panic.
   pub fn inspect_payload<R>(&self, inspect: impl FnOnce(&dyn Any) -> R) -> R {
     inspect(self.payload.as_any().expect("message has a payload"))
   }

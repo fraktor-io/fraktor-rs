@@ -51,6 +51,11 @@ impl DnsSettings {
   ///
   /// See [`fraktor_actor_port::dns::parse_nameserver_address`] for the accepted
   /// address formats and parse errors.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`NameserverAddressError`] when `text` contains a line terminator,
+  /// its port is not a `u16`, or its host is not a numeric IP address.
   pub fn parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError> {
     dns::parse_nameserver_address(text)
   }

@@ -105,12 +105,20 @@ impl Switch {
   /// If the action returns `Err` or panics, the state is reverted to off
   /// while the monitor is still held, as the original reverts on any
   /// `Throwable`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of `action`, after the state is reverted.
   pub fn switch_on_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
     self.synchronized(|| self.transcend(false, action))
   }
 
   /// Switches the switch off and runs `action` under the monitor, if it
   /// was on. The mirror of [`Switch::switch_on_with`].
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of `action`, after the state is reverted.
   pub fn switch_off_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
     self.synchronized(|| self.transcend(true, action))
   }

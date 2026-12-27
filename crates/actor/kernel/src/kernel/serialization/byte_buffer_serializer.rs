@@ -23,9 +23,19 @@ use super::{DeserializeContext, SerializationError, Serializer};
 /// A serializer that reads and writes at the cursor of a byte buffer.
 pub trait ByteBufferSerializer: Serializer {
   /// Writes the message at the buffer's current position.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`SerializationError`] of a serializer that does not take
+  /// `message` or cannot write it into `buffer`.
   fn to_binary_into(&self, message: &Message, buffer: &mut ByteBuffer) -> Result<(), SerializationError>;
 
   /// Reads the message from the buffer's current position with its manifest.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`SerializationError`] of a serializer that cannot read a
+  /// message from `buffer` with `manifest`.
   fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,

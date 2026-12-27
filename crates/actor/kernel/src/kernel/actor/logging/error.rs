@@ -346,6 +346,11 @@ impl Error {
   /// clone answers `Ok(None)` for another type and `Err(CauseReadBusy)` for
   /// `T`; `is_cause` and `cause_type_id` keep answering from the captured
   /// type.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`CauseReadBusy`] when the value has type `T` and another call
+  /// holds it.
   pub fn with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
     match &self.cause_value {
       | Some(cause) => cause.with_ref::<T, R>(f),

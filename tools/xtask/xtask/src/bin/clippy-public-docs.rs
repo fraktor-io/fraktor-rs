@@ -46,7 +46,7 @@ struct Target {
 
 fn advisory_profile(package: &str) -> DocAdvisory {
   match package {
-    | "fraktor-actor-kernel" | "fraktor-examples" => DocAdvisory::All,
+    | "fraktor-examples" => DocAdvisory::All,
     | _ => DocAdvisory::Strict,
   }
 }

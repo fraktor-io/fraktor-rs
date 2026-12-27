@@ -33,6 +33,10 @@ impl<'a> AddressDisplay<'a> {
   }
 
   /// Formats `system[@host][:port]`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if writing to the [`String`] fails, which it never does.
   pub fn host_port(&self) -> String {
     let mut rendered = String::new();
     self.write_host_port(&mut rendered).expect("writing to a String cannot fail");

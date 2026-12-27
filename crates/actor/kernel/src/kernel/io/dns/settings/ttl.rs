@@ -38,8 +38,8 @@ pub struct Ttl {
 impl Ttl {
   /// Turns a strictly positive [`Duration`] into a TTL.
   ///
-  /// Returns [`NonPositiveTtlError`] for a zero duration, as the original's
-  /// `fromPositive` does.
+  /// # Errors
+  /// Returns [`NonPositiveTtlError`] for a zero duration, as the original's `fromPositive` does.
   pub fn from_positive(value: Duration) -> Result<Self, NonPositiveTtlError> {
     if value.is_zero() {
       return Err(NonPositiveTtlError);
