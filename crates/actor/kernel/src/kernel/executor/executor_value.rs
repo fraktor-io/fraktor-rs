@@ -3180,7 +3180,7 @@ impl SharedTables {
     let is_watched = cell.watching().contains(&key);
     if is_watched && self.is_terminating(&self_ref) {
       drop(cell.watching().remove(&key));
-    } else if is_watched && cell.watching().begin_termination(key).is_some() {
+    } else if is_watched && cell.watching().begin_termination(key.clone()).is_some() {
       let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
       let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
       let mut queued = false;
@@ -4036,7 +4036,7 @@ impl SharedTables {
     // Pekko's StashSupport.enqueueFirst calls terminatedQueuedFor even after an overflow.
     for (key, count) in queued_terminations {
       if count != 0 || mailbox.has_bounded_deque() {
-        watching.retain_uncounted(&*self.locks, key);
+        watching.retain_uncounted(&*self.locks, key.clone());
       }
       if count != 0 {
         self.count_queued_notice(watching, &mailbox, &key);
@@ -6555,9 +6555,10 @@ impl SharedTables {
   }
 
   /// The original and a detached reference can compare equal while addressing
-  /// different delivery boundaries.
+  /// different delivery boundaries. Equal remote references name one actor,
+  /// though each has an endpoint of its own ([`ActorRef::watch_key`]).
   pub(super) fn same_watch_target(watched: &ActorRef, target: &ActorRef) -> bool {
-    watched == target && watched.shares_endpoint_with(target)
+    watched == target && (!watched.is_local() || watched.shares_endpoint_with(target))
   }
 }
 

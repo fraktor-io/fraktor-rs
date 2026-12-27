@@ -706,13 +706,20 @@ impl ActorRef {
     (identity.id, identity.generation)
   }
 
-  /// Returns the key of this actor as a watch target: its identity and the
-  /// address of the place its messages go.
+  /// Returns the key of this actor as a watcher or a watch target.
   ///
-  /// The identity keeps the same watched actor recognisable across clones,
-  /// and the endpoint address keeps a detached no-op reference with the same
-  /// identifier and generation distinct from the actor it collides with.
+  /// A remote actor is known by its path and uid, as its references compare
+  /// (`ActorRef.scala:181-184`): another resolution of the same path gives an
+  /// equal reference with the same key.
+  ///
+  /// For every other actor it is the identity and the address of the place its
+  /// messages go. The identity keeps the same watched actor recognisable across
+  /// clones, and the endpoint address keeps a detached no-op reference with the
+  /// same identifier and generation distinct from the actor it collides with.
   pub(crate) fn watch_key(&self) -> WatchKey {
+    if !self.is_local() {
+      return WatchKey::Remote(self.path(), self.uid());
+    }
     let endpoint = match self.endpoint() {
       | Endpoint::Mailbox(mailbox) => Arc::as_ptr(mailbox) as usize,
       | Endpoint::Boundary(boundary) => Arc::as_ptr(boundary) as *const () as usize,
@@ -722,7 +729,7 @@ impl ActorRef {
       | Endpoint::Routed(routed) => Arc::as_ptr(routed) as usize,
     };
     let (id, generation) = self.key();
-    WatchKey::new(id, generation, endpoint)
+    WatchKey::Local(id, generation, endpoint)
   }
 
   /// Returns the mailbox this handle posts to, when it has a cell.

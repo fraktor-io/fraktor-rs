@@ -283,6 +283,26 @@ impl ActorPath {
     }
   }
 
+  /// Orders this path against `other` for a sorted table. Two paths are equal in
+  /// this order exactly when they are equal, which [`compare_to`](Self::compare_to)
+  /// does not promise, and it allocates nothing.
+  pub(crate) fn identity_cmp(&self, other: &ActorPath) -> Ordering {
+    if Arc::ptr_eq(&self.node, &other.node) {
+      return Ordering::Equal;
+    }
+    self.names_from_leaf().cmp(other.names_from_leaf()).then_with(|| {
+      let (mine, theirs) = (self.root(), other.root());
+      let (address, other_address) = (mine.address(), theirs.address());
+      (address.system(), address.host(), address.port(), address.protocol(), mine.name()).cmp(&(
+        other_address.system(),
+        other_address.host(),
+        other_address.port(),
+        other_address.protocol(),
+        theirs.name(),
+      ))
+    })
+  }
+
   /// Returns the path elements joined as `/a/b`, or `/` for the root.
   pub fn to_string_without_address(&self) -> String {
     format!("/{}", self.element_names().join("/"))

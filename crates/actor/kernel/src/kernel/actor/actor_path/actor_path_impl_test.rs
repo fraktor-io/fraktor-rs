@@ -453,3 +453,27 @@ fn actor_path_satisfies_eq_and_hash_trait_laws() {
 
   assert_eq_hash_laws(&samples);
 }
+
+#[test]
+fn identity_cmp_is_equal_exactly_for_equal_paths_and_reverses() {
+  let texts = [
+    "pekko://sys@host:1/user/a",
+    "pekko://sys@host:1/user/b",
+    "pekko://sys@host:1/user/a/a",
+    "pekko://sys@host:1/user",
+    "pekko://sys@host:1/",
+    "pekko://sys@host:2/user/a",
+    "pekko://sys@other:1/user/a",
+    "pekko://more@host:1/user/a",
+    "tcp://sys@host:1/user/a",
+    "pekko://sys/user/a",
+  ];
+  let parse = |text: &str| ActorPath::from_string(text).expect("a valid path");
+  for left in texts {
+    for right in texts {
+      let order = parse(left).identity_cmp(&parse(right));
+      assert_eq!(order.is_eq(), left == right, "{left} and {right}");
+      assert_eq!(order, parse(right).identity_cmp(&parse(left)).reverse(), "{left} and {right}");
+    }
+  }
+}
