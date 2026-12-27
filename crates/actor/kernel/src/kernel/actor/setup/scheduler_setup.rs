@@ -42,6 +42,11 @@ type SchedulerFactory = dyn Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) 
 /// instantiates the configured class per system (`ActorSystem.scala:1177-1185`).
 /// `ActorSystem::scheduler`, actor contexts, timers, receive timeouts, and
 /// internal executor and dispatcher deadlines then run on that scheduler.
+/// The system has no other scheduler. So the
+/// [`SchedulerSettings`](crate::kernel::actor::actor_system::configuration::SchedulerSettings),
+/// which configure the default one, are not verified, and a delay has only the
+/// limits that the supplied scheduler sets. The other parts of the system read the
+/// clock of [`ClockSetup`](super::ClockSetup), or else that of the boundary.
 /// When the factory returns a pre-constructed
 /// [`LightArrayRevolverScheduler`](crate::kernel::actor::scheduler::LightArrayRevolverScheduler),
 /// the wheel's fixed clock is shared with the executor and takes precedence

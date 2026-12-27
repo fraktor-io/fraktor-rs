@@ -52,7 +52,7 @@ use crate::kernel::actor::extension::ExtensionPreparation;
 use crate::kernel::actor::extension::LibraryExtension;
 use crate::kernel::actor::logging::LoggersSetup;
 use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
-use crate::kernel::actor::scheduler::Scheduler;
+use crate::kernel::actor::scheduler::SystemScheduler;
 use crate::kernel::actor::setup::ActorProtocol;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
@@ -178,7 +178,8 @@ impl ActorSystem {
   ///
   /// Returns [`ConfigurationError`] when any configured logger fails to
   /// start within `pekko.logger-startup-timeout` or a dispatcher shutdown
-  /// timeout exceeds the scheduler's range.
+  /// timeout exceeds the range of the default scheduler. A scheduler from a
+  /// [`SchedulerSetup`] judges its delays itself.
   ///
   /// Returns it as well when the system would have no monotonic clock:
   /// `boundary` reports no [`monotonic_time`](ShardBoundary::monotonic_time), and
@@ -244,10 +245,13 @@ impl ActorSystem {
     // Pekko stops the scheduler when provider or later constructor work throws
     // (`ActorSystem.scala:1007-1011`). Once `Self` is built below, its `Drop`
     // owns teardown instead.
-    let mut stop_scheduler =
-      StopSchedulerOnUnwind::new(Arc::clone(&parts.scheduler.wheel), parts.scheduler.custom.clone());
+    let mut stop_scheduler = StopSchedulerOnUnwind::new(Arc::clone(&parts.scheduler));
     if let Some(dispatchers) = setup.get::<Dispatchers>() {
-      dispatchers.validate_shutdown_timeouts(parts.scheduler.wheel.tick_duration())?;
+      // The longest delay is a limit of the wheel
+      // (LightArrayRevolverScheduler.scala:248-253).
+      if let Some(wheel) = parts.scheduler.wheel() {
+        dispatchers.validate_shutdown_timeouts(wheel.tick_duration())?;
+      }
       dispatchers.validate_interceptors()?;
     }
     Self::validate_startup_dispatchers(&setup)?;
@@ -258,8 +262,8 @@ impl ActorSystem {
     // What they schedule runs while the system still starts, the thread has
     // the first number, and `drives_itself()` is already true before any actor
     // can exist or register a receive timeout.
-    if parts.scheduler.custom.is_none() {
-      Self::start_scheduler_thread(name, &parts.scheduler.wheel, &parts.platform, &setup)?;
+    if let Some(wheel) = parts.scheduler.wheel() {
+      Self::start_scheduler_thread(name, wheel, &parts.platform, &setup)?;
     }
     let event_stream = parts.event_stream.clone();
     let logging_filter = Arc::clone(&parts.logging_filter);
@@ -280,8 +284,7 @@ impl ActorSystem {
     });
     let when_terminated = Executor::lend(&executor, |executor| executor.termination_future());
     let dead_letters = Executor::lend(&executor, |executor| executor.dead_letters_weak());
-    let scheduler = Executor::lend(&executor, |executor| executor.revolver_scheduler());
-    let custom_scheduler = Executor::lend(&executor, |executor| executor.custom_scheduler());
+    let scheduler = Executor::lend(&executor, |executor| executor.system_scheduler());
     let default_task_executor = Executor::lend(&executor, |executor| executor.default_task_executor());
     let execution_context = Executor::lend(&executor, |executor| executor.execution_context());
     let system = WeakActorSystem::new(
@@ -291,8 +294,7 @@ impl ActorSystem {
       dead_letters.clone(),
       Arc::downgrade(&scheduler),
       Arc::downgrade(&default_task_executor),
-    )
-    .with_custom_scheduler(custom_scheduler.as_ref().map(Arc::downgrade));
+    );
     event_stream.join_system(system);
     Executor::lend(&executor, |executor| executor.set_event_stream(event_stream.clone()));
     Executor::lend(&executor, |executor| executor.set_dead_letter_bus(event_stream.downgrade()));
@@ -313,7 +315,6 @@ impl ActorSystem {
       boundary: boundary_weak,
       dead_letters,
       scheduler,
-      custom_scheduler,
       default_task_executor,
       execution_context,
       event_stream,
@@ -548,28 +549,23 @@ impl ActorSystem {
 /// Closes a scheduler created during startup if construction fails or unwinds
 /// before [`ActorSystem`] takes ownership (`ActorSystem.scala:1007-1011`).
 struct StopSchedulerOnUnwind {
-  wheel: Option<Arc<LightArrayRevolverScheduler>>,
-  custom: Option<Arc<dyn Scheduler>>,
+  scheduler: Option<Arc<SystemScheduler>>,
 }
 
 impl StopSchedulerOnUnwind {
-  fn new(wheel: Arc<LightArrayRevolverScheduler>, custom: Option<Arc<dyn Scheduler>>) -> Self {
-    Self { wheel: Some(wheel), custom }
+  fn new(scheduler: Arc<SystemScheduler>) -> Self {
+    Self { scheduler: Some(scheduler) }
   }
 
   fn disarm(&mut self) {
-    self.wheel = None;
-    self.custom = None;
+    self.scheduler = None;
   }
 }
 
 impl Drop for StopSchedulerOnUnwind {
   fn drop(&mut self) {
-    if let Some(custom) = self.custom.take() {
-      custom.close();
-    }
-    if let Some(wheel) = self.wheel.take() {
-      wheel.close();
+    if let Some(scheduler) = self.scheduler.take() {
+      scheduler.close();
     }
   }
 }
