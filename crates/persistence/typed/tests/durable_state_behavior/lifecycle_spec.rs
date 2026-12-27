@@ -22,7 +22,8 @@ use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Mess
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
-  behavior::{poison_pill::PoisonPill, SupervisorStrategy},
+  behavior::{poison_pill::PoisonPill, Behaviors, SupervisorStrategy},
+  eventstream::{DeadLetter, EventStream},
 };
 use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_typed::{
@@ -179,6 +180,45 @@ fn a_stop_with_an_unstash_sends_the_oldest_command_to_the_dead_letters() {
     assert!(has_stopped(&fixture, &actor));
     assert_eq!(*lost.lock().expect("lost"), expected);
     assert_eq!(Arc::strong_count(&payload), 1);
+  }
+}
+
+#[derive(Clone, Copy)]
+enum Leave {
+  Stash(u8),
+  /// Stops after a write, and unstashes when it is set.
+  Quit(bool),
+}
+
+/// `StashManagement.scala:77-90,98-105`: one command goes to the dead letters. It comes from the user
+/// stash when the effect released one there, and otherwise from those that waited for the write.
+#[test]
+fn a_stop_after_a_write_sends_one_command_to_the_dead_letters() {
+  for (stashed, unstashes, expected) in [(true, true, 1), (true, false, 3), (false, true, 3)] {
+    let fixture = Fixture::new();
+    let log = fixture.log.clone();
+    let on_dead_letter = fixture.kit.spawn(Behaviors::receive_message(move |letter: DeadLetter| {
+      if let Some(Leave::Stash(number)) = letter.with_message(|command: &Leave| *command) {
+        log.note(number.to_string());
+      }
+      Behaviors::same()
+    }));
+    fixture.kit.system().event_stream().tell(EventStream::subscribe(on_dead_letter));
+    let handler = |state: &i32, command: &Leave| -> Effect<i32> {
+      match *command {
+        | Leave::Stash(_) => Effect::stash().into(),
+        | Leave::Quit(true) => Effect::persist(state + 1).then_stop().then_unstash_all(),
+        | Leave::Quit(false) => Effect::persist(state + 1).then_stop().into(),
+      }
+    };
+    let actor = spawn(&fixture, DurableStateBehavior::new("leaving", 0, Arc::new(fixture.store.clone()), handler));
+    if stashed {
+      send(&fixture, &actor, [Leave::Stash(1), Leave::Stash(2)]);
+    }
+    send(&fixture, &actor, [Leave::Quit(unstashes), Leave::Stash(3), Leave::Stash(4)]);
+    fixture.answer();
+    assert!(has_stopped(&fixture, &actor));
+    assert_eq!(fixture.log.take(), [expected.to_string()], "stashed {stashed}, unstashes {unstashes}");
   }
 }
 
