@@ -102,10 +102,6 @@ impl Lanes {
     }
     &lanes.first[place]
   }
-
-  fn iter(&self) -> impl Iterator<Item = &Lane> {
-    iter::successors(Some(self), |lanes| lanes.more.get().map(Box::as_ref)).flat_map(|lanes| lanes.first.iter())
-  }
 }
 
 impl TaskQueues {
@@ -194,12 +190,28 @@ impl TaskQueues {
   /// turns, so that none of them waits for good.
   fn oldest_foreign(&self, slot: usize) -> Option<(u64, Option<usize>, &TaskQueue)> {
     let served = self.lanes.lane(slot).served.load(Ordering::Relaxed);
-    let peers = self.lanes.iter().enumerate().filter(|(peer, _)| *peer != slot);
-    let peers = peers.map(|(peer, lane)| (lane.queue.oldest(), Some(peer), &lane.queue));
-    let outside = (self.outside.queue.oldest(), None, &self.outside.queue);
-    let queues = iter::once(outside).chain(peers);
-    let (stamp, peer, queue) =
-      queues.min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| turn_of(peer, served))))?;
+    let mut stamp = self.outside.queue.oldest();
+    let mut peer = None;
+    let mut queue = &self.outside.queue;
+    let mut base = 0;
+    let mut segment = Some(&self.lanes);
+    while let Some(lanes) = segment {
+      for (place, lane) in lanes.first.iter().enumerate() {
+        let candidate = base + place;
+        let hint = lane.queue.oldest();
+        if hint == NO_TASK || candidate == slot {
+          continue;
+        }
+        // Among equally old tasks the outside queue stays ahead of every lane.
+        let is_next = hint < stamp
+          || (hint == stamp && peer.is_some_and(|chosen| turn_of(candidate, served) < turn_of(chosen, served)));
+        if is_next {
+          (stamp, peer, queue) = (hint, Some(candidate), &lane.queue);
+        }
+      }
+      base += lanes.first.len();
+      segment = lanes.more.get().map(Box::as_ref);
+    }
     (stamp != NO_TASK).then_some((stamp, peer, queue))
   }
 }
