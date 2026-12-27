@@ -62,7 +62,9 @@ impl JsonObjectParser {
   /// Appends `input` to the buffer (`offer`).
   pub fn offer(&mut self, input: &ByteString) {
     self.buffer.drain(..self.start);
-    self.buffer.extend_from_slice(&input.to_vec());
+    for fragment in input.as_non_empty_byte_slices() {
+      self.buffer.extend_from_slice(fragment);
+    }
     self.pos -= self.start;
     self.start = 0;
   }

@@ -26,7 +26,7 @@ use crate::kernel::{
   dsl::Sink,
   error::{AbruptTerminationError, StreamError},
   graph_ops::{GraphFragment, GraphStage},
-  io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
+  io::{close_port, contiguous_bytes, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
   shape::{Inlet, InletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
@@ -122,7 +122,7 @@ impl InHandler for FileSinkInHandler {
     let next = cx.grab::<ByteString>(InletId::new(0))?;
     self.state.run(|state| {
       let written = match state.channel.as_mut() {
-        | Some(channel) => port_call(|| channel.write_all(&next.to_vec())),
+        | Some(channel) => port_call(|| channel.write_all(&contiguous_bytes(&next))),
         | None => Ok(()),
       };
       match written {

@@ -71,14 +71,27 @@ impl ZstdDecompressorStage {
 struct ZstdDecoderState {
   context: Option<Box<dyn ZstdDecompressContextPort>>,
   output: Vec<u8>,
-  input: Vec<u8>,
+  /// The fragment being decompressed, consumed up to `input_offset`.
+  input: ByteString,
   input_offset: usize,
-  fragments: VecDeque<Vec<u8>>,
+  /// The fragments behind `input`, each over one shared array.
+  fragments: VecDeque<ByteString>,
   output_pending: bool,
   frame_complete: bool,
 }
 
 impl ZstdDecoderState {
+  /// Queues the fragments of `element`, which the codec takes one at a time.
+  fn queue(&mut self, element: ByteString) {
+    if element.as_non_empty_byte_slices().nth(1).is_none() {
+      self.fragments.push_back(element);
+      return;
+    }
+    let mut rest = element.iterator();
+    let fragments = element.as_non_empty_byte_slices().map_while(|fragment| rest.get_byte_string(fragment.len()));
+    self.fragments.extend(fragments);
+  }
+
   fn has_input(&mut self) -> bool {
     while self.input.is_empty() {
       match self.fragments.pop_front() {
@@ -93,11 +106,12 @@ impl ZstdDecoderState {
     loop {
       if self.has_input() || self.output_pending {
         let context = self.context.as_mut().ok_or_else(|| StreamError::from_message("the zstd context is closed"))?;
-        let input = &self.input[self.input_offset..];
-        let progress = codec_call(|| context.decompress_stream(input, &mut self.output))?;
+        let input = self.input.as_non_empty_byte_slices().next().unwrap_or_default();
+        let unread = &input[self.input_offset..];
+        let progress = codec_call(|| context.decompress_stream(unread, &mut self.output))?;
         self.input_offset += progress.consumed;
-        if self.input_offset == self.input.len() {
-          self.input = Vec::new();
+        if self.input_offset == input.len() {
+          self.input = ByteString::empty();
           self.input_offset = 0;
         }
         self.frame_complete = progress.frame_complete;
@@ -155,7 +169,7 @@ impl InHandler for ZstdDecoderInHandler {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let element = cx.grab::<ByteString>(InletId::new(0))?;
     self.state.run(|state| {
-      state.fragments.extend(element.as_non_empty_byte_slices().map(<[u8]>::to_vec));
+      state.queue(element);
       state.decompress(cx)
     })
   }
@@ -206,7 +220,7 @@ impl FlowStage for ZstdDecompressorStage {
       ZstdDecoderState {
         context: if setup_failure.is_none() { Some(context) } else { None },
         output: vec![0; self.max_bytes_per_chunk],
-        input: Vec::new(),
+        input: ByteString::empty(),
         input_offset: 0,
         fragments: VecDeque::new(),
         output_pending: false,

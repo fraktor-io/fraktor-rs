@@ -198,7 +198,9 @@ impl TcpConnectionCore {
     if self.terminal || self.connection.is_none() {
       return Ok(());
     }
-    self.write_buffer.extend_from_slice(&elem.to_vec());
+    for fragment in elem.as_non_empty_byte_slices() {
+      self.write_buffer.extend_from_slice(fragment);
+    }
     if !self.write_in_progress {
       self.send_write_buffer(cx);
     }
