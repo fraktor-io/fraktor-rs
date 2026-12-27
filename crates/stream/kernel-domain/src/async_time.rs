@@ -55,6 +55,3 @@ pub use timeout_check_interval::TimeoutCheckInterval;
 pub use timer_cadence::TimerCadence;
 pub use timer_slot::TimerSlot;
 pub use wrapped_stream_end::WrappedStreamEnd;
-
-#[cfg(test)]
-mod timer_cadence_test;

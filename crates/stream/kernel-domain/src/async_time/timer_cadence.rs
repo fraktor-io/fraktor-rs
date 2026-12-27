@@ -17,6 +17,10 @@
 //! Rescheduling cadence of a [`TimerSlot`](super::TimerSlot) (`GraphStage.scala:1999-2084`,
 //! `Scheduler.scala:267-306`).
 
+#[cfg(test)]
+#[path = "timer_cadence_test.rs"]
+mod tests;
+
 /// How a stage timer computes its next deadline after firing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimerCadence {
