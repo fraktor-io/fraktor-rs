@@ -14,4 +14,5 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+mod run_queue_free_mbt_test;
 mod run_queue_mbt_test;
