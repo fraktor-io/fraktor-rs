@@ -257,7 +257,7 @@ impl Resizer for Refuses {
     if self.way != Way::EndedParent && message_counter == 0 {
       return Ok(true);
     }
-    let head = self.parent.child_by_name("pool").expect("the parent holds the head");
+    let head = held_pool_of(&self.parent).expect("the parent holds the head");
     self.leaving.set(head.downgrade()).ok().expect("the pool is refused once");
     stop_if(|_| true);
     Err(ActorError::message("the resizer fails (expected)"))
@@ -277,6 +277,12 @@ impl Resizer for Refuses {
     pool.tell("held", pool.no_sender());
     Ok(0)
   }
+}
+
+/// Returns the pool that `parent` holds. Lookups by name find it only once it has started and
+/// has routed what it held (`RepointableActorRef.scala:130-131`, `dungeon/Children.scala:348`).
+fn held_pool_of(parent: &ActorRef) -> Option<ActorRef> {
+  parent.children_hub()?.installed_child("pool")
 }
 
 fn only_child_of(parent: &ActorRef) -> ActorRef {
@@ -392,7 +398,7 @@ impl Race {
     });
     let (above, leaver) = (parent.clone(), Arc::clone(leaving));
     // Before the pool is refused, its parent may not have it yet.
-    let is_detached: Place = Box::new(move || leaver.get().is_some() && above.child_by_name("pool").is_none());
+    let is_detached: Place = Box::new(move || leaver.get().is_some() && held_pool_of(&above).is_none());
     match way {
       | Way::StartedHead => vec![is_recorded, is_detached],
       // Its dispatcher cannot stop it: an end that closes the head there takes the refusal back.
@@ -436,6 +442,11 @@ impl Race {
     self.leave.has_finished()
   }
 
+  /// Whether the walk of the tree comes to the pool.
+  pub(super) fn parent_holds_pool(&self) -> bool {
+    held_pool_of(&self.parent).is_some()
+  }
+
   pub(super) fn end_has_taken_records(&self) -> bool {
     !self.is_recorded(&self.marker)
   }
@@ -466,7 +477,7 @@ fn is_closed_behind_the_records_of_a_forced_end(way: Way) {
   race.leaver_goes_on();
   race.leaver_goes_on();
   assert!(race.is_recorded(&race.leaver), "{way:?}: the actor is recorded late");
-  assert!(race.parent.child_by_name("pool").is_none(), "{way:?}: the parent has let go of the pool");
+  assert!(!race.parent_holds_pool(), "{way:?}: the parent has let go of the pool");
   assert!(!race.has_left() && !race.leaver.mailbox_is_closed(), "{way:?}: the call has still to look");
   race.leaver_goes_on();
   assert!(race.has_left(), "{way:?}: the call is over");

@@ -84,6 +84,7 @@ const WATCHER_MAILBOX: &str = "held-notice";
 enum PoolPhase {
   NoPool,
   Starting,
+  Started,
   Open,
   Refused,
 }
@@ -169,12 +170,29 @@ impl Reports {
 
 struct EarlyMessage;
 
-struct Routed(SharedReports);
+/// Says that a routee has the early message, and keeps it until the test lets it go on.
+struct HeldRouting {
+  entered: mpsc::Sender<()>,
+  may_go_on: mpsc::Receiver<()>,
+}
+
+/// The hold for the early message, if a step asks for one.
+type NextRouting = Arc<Mutex<Option<HeldRouting>>>;
+
+struct Routed {
+  reports: SharedReports,
+  hold: NextRouting,
+}
 
 impl Actor for Routed {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
     if message.is::<EarlyMessage>() {
-      self.0.lock().unwrap().early_delivered = true;
+      self.reports.lock().unwrap().early_delivered = true;
+      let hold = self.hold.lock().unwrap().take();
+      if let Some(hold) = hold {
+        hold.entered.send(()).unwrap();
+        hold.may_go_on.recv().unwrap();
+      }
     }
     Ok(())
   }
@@ -410,6 +428,11 @@ struct Start {
 impl Start {
   fn end(self, succeeds: bool) -> PoolPhase {
     self.succeeds.send(succeeds).unwrap();
+    self.filed()
+  }
+
+  /// Waits until the parent has the pool or its refusal.
+  fn filed(self) -> PoolPhase {
     self.runner.join().unwrap();
     self.created.recv().unwrap()
   }
@@ -425,6 +448,9 @@ struct Scene {
   subject: ActorRef,
   routees: Vec<ActorRef>,
   start: Option<Start>,
+  next_routing: NextRouting,
+  /// Lets the routee go on that keeps the early message.
+  routing: Option<mpsc::Sender<()>>,
   hold: NextHold,
   handover: Option<Handover>,
   pool: PoolPhase,
@@ -461,6 +487,8 @@ impl Scene {
       subject,
       routees: Vec::new(),
       start: None,
+      next_routing: NextRouting::default(),
+      routing: None,
       hold,
       handover: None,
       pool: PoolPhase::NoPool,
@@ -472,10 +500,10 @@ impl Scene {
     let (entered, has_entered) = mpsc::channel();
     let (succeeds, may_go_on) = mpsc::channel();
     let (created, has_created) = mpsc::channel();
-    let reports = Arc::clone(&self.reports);
+    let (reports, next_routing) = (Arc::clone(&self.reports), Arc::clone(&self.next_routing));
     let routee = Props::with_context(move |context| {
       reports.lock().unwrap().heads.push(context.parent());
-      Routed(Arc::clone(&reports))
+      Routed { reports: Arc::clone(&reports), hold: Arc::clone(&next_routing) }
     });
     let resizer = HeldStart { entered, succeeds: Mutex::new(may_go_on) };
     let config = RouterConfig::new(PoolKind::RoundRobin, ROUTEES).with_resizer(resizer);
@@ -494,6 +522,24 @@ impl Scene {
 
   fn end_start(&mut self, succeeds: bool) {
     self.pool = self.start.take().expect("the pool starts").end(succeeds);
+  }
+
+  /// Lets the pool start and route what it held, and stops it where the routee has that message
+  /// (`RepointableActorRef.scala:130-131`). The routee runs on the thread that starts the pool.
+  fn route_held(&mut self) {
+    let (entered, has_entered) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel();
+    *self.next_routing.lock().unwrap() = Some(HeldRouting { entered, may_go_on });
+    self.start.as_ref().expect("the pool starts").succeeds.send(true).unwrap();
+    has_entered.recv().expect("the routee gets the message");
+    self.routing = Some(go_on);
+    self.pool = PoolPhase::Started;
+  }
+
+  /// Lets the parent file the pool that has started (`dungeon/Children.scala:348`).
+  fn file_pool(&mut self) {
+    self.routing.take().expect("the routee keeps the message").send(()).unwrap();
+    self.pool = self.start.take().expect("the pool starts").filed();
   }
 
   /// Ends the system of the pool by force while the pool starts.
@@ -578,6 +624,8 @@ impl Scene {
         self.early_sent = true;
       },
       | "finishStart" => self.end_start(true),
+      | "routeHeld" | "mutantFileBeforeStart" => self.route_held(),
+      | "filePool" => self.file_pool(),
       | "refuseStart" | "mutantRefusalAnswersWatches" => self.end_start(false),
       | "refuseFiling" | "mutantRefusedFilingLeavesNotices" => self.refuse_filing(),
       | "watchDirectly" | "mutantTestRefWatchByMessage" | "mutantConflictFailsWatcher" => self.at_rest(watch_directly),
@@ -632,7 +680,9 @@ impl Drop for Scene {
     if let Some(handover) = self.handover.take() {
       handover.end();
     }
-    if let Some(start) = self.start.take() {
+    if self.routing.is_some() {
+      self.file_pool();
+    } else if let Some(start) = self.start.take() {
       start.end(true);
     }
   }
@@ -788,15 +838,19 @@ fn replay(step: &str) -> Walks {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn pool_cell_watch_matches_quint() {
   let mut walks = replay("step");
-  let handovers = replay("handoverStep");
-  walks.found.extend(handovers.found);
-  walks.compared.extend(handovers.compared);
+  for step in ["handoverStep", "startStep"] {
+    let more = replay(step);
+    walks.found.extend(more.found);
+    walks.compared.extend(more.compared);
+  }
   assert!(walks.found.is_empty(), "the system diverged from the model: {:#?}", walks.found.first());
   for action in [
     "startPool",
     "endRoutee",
     "tellPool",
     "finishStart",
+    "routeHeld",
+    "filePool",
     "refuseStart",
     "refuseFiling",
     "watchDirectly",
@@ -816,6 +870,38 @@ fn pool_cell_watch_matches_quint() {
   }
 }
 
+/// The steps of a start alone, on the same system as the replay
+/// (`RepointableActorRef.scala:130-131`, `dungeon/Children.scala:348`, #3141).
+#[test]
+fn a_pool_routes_what_it_held_before_others_find_it() {
+  let mut scene = Scene::new();
+  for (action, pool, found, early) in [
+    ("startPool", PoolPhase::Starting, false, Early::NotSent),
+    ("tellPool", PoolPhase::Starting, false, Early::Held),
+    ("routeHeld", PoolPhase::Started, false, Early::Delivered),
+    ("filePool", PoolPhase::Open, true, Early::Delivered),
+  ] {
+    scene.play(action).unwrap();
+    let real = scene.observe();
+    assert_eq!((real.pool, real.found, real.early), (pool, found, early), "{action}");
+  }
+}
+
+/// The head runs while its parent has not filed it, and is filed afterwards.
+#[test]
+fn a_started_pool_runs_before_others_find_it() {
+  let mut scene = Scene::new();
+  for action in ["startPool", "tellPool", "routeHeld", "endRoutee", "watchInRun", "unwatchBesideRun"] {
+    scene.play(action).unwrap();
+    assert!(!scene.observe().found, "{action}");
+  }
+  let has_run = scene.reports.lock().unwrap().lifecycle.iter().any(|event| event.contains("/pool started ("));
+  assert!(has_run, "the head has started: {:?}", scene.reports.lock().unwrap().lifecycle);
+  scene.play("filePool").unwrap();
+  let real = scene.observe();
+  assert_eq!((real.pool, real.found, real.routee), (PoolPhase::Open, true, Life::Ended));
+}
+
 /// The interleaving of `unwatchBesideHandover` alone, on the same system as the replay.
 #[test]
 fn an_unwatch_beside_the_handover_of_a_notice_takes_it_back() {
@@ -831,9 +917,10 @@ fn an_unwatch_beside_the_handover_of_a_notice_takes_it_back() {
 }
 
 /// The broken step relation, and the action and the field where the system leaves it.
-const MUTANTS: [(&str, (&str, &str)); 12] = [
+const MUTANTS: [(&str, (&str, &str)); 13] = [
   ("mutantQueueWatchAfterInstallStep", ("mutantQueueWatchAfterInstall", "routeeWatched")),
   ("mutantPublishBeforeRouteesStep", ("mutantPublishBeforeRoutees", "found")),
+  ("mutantFileBeforeStartStep", ("mutantFileBeforeStart", "found")),
   ("mutantRefusalAnswersWatchesStep", ("mutantRefusalAnswersWatches", "strayNotices")),
   ("mutantLateEndLeavesNoticeStep", ("mutantLateEndLeavesNotice", "strayNotices")),
   ("mutantRefusedFilingLeavesNoticesStep", ("mutantRefusedFilingLeavesNotices", "strayNotices")),

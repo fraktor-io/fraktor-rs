@@ -10,11 +10,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Regression tests for pool router routee startup cleanup (#2883).
+//! Regression tests for pool router routee startup cleanup (#2883) and for the start of a
+//! router head before its parent files it (#3141).
 
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc as StdArc, Mutex};
+use std::{
+  sync::{Arc as StdArc, Mutex},
+  thread,
+};
 
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
@@ -25,6 +29,7 @@ use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, RejectedExecutionError},
+    deploy::GroupKind,
     error::ActorCreationError,
     logging::{LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
@@ -33,7 +38,7 @@ use crate::kernel::{
   },
   dispatch::{DispatcherPrerequisites, Dispatchers},
   message::Message,
-  routing::router_config::{PoolKind, RouterConfig},
+  routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig},
   sync::Arc,
   tests::{ChannelBoundary, CondvarSignal},
 };
@@ -202,4 +207,119 @@ fn pinned_pool_closes_remaining_prepared_routees_when_first_routee_is_rejected()
 #[test]
 fn pinned_pool_closes_remaining_prepared_routees_when_middle_routee_is_rejected() {
   run_pinned_pool_early_rejection(3, 1);
+}
+
+const HEAD_DISPATCHER: &str = "looks-up-the-head";
+
+type LookUp = Box<dyn Fn() -> bool + Send>;
+
+/// What the dispatcher of the head sees when it is asked for the first run of the head.
+#[derive(Clone)]
+struct HeadLookups {
+  /// Says whether others find the head at this moment.
+  look_up: StdArc<Mutex<Option<LookUp>>>,
+  found: StdArc<Mutex<Vec<bool>>>,
+  refuses: bool,
+}
+
+impl DispatcherExecutor for HeadLookups {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    let look_up = self.look_up.lock().unwrap().take().expect("the parent says what to look up");
+    // Another thread may look the head up at any time, also at this moment.
+    let (look_up, found) = thread::spawn(move || {
+      let found = look_up();
+      (look_up, found)
+    })
+    .join()
+    .unwrap();
+    *self.look_up.lock().unwrap() = Some(look_up);
+    self.found.lock().unwrap().push(found);
+    if self.refuses {
+      Err(RejectedExecution::new(task).into())
+    } else {
+      Ok(())
+    }
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for HeadLookups {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    panic!("pinned dispatcher must call create_pinned, not create")
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+struct HeadSpawner {
+  router: Props,
+  lookups: HeadLookups,
+  outcome: SpawnOutcome,
+}
+
+impl Actor for HeadSpawner {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    let (system, path) = (context.system(), context.self_ref().path().with_child("router"));
+    let look_up: LookUp = Box::new(move || !system.resolve_actor_ref(&path).is_terminated());
+    *self.lookups.look_up.lock().unwrap() = Some(look_up);
+    let result = context.actor_of(self.router.clone(), "router");
+    let name_free = context.child("router").is_none();
+    *self.outcome.lock().unwrap() = Some((result, name_free));
+    Ok(())
+  }
+}
+
+/// Lets a parent create `router`, and returns whether others found the head each time its
+/// dispatcher was asked to run it, with the outcome of the creation.
+fn look_up_starting_head(router: Props, refuses: bool) -> (Vec<bool>, Result<ActorRef, ActorCreationError>, bool) {
+  let lookups =
+    HeadLookups { look_up: StdArc::new(Mutex::new(None)), found: StdArc::new(Mutex::new(Vec::new())), refuses };
+  let dispatchers = Dispatchers::with_defaults().with_pinned(HEAD_DISPATCHER, Arc::new(lookups.clone()));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("HeadStartOrder", Arc::new(ChannelBoundary::new()), setup);
+  let outcome: SpawnOutcome = StdArc::new(Mutex::new(None));
+  let parent = system.actor_of(Props::new({
+    let (lookups, outcome) = (lookups.clone(), StdArc::clone(&outcome));
+    move || HeadSpawner { router: router.clone(), lookups: lookups.clone(), outcome: StdArc::clone(&outcome) }
+  }));
+  parent.tell("spawn", system.dead_letters());
+  system.run_until_idle();
+  let (result, name_free) = outcome.lock().unwrap().take().expect("the parent records the outcome");
+  let found = lookups.found.lock().unwrap().clone();
+  system.executor_for_test().force_release();
+  (found, result, name_free)
+}
+
+fn routers() -> [(&'static str, Props); 2] {
+  let pool = RouterConfig::new(PoolKind::RoundRobin, 2).with_router_dispatcher(HEAD_DISPATCHER);
+  let group = GroupRouterConfig::new(GroupKind::RoundRobin, Vec::new()).with_router_dispatcher(HEAD_DISPATCHER);
+  [("pool", Props::new(|| NoopActor).with_router(pool)), ("group", Props::new(|| NoopActor).with_group_router(group))]
+}
+
+// Pekko v2.0.0 `RepointableActorRef.scala:130-131`, `dungeon/Children.scala:348` (#3141).
+#[test]
+fn a_router_head_is_found_only_after_its_dispatcher_took_its_start() {
+  for (kind, router) in routers() {
+    let (found, result, name_free) = look_up_starting_head(router, false);
+    assert_eq!(found, [false], "{kind}: nobody finds a head that has not started");
+    assert!(result.is_ok(), "{kind}: {result:?}");
+    assert!(!name_free, "{kind}: its parent finds a head that has started");
+  }
+}
+
+// Pekko v2.0.0 `RepointableActorRef.scala:130-131`, `dungeon/Children.scala:335-337, 348` (#3141).
+#[test]
+fn a_router_head_whose_dispatcher_refuses_its_start_is_never_found() {
+  for (kind, router) in routers() {
+    let (found, result, name_free) = look_up_starting_head(router, true);
+    assert_eq!(found, [false, false], "{kind}: nobody finds a head whose start is refused");
+    assert!(matches!(result, Err(ActorCreationError::Configuration(_))), "{kind}: {result:?}");
+    assert!(name_free, "{kind}: the name of a refused head is free");
+  }
 }

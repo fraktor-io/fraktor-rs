@@ -159,7 +159,7 @@ impl Seen {
       way: race.way,
       end,
       is_recorded: race.is_recorded(&race.leaver),
-      is_in_parent: race.parent.child_by_name("pool").is_some(),
+      is_in_parent: race.parent_holds_pool(),
       is_claimed: !system.has_entry(&race.leaver),
       promised: Promised { has_left: race.has_left(), leaver: Life::of(&race.leaver), below: Life::of(&race.below) },
     }

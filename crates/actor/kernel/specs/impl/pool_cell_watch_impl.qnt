@@ -22,7 +22,8 @@
 // the end of the start stand for the initial resize (`preSuperStart`), which runs behind the watches and
 // before `super.start()`. `provider.actorOf` then starts the head and routes what the pool was sent
 // meanwhile (`cell.start()`, `u.replaceWith(cell)`), and `initChild` files the pool under its name.
-// `finishStart` is all three. The head of a pool that does not start keeps its `UnstartedCell`, which only
+// `finishStart` is all three. `routeHeld` ends before the third: the head runs and a routee has what was kept,
+// and others do not find the pool yet. `filePool` is the third alone. The head of a pool that does not start keeps its `UnstartedCell`, which only
 // queues what comes for it. So the end of a routee reaches nobody, whether it comes before the refusal or
 // after it.
 //
@@ -34,9 +35,7 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:69-73, actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-134, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:144, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:316-350, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-80, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:142, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:151
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:256-302
-// Differences: fraktor files the pool, starts the head and then routes what was kept. So for a moment others
-// find a pool that has not started. What they send waits and is routed behind what was kept. `finishStart`
-// is one step, and the model does not see that moment. A forced end of the system can refuse a pool that
+// Differences: a forced end of the system can refuse a pool that
 // starts (`refuseFiling`). Pekko has no such end (#102). fraktor notes what the watcher is still to be told
 // in the same step that takes the watch out. Pekko does it behind the `tell`, without a lock
 // (`DeathWatch.scala:104-112`), so there an `unwatch` in between is lost.
@@ -48,7 +47,7 @@ module pool_cell_watch_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:319-338
-  type Pool = NoPool | Starting | Open | Refused
+  type Pool = NoPool | Starting | Started | Open | Refused
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-143
   type Life = NotMade | Running | Ended
@@ -119,7 +118,7 @@ module pool_cell_watch_impl {
   }
 
   // fraktor-added: tells the contract whether others find the pool.
-  pure def seen(s: State): State = { ...s, kept: contract::poolSeen(s.kept, s.found, s.routeeWatched) }
+  pure def seen(s: State): State = { ...s, kept: contract::poolSeen(s.kept, s.found, s.routeeWatched and s.pool == Open) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-50
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132
@@ -192,6 +191,21 @@ module pool_cell_watch_impl {
       routeeWatched: true,
       early: if (state.early == Held) Delivered else state.early,
     }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:130-131
+  // The head starts and what was kept is routed. A routee has the message, and the call has not returned.
+  action routeHeld: bool = all {
+    state.pool == Starting,
+    state.early == Held,
+    state' = seen({ ...state, pool: Started, early: Delivered }),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:348
+  // The parent files the pool that has started.
+  action filePool: bool = all {
+    state.pool == Started,
+    state' = seen({ ...state, pool: Open, found: true }),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:335-337
@@ -321,6 +335,8 @@ module pool_cell_watch_impl {
     endRoutee,
     tellPool,
     finishStart,
+    routeHeld,
+    filePool,
     refuseStart,
     refuseFiling,
     watchDirectly,
@@ -342,6 +358,11 @@ module pool_cell_watch_impl {
     watchDirectly, watchWithMessage, endSubject, takeEnd, unwatchBesideHandover, finishHandover
   }
 
+  // fraktor-added: only the start of a pool, whose single steps few walks of `step` reach.
+  action startStep: bool = any {
+    startPool, endRoutee, tellPool, routeHeld, filePool, refuseStart, watchDirectly, unwatchDirectly
+  }
+
   // fraktor-added: negative control, a head that gets the watches of its routees as messages.
   action mutantQueueWatchAfterInstall: bool = all {
     state.pool == NoPool,
@@ -359,6 +380,13 @@ module pool_cell_watch_impl {
       routeeWatched: true,
       kept: contract::poolSeen(state.kept, true, false),
     },
+  }
+
+  // fraktor-added: negative control, a pool that is filed under its name before its head starts.
+  action mutantFileBeforeStart: bool = all {
+    state.pool == Starting,
+    state.early == Held,
+    state' = seen({ ...state, pool: Started, found: true, early: Delivered }),
   }
 
   // fraktor-added: negative control, a refused start whose queued watches are answered from the dead letters.
@@ -456,57 +484,62 @@ module pool_cell_watch_impl {
 
   // fraktor-added: the model with a head that gets the watches of its routees as messages.
   action mutantQueueWatchAfterInstallStep: bool = any {
-    mutantQueueWatchAfterInstall, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    mutantQueueWatchAfterInstall, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a pool that is filed under its name before its routees are watched.
   action mutantPublishBeforeRouteesStep: bool = any {
-    mutantPublishBeforeRoutees, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    mutantPublishBeforeRoutees, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+  }
+
+  // fraktor-added: `startStep` with a pool that is filed under its name before its head starts.
+  action mutantFileBeforeStartStep: bool = any {
+    startPool, endRoutee, tellPool, mutantFileBeforeStart, filePool, refuseStart, watchDirectly, unwatchDirectly
   }
 
   // fraktor-added: the model with a refused start whose queued watches are answered from the dead letters.
   action mutantRefusalAnswersWatchesStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, mutantRefusalAnswersWatches, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, mutantRefusalAnswersWatches, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a refused head whose routee ends later, and nobody takes the notice.
   action mutantLateEndLeavesNoticeStep: bool = any {
-    startPool, mutantLateEndLeavesNotice, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, mutantLateEndLeavesNotice, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a pool that nobody files, whose routees leave their notices.
   action mutantRefusedFilingLeavesNoticesStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, mutantRefusedFilingLeavesNotices, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, mutantRefusedFilingLeavesNotices, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a message that finds a router without routees.
   action mutantLosesEarlyMessageStep: bool = any {
-    startPool, endRoutee, mutantLosesEarlyMessage, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, mutantLosesEarlyMessage, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a direct watch that only queues a message for the watcher.
   action mutantTestRefWatchByMessageStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, mutantTestRefWatchByMessage, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, mutantTestRefWatchByMessage, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a conflicting watch that fails the actor and not the caller.
   action mutantConflictFailsWatcherStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, mutantConflictFailsWatcher, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, mutantConflictFailsWatcher, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a direct unwatch that only queues a message for the watcher.
   action mutantTestRefUnwatchByMessageStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, mutantTestRefUnwatchByMessage, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, mutantTestRefUnwatchByMessage, watchInRun, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with a watch that is said to be taken in a run and is lost.
   action mutantRunWatchIsLostStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, mutantRunWatchIsLost, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, mutantRunWatchIsLost, unwatchInRun, watchBesideRun, unwatchBesideRun, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: the model with an unwatch that is said to be taken beside a run and is lost.
   action mutantBesideRunUnwatchIsLostStep: bool = any {
-    startPool, endRoutee, tellPool, finishStart, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, mutantBesideRunUnwatchIsLost, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
+    startPool, endRoutee, tellPool, finishStart, routeHeld, filePool, refuseStart, refuseFiling, watchDirectly, unwatchDirectly, watchInRun, unwatchInRun, watchBesideRun, mutantBesideRunUnwatchIsLost, watchWithMessage, endSubject, runWatcher, takeEnd, unwatchBesideHandover, finishHandover
   }
 
   // fraktor-added: `handoverStep` with an unwatch that comes too early for the notice on its way.
@@ -515,7 +548,7 @@ module pool_cell_watch_impl {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:321-348
-  // Others find a pool only when its routees are watched and its start has not been refused.
+  // Others find a pool only when its routees are watched, its head has started and what it kept is routed.
   val foundOnlyWhenOpen: bool = state.found iff state.pool == Open
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-50
@@ -539,6 +572,13 @@ module pool_cell_watch_impl {
     .then(startPool).expect(state.routeeWatched and not(state.found) and invariant)
     .then(endRoutee).then(tellPool).then(finishStart)
     .expect(state.found and state.early == Delivered and state.strayNotices == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:130-131
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:348
+  run aPoolRoutesWhatItKeptBeforeItIsFoundTest = init
+    .then(startPool).then(tellPool).then(routeHeld)
+    .expect(not(state.found) and state.early == Delivered and invariant)
+    .then(endRoutee).then(filePool).expect(state.found and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303
   run aRefusedPoolLeavesNoNoticesTest = init
@@ -590,6 +630,10 @@ module pool_cell_watch_impl {
 
   // fraktor-added: the negative control breaks the contract.
   run mutantPublishBeforeRouteesTest = init.then(mutantPublishBeforeRoutees)
+    .expect(not(contract::contractHolds(state.kept)) and not(invariant))
+
+  // fraktor-added: the negative control breaks the contract.
+  run mutantFileBeforeStartTest = init.then(startPool).then(tellPool).then(mutantFileBeforeStart)
     .expect(not(contract::contractHolds(state.kept)) and not(invariant))
 
   // fraktor-added: the negative control breaks the contract.
