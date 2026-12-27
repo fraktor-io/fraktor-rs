@@ -23,6 +23,7 @@ mod classic_eventsourced_mbt_test;
 mod compare_test;
 mod discarded_save;
 mod event_adapters_mbt_test;
+mod full_mailbox;
 mod gated_store;
 mod journal_actor;
 mod manual_system;

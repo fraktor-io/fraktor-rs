@@ -47,6 +47,7 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::discarded_save::DiscardedSave;
+use crate::full_mailbox::FullMailbox;
 use crate::gated_store::{submit, submit_to, wait, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 use crate::{
   manual_system::{HandClock, ManualBoundary},
@@ -59,6 +60,8 @@ const SPEC: &str = "specs/interface/persistence_plugin_termination_contract.qnt"
 #[serde(tag = "tag")]
 enum Phase {
   Running,
+  MailboxFull,
+  WaitingForSpace,
   StartingPlugin,
   WaitingForFactory,
   StoppingUser,
@@ -400,12 +403,101 @@ impl State<Shutdown> for Observed {
   }
 }
 
+struct BoundedReplay {
+  world: FullMailbox,
+  seen: Observed,
+}
+
+impl BoundedReplay {
+  fn new(snapshot: bool) -> Self {
+    Self { world: FullMailbox::new(snapshot), seen: Observed::default() }
+  }
+}
+
+impl ReplayDriver for BoundedReplay {
+  type State = Observed;
+
+  fn config() -> ReplayConfig {
+    <Shutdown as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
+      | "Init" => {},
+      | "FillMailbox" => {
+        self.world.fill();
+        self.seen.phase = Phase::MailboxFull;
+        self.seen.submitted_order = vec![1, 2];
+        self.seen.calls.values_mut().for_each(|status| *status = Status::Queued);
+      },
+      | "StopWithFullMailbox" => {
+        self.world.begin_shutdown();
+        self.seen.phase = Phase::WaitingForSpace;
+      },
+      | "DispatchQueued" => {
+        self.world.start();
+        for _ in 0..2 {
+          let id = self.world.next_entry();
+          self.seen.started_order.push(id);
+          self.seen.calls.insert(id, Status::Started);
+        }
+        self.seen.phase = Phase::DrainingPlugins;
+      },
+      | "CompleteCall" => {
+        self.world.expect_pending();
+        let ended = self.world.complete(pick(step, "id"));
+        self.seen.calls.insert(ended, Status::Completed);
+      },
+      | "RejectFullStart" => {
+        self.world.fail(if pick(step, "panics") { FactoryResult::Panic } else { FactoryResult::Fail });
+        assert!(self.world.terminated(), "failed constructor held the barrier");
+        self.seen.calls.values_mut().for_each(|status| *status = Status::Rejected);
+        self.seen.phase = Phase::Terminated;
+      },
+      | "FinishSystemTerminate" => {
+        if self.world.terminated() {
+          self.seen.phase = Phase::Terminated;
+        }
+        assert!(self.world.overflow_retained(), "the overflow evidence must outlive shutdown");
+      },
+      | other => panic!("unexpected {other}"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Observed> {
+    Ok(self.seen.clone())
+  }
+}
+
+impl Driver for BoundedReplay {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<BoundedReplay> for Observed {
+  fn from_driver(driver: &BoundedReplay) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
 struct DeadLetterReplay {
   world: DiscardedSave,
   seen: Observed,
 }
 
 impl DeadLetterReplay {
+  fn bounded() -> Self {
+    Self { world: DiscardedSave::build(true), seen: Observed::default() }
+  }
+
   fn new() -> Self {
     Self { world: DiscardedSave::new(), seen: Observed::default() }
   }
@@ -430,6 +522,15 @@ impl ReplayDriver for DeadLetterReplay {
         let id = self.world.storage_entry();
         self.seen.started_order.push(id);
         self.seen.calls.insert(id, Status::Started);
+      },
+      | "RetryCleanup" => {
+        self.world.overflow_failure();
+        self.seen.phase = Phase::Discarding;
+        self.seen.calls.insert(1, Status::Cleaning);
+      },
+      | "FinishCleanup" => {
+        self.world.finish_cleanup();
+        self.seen.calls.insert(1, Status::Completed);
       },
       | "QueueFailureBeforeStop" => {
         self.world.queue_failure();
@@ -481,8 +582,14 @@ impl State<DeadLetterReplay> for Observed {
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_matches_quint() {
+  replay_mbt(SPEC, &[("fullMailboxCleanupTest", 6)], DeadLetterReplay::bounded);
   replay_mbt(SPEC, &[("discardQueuedFailureTest", 6), ("discardLateFailureTest", 6)], DeadLetterReplay::new);
   for snapshot in [false, true] {
+    replay_mbt(
+      SPEC,
+      &[("fullMailboxDrainTest", 7), ("fullMailboxFailedStartTest", 4), ("fullMailboxPanicTest", 4)],
+      || BoundedReplay::new(snapshot),
+    );
     for startup in [Startup::InFactory, Startup::BeforeFactory] {
       replay_mbt(SPEC, &[("pendingStartTest", 6), ("failedStartTest", 4), ("panickingStartTest", 4)], || {
         Shutdown::build(snapshot, startup)
@@ -500,6 +607,11 @@ fn termination_matches_quint() {
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_rejects_mutants() {
+  let lost_cleanup = [(
+    "lostCleanupRetryTest",
+    r#"step 3 RetryCleanup.calls: expected {"1":{"tag":"Completed"},"2":{"tag":"Idle"}}, got {"1":{"tag":"Cleaning"},"2":{"tag":"Idle"}}"#,
+  )];
+  assert_rejects_run_mutants(SPEC, &lost_cleanup, DeadLetterReplay::bounded);
   let pinned = r#"step 5 EndWithRetainedLetter.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#;
   assert_rejects_run_mutants(
     SPEC,
@@ -531,6 +643,11 @@ fn termination_rejects_mutants() {
     ),
   ];
   for snapshot in [false, true] {
+    let lost_marker = [(
+      "lostFullMailboxBarrierTest",
+      r#"step 6 FinishSystemTerminate.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#,
+    )];
+    assert_rejects_run_mutants(SPEC, &lost_marker, || BoundedReplay::new(snapshot));
     assert_rejects_run_mutants(SPEC, &startup, || Shutdown::build(snapshot, Startup::InFactory));
     assert_rejects_run_mutants(SPEC, &cases, || Shutdown::new(snapshot));
   }

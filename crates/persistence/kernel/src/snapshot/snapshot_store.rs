@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
     extension::ExtensionError,
     scheduler::{InlineTaskExecutor, TaskExecutor},
     supervision::ActorError,
-    Actor, ActorContext, Props,
+    Actor, ActorContext, FunctionRef, Props,
   },
   event::EventStream,
   message::Message,
@@ -65,6 +65,7 @@ pub struct SnapshotStore {
   serialization: Arc<Serialization>,
   drain: CallDrainTracker,
   pending: Arc<PendingCleanupGuards>,
+  refusal_listener: Option<FunctionRef>,
   breaker: CircuitBreaker,
   published_commands: Option<EventStream>,
 }
@@ -132,7 +133,17 @@ impl SnapshotStore {
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     let (store, receive_plugin_internal) = create(context)?;
     let pending = Arc::new(PendingCleanupGuards::new());
-    Ok(Self { drain, pending, store, receive_plugin_internal, serialization, breaker, published_commands })
+    let refusal_listener = PendingCleanupGuards::watch_refusals(&pending, context);
+    Ok(Self {
+      drain,
+      pending,
+      refusal_listener,
+      store,
+      receive_plugin_internal,
+      serialization,
+      breaker,
+      published_commands,
+    })
   }
 
   fn load(&self, context: &ActorContext<'_>, request: &LoadSnapshot) {
@@ -286,9 +297,6 @@ impl SnapshotStore {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if self.drain.handle_marker(&message) {
-      return Ok(());
-    }
     if let Some(request) = message.downcast_ref::<LoadSnapshot>() {
       self.load(context, request);
     } else if let Some(request) = message.downcast_ref::<SaveSnapshot>() {
@@ -383,6 +391,20 @@ impl Actor for StartedSnapshotStore {
   fn post_stop(&mut self) -> Result<(), ActorError> {
     if let Ok(store) = &self.0 {
       store.pending.stop();
+    }
+    Ok(())
+  }
+
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.unstash_all();
+    self.post_stop()?;
+    if let Ok(store) = &mut self.0 {
+      if let Some(listener) = store.refusal_listener.take() {
+        if let Some(stream) = context.event_stream() {
+          stream.unsubscribe_all(Some(listener.as_actor_ref()));
+        }
+        context.remove_function_ref(&listener)?;
+      }
     }
     Ok(())
   }

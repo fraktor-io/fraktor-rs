@@ -14,6 +14,66 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Mailbox marker after the user guardian stops.
+//! An acknowledged FIFO marker. A full mailbox returns an empty identity
+//! instead of silently discarding the shutdown request.
 
+use core::time::Duration;
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef, supervision::ActorError, ActorContext, ActorIdentity, Identify},
+  message::Message,
+  sync::Arc,
+};
+
+use super::{DrainAcceptedCallsDone, PluginStart};
+
+/// The correlation token and the request to retry carry no admission or actor state.
 pub(super) struct DrainAcceptedCalls;
+
+impl DrainAcceptedCalls {
+  /// The function reference runs on the plugin's turn, before its next receive.
+  /// Identify follows earlier requests even when the actor is still starting
+  /// (ActorCell.scala:597). An arbitrary plugin needs no special behavior.
+  pub(super) fn send(context: &mut ActorContext<'_>, slot: &Arc<PluginStart>) -> ActorRef {
+    let coordinator = context.self_ref();
+    let pending = Arc::downgrade(slot);
+    let reply = context
+      .add_function_ref(move |_, message| {
+        let Some(identity) = message.downcast_ref::<ActorIdentity>() else { return };
+        let Some(slot) = pending.upgrade() else { return };
+        if !identity.correlation_id().is::<Self>() {
+          return;
+        }
+        match identity.actor_ref() {
+          | Some(actor) if actor == &slot.actor => {
+            if let Some(tracker) = slot.tracker() {
+              tracker.drain();
+            } else {
+              coordinator.tell(DrainAcceptedCallsDone, actor.clone());
+            }
+          },
+          | None => coordinator.tell(Self, slot.actor.clone()),
+          | Some(_) => {},
+        }
+      })
+      .as_actor_ref();
+    slot.actor.tell(Identify::new(Self), reply.clone());
+    reply
+  }
+
+  /// Only a refused attempt schedules its successor. Death watch owns the
+  /// stopped case, including a close that races the delayed send.
+  pub(super) fn retry(context: &ActorContext<'_>, actor: &ActorRef, reply: &ActorRef) -> Result<(), ActorError> {
+    if !actor.is_terminated() {
+      let timer = context.scheduler().schedule_once_message(
+        Duration::from_millis(10),
+        actor.clone(),
+        Message::new(Identify::new(Self)),
+        reply.clone(),
+        context.dispatcher(),
+      )?;
+      drop(timer);
+    }
+    Ok(())
+  }
+}

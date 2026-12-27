@@ -20,12 +20,11 @@ use core::cell::RefCell;
 
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
-  message::Message,
   sync::{Arc, LendCell},
 };
 use fraktor_persistence_domain::plugin_drain::{PluginDrainAction, PluginDrainState};
 
-use super::{AcceptedCallGuard, DrainAcceptedCalls, DrainAcceptedCallsDone};
+use super::{AcceptedCallGuard, DrainAcceptedCallsDone};
 
 /// Detached callbacks may outlive the actor, so the final guard can answer the
 /// coordinator directly even after death watch has reported the plugin stopped.
@@ -44,14 +43,6 @@ impl CallDrainTracker {
   pub(crate) fn accept(&self) -> Option<Arc<AcceptedCallGuard>> {
     let accepted = self.state.lend().expect("permanent tracker").borrow_mut().accept();
     accepted.then(|| Arc::new(AcceptedCallGuard(self.clone())))
-  }
-
-  pub(crate) fn handle_marker(&self, message: &Message) -> bool {
-    if !message.is::<DrainAcceptedCalls>() {
-      return false;
-    }
-    self.drain();
-    true
   }
 
   pub(super) fn drain(&self) {

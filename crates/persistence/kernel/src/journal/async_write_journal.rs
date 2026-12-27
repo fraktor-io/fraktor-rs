@@ -226,9 +226,6 @@ impl AsyncWriteJournal {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if self.drain.handle_marker(&message) {
-      return Ok(());
-    }
     if message.is::<WriteMessages>() {
       self.write(context, message);
     } else if let Some(request) = message.downcast_ref::<DeleteMessagesTo>() {
