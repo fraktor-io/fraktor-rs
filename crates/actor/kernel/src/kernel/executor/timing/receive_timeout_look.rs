@@ -43,18 +43,19 @@ use crate::kernel::sync::{Arc, Weak};
 mod tests;
 
 /// A look noted under the executor's lock, to be booked outside it.
-pub(super) struct LookRequest {
+pub(super) struct LookRequest<'a> {
+  wheel: &'a LightArrayRevolverScheduler,
   due: WheelDue,
   replaced: Option<Arc<dyn Cancellable>>,
   task: LookTask,
 }
 
 /// What one step of a look at the index found.
-enum LookStep {
+enum LookStep<'a> {
   /// A deadline came. Nothing is sent when its row was out of date.
   Came(Option<DueReceiveTimeout>),
   /// No deadline has come. A look is to be booked unless one covers the next.
-  Rest(Option<LookRequest>),
+  Rest(Option<LookRequest<'a>>),
 }
 
 impl ExecutorState {
@@ -65,24 +66,24 @@ impl ExecutorState {
     self.receive_timeouts.get(&key).is_some_and(|&(_, _, without_driving)| without_driving)
   }
 
-  fn request_look(
+  fn request_look<'a>(
     &mut self,
     now: Duration,
     at: Duration,
-    scheduler: &LightArrayRevolverScheduler,
-  ) -> Option<LookRequest> {
+    wheel: &'a LightArrayRevolverScheduler,
+  ) -> Option<LookRequest<'a>> {
     if self.receive_timeout_booking.covers(at) {
       return None;
     }
     // A timeout too long for the scheduler was refused before it got a deadline.
-    let due = scheduler.due_time(now, at).ok()?;
+    let due = wheel.due_time(now, at).ok()?;
     let (token, replaced) = self.receive_timeout_booking.book(at);
-    Some(LookRequest { due, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
+    Some(LookRequest { wheel, due, replaced, task: LookTask { shared: self.self_shared.clone(), token } })
   }
 
   /// Takes the first deadline of an actor that runs without driving if it has
   /// come by `now`.
-  fn look_step(&mut self, now: Duration, scheduler: &LightArrayRevolverScheduler) -> LookStep {
+  fn look_step<'a>(&mut self, now: Duration, wheel: &'a LightArrayRevolverScheduler) -> LookStep<'a> {
     let first = self.receive_timeout_index.iter().find(|(_, &(key, _))| self.runs_without_driving(key));
     let Some((&row, _)) = first else {
       return LookStep::Rest(None);
@@ -90,7 +91,7 @@ impl ExecutorState {
     if row.0 <= now {
       LookStep::Came(self.take_receive_timeout(row))
     } else {
-      LookStep::Rest(self.request_look(now, row.0, scheduler))
+      LookStep::Rest(self.request_look(now, row.0, wheel))
     }
   }
 }
@@ -104,20 +105,23 @@ impl SharedTables {
     state: &mut ExecutorState,
     key: ActorKey,
     now: Duration,
-  ) -> Option<LookRequest> {
+  ) -> Option<LookRequest<'_>> {
+    let wheel = self.wheel_with_thread()?;
     let &(deadline, _) = state.receive_timeout_indexed.get(&key)?;
-    if state.receive_timeout_booking.covers(deadline)
-      || !self.scheduler.drives_itself()
-      || !state.runs_without_driving(key)
-    {
+    if state.receive_timeout_booking.covers(deadline) || !state.runs_without_driving(key) {
       return None;
     }
-    state.request_look(now, deadline, &self.scheduler)
+    state.request_look(now, deadline, wheel)
+  }
+
+  /// Returns the wheel of the system when it has a thread of its own.
+  fn wheel_with_thread(&self) -> Option<&LightArrayRevolverScheduler> {
+    self.scheduler.wheel().filter(|wheel| wheel.drives_itself()).map(Arc::as_ref)
   }
 
   /// Books the look of `request` on the scheduler.
-  pub(super) fn book_look(&self, request: LookRequest) {
-    let LookRequest { due, replaced, task } = request;
+  pub(super) fn book_look(&self, request: LookRequest<'_>) {
+    let LookRequest { wheel, due, replaced, task } = request;
     if let Some(replaced) = replaced {
       replaced.cancel();
     }
@@ -125,7 +129,7 @@ impl SharedTables {
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
     // The look runs on the scheduler's own thread, since it runs no actor.
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    let unused = match self.scheduler.schedule_at(due, task, inline) {
+    let unused = match wheel.schedule_at(due, task, inline) {
       | Ok(booked) => self.inner.with(|state| state.receive_timeout_booking.keep(token, booked)),
       // The scheduler has shut down. No look is booked then.
       | Err(_) => self.inner.with(|state| state.receive_timeout_booking.come(token)).flatten(),
@@ -138,11 +142,11 @@ impl SharedTables {
   /// Sends the receive timeouts that have come to the actors on threads, and
   /// books a look at the next one.
   fn look_at_receive_timeouts(&self) {
-    if !self.scheduler.drives_itself() {
+    let Some(wheel) = self.wheel_with_thread() else {
       return;
-    }
+    };
     while let Some(now) = self.now_opt() {
-      let step = self.inner.with(|state| state.look_step(now, &self.scheduler));
+      let step = self.inner.with(|state| state.look_step(now, wheel));
       match step {
         | LookStep::Came(timeout) => self.send_receive_timeout(timeout),
         | LookStep::Rest(request) => {

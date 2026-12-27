@@ -263,7 +263,7 @@ impl Rig {
     let (commands, listening) = mpsc::channel();
     let hands = Hands {
       system: system.downgrade(),
-      scheduler: Arc::clone(&system.scheduler),
+      scheduler: Arc::clone(system.scheduler.wheel().expect("the system has a wheel")),
       context: system.execution_context(),
       clock,
       end: system.when_terminated(),

@@ -127,6 +127,7 @@ module scheduler_catch_up { ... }
 | `NO_PEKKO_LINES` | `interface` | Pekko のファイルの行を引用していない。Pekko に edge のモジュールはないので、`crates/edge/` は対象外。 | 手がかり |
 | `CAUTION_NOT_APPROVED` | `interface` | `CAUTION` と書いてあり、オーナーの承認を示していない（1.1 節）。 | エラー |
 | `KIND_UNDECLARED` | すべて | 最初の `module` 行より前に `// spec-kind:` の行がない。 | エラー |
+| `PROOF_PART` | すべて | 登録に `proof_part_of` があり、仕様が 4.4 節の規則を破っている。 | エラー |
 | `SPEC_KIND_INPUT` | すべて | 入力を読めない。知らない種別、2 つの宣言、一覧の壊れた行、読めない登録・再生のソース・マニフェスト、`cargo metadata` の失敗。 | エラー |
 
 エラーは、どの仕様でも止める。確実な指摘は、一覧に行のない仕様を止める。手がかりは名前だけで判断していて外れることも多いので、新しい仕様を止めない。一覧の規則は 5 節にある。
@@ -243,6 +244,69 @@ module unbounded_queue {
 
 モデルの壊れた版は、契約も破ることが多い。すると、実装がトレースを拒否する前に quint が止まる。そのため、壊れた写しを書く試験は、契約のファイルも写し、写しの `invariant` を `val` に変える。
 
+### 4.4 1 ステップ帰納法の証明の部分
+
+1 回の `quint verify` で終わらない 1 ステップ帰納法は、部分に分けられる（#3212）。部分は `impl` の仕様で、親のアクションの一部を 1 ステップだけ進める。モデル、状態、シナリオ、再生は親のものである。`quint-verify/` の登録に親を書く。
+
+```json
+{
+  "spec": "crates/actor/kernel/specs/impl/task_slot_cancel_impl.qnt",
+  "main": "task_slot_cancel_impl",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "full_max_steps": 1,
+  "proof_part_of": "crates/actor/kernel/specs/impl/task_slot_impl.qnt"
+}
+```
+
+`crates/actor/kernel/specs/impl/task_slot_cancel_impl.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+// spec-version: 0.2.0
+//
+// The cancellation of a task: one part of the proof by induction for `task_slot_impl`.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:418-425
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-155
+// Differences: those of `task_slot_impl`.
+module task_slot_cancel_impl {
+  import task_slot_rules as contract from "../boundary/task_slot_boundary"
+  import task_slot_impl as model from "./task_slot_impl"
+
+  // fraktor-added: any state of the parent in which this part may take its step.
+  action init: bool = model::init
+
+  // fraktor-added: the actions of this part.
+  action step: bool = model::cancel
+
+  // fraktor-added: the invariant of the parent.
+  val invariant: bool = and {
+    contract::contractHolds(model::state.seen),
+    model::invariant,
+  }
+}
+```
+
+`xtask spec-kind` と `xtask qnt-spec-lint` が仕様を部分として扱うのは、次のすべてが成り立つときだけである。
+
+1. `quint-verify/<仕様の名前>.json` が、その仕様のただ 1 つの登録である。`proof_part_of` は、実在する別の `.qnt` ファイルの正規化したパスである。`max_steps` は `1` で、`full_max_steps` もあれば `1` である。
+2. 親にも、自分の名前の登録が 1 つだけある。その登録に `proof_part_of` はない。
+3. 両方とも `impl` の仕様である。`interface` と `boundary` の仕様の約束は、1 つのファイルに置く。
+4. 部分は、親のファイルを直接 import する。
+5. 部分は `var` も `run` も宣言しない。`var` のあるファイルのうち、親が import しないものを import しない。
+
+キー `proof_part_of` があれば、値が何であっても部分の宣言になる。規則が 1 つでも破れていれば、ふつうの仕様の規則をすべて満たしていても、両方のコマンドが `[PROOF_PART]` と `error[qnt-spec-lint/proof-part]` で拒否する。一覧の行があっても通らない。
+
+正しい部分がほかの `impl` の仕様と違うのは、次の 2 点である。
+
+- `qnt-spec-lint` は、`type State`、`var state`、`run` を求めない。9 節のほかの規則はすべて当てはまる。
+- `spec-kind` は、自分の状態による結びの代わりに、親の結びを求める。親が契約を守っていなければ、親の行が一覧にあっても、部分は `NO_CONTRACT_ABOVE` になる。部分は親と同じ契約を import し、登録した不変条件に `contract::contractHolds(<親に付けた名前>::<親の契約の状態>, ...)` を加える。この項がなければ、証明は契約に及ばない。
+
+親の再生については、MBT のゲートに別の規則がある。`init` が不変条件を満たすすべての状態を含むか、部分を合わせると親のすべてのステップになるかは、どのコマンドも調べない。上の `init` はひな形のただ 1 つの初期状態で、帰納法にはなっていない。レビューがその行を読む。
+
 ## 5. 一覧
 
 `docs/verification/spec-separation.lock` は、`crates/` の仕様のうちまだ分離していないものを、1 行に 1 つ、パスの順に並べる。
@@ -304,6 +368,7 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 | ホスト | 試験だけ：`spec_kind.qnt` の再生が、`src/` の直下、2 段下、`src/tests/` にソースを書く |
 | API の仕様とその再生が示すもの | 試験だけ：`an_api_spec_shows_what_no_user_can_see`、`an_internal_spec_has_no_further_duty` |
 | 4 節の形 | 試験だけ：`a_boundary_spec_checks_its_contract`、`a_contract_that_promises_nothing_ties_no_model`、`a_model_may_keep_its_contract_in_these_forms`、`a_model_that_is_not_tied_says_which_piece_is_missing` |
+| 4.4 節の証明の部分について、登録と本文から読み取ること | 試験だけ：`proof_part_boundary.qnt` の再生と `tools/xtask/tests/proof_part.rs`。どちらも両方のコマンドを試す。読み取った内容の判定（`spec-kind-domain::proof_part` の `judge_part`）は `tools/lean/tooling/SpecKind/ProofPart.lean` で証明する |
 | 一覧の行と base | 試験だけ：`spec_separation.qnt` の再生、`every_line_of_the_list_is_a_path_or_a_path_with_a_reason`、`ci_needs_a_base_to_compare_the_list_with` |
 | 実行時の出力 | 試験だけ：`spec_separation.qnt` の再生（行）、`a_run_prints_every_row_and_the_totals`、`a_change_of_a_listed_spec_is_named`、`an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -506,6 +571,8 @@ Pekko にないものについての `boundary` と `impl` の仕様と、`crate
 状態は直和型にする（`state-code`）。コマンドは、名前から分かる生の `int` と `str`（`phase: int`、`type Mode = int`、`State`・`Status`・`Phase`・`Mode`・`Stage`・`Kind`・`Code` で終わるフィールド）、番号を付けた定数（`PHASE_IDLE = 0`、`PHASE_BUSY = 1`）、数に意味を与えるコメント（`0 = idle`）を見つける。別の名前の生の状態は、レビューで見る。
 
 規則だけのファイルは、`_rules.qnt` という名前か、モジュールが `<base>_rules` だけの `boundary` の仕様である。状態がないので、区分 3、5、7 と、`type State`、`val invariant` は当てはまらない。代わりに `pure def contractHolds` が要る。
+
+正しい証明の部分（4.4 節）の状態とシナリオは親のものなので、区分 3 と 7、`type State` は省ける。`type State` や `initial` を宣言するなら、上の規則に従う。それ以外の仕様に `proof_part_of` があれば、`proof-part` になる。
 
 `impl` の仕様では、契約の状態も 1 つの状態レコードに、型 `contract::Contract` のフィールドとして持つ。そのため `0.2.x` の仕様について、`xtask spec-kind` は、4.2 節の 2 から 5 の代わりに、このフィールドと、登録した不変条件の中の `contract::contractHolds(state.<field>, ...)` を求める。quint は、アクションが書き忘れた変数には気づくが、フィールドには気づかない。レコードを変えるアクションでは、必ずこのフィールドを書く。
 
@@ -724,7 +791,16 @@ module task_slot_impl {
 | `accept_added_row_diverges` | base にない行 |
 | `accept_edited_move_diverges` | 移すときに変更した仕様の行 |
 
-9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がそれらについてコマンドを動かす。
+9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がそれらについてコマンドを動かす。4.4 節については `tools/xtask/tests/proof_part.rs` が動かす。
+
+`tools/xtask/specs/boundary/proof_part_boundary.qnt` は、4.4 節によってどの仕様が証明の部分になるかと、退けるときにどの規則を挙げるかのモデルである。`tools/xtask/tests/proof_part_mbt.rs` が、quint-connect で再生する。その場で作ったトレースと ITF キャッシュの両方を使う。手順ごとに、登録と本文をリポジトリに書き、`xtask qnt-spec-lint` と `xtask spec-kind` を実行して、それぞれの答えを比べる。run はすべての答えを見せる。負の対照はどれも片方のコマンドだけを変え、再生が食い違う手順を名指しする。
+
+| 負の対照 | コマンドの誤り |
+|---|---|
+| `lint_accepts_two_steps_diverges` | `qnt-spec-lint` が `max_steps: 2` の部分を通す |
+| `kind_accepts_own_declaration_diverges` | `spec-kind` が自分の `var` を持つ部分を通す |
+| `lint_rejects_absent_full_steps_diverges` | `qnt-spec-lint` が `full_max_steps` のない部分を退ける |
+| `kind_rejects_shared_state_diverges` | `spec-kind` が、親も取り込む状態を理由に部分を退ける |
 
 ### 9.6 `CAUTION` の注記と記録した違い（#3014）
 

@@ -57,6 +57,6 @@ impl SharedTables {
   }
 
   fn fire_timers_before_next_tick(&self) {
-    self.fire_timers_due_by(&|now| self.scheduler.moment_before_due_tick(now));
+    self.fire_timers_due_by(&|now| self.scheduler.wheel()?.moment_before_due_tick(now));
   }
 }

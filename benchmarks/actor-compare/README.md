@@ -102,6 +102,8 @@ cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml
 | `<workload>_cpu_ms_per_1m_msg` | CPU milliseconds per million messages. |
 | `<workload>_sys_ratio_pct` | `sys / (user + sys) * 100`. Shows time spent in the kernel, such as waiting for and waking threads. |
 
+The idle CPU of `fraktor_*` (0.12% at p50 and up to 0.22% at p95 in [this Linux run](https://github.com/fraktor-io/fraktor-rs/actions/runs/52061670993)) comes from the default 10 ms scheduler tick of Apache Pekko v2.0.0 (`LightArrayRevolverScheduler.scala:331-338`, `tick-duration = 10ms` at `reference.conf:948`): the single scheduler thread wakes 100 times per second, as the one of `pekko-actor` 2.0.0 does, and no worker thread wakes.
+
 A ping-pong round trip is 2 messages. CPU time comes from `getrusage(RUSAGE_SELF)` and covers every thread of the process, the senders included. The Req/s of the allocation metrics is the rate of the same workload in the CPU measurement. Every trial also contains an idle Tokio runtime with 1 worker, as the benchmark does. Linux may split CPU time into `user` and `sys` by sampling clock ticks, so there the kernel share of one short trial is coarse. The program supports 64-bit Linux and macOS.
 
 ## Measured Scenarios
@@ -184,6 +186,17 @@ Values in parentheses show min–max medians across 5 runs. Criterion computes t
 Measured on 2026-12-10 17:30–17:37 JST on an Apple M4 Pro (`Mac16,11`, `arm64`, `nproc = 14`: 10 performance cores + 4 efficiency cores, 64 GiB RAM, macOS 27.2.1) with `rustc 1.100.0 (0ef1bc386 2026-11-09)` on `aarch64-apple-darwin`.
 
 `uptime` load averages were `13.80, 14.85, 17.59` at start and `14.66, 14.89, 16.57` at end (1-minute average 12.51–18.02). Because the machine was shared, `heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` was executed 5 times with implementation order reversed on even runs (500 ms warmup, 1 s target measurement time, 15 samples per case).
+
+## Profiling on Linux
+
+[`.github/workflows/profile-actor-compare.yml`](../../.github/workflows/profile-actor-compare.yml) profiles `fraktor_classic_std` in the single-sender (`tell_throughput`) and `ping_pong` scenarios on `ubuntu-latest`. It is started by hand (`workflow_dispatch`) and runs the same script that works on any Linux machine with `perf` and `jq`:
+
+```sh
+sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
+```
+
+The script runs the unchanged benchmark code, built with frame pointers, so its time per operation can differ slightly from the daily table. It reports the CPU time and the context switches per operation, the functions that use CPU time (`cpu-clock` samples), and the functions in which threads block (every context switch). The output directory also holds the folded stacks (`cpu.folded`, `blocked-count.folded`, `blocked-ns.folded`), which flame graph tools read. All events are software events, because virtual machines often have no hardware counters. A `cpu-clock` sample that falls due while the kernel has interrupts off is counted where they are turned on again, so read kernel functions as approximate.
 
 ## Limiting Factors Observed in Profiling
 

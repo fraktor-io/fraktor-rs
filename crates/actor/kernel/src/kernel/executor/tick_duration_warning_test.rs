@@ -86,8 +86,11 @@ fn a_raised_tick_warns_once_when_the_event_stream_is_installed() {
   let settings = SchedulerSettings::new(Duration::from_nanos(1)).with_error_on_tick_duration_verification_failed(false);
   let executor = executor_with(settings);
   let (minimum, warning) = expected_minimum();
-  assert_eq!(executor.revolver_scheduler().tick_duration(), minimum);
-  assert!((executor.revolver_scheduler().max_frequency() - 1.0 / minimum.as_secs_f64()).abs() < 1e-9);
+  assert_eq!(executor.scheduler.wheel().expect("the system has a wheel").tick_duration(), minimum);
+  assert!(
+    (executor.scheduler.wheel().expect("the system has a wheel").max_frequency() - 1.0 / minimum.as_secs_f64()).abs()
+      < 1e-9
+  );
 
   let sink = Arc::new(WarningSink::default());
   executor.set_event_sink(sink.clone());
@@ -105,7 +108,7 @@ fn a_supported_tick_does_not_warn() {
   let (minimum, _) = expected_minimum();
   let settings = SchedulerSettings::new(minimum).with_error_on_tick_duration_verification_failed(false);
   let executor = executor_with(settings);
-  assert_eq!(executor.revolver_scheduler().tick_duration(), minimum);
+  assert_eq!(executor.scheduler.wheel().expect("the system has a wheel").tick_duration(), minimum);
 
   let sink = Arc::new(WarningSink::default());
   executor.set_event_sink(sink.clone());

@@ -23,12 +23,17 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+#[cfg(feature = "test-support")]
+use fraktor_actor_port::scheduler::TickOutcome;
+use fraktor_actor_port::Clock;
+
 use super::SchedulerSetup;
-use crate::kernel::actor::actor_system::configuration::LoggingSettings;
-use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::actor_system::configuration::{LoggingSettings, SchedulerSettings};
+use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::logging::{
   filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
   Info, LogEvent, LogLevel,
@@ -36,10 +41,11 @@ use crate::kernel::actor::logging::{
 use crate::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use crate::kernel::dispatch::{Dispatchers, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -194,13 +200,10 @@ fn scheduler_factory_receives_settings_system_log_and_scheduler_thread_factory()
 /// `LightArrayRevolverScheduler.scala:99-103`).
 #[test]
 fn custom_revolver_scheduler_clock_takes_precedence_over_clock_setup_for_executor_timers() {
-  use fraktor_actor_port::Clock;
   use std::sync::atomic::AtomicU64;
 
-  use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
   use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
   use crate::kernel::actor::scheduler::FnSchedulerTask;
-  use crate::kernel::actor::setup::ClockSetup;
 
   struct ManualClock {
     nanos: AtomicU64,
@@ -284,4 +287,159 @@ fn custom_revolver_scheduler_clock_takes_precedence_over_clock_setup_for_executo
   assert_eq!(timeouts.load(Ordering::SeqCst), 1, "executor ReceiveTimeout fired on wheel clock");
 
   system.terminate_and_run();
+}
+
+/// A clock that the test moves.
+#[derive(Default)]
+struct HandClock(Mutex<Duration>);
+
+impl HandClock {
+  fn advance(&self, step: Duration) {
+    *self.0.lock().unwrap() += step;
+  }
+}
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    *self.0.lock().unwrap()
+  }
+}
+
+/// `LightArrayRevolverScheduler.scala:62-88` checks the tick when a wheel is
+/// made. `ActorSystem.scala:1177-1185` makes only the scheduler that the settings
+/// name, so with another one nobody checks it.
+#[test]
+fn a_system_with_a_supplied_scheduler_checks_no_tick_of_a_wheel() {
+  let setup = tagged_setup(&Arc::default()).with_setup(SchedulerSettings::new(Duration::from_nanos(1)));
+
+  let mut system = ActorSystem::with_setup("NoWheelTick", Arc::new(ChannelBoundary::new()), setup);
+
+  assert_eq!(tag_of(&system.scheduler()), Some(1));
+  system.terminate_and_run();
+}
+
+/// `LightArrayRevolverScheduler.scala:248-253`: the longest delay is a limit of
+/// the wheel. Another scheduler judges the delay of the shutdown action itself
+/// when a dispatcher schedules it (`AbstractDispatcher.scala:245-262`).
+#[test]
+fn only_the_wheel_limits_the_shutdown_timeout_of_a_dispatcher() {
+  let dispatchers =
+    Dispatchers::with_defaults().with_shutdown_timeout(DEFAULT_DISPATCHER_ID, Duration::from_secs(100_000_000));
+  let start = |setup: ActorSystemSetup| {
+    let setup = setup.with_setup(dispatchers.clone());
+    ActorSystem::try_with_setup("ShutdownTimeoutLimit", Arc::new(ChannelBoundary::new()), setup)
+  };
+
+  assert!(start(ActorSystemSetup::empty()).is_err(), "the wheel cannot count so many ticks");
+  let mut system = start(tagged_setup(&Arc::default())).expect("the supplied scheduler has no such limit");
+  system.terminate_and_run();
+}
+
+/// `ActorSystem.scala:996, 1177-1185`: the system has no wheel that a drive could
+/// step, however far its clock has moved.
+#[cfg(feature = "test-support")]
+#[test]
+fn a_system_with_a_supplied_scheduler_has_no_wheel_to_step() {
+  let clock = Arc::new(HandClock::default());
+  let tick = Duration::from_millis(25);
+  let setup = tagged_setup(&Arc::default())
+    .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>))
+    .with_setup(SchedulerSettings::new(tick));
+  let mut system = ActorSystem::with_setup("NoWheelStep", Arc::new(ChannelBoundary::new()), setup);
+  assert_eq!(system.downgrade().scheduler_tick_duration(), tick, "the settings still name the tick");
+  assert_eq!(system.advance_scheduler_tick(), TickOutcome::Sleep(tick));
+
+  clock.advance(Duration::from_secs(1));
+
+  assert_eq!(system.advance_scheduler_tick(), TickOutcome::Sleep(tick));
+  system.terminate_and_run();
+  assert_eq!(system.advance_scheduler_tick(), TickOutcome::Stopped);
+}
+
+/// The clock of the system does not come from a wheel: it is the one of the
+/// `ClockSetup`, else the one of the boundary.
+#[test]
+fn a_system_with_a_supplied_scheduler_keeps_its_clock() {
+  let clock = Arc::new(HandClock::default());
+  clock.advance(Duration::from_secs(7));
+  let with_clock = tagged_setup(&Arc::default()).with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+  let mut system = ActorSystem::with_setup("SuppliedClock", Arc::new(ChannelBoundary::new()), with_clock);
+  for clock in [system.monotonic_clock(), system.downgrade().monotonic_clock()] {
+    assert_eq!(clock.expect("the setup has a clock").monotonic(), Duration::from_secs(7));
+  }
+  system.terminate_and_run();
+
+  let without_clock = tagged_setup(&Arc::default());
+  let mut system = ActorSystem::with_setup("BoundaryClock", Arc::new(ChannelBoundary::new()), without_clock);
+  for clock in [system.monotonic_clock(), system.downgrade().monotonic_clock()] {
+    assert!(clock.is_some(), "the boundary has a clock");
+  }
+  system.terminate_and_run();
+}
+
+/// Notes at each `close` whether the system then counts its scheduler as closed.
+#[derive(Default)]
+struct ClosingScheduler {
+  system: Mutex<Option<WeakActorSystem>>,
+  closes: Mutex<Vec<bool>>,
+}
+
+impl Scheduler for ClosingScheduler {
+  fn schedule_once(
+    &self,
+    _delay: Duration,
+    _task: Arc<dyn SchedulerTask>,
+    _executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    Ok(Arc::new(AlreadyCancelled))
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    _delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    _interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.schedule_once(initial_delay, task, executor)
+  }
+
+  fn close(&self) {
+    let system = self.system.lock().unwrap().take().expect("the system is noted before it ends");
+    self.closes.lock().unwrap().push(system.scheduler_is_closed());
+    panic!("the scheduler fails to close");
+  }
+
+  fn max_frequency(&self) -> f64 {
+    1.0
+  }
+}
+
+/// `ActorSystem.scala:1193-1196`: the end of the system closes its scheduler. The
+/// system then counts it as closed, also when `close` fails.
+#[test]
+fn the_end_of_a_system_closes_a_supplied_scheduler_once() {
+  let closing = Arc::new(ClosingScheduler::default());
+  let supplied = Arc::clone(&closing);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&supplied) as Arc<dyn Scheduler>));
+  let mut system = ActorSystem::with_setup("ClosesSupplied", Arc::new(ChannelBoundary::new()), setup);
+  let weak = system.downgrade();
+  *closing.system.lock().unwrap() = Some(weak.clone());
+  assert!(!weak.scheduler_is_closed());
+
+  let ended = catch_unwind(AssertUnwindSafe(|| system.terminate_and_run()));
+
+  assert_eq!(*closing.closes.lock().unwrap(), [false], "closed once, and open until `close` has ended");
+  assert!(weak.scheduler_is_closed(), "the end of the system: {ended:?}");
 }

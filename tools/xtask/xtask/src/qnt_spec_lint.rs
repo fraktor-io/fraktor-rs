@@ -36,7 +36,7 @@ use self::{
   source::Source,
   structure::Name,
 };
-use crate::spec_kind::{git_paths, header, WITHOUT_PEKKO};
+use crate::spec_kind::{git_paths, header, proof_part::Registry, WITHOUT_PEKKO};
 
 const USAGE: &str = "usage: xtask qnt-spec-lint [--path <file> | <repository root>]";
 const VERSION: &str = "// spec-version:";
@@ -144,7 +144,14 @@ fn check_fixed_lines(text: &str, version: &Version, found: &mut Findings<'_>) ->
 }
 
 /// The rules of `0.2.x` that need the text and the path alone.
-fn check_strict(path: &str, text: &str, version: &Version, commit: &str, found: &mut Findings<'_>) -> Option<Kind> {
+fn check_strict(
+  path: &str,
+  text: &str,
+  is_part: bool,
+  version: &Version,
+  commit: &str,
+  found: &mut Findings<'_>,
+) -> Option<Kind> {
   let kind = check_fixed_lines(text, version, found)?;
   placement::check(path, kind, found);
   let source = match Source::parse(text) {
@@ -167,16 +174,24 @@ fn check_strict(path: &str, text: &str, version: &Version, commit: &str, found: 
       found.add(4, "pekko-origin", "no declaration of this `interface` spec comes from Pekko", help);
     }
   }
-  structure::check(&source, kind, &Name::of(path), found);
+  structure::check(&source, kind, &Name::of(path), is_part, found);
   state_codes::check(&source, found);
   Some(kind)
 }
 
-/// Checks one file by its path and text. The kind is there when the rules of `0.2.x` apply.
-fn check_text(path: &str, text: &str, listed: bool, commit: &str, found: &mut Findings<'_>) -> (Version, Option<Kind>) {
+/// Checks one file by its path and text. The kind is there when the rules of `0.2.x` apply. A valid
+/// proof part (`is_part`) needs no state record and no scenario.
+fn check_text(
+  path: &str,
+  text: &str,
+  listed: bool,
+  is_part: bool,
+  commit: &str,
+  found: &mut Findings<'_>,
+) -> (Version, Option<Kind>) {
   let version = Version::read(text);
   let kind = match check_version(&version, listed, found) {
-    | VersionGate::Strict | VersionGate::StaleRow => check_strict(path, text, &version, commit, found),
+    | VersionGate::Strict | VersionGate::StaleRow => check_strict(path, text, is_part, &version, commit, found),
     | VersionGate::Legacy
     | VersionGate::UnlistedLegacy
     | VersionGate::Unsupported
@@ -191,6 +206,7 @@ struct Linter<'a> {
   root: &'a Path,
   ratchet: Ratchet,
   cautions: Cautions,
+  registry: Registry,
   commit: String,
   /// Read for the first `0.2.x` spec of a crate only.
   owners: Option<Owners>,
@@ -203,7 +219,13 @@ impl Linter<'_> {
     let text = fs::read_to_string(self.root.join(path)).map_err(|err| format!("{path}: {err}"))?;
     let listed = self.ratchet.lists(path);
     let mut found = Findings::new(path);
-    let (version, kind) = check_text(path, &text, listed, &self.commit, &mut found);
+    let parent = self.registry.parent_of(self.root, path);
+    if let Some(Err(broken)) = &parent {
+      let help = "follow docs/design/spec-kind.md section 4.4, or delete `proof_part_of` from its registration";
+      found.add(1, "proof-part", broken.as_str(), help);
+    }
+    let is_part = matches!(parent, Some(Ok(_)));
+    let (version, kind) = check_text(path, &text, listed, is_part, &self.commit, &mut found);
     if header(&text).0 == Declared::Kind(Kind::Interface) {
       self.cautions.check(path, &text, &mut found);
     }
@@ -287,7 +309,8 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   };
   let (ratchet, commit) = (Ratchet::read(root)?, provenance::baseline(root)?);
   let cautions = Cautions::read(root)?;
-  let mut linter = Linter { root, ratchet, cautions, commit, owners: None, legacy: vec![], errors: vec![] };
+  let registry = Registry::read_if_present(root)?;
+  let mut linter = Linter { root, ratchet, cautions, registry, commit, owners: None, legacy: vec![], errors: vec![] };
   let mut failures = vec![];
   if only.is_none() {
     let mut found = Findings::new(LOCK);

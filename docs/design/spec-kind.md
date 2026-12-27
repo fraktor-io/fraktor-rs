@@ -127,6 +127,7 @@ The command reads the positive replays of `mbt-replays/*.json` and the registere
 | `NO_PEKKO_LINES` | `interface` | The spec cites no line of a Pekko file. Pekko has no edge module, so `crates/edge/` is exempt. | hint |
 | `CAUTION_NOT_APPROVED` | `interface` | The spec says `CAUTION` and cites no approval of the owner for it (section 1.1). | error |
 | `KIND_UNDECLARED` | any | No `// spec-kind:` line comes before the first `module` line. | error |
+| `PROOF_PART` | any | The registration names a `proof_part_of`, and the spec breaks a rule of section 4.4. | error |
 | `SPEC_KIND_INPUT` | any | The command cannot read an input: an unknown kind, two header lines, a broken line of the list, an unreadable registry, replay source or manifest, or a failed `cargo metadata`. | error |
 
 An error stops every spec. A certain finding stops a spec that has no row in the list. A hint goes by names alone and is often wrong, so it stops no new spec. Section 5 has the rules of the list.
@@ -243,6 +244,69 @@ So end each positive `run` with `.expect(... invariant)`. None of these checks s
 
 A broken version of a model often breaks the contract as well, and quint then stops before the implementation can refuse the trace. A test that writes a broken copy therefore copies the contract file too, and turns `invariant` into `val` in the copy.
 
+### 4.4 Proof parts of a 1-step induction
+
+A 1-step induction that does not finish in one `quint verify` can be split into parts (#3212). A part is an `impl` spec that takes one step of some actions of its parent. The model, its state, its scenarios and its replay are those of the parent. The registration in `quint-verify/` names the parent:
+
+```json
+{
+  "spec": "crates/actor/kernel/specs/impl/task_slot_cancel_impl.qnt",
+  "main": "task_slot_cancel_impl",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "full_max_steps": 1,
+  "proof_part_of": "crates/actor/kernel/specs/impl/task_slot_impl.qnt"
+}
+```
+
+`crates/actor/kernel/specs/impl/task_slot_cancel_impl.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+// spec-version: 0.2.0
+//
+// The cancellation of a task: one part of the proof by induction for `task_slot_impl`.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:418-425
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-155
+// Differences: those of `task_slot_impl`.
+module task_slot_cancel_impl {
+  import task_slot_rules as contract from "../boundary/task_slot_boundary"
+  import task_slot_impl as model from "./task_slot_impl"
+
+  // fraktor-added: any state of the parent in which this part may take its step.
+  action init: bool = model::init
+
+  // fraktor-added: the actions of this part.
+  action step: bool = model::cancel
+
+  // fraktor-added: the invariant of the parent.
+  val invariant: bool = and {
+    contract::contractHolds(model::state.seen),
+    model::invariant,
+  }
+}
+```
+
+`xtask spec-kind` and `xtask qnt-spec-lint` treat a spec as a part only when all of these hold:
+
+1. `quint-verify/<name of the spec>.json` is the one entry for the spec. `proof_part_of` is the normalized path of another `.qnt` file that exists. `max_steps` is `1`, and so is `full_max_steps` if it is there.
+2. The parent has one entry under its own name, and that entry has no `proof_part_of`.
+3. Both are `impl` specs. The promises of an `interface` or a `boundary` spec stay in one file.
+4. The part imports the file of the parent directly.
+5. The part declares no `var` and no `run`, and imports no file with a `var` that the parent does not import.
+
+The key `proof_part_of` alone declares a part, whatever its value. When a rule is broken, both commands reject the spec, with `[PROOF_PART]` and with `error[qnt-spec-lint/proof-part]`, even if it follows all rules of an ordinary spec. No list excuses it.
+
+A valid part differs from another `impl` spec in two points:
+
+- `qnt-spec-lint` asks for no `type State`, no `var state` and no `run`. Every other rule of section 9 holds, also for a `type State` or an `initial` that the part declares.
+- `spec-kind` asks for the tie of the parent in place of a tie with a state of its own. If the parent keeps no contract, the part gets `NO_CONTRACT_ABOVE`, even when the parent has a row in the list. The part imports the same contract as its parent, and its registered invariant joins `contract::contractHolds(<name of the parent>::<contract state of the parent>, ...)`. Without that term the proof would not cover the contract.
+
+The MBT gate has rules of its own for the replay of the parent. No command checks that `init` covers every state that keeps the invariant, or that the parts together take every step of the parent. The `init` above is the one start state of the template and no induction. Review reads those lines.
+
 ## 5. The list
 
 `docs/verification/spec-separation.lock` names the specs of `crates/` that are not separated yet, one in each line and sorted by path:
@@ -304,6 +368,7 @@ All but the first begin with `warning[spec-kind]`, and in GitHub Actions they ar
 | The host | Tested only: the replay of `spec_kind.qnt` writes in-crate sources directly in `src/`, two directories down and in `src/tests/` |
 | What an API spec and its replay show | Tested only: `an_api_spec_shows_what_no_user_can_see`, `an_internal_spec_has_no_further_duty` |
 | The forms of section 4 | Tested only: `a_boundary_spec_checks_its_contract`, `a_contract_that_promises_nothing_ties_no_model`, `a_model_may_keep_its_contract_in_these_forms`, `a_model_that_is_not_tied_says_which_piece_is_missing` |
+| What the registration and the texts say about a proof part of section 4.4 | Tested only: the replay of `proof_part_boundary.qnt` and `tools/xtask/tests/proof_part.rs`, both on both commands. The verdict on it, `judge_part` in `spec-kind-domain::proof_part`, is proved in `tools/lean/tooling/SpecKind/ProofPart.lean` |
 | The lines of the list, and the base | Tested only: the replay of `spec_separation.qnt`, `every_line_of_the_list_is_a_path_or_a_path_with_a_reason`, `ci_needs_a_base_to_compare_the_list_with` |
 | What a run prints | Tested only: the replay of `spec_separation.qnt` (the rows), `a_run_prints_every_row_and_the_totals`, `a_change_of_a_listed_spec_is_named`, `an_empty_list_asks_to_be_deleted_with_its_rules` |
 
@@ -505,6 +570,8 @@ The primary module has its declarations in this order (`section-order`). Imports
 A state is a sum type (`state-code`). The command finds a raw `int` or `str` by its name (`phase: int`, `type Mode = int`, a field that ends in `State`, `Status`, `Phase`, `Mode`, `Stage`, `Kind` or `Code`), numbered constants (`PHASE_IDLE = 0`, `PHASE_BUSY = 1`), and a comment that gives numbers a meaning (`0 = idle`). A raw state under another name is left to review.
 
 A file of rules alone is a `boundary` spec named `_rules.qnt`, or one whose only module is `<base>_rules`. It has no state, so sections 3, 5 and 7, `type State` and `val invariant` do not apply. It needs `pure def contractHolds` in their place.
+
+A valid proof part (section 4.4) has the state and the scenarios of its parent, so it may leave out sections 3 and 7 and `type State`. A `type State` or an `initial` that it declares follows the rules above. Any other spec that names a `proof_part_of` gets `proof-part`.
 
 The one state record also holds the contract state of an `impl` spec, as a field of the type `contract::Contract`. For a `0.2.x` spec, `xtask spec-kind` therefore asks for that field and for `contract::contractHolds(state.<field>, ...)` in the registered invariant, in place of points 2 to 5 of section 4.2. Quint notices a variable that an action forgets, but not a field, so name the field in every action that changes the record.
 
@@ -723,7 +790,16 @@ The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundar
 | `accept_added_row_diverges` | a row that the base does not have |
 | `accept_edited_move_diverges` | the row of a spec that changed while it moved |
 
-The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on them.
+The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on them. `tools/xtask/tests/proof_part.rs` does so for section 4.4.
+
+`tools/xtask/specs/boundary/proof_part_boundary.qnt` models which specs are proof parts by section 4.4 and which broken rule a rejection names. `tools/xtask/tests/proof_part_mbt.rs` replays it with quint-connect, live and from the ITF cache. At each step it writes the registrations and the texts to a repository, runs `xtask qnt-spec-lint` and `xtask spec-kind` on them, and compares the answer of each command. The runs show every answer. Each negative control changes one command and names the step where the replay departs:
+
+| Negative control | What the command does wrong |
+|---|---|
+| `lint_accepts_two_steps_diverges` | `qnt-spec-lint` accepts a part with `max_steps: 2` |
+| `kind_accepts_own_declaration_diverges` | `spec-kind` accepts a part with a `var` of its own |
+| `lint_rejects_absent_full_steps_diverges` | `qnt-spec-lint` rejects a part without `full_max_steps` |
+| `kind_rejects_shared_state_diverges` | `spec-kind` rejects a part for a state that its parent imports as well |
 
 ### 9.6 `CAUTION` notes and the recorded differences (#3014)
 

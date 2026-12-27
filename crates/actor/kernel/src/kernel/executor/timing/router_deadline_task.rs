@@ -37,9 +37,7 @@ use portable_atomic::Ordering;
 
 use super::ScatterGatherTimeout;
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
-use crate::kernel::actor::scheduler::{
-  InlineTaskExecutor, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
-};
+use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor};
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
@@ -59,17 +57,14 @@ impl SharedTables {
   /// Returns the scheduler that holds a task for each router deadline, unless
   /// the executor's table keeps them.
   pub(super) fn router_deadline_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
-    self
-      .custom_scheduler
-      .clone()
-      .or_else(|| self.runs_on_threads().then(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler)))
+    (self.scheduler.supplied().is_some() || self.runs_on_threads()).then(|| self.scheduler.as_scheduler_arc())
   }
 
   /// Refuses a delay that the wheel cannot count, as `checkMaxDelay` does
   /// (`LightArrayRevolverScheduler.scala:248-253`). A scheduler that was given
   /// to the system judges its delays itself.
   pub(crate) fn check_router_delay(&self, delay: Duration) -> Result<(), ScheduleError> {
-    if self.custom_scheduler.is_some() {
+    if self.scheduler.supplied().is_some() {
       return Ok(());
     }
     let tick_duration = self.inner.with(|state| state.scheduler_tick_duration);

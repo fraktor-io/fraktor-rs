@@ -102,6 +102,8 @@ cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml
 | `<処理>_cpu_ms_per_1m_msg` | 100 万件あたりの CPU ミリ秒。 |
 | `<処理>_sys_ratio_pct` | `sys / (user + sys) * 100`。スレッドの待機や起床など、カーネルで使った時間が現れる。 |
 
+`fraktor_*` の待機中の CPU 負荷（[Linux での計測](https://github.com/fraktor-io/fraktor-rs/actions/runs/52061670993)で p50 が 0.12%、p95 が最大 0.22%）は、Apache Pekko v2.0.0 の既定である 10 ms の scheduler tick（`LightArrayRevolverScheduler.scala:331-338`、`reference.conf:948` の `tick-duration = 10ms`）によるもので、`pekko-actor` 2.0.0 と同じく 1 本の scheduler スレッドが毎秒 100 回起き、ワーカースレッドは起きない。
+
 Ping-Pong の 1 往復は 2 件と数える。CPU 時間は `getrusage(RUSAGE_SELF)` から取り、送信側を含むプロセスの全スレッドを対象とする。割り当ての指標の Req/s は、CPU の計測での同じ処理の速さ。どの試行にも、ベンチマークと同じく、ワーカー 1 本の待機中の Tokio ランタイムが含まれる。Linux は CPU 時間を `user` と `sys` にクロックティックの標本で分けることがあり、その場合、短い 1 試行のカーネルの割合は粗い値になる。対応する環境は 64 ビットの Linux と macOS。
 
 ## 計測する処理
@@ -184,6 +186,17 @@ Criterion は `0.5.1`、Tokio は `1.54.1`。使用した依存の全バージ�
 2026-12-10 17:30〜17:37 JST に、Apple M4 Pro の `Mac16,11` で実測した。`uname -m` は `arm64`、`nproc` は 14。内訳は性能コア 10、効率コア 4。メモリは 64 GiB、macOS は 27.2.1。`rustc` は `1.100.0 (0ef1bc386 2026-11-09)`、ホストは `aarch64-apple-darwin`。
 
 `uptime` の load average は開始時が `13.80, 14.85, 17.59`、終了時が `14.66, 14.89, 16.57`。実行前後に記録した 1 分平均は 12.51〜18.02。マシンを共有していたため、`heavy-queue run --exclusive -- cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml` を 5 回実行し、偶数回は実装順を反転した。各ケースは 500 ms ウォームアップし、計測目標を 1 秒にした。Criterion は 15 サンプルに必要な時間が目標を超えるケースも計測した。
+
+## Linux でのプロファイル
+
+[`.github/workflows/profile-actor-compare.yml`](../../.github/workflows/profile-actor-compare.yml) は、`fraktor_classic_std` の単一送信（`tell_throughput`）と往復（`ping_pong`）を `ubuntu-latest` でプロファイルする。起動は手動（`workflow_dispatch`）だけ。中で動くスクリプトは、`perf` と `jq` のある Linux マシンならどこでも使える。
+
+```sh
+sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
+```
+
+スクリプトは、ベンチマークのコードを変えずに、フレームポインターを付けてビルドしたバイナリを実行する。そのため、1 操作あたりの時間は日次の表とわずかに違うことがある。1 操作あたりの CPU 時間とコンテキストスイッチの回数、CPU 時間を使う関数（`cpu-clock` のサンプル）、スレッドが待ちに入る関数（全コンテキストスイッチの記録）を報告する。出力ディレクトリには、フレームグラフのツールで読める折り畳んだスタック（`cpu.folded`、`blocked-count.folded`、`blocked-ns.folded`）も残る。仮想マシンにはハードウェアカウンターが無いことが多いので、使うのはソフトウェアイベントだけ。カーネルが割り込みを止めている間に時刻が来た `cpu-clock` のサンプルは、割り込みを再開した場所に数えられる。カーネル関数の値は目安として読む。
 
 ## 追加計測で見た制限要因
 

@@ -101,7 +101,6 @@ use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutState;
 use crate::kernel::actor::scheduler::Cancellable;
-use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
 use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SchedulerLogEvent;
 use crate::kernel::actor::scheduler::SystemScheduler;
@@ -561,8 +560,7 @@ pub(crate) struct SharedTables {
   pub(super) refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
   /// Where every mailbox of the system sends a system message it turns away.
   pub(super) refused_system_route: SystemRoute,
-  pub(super) scheduler: Arc<LightArrayRevolverScheduler>,
-  pub(super) custom_scheduler: Option<Arc<dyn Scheduler>>,
+  pub(super) scheduler: Arc<SystemScheduler>,
   pub(super) default_task_executor: Arc<dyn TaskExecutor>,
   pub(super) dispatcher_task_executor: Arc<DispatcherTaskExecutor>,
   pub(super) dispatcher_execution_context: Arc<DispatcherExecutionContext>,
@@ -699,8 +697,7 @@ impl Executor {
     extensions: Option<Weak<dyn ExtensionRegistry>>,
   ) -> Self {
     let user_guardian_provided = guardian.is_some();
-    let SystemParts { platform, locks, scheduler: system_scheduler, .. } = parts;
-    let SystemScheduler { wheel: scheduler, custom: custom_scheduler, clock, tick_duration_warning } = system_scheduler;
+    let SystemParts { platform, locks, scheduler, .. } = parts;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
     dead_letters_shared
       .set_dead_letter_trampoline(Arc::from(Box::new(SharedTrampoline::new()) as Box<dyn DeadLetterTrampoline>));
@@ -728,15 +725,11 @@ impl Executor {
     let arrivals = signal.map(|signal| Arc::new(ArrivalNotice::new(signal)));
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
-    let dispatcher_scheduler = custom_scheduler
-      .as_ref()
-      .map(|custom| WeakScheduler::custom(Arc::downgrade(custom)))
-      .unwrap_or_else(|| WeakScheduler::wheel(Arc::downgrade(&scheduler)));
     let dispatcher_execution_context = Arc::new(DispatcherExecutionContext::new(
       default_pool_name,
       Arc::clone(&event_sink),
       boundary.default_dispatcher_executor_factory(),
-      dispatcher_scheduler,
+      scheduler.downgrade(),
       Arc::clone(&locks),
     ));
     let dispatcher_task_executor =
@@ -774,7 +767,7 @@ impl Executor {
       dead_letter_listener: None,
       dispatch_settings: DispatchSettings::default(),
       scheduler_tick_duration: scheduler.tick_duration(),
-      tick_duration_warning,
+      tick_duration_warning: scheduler.tick_duration_warning().map(String::from),
       dispatchers: Dispatchers::with_defaults(),
       dispatcher_instances: BTreeMap::new(),
       pinned_factories: BTreeMap::new(),
@@ -809,11 +802,13 @@ impl Executor {
     let shared = Arc::new_cyclic(|weak_shared| {
       owner.call_once(|| weak_shared.clone());
       let log_owner = weak_shared.clone();
-      scheduler.set_timer_task_log(Arc::from(Box::new(move |event| {
-        if let Some(shared) = log_owner.upgrade() {
-          shared.publish_scheduler_event(event);
-        }
-      }) as Box<dyn Fn(SchedulerLogEvent) + Send + Sync>));
+      if let Some(wheel) = scheduler.wheel() {
+        wheel.set_timer_task_log(Arc::from(Box::new(move |event| {
+          if let Some(shared) = log_owner.upgrade() {
+            shared.publish_scheduler_event(event);
+          }
+        }) as Box<dyn Fn(SchedulerLogEvent) + Send + Sync>));
+      }
       let mut state = state;
       state.self_shared = weak_shared.clone();
       let bubble_walker = BubbleWalker::new(&root, weak_shared.clone(), &*locks);
@@ -832,15 +827,14 @@ impl Executor {
         refused_system_route: SharedTables::closed_mailbox_route(weak_shared.clone()),
         dead_letters,
         dead_letters_shared,
+        clock: scheduler.installed_clock().cloned(),
         scheduler,
-        custom_scheduler,
         default_task_executor,
         dispatcher_task_executor,
         dispatcher_execution_context,
         internal_task_executor,
         not_influence_receive_timeout: Arc::new(NotInfluenceRegistry::new()),
         timer_floor,
-        clock,
         catcher: failure_catcher,
         routes_closed,
         settle_attention,
@@ -1451,7 +1445,6 @@ impl SharedTables {
       self.scheduler_weak(),
       self.default_task_executor_weak(),
     )
-    .with_custom_scheduler(self.custom_scheduler.as_ref().map(Arc::downgrade))
   }
 
   /// Routes an envelope that the terminated system turned away or still held
@@ -1944,31 +1937,22 @@ impl SharedTables {
 
   /// Returns the system's scheduler trait object.
   pub(crate) fn scheduler(&self) -> Arc<dyn Scheduler> {
-    self.custom_scheduler.clone().unwrap_or_else(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler))
+    self.scheduler.as_scheduler_arc()
   }
 
-  /// Returns the custom scheduler when it differs from the driven wheel.
-  pub(crate) fn custom_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
-    self.custom_scheduler.clone()
-  }
-
-  /// Returns the system's concrete revolving-wheel scheduler.
-  pub(crate) fn revolver_scheduler(&self) -> Arc<LightArrayRevolverScheduler> {
+  /// Returns the scheduler as the system itself uses it.
+  pub(crate) fn system_scheduler(&self) -> Arc<SystemScheduler> {
     Arc::clone(&self.scheduler)
   }
 
   /// Returns a weak handle to the system's scheduler.
-  pub(crate) fn scheduler_weak(&self) -> Weak<LightArrayRevolverScheduler> {
+  pub(crate) fn scheduler_weak(&self) -> Weak<SystemScheduler> {
     Arc::downgrade(&self.scheduler)
   }
 
-  /// Returns a weak handle to the active scheduler (custom when installed,
-  /// otherwise the revolving wheel).
+  /// Returns the handle of the scheduler that the dispatchers get.
   pub(crate) fn active_scheduler_weak(&self) -> WeakScheduler {
-    match &self.custom_scheduler {
-      | Some(custom) => WeakScheduler::custom(Arc::downgrade(custom)),
-      | None => WeakScheduler::wheel(Arc::downgrade(&self.scheduler)),
-    }
+    self.scheduler.downgrade()
   }
 
   /// Returns the system's default task executor for scheduled tasks.
@@ -5204,9 +5188,6 @@ impl SharedTables {
   fn stop_scheduler_only(&self) {
     if !self.inner.with(|s| !mem::replace(&mut s.scheduler_stopped, true)) {
       return;
-    }
-    if let Some(scheduler) = &self.custom_scheduler {
-      self.report_unwind(|| scheduler.close());
     }
     self.report_unwind(|| self.scheduler.close());
     self.report_unwind(|| {
