@@ -260,7 +260,7 @@ impl ReplayDriver for CleanupDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     match step.action_taken() {
-      | "init" => *self = Self::default(),
+      | "noLogger" => *self = Self::default(),
       | "start" => {
         let sink = pick_bool(step, "hasSink")?.then_some(&self.to_sink);
         self.running = Some(Running::start(pick_enum(step, "setting")?, sink, &self.dead_letters));
@@ -302,7 +302,7 @@ where
     gen_config: RunConfig {
       spec: SPEC.into(),
       main: None,
-      init: None,
+      init: Some("noLogger".into()),
       step: Some(step.into()),
       max_samples: Some(SAMPLES),
       max_steps: Some(STEPS),
