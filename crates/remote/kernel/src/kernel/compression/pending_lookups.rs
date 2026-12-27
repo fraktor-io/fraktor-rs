@@ -29,20 +29,14 @@ pub(crate) struct PendingLookups {
 }
 
 impl PendingLookups {
-  // One association normally has a single peer. Allow overlapping restarts but
-  // keep at most 64 identifiers in total, even if every frame names a new origin.
-  const MAX_PER_KIND: usize = 32;
-
-  /// The first distinct origins keep their slots until a handshake or timer frees them.
+  /// Keep each distinct origin until its handshake or the next advertisement of this kind.
   pub(crate) fn record(&mut self, uid: u64, kind: TableKind, settings: CompressionSettings) {
     let origins = match kind {
       | TableKind::ActorRef if !settings.actor_refs().is_disabled() => &mut self.actor_refs,
       | TableKind::Manifest if !settings.manifests().is_disabled() => &mut self.manifests,
       | _ => return,
     };
-    if origins.len() < Self::MAX_PER_KIND {
-      origins.insert(uid);
-    }
+    origins.insert(uid);
   }
 
   /// Materialize just the counters that belong to the newly registered peer.
