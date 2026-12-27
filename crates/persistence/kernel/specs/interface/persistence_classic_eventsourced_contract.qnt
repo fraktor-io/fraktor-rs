@@ -64,6 +64,11 @@
 // handler calls persist and its write completes before the next command, the count never returns to
 // 0 and the actor stashes every later command. The model follows Pekko here; see
 // `nestedPersistKeepsStashingTest`.
+//
+// Two kinds of failure leave the user code, and the supervisor decides what follows. `persistFail`
+// returns an error and is restarted. `asyncPanic` and `deferPanic` throw out of their handler and are
+// resumed: the same instance goes on, so it must have completed the invocation before it failed
+// (886-891, 913-918, 947-952). A restart hides an invocation that was left behind, a resume does not.
 module persistence_classic_eventsourced_contract {
   type Mode = ProcessingCommands | PersistingEvents
 
@@ -148,7 +153,7 @@ module persistence_classic_eventsourced_contract {
   pure val RESTORED = 50
   pure val KINDS = Set(
     "persist", "persistAsync", "defer", "deferAsync", "stash", "unstashAll",
-    "persistFail", "persistStash", "asyncPersist", "deleteLast", "deleteBeyond", "deleteAll",
+    "persistFail", "persistStash", "asyncPersist", "asyncPanic", "deferPanic", "deleteLast", "deleteBeyond", "deleteAll",
     "deliver", "confirm", "restore"
   )
 
@@ -296,6 +301,9 @@ module persistence_classic_eventsourced_contract {
   pure def redeliver(a: Actor): Actor =
     if (a.redelivering) { ...a, delivered: a.delivered.concat(a.unconfirmed) } else a
 
+  // Whether the command itself panics: a defer with nothing pending runs its handler at once (514-515).
+  pure def panicsAtOnce(a: Actor, entry: Item): bool = entry.kind == "deferPanic" and a.pending.length() == 0
+
   pure def isReply(entry: Item): bool = entry.kind == "deleted" or entry.kind == "refused"
 
   pure def receiveCommand(a: Actor, entry: Item): Actor =
@@ -309,10 +317,11 @@ module persistence_classic_eventsourced_contract {
     else if (entry.kind == "restore") restore(a)
     else if (entry.kind == "persist" or entry.kind == "persistFail" or entry.kind == "persistStash")
       enqueue(a, { ...entry, stashing: true, durable: true })
-    else if (entry.kind == "persistAsync" or entry.kind == "asyncPersist")
+    else if (entry.kind == "persistAsync" or entry.kind == "asyncPersist" or entry.kind == "asyncPanic")
       enqueue(a, { ...entry, stashing: false, durable: true })
-    else if (entry.kind == "defer" or entry.kind == "deferAsync") {
-      val invocation = { ...entry, stashing: entry.kind == "defer", durable: false }
+    else if (panicsAtOnce(a, entry)) note(a, entry.id)
+    else if (entry.kind == "defer" or entry.kind == "deferAsync" or entry.kind == "deferPanic") {
+      val invocation = { ...entry, stashing: entry.kind != "deferAsync", durable: false }
       val called = deferred(a, invocation)
       note(called, AFTER_DEFER + entry.id)
     }
@@ -333,7 +342,8 @@ module persistence_classic_eventsourced_contract {
     val recorded = if (isReply(entry)) a else recordRun(a, entry)
     val received = receiveCommand(recorded, entry)
     val flushed = flush(received)
-    if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, false)
+    val failed = panicsAtOnce(recorded, entry)
+    if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, failed)
   }
 
   pure def runHandler(a: Actor, entry: Item): Actor =
@@ -427,10 +437,13 @@ module persistence_classic_eventsourced_contract {
 
   pure def fails(entry: Item): bool = entry.kind == "persistFail"
 
+  // The handler panics, and the supervisor resumes the actor.
+  pure def panics(entry: Item): bool = entry.kind == "asyncPanic" or entry.kind == "deferPanic"
+
   pure def handle(a: Actor, message: Message): Actor = match message {
     | Command(entry) => handleCommand(a, entry)
     | WriteStarted => handleWriteStarted(a)
-    | Handled(entry) => if (fails(entry)) handleFailure(a, entry) else handleEvent(a, entry, false)
+    | Handled(entry) => if (fails(entry)) handleFailure(a, entry) else handleEvent(a, entry, panics(entry))
     | Rejected(entry) => handleRejected(a, entry)
   }
 
@@ -572,7 +585,7 @@ module persistence_classic_eventsourced_contract {
     val popped = taken(actor)
     match actor.mailbox[0] {
       | Handled(entry) => {
-          val after = handleEvent(popped, entry, false)
+          val after = handleEvent(popped, entry, panics(entry))
           all { not(fails(entry)), becomes(after, Handle) }
         }
       | _ => all { false, becomes(actor, Handle) }
@@ -652,11 +665,19 @@ module persistence_classic_eventsourced_contract {
   val rejectedHandlersNeverRun = actor.rejected.indices().forall(i =>
     actor.log.indices().forall(j => actor.log[j] != actor.rejected[i] and actor.log[j] != -actor.rejected[i]))
 
+  // An invocation leaves the queue when its handler has run, also when the handler failed.
+  val handledInvocationsAreGone = actor.pending.indices().forall(i =>
+    actor.log.indices().forall(j => actor.log[j] != actor.pending[i].id and actor.log[j] != -actor.pending[i].id))
+
   val atRest = actor.mailbox.length() == 0
 
   // While unstashAll() is drained, the user stash in front may exceed the capacity: prepend does not
   // check it (590-595).
   val internalStashIsBounded = atRest implies actor.internalStash.length() <= CAP
+
+  // Every command that ends without a stashing invocation, also by a failure, lets the next ones run.
+  val stashedCommandsRun =
+    (atRest and actor.mode == ProcessingCommands) implies actor.internalStash.length() == 0
 
   // The journal is asked to delete all messages, or no more than it was given.
   val deletionsStayInRange =
@@ -678,7 +699,9 @@ module persistence_classic_eventsourced_contract {
     deferRunsInline,
     onlyCommandsAreStashed,
     rejectedHandlersNeverRun,
+    handledInvocationsAreGone,
     internalStashIsBounded,
+    stashedCommandsRun,
     deletionsStayInRange,
     deletingAllIsNeverRefused,
     confirmedAreForgotten,
@@ -707,16 +730,17 @@ module persistence_classic_eventsourced_contract {
     firstRuns: [1, 2],
   }
 
-  // A deferred event waits behind a write, so its batch starts and ends without the journal.
+  // The next handler panics. A deferred event waits behind it, so its batch starts and ends without the
+  // journal.
   pure val DEFER_BEHIND_WRITE: Actor = {
     ...START,
     mailbox: [
-      Handled(waiting(1, "persistAsync", false, true, 1)),
+      Handled(waiting(1, "asyncPanic", false, true, 1)),
       WriteStarted,
       Handled(waiting(2, "deferAsync", false, false, 1)),
     ],
     turns: 1,
-    pending: [waiting(1, "persistAsync", false, true, 1), waiting(2, "deferAsync", false, false, 1)],
+    pending: [waiting(1, "asyncPanic", false, true, 1), waiting(2, "deferAsync", false, false, 1)],
     writing: true,
     sequenceNr: 1,
     stored: 1,
@@ -807,6 +831,37 @@ module persistence_classic_eventsourced_contract {
       .then(send("defer"))
       .then(answerWrite(true))
       .expect(obs == { ...observe(START), log: [2, 1, 3, 103, 4, 104], restarts: 1 })
+
+  // A resumed actor goes on with the next handler, and event 2 does not reach handler 1 again.
+  run panickingAsyncHandlerIsResumedTest =
+    init
+      .then(send("asyncPanic"))
+      .then(send("persistAsync"))
+      .then(answerWrite(true))
+      .expect(obs.log == [1])
+      .then(answerWrite(true))
+      .then(send("defer"))
+      .expect(obs == { ...observe(START), log: [1, 2, 3, 103] })
+
+  // The panicking handler ends the stashing that its defer began, and all that waited runs in order.
+  run panickingDeferHandlerIsResumedTest =
+    init
+      .then(send("persistAsync"))
+      .then(send("deferPanic"))
+      .then(send("defer"))
+      .then(send("defer"))
+      .then(answerWrite(true))
+      .expect(obs == { ...observe(START), log: [102, 1, 2, 3, 103, 4, 104] })
+
+  // With nothing pending the panic leaves the command, which skips the rest of the command only.
+  run panickingCommandIsResumedTest =
+    init
+      .then(send("persist"))
+      .then(send("deferPanic"))
+      .then(send("defer"))
+      .then(send("defer"))
+      .then(answerWrite(true))
+      .expect(obs == { ...observe(START), log: [1, 2, 3, 103, 4, 104] })
 
   run stashInHandlerIsRefusedTest =
     init
@@ -947,7 +1002,7 @@ module persistence_classic_eventsourced_contract {
 
   run deferBehindWriteIsReachedTest =
     init
-      .then(receive("persistAsync"))
+      .then(receive("asyncPanic"))
       .then(receive("deferAsync"))
       .then(startAnswer(true))
       .expect(actor == DEFER_BEHIND_WRITE and nextId == 3)
