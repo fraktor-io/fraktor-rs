@@ -47,7 +47,7 @@ requirements:
   - id: EARS-CDOC-008
     parent: SRS-CDOC-001
     pattern: event_driven
-    text: When scanning leading bytes as a JSON number, NumberShape shall accept RFC 8259 integers and decimals with consumed length at most input length and reject leading zeros and bare dots.
+    text: When scanning leading bytes as a number, NumberShape shall accept RFC 8259 integers and decimals, leading zeros, a dot without digits after it, and a dot straight after the minus sign, with consumed length at most input length, and reject a leading dot and a minus sign without digits.
     status: forward-draft
     sources: [HOCON.md#unchanged-from-json@v1.4.9]
   - id: EARS-CDOC-009

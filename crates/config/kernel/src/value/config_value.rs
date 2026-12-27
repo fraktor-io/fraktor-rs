@@ -11,7 +11,7 @@ use alloc::{
 use core::fmt::{Display, Formatter, Result as FmtResult};
 
 use fraktor_config_domain::{
-  literal::EscapeDecoding,
+  literal::{EscapeDecoding, NumberShape},
   merge::{MergeDecision, ValueKind},
   text::NestingBudget,
 };
@@ -19,7 +19,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::{parse_hocon_value, IncludeHandling},
-  value::{BigInt, ConfigObject, FiniteF64, Origin, Unresolved},
+  value::{BigInt, ConfigObject, NonNanF64, Origin, Unresolved},
 };
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
@@ -31,10 +31,10 @@ pub enum ConfigValue {
   Bool(bool, Origin),
   /// Signed 64-bit integer number.
   Int(i64, Origin),
-  /// Arbitrary-precision exact integer outside `i64` range.
+  /// Arbitrary-precision exact integer outside `i64` range, or any integer with a spelling such as `007`.
   BigInt(BigInt, Origin),
-  /// Finite IEEE 754 double-precision floating-point number.
-  Double(FiniteF64, Origin),
+  /// IEEE 754 double-precision floating-point number, which is infinite beyond the range of `f64`.
+  Double(NonNanF64, Origin),
   /// UTF-8 string value.
   String(String, Origin),
   /// Ordered list of values.
@@ -64,6 +64,21 @@ impl ConfigValue {
   /// [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
     parse_hocon_value(input, "string", budget, IncludeHandling::Refuse)
+  }
+
+  /// Reads all of `text` as a number, as the parser does, or returns `None` when it stands for none.
+  pub fn from_number_text(text: &str, origin: Origin) -> Option<Self> {
+    match NumberShape::scan(text.as_bytes()) {
+      | NumberShape::Integer(len) if len == text.len() => match text.parse::<i64>() {
+        | Ok(number) if number.to_string() == text => Some(Self::Int(number, origin)),
+        | _ => BigInt::parse(text).map(|number| Self::BigInt(number, origin)),
+      },
+      | NumberShape::Decimal(len) if len == text.len() => {
+        let value = text.parse::<f64>().ok()?;
+        NonNanF64::with_source_text(value, text).map(|number| Self::Double(number, origin))
+      },
+      | _ => None,
+    }
   }
 
   /// Returns the source [`Origin`] attached to this value.
@@ -108,7 +123,24 @@ impl ConfigValue {
     }
   }
 
-  /// Renders this value as a compact RFC 8259 JSON string.
+  /// Returns the text of a scalar, which has a number as it was written.
+  pub(crate) fn scalar_text(&self) -> Option<String> {
+    match self {
+      | Self::Null(_) => Some("null".to_string()),
+      | Self::Bool(flag, _) => Some(flag.to_string()),
+      | Self::Int(number, _) => Some(number.to_string()),
+      | Self::BigInt(number, _) => Some(number.source_text().to_string()),
+      | Self::Double(number, _) => Some(number.source_text().map_or_else(|| number.to_string(), ToString::to_string)),
+      | Self::String(text, _) => Some(text.clone()),
+      | Self::List(..) | Self::Object(_) | Self::Unresolved(_) => None,
+    }
+  }
+
+  /// Renders this value as `ConfigRenderOptions.concise` does.
+  ///
+  /// The text is compact JSON, except for an infinite number (`Infinity`) and for a value that is not resolved,
+  /// such as `${path}` or `${?path}[1]`. A key whose layers wait for resolution stands once for each layer, and
+  /// the last one wins. An integer outside `i64` range is a string.
   pub fn render_json(&self) -> String {
     let mut out = String::new();
     self.write_json(&mut out);
@@ -159,8 +191,9 @@ impl ConfigValue {
       | Self::Null(_) => out.push_str("null"),
       | Self::Bool(b, _) => out.push_str(if *b { "true" } else { "false" }),
       | Self::Int(n, _) => out.push_str(&n.to_string()),
-      | Self::BigInt(n, _) => out.push_str(n.as_str()),
-      | Self::Double(d, _) => out.push_str(&d.format_json()),
+      | Self::BigInt(n, _) if n.as_str().parse::<i64>().is_ok() => out.push_str(n.as_str()),
+      | Self::BigInt(n, _) => write_json_string(n.source_text(), out),
+      | Self::Double(d, _) => out.push_str(&d.to_string()),
       | Self::String(s, _) => write_json_string(s, out),
       | Self::Object(obj) => obj.write_json(out),
       | Self::List(items, _) => {
@@ -173,7 +206,7 @@ impl ConfigValue {
         }
         out.push(']');
       },
-      | Self::Unresolved(_) => out.push_str("\"<unresolved>\""),
+      | Self::Unresolved(unresolved) => unresolved.write_concise(out),
     }
   }
 }

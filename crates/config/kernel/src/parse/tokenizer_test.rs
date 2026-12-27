@@ -14,7 +14,7 @@ use fraktor_config_domain::text::NestingBudget;
 use super::{Token, TokenKind, Tokenizer};
 use crate::{
   config_error::ConfigError,
-  value::{BigInt, Origin},
+  value::{BigInt, ConfigValue, NonNanF64, Origin},
 };
 
 fn tokenize_all(input: &str) -> Result<Vec<Token>, ConfigError> {
@@ -30,13 +30,25 @@ fn tokenize_all(input: &str) -> Result<Vec<Token>, ConfigError> {
   }
 }
 
+fn int(number: i64) -> TokenKind {
+  TokenKind::Number(ConfigValue::Int(number, Origin::new("t", 1)))
+}
+
+fn big_int(text: &str) -> TokenKind {
+  TokenKind::Number(ConfigValue::BigInt(BigInt::parse(text).expect("an integer"), Origin::new("t", 1)))
+}
+
+fn double(value: f64) -> TokenKind {
+  TokenKind::Number(ConfigValue::Double(NonNanF64::new(value).expect("a number"), Origin::new("t", 1)))
+}
+
 #[test]
 fn tokenize_empty_newlines_strings_and_numbers() {
   let eof1 = vec![Token { kind: TokenKind::Eof, line: 1 }];
   assert_eq!((tokenize_all("").expect("e"), tokenize_all(" \t\r ").expect("ws")), (eof1.clone(), eof1));
   let nl = tokenize_all("{\n\"a\"\n:\r\n1\n}").expect("nl");
   assert_eq!(nl.iter().map(|t| t.line).collect::<Vec<_>>(), vec![1, 2, 3, 4, 5, 5]);
-  assert_eq!((&nl[1].kind, &nl[3].kind), (&TokenKind::String("a".to_string()), &TokenKind::Int(1)));
+  assert_eq!((&nl[1].kind, &nl[3].kind), (&TokenKind::String("a".to_string()), &int(1)));
 
   let esc = tokenize_all(r#""a\"\\\/\b\f\n\r\t\u0041\uD83D\uDE00""#).expect("esc");
   assert_eq!(esc[0].kind, TokenKind::String("a\"\\/\x08\x0c\n\r\tA😀".to_string()));
@@ -44,18 +56,15 @@ fn tokenize_empty_newlines_strings_and_numbers() {
     assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
   }
   let n = tokenize_all("[0,-0,42,-123,9223372036854775807,-9223372036854775808,0.5,-12.34,1e5,2.5E-2]").expect("n");
-  assert_eq!(
-    (&n[1].kind, &n[5].kind, &n[9].kind, &n[11].kind),
-    (&TokenKind::Int(0), &TokenKind::Int(42), &TokenKind::Int(i64::MAX), &TokenKind::Int(i64::MIN))
-  );
-  assert!(matches!(n[13].kind, TokenKind::Double(ref v) if (v.get() - 0.5).abs() < f64::EPSILON));
-  assert!(matches!(n[17].kind, TokenKind::Double(ref v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
+  assert_eq!((&n[1].kind, &n[5].kind, &n[9].kind, &n[11].kind), (&int(0), &int(42), &int(i64::MAX), &int(i64::MIN)));
+  assert_eq!(n[13].kind, double(0.5));
+  assert_eq!(n[17].kind, double(100_000.0));
   assert!(matches!(tokenize_all("1e+"), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
-  for malformed in ["01", "-01", "1.", "1e", "-"] {
+  for malformed in ["1e", "-", "-."] {
     assert_eq!(tokenize_all(malformed).expect(malformed)[0].kind, TokenKind::Unquoted(malformed.to_string()));
   }
   let split = tokenize_all("123abc").expect("number then text");
-  assert_eq!((&split[0].kind, &split[1].kind), (&TokenKind::Int(123), &TokenKind::Unquoted("abc".to_string())));
+  assert_eq!((&split[0].kind, &split[1].kind), (&int(123), &TokenKind::Unquoted("abc".to_string())));
   assert_eq!(tokenize_all(".5").expect("unquoted dot5")[0].kind, TokenKind::Unquoted(".5".to_string()));
 }
 
@@ -71,15 +80,15 @@ fn tokenize_exact_big_integers_outside_i64_range() {
   ];
   for raw in samples {
     let toks = tokenize_all(raw).expect(raw);
-    assert_eq!(toks[0].kind, TokenKind::BigInt(BigInt::parse(raw).expect("valid big int")));
+    assert_eq!(toks[0].kind, big_int(raw));
   }
   let huge = format!("1{}", "0".repeat(400));
   let toks = tokenize_all(&huge).expect("401-digit integer");
-  assert_eq!(toks[0].kind, TokenKind::BigInt(BigInt::parse(&huge).expect("huge big int")));
+  assert_eq!(toks[0].kind, big_int(&huge));
   let dec = tokenize_all("18446744073709551615.0").expect("decimal");
-  assert!(matches!(dec[0].kind, TokenKind::Double(_)));
+  assert_eq!(dec[0].kind, double(18_446_744_073_709_551_615.0));
   let sci = tokenize_all("1e20").expect("sci");
-  assert!(matches!(sci[0].kind, TokenKind::Double(_)));
+  assert_eq!(sci[0].kind, double(1e20));
 }
 
 #[test]
@@ -147,7 +156,7 @@ fn tokenizer_stops_scanning_a_number_when_the_byte_budget_runs_out() {
 
   let exact_num = "9".repeat(10);
   let mut exact_bytes = Tokenizer::new(&exact_num, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
-  assert!(matches!(exact_bytes.next_token(), Ok(Token { kind: TokenKind::Int(9_999_999_999), .. })));
+  assert_eq!(exact_bytes.next_token().expect("a number").kind, int(9_999_999_999));
 }
 
 #[test]
@@ -161,7 +170,7 @@ fn comments_handled_in_various_contexts_and_bom_whitespace() {
       &TokenKind::Punct(b'{'),
       &TokenKind::String("a".to_string()),
       &TokenKind::Punct(b'='),
-      &TokenKind::Int(1),
+      &int(1),
       &TokenKind::String("b".to_string()),
       &TokenKind::Punct(b':'),
       &TokenKind::Bool(true),
@@ -176,7 +185,7 @@ fn comments_handled_in_various_contexts_and_bom_whitespace() {
   let in_str = tokenize_all(r##""# not a comment // still string""##).expect("in string");
   assert_eq!(in_str[0].kind, TokenKind::String("# not a comment // still string".to_string()));
   let no_nl = tokenize_all("1//eof").expect("comment at eof");
-  assert_eq!(no_nl[0].kind, TokenKind::Int(1));
+  assert_eq!(no_nl[0].kind, int(1));
   let hash_no_nl = tokenize_all("true#eof").expect("hash at eof");
   assert_eq!(hash_no_nl[0].kind, TokenKind::Bool(true));
   assert_eq!(tokenize_all("# only comment").expect("only comment"), vec![Token { kind: TokenKind::Eof, line: 1 }]);
@@ -250,7 +259,7 @@ fn tokenize_triple_quoted_strings_invalid_strings_and_budgets() {
     multi,
     vec![
       Token { kind: TokenKind::String("foo\nbar\nbaz".into()), line: 1 },
-      Token { kind: TokenKind::Int(1), line: 4 },
+      Token { kind: int(1), line: 4 },
       Token { kind: TokenKind::Eof, line: 4 },
     ]
   );

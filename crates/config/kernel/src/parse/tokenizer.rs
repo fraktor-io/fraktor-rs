@@ -12,7 +12,7 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  value::{decode_json_escape, BigInt, ConfigPath, FiniteF64, Origin},
+  value::{decode_json_escape, ConfigPath, ConfigValue, Origin},
 };
 
 #[cfg(test)]
@@ -28,9 +28,7 @@ pub(crate) enum TokenKind {
   Punct(u8),
   Null,
   Bool(bool),
-  Int(i64),
-  BigInt(BigInt),
-  Double(FiniteF64),
+  Number(ConfigValue),
   String(String),
   Unquoted(String),
   Substitution { path: ConfigPath, optional: bool },
@@ -364,22 +362,11 @@ impl<'a> Tokenizer<'a> {
       self.pos += 1;
     }
     let slice = &input[start..self.pos];
-    let is_int = match NumberShape::scan(slice.as_bytes()) {
-      | NumberShape::Integer(n) if n == slice.len() => true,
-      | NumberShape::Decimal(n) if n == slice.len() => false,
-      | _ if slice.contains('+') => return Err(self.err(line, "invalid JSON number")),
-      | _ => return Ok(TokenKind::Unquoted(slice.to_string())),
-    };
-    if is_int {
-      if let Ok(v) = slice.parse::<i64>() {
-        return Ok(TokenKind::Int(v));
-      }
-      return BigInt::parse(slice).map(TokenKind::BigInt).ok_or_else(|| self.err(line, "invalid integer number"));
+    match ConfigValue::from_number_text(slice, self.origin_at(line)) {
+      | Some(number) => Ok(TokenKind::Number(number)),
+      | None if slice.contains('+') => Err(self.err(line, "invalid number")),
+      | None => Ok(TokenKind::Unquoted(slice.to_string())),
     }
-    let v = slice.parse::<f64>().map_err(|_| self.err(line, "invalid floating-point number"))?;
-    FiniteF64::with_source_text(v, slice)
-      .map(TokenKind::Double)
-      .ok_or_else(|| self.err(line, "number out of finite f64 range"))
   }
 
   fn scan_keyword_or_unquoted(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
@@ -480,7 +467,10 @@ impl<'a> Tokenizer<'a> {
 
 fn is_key_stop(bytes: &[u8], pos: usize) -> bool {
   let b = bytes[pos];
-  matches!(b, b':' | b'=' | b'{' | b'\n' | b'#') || (b == b'/' && bytes.get(pos + 1) == Some(&b'/'))
+  let next = bytes.get(pos + 1);
+  matches!(b, b':' | b'=' | b'{' | b'\n' | b'#')
+    || (b == b'/' && next == Some(&b'/'))
+    || (b == b'+' && next == Some(&b'='))
 }
 
 fn step_key_quote_mode(mode: u8, b: u8) -> u8 {

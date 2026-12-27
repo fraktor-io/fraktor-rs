@@ -8,9 +8,12 @@ use fraktor_config_domain::literal::{
 };
 
 #[test]
-fn number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots() {
-  let ints = ("0:1 -0:2 42:2 -1234567890:11 0foo:1", false);
-  let decs = ("0.0:3 -0.5:4 10.0bar:4 1.2.3:3 1e5:3 1E+05:5 -3.14e-2xyz:8", true);
+fn number_shape_accepts_json_and_the_other_spellings_of_config_1_4_9() {
+  let ints = ("0:1 -0:2 42:2 -1234567890:11 0foo:1 00:2 -00:3 007:3 -01:3 01foo:2", false);
+  let decs = (
+    "0.0:3 -0.5:4 10.0bar:4 1.2.3:3 1e5:3 1E+05:5 -3.14e-2xyz:8 0.:2 -1.:3 1.foo:2 1.e5:4 -01.5:5 -.5:3 -.5e1:5",
+    true,
+  );
   for (list, dec) in [ints, decs] {
     for (s, n) in list.split(' ').map(|p| p.split_once(':').unwrap()) {
       let (len, got) = (n.parse().unwrap(), Ns::scan(s.as_bytes()));
@@ -18,7 +21,7 @@ fn number_shape_accepts_json_and_rejects_leading_zeros_and_bare_dots() {
       assert!(got.consumed_len() <= s.len());
     }
   }
-  let bad = "00 01 -00 -01 -01.5 - -foo -.5 0. 1. -1. 1.foo 1.e5 1e 1E 1e+ 1e- 1efoo 1e+foo";
+  let bad = "- -foo -. -.e1 -e1 -.foo 1e 1E 1e+ 1e- 1efoo 1e+foo 1.e 01e -.5e";
   assert!(bad.split(' ').all(|s| (Ns::scan(s.as_bytes()), Ns::scan(s.as_bytes()).consumed_len()) == (Ns::Invalid, 0)));
   assert!(["", ".", ".5", "+1", "foo", "true", "//1"].iter().all(|s| Ns::scan(s.as_bytes()) == Ns::NoNumber));
 }

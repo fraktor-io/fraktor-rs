@@ -40,10 +40,10 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Then depth, bytes, and tokens never exceed their maxima, enter then leave restores state, and exhausted transitions return Err
 
   @SCN-CDOC-007 @EARS-CDOC-008 @status:forward-draft
-  Scenario: Scan JSON number shapes and reject leading zeros and bare dots
+  Scenario: Scan JSON number shapes and the other spellings of config 1.4.9
     Given a byte slice at a token boundary
     When NumberShape scans the leading bytes
-    Then valid JSON integers and decimals are accepted within input length and leading zeros or bare dots are rejected
+    Then JSON numbers, `007`, `1.`, and `-.5` are accepted within input length, and a leading dot or a minus sign without digits is rejected
 
   @SCN-CDOC-008 @EARS-CDOC-009 @status:forward-draft
   Scenario: Decode JSON escapes and combine UTF-16 surrogate pairs

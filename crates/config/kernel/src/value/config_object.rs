@@ -15,7 +15,7 @@ use fraktor_config_domain::{
   merge::{MergeDecision, ValueKind},
 };
 
-use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Origin};
+use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Origin, Unresolved};
 
 /// Deterministically ordered configuration object (HOCON analogue: `ConfigObject`).
 #[derive(Debug, Clone)]
@@ -115,12 +115,26 @@ impl ConfigObject {
       if idx > 0 {
         out.push(',');
       }
-      write_json_string(key, out);
-      out.push(':');
-      value.write_json(out);
+      write_field(key, value, out);
     }
     out.push('}');
   }
+}
+
+/// Writes the key once for each layer that waits for resolution, the one that wins last.
+fn write_field(key: &str, value: &ConfigValue, out: &mut String) {
+  if let ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) = value {
+    for (idx, layer) in layers.iter().rev().enumerate() {
+      if idx > 0 {
+        out.push(',');
+      }
+      write_field(key, layer, out);
+    }
+    return;
+  }
+  write_json_string(key, out);
+  out.push(':');
+  value.write_json(out);
 }
 
 impl PartialEq for ConfigObject {

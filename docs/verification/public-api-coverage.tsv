@@ -5255,6 +5255,7 @@ pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_depth(mut self, 
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_steps(mut self, max_steps: u64) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::value::BigInt::as_str(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::BigInt::parse(input: &str) -> Option<Self>	config-kernel-json
+pub fn fraktor_config_kernel::value::BigInt::source_text(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::ConcatPart::gap(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::ConcatPart::value(&self) -> &ConfigValue	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
@@ -5276,6 +5277,7 @@ pub fn fraktor_config_kernel::value::ConfigPath::quote_string(text: &str) -> Str
 pub fn fraktor_config_kernel::value::ConfigPath::render(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::segments(&self) -> &[String]	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Self) -> bool	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigValue::from_number_text(text: &str, origin: Origin) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::is_resolved(&self) -> bool	config-kernel-resolve
 pub fn fraktor_config_kernel::value::ConfigValue::origin(&self) -> &Origin	stored-value
 pub fn fraktor_config_kernel::value::ConfigValue::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
@@ -5283,9 +5285,9 @@ pub fn fraktor_config_kernel::value::ConfigValue::parse_str_with_budget(input: &
 pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
 pub fn fraktor_config_kernel::value::ConfigValue::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
-pub fn fraktor_config_kernel::value::FiniteF64::get(&self) -> f64	stored-value
-pub fn fraktor_config_kernel::value::FiniteF64::new(value: f64) -> Option<Self>	config-kernel-json
-pub fn fraktor_config_kernel::value::FiniteF64::source_text(&self) -> Option<&str>	stored-value
+pub fn fraktor_config_kernel::value::NonNanF64::get(&self) -> f64	stored-value
+pub fn fraktor_config_kernel::value::NonNanF64::new(value: f64) -> Option<Self>	config-kernel-json
+pub fn fraktor_config_kernel::value::NonNanF64::source_text(&self) -> Option<&str>	stored-value
 pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
@@ -8977,7 +8979,7 @@ pub fraktor_config_kernel::ConfigError::UnresolvedSubstitution { origin: Origin,
 pub fraktor_config_kernel::ConfigError::WrongType { path: String, expected: &'static str, actual: &'static str }	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::BigInt(BigInt, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Bool(bool, Origin)	config-kernel-json
-pub fraktor_config_kernel::value::ConfigValue::Double(FiniteF64, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Double(NonNanF64, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Int(i64, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
@@ -11306,7 +11308,7 @@ pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
 pub struct fraktor_config_kernel::value::ConcatPart	config-kernel-resolve
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
-pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
+pub struct fraktor_config_kernel::value::NonNanF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeConfig	edge-bundle
 pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway

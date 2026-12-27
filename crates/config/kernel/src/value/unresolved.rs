@@ -2,7 +2,7 @@
 
 //! Unresolved HOCON value nodes awaiting substitution resolution.
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 
@@ -30,6 +30,25 @@ impl Unresolved {
   pub fn origin(&self) -> &Origin {
     match self {
       | Self::Substitution { origin, .. } | Self::Concatenation(_, origin) | Self::DelayedMerge(_, origin) => origin,
+    }
+  }
+
+  pub(crate) fn write_concise(&self, out: &mut String) {
+    match self {
+      | Self::Substitution { path, optional, .. } => {
+        out.push_str(if *optional { "${?" } else { "${" });
+        out.push_str(&path.render());
+        out.push('}');
+      },
+      | Self::Concatenation(parts, _) => ConcatPart::write_concise(parts, out),
+      | Self::DelayedMerge(layers, _) => {
+        for (idx, layer) in layers.iter().rev().enumerate() {
+          if idx > 0 {
+            out.push(',');
+          }
+          layer.write_json(out);
+        }
+      },
     }
   }
 }

@@ -108,41 +108,6 @@ private theorem scan_digits_nonempty_le (input : Slice Std.U8) (start : Std.Usiz
       simp only [WP.spec_ok]
       exact hr.2
 
-private theorem scan_int_le (input : Slice Std.U8) (start : Std.Usize) :
-    NumberShape.scan_int input start ⦃ o =>
-      match o with | some n => n.val ≤ input.val.length | none => True ⦄ := by
-  unfold NumberShape.scan_int
-  by_cases hge : start >= Slice.len input
-  · simp only [hge, ↓reduceIte, WP.spec_ok]
-  · simp only [hge, ↓reduceIte]
-    have hlt : start.val < input.val.length := by scalar_tac
-    obtain ⟨b, hb, _⟩ := is_ascii_digit_spec (input.val[start.val]'hlt)
-    simp only [idx_ok input start hlt, bind_ok, hb]
-    cases b with
-    | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-    | true =>
-      simp only [↓reduceIte]
-      step as ⟨next, hnext⟩
-      by_cases hz : input.val[start.val]'hlt = 48#u8
-      · simp only [hz, ↓reduceIte]
-        by_cases hnlt : next < Slice.len input
-        · have hnlt_nat : next.val < input.val.length := by scalar_tac
-          obtain ⟨b1, hb1, _⟩ := is_ascii_digit_spec (input.val[next.val]'hnlt_nat)
-          simp only [hnlt, ↓reduceIte, idx_ok input next hnlt_nat, bind_ok, hb1]
-          cases b1 with
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-            scalar_tac
-          | true => simp only [↓reduceIte, WP.spec_ok]
-        · simp only [hnlt, ↓reduceIte, WP.spec_ok]
-          scalar_tac
-      · simp only [hz, ↓reduceIte]
-        unfold NumberShape.scan_digits
-        refine WP.spec_bind (scan_digits_loop_le input (input.val.length - next.val) next (by scalar_tac)) ?_
-        intro r hr
-        simp only [WP.spec_ok]
-        exact hr.2
-
 private theorem scan_exp_tail_le (input : Slice Std.U8) (idx : Std.Usize) (is_dec : Bool)
     (hle : idx.val ≤ input.val.length) :
     NumberShape.scan_exp_tail input idx is_dec ⦃ s =>
@@ -215,138 +180,169 @@ private theorem scan_exp_tail_le (input : Slice Std.U8) (idx : Std.Usize) (is_de
       simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
       exact hle
 
-private theorem scan_int_zero (input : Slice Std.U8)
-    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length)
-    (h0 : input.val[0]'h0lt = 48#u8)
-    (b : Bool) (hb : NumberShape.is_ascii_digit (input.val[1]'h1lt) = ok b) :
-    NumberShape.scan_int input 0#usize ⦃ o => o = if b then none else some 1#usize ⦄ := by
-  have hdig0 := is_ascii_digit_true 48#u8 (by scalar_tac) (by scalar_tac)
-  unfold NumberShape.scan_int
-  have hnge : ¬ (0#usize >= Slice.len input) := by scalar_tac
-  simp only [hnge, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt, h0, hdig0, ↓reduceIte, bind_ok]
-  step as ⟨next, hnext⟩
-  have hnext1 : next = 1#usize := by scalar_tac
-  subst hnext1
-  have h1u : 1#usize < Slice.len input := by scalar_tac
-  simp only [↓reduceIte, h1u, idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt, bind_ok, hb]
-  cases b with
-  | true =>
-    simp only [↓reduceIte, WP.spec_ok, eq_self]
-  | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, eq_self]
+private theorem scan_digits_stops_at (input : Slice Std.U8) (stop : Nat) (hstop : stop ≤ input.val.length)
+    (hend : ∀ h : stop < input.val.length, (input.val[stop]'h).val < 48 ∨ 57 < (input.val[stop]'h).val) :
+    ∀ (k : Nat) (idx : Std.Usize), idx.val + k = stop →
+      (∀ j (hj : j < input.val.length), idx.val ≤ j → j < stop →
+        48 ≤ (input.val[j]'hj).val ∧ (input.val[j]'hj).val ≤ 57) →
+      NumberShape.scan_digits input idx ⦃ r => r.val = stop ⦄ := by
+  unfold NumberShape.scan_digits
+  intro k
+  induction k with
+  | zero =>
+    intro idx hi _
+    rw [NumberShape.scan_digits_loop]
+    by_cases hlt : idx < Slice.len input
+    · have hlt_nat : idx.val < input.val.length := by scalar_tac
+      have heq : idx.val = stop := by scalar_tac
+      subst heq
+      simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok, is_ascii_digit_false _ (hend hlt_nat),
+        Bool.false_eq_true, WP.spec_ok]
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      scalar_tac
+  | succ k ih =>
+    intro idx hi hall
+    rw [NumberShape.scan_digits_loop]
+    have hlt : idx < Slice.len input := by scalar_tac
+    have hlt_nat : idx.val < input.val.length := by scalar_tac
+    have hd := hall idx.val hlt_nat (Nat.le_refl _) (by scalar_tac)
+    simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok, is_ascii_digit_true _ hd.1 hd.2]
+    step as ⟨idx1, hidx1⟩
+    exact ih idx1 (by scalar_tac) (fun j hj h1 h2 => hall j hj (by scalar_tac) h2)
 
-private theorem scan_zero_prefix (input : Slice Std.U8) (h0lt : 0 < input.val.length)
-    (h0 : input.val[0]'h0lt = 48#u8) :
+private theorem scan_of_digit (input : Slice Std.U8) (h0lt : 0 < input.val.length)
+    (h0 : 48 ≤ (input.val[0]'h0lt).val ∧ (input.val[0]'h0lt).val ≤ 57) :
     NumberShape.scan input =
       (do
-        let o ← NumberShape.scan_int input 0#usize
-        match o with
-        | none => ok .Invalid
-        | some after_int => NumberShape.scan_tail input after_int) := by
-  have hdig0 := is_ascii_digit_true 48#u8 (by scalar_tac) (by scalar_tac)
+        let after_int ← NumberShape.scan_digits input 0#usize
+        NumberShape.scan_tail input after_int (0#usize < after_int)) := by
   unfold NumberShape.scan NumberShape.is_number_start
   have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
-  have h48ne45 : ¬ (48#u8 = 45#u8) := by decide
-  simp only [hne, h48ne45, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt, h0, hdig0, ↓reduceIte, bind_ok]
-  exact congrArg (Bind.bind (NumberShape.scan_int input 0#usize)) (funext fun o => by cases o <;> rfl)
+  have hnm : ¬ (input.val[0]'h0lt = 45#u8) := by scalar_tac
+  simp only [hne, hnm, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt, is_ascii_digit_true _ h0.1 h0.2,
+    ↓reduceIte, bind_ok]
 
-/-- A non-empty ASCII integer `[1-9][0-9]*` is accepted as `NumberShape.Integer(input.len())`. -/
-theorem number_shape_accepts_json_int (input : Slice Std.U8) (hlen : 0 < input.val.length)
-    (hfirst : 49 ≤ (input.val[0]'hlen).val ∧ (input.val[0]'hlen).val ≤ 57)
+private theorem scan_of_minus (input : Slice Std.U8) (h0lt : 0 < input.val.length)
+    (h0 : input.val[0]'h0lt = 45#u8) :
+    NumberShape.scan input =
+      (do
+        let after_int ← NumberShape.scan_digits input 1#usize
+        NumberShape.scan_tail input after_int (1#usize < after_int)) := by
+  unfold NumberShape.scan NumberShape.is_number_start
+  have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
+  simp only [hne, h0, idx_ok_nat input 0#usize 0 (by scalar_tac) h0lt, ↓reduceIte, bind_ok]
+
+private theorem scan_exp_tail_at_end (input : Slice Std.U8) (idx : Std.Usize) (is_dec : Bool)
+    (hend : idx.val = input.val.length) :
+    NumberShape.scan_exp_tail input idx is_dec =
+      ok (if is_dec then .Decimal (Slice.len input) else .Integer (Slice.len input)) := by
+  have heq : idx = Slice.len input := by scalar_tac
+  subst heq
+  unfold NumberShape.scan_exp_tail
+  have hnlt : ¬ (Slice.len input < Slice.len input) := by scalar_tac
+  cases is_dec <;> simp only [hnlt, ↓reduceIte, Bool.false_eq_true]
+
+/-- A non-empty text of ASCII digits is the integer of all its bytes. Config 1.4.9 reads `007` as a number,
+although RFC 8259 has no leading zeros, so no first digit is excluded. -/
+theorem number_shape_accepts_digits (input : Slice Std.U8) (hlen : 0 < input.val.length)
     (hall : ∀ j (hj : j < input.val.length), 48 ≤ (input.val[j]'hj).val ∧ (input.val[j]'hj).val ≤ 57) :
     NumberShape.scan input ⦃ s => s = .Integer (Slice.len input) ⦄ := by
-  have hdig0 : NumberShape.is_ascii_digit (input.val[0]'hlen) = ok true :=
-    is_ascii_digit_true _ (by scalar_tac) hfirst.2
-  have hall_loop : ∀ (k : Nat) (idx : Std.Usize), idx.val + k = input.val.length →
-      NumberShape.scan_digits_loop input idx ⦃ r => r = Slice.len input ⦄ := by
-    intro k
-    induction k with
-    | zero =>
-      intro idx hi
-      rw [NumberShape.scan_digits_loop]
-      have hnot : ¬ (idx < Slice.len input) := by scalar_tac
-      simp only [hnot, ↓reduceIte, WP.spec_ok]
-      scalar_tac
-    | succ k ih =>
-      intro idx hi
-      rw [NumberShape.scan_digits_loop]
-      have hlt : idx < Slice.len input := by scalar_tac
-      have hlt_nat : idx.val < input.val.length := by scalar_tac
-      have hd := hall idx.val hlt_nat
-      simp only [hlt, ↓reduceIte, idx_ok input idx hlt_nat, bind_ok, is_ascii_digit_true _ hd.1 hd.2]
-      step as ⟨idx1, hidx1⟩
-      exact ih idx1 (by scalar_tac)
-  have hsi : NumberShape.scan_int input 0#usize ⦃ o => o = some (Slice.len input) ⦄ := by
-    unfold NumberShape.scan_int
-    have hnge : ¬ (0#usize >= Slice.len input) := by scalar_tac
-    have hnz : ¬ (input.val[0]'hlen = 48#u8) := by scalar_tac
-    simp only [hnge, idx_ok_nat input 0#usize 0 (by scalar_tac) hlen, hdig0, ↓reduceIte, bind_ok]
-    step as ⟨next, hnext⟩
-    simp only [hnz, ↓reduceIte]
-    unfold NumberShape.scan_digits
-    refine WP.spec_bind (hall_loop (input.val.length - next.val) next (by scalar_tac)) ?_
-    intro r hr
-    subst hr
-    simp only [WP.spec_ok, eq_self]
+  rw [scan_of_digit input hlen (hall 0 hlen)]
+  refine WP.spec_bind (scan_digits_stops_at input input.val.length (Nat.le_refl _)
+    (fun h => absurd h (Nat.lt_irrefl _)) input.val.length 0#usize (by scalar_tac)
+    (fun j hj _ _ => hall j hj)) ?_
+  intro r hr
+  have hpos : 0#usize < r := by scalar_tac
+  have hnlt : ¬ (r < Slice.len input) := by scalar_tac
+  unfold NumberShape.scan_tail
+  simp only [hnlt, hpos, decide_true, ↓reduceIte, scan_exp_tail_at_end input r false hr, Bool.false_eq_true,
+    WP.spec_ok]
+
+/-- Digits and a dot after them, such as `1.`, are the decimal of all bytes: config 1.4.9 needs no digit after the
+dot. -/
+theorem number_shape_accepts_trailing_dot (input : Slice Std.U8) (dot : Nat) (hpos : 0 < dot)
+    (hlen : input.val.length = dot + 1)
+    (hall : ∀ j (hj : j < input.val.length), j < dot →
+      48 ≤ (input.val[j]'hj).val ∧ (input.val[j]'hj).val ≤ 57)
+    (hdot : input.val[dot]'(by scalar_tac) = 46#u8) :
+    NumberShape.scan input ⦃ s => s = .Decimal (Slice.len input) ⦄ := by
+  have h0lt : 0 < input.val.length := by scalar_tac
+  have hdlt : dot < input.val.length := by scalar_tac
+  rw [scan_of_digit input h0lt (hall 0 h0lt hpos)]
+  refine WP.spec_bind (scan_digits_stops_at input dot (by scalar_tac)
+    (fun _ => Or.inl (by rw [hdot]; scalar_tac)) dot 0#usize (by scalar_tac)
+    (fun j hj _ h => hall j hj h)) ?_
+  intro r hr
+  have hrpos : 0#usize < r := by scalar_tac
+  have hrlt : r < Slice.len input := by scalar_tac
+  unfold NumberShape.scan_tail
+  simp only [hrlt, hrpos, decide_true, ↓reduceIte, idx_ok_nat input r dot hr hdlt, hdot, bind_ok]
+  step as ⟨frac, hfrac⟩
+  refine WP.spec_bind (scan_digits_stops_at input input.val.length (Nat.le_refl _)
+    (fun h => absurd h (Nat.lt_irrefl _)) 0 frac (by scalar_tac)
+    (fun j hj h1 h2 => absurd h2 (by scalar_tac))) ?_
+  intro after hafter
+  simp only [scan_exp_tail_at_end input after true hafter, ↓reduceIte, WP.spec_ok]
+
+/-- Digits after `-.`, such as `-.5`, are the decimal of all bytes. -/
+theorem number_shape_accepts_minus_dot_digits (input : Slice Std.U8) (hlen : 2 < input.val.length)
+    (h0 : input.val[0]'(by scalar_tac) = 45#u8) (h1 : input.val[1]'(by scalar_tac) = 46#u8)
+    (hall : ∀ j (hj : j < input.val.length), 2 ≤ j →
+      48 ≤ (input.val[j]'hj).val ∧ (input.val[j]'hj).val ≤ 57) :
+    NumberShape.scan input ⦃ s => s = .Decimal (Slice.len input) ⦄ := by
+  rw [scan_of_minus input (by scalar_tac) h0]
+  refine WP.spec_bind (scan_digits_stops_at input 1 (by scalar_tac)
+    (fun _ => Or.inl (by rw [h1]; scalar_tac)) 0 1#usize (by scalar_tac)
+    (fun j _ hj1 hj2 => absurd hj2 (by scalar_tac))) ?_
+  intro r hr
+  have hnpos : ¬ (1#usize < r) := by scalar_tac
+  have hrlt : r < Slice.len input := by scalar_tac
+  unfold NumberShape.scan_tail
+  simp only [hrlt, hnpos, decide_false, ↓reduceIte, idx_ok_nat input r 1 hr (by scalar_tac), h1, bind_ok]
+  step as ⟨frac, hfrac⟩
+  refine WP.spec_bind (scan_digits_stops_at input input.val.length (Nat.le_refl _)
+    (fun h => absurd h (Nat.lt_irrefl _)) (input.val.length - 2) frac (by scalar_tac)
+    (fun j hj hj1 _ => hall j hj (by scalar_tac))) ?_
+  intro after hafter
+  have hdigits : frac < after := by scalar_tac
+  simp only [Bool.false_eq_true, hdigits, scan_exp_tail_at_end input after true hafter, ↓reduceIte, WP.spec_ok]
+
+/-- A leading dot starts no number, whatever follows it: `.5` is a text to config 1.4.9. -/
+theorem number_shape_rejects_leading_dot (input : Slice Std.U8) (hlen : 0 < input.val.length)
+    (hdot : input.val[0]'hlen = 46#u8) : NumberShape.scan input = ok .NoNumber := by
   unfold NumberShape.scan NumberShape.is_number_start
   have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
-  have hnm : ¬ (input.val[0]'hlen = 45#u8) := by scalar_tac
-  simp only [hne, hnm, idx_ok_nat input 0#usize 0 (by scalar_tac) hlen, hdig0, ↓reduceIte, bind_ok]
-  refine WP.spec_bind hsi ?_
-  intro o ho
-  subst ho
-  unfold NumberShape.scan_tail NumberShape.scan_exp_tail
-  have hnlt : ¬ (Slice.len input < Slice.len input) := by scalar_tac
-  simp only [hnlt, ↓reduceIte, Bool.false_eq_true, WP.spec_ok, eq_self]
+  have h46ne45 : ¬ (46#u8 = 45#u8) := by decide
+  simp only [hne, h46ne45, idx_ok_nat input 0#usize 0 (by scalar_tac) hlen, hdot,
+    is_ascii_digit_false 46#u8 (Or.inl (by scalar_tac)), Bool.false_eq_true, ↓reduceIte, bind_ok]
 
-/-- A leading zero followed by another ASCII digit (e.g. `00`, `01`) is rejected with `Invalid`. -/
-theorem number_shape_rejects_leading_zero (input : Slice Std.U8)
-    (h0lt : 0 < input.val.length) (h1lt : 1 < input.val.length)
-    (h0 : input.val[0]'h0lt = 48#u8)
-    (h1 : 48 ≤ (input.val[1]'h1lt).val ∧ (input.val[1]'h1lt).val ≤ 57) :
+/-- A minus sign that no digit follows, neither at once nor after one dot, starts no valid number. -/
+theorem number_shape_rejects_minus_without_digits (input : Slice Std.U8) (hlen : 0 < input.val.length)
+    (h0 : input.val[0]'hlen = 45#u8)
+    (h1 : ∀ h : 1 < input.val.length, (input.val[1]'h).val < 48 ∨ 57 < (input.val[1]'h).val)
+    (h2 : ∀ h : 2 < input.val.length, input.val[1]'(by scalar_tac) = 46#u8 →
+      (input.val[2]'h).val < 48 ∨ 57 < (input.val[2]'h).val) :
     NumberShape.scan input ⦃ s => s = .Invalid ⦄ := by
-  rw [scan_zero_prefix input h0lt h0]
-  refine WP.spec_bind (scan_int_zero input h0lt h1lt h0 true (is_ascii_digit_true _ h1.1 h1.2)) ?_
-  intro o ho
-  simp only [↓reduceIte] at ho
-  subst ho
-  simp only [WP.spec_ok, eq_self]
-
-/-- A bare leading `.` is rejected as `NoNumber`, and a bare trailing `.` (e.g. `0.`) is rejected as `Invalid`. -/
-theorem number_shape_rejects_bare_dot :
-    (∀ (input : Slice Std.U8) (hlen : 0 < input.val.length),
-      input.val[0]'hlen = 46#u8 → NumberShape.scan input = ok .NoNumber) ∧
-    (∀ (input : Slice Std.U8) (hlen : input.val.length = 2),
-      input.val[0]'(by scalar_tac) = 48#u8 → input.val[1]'(by scalar_tac) = 46#u8 →
-      NumberShape.scan input ⦃ s => s = .Invalid ⦄) := by
-  have hdigdot : NumberShape.is_ascii_digit 46#u8 = ok false :=
-    is_ascii_digit_false 46#u8 (Or.inl (by scalar_tac))
-  refine ⟨?_, ?_⟩
-  · intro input hlen hdot
-    unfold NumberShape.scan NumberShape.is_number_start
-    have hne : ¬ (Slice.len input = 0#usize) := by scalar_tac
-    have h46ne45 : ¬ (46#u8 = 45#u8) := by decide
-    simp only [hne, h46ne45, idx_ok_nat input 0#usize 0 (by scalar_tac) hlen, hdot, hdigdot,
-      Bool.false_eq_true, ↓reduceIte, bind_ok]
-  · intro input hlen h0 h1
-    have h0lt : 0 < input.val.length := by scalar_tac
-    have h1lt : 1 < input.val.length := by scalar_tac
-    have h1u : 1#usize < Slice.len input := by scalar_tac
-    rw [scan_zero_prefix input h0lt h0]
-    refine WP.spec_bind (scan_int_zero input h0lt h1lt h0 false (by rw [h1]; exact hdigdot)) ?_
-    intro o ho
-    simp only [Bool.false_eq_true, ↓reduceIte] at ho
-    subst ho
-    unfold NumberShape.scan_tail
-    simp only [h1u, idx_ok_nat input 1#usize 1 (by scalar_tac) h1lt, h1, eq_self, ↓reduceIte, bind_ok]
-    step as ⟨i2, hi2⟩
-    have ha2 : i2 = 2#usize := by scalar_tac
-    subst ha2
-    have hne2 : NumberShape.scan_digits_nonempty input 2#usize = ok none := by
-      unfold NumberShape.scan_digits_nonempty
-      have hge2 : 2#usize >= Slice.len input := by scalar_tac
-      simp only [hge2, ↓reduceIte]
-    simp only [hne2, bind_ok, WP.spec_ok, eq_self]
+  rw [scan_of_minus input hlen h0]
+  refine WP.spec_bind (scan_digits_stops_at input 1 (by scalar_tac) h1 0 1#usize (by scalar_tac)
+    (fun j _ hj1 hj2 => absurd hj2 (by scalar_tac))) ?_
+  intro r hr
+  have hnpos : ¬ (1#usize < r) := by scalar_tac
+  unfold NumberShape.scan_tail
+  by_cases hrlt : r < Slice.len input
+  · have h1lt : 1 < input.val.length := by scalar_tac
+    simp only [hrlt, hnpos, decide_false, ↓reduceIte, idx_ok_nat input r 1 hr h1lt, bind_ok]
+    by_cases hd : input.val[1]'h1lt = 46#u8
+    · simp only [hd, ↓reduceIte]
+      step as ⟨frac, hfrac⟩
+      have hfrac2 : frac.val = 2 := by scalar_tac
+      refine WP.spec_bind (scan_digits_stops_at input 2 (by scalar_tac) (fun h => h2 h hd) 0 frac
+        (by scalar_tac) (fun j _ hj1 hj2 => absurd hj2 (by scalar_tac))) ?_
+      intro after hafter
+      have hnone : ¬ (frac < after) := by scalar_tac
+      simp only [Bool.false_eq_true, hnone, ↓reduceIte, WP.spec_ok]
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+  · simp only [hrlt, hnpos, decide_false, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
 
 /-- The consumed byte length of any scanned number never exceeds `input.len()`. -/
 theorem number_shape_len_le_input (input : Slice Std.U8) :
@@ -355,6 +351,47 @@ theorem number_shape_len_le_input (input : Slice Std.U8) :
       | .Integer n => n.val ≤ input.val.length
       | .Decimal n => n.val ≤ input.val.length
       | _ => True ⦄ := by
+  have hdigits : ∀ start : Std.Usize, start.val ≤ input.val.length →
+      NumberShape.scan_digits input start ⦃ r => r.val ≤ input.val.length ⦄ := by
+    intro start hstart
+    unfold NumberShape.scan_digits
+    exact WP.spec_mono (scan_digits_loop_le input (input.val.length - start.val) start (by scalar_tac))
+      (fun _ hr => hr.2)
+  have htail : ∀ (after : Std.Usize) (has_int : Bool), after.val ≤ input.val.length →
+      NumberShape.scan_tail input after has_int ⦃ s =>
+        match s with
+        | .Integer n => n.val ≤ input.val.length
+        | .Decimal n => n.val ≤ input.val.length
+        | _ => True ⦄ := by
+    intro after has_int hle
+    have hplain : (if has_int then NumberShape.scan_exp_tail input after false else ok .Invalid) ⦃ s =>
+        match s with
+        | .Integer n => n.val ≤ input.val.length
+        | .Decimal n => n.val ≤ input.val.length
+        | _ => True ⦄ := by
+      cases has_int with
+      | true => simp only [↓reduceIte]; exact scan_exp_tail_le input after false hle
+      | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+    unfold NumberShape.scan_tail
+    by_cases hlt : after < Slice.len input
+    · have hlt_nat : after.val < input.val.length := by scalar_tac
+      simp only [hlt, ↓reduceIte, idx_ok input after hlt_nat, bind_ok]
+      by_cases hd : input.val[after.val]'hlt_nat = 46#u8
+      · simp only [hd, ↓reduceIte]
+        step as ⟨frac, hfrac⟩
+        refine WP.spec_bind (hdigits frac (by scalar_tac)) ?_
+        intro after_frac haf
+        cases has_int with
+        | true => simp only [↓reduceIte]; exact scan_exp_tail_le input after_frac true haf
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          by_cases hsome : frac < after_frac
+          · simp only [hsome, ↓reduceIte]; exact scan_exp_tail_le input after_frac true haf
+          · simp only [hsome, ↓reduceIte, WP.spec_ok]
+      · simp only [hd, ↓reduceIte]
+        exact hplain
+    · simp only [hlt, ↓reduceIte]
+      exact hplain
   unfold NumberShape.scan
   by_cases hempty : Slice.len input = 0#usize
   · simp only [hempty, ↓reduceIte, WP.spec_ok]
@@ -366,33 +403,16 @@ theorem number_shape_len_le_input (input : Slice Std.U8) :
     | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
     | true =>
       simp only [↓reduceIte]
-      have his : (if input.val[0]'h0lt = 45#u8 then ok 1#usize else ok 0#usize) ⦃ _ => True ⦄ := by
+      have his : (if input.val[0]'h0lt = 45#u8 then ok 1#usize else ok 0#usize) ⦃ s =>
+          s.val ≤ input.val.length ⦄ := by
         by_cases hm : input.val[0]'h0lt = 45#u8
-        · simp only [hm, ↓reduceIte, WP.spec_ok]
-        · simp only [hm, ↓reduceIte, WP.spec_ok]
+        · simp only [hm, ↓reduceIte, WP.spec_ok]; scalar_tac
+        · simp only [hm, ↓reduceIte, WP.spec_ok]; scalar_tac
       refine WP.spec_bind his ?_
-      intro int_start _
-      refine WP.spec_bind (scan_int_le input int_start) ?_
-      intro o ho
-      cases o with
-      | none => simp only [WP.spec_ok]
-      | some af =>
-        unfold NumberShape.scan_tail
-        by_cases hlt : af < Slice.len input
-        · have hlt_nat : af.val < input.val.length := by scalar_tac
-          simp only [hlt, ↓reduceIte, idx_ok input af hlt_nat, bind_ok]
-          by_cases hd : input.val[af.val]'hlt_nat = 46#u8
-          · simp only [hd, ↓reduceIte]
-            step as ⟨i2, hi2⟩
-            refine WP.spec_bind (scan_digits_nonempty_le input i2) ?_
-            intro o2 ho2
-            cases o2 with
-            | none => simp only [WP.spec_ok]
-            | some a2 => exact scan_exp_tail_le input a2 true ho2
-          · simp only [hd, ↓reduceIte]
-            exact scan_exp_tail_le input af false ho
-        · simp only [hlt, ↓reduceIte]
-          exact scan_exp_tail_le input af false ho
+      intro int_start hstart
+      refine WP.spec_bind (hdigits int_start hstart) ?_
+      intro after hafter
+      exact htail after _ hafter
 
 /-- All eight RFC 8259 single-character JSON escapes decode to their documented code points. -/
 theorem escape_decodes_documented :

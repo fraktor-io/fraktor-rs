@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! JSON number grammar scanner for HOCON tokens (`HOCON.md` "Unchanged from JSON").
+//! Number grammar scanner for HOCON tokens (`HOCON.md:270-276`).
+//!
+//! Config 1.4.9 takes every number of JSON and the spellings `007`, `1.` and `-.5` as well (#3128).
 
-/// Classification and consumed byte length of a leading JSON number token.
+/// Classification and consumed byte length of a leading number token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NumberShape {
-  /// Valid JSON integer token (`-?(0|[1-9][0-9]*)`) occupying the given byte length.
+  /// Integer token (`-?[0-9]+`) occupying the given byte length.
   Integer(usize),
-  /// Valid JSON decimal or scientific-notation token occupying the given byte length.
+  /// Token with a dot or an exponent (`-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?`) occupying the given byte length.
   Decimal(usize),
   /// Input is empty or does not begin with `0..=9` or `-`.
   NoNumber,
-  /// Input begins with `0..=9` or `-` but violates JSON number syntax.
+  /// Input begins with `0..=9` or `-` but is no number.
   Invalid,
 }
 
@@ -24,7 +26,7 @@ impl NumberShape {
     matches!(byte, b'0'..=b'9')
   }
 
-  /// Returns `true` when `byte` can start a JSON number token (`0..=9` or `-`).
+  /// Returns `true` when `byte` can start a number token (`0..=9` or `-`).
   pub fn is_number_start(byte: u8) -> bool {
     byte == b'-' || Self::is_ascii_digit(byte)
   }
@@ -45,20 +47,6 @@ impl NumberShape {
       return None;
     }
     Some(Self::scan_digits(input, start + 1))
-  }
-
-  fn scan_int(input: &[u8], start: usize) -> Option<usize> {
-    if start >= input.len() || !Self::is_ascii_digit(input[start]) {
-      return None;
-    }
-    let next = start + 1;
-    if input[start] == b'0' {
-      if next < input.len() && Self::is_ascii_digit(input[next]) {
-        return None;
-      }
-      return Some(next);
-    }
-    Some(Self::scan_digits(input, next))
   }
 
   fn scan_exp(input: &[u8], exp_idx: usize) -> Option<usize> {
@@ -88,17 +76,26 @@ impl NumberShape {
     }
   }
 
-  fn scan_tail(input: &[u8], after_int: usize) -> Self {
+  fn scan_tail(input: &[u8], after_int: usize, has_int: bool) -> Self {
     if after_int < input.len() && input[after_int] == b'.' {
-      return match Self::scan_digits_nonempty(input, after_int + 1) {
-        | Some(after_frac) => Self::scan_exp_tail(input, after_frac, true),
-        | None => Self::Invalid,
+      let frac_start = after_int + 1;
+      let after_frac = Self::scan_digits(input, frac_start);
+      return if has_int || frac_start < after_frac {
+        Self::scan_exp_tail(input, after_frac, true)
+      } else {
+        Self::Invalid
       };
     }
-    Self::scan_exp_tail(input, after_int, false)
+    if has_int {
+      Self::scan_exp_tail(input, after_int, false)
+    } else {
+      Self::Invalid
+    }
   }
 
-  /// Scans a leading JSON number from `input`, rejecting leading zeros and bare dots.
+  /// Scans a leading number from `input`.
+  ///
+  /// Leading zeros count as in `007`, and digits may be missing on one side of the dot, as in `1.` and `-.5`.
   #[expect(clippy::len_zero, reason = "Aeneas extracts len() == 0 without core::slice::Slice::is_empty")]
   pub fn scan(input: &[u8]) -> Self {
     if input.len() == 0 {
@@ -109,10 +106,8 @@ impl NumberShape {
       return Self::NoNumber;
     }
     let int_start: usize = if first == b'-' { 1 } else { 0 };
-    let Some(after_int) = Self::scan_int(input, int_start) else {
-      return Self::Invalid;
-    };
-    Self::scan_tail(input, after_int)
+    let after_int = Self::scan_digits(input, int_start);
+    Self::scan_tail(input, after_int, int_start < after_int)
   }
 
   /// Returns the consumed byte length for a valid number, or `0` otherwise.

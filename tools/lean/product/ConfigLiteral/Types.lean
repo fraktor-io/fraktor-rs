@@ -72,7 +72,7 @@ inductive literal.keyword_prefix.KeywordPrefix where
 | None : literal.keyword_prefix.KeywordPrefix
 
 /-- [fraktor_config_domain::literal::number_shape::NumberShape]
-    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 7:0-16:1
+    Source: 'crates/config/domain/src/literal/number_shape.rs', lines 9:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive literal.number_shape.NumberShape where

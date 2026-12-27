@@ -3,30 +3,42 @@
 //! Arbitrary-precision exact decimal integer preserving digits outside `i64` range.
 
 use alloc::{
+  boxed::Box,
   format,
   string::{String, ToString},
   vec::Vec,
 };
-use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::{
+  fmt::{Display, Formatter, Result as FmtResult},
+  hash::{Hash, Hasher},
+};
 
 use fraktor_config_domain::literal::NumberShape;
 
 const DECIMAL_LIMB_BASE: u64 = 1_000_000_000;
 
-/// Exact decimal integer conforming to the JSON integer grammar (`-?(0|[1-9][0-9]*)`).
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct BigInt(String);
+/// Exact decimal integer (`-?[0-9]+`).
+///
+/// Two integers are equal when their values are, whatever text they were read from.
+#[derive(Debug, Clone)]
+pub struct BigInt {
+  digits: String,
+  /// The text that was read, when it is not `digits`.
+  spelling: Option<Box<str>>,
+}
 
 impl BigInt {
-  /// Parses a JSON integer literal, normalizing `-0` to `"0"`.
+  /// Parses an integer literal. Its digits have no leading zeros, and `-0` has the digits `0`.
   pub fn parse(input: &str) -> Option<Self> {
     match NumberShape::scan(input.as_bytes()) {
       | NumberShape::Integer(n) if n == input.len() => {
-        if input == "-0" {
-          Some(Self("0".to_string()))
-        } else {
-          Some(Self(input.to_string()))
-        }
+        let (sign, digits) = input.strip_prefix('-').map_or(("", input), |digits| ("-", digits));
+        let digits = match digits.trim_start_matches('0') {
+          | "" => "0".to_string(),
+          | significant => [sign, significant].concat(),
+        };
+        let spelling = (digits != input).then(|| Box::from(input));
+        Some(Self { digits, spelling })
       },
       | _ => None,
     }
@@ -34,7 +46,12 @@ impl BigInt {
 
   /// Returns the canonical decimal digit representation of this integer.
   pub fn as_str(&self) -> &str {
-    &self.0
+    &self.digits
+  }
+
+  /// Returns the integer as it was written, such as `007`.
+  pub fn source_text(&self) -> &str {
+    self.spelling.as_deref().unwrap_or(&self.digits)
   }
 
   /// Returns `true` when this exact integer equals the finite IEEE 754 value `raw`.
@@ -43,11 +60,11 @@ impl BigInt {
       return false;
     }
     if raw == 0.0 {
-      return self.0 == "0";
+      return self.digits == "0";
     }
     let bits = raw.to_bits();
     let raw_neg = (bits >> 63) != 0;
-    let (self_neg, self_mag) = self.0.strip_prefix('-').map_or((false, self.0.as_str()), |rest| (true, rest));
+    let (self_neg, self_mag) = self.digits.strip_prefix('-').map_or((false, self.digits.as_str()), |rest| (true, rest));
     if raw_neg != self_neg {
       return false;
     }
@@ -75,9 +92,23 @@ impl BigInt {
   }
 }
 
+impl PartialEq for BigInt {
+  fn eq(&self, other: &Self) -> bool {
+    self.digits == other.digits
+  }
+}
+
+impl Eq for BigInt {}
+
+impl Hash for BigInt {
+  fn hash<H: Hasher>(&self, state: &mut H) {
+    self.digits.hash(state);
+  }
+}
+
 impl Display for BigInt {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-    f.write_str(&self.0)
+    f.write_str(&self.digits)
   }
 }
 

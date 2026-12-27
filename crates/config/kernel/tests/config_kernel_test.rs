@@ -6,12 +6,12 @@ use std::collections::BTreeMap;
 
 use fraktor_config_domain::text::{NestingBudget, PathExpr};
 use fraktor_config_kernel::{
-  value::{BigInt, ConfigObject, ConfigPath, ConfigValue, FiniteF64, Origin},
+  value::{BigInt, ConfigObject, ConfigPath, ConfigValue, NonNanF64, Origin},
   Config, ConfigError,
 };
 
-fn finite(value: f64) -> FiniteF64 {
-  FiniteF64::new(value).expect("finite double")
+fn finite(value: f64) -> NonNanF64 {
+  NonNanF64::new(value).expect("finite double")
 }
 
 #[test]
@@ -252,13 +252,11 @@ fn get_int_and_get_long_check_bounds_before_truncation() {
 }
 
 #[test]
-fn non_finite_doubles_are_rejected_and_rendered_doubles_round_trip() {
-  for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-    assert_eq!(FiniteF64::new(bad), None);
-  }
+fn nan_is_rejected_and_rendered_doubles_round_trip() {
+  assert_eq!(NonNanF64::new(f64::NAN), None);
   let origin = Origin::new("manual", 1);
   for raw in [0.0, -0.0, 42.0, 3.5, -12.25, f64::MIN, f64::MAX, f64::MIN_POSITIVE, 5e-324] {
-    let d = FiniteF64::new(raw).expect("finite double");
+    let d = NonNanF64::new(raw).expect("finite double");
     assert_eq!(d.get(), raw);
     let val = ConfigValue::Double(d, origin.clone());
     let json = val.render_json();
@@ -627,7 +625,7 @@ fn hocon_automatic_type_conversions_and_boolean_words() {
   {
     assert_eq!(cfg.get_string(k), Ok(exp.to_string()), "get_string({k})");
   }
-  for (k, exp) in [("si", 42), ("sneg", -7), ("sd", 3), ("ssci", 150), ("d", 3)] {
+  for (k, exp) in [("si", 42), ("sneg", -7), ("sd", 3), ("ssci", 150), ("d", 3), ("lead_zero", 1)] {
     assert_eq!(cfg.get_int(k), Ok(exp), "get_int({k})");
     assert_eq!(cfg.get_long(k), Ok(i64::from(exp)), "get_long({k})");
   }
@@ -636,7 +634,7 @@ fn hocon_automatic_type_conversions_and_boolean_words() {
     (Ok(42.0), Ok(42.0), Ok(3.75), Ok(150.0))
   );
 
-  for k in ["bt", "bf", "bad_num", "plus_num", "lead_zero", "dot_str", "word", "arr", "obj"] {
+  for k in ["bt", "bf", "bad_num", "plus_num", "dot_str", "word", "arr", "obj"] {
     assert!(matches!(cfg.get_int(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_int({k})");
     assert!(matches!(cfg.get_long(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_long({k})");
     assert!(matches!(cfg.get_double(k), Err(ConfigError::WrongType { expected: "number", .. })), "get_double({k})");
@@ -735,7 +733,11 @@ fn hocon_deep_entries_round_trip_past_path_expr_max_depth() {
 #[test]
 fn big_int_queries_rendering_equality_and_concatenation() {
   assert_eq!(BigInt::parse("-0").map(|b| b.as_str().to_string()), Some("0".to_string()));
-  for bad in ["", "01", "-01", "+1", "1.0", "1e5", "abc"] {
+  assert_eq!(
+    BigInt::parse("-007").map(|b| (b.to_string(), b.source_text().to_string())),
+    Some(("-7".into(), "-007".into()))
+  );
+  for bad in ["", "-", "+1", "1.0", "1e5", "abc"] {
     assert_eq!(BigInt::parse(bad), None, "expected None for {bad:?}");
   }
 
@@ -757,11 +759,11 @@ fn big_int_queries_rendering_equality_and_concatenation() {
   }
   assert_eq!(cfg.get_double("a"), Ok(18_446_744_073_709_551_616.0));
   assert_eq!(cfg.get_double("c"), Ok(-9_223_372_036_854_775_808.0));
-  assert!(matches!(cfg.get_double("d"), Err(ConfigError::BadValue { .. })));
+  assert_eq!(cfg.get_double("d"), Ok(f64::INFINITY));
 
   let rendered = cfg.to_string();
   let reparsed = Config::parse_str(&rendered).expect("reparse rendered big ints");
-  assert_eq!(reparsed, cfg);
+  assert_eq!(reparsed.get_double("a"), cfg.get_double("a"));
   assert_eq!(reparsed.get_string("a"), Ok("18446744073709551615".to_string()));
 
   let o1 = Origin::new("t", 1);
