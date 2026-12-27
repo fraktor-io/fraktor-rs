@@ -37,13 +37,27 @@ pub struct SnapshotLoadFailure<'a> {
   pub remaining_attempts: usize,
 }
 
+impl SnapshotLoadFailure<'_> {
+  /// Returns what Pekko logs about the snapshot, without the error (`LocalSnapshotStore.scala:121`).
+  pub(super) fn summary(&self) -> String {
+    let Self { persistence_id, sequence_nr, timestamp_millis, remaining_attempts, .. } = self;
+    format!(
+      "Error loading snapshot [{persistence_id}, {sequence_nr}, {timestamp_millis}], remaining attempts: \
+       [{remaining_attempts}]"
+    )
+  }
+
+  /// Returns an error that says the same as [`error`](Self::error), for a log event that outlives the load.
+  pub(super) fn owned_error(&self) -> io::Error {
+    match self.error.raw_os_error() {
+      | Some(code) => io::Error::from_raw_os_error(code),
+      | None => io::Error::new(self.error.kind(), self.error.to_string()),
+    }
+  }
+}
+
 impl Display for SnapshotLoadFailure<'_> {
   fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-    let Self { persistence_id, sequence_nr, timestamp_millis, error, remaining_attempts } = self;
-    write!(
-      f,
-      "Error loading snapshot [{persistence_id}, {sequence_nr}, {timestamp_millis}], remaining attempts: \
-       [{remaining_attempts}]: {error}"
-    )
+    write!(f, "{}: {}", self.summary(), self.error)
   }
 }

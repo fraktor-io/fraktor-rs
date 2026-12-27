@@ -21,7 +21,7 @@ use std::{
   env,
   fs::{self, OpenOptions},
   future::Future,
-  io::{ErrorKind, Write},
+  io::{self, ErrorKind, Write},
   num::NonZeroUsize,
   panic::{catch_unwind, AssertUnwindSafe},
   path::{Path, PathBuf},
@@ -39,8 +39,13 @@ use std::{
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{
+    actor_system::ActorSystem,
+    logging::{Error, LogEvent},
+    setup::ActorSystemSetup,
+  },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
   message::Message,
 };
 use fraktor_actor_port::{
@@ -251,6 +256,73 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
 
   let term = system.terminate();
   drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
+}
+
+/// `LocalSnapshotStore.scala:108-127`: the store logs each snapshot that it cannot read as an error of
+/// the actor system, tries the next older one, and keeps nothing of a system that has ended.
+#[test]
+fn a_snapshot_that_cannot_be_read_is_an_error_in_the_log_of_the_system() {
+  let root = TempDir::new("load-failure-log");
+  let snapshot_dir = root.path().join("snapshots");
+  let timeout = dilated(Duration::from_secs(5));
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(&snapshot_dir))
+    .with_default_snapshot_store("std.local-snapshot");
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence_setup);
+  let mut system = ActorSystem::with_setup("LoadFailureLog", Arc::new(ChannelBoundary::new()), setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let snapshots = persistence.snapshot_store_for("").expect("local snapshot store actor");
+  let mut probe = TestProbe::new(&mut system);
+  let mut errors = TestProbe::new(&mut system);
+  assert!(system.event_stream().subscribe(Some(errors.ref_handle()), EventClass::of::<Error>()));
+
+  for sequence_nr in 1..=2 {
+    let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr, timestamp_millis: 0 };
+    let snapshot = Message::new(format!("state-{sequence_nr}"));
+    snapshots.tell(SaveSnapshot { metadata, snapshot }, probe.ref_handle());
+    assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, sequence_nr);
+  }
+  let newest = fs::read_dir(&snapshot_dir)
+    .expect("snapshot directory")
+    .map(|entry| entry.expect("entry").path())
+    .filter(|path| path.extension().is_some_and(|extension| extension == "snap"))
+    .max()
+    .expect("the newest snapshot");
+  fs::write(newest, b"not a snapshot").expect("corrupt the newest snapshot");
+
+  let criteria = SnapshotSelection::latest();
+  let load = LoadSnapshot { persistence_id: "p1".into(), criteria, to_sequence_nr: u64::MAX };
+  snapshots.tell(load, probe.ref_handle());
+  let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
+  assert_eq!(loaded.snapshot.expect("the older snapshot").metadata.sequence_nr, 1);
+  let error = errors.expect_msg_type::<Error>();
+  let message = error.message().expect("a message");
+  assert!(message.starts_with("Error loading snapshot [p1, 2, "), "{message}");
+  assert!(message.ends_with("], remaining attempts: [1]"), "{message}");
+  assert!(error.cause_message().is_some_and(|cause| !cause.is_empty()), "the error carries why the read failed");
+  assert!(error.is_cause::<io::Error>());
+  assert_eq!(error.log_source(), snapshots.path().to_string());
+
+  let weak = system.downgrade();
+  drop((persistence, snapshots, probe, errors, error));
+  drive_port_future(system.terminate(), timeout).expect("system terminated");
+  drop(system);
+  let deadline = Instant::now() + timeout;
+  while weak.event_stream().is_some() && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(5)));
+  }
+  assert!(weak.event_stream().is_none(), "the store does not keep the system");
+  let reopened = loop {
+    match LocalSnapshotStore::open(&snapshot_dir, file_dispatcher()) {
+      | Err(_) if Instant::now() < deadline => thread::sleep(dilated(Duration::from_millis(5))),
+      | opened => break opened,
+    }
+  };
+  assert!(reopened.is_ok(), "the system releases the store: {:?}", reopened.err());
 }
 
 /// Notes the executors that the dispatchers of a system make, and those that they shut down.

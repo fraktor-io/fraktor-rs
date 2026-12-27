@@ -27,6 +27,8 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PortFuture,
@@ -36,7 +38,7 @@ use fraktor_persistence_testkit::{
   tck::{drive_port_future, file_dispatcher},
 };
 
-use super::{LocalSnapshotStore, SnapshotLoadFailure};
+use super::{write_to_log, LocalSnapshotStore, SnapshotLoadFailure};
 use crate::storage::atomic_io::sync_dir;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -443,6 +445,25 @@ fn a_load_failure_reads_like_the_line_in_the_log_of_pekko() {
     remaining_attempts: 2,
   };
   assert_eq!(failure.to_string(), "Error loading snapshot [orders, 5, 7], remaining attempts: [2]: disk full");
+}
+
+#[test]
+fn a_load_failure_after_the_end_of_the_system_does_not_panic() {
+  let system = ActorSystem::new("LoadFailureAfterEnd", Arc::new(ChannelBoundary::new()));
+  let weak = system.downgrade();
+  let write = write_to_log(&weak, "std.local-snapshot");
+  drop(system);
+  assert!(weak.event_stream().is_none(), "the receiver does not keep the system");
+  let error = io::Error::from_raw_os_error(2);
+  let failure = SnapshotLoadFailure {
+    persistence_id: "orders",
+    sequence_nr: 5,
+    timestamp_millis: 7,
+    error: &error,
+    remaining_attempts: 0,
+  };
+  write(&failure);
+  assert_eq!(failure.owned_error().to_string(), error.to_string());
 }
 
 #[test]
