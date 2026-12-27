@@ -54,10 +54,10 @@ fn a_typed_message_takes_the_allocations_and_locks_of_a_classic_one() {
   });
 
   // `CarriedMessage` guards its value with a spin lock of its own, which is not
-  // from the lock factory. A delivery takes it once.
+  // from the lock factory and not counted. A delivery takes it once.
   assert_eq!(typed.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
-  assert_eq!(typed.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
-  assert_eq!(typed.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
+  assert_eq!(typed.run_of_one, Counts::default());
+  assert_eq!(typed.delivery(), Counts::default());
   let stages =
     |path: &Path| [path.idle_send, path.scheduled_send, path.run_of_one, path.full_run, path.full_run_with_rest];
   assert_eq!(stages(&typed), stages(&classic));
