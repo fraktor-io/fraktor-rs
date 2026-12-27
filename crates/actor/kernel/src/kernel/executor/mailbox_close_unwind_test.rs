@@ -55,7 +55,7 @@ use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::{dilated, ChannelBoundary};
 
-const DRAIN_FAILURE: &str = "the queue fails to drain";
+pub(super) const DRAIN_FAILURE: &str = "the queue fails to drain";
 const CAPTURE_FAILURE: &str = "the capture fails to drop";
 const UNREGISTER_FAILURE: &str = "the interceptor fails to unregister";
 const LOOK_FAILURE: &str = "the queue fails to look for messages";
@@ -140,6 +140,15 @@ impl MessageQueue for PanickingDrain {
 
   fn drain(&self) -> Vec<Envelope> {
     panic!("{DRAIN_FAILURE}");
+  }
+}
+
+/// Makes a [`PanickingDrain`] for each mailbox.
+pub(super) struct PanickingDrains;
+
+impl MessageQueueFactory for PanickingDrains {
+  fn create_queue(&self, _locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(PanickingDrain)
   }
 }
 

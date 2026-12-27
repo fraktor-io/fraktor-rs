@@ -16,13 +16,14 @@
 
 //! Replays `crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt` on a real
 //! [`Executor`] without a failure catcher: the call that throws an actor away before its start
-//! tells the watcher of a function reference, and the watcher unwinds out of it (#2828).
+//! tells the watcher of a function reference, and the watcher unwinds out of it (#2828). The
+//! queue of the actor may panic before, when the call closes the mailbox.
 //!
 //! | spec | the call on its own thread |
 //! |---|---|
 //! | `abortTellsWatcher` | `SharedTables::abort_rejected_router_head` or `SharedTables::abort_unstarted_child`, until its thread waits inside the watcher |
-//! | `watcherReturns` | the watcher returns, and the call goes on to its end |
-//! | `watcherUnwinds` | the watcher panics, and the thread of the call catches the panic |
+//! | `watcherReturns` | the watcher returns, and the call goes on to its end or passes on the panic of the queue |
+//! | `watcherUnwinds` | the watcher panics, and the thread of the call catches what comes out |
 //! | `messageComesLate` | `ActorRef::tell` after that |
 //!
 //! Every compared value is read from the system or from the thread. A walk calls the abort
@@ -44,12 +45,13 @@ use quint_connect::{Driver, Result as MbtResult, State, Step};
 use serde::Deserialize;
 
 use super::creation_window_test::{collect_dead_letters, Letters};
+use super::mailbox_close_unwind_test::DRAIN_FAILURE;
 use super::*;
 use crate::kernel::tests::{assert_all_rejected, rejected_as_named};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/unstarted_abort_unwind_impl.qnt";
 const SEED: &str = "0x2828";
-const SAMPLES: usize = 60;
+const SAMPLES: usize = 100;
 /// A walk is over after three steps.
 const STEPS: usize = 4;
 const PANIC: &str = "intentional watcher notification unwind";
@@ -60,6 +62,14 @@ const PANIC: &str = "intentional watcher notification unwind";
 enum Way {
   RefusedHead,
   UnstartedChild,
+}
+
+/// What the queue of the actor does when the close drains it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Queue {
+  Drains,
+  Panics,
 }
 
 /// What the watcher does with the notice.
@@ -76,7 +86,8 @@ enum Call {
   Pending,
   InWatcher,
   Returned,
-  Unwound,
+  WatcherUnwound,
+  CloseUnwound,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -97,9 +108,11 @@ enum Late {
 
 /// What the model says of the call, and what the system shows.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
 struct Seen {
   call: Call,
   mailbox: Life,
+  is_told: bool,
   late: Late,
 }
 
@@ -140,17 +153,22 @@ struct Abort {
 }
 
 impl Abort {
-  fn new(way: Way, watcher: Watcher) -> Self {
+  fn new(way: Way, queue: Queue, watcher: Watcher) -> Self {
     let ((tells, told), (go_on, goes_on)) = (channel(), channel::<()>());
     let goes_on = Mutex::new(goes_on);
-    let fixture = WatchedFunctionRef::new("UnstartedAbortUnwind", move || {
+    let thrown_away = match queue {
+      | Queue::Drains => Props::empty(),
+      | Queue::Panics => WatchedFunctionRef::panicking_queue(),
+    };
+    let (owner, child) = match way {
+      | Way::RefusedHead => (thrown_away, None),
+      | Way::UnstartedChild => (Props::empty(), Some(thrown_away)),
+    };
+    let fixture = WatchedFunctionRef::new("UnstartedAbortUnwind", owner, move || {
       let waits = tells.send(()).is_ok() && goes_on.lock().expect("one notice").recv().is_ok();
       assert!(!(waits && watcher == Watcher::Unwinds), "{PANIC}");
     });
-    let target = match way {
-      | Way::RefusedHead => fixture.owner.clone(),
-      | Way::UnstartedChild => fixture.unstarted_child(),
-    };
+    let target = child.map_or_else(|| fixture.owner.clone(), |props| fixture.unstarted_child(props));
     let (bus, letters) = collect_dead_letters(&fixture.executor);
     Self { fixture, target, letters, _bus: bus, way, told, go_on: Some(go_on), thread: None, outcome: Call::Pending }
   }
@@ -165,9 +183,10 @@ impl Abort {
       }));
       match outcome {
         | Ok(()) => Call::Returned,
-        | Err(payload) => {
-          assert_eq!(payload.downcast_ref::<String>().map(String::as_str), Some(PANIC), "only the watcher panics");
-          Call::Unwound
+        | Err(payload) => match payload.downcast_ref::<String>().map(String::as_str) {
+          | Some(PANIC) => Call::WatcherUnwound,
+          | Some(DRAIN_FAILURE) => Call::CloseUnwound,
+          | other => panic!("only the watcher and the queue panic: {other:?}"),
         },
       }
     }));
@@ -198,7 +217,12 @@ impl Abort {
     } else {
       Late::NotSent
     };
-    Seen { call: self.outcome, mailbox: if mailbox.is_closed() { Life::Closed } else { Life::Open }, late }
+    Seen {
+      call: self.outcome,
+      mailbox: if mailbox.is_closed() { Life::Closed } else { Life::Open },
+      is_told: self.fixture.told.load(Ordering::SeqCst),
+      late,
+    }
   }
 }
 
@@ -216,8 +240,9 @@ impl Drop for Abort {
 #[derive(Default)]
 struct AbortDriver {
   abort: Option<Abort>,
-  /// How often each way was walked with each watcher, for the test that owns the driver.
-  walked: Rc<Cell<[[usize; 2]; 2]>>,
+  /// How often each way was walked with each queue and each watcher, for the test that owns
+  /// the driver.
+  walked: Rc<Cell<[[[usize; 2]; 2]; 2]>>,
 }
 
 impl State<AbortDriver> for Observed {
@@ -238,17 +263,23 @@ impl ReplayDriver for AbortDriver {
   fn step(&mut self, step: &dyn StepView) -> MbtResult {
     let action = step.action_taken();
     if action == "init" {
-      let (way, watcher): (Way, Watcher) = (picked(step, "way")?, picked(step, "watcher")?);
+      let (way, queue, watcher): (Way, Queue, Watcher) =
+        (picked(step, "way")?, picked(step, "queue")?, picked(step, "watcher")?);
       let mut walked = self.walked.get();
-      walked[way as usize][watcher as usize] += 1;
+      walked[way as usize][queue as usize][watcher as usize] += 1;
       self.walked.set(walked);
-      self.abort = Some(Abort::new(way, watcher));
+      self.abort = Some(Abort::new(way, queue, watcher));
       return Ok(());
     }
     let abort = self.abort.as_mut().ok_or_else(|| io::Error::other("the walk begins with `init`"))?;
     match action {
       | "abortTellsWatcher" | "mutantRefusedHeadTellsFirst" | "mutantUnstartedChildTellsFirst" => abort.tells_watcher(),
       | "watcherReturns" | "watcherUnwinds" => abort.watcher_goes_on(),
+      // The model skips the watcher here, and the system comes to the same end behind it.
+      | "mutantRefusedHeadTellsNobody" | "mutantUnstartedChildTellsNobody" => {
+        abort.tells_watcher();
+        abort.watcher_goes_on();
+      },
       | "messageComesLate" => abort.message_comes_late(),
       | "rest" => {},
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
@@ -297,21 +328,28 @@ fn matches_the_model(mode: ReplayMode) {
   let outcome = replay("step", driver, mode);
   assert!(outcome.is_ok(), "the system leaves the model: {:#}", outcome.unwrap_err());
   let walked = walked.get();
-  assert!(walked.as_flattened().iter().all(|count| *count > 0), "each way meets each watcher: {walked:?}");
+  assert!(walked.as_flattened().as_flattened().iter().all(|count| *count > 0), "each way meets each user: {walked:?}");
 }
 
 /// The order before #2828 tells the watcher while the mailbox is open. The system has closed
-/// it by then, and differs in nothing else.
+/// it by then, and differs in nothing else. A panic of the queue that skips the references
+/// leaves the watcher untold. The system has told it, and differs in nothing else.
 fn rejects_each_mutant(mode: ReplayMode) {
-  let differs: fn(&Observed, &Observed) -> bool = |model, system| {
-    let told = Seen { call: Call::InWatcher, mailbox: Life::Open, late: Late::NotSent };
+  let is_open: fn(&Observed, &Observed) -> bool = |model, system| {
+    let told = Seen { call: Call::InWatcher, mailbox: Life::Open, is_told: true, late: Late::NotSent };
     model.0 == told && system.0 == Seen { mailbox: Life::Closed, ..told }
   };
+  let is_untold: fn(&Observed, &Observed) -> bool = |model, system| {
+    let untold = Seen { call: Call::CloseUnwound, mailbox: Life::Closed, is_told: false, late: Late::NotSent };
+    model.0 == untold && system.0 == Seen { is_told: true, ..untold }
+  };
   let mutants = [
-    ("mutantRefusedHeadTellsFirst", "mutantStepRefusedHeadTellsFirst"),
-    ("mutantUnstartedChildTellsFirst", "mutantStepUnstartedChildTellsFirst"),
+    ("mutantRefusedHeadTellsFirst", "mutantStepRefusedHeadTellsFirst", is_open),
+    ("mutantUnstartedChildTellsFirst", "mutantStepUnstartedChildTellsFirst", is_open),
+    ("mutantRefusedHeadTellsNobody", "mutantStepRefusedHeadTellsNobody", is_untold),
+    ("mutantUnstartedChildTellsNobody", "mutantStepUnstartedChildTellsNobody", is_untold),
   ];
-  assert_all_rejected(mutants.map(|(mutant, step)| {
+  assert_all_rejected(mutants.map(|(mutant, step, differs)| {
     rejected_as_named(mutant, AbortDriver::default(), Some(mutant), differs, |driver| replay(step, driver, mode))
   }));
 }

@@ -2761,7 +2761,7 @@ impl SharedTables {
     head.clear_routed_routees();
     // Before the function references stop: a watcher they tell may unwind, which must
     // not leave the mailbox open.
-    let mut drain = mailbox.close();
+    let mut drain = self.close_mailbox_of_aborted(head, mailbox);
     let runs = self.manual.take_runs_of(mailbox);
     drop(runs);
     self.close_and_stop_function_refs_of(head);
@@ -2792,6 +2792,16 @@ impl SharedTables {
     self.run_termination_callbacks(head);
     drop(active_guard);
     drop(deferred);
+  }
+
+  /// Closes the mailbox of `actor`, which never starts. The queue or the interceptor of the
+  /// user may unwind out of the close. Nobody comes back to `actor` after that, so its
+  /// function references stop here, and the panic of the close goes on.
+  fn close_mailbox_of_aborted(&self, actor: &ActorRef, mailbox: &Mailbox<ActorCell>) -> CloseDrain<ActorCell> {
+    execution_host::settle_unwind(
+      || mailbox.close(),
+      || execution_host::ignore_unwind(|| self.close_and_stop_function_refs_of(actor)),
+    )
   }
 
   /// Lets a router head that has started go on without a registered parent, and frees
@@ -2849,7 +2859,7 @@ impl SharedTables {
     // Keep `orphaned_stopping` pruning unwind-safe once `claim_inactive` succeeds.
     let active_guard = OrphanedStoppingGuard { shared: self, key: child.key() };
     drop(node.take_deferred_pool());
-    let mut drain = mailbox.close();
+    let mut drain = self.close_mailbox_of_aborted(child, mailbox);
     let parent = drain.cell.as_ref().and_then(|cell| cell.parent()).unwrap_or_else(|| self.user_guardian().clone());
     let removed = if self.owns(&parent) { parent.children_hub().and_then(|hub| hub.remove_child(child)) } else { None };
     let parent_leftovers = if let Some((record, ended, leftovers)) = removed {

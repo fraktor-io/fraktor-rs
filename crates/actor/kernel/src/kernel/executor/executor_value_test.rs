@@ -11534,14 +11534,24 @@ struct WatchedFunctionRef {
 impl WatchedFunctionRef {
   /// The watcher unwinds.
   fn unwinding(system: &str) -> Self {
-    Self::new(system, || panic!("intentional watcher notification unwind"))
+    Self::new(system, Props::empty(), || panic!("intentional watcher notification unwind"))
   }
 
-  fn new(system: &str, on_told: impl Fn() + Send + Sync + 'static) -> Self {
+  /// The settings of an actor whose queue panics when a close drains it. Only the actor that the
+  /// test throws away gets them: the end of the system closes every other actor.
+  fn panicking_queue() -> Props {
+    Props::empty().with_mailbox("panicking")
+  }
+
+  fn new(system: &str, owner: Props, on_told: impl Fn() + Send + Sync + 'static) -> Self {
     let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", system)));
     let executor = Arc::new(Executor::new(root, Arc::new(ChannelBoundary::new())));
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).expect("parent");
-    let owner = executor.try_spawn_user(Props::empty(), Some("owner")).expect("owner");
+    let queues = Arc::new(mailbox_close_unwind_test::PanickingDrains);
+    let mut settings = DispatchSettings::new();
+    settings.set_mailbox_kind("panicking", MailboxKind::Custom(queues, MailboxSemantics::Unbounded));
+    executor.set_dispatch_settings(settings);
+    let owner = executor.try_spawn_user(owner, Some("owner")).expect("owner");
     executor.run_until_idle();
     let told = Arc::new(AtomicBool::new(false));
     let told_by_handler = Arc::clone(&told);
@@ -11555,12 +11565,10 @@ impl WatchedFunctionRef {
   }
 
   /// A child of `parent` that has not started, and holds the function reference.
-  fn unstarted_child(&self) -> ActorRef {
+  fn unstarted_child(&self, props: Props) -> ActorRef {
     let strategy = SupervisorStrategy::default_strategy();
-    let child = self
-      .executor
-      .try_spawn_child_from_weak(&self.parent, Props::empty(), Some("child"), strategy)
-      .expect("unstarted child");
+    let child =
+      self.executor.try_spawn_child_from_weak(&self.parent, props, Some("child"), strategy).expect("unstarted child");
     // An unstarted child cannot register a function reference itself, so its table gets one here.
     let children = child.actor_node().expect("node").children();
     assert!(children.add_function_ref(self.watched.clone()).is_ok(), "the table takes the function reference");
@@ -11593,7 +11601,7 @@ fn abort_rejected_router_head_closes_the_mailbox_when_a_watcher_unwinds() {
 #[test]
 fn abort_unstarted_child_closes_the_mailbox_when_a_watcher_unwinds() {
   let fixture = WatchedFunctionRef::unwinding("UnstartedChildWatcherUnwind");
-  let child = fixture.unstarted_child();
+  let child = fixture.unstarted_child(Props::empty());
   fixture.assert_abort_closes_mailbox(&child, |executor, child| {
     executor.abort_unstarted_child(child);
   });
