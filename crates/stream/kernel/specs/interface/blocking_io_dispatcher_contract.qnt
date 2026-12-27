@@ -316,4 +316,15 @@ module blocking_io_dispatcher_contract {
   run mutantBlocksDownstreamTest = init
     .then(mutantBlocksDownstream)
     .expect(not(blockingReadStillEmits) and not(invariant))
+
+  // fraktor-added: the trace has used up its runs, and the last run stays as it was observed.
+  run restsAfterTheLastRunTest = init
+    .then(runDefault(FileSource))
+    .then(runOverridden(FileSource))
+    .then(runDefault(FileSink))
+    .then(runOverridden(FileSink))
+    .then(runDefault(OutputStreamSink))
+    .then(runBlockingIsolation)
+    .then(idle)
+    .expect(state.runs == MAX_RUNS and state.pool == BlockingIoPool and state.emittedWhileBlocked and invariant)
 }

@@ -31,7 +31,7 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
+  mbt_support_test::{assert_rejects_mutants, replay_cached_runs, replay_mbt, Mutant},
   port_user::{Act, PortUser},
 };
 
@@ -56,6 +56,8 @@ const RUNS: &[(&str, usize)] = &[
   ("cancellationLeavesTheOtherWayTest", 4),
   ("signalAfterBothWaysEndedTest", 4),
   ("waysEndBeforeTheSignalIsHeardTest", 4),
+  ("restsAfterTheSignalIsHeardTest", 5),
+  ("restsAfterALateSignalTest", 5),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
@@ -245,6 +247,8 @@ impl Switched {
       | "SwitchShutsDown" => self.switch.shutdown(),
       | "SwitchAborts" => self.switch.abort(StreamError::from_message("the switch aborted")),
       | "StageHears" => assert_eq!(self.interpreter.run_async_inputs(1, EVENTS), 1, "the signal is on its way"),
+      // Both ways have ended: nobody acts, and the graph only settles before the state is compared again.
+      | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
     self.settle();
@@ -313,6 +317,13 @@ impl State<Switched> for Seen {
 fn kill_switch_bidi_replays_the_runs() {
   replay_mbt(SPEC, RUNS, Switched::single);
   replay_mbt(SPEC, RUNS, Switched::shared);
+}
+
+/// The same from the cached traces, which need no quint, so that a plain `cargo test` notices a divergence.
+#[test]
+fn kill_switch_bidi_follows_the_cached_runs() {
+  replay_cached_runs("kill_switch_bidi_contract", RUNS, Switched::single);
+  replay_cached_runs("kill_switch_bidi_contract", RUNS, Switched::shared);
 }
 
 #[test]

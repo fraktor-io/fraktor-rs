@@ -55,7 +55,7 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
-use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_mbt};
+use crate::mbt_support_test::{assert_rejects_run_mutants, pick, replay_cached_runs, replay_mbt};
 
 const SPEC: &str = "specs/interface/blocking_io_dispatcher_contract.qnt";
 const CUSTOM_IO_DISPATCHER: &str = "custom-blocking-io-dispatcher";
@@ -68,6 +68,7 @@ const POSITIVE_RUNS: &[(&str, usize)] = &[
   ("inputStreamIsolationAndOverrideTest", 3),
   ("outputStreamAndUnfoldResourceDefaultTest", 5),
   ("customAliasRedirectsIoDispatcherTest", 5),
+  ("restsAfterTheLastRunTest", 8),
 ];
 
 const MUTANT_RUNS: &[(&str, &str)] = &[
@@ -535,6 +536,8 @@ impl ReplayDriver for BlockingIoDriver {
       | "MutantIgnoresAlias" => {
         self.execute_operator(Operator::OutputStreamSink, false, false);
       },
+      // The trace has used up its runs: nothing runs, and the last observation is compared again.
+      | "Idle" => {},
       | other => panic!("unknown action `{other}`"),
     }
     Ok(())
@@ -567,6 +570,12 @@ impl State<BlockingIoDriver> for Observation {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn blocking_io_dispatcher_replays_all_runs() {
   replay_mbt(SPEC, POSITIVE_RUNS, BlockingIoDriver::default);
+}
+
+/// The same from the cached traces, which need no quint, so that a plain `cargo test` notices a divergence.
+#[test]
+fn blocking_io_dispatcher_follows_the_cached_runs() {
+  replay_cached_runs("blocking_io_dispatcher_contract", POSITIVE_RUNS, BlockingIoDriver::default);
 }
 
 #[test]

@@ -248,4 +248,14 @@ module kill_switch_bidi_contract {
   run waysEndBeforeTheSignalIsHeardTest = init
     .then(switchAborts).then(upLeaves).then(downCompletes)
     .expect(not(state.pending) and state.seen.down.receiver == Completed and invariant)
+
+  // fraktor-added: the stage has heard the signal and is gone, and nothing changes any more.
+  run restsAfterTheSignalIsHeardTest = init
+    .then(downGives).then(switchShutsDown).then(stageHears).then(idle)
+    .expect(state.seen.down.receiver == Completed and state.seen.up.receiver == Completed and invariant)
+
+  // fraktor-added: both ways ended for themselves, and a later signal changes nothing any more.
+  run restsAfterALateSignalTest = init
+    .then(downFails).then(upCompletes).then(switchAborts).then(idle)
+    .expect(state.seen.down.receiver == Failed and state.seen.up.receiver == Completed and invariant)
 }

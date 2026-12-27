@@ -141,4 +141,24 @@ module unfold_resource_detached_cleanup_contract {
   // Witness for BugDropDiscardsClose (no intermediate expect so mutant runs through drop).
   run cancelAndSystemDropWitnessTest =
     init.then(createResource).then(startRead).then(cancelWhileReading).then(dropSystemWhileReading)
+
+  // The stage has stopped and the read is over after the wake: nothing changes any more.
+  run restsAfterTheWakeTest =
+    init
+      .then(createResource)
+      .then(startRead)
+      .then(cancelWhileReading)
+      .then(wakeReadUnderLock)
+      .then(idle)
+      .expect(invariant and s.closeRan and not(s.readPending))
+
+  // The stage has stopped and the read is over after the drop: nothing changes any more.
+  run restsAfterTheSystemDropTest =
+    init
+      .then(createResource)
+      .then(startRead)
+      .then(cancelWhileReading)
+      .then(dropSystemWhileReading)
+      .then(idle)
+      .expect(invariant and s.closeRan and not(s.readPending))
 }
