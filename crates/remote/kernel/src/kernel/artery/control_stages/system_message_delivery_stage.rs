@@ -20,12 +20,15 @@
 #[path = "system_message_delivery_stage_test.rs"]
 mod tests;
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, format, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::sync::{Arc, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_remote_kernel_domain::{artery_control_stage::delivery_expired, system_message::ReplyKind};
+use fraktor_remote_kernel_domain::{
+  artery_control_stage::{delivery_expired, route_unsequenced, UnsequencedRoute},
+  system_message::{DeliveryWindow, ReplyKind},
+};
 use fraktor_stream_kernel::{
   async_time::{SharedClock, StageTimers, TimerHandler, TimerKey},
   kernel::{
@@ -37,11 +40,15 @@ use fraktor_stream_kernel::{
   },
 };
 
-use super::handles::{ControlMessageObserver, ControlMessageSubject};
+use super::{
+  handles::{ControlMessageObserver, ControlMessageSubject},
+  DeliveryContext, DeliveryInput,
+};
 use crate::kernel::{
+  handshake::OutboundItem,
   sync::LockCell,
   system_message::{
-    delivery::{SystemMessageDelivery, TakeOutcome},
+    delivery::{DeliveryItem, SystemMessageDelivery, TakeOutcome},
     SystemMessageEnvelope, SystemMessageReply,
   },
 };
@@ -49,39 +56,30 @@ use crate::kernel::{
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-type Quarantine<M> = dyn Fn(Vec<M>) + Send + Sync;
+type Out<M> = OutboundItem<DeliveryItem<M>>;
 
-/// Sequences reliable messages and resends the unacknowledged prefix on the materializer clock.
+/// Sequences reliable messages and resends the unacknowledged prefix on the materializer clock. Handshake
+/// requests and other messages without a number pass through.
 pub struct SystemMessageDeliveryStage<M> {
-  peer: u64,
   capacity: u64,
   interval: Duration,
   give_up: Duration,
   subject: ControlMessageSubject<SystemMessageReply>,
-  quarantine: Arc<Quarantine<M>>,
+  context: Arc<dyn DeliveryContext<M>>,
 }
 
 impl<M> SystemMessageDeliveryStage<M> {
-  /// Binds one peer incarnation to its reply subject, delivery window, resend interval and timeout.
-  /// On overflow or a stop with pending messages, `quarantine` receives the payloads for dead
-  /// letters.
+  /// Binds the association behind `context` to its reply subject, delivery window, resend interval and
+  /// timeout.
   #[must_use]
-  pub fn new(
-    peer: u64,
+  pub const fn new(
     capacity: u64,
     interval: Duration,
     give_up: Duration,
     subject: ControlMessageSubject<SystemMessageReply>,
-    quarantine: impl Fn(Vec<M>) + Send + Sync + 'static,
+    context: Arc<dyn DeliveryContext<M>>,
   ) -> Self {
-    Self {
-      peer,
-      capacity,
-      interval,
-      give_up,
-      subject,
-      quarantine: Arc::from(Box::new(quarantine) as Box<Quarantine<M>>),
-    }
+    Self { capacity, interval, give_up, subject, context }
   }
 }
 
@@ -93,17 +91,24 @@ struct State<M> {
 
 // The payload destructor is foreign code, so each step frees what it lets go of after its section.
 impl<M> State<M> {
+  /// Runs `step` in one section, and returns its result with the payloads for the dead letters.
+  fn step<R>(
+    cell: &LockCell<Self>,
+    step: impl FnOnce(&mut SystemMessageDelivery<Arc<M>>, &mut Vec<DeliveryItem<Arc<M>>>) -> R,
+  ) -> (R, Vec<Arc<M>>) {
+    let mut released = Vec::new();
+    cell.with(|s| (step(&mut s.delivery, &mut released), s.delivery.take_dead_letters()))
+  }
+
   /// Applies `reply` and returns whether the window is empty and whether the stage stopped.
   fn apply_reply(cell: &LockCell<Self>, reply: SystemMessageReply, now: i64) -> (bool, bool) {
     let mut released = Vec::new();
     cell.with(|s| {
       let d = &mut s.delivery;
-      if d.defer_reply(reply) {
-        if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(d.window().highest()) {
-          s.last_ack = now;
-        }
-        d.apply_reply_into(&mut released);
+      if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(d.window().highest()) {
+        s.last_ack = now;
       }
+      d.apply_admitted_into(reply, &mut released);
       (d.window().is_empty(), d.phase().is_stopped())
     })
   }
@@ -116,15 +121,6 @@ impl<M> State<M> {
       s.delivery.phase().is_stopped()
     })
   }
-
-  /// Stops the delivery and returns the payloads for the dead letters.
-  fn stop(cell: &LockCell<Self>) -> Vec<Arc<M>> {
-    let mut released = Vec::new();
-    cell.with(|s| {
-      s.delivery.stop_into(&mut released);
-      s.delivery.take_dead_letters()
-    })
-  }
 }
 
 struct Handler<M> {
@@ -132,7 +128,7 @@ struct Handler<M> {
   timers: StageTimers,
   interval: Duration,
   give_up: Duration,
-  quarantine: Arc<Quarantine<M>>,
+  context: Arc<dyn DeliveryContext<M>>,
 }
 
 impl<M: Send + Sync + Clone + 'static> Handler<M> {
@@ -151,19 +147,35 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     Ok(())
   }
 
-  fn emit(cx: &mut StageContext<'_>, envelope: SystemMessageEnvelope<Arc<M>>) -> Result<(), StreamError> {
-    let copied = SystemMessageEnvelope::new(envelope.seq_no(), envelope.payload().as_ref().clone());
-    cx.push(OUT, copied).map_err(StreamError::from_protocol)
+  // The retained payload stays with the stage, so the outlet gets a copy.
+  fn emit(cx: &mut StageContext<'_>, item: DeliveryItem<Arc<M>>) -> Result<(), StreamError> {
+    let copied = match item {
+      | DeliveryItem::Sequenced(envelope) => {
+        DeliveryItem::Sequenced(SystemMessageEnvelope::new(envelope.seq_no(), envelope.payload().as_ref().clone()))
+      },
+      | DeliveryItem::Unsequenced(message) => DeliveryItem::Unsequenced(message.as_ref().clone()),
+    };
+    cx.push::<Out<M>>(OUT, OutboundItem::User(copied)).map_err(StreamError::from_protocol)
   }
 
   fn try_resend(&self, cx: &mut StageContext<'_>) -> Result<bool, StreamError> {
     if cx.is_available_out(OUT) {
-      if let Some(envelope) = self.state.with(|s| s.delivery.resend()) {
-        Self::emit(cx, envelope)?;
+      let current = self.context.association().incarnation();
+      let (item, pending) = State::step(&self.state, |d, released| d.resend_into(current, released));
+      self.bury(pending);
+      if let Some(item) = item {
+        Self::emit(cx, item)?;
         return Ok(true);
       }
     }
     Ok(false)
+  }
+
+  /// Hands messages without a chance of an acknowledgement to the dead letters.
+  fn bury(&self, pending: Vec<Arc<M>>) {
+    for message in pending {
+      self.context.dead_letter(message.as_ref().clone());
+    }
   }
 
   fn reply(&self, cx: &mut StageContext<'_>, reply: Option<SystemMessageReply>) {
@@ -178,12 +190,6 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     }
     if stopped {
       cx.complete_stage();
-    }
-  }
-
-  fn discard(&self, pending: Vec<Arc<M>>) {
-    if !pending.is_empty() {
-      (self.quarantine)(pending.into_iter().map(|m| m.as_ref().clone()).collect());
     }
   }
 
@@ -205,9 +211,17 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
       replies.reply(cx, reply);
       Ok(())
     });
+    let context = make().context;
     let observer: ControlMessageObserver<SystemMessageReply> =
-      Arc::from(Box::new(move |reply: Option<&SystemMessageReply>| callback.invoke(reply.copied()))
-        as Box<dyn Fn(Option<&SystemMessageReply>) + Send + Sync>);
+      Arc::from(Box::new(move |reply: Option<&SystemMessageReply>| {
+        // The peer is compared when the reply arrives (SystemMessageDelivery.scala:112-116,162-168).
+        let current = |r: &SystemMessageReply| {
+          context.association().peer_uid().is_some_and(|peer| DeliveryWindow::is_reply_uid_valid(peer, r.uid()))
+        };
+        if reply.is_none_or(current) {
+          callback.invoke(reply.copied());
+        }
+      }) as Box<dyn Fn(Option<&SystemMessageReply>) + Send + Sync>);
     let start = subject.clone();
     let registration = observer.clone();
     logic.set_pre_start(move |_| {
@@ -217,16 +231,25 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     let stop = make();
     logic.set_post_stop(move || {
       stop.timers.release();
+      let (_, pending) = State::step(&stop.state, |d, released| d.stop_into(released));
+      let count = pending.len();
+      stop.bury(pending);
+      if count > 0 {
+        stop.context.quarantine(&format!("SystemMessageDelivery stopped with [{count}] pending system messages."));
+      }
       subject.detach(observer);
-      stop.discard(State::stop(&stop.state));
     });
   }
 }
 
-impl<M: Send + Sync + Clone + 'static> InHandler for Handler<M> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let payload = Arc::new(cx.grab::<M>(IN)?);
+impl<M: Send + Sync + Clone + 'static> Handler<M> {
+  /// Numbers and sends a message that needs an acknowledgement (SystemMessageDelivery.scala:246-273).
+  fn push_system(&self, cx: &mut StageContext<'_>, message: M) -> Result<(), StreamError> {
+    let payload = Arc::new(message);
     if !self.state.with(|s| s.delivery.window().is_full()) {
+      let current = self.context.association().incarnation();
+      let ((), pending) = State::step(&self.state, |d, released| d.observe_incarnation_into(current, released));
+      self.bury(pending);
       self.check_deadline()?;
     }
     let now = self.timers.now_nanos();
@@ -240,21 +263,60 @@ impl<M: Send + Sync + Clone + 'static> InHandler for Handler<M> {
     });
     match outcome {
       | TakeOutcome::OverflowQuarantined => {
-        self.discard(self.state.with(|s| s.delivery.take_dead_letters()));
+        let capacity = self.state.with(|s| s.delivery.window().capacity());
+        self.context.quarantine(&format!("System message delivery buffer overflow, size [{capacity}]"));
+        self.bury(self.state.with(|s| s.delivery.take_dead_letters()));
         cx.pull(IN).map_err(StreamError::from_protocol)
       },
       | TakeOutcome::Sent(envelope) => {
         self.timers.schedule_once(TimerKey::STAGE, self.interval);
-        Self::emit(cx, envelope)
+        Self::emit(cx, DeliveryItem::Sequenced(envelope))
       },
       | TakeOutcome::Buffered(_) => {
         self.timers.schedule_once(TimerKey::STAGE, self.interval);
-        self.try_resend(cx)?;
-        Ok(())
+        self.try_resend(cx).map(drop)
       },
       | TakeOutcome::Expired | TakeOutcome::ClearHandled { .. } => {
         Err(StreamError::from_message("system delivery window closed"))
       },
+    }
+  }
+
+  /// Passes a message that needs no acknowledgement (SystemMessageDelivery.scala:284-291).
+  fn push_other(&self, cx: &mut StageContext<'_>, message: M) -> Result<(), StreamError> {
+    let resending = self.state.with(|s| s.delivery.is_resending());
+    if route_unsequenced(false, cx.is_available_out(OUT), resending) == UnsequencedRoute::Push {
+      let item = OutboundItem::User(DeliveryItem::Unsequenced(message));
+      return cx.push::<Out<M>>(OUT, item).map_err(StreamError::from_protocol);
+    }
+    let message = Arc::new(message);
+    self.state.with(|s| s.delivery.queue_unsequenced(message));
+    self.try_resend(cx).map(drop)
+  }
+
+  /// Consumes a clear notice. The pending messages go to the dead letters, and nobody is quarantined
+  /// (SystemMessageDelivery.scala:278-283,302-316).
+  fn clear(&self, cx: &mut StageContext<'_>, notice: u32) -> Result<(), StreamError> {
+    let current = self.context.association().incarnation();
+    let (_, pending) = State::step(&self.state, |d, released| d.clear_into(notice, current, released));
+    self.bury(pending);
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+}
+
+impl<M: Send + Sync + Clone + 'static> InHandler for Handler<M> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    match cx.grab::<OutboundItem<DeliveryInput<M>>>(IN)? {
+      | OutboundItem::HandshakeReq(request) => {
+        let resending = self.state.with(|s| s.delivery.is_resending());
+        if route_unsequenced(true, cx.is_available_out(OUT), resending) == UnsequencedRoute::Push {
+          cx.push::<Out<M>>(OUT, OutboundItem::HandshakeReq(request)).map_err(StreamError::from_protocol)?;
+        }
+        Ok(())
+      },
+      | OutboundItem::User(DeliveryInput::System(message)) => self.push_system(cx, message),
+      | OutboundItem::User(DeliveryInput::Clear(notice)) => self.clear(cx, notice),
+      | OutboundItem::User(DeliveryInput::Other(message)) => self.push_other(cx, message),
     }
   }
 
@@ -305,7 +367,7 @@ impl<M: Send + Sync + Clone + 'static> FlowStage for SystemMessageDeliveryStage<
     };
     let timers = registry.stage_timers(id);
     let state = State {
-      delivery: SystemMessageDelivery::new(Some(self.peer), self.capacity, 0, u32::MAX),
+      delivery: SystemMessageDelivery::new(None, self.capacity, 0, u32::MAX),
       attached: false,
       last_ack: timers.now_nanos(),
     };
@@ -315,7 +377,7 @@ impl<M: Send + Sync + Clone + 'static> FlowStage for SystemMessageDeliveryStage<
       timers: timers.clone(),
       interval: self.interval,
       give_up: self.give_up,
-      quarantine: self.quarantine.clone(),
+      context: self.context.clone(),
     };
     logic.set_label("SystemMessageDelivery");
     logic.set_in_handler(0, Box::new(make()));
@@ -327,6 +389,6 @@ impl<M: Send + Sync + Clone + 'static> FlowStage for SystemMessageDeliveryStage<
 }
 
 impl<M: Send + Sync + Clone + 'static> TypedFlowStage for SystemMessageDeliveryStage<M> {
-  type In = M;
-  type Out = SystemMessageEnvelope<M>;
+  type In = OutboundItem<DeliveryInput<M>>;
+  type Out = Out<M>;
 }

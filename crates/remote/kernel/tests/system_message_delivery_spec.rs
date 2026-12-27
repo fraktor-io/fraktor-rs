@@ -21,7 +21,7 @@ use std::{collections::VecDeque, time::Duration};
 
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
-  delivery::{QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
+  delivery::{DeliveryItem, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
   SystemMessageEnvelope, SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
@@ -159,7 +159,7 @@ impl DeliveryHarness {
   }
 
   fn drain_resends(&mut self) {
-    while let Some(env) = self.delivery.resend() {
+    while let Some(DeliveryItem::Sequenced(env)) = self.delivery.resend() {
       self.transmit_to_acker(env);
     }
   }
@@ -426,7 +426,7 @@ fn deliver_all_during_stress_and_random_dropping() {
       break;
     }
     delivery.resend_tick();
-    while let Some(env) = delivery.resend() {
+    while let Some(DeliveryItem::Sequenced(env)) = delivery.resend() {
       forward_with_random_drop(env, &mut acker, &mut rng, &mut delivered, &mut wire_replies);
     }
   }
@@ -481,7 +481,7 @@ fn deliver_all_during_throttling_and_random_dropping() {
 
     let mut resent_this_tick = 0usize;
     while resent_this_tick < BURST_LIMIT {
-      let Some(env) = delivery.resend() else {
+      let Some(DeliveryItem::Sequenced(env)) = delivery.resend() else {
         break;
       };
       resent_this_tick += 1;
@@ -564,7 +564,7 @@ fn a_resend_that_notices_a_new_incarnation_sends_the_message_it_took() {
   assert!(delivery.resend_tick());
   assert!(delivery.complete_handshake(ADDRESS_B_UID + 1));
 
-  let resent = delivery.resend().expect("the message taken from the queue");
+  let Some(DeliveryItem::Sequenced(resent)) = delivery.resend() else { panic!("the message taken from the queue") };
   assert_eq!((resent.seq_no(), resent.payload().as_str()), (SeqNo::new(1), "m1"));
   assert_eq!(delivery.dead_letters(), &["m1", "m2"]);
   assert!(delivery.unacknowledged().is_empty());

@@ -80,7 +80,7 @@ impl Fixture {
   fn new() -> Self {
     let held = Arc::new(AtomicBool::new(false));
     let freed = Arc::new(LockCell::new(SpinLockFactory.new_lock(), Vec::new()));
-    let state = State { delivery: SystemMessageDelivery::new(Some(9), 2, 0, u32::MAX), attached: true, last_ack: 0 };
+    let state = State { delivery: SystemMessageDelivery::new(None, 2, 0, u32::MAX), attached: true, last_ack: 0 };
     let lock = WatchedLock { lock: SpinLockFactory.new_lock(), held: held.clone() };
     let state = LockCell::new(Box::new(lock), state);
     for _ in 0..2 {
@@ -132,8 +132,32 @@ fn upstream_finish_frees_acknowledged_resend_copies_outside_the_lock() {
 fn stop_frees_acknowledged_resend_copies_outside_the_lock() {
   let f = Fixture::new().queue_resend();
   State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
-  let pending = State::stop(&f.state);
+  let (_, pending) = State::step(&f.state, |d, released| d.stop_into(released));
   assert_eq!((pending.len(), f.freed()), (1, [false].into()));
   drop(pending);
   assert_eq!(f.freed(), [false, false]);
+}
+
+#[test]
+fn a_new_incarnation_frees_queued_copies_outside_the_lock() {
+  let f = Fixture::new().queue_resend();
+  State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
+  let ((), pending) = State::step(&f.state, |d, released| d.observe_incarnation_into(2, released));
+  assert_eq!((pending.len(), f.freed()), (1, [false].into()));
+}
+
+#[test]
+fn a_resend_for_a_new_incarnation_frees_queued_copies_outside_the_lock() {
+  let f = Fixture::new().queue_resend();
+  State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(2)), 1);
+  let (taken, pending) = State::step(&f.state, |d, released| d.resend_into(2, released));
+  assert_eq!((taken.is_some(), pending.len(), f.freed()), (true, 0, [false].into()));
+}
+
+#[test]
+fn a_clear_notice_frees_queued_copies_outside_the_lock() {
+  let f = Fixture::new().queue_resend();
+  State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
+  let (cleared, pending) = State::step(&f.state, |d, released| d.clear_into(1, 1, released));
+  assert_eq!((cleared, pending.len(), f.freed()), (true, 1, [false].into()));
 }

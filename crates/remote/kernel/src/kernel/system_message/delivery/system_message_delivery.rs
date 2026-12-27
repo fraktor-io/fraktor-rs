@@ -24,11 +24,12 @@ use alloc::{
 use core::mem;
 
 use fraktor_remote_kernel_domain::{
+  artery_control_stage::{incarnation_step, IncarnationStep},
   association_state::AssociationIncarnation,
   system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo},
 };
 
-use super::{AdmittedReply, DeliveryDecision, QueuedControl, SendRefusal, TakeOutcome};
+use super::{AdmittedReply, DeliveryDecision, DeliveryItem, QueuedControl, SendRefusal, TakeOutcome};
 use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
 
 /// Sans-IO outbound state machine for Artery reliable system-message delivery.
@@ -53,7 +54,7 @@ pub struct SystemMessageDelivery<T> {
   phase: DeliveryPhase,
   window: DeliveryWindow,
   unacknowledged: VecDeque<SystemMessageEnvelope<T>>,
-  resend_queue: VecDeque<SystemMessageEnvelope<T>>,
+  resend_queue: VecDeque<DeliveryItem<T>>,
   idle: bool,
   ack_age: u32,
   give_up_age: u32,
@@ -133,10 +134,14 @@ impl<T> SystemMessageDelivery<T> {
     &self.unacknowledged
   }
 
-  /// Next sequence number queued for resend, if a resend batch or idle-buffered send is active.
+  /// Next sequence number queued for resend, if a resend batch or idle-buffered send is active. Messages
+  /// without a number are passed over.
   #[must_use]
   pub fn retry_head(&self) -> Option<SeqNo> {
-    self.resend_queue.front().map(SystemMessageEnvelope::seq_no)
+    self.resend_queue.iter().find_map(|item| match item {
+      | DeliveryItem::Sequenced(envelope) => Some(envelope.seq_no()),
+      | DeliveryItem::Unsequenced(_) => None,
+    })
   }
 
   /// Whether the underlying control transport is currently idle.
@@ -244,11 +249,7 @@ impl<T> SystemMessageDelivery<T> {
     Some(match self.control_queue.pop_front()? {
       | QueuedControl::System(payload) => self.push_system(payload, !self.idle),
       | QueuedControl::Clear(incarnation) => {
-        let cleared = DeliveryWindow::should_clear_for_incarnation(self.incarnation, incarnation);
-        if cleared {
-          self.clear_queues();
-        }
-        TakeOutcome::ClearHandled { cleared }
+        TakeOutcome::ClearHandled { cleared: self.clear_into(incarnation, self.peer_incarnation, &mut Vec::new()) }
       },
     })
   }
@@ -263,9 +264,7 @@ impl<T> SystemMessageDelivery<T> {
       return self.overflow(payload);
     }
     self.demand = false;
-    if self.incarnation != self.peer_incarnation {
-      self.clear_queues();
-    }
+    self.observe_incarnation_into(self.peer_incarnation, &mut Vec::new());
     if self.is_deadline_expired() {
       self.discard_and_stop();
       self.decision = DeliveryDecision::Expired;
@@ -285,9 +284,42 @@ impl<T> SystemMessageDelivery<T> {
     if send_now {
       TakeOutcome::Sent(envelope)
     } else {
-      self.resend_queue.push_back(envelope);
+      self.resend_queue.push_back(DeliveryItem::Sequenced(envelope));
       TakeOutcome::Buffered(seq)
     }
+  }
+
+  /// Queues a message without a sequence number behind the resends. It needs no acknowledgement, so a
+  /// clear drops it (`SystemMessageDelivery.scala:284-291,302-309`).
+  pub(crate) fn queue_unsequenced(&mut self, payload: T) {
+    self.resend_queue.push_back(DeliveryItem::Unsequenced(payload));
+  }
+
+  /// Whether an entry waits in the resend queue.
+  pub(crate) fn is_resending(&self) -> bool {
+    !self.resend_queue.is_empty()
+  }
+
+  /// Notes the incarnation of the association before a system message is numbered. If numbers were given
+  /// out for another one, the stage is cleared (`SystemMessageDelivery.scala:246-254`).
+  pub(crate) fn observe_incarnation_into(&mut self, current: u32, released: &mut Vec<DeliveryItem<T>>) {
+    self.peer_incarnation = current;
+    match incarnation_step(self.window.highest() != SeqNo::ZERO, self.incarnation, current) {
+      | IncarnationStep::Adopt if self.incarnation != current => self.adopt_incarnation(),
+      | IncarnationStep::Keep | IncarnationStep::Adopt => {},
+      | IncarnationStep::Clear => released.extend(self.clear_queues()),
+    }
+  }
+
+  /// Handles a clear notice for `incarnation` while the association is at `current`, and returns whether
+  /// it cleared the stage (`SystemMessageDelivery.scala:278-283,302-309`).
+  pub(crate) fn clear_into(&mut self, incarnation: u32, current: u32, released: &mut Vec<DeliveryItem<T>>) -> bool {
+    self.peer_incarnation = current;
+    let clears = DeliveryWindow::should_clear_for_incarnation(self.incarnation, incarnation);
+    if clears {
+      released.extend(self.clear_queues());
+    }
+    clears
   }
 
   fn overflow(&mut self, payload: T) -> TakeOutcome<T> {
@@ -320,19 +352,24 @@ impl<T> SystemMessageDelivery<T> {
   ///
   /// Returns `None` when no reply waits.
   pub fn apply_reply(&mut self) -> Option<DeliveryDecision> {
-    self.apply_reply_into(&mut Vec::new())
+    let reply = self.waiting_replies.pop_front()?.reply();
+    Some(self.apply_admitted_into(reply, &mut Vec::new()))
   }
 
-  /// [`Self::apply_reply`] that hands the envelopes it lets go of to `released`. A caller that holds a
-  /// lock frees them after it, because the destructor of a payload is foreign code.
-  pub(crate) fn apply_reply_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> Option<DeliveryDecision> {
-    let reply = self.waiting_replies.pop_front()?.reply();
+  /// Applies a reply whose UID was checked when it arrived, and hands the envelopes it lets go of to
+  /// `released`. A caller that holds a lock frees them after it, because the destructor of a payload is
+  /// foreign code.
+  pub(crate) fn apply_admitted_into(
+    &mut self,
+    reply: SystemMessageReply,
+    released: &mut Vec<DeliveryItem<T>>,
+  ) -> DeliveryDecision {
     let before = self.window.acked();
     let highest = self.window.highest();
     let (next_window, advanced) = self.window.apply_reply(reply.seq_no());
     self.window = next_window;
     while self.unacknowledged.front().is_some_and(|env| env.seq_no().is_at_most(next_window.acked())) {
-      released.extend(self.unacknowledged.pop_front());
+      released.extend(self.unacknowledged.pop_front().map(DeliveryItem::Sequenced));
     }
     if reply.kind() == ReplyKind::Ack || reply.seq_no().is_at_most(highest) {
       self.ack_age = 0;
@@ -342,7 +379,7 @@ impl<T> SystemMessageDelivery<T> {
     if self.phase.on_reply_drained(advanced, self.window.is_empty()).is_stopped() {
       released.extend(self.stop_stage_clean());
     }
-    Some(decision)
+    decision
   }
 
   /// Handles a resend timer tick: ends delivery if expired, otherwise queues all unacknowledged envelopes.
@@ -363,25 +400,32 @@ impl<T> SystemMessageDelivery<T> {
       return true;
     }
     for env in &self.unacknowledged {
-      self.resend_queue.push_back(env.clone());
+      self.resend_queue.push_back(DeliveryItem::Sequenced(env.clone()));
     }
     true
   }
 
-  /// Emits the next envelope from the active resend queue. If the peer incarnation changed, the queues
-  /// are cleared first; the envelope taken from the queue is still sent, with its old sequence number,
-  /// although it went to the dead letters too (`tryResend`, `SystemMessageDelivery.scala:215-236`).
+  /// Emits the next entry from the active resend queue. If the peer incarnation changed, the queues
+  /// are cleared first; the entry taken from the queue is still sent, a system message
+  /// with its old sequence number although it went to the dead letters too (`tryResend`, `SystemMessageDelivery.scala:215-236`).
   ///
   /// Returns `None` while stopped, idle, or empty.
-  pub fn resend(&mut self) -> Option<SystemMessageEnvelope<T>> {
+  pub fn resend(&mut self) -> Option<DeliveryItem<T>> {
+    self.resend_into(self.peer_incarnation, &mut Vec::new())
+  }
+
+  /// [`Self::resend`] for the `current` incarnation of the association that hands the entries it lets go
+  /// of to `released`.
+  pub(crate) fn resend_into(&mut self, current: u32, released: &mut Vec<DeliveryItem<T>>) -> Option<DeliveryItem<T>> {
+    self.peer_incarnation = current;
     if !self.phase.is_running() || self.idle {
       return None;
     }
-    let envelope = self.resend_queue.pop_front()?;
-    if self.incarnation != self.peer_incarnation {
-      self.clear_queues();
+    let item = self.resend_queue.pop_front()?;
+    if self.incarnation != current {
+      released.extend(self.clear_queues());
     }
-    Some(envelope)
+    Some(item)
   }
 
   /// Marks the control transport as idle without discarding unacknowledged messages.
@@ -410,7 +454,7 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   /// [`Self::upstream_finished`] that hands the envelopes it lets go of to `released`.
-  pub(crate) fn upstream_finished_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> bool {
+  pub(crate) fn upstream_finished_into(&mut self, released: &mut Vec<DeliveryItem<T>>) -> bool {
     let Some(next_phase) = self.phase.on_upstream_finished(!self.window.is_empty()) else {
       return false;
     };
@@ -439,7 +483,7 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   /// [`Self::stop`] that hands the envelopes it lets go of to `released`.
-  pub(crate) fn stop_into(&mut self, released: &mut Vec<SystemMessageEnvelope<T>>) -> bool {
+  pub(crate) fn stop_into(&mut self, released: &mut Vec<DeliveryItem<T>>) -> bool {
     if self.phase.is_stopped() {
       return false;
     }
@@ -506,26 +550,30 @@ impl<T> SystemMessageDelivery<T> {
   }
 
   /// Routes the unacknowledged payloads to the dead letters and returns the copies queued for resend.
-  fn clear_queues(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
+  fn clear_queues(&mut self) -> VecDeque<DeliveryItem<T>> {
     for env in self.unacknowledged.drain(..) {
       self.dead_letters.push(env.into_payload());
     }
     let released = mem::take(&mut self.resend_queue);
     let (cleared, _discarded) = self.window.clear();
     self.window = cleared;
-    self.incarnation = self.peer_incarnation;
-    self.ack_age = 0;
-    self.decision = DeliveryDecision::None;
+    self.adopt_incarnation();
     released
   }
 
-  fn stop_stage_clean(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
+  const fn adopt_incarnation(&mut self) {
+    self.incarnation = self.peer_incarnation;
+    self.ack_age = 0;
+    self.decision = DeliveryDecision::None;
+  }
+
+  fn stop_stage_clean(&mut self) -> VecDeque<DeliveryItem<T>> {
     self.phase = DeliveryPhase::Stopped;
     self.waiting_replies.clear();
     mem::take(&mut self.resend_queue)
   }
 
-  fn discard_and_stop(&mut self) -> VecDeque<SystemMessageEnvelope<T>> {
+  fn discard_and_stop(&mut self) -> VecDeque<DeliveryItem<T>> {
     let had_pending = !self.window.is_empty();
     let released = self.clear_queues();
     self.end_control_queue();

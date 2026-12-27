@@ -42,4 +42,22 @@ inductive artery_control_stage.inbound_control_action.InboundControlAction
 | ForwardToNextStage :
   artery_control_stage.inbound_control_action.InboundControlAction
 
+/-- [fraktor_remote_kernel_domain::artery_control_stage::incarnation_step::IncarnationStep]
+    Source: 'crates/remote/kernel-domain/src/artery_control_stage/incarnation_step.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive artery_control_stage.incarnation_step.IncarnationStep where
+| Keep : artery_control_stage.incarnation_step.IncarnationStep
+| Adopt : artery_control_stage.incarnation_step.IncarnationStep
+| Clear : artery_control_stage.incarnation_step.IncarnationStep
+
+/-- [fraktor_remote_kernel_domain::artery_control_stage::unsequenced_route::UnsequencedRoute]
+    Source: 'crates/remote/kernel-domain/src/artery_control_stage/unsequenced_route.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive artery_control_stage.unsequenced_route.UnsequencedRoute where
+| Push : artery_control_stage.unsequenced_route.UnsequencedRoute
+| Queue : artery_control_stage.unsequenced_route.UnsequencedRoute
+| Discard : artery_control_stage.unsequenced_route.UnsequencedRoute
+
 end fraktor_remote_kernel_domain

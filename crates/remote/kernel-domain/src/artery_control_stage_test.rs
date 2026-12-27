@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{next_outbound_slot, route_inbound_control, InboundControlAction::*, OutboundControlPick::*};
+use super::{
+  incarnation_step, next_outbound_slot, route_inbound_control, route_unsequenced, InboundControlAction::*,
+  IncarnationStep, OutboundControlPick::*, UnsequencedRoute,
+};
 
 #[test]
 fn queued_traffic_precedes_a_fresh_offer() {
@@ -39,4 +42,28 @@ fn expiry_is_strict_and_requires_pending_messages() {
   assert!(!super::delivery_expired(true, 5, 5));
   assert!(super::delivery_expired(true, 6, 5));
   assert!(!super::delivery_expired(false, i64::MAX, 0));
+}
+
+#[test]
+fn a_handshake_request_overtakes_the_queue_but_never_waits() {
+  for resending in [true, false] {
+    assert_eq!(route_unsequenced(true, true, resending), UnsequencedRoute::Push);
+    assert_eq!(route_unsequenced(true, false, resending), UnsequencedRoute::Discard);
+  }
+}
+
+#[test]
+fn other_unsequenced_messages_keep_their_place() {
+  assert_eq!(route_unsequenced(false, true, false), UnsequencedRoute::Push);
+  for (available, resending) in [(true, true), (false, true), (false, false)] {
+    assert_eq!(route_unsequenced(false, available, resending), UnsequencedRoute::Queue);
+  }
+}
+
+#[test]
+fn only_a_used_numbering_is_cleared_for_another_incarnation() {
+  assert_eq!(incarnation_step(true, 1, 2), IncarnationStep::Clear);
+  assert_eq!(incarnation_step(true, 2, 1), IncarnationStep::Clear);
+  assert_eq!(incarnation_step(true, 2, 2), IncarnationStep::Keep);
+  assert_eq!(incarnation_step(false, 1, 2), IncarnationStep::Adopt);
 }

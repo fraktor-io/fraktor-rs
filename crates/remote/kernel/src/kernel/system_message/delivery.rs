@@ -18,6 +18,7 @@
 
 mod admitted_reply;
 mod delivery_decision;
+mod delivery_item;
 mod queued_control;
 mod send_refusal;
 mod system_message_delivery;
@@ -25,6 +26,7 @@ mod take_outcome;
 
 pub use admitted_reply::AdmittedReply;
 pub use delivery_decision::DeliveryDecision;
+pub use delivery_item::DeliveryItem;
 pub use queued_control::QueuedControl;
 pub use send_refusal::SendRefusal;
 pub use system_message_delivery::SystemMessageDelivery;
