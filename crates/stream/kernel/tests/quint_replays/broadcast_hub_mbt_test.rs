@@ -168,3 +168,11 @@ fn broadcast_hub_rejects_each_broken_hub() {
   ];
   assert_rejects_run_mutants(SPEC, &defects, || Harness::new(0, 1));
 }
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+#[should_panic(expected = "bugForgetsThePendingTest step 3 producerFails.for0: expected 1, got 2")]
+fn broadcast_hub_rejects_the_wrong_consumer_at_the_same_step() {
+  let wrong_field = [("bugForgetsThePendingTest", "step 3 producerFails.for1: expected 1, got 2")];
+  assert_rejects_run_mutants(SPEC, &wrong_field, || Harness::new(0, 1));
+}

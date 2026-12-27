@@ -244,6 +244,14 @@ fn partition_hub_rejects_each_broken_hub() {
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+#[should_panic(expected = "bugHidesTheQueueSizesTest step 11 producerGives.sizes: expected [0,0], got [1,0]")]
+fn partition_hub_rejects_consumer_ids_in_place_of_queue_sizes_at_the_same_step() {
+  let wrong_field = [("bugHidesTheQueueSizesTest", "step 11 producerGives.ids: expected [0,0], got [1,0]")];
+  assert_rejects_run_mutants(SPEC, &wrong_field, || Harness::new(0, 1));
+}
+
+#[test]
 fn partition_hub_cached_itf_positive_negative_and_transitive_tamper_checks() {
   // 1. All 16 positive runs replay in cached mode with zero `quint` spawn.
   replay_cached_runs(CACHE_PREFIX, &POSITIVE_RUNS, || Harness::new(0, 1));
