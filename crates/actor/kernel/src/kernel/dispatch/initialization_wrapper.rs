@@ -21,6 +21,8 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use core::iter;
 
+use fraktor_actor_kernel_domain::supervision::InitializationWrapperKind;
+
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::error::ActorInitializationError;
@@ -74,9 +76,15 @@ impl InitializationWrapper {
     ActorInitializationError::from_parts(Some(actor.clone()), message, cause)
   }
 
-  /// Returns whether the wrapper was raised around what the start of the actor threw.
-  pub(crate) const fn wraps_start(self) -> bool {
-    matches!(self, Self::Creation | Self::CellCreation)
+  /// Converts this wrapper into its pure domain representation.
+  pub(crate) const fn to_domain(self) -> InitializationWrapperKind {
+    match self {
+      | Self::Creation => InitializationWrapperKind::Creation,
+      | Self::CellCreation => InitializationWrapperKind::CellCreation,
+      | Self::Whole => InitializationWrapperKind::Whole,
+      | Self::Nameless => InitializationWrapperKind::Nameless,
+      | Self::Raised => InitializationWrapperKind::Raised,
+    }
   }
 
   /// Returns the text of a failure with `message` that names the actor at `origin`.

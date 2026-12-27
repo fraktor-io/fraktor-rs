@@ -17,3 +17,9 @@ import SupervisionDecision
 #print axioms SupervisionDecision.Proofs.post_restart_default_stops_and_ignores_spawn_strategy
 #print axioms SupervisionDecision.Proofs.post_restart_retry_refusal_stops_and_counts
 #print axioms SupervisionDecision.Proofs.refutes_default_restarts_death_pact_mutant
+#print axioms SupervisionDecision.Proofs.logged_message_is_log_message
+#print axioms SupervisionDecision.Proofs.wraps_start_iff
+#print axioms SupervisionDecision.Proofs.logged_value_is_thrown_iff
+#print axioms SupervisionDecision.Proofs.logged_value_is_never_missing
+#print axioms SupervisionDecision.Proofs.refutes_log_message_of_any_kind_mutant
+#print axioms SupervisionDecision.Proofs.refutes_log_message_of_failure_mutant

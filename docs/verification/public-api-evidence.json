@@ -5328,7 +5328,11 @@
       "tools/lean/product/SupervisionDecision/Proofs.lean#resolve_with_permission_refines",
       "tools/lean/product/SupervisionDecision/Proofs.lean#only_local_decisions_publish",
       "tools/lean/product/SupervisionDecision/Proofs.lean#strategy_select_refines",
-      "tools/lean/product/SupervisionDecision/Proofs.lean#post_restart_never_uses_spawn_strategy"
+      "tools/lean/product/SupervisionDecision/Proofs.lean#post_restart_never_uses_spawn_strategy",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#logged_message_is_log_message",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#wraps_start_iff",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#logged_value_is_thrown_iff",
+      "tools/lean/product/SupervisionDecision/Proofs.lean#logged_value_is_never_missing"
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt#invI3DefaultStopsDeathPact",
