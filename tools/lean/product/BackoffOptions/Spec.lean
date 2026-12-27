@@ -1,47 +1,30 @@
-import Mathlib.Algebra.Order.Field.Rat
+import BackoffFactorRange.Spec
 
-/-! When the options of a backoff supervisor are accepted, written from Apache Pekko v2.0.0
-`actor/src/main/scala/org/apache/pekko/pattern/BackoffOptions.scala` (#3040). `props` of
-`BackoffOnStopOptionsImpl` and of `BackoffOnFailureOptionsImpl` make the same checks:
+/-! When the options of a backoff supervisor are accepted, translated from
+`crates/actor/kernel/specs/interface/backoff_options_contract.qnt` (#3040):
 
-| `BackoffOptions.scala` | here |
+| `backoff_options_contract.qnt` | here |
 |---|---|
-| `:452-453` `ManualReset`, `AutoReset` | `Reset` |
-| `:361`, `:415` `reset.getOrElse(AutoReset(minBackoff))` | `Options.backoffReset` |
-| `:381`, `:428` `minBackoff > Duration.Zero` | `Options.MinPositive` |
-| `:382`, `:429` `maxBackoff >= minBackoff` | `Options.MaxNotBelowMin` |
-| `:383`, `:430` `0.0 <= randomFactor && randomFactor <= 1.0` | `Options.FactorInRange` |
-| `:384-388`, `:431-435` `minBackoff <= resetBackoff && resetBackoff <= maxBackoff` | `Options.ResetInRange` |
+| `BackoffReset` | `Reset` |
+| `Options`, without `builder`, on which `built` does not depend | `Options` |
+| `backoffReset` | `Options.backoffReset` |
+| `built`: `o.minBackoff > 0` | `Options.MinPositive` |
+| `built`: `o.maxBackoff >= o.minBackoff` | `Options.MaxNotBelowMin` |
+| `built`: `isInUnitInterval(o.randomFactor)` | `Options.FactorInRange` |
+| `resetHolds` | `Options.ResetInRange` |
+| `Outcome`, `Rule` | `Outcome` |
+| the invariant `refusalNamesTheFirstBrokenRule` | `Outcome.IsOf` of the four refusals |
+| the invariants `acceptedOptionsBreakNoRule` and `acceptedResetIsTheConfiguredOne` | `Outcome.IsOf` of `accepted` |
+| `mutantChecksFactorFirst` | `mutantChecksFactorFirst` |
+| `mutantDefaultsToManualReset` | `mutantDefaultsToManualReset` |
+| `mutantIgnoresResetBounds` | `mutantIgnoresResetBounds` |
 
-A `require` throws at the first condition that does not hold, so a later one is reported only when
-all earlier ones hold. Durations are counts of nanoseconds. -/
+The mutants that change the range of the factor are in `BackoffFactorRange.Spec`. Durations are
+counts of nanoseconds. -/
 
 namespace BackoffOptions.Spec
 
-/-- A number of the IEEE 754 binary64 format. -/
-inductive Double where
-  | nan
-  | infinity
-  | finite (value : ℚ)
-
-/-- The number that 64 bits stand for in the binary64 format: 1 sign bit, 11 exponent bits and 52
-fraction bits. A zero exponent marks zero and the subnormal numbers, which have no leading one and
-the scale of exponent 1. An exponent of 2047 marks the infinities and NaN. -/
-def Double.ofBits (bits : Nat) : Double :=
-  let negative := bits / 2 ^ 63 % 2 = 1
-  let exponent := bits / 2 ^ 52 % 2 ^ 11
-  let fraction := bits % 2 ^ 52
-  if exponent = 2047 then if fraction = 0 then .infinity else .nan
-  else
-    let significand := if exponent = 0 then fraction else 2 ^ 52 + fraction
-    let magnitude : ℚ := (significand * 2 ^ max exponent 1 : Nat) / 2 ^ 1075
-    .finite (if negative then -magnitude else magnitude)
-
-/-- `0.0 <= x && x <= 1.0`. Every comparison with NaN is false, and no infinity lies between. -/
-def Double.InUnitInterval : Double → Prop
-  | .nan => False
-  | .infinity => False
-  | .finite value => 0 ≤ value ∧ value ≤ 1
+open BackoffFactorRange.Spec (Double)
 
 inductive Reset where
   | manual
@@ -63,7 +46,7 @@ def MinPositive (o : Options) : Prop := 0 < o.minBackoff
 
 def MaxNotBelowMin (o : Options) : Prop := o.minBackoff ≤ o.maxBackoff
 
-def FactorInRange (o : Options) : Prop := o.randomFactor.InUnitInterval
+def FactorInRange (o : Options) : Prop := o.randomFactor.IsInUnitInterval
 
 /-- Only an automatic reset has a duration to check. -/
 def ResetInRange (o : Options) : Prop :=
@@ -72,7 +55,7 @@ def ResetInRange (o : Options) : Prop :=
 
 end Options
 
-/-- What `props` does with the options. -/
+/-- What the build of the options gives. -/
 inductive Outcome where
   | accepted (reset : Reset)
   | minBackoffRefused
@@ -80,7 +63,8 @@ inductive Outcome where
   | randomFactorRefused
   | resetBackoffRefused (resetBackoff : Nat)
 
-/-- The outcome that the order of the four `require` calls gives. -/
+/-- A refusal names a rule that is broken while every rule before it holds. Accepted options break no
+rule and have the configured reset. -/
 def Outcome.IsOf (o : Options) : Outcome → Prop
   | .minBackoffRefused => ¬o.MinPositive
   | .maxBackoffRefused => o.MinPositive ∧ ¬o.MaxNotBelowMin
@@ -92,20 +76,22 @@ def Outcome.IsOf (o : Options) : Outcome → Prop
     o.MinPositive ∧ o.MaxNotBelowMin ∧ o.FactorInRange ∧ o.ResetInRange ∧ o.backoffReset = reset
 
 open Classical in
-/-- A check that looks at the random factor before the durations. -/
-noncomputable def mutantFactorFirst (o : Options) : Outcome :=
+/-- The factor is checked before the durations. -/
+noncomputable def mutantChecksFactorFirst (o : Options) : Outcome :=
   if ¬o.FactorInRange then .randomFactorRefused
   else if ¬o.MinPositive then .minBackoffRefused
   else if ¬o.MaxNotBelowMin then .maxBackoffRefused
   else .accepted o.backoffReset
 
-/-- A default that never resets the restart count. -/
-def mutantManualDefault (o : Options) : Reset := o.reset.getD .manual
+/-- Options without a configured reset never reset the count on their own. -/
+def mutantDefaultsToManualReset (o : Options) : Reset := o.reset.getD .manual
 
-/-- A check of the factor that leaves out `1.0`, whose bits are `0x3FF0000000000000`. -/
-def mutantExclusiveOne (bits : Nat) : Bool := bits < 0x3FF0000000000000
-
-/-- A check of the factor that forgets that `-0.0` equals `0.0`. -/
-def mutantRefusesNegativeZero (bits : Nat) : Bool := bits ≤ 0x3FF0000000000000
+open Classical in
+/-- The automatic reset has no bounds. -/
+noncomputable def mutantIgnoresResetBounds (o : Options) : Outcome :=
+  if ¬o.MinPositive then .minBackoffRefused
+  else if ¬o.MaxNotBelowMin then .maxBackoffRefused
+  else if ¬o.FactorInRange then .randomFactorRefused
+  else .accepted o.backoffReset
 
 end BackoffOptions.Spec

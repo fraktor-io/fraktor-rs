@@ -232,13 +232,35 @@
     ],
     "scope": "\u9001\u308a\u624b\u3064\u304d\u306e askWithStatus \u304c\u9001\u308a\u624b\u3064\u304d\u306e ask \u3068\u540c\u3058\u958b\u59cb\u3092\u305f\u3069\u308a\u3001\u671f\u9650\u5207\u308c\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u308b\u3002"
   },
+  "backoff-factor-range": {
+    "lean": [
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#is_random_factor_refines",
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#is_exponential_backoff_factor_refines",
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#from_bits_keeps_the_bits",
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#nan_is_no_factor"
+    ],
+    "mbt": [
+      "backoff-options",
+      "circuit-breaker-factors"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/backoff_options_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt#invariant"
+    ],
+    "scope": "Tell from the 64 bits of a double whether it is a random factor, a number from 0.0 to 1.0, or an exponential backoff factor, a number from 1.0 upwards. NaN is neither (#3040)."
+  },
   "backoff-options": {
     "lean": [
       "tools/lean/product/BackoffOptions/Proofs.lean#resolve_refines",
       "tools/lean/product/BackoffOptions/Proofs.lean#outcome_unique",
-      "tools/lean/product/BackoffOptions/Proofs.lean#is_unit_factor_refines",
       "tools/lean/product/BackoffOptions/Proofs.lean#default_resets_after_the_minimum_backoff",
       "tools/lean/product/BackoffOptions/Proofs.lean#manual_reset_is_kept"
+    ],
+    "mbt": [
+      "backoff-options"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/backoff_options_contract.qnt#invariant"
     ],
     "scope": "Report the first of Pekko's four preconditions that the backoff options break, for any durations and any 64 bits of the random factor, and choose the automatic reset after the minimum backoff when no reset is configured."
   },
@@ -387,6 +409,19 @@
       "tools/lean/product/CircuitBreaker/Proofs.lean#reset_returns_to_configured"
     ],
     "scope": "\u6307\u6570\u30d0\u30c3\u30af\u30aa\u30d5\u306e\u4e0a\u9650\u3067\u306e\u6253\u3061\u6b62\u3081\u3001Open \u306e\u6b8b\u308a\u6642\u9593\u3001Closed \u306b\u623b\u3063\u305f\u3068\u304d\u306e\u8a2d\u5b9a\u5024\u3078\u306e\u5fa9\u5e30\u3092\u793a\u3059\u3002"
+  },
+  "circuit-breaker-factors": {
+    "lean": [
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#is_random_factor_refines",
+      "tools/lean/product/BackoffFactorRange/Proofs.lean#is_exponential_backoff_factor_refines"
+    ],
+    "mbt": [
+      "circuit-breaker-factors"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/circuit_breaker_factors_contract.qnt#invariant"
+    ],
+    "scope": "Refuse the exponential backoff factor below 1.0 and the random factor outside 0.0 to 1.0, NaN among them, on a lookup and on a copy of a breaker, and name the exponential backoff factor first when both are wrong (#3040)."
   },
   "circuit-breaker-machine": {
     "lean": [

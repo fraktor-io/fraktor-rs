@@ -1,0 +1,15 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/pattern/backoff_factor.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/BackoffFactorRange.lean",
+    "tools/lean/product/BackoffFactorRange/*"
+  ],
+  "axioms_file": "product/BackoffFactorRange/Axioms.lean",
+  "extract": null
+}

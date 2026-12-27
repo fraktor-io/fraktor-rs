@@ -1,5 +1,6 @@
 {
   "depends_on": [
+    "BackoffFactorRange",
     "RestartHistory"
   ],
   "rust_paths": [

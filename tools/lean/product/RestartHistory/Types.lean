@@ -789,6 +789,12 @@ inductive pattern.ask_pipe_delivery.AskPipeDelivery where
 | DeliverFailure : pattern.ask_pipe_delivery.AskPipeDelivery
 | DeliverTimeout : pattern.ask_pipe_delivery.AskPipeDelivery
 
+/-- [fraktor_actor_kernel_domain::pattern::backoff_factor::BackoffFactor]
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_factor.rs', lines 40:0-40:30
+    Visibility: public -/
+@[reducible]
+def pattern.backoff_factor.BackoffFactor := Std.U64
+
 /-- [fraktor_actor_kernel_domain::pattern::backoff_options_rejection::BackoffOptionsRejection]
     Source: 'crates/actor/kernel-domain/src/pattern/backoff_options_rejection.rs', lines 27:0-36:1
     Visibility: public -/
@@ -804,7 +810,7 @@ inductive pattern.backoff_options_rejection.BackoffOptionsRejection where
   pattern.backoff_options_rejection.BackoffOptionsRejection
 
 /-- [fraktor_actor_kernel_domain::pattern::backoff_reset_policy::BackoffResetPolicy]
-    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 39:0-44:1
+    Source: 'crates/actor/kernel-domain/src/pattern/backoff_reset_policy.rs', lines 32:0-37:1
     Visibility: public -/
 @[discriminant isize]
 inductive pattern.backoff_reset_policy.BackoffResetPolicy where

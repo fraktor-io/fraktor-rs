@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Pure state transitions for ask, pipe-to, and circuit breakers, and of
-//! the task that awaits an ask, and the checks of backoff options.
+//! the task that awaits an ask, and the checks of backoff options and
+//! factors.
 
 mod ask_awaiter;
 mod ask_completion_action;
@@ -23,6 +24,7 @@ mod ask_lifecycle;
 mod ask_outcome_kind;
 mod ask_pipe_delivery;
 mod awaiter_poll;
+mod backoff_factor;
 mod backoff_options_rejection;
 mod backoff_reset_policy;
 mod circuit_breaker_duration_millis;
@@ -42,6 +44,7 @@ pub use ask_lifecycle::AskLifecycle;
 pub use ask_outcome_kind::AskOutcomeKind;
 pub use ask_pipe_delivery::AskPipeDelivery;
 pub use awaiter_poll::AwaiterPoll;
+pub use backoff_factor::BackoffFactor;
 pub use backoff_options_rejection::BackoffOptionsRejection;
 pub use backoff_reset_policy::BackoffResetPolicy;
 pub use circuit_breaker_duration_millis::circuit_breaker_duration_millis;
