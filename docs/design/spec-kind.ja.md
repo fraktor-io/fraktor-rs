@@ -421,10 +421,14 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 |---|---|---|---|
 | `supervision_types` | `crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt` | `Directive` | `guardian_strategy`、`supervisor_strategy`、`supervisor_hierarchy_stress`、`actor_termination_core` |
 | `ask_types` | `crates/actor/kernel/specs/interface/ask_start_contract.qnt` | `Asker`、`Recipient`、`Outcome` | `ask_start`、`ask_await`、`ask_pipe_timeout`、`explicit_ask` |
+| `stream_hub_types` | `crates/stream/kernel/specs/interface/partition_hub_contract.qnt` | `Signal`、`End`、`Delivery` | 3 つのハブの契約とモデル |
+| `stream_hub_impl_types` | `crates/stream/kernel/specs/impl/partition_hub_impl.qnt` | `LastAction` | `partition_hub_impl`、`broadcast_hub_internals` |
+| `system_message_types` | `crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt` | `SysMsg` | `mailbox_scheduling`、`system_replay_tail` |
+| `xtask_spec_types` | `tools/xtask/specs/spec_kind.qnt` | `Finding` | `spec_kind`、`spec_separation` |
 
 名前が同じだけの型は分けたままにする。`State`、`Action`、`Phase` などの名前は、1 つの仕様の中での型の役割を表していて、ドメインの型ではない。
 
-上の 2 つのファイルは 9 節より古い。`0.2.x` の仕様では、主モジュールの隣に置くモジュールの名前は `<base>_rules` なので（9.2 節）、共有の型はそこに置く。
+上のファイルは 9 節より古い。`0.2.x` の仕様では、主モジュールの隣に置くモジュールの名前は `<base>_rules` なので（9.2 節）、共有の型はそこに置く。
 
 2 つ目のモジュールを加えたファイルでは、再生（`main`）と `itf-cache/manifest.json` の項目に、主モジュールの名前が要る。この節の規則を検査するコマンドはない。レビューで確かめる。
 

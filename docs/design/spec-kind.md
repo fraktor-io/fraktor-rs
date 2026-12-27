@@ -420,10 +420,14 @@ Some specs of a subsystem use the same domain type, for example the directives o
 |---|---|---|---|
 | `supervision_types` | `crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt` | `Directive` | `guardian_strategy`, `supervisor_strategy`, `supervisor_hierarchy_stress`, `actor_termination_core` |
 | `ask_types` | `crates/actor/kernel/specs/interface/ask_start_contract.qnt` | `Asker`, `Recipient`, `Outcome` | `ask_start`, `ask_await`, `ask_pipe_timeout`, `explicit_ask` |
+| `stream_hub_types` | `crates/stream/kernel/specs/interface/partition_hub_contract.qnt` | `Signal`, `End`, `Delivery` | the contracts and the models of the three hubs |
+| `stream_hub_impl_types` | `crates/stream/kernel/specs/impl/partition_hub_impl.qnt` | `LastAction` | `partition_hub_impl`, `broadcast_hub_internals` |
+| `system_message_types` | `crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt` | `SysMsg` | `mailbox_scheduling`, `system_replay_tail` |
+| `xtask_spec_types` | `tools/xtask/specs/spec_kind.qnt` | `Finding` | `spec_kind`, `spec_separation` |
 
 Types that only share a name stay apart. `State`, `Action`, `Phase` and similar names describe the role of a type in one spec, not a type of the domain.
 
-The two files above are older than section 9. In a `0.2.x` spec the module beside the primary one has the name `<base>_rules` (section 9.2), so the shared types go there.
+The files above are older than section 9. In a `0.2.x` spec the module beside the primary one has the name `<base>_rules` (section 9.2), so the shared types go there.
 
 A file that gets a second module needs the name of its main module in the replays (`main`) and in the entries of `itf-cache/manifest.json`. No command checks the rules of this section. Review does.
 
