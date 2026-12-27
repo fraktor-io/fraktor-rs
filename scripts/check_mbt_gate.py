@@ -378,8 +378,8 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
     registered_sources = replay_paths(replays.values(), "source")
     qnt_scope = (replay_specs, io_prefixes) if io_adaptor_only else None
     only_prefixes = io_prefixes if io_adaptor_only else ()
-    valid_replays = [entry for entry in all_replays.values() if is_valid_replay(entry, all_replays, crates, root)]
-    covered = replay_specs | replay_exempt_proof_parts(root, quint_entries, valid_replays, violations, only_prefixes)
+    judged_replays = [(entry, is_valid_replay(entry, all_replays, crates, root)) for entry in all_replays.values()]
+    covered = replay_specs | replay_exempt_proof_parts(root, quint_entries, judged_replays, violations, only_prefixes)
     check_qnt_files(root, covered, quint_specs, violations, scope=qnt_scope, crate_dirs=crate_dir_set)
     check_unregistered_mbt_files(root, registered_sources, violations, only_prefixes=only_prefixes)
     check_mbt_source_quality(root, replays, violations, crate_dirs=crate_dirs)

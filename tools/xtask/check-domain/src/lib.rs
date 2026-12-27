@@ -64,4 +64,5 @@ pub mod replay_control;
 pub mod bench_report;
 pub mod pekko_spec_coverage;
 pub mod pekko_spec_decisions;
+pub mod proof_part;
 pub mod qnt_coverage;

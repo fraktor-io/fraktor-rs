@@ -53,6 +53,7 @@ GATE_INPUTS = {
     ),
     "python": (
         "ledger/tools/*",
+        "tools/xtask/check-domain/src/proof_part.rs",
         "tools/xtask/ledger-scala-cases-domain/*",
         "tools/xtask/xtask/src/ledger_scala_cases.rs",
         "tools/xtask/xtask/src/main.rs",

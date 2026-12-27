@@ -33,6 +33,7 @@ mod light_check;
 mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
+mod mbt_proof_part;
 mod mbt_replay_policy;
 mod mbt_trace_evidence;
 mod md_links;
@@ -199,6 +200,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "mbt-fidelity" => Some(mbt_fidelity::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-manifest" => Some(mbt_manifest::execute(args).map_err(|e| eprintln!("{e}")).ok()),
     | "mbt-negative" => Some(mbt_negative::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "mbt-proof-part" => Some(exit_on_err(mbt_proof_part::execute(rest))),
     | "mbt-replay-policy" => Some(exit_on_err(mbt_replay_policy::execute(rest))),
     | "mbt-trace-evidence" => Some(mbt_trace_evidence::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "quint-shards" => Some(quint_shards::execute(rest).map_err(|e| eprintln!("{e}")).ok()),

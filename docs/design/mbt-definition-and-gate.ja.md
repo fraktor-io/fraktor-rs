@@ -144,6 +144,8 @@
 
 1 つでも満たさなければ、ゲートはその違反コード（第 5 節の 21〜29）を報告する。免除もされないので、`UNREGISTERED_QNT` も併せて報告する。規則は両方のモードで同じである。`--io-adaptor` は、2 つのアダプタークレートの下にある部分だけを報告する。部分を合わせると親のすべてのアクションと配置を覆うかどうかは、ゲートでは検査しない。レビューで確かめる。
 
+スクリプトは、登録とファイルを読むことと、診断を表示することだけを受け持つ。規則は `check_domain::proof_part` にあり、`proof_part_of` を持つ登録があるときに、スクリプトが `xtask mbt-proof-part` を通して呼ぶ。`tools/lean/tooling/ProofPart.lean` は、4 つの条件がすべて成り立つときに限って部分が免除されることと、規則が破られているときに限ってその違反が報告されることを証明する。
+
 `mbt_registry.py quint-manifest` は、`veil` と同じく `proof_part_of` をそのまま渡す。検証アクションは、知っているキーだけを読む。
 
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
@@ -181,6 +183,7 @@
 | 27 | `PROOF_PART_PARENT_WITHOUT_REPLAY` | 親に、スキーマ・層・ファイル・`negative_controls` の規則を満たす `role: "positive"` かつ `mode: "quint-connect"` の登録がない |
 | 28 | `PROOF_PART_DECLARES_STATE` | 部分が `var` を宣言している、または `var` を持つ `.qnt` のうち親が（間接的にも）import していないものを import している |
 | 29 | `PROOF_PART_DECLARES_RUN` | 部分が `run` を宣言している |
+| 30 | `PROOF_PART_VERDICT_FAILED` | `xtask mbt-proof-part` が判定を返さなかった。このとき、どの部分も免除しない |
 
 `fidelity` の規則は Rust の xtask コマンド `mbt-fidelity` にある（#1641）。`scripts/check_mbt_gate.py` は選択した登録が `fidelity` オブジェクトを宣言しているときだけこれを実行し、`--io-adaptor` では同じ層選択を保つ。`quint-connect` 方式の登録では、再生ソースと同じ場所にある再生の補助ファイル `mbt_support_test.rs` もたどる。`run_test` の呼び出しは、ライブラリがコードを動かして比較するときに呼ぶ `step`、`from_driver`、`eq` に到達するとみなし、`assert_rejects_mutants` に渡す `Mutant` は `diverges` に書いた逸脱を表明するとみなす。ただし、`run_test` を呼ぶ関数の結果が `diverges` の `Err` に等しいことを、補助関数が表明している場合に限る。その他の登録はまだこの規則で検査しない（操作レベルの試作は #1570 に残す）。
 
