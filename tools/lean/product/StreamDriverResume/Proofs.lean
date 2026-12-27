@@ -60,4 +60,22 @@ theorem no_pending_work_preserves_resume_pending
   unfold DriverResumeDecision.evaluate DriverResumeDecision.is_resume_pending
   by_cases h : current_limit = 0#u32 <;> simp [h]
 
+/- Informal: a shell has at most one `ResumeShell` of its own on its way, and it has one only while
+`resumeScheduled` holds (`ActorGraphInterpreter.scala:804-808,847-862`). So for all eight inputs the
+actor takes one out of the short-circuit buffer exactly when the shell is going to run, one is
+scheduled, and it is not the event that the actor has just popped. -/
+theorem queued_resume_is_removed_iff (has_limit resume_scheduled popped_own : Bool) :
+    DriverResumeDecision.must_remove_queued_resume has_limit resume_scheduled popped_own
+        = ok true ↔
+      (has_limit = true ∧ resume_scheduled = true ∧ popped_own = false) := by
+  unfold DriverResumeDecision.must_remove_queued_resume
+  cases has_limit <;> cases resume_scheduled <;> cases popped_own <;> simp
+
+/- Informal: the decision is defined for every input, so the actor never fails to decide. -/
+theorem queued_resume_decision_is_total (has_limit resume_scheduled popped_own : Bool) :
+    ∃ remove, DriverResumeDecision.must_remove_queued_resume has_limit resume_scheduled popped_own
+      = ok remove := by
+  unfold DriverResumeDecision.must_remove_queued_resume
+  cases has_limit <;> cases resume_scheduled <;> cases popped_own <;> simp
+
 end StreamDriverResume.Proofs

@@ -134,3 +134,8 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.timer_numbers_new_booking_is_unoccupied
 #print axioms StreamDomain.Proofs.timer_numbers_refused_iff_all_booked
 #print axioms StreamDomain.Proofs.timer_numbers_unbook_frees_only_its_key
+#print axioms StreamDomain.Proofs.panic_without_a_stage_is_rethrown
+#print axioms StreamDomain.Proofs.panic_in_pre_start_or_post_stop_is_logged
+#print axioms StreamDomain.Proofs.panic_in_async_callback_is_silent
+#print axioms StreamDomain.Proofs.panic_in_port_event_is_silent_iff_allowed
+#print axioms StreamDomain.Proofs.only_a_port_event_reads_the_silent_stop

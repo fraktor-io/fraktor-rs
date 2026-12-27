@@ -3,3 +3,5 @@ import StreamDriverResume
 #print axioms StreamDriverResume.Proofs.exhausted_budget_with_pending_work_arms_resume
 #print axioms StreamDriverResume.Proofs.positive_budget_preserves_resume_pending
 #print axioms StreamDriverResume.Proofs.no_pending_work_preserves_resume_pending
+#print axioms StreamDriverResume.Proofs.queued_resume_is_removed_iff
+#print axioms StreamDriverResume.Proofs.queued_resume_decision_is_total

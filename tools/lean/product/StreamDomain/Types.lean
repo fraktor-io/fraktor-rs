@@ -298,6 +298,31 @@ structure interpreter.event_budget.EventBudget where
   limit : Std.U32
   processed : Std.U32
 
+/-- [fraktor_stream_kernel_domain::interpreter::stage_panic_verdict::StagePanicVerdict]
+    Source: 'crates/stream/kernel-domain/src/interpreter/stage_panic_verdict.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive interpreter.stage_panic_verdict.StagePanicVerdict where
+| ReThrow : interpreter.stage_panic_verdict.StagePanicVerdict
+| FailSilently : interpreter.stage_panic_verdict.StagePanicVerdict
+| LogAndFail : interpreter.stage_panic_verdict.StagePanicVerdict
+
+/-- [fraktor_stream_kernel_domain::interpreter::stage_panic_decision::StagePanicDecision]
+    Source: 'crates/stream/kernel-domain/src/interpreter/stage_panic_decision.rs', lines 23:0-25:1
+    Visibility: public -/
+structure interpreter.stage_panic_decision.StagePanicDecision where
+  verdict : interpreter.stage_panic_verdict.StagePanicVerdict
+
+/-- [fraktor_stream_kernel_domain::interpreter::stage_panic_moment::StagePanicMoment]
+    Source: 'crates/stream/kernel-domain/src/interpreter/stage_panic_moment.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive interpreter.stage_panic_moment.StagePanicMoment where
+| PreStart : interpreter.stage_panic_moment.StagePanicMoment
+| PortEvent : interpreter.stage_panic_moment.StagePanicMoment
+| AsyncCallback : interpreter.stage_panic_moment.StagePanicMoment
+| PostStop : interpreter.stage_panic_moment.StagePanicMoment
+
 /-- [fraktor_stream_kernel_domain::lifecycle::cancel_cause_kind::CancelCauseKind]
     Source: 'crates/stream/kernel-domain/src/lifecycle/cancel_cause_kind.rs', lines 21:0-28:1
     Visibility: public -/

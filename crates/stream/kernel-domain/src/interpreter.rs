@@ -21,6 +21,9 @@ mod chase_budget;
 mod driver_resume_decision;
 mod event_budget;
 mod shell_event_budget;
+mod stage_panic_decision;
+mod stage_panic_moment;
+mod stage_panic_verdict;
 
 #[cfg(test)]
 #[path = "interpreter_test.rs"]
@@ -31,3 +34,6 @@ pub use chase_budget::ChaseBudget;
 pub use driver_resume_decision::DriverResumeDecision;
 pub use event_budget::EventBudget;
 pub use shell_event_budget::ShellEventBudget;
+pub use stage_panic_decision::StagePanicDecision;
+pub use stage_panic_moment::StagePanicMoment;
+pub use stage_panic_verdict::StagePanicVerdict;

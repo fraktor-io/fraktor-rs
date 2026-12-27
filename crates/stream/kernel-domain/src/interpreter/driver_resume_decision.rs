@@ -54,4 +54,19 @@ impl DriverResumeDecision {
   pub const fn is_resume_pending(self) -> bool {
     self.resume_pending
   }
+
+  /// Returns whether the actor must take the queued `ResumeShell` of a shell out of the
+  /// short-circuit buffer before it runs the shell (`ActorGraphInterpreter.scala:804-808,847-862`).
+  ///
+  /// A shell has at most one there, and only while `resume_scheduled` holds. The event that the
+  /// actor popped from the buffer to run this shell is no longer in it. Without a limit the shell
+  /// does not run, so its event keeps its place.
+  #[must_use]
+  pub const fn must_remove_queued_resume(
+    has_limit: bool,
+    resume_scheduled: bool,
+    popped_own_short_circuit_resume: bool,
+  ) -> bool {
+    has_limit && resume_scheduled && !popped_own_short_circuit_resume
+  }
 }

@@ -48,4 +48,20 @@ def interpreter.driver_resume_decision.DriverResumeDecision.is_resume_pending
   := do
   ok self.resume_pending
 
+/-- [fraktor_stream_kernel_domain::interpreter::driver_resume_decision::{fraktor_stream_kernel_domain::interpreter::driver_resume_decision::DriverResumeDecision}::must_remove_queued_resume]:
+    Source: 'crates/stream/kernel-domain/src/interpreter/driver_resume_decision.rs', lines 65:2-71:3
+    Visibility: public -/
+def
+  interpreter.driver_resume_decision.DriverResumeDecision.must_remove_queued_resume
+  (has_limit : Bool) (resume_scheduled : Bool)
+  (popped_own_short_circuit_resume : Bool) :
+  Result Bool
+  := do
+  if has_limit
+  then
+    if resume_scheduled
+    then ok (¬ popped_own_short_circuit_resume)
+    else ok false
+  else ok false
+
 end fraktor_stream_kernel_domain

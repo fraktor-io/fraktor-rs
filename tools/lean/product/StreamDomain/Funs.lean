@@ -1290,6 +1290,61 @@ def interpreter.event_budget.EventBudget.consume_one
        ok (some { self with processed := i })
   else ok none
 
+/-- [fraktor_stream_kernel_domain::interpreter::stage_panic_decision::{fraktor_stream_kernel_domain::interpreter::stage_panic_decision::StagePanicDecision}::classify]:
+    Source: 'crates/stream/kernel-domain/src/interpreter/stage_panic_decision.rs', lines 34:2-51:3
+    Visibility: public -/
+def interpreter.stage_panic_decision.StagePanicDecision.classify
+  (moment : interpreter.stage_panic_moment.StagePanicMoment)
+  (active_stage_present : Bool) (silent_stop_allowed : Bool) :
+  Result interpreter.stage_panic_decision.StagePanicDecision
+  := do
+  if active_stage_present
+  then
+    match moment with
+    | interpreter.stage_panic_moment.StagePanicMoment.PreStart =>
+      ok
+        {
+          verdict :=
+            interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+        }
+    | interpreter.stage_panic_moment.StagePanicMoment.PortEvent =>
+      if silent_stop_allowed
+      then
+        ok
+          {
+            verdict :=
+              interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
+          }
+      else
+        ok
+          {
+            verdict :=
+              interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+          }
+    | interpreter.stage_panic_moment.StagePanicMoment.AsyncCallback =>
+      ok
+        {
+          verdict :=
+            interpreter.stage_panic_verdict.StagePanicVerdict.FailSilently
+        }
+    | interpreter.stage_panic_moment.StagePanicMoment.PostStop =>
+      ok
+        {
+          verdict :=
+            interpreter.stage_panic_verdict.StagePanicVerdict.LogAndFail
+        }
+  else
+    ok { verdict := interpreter.stage_panic_verdict.StagePanicVerdict.ReThrow }
+
+/-- [fraktor_stream_kernel_domain::interpreter::stage_panic_decision::{fraktor_stream_kernel_domain::interpreter::stage_panic_decision::StagePanicDecision}::verdict]:
+    Source: 'crates/stream/kernel-domain/src/interpreter/stage_panic_decision.rs', lines 55:2-57:3
+    Visibility: public -/
+def interpreter.stage_panic_decision.StagePanicDecision.impl.verdict
+  (self : interpreter.stage_panic_decision.StagePanicDecision) :
+  Result interpreter.stage_panic_verdict.StagePanicVerdict
+  := do
+  ok self.verdict
+
 /-- [fraktor_stream_kernel_domain::lifecycle::cancel_cause_kind::{fraktor_stream_kernel_domain::lifecycle::cancel_cause_kind::CancelCauseKind}::is_normal_cancellation]:
     Source: 'crates/stream/kernel-domain/src/lifecycle/cancel_cause_kind.rs', lines 34:2-39:3
     Visibility: public -/
