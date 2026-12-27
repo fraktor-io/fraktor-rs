@@ -11513,6 +11513,72 @@ fn abort_rejected_router_head_tracks_detached_routees_and_guards_active_count_on
   assert!(weak_unwind_head.upgrade().is_none(), "unwinding rejected router abort must not retain cycle");
 }
 
+/// An executor without a failure catcher, an actor `parent` below `/user`, and a function
+/// reference of the actor `owner` whose only watcher unwinds when it is told of the end (#2828).
+struct UnwindingWatcher {
+  executor: Executor,
+  parent: ActorRef,
+  owner: ActorRef,
+  watched: ActorRef,
+  told: Arc<AtomicBool>,
+}
+
+impl UnwindingWatcher {
+  fn new(system: &str) -> Self {
+    let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", system)));
+    let executor = Executor::new(root, Arc::new(ChannelBoundary::new()));
+    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).expect("parent");
+    let owner = executor.try_spawn_user(Props::empty(), Some("owner")).expect("owner");
+    executor.run_until_idle();
+    let told = Arc::new(AtomicBool::new(false));
+    let told_by_handler = Arc::clone(&told);
+    let watcher = executor.add_function_ref(&parent, move |_, _| {
+      told_by_handler.store(true, Ordering::SeqCst);
+      panic!("intentional watcher notification unwind");
+    });
+    let watched = executor.add_function_ref(&owner, |_, _| {}).as_actor_ref();
+    executor.function_ref_watch(&watcher, &watched);
+    Self { executor, parent, owner, watched, told }
+  }
+
+  /// Runs `abort` on `target`, and checks that the watcher unwinds out of it and that the
+  /// mailbox of `target` is closed all the same.
+  fn assert_abort_closes_mailbox(&self, target: &ActorRef, abort: impl FnOnce(&Executor, &ActorRef)) {
+    use std::panic as std_panic;
+
+    assert!(!target.mailbox_is_closed(), "the mailbox is open before the abort");
+    let unwound = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| abort(&self.executor, target)))
+      .expect_err("the watcher must unwind out of the abort without a failure catcher");
+    assert_eq!(unwound.downcast_ref::<&str>(), Some(&"intentional watcher notification unwind"));
+    assert!(self.told.load(Ordering::SeqCst), "the watcher must be told of the end");
+    let mailbox = target.mailbox_endpoint().expect("mailbox");
+    assert!(mailbox.is_closed(), "an unwinding watcher must not leave the mailbox open");
+  }
+}
+
+#[test]
+fn abort_rejected_router_head_closes_the_mailbox_when_a_watcher_unwinds() {
+  let fixture = UnwindingWatcher::new("RejectedHeadWatcherUnwind");
+  fixture.assert_abort_closes_mailbox(&fixture.owner, |executor, head| {
+    executor.abort_rejected_router_head(head, None);
+  });
+}
+
+#[test]
+fn abort_unstarted_child_closes_the_mailbox_when_a_watcher_unwinds() {
+  let fixture = UnwindingWatcher::new("UnstartedChildWatcherUnwind");
+  let child = fixture
+    .executor
+    .try_spawn_child_from_weak(&fixture.parent, Props::empty(), Some("child"), SupervisorStrategy::default_strategy())
+    .expect("unstarted child");
+  // An unstarted child cannot register a function reference itself, so its table gets one here.
+  let children = child.actor_node().expect("node").children();
+  assert!(children.add_function_ref(fixture.watched.clone()).is_ok(), "the table takes the function reference");
+  fixture.assert_abort_closes_mailbox(&child, |executor, child| {
+    executor.abort_unstarted_child(child);
+  });
+}
+
 #[test]
 fn force_release_closes_descendants_of_orphaned_stopping_routee() {
   use self::pooled_ticket_test::{pooled_executor, HeldPool};

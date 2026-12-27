@@ -2752,10 +2752,12 @@ impl SharedTables {
     node.mark_start_refused();
     drop(node.take_deferred_pool());
     head.clear_routed_routees();
-    self.close_and_stop_function_refs_of(head);
+    // Before the function references stop: a watcher they tell may unwind, which must
+    // not leave the mailbox open.
     let mut drain = mailbox.close();
     let runs = self.manual.take_runs_of(mailbox);
     drop(runs);
+    self.close_and_stop_function_refs_of(head);
     let parent = drain
       .cell
       .as_ref()
