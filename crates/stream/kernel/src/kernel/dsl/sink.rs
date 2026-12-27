@@ -44,6 +44,8 @@ use crate::kernel::{
   traversal::{Keep, NotUsed, SinkModule},
 };
 
+type TakePublisher<In> = Box<dyn FnOnce(Arc<dyn Publisher<In>>) -> Result<(), StreamError> + Send>;
+
 /// A reusable stream consumer blueprint consuming elements of type `In` and materializing `Mat`.
 pub struct Sink<In, Mat> {
   graph: GraphFragment<Inlet<In>, Mat>,
@@ -70,8 +72,10 @@ impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
       let publisher = Arc::new(VirtualPublisher::new());
       schedule_subscription_timeout(&publisher, cx)?;
       let registered = publisher.clone();
-      let take: Box<dyn FnOnce(Arc<dyn Publisher<In>>) + Send> =
-        Box::new(move |upstream| registered.register_publisher(upstream));
+      let take: TakePublisher<In> = Box::new(move |upstream| {
+        registered.register_publisher(upstream);
+        Ok(())
+      });
       Ok((take, publisher))
     }))
   }
@@ -126,8 +130,7 @@ impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
   pub fn from_subscriber_factory(create: impl Fn() -> (Arc<dyn Subscriber<In>>, Mat) + Send + Sync + 'static) -> Self {
     Self::from_module(SinkModule::new(move |_cx| {
       let (subscriber, mat) = create();
-      let take: Box<dyn FnOnce(Arc<dyn Publisher<In>>) + Send> =
-        Box::new(move |upstream| upstream.subscribe(subscriber));
+      let take: TakePublisher<In> = Box::new(move |upstream| upstream.subscribe(subscriber));
       Ok((take, mat))
     }))
   }

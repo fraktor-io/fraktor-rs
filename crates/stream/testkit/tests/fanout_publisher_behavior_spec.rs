@@ -37,7 +37,7 @@ fn surface_upstream_failure_to_late_subscribers_without_subscriptions() {
   bridge.fail_upstream(StreamError::from_message("boom"));
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   match late.expect_event() {
     | SubscriberEvent::OnError(err) => assert!(err.to_string().contains("boom")),
@@ -49,14 +49,14 @@ fn surface_upstream_failure_to_late_subscribers_without_subscriptions() {
 fn propagate_upstream_failure_to_active_and_late_subscribers() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone());
+  bridge.subscribe(active.clone()).expect("subscribe");
   active.expect_subscription();
 
   bridge.fail_upstream(StreamError::from_message("active-and-late-boom"));
   assert!(matches!(active.expect_event(), SubscriberEvent::OnError(_)));
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   assert!(matches!(late.expect_event(), SubscriberEvent::OnError(_)));
 }
@@ -66,8 +66,8 @@ fn propagate_upstream_failure_to_all_active_subscribers() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let s1 = TestSubscriber::probe();
   let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone());
-  bridge.subscribe(s2.clone());
+  bridge.subscribe(s1.clone()).expect("subscribe");
+  bridge.subscribe(s2.clone()).expect("subscribe");
   s1.expect_subscription();
   s2.expect_subscription();
 
@@ -82,7 +82,7 @@ fn complete_late_subscribers_after_completed_upstream_without_subscriptions() {
   bridge.complete_upstream();
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   late.expect_complete();
 }
@@ -91,14 +91,14 @@ fn complete_late_subscribers_after_completed_upstream_without_subscriptions() {
 fn complete_active_and_late_subscribers_after_completed_upstream() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone());
+  bridge.subscribe(active.clone()).expect("subscribe");
   active.expect_subscription();
 
   bridge.complete_upstream();
   active.expect_complete();
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   late.expect_complete();
 }
@@ -108,8 +108,8 @@ fn complete_multiple_active_subscribers_after_completed_upstream() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let s1 = TestSubscriber::probe();
   let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone());
-  bridge.subscribe(s2.clone());
+  bridge.subscribe(s1.clone()).expect("subscribe");
+  bridge.subscribe(s2.clone()).expect("subscribe");
   s1.expect_subscription();
   s2.expect_subscription();
 
@@ -123,8 +123,8 @@ fn keep_remaining_subscribers_running_when_one_cancels_before_upstream_completes
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let s1 = TestSubscriber::probe();
   let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone());
-  bridge.subscribe(s2.clone());
+  bridge.subscribe(s1.clone()).expect("subscribe");
+  bridge.subscribe(s2.clone()).expect("subscribe");
   s1.expect_subscription();
   s2.expect_subscription();
 
@@ -148,8 +148,8 @@ fn deliver_the_same_elements_to_concurrent_active_subscribers() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let s1 = TestSubscriber::probe();
   let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone());
-  bridge.subscribe(s2.clone());
+  bridge.subscribe(s1.clone()).expect("subscribe");
+  bridge.subscribe(s2.clone()).expect("subscribe");
   s1.expect_subscription();
   s2.expect_subscription();
 
@@ -172,8 +172,8 @@ fn bound_subscriber_lag_while_readers_join_and_oldest_readers_cancel() {
   let bridge = FanoutPublisherBridge::<i32>::new(2, 4, SubscriptionTimeoutMode::Cancel).unwrap();
   let slow = TestSubscriber::probe();
   let fast = TestSubscriber::probe();
-  bridge.subscribe(slow.clone());
-  bridge.subscribe(fast.clone());
+  bridge.subscribe(slow.clone()).expect("subscribe");
+  bridge.subscribe(fast.clone()).expect("subscribe");
   slow.expect_subscription();
   fast.expect_subscription();
 
@@ -189,7 +189,7 @@ fn bound_subscriber_lag_while_readers_join_and_oldest_readers_cancel() {
   // Oldest reader cancels; ring buffer advances and accepts new elements.
   slow.cancel();
   let newcomer = TestSubscriber::probe();
-  bridge.subscribe(newcomer.clone());
+  bridge.subscribe(newcomer.clone()).expect("subscribe");
   newcomer.expect_subscription();
 
   assert!(bridge.push_upstream(4));
@@ -203,10 +203,10 @@ fn bound_subscriber_lag_while_readers_join_and_oldest_readers_cancel() {
 fn shut_down_late_subscribers_normally_after_buffered_active_subscribers_drain_completed_upstream() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
   let slow = TestSubscriber::probe();
-  bridge.subscribe(slow.clone());
+  bridge.subscribe(slow.clone()).expect("subscribe");
   slow.expect_subscription();
   let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone());
+  bridge.subscribe(active.clone()).expect("subscribe");
   active.expect_subscription();
 
   assert!(bridge.push_upstream(10));
@@ -228,7 +228,7 @@ fn shut_down_late_subscribers_normally_after_buffered_active_subscribers_drain_c
   assert!(bridge.is_stage_completed());
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   late.expect_complete();
 }
@@ -240,19 +240,24 @@ fn shut_down_normally_when_last_subscriber_cancels_or_fails_downstream() {
   }
 
   impl Subscriber<i32> for FailingDownstreamSubscriber {
-    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
       *self.sub.lock().unwrap() = Some(subscription.clone());
-      subscription.request(1);
+      subscription.request(1)
     }
 
-    fn on_next(&self, _element: i32) {
+    fn on_next(&self, _element: i32) -> Result<(), StreamError> {
       if let Some(sub) = self.sub.lock().unwrap().take() {
-        sub.cancel();
+        sub.cancel()?;
       }
+      Ok(())
     }
 
-    fn on_error(&self, _error: StreamError) {}
-    fn on_complete(&self) {}
+    fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+      Ok(())
+    }
+    fn on_complete(&self) -> Result<(), StreamError> {
+      Ok(())
+    }
   }
 
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
@@ -263,7 +268,7 @@ fn shut_down_normally_when_last_subscriber_cancels_or_fails_downstream() {
   });
 
   let failing_sub: Arc<dyn Subscriber<i32>> = Arc::new(FailingDownstreamSubscriber { sub: Mutex::new(None) });
-  bridge.subscribe(failing_sub);
+  bridge.subscribe(failing_sub).expect("subscribe");
   assert!(bridge.push_upstream(1));
   assert!(upstream_cancelled.load(Ordering::SeqCst), "downstream failure must cancel upstream");
   assert!(bridge.is_stage_completed());
@@ -273,7 +278,7 @@ fn shut_down_normally_when_last_subscriber_cancels_or_fails_downstream() {
   assert!(!bridge.is_stage_failed());
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   late.expect_complete();
 
@@ -315,7 +320,7 @@ fn fail_with_subscription_timeout_exception_on_subscriber_timeout() {
   assert_eq!(bridge.buffered_len(), 0, "failed bridge with no subscribers must reclaim buffered elements");
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   match late.expect_event() {
     | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<SubscriptionTimeoutError>().is_some()),
@@ -332,7 +337,7 @@ fn continue_accepting_subscribers_after_warn_termination_timeout() {
   assert!(!bridge.is_stage_failed());
 
   let s = TestSubscriber::probe();
-  bridge.subscribe(s.clone());
+  bridge.subscribe(s.clone()).expect("subscribe");
   s.expect_subscription();
   assert!(bridge.push_upstream(7));
   s.request(1);
@@ -344,7 +349,7 @@ fn fail_active_and_late_subscribers_on_abrupt_materializer_shutdown() {
   let mat = StreamMaterializer::defaults();
   let bridge = mat.create_fanout_publisher::<i32>(&Attributes::none()).unwrap();
   let active = TestSubscriber::probe();
-  bridge.subscribe(active.clone());
+  bridge.subscribe(active.clone()).expect("subscribe");
   active.expect_subscription();
 
   mat.shutdown();
@@ -354,7 +359,7 @@ fn fail_active_and_late_subscribers_on_abrupt_materializer_shutdown() {
   }
 
   let late = TestSubscriber::probe();
-  bridge.subscribe(late.clone());
+  bridge.subscribe(late.clone()).expect("subscribe");
   late.expect_subscription();
   match late.expect_event() {
     | SubscriberEvent::OnError(err) => assert!(err.downcast_ref::<AbruptTerminationError>().is_some()),
@@ -397,8 +402,8 @@ fn assert_invalid_request_zero_and_reentrant_clone_drop_outside_lock() {
   let original_drops = Arc::new(AtomicUsize::new(0));
   let s1 = TestSubscriber::probe();
   let s2 = TestSubscriber::probe();
-  bridge.subscribe(s1.clone());
-  bridge.subscribe(s2.clone());
+  bridge.subscribe(s1.clone()).expect("subscribe");
+  bridge.subscribe(s2.clone()).expect("subscribe");
   s1.expect_subscription();
   s2.expect_subscription();
 
@@ -421,7 +426,7 @@ fn assert_invalid_request_zero_and_reentrant_clone_drop_outside_lock() {
 
   let small = FanoutPublisherBridge::<i32>::new(2, 2, SubscriptionTimeoutMode::Cancel).unwrap();
   let holder = TestSubscriber::probe();
-  small.subscribe(holder.clone());
+  small.subscribe(holder.clone()).expect("subscribe");
   holder.expect_subscription();
   assert!(small.try_push_upstream(10).is_ok());
   assert!(small.try_push_upstream(20).is_ok());

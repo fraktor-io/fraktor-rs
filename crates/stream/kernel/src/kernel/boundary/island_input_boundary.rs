@@ -53,10 +53,9 @@ struct BoundarySubscriber {
 }
 
 impl Subscriber<Box<dyn Any + Send>> for BoundarySubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     let Some(state) = self.state.upgrade() else {
-      subscription.cancel();
-      return;
+      return subscription.cancel();
     };
     let (refused, publisher) = state.with(|st| {
       // The first subscription stays (Reactive Streams 2.5), and an input that ended needs none.
@@ -70,22 +69,26 @@ impl Subscriber<Box<dyn Any + Send>> for BoundarySubscriber {
     });
     drop(publisher);
     if refused {
-      subscription.cancel();
+      subscription.cancel()?;
     } else {
       self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Subscribed);
     }
+    Ok(())
   }
 
-  fn on_next(&self, element: Box<dyn Any + Send>) {
+  fn on_next(&self, element: Box<dyn Any + Send>) -> Result<(), StreamError> {
     self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Next(element));
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Error(error));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.to_stage.invoke_boundary(DownstreamBoundaryEvent::Complete);
+    Ok(())
   }
 }
 
@@ -93,12 +96,11 @@ struct InputOutHandler(Arc<LockCell<InputState>>);
 
 impl OutHandler for InputOutHandler {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    try_deliver(&self.0, cx);
-    Ok(())
+    try_deliver(&self.0, cx)
   }
 
   fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
-    cancel_upstream(&self.0, cause);
+    cancel_upstream(&self.0, cause)?;
     cx.complete_stage();
     Ok(())
   }
@@ -130,24 +132,21 @@ impl IslandInputBoundary {
       if let Some(UpstreamLink::Publisher(publisher, to_stage)) = link {
         let subscriber: Box<dyn Subscriber<Box<dyn Any + Send>>> =
           Box::new(BoundarySubscriber { state: Arc::downgrade(&start_st), to_stage });
-        publisher.subscribe(Arc::from(subscriber));
+        publisher.subscribe(Arc::from(subscriber))?;
       } else {
-        prefetch(&start_st);
+        prefetch(&start_st)?;
       }
       Ok(())
     });
-    let to_down = logic.async_callback(move |cx, ev| {
-      handle_downstream_event(&cb_st, cx, ev);
-      Ok(())
-    });
+    let to_down = logic.async_callback(move |cx, ev| handle_downstream_event(&cb_st, cx, ev));
     let abort_st = state.clone();
     logic.set_input_abort(move |cx, reason| {
       on_internal_error(&abort_st, cx, reason);
       Ok(())
     });
-    logic.set_post_stop(move || {
+    logic.set_post_stop_fallible(move || {
       let err = StreamError::from_error(AbruptTerminationError::new("Downstream island terminated abruptly"));
-      cancel_upstream(&stop_st, Some(err));
+      cancel_upstream(&stop_st, Some(err))
     });
     (Self { state }, logic, to_down)
   }
@@ -167,7 +166,7 @@ impl IslandInputBoundary {
 }
 
 /// Requests the whole input buffer from the upstream (`receiveSubscribe`).
-fn prefetch(state: &Arc<LockCell<InputState>>) {
+fn prefetch(state: &Arc<LockCell<InputState>>) -> Result<(), StreamError> {
   let (n, link) = state.with(|st| {
     if st.downstream_cancelled {
       return (0, None);
@@ -177,11 +176,12 @@ fn prefetch(state: &Arc<LockCell<InputState>>) {
     (prefetch, st.to_upstream.clone())
   });
   if let Some(link) = link.filter(|_| n > 0) {
-    link.request_more(n);
+    link.request_more(n)?;
   }
+  Ok(())
 }
 
-fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>) {
+fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>) -> Result<(), StreamError> {
   let (dropped, cb) = state.with(|st| {
     let dropped = mem::take(&mut st.buffer);
     if mem::replace(&mut st.downstream_cancelled, true) {
@@ -192,8 +192,9 @@ fn cancel_upstream(state: &Arc<LockCell<InputState>>, cause: Option<StreamError>
   });
   drop(dropped);
   if let Some(cb) = cb {
-    cb.cancel(cause);
+    cb.cancel(cause)?;
   }
+  Ok(())
 }
 
 /// Ends the input for a failure that does not come from upstream (`onInternalError`,
@@ -207,7 +208,8 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
   });
   drop(dropped);
   if let Some(cb) = cb {
-    cb.cancel(None);
+    // A failed cancellation must not replace the original cause.
+    StreamError::run_cleanup(|| cb.cancel(None));
   }
   if !cx.is_closed_out(OutletId::new(0)) {
     cx.fail(OutletId::new(0), reason);
@@ -215,7 +217,11 @@ fn on_internal_error(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_
   }
 }
 
-fn receive_next(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>, element: Box<dyn Any + Send>) -> bool {
+fn receive_next(
+  state: &Arc<LockCell<InputState>>,
+  cx: &mut StageContext<'_>,
+  element: Box<dyn Any + Send>,
+) -> Result<bool, StreamError> {
   let mut slot = Some(element);
   let overrun = state.with(|st| {
     if st.downstream_cancelled || st.upstream_completed {
@@ -231,28 +237,28 @@ fn receive_next(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>, el
   drop(slot);
   if overrun {
     let err = StreamError::from_message("Input buffer overrun across async island boundary");
-    cancel_upstream(state, Some(err.clone()));
+    StreamError::run_cleanup(|| cancel_upstream(state, Some(err.clone())));
     cx.fail(OutletId::new(0), err);
     cx.complete_stage();
-    return false;
+    return Ok(false);
   }
-  try_deliver(state, cx);
-  true
+  try_deliver(state, cx)?;
+  Ok(true)
 }
 
 fn handle_downstream_event(
   state: &Arc<LockCell<InputState>>,
   cx: &mut StageContext<'_>,
   event: DownstreamBoundaryEvent,
-) {
+) -> Result<(), StreamError> {
   match event {
-    | DownstreamBoundaryEvent::Subscribed => prefetch(state),
+    | DownstreamBoundaryEvent::Subscribed => prefetch(state)?,
     | DownstreamBoundaryEvent::Next(element) => {
-      receive_next(state, cx, element);
+      receive_next(state, cx, element)?;
     },
     | DownstreamBoundaryEvent::NextBatch(elements) => {
       for element in elements {
-        if !receive_next(state, cx, element) {
+        if !receive_next(state, cx, element)? {
           break;
         }
       }
@@ -263,7 +269,7 @@ fn handle_downstream_event(
           (st.upstream_completed, st.budget) = (true, st.budget.on_complete());
         }
       });
-      try_deliver(state, cx);
+      try_deliver(state, cx)?;
     },
     | DownstreamBoundaryEvent::Error(err) => {
       let mut slot = Some(err);
@@ -281,11 +287,12 @@ fn handle_downstream_event(
       }
     },
   }
+  Ok(())
 }
 
-fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
+fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
   if cx.is_closed_out(OutletId::new(0)) {
-    return;
+    return Ok(());
   }
   let avail = cx.is_available_out(OutletId::new(0));
   let (push, complete) = state.with(|st| {
@@ -310,7 +317,7 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
   } else if let Some((elem, rep, cb, complete_after)) = push {
     if cx.push_any(OutletId::new(0), elem).is_ok() {
       if let Some(cb) = cb {
-        cb.request_more(rep);
+        cb.request_more(rep)?;
       }
       if complete_after {
         cx.complete(OutletId::new(0));
@@ -318,4 +325,5 @@ fn try_deliver(state: &Arc<LockCell<InputState>>, cx: &mut StageContext<'_>) {
       }
     }
   }
+  Ok(())
 }

@@ -87,13 +87,15 @@ struct RecordingSubscriber {
 }
 
 impl Subscriber<i32> for RecordingSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: i32) {}
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     let mut slot = self.terminal.lock().unwrap_or_else(|p| p.into_inner());
     if error.downcast_ref::<AbruptTerminationError>().is_some() {
       *slot = String::from("Abrupt");
@@ -101,11 +103,13 @@ impl Subscriber<i32> for RecordingSubscriber {
     } else {
       *slot = String::from("NormalFailure");
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let mut slot = self.terminal.lock().unwrap_or_else(|p| p.into_inner());
     *slot = String::from("Complete");
+    Ok(())
   }
 }
 
@@ -181,10 +185,12 @@ impl Harness {
     });
 
     let boundary = ActorOutputBoundary::<i32>::new();
-    boundary.subscribe(Arc::new(RecordingSubscriber {
-      terminal: boundary_terminal.clone(),
-      abrupt_count: boundary_abrupt_count.clone(),
-    }));
+    boundary
+      .subscribe(Arc::new(RecordingSubscriber {
+        terminal: boundary_terminal.clone(),
+        abrupt_count: boundary_abrupt_count.clone(),
+      }))
+      .expect("subscribe");
 
     let (stages, connections) = if with_recover {
       let saw = recover_saw_failure.clone();

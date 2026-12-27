@@ -54,15 +54,21 @@ const IO_DISPATCHER: &str = "io-dispatcher";
 struct NoopSubscriber;
 
 impl Subscriber<i32> for NoopSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(1);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(1)
   }
 
-  fn on_next(&self, _element: i32) {}
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, _error: StreamError) {}
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 fn to_io_error(context: &str, err: StreamError) -> io::Error {

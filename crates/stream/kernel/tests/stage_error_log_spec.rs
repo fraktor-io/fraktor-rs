@@ -485,15 +485,21 @@ impl FlowStage for UnlabelledFlow {
 struct Greedy;
 
 impl Subscriber<i32> for Greedy {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(i64::MAX);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(i64::MAX)
   }
 
-  fn on_next(&self, _element: i32) {}
+  fn on_next(&self, _element: i32) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, _error: StreamError) {}
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 /// `Source::via_stage` hosts its stage in an island actor below the stream supervisor, so every

@@ -212,7 +212,10 @@ fn failed_or_panicking_visit_aborts_created_stages_and_releases_actor_resources(
       let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "owned-child").unwrap();
       logic.own_actor(child.clone());
       let reasons = abort_one.clone();
-      logic.set_boundary_abort(move |err| reasons.lock().unwrap().push(err.to_string()));
+      logic.set_boundary_abort(move |err| {
+        reasons.lock().unwrap().push(err.to_string());
+        Ok(())
+      });
       let flag = post_stop_flag.clone();
       logic.set_post_stop(move || flag.store(true, Ordering::SeqCst));
       *source_slot.lock().unwrap() = Some(actor_ref);
@@ -227,7 +230,10 @@ fn failed_or_panicking_visit_aborts_created_stages_and_releases_actor_resources(
       let sup = cx.env().supervisor().expect("supervisor");
       let eager = logic.eager_stage_actor(sup, StageActorReceive::new(|_, _, _| Ok(())))?;
       let reasons = abort_two.clone();
-      logic.set_boundary_abort(move |err| reasons.lock().unwrap().push(err.to_string()));
+      logic.set_boundary_abort(move |err| {
+        reasons.lock().unwrap().push(err.to_string());
+        Ok(())
+      });
       *eager_slot.lock().unwrap() = Some(eager);
       Ok((logic, MatValue::not_used()))
     });
@@ -277,7 +283,10 @@ fn connection_mismatch_aborts_both_earlier_stages_and_the_mismatched_stage() {
     let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "child-one").unwrap();
     logic.own_actor(child.clone());
     let reasons = abort_one.clone();
-    logic.set_boundary_abort(move |err| reasons.lock().unwrap().push(err.to_string()));
+    logic.set_boundary_abort(move |err| {
+      reasons.lock().unwrap().push(err.to_string());
+      Ok(())
+    });
     *slot_one.lock().unwrap() = Some(child);
     Ok((logic, MatValue::not_used()))
   });
@@ -290,7 +299,10 @@ fn connection_mismatch_aborts_both_earlier_stages_and_the_mismatched_stage() {
     let child = cx.env().supervisor().expect("supervisor").actor_of(Props::new(|| IdleActor), "child-two").unwrap();
     logic.own_actor(child.clone());
     let reasons = abort_two.clone();
-    logic.set_boundary_abort(move |err| reasons.lock().unwrap().push(err.to_string()));
+    logic.set_boundary_abort(move |err| {
+      reasons.lock().unwrap().push(err.to_string());
+      Ok(())
+    });
     *slot_two.lock().unwrap() = Some(child);
     Ok((logic, MatValue::not_used()))
   });
@@ -523,7 +535,10 @@ fn empty_default_island_with_unconfigured_dispatcher_fails_and_aborts_nested_isl
     let registry = cx.env().timers().expect("timers").clone();
     registry.stage_timers(0).schedule_once(TimerKey::STAGE, Duration::from_secs(1));
     let flag = aborted_flag.clone();
-    logic.set_boundary_abort(move |_| flag.store(true, Ordering::SeqCst));
+    logic.set_boundary_abort(move |_| {
+      flag.store(true, Ordering::SeqCst);
+      Ok(())
+    });
     *child_slot.lock().unwrap() = Some(child);
     *timers_slot.lock().unwrap() = Some(registry);
     logic.set_out_handler(0, Box::new(Single(7)));

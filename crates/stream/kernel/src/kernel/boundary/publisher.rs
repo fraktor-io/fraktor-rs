@@ -17,10 +17,13 @@
 //! Internal Reactive Streams `Publisher` trait for stream island boundaries.
 
 use super::Subscriber;
-use crate::kernel::sync::Arc;
+use crate::kernel::{error::StreamError, sync::Arc};
 
 /// Upstream producer that accepts a [`Subscriber`] across an island boundary.
 pub trait Publisher<T>: Send + Sync {
   /// Subscribes `subscriber` to this publisher.
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>);
+  ///
+  /// # Errors
+  /// Returns a stream error if attaching the subscriber fails.
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError>;
 }

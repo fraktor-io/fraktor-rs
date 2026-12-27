@@ -148,20 +148,24 @@ struct Output {
 }
 
 impl Subscriber<i32> for Output {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     *self.subscription.lock().unwrap() = Some(subscription);
+    Ok(())
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.items.lock().unwrap().push(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     *self.ended.lock().unwrap() = Some(Err(error.to_string()));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     *self.ended.lock().unwrap() = Some(Ok(()));
+    Ok(())
   }
 }
 
@@ -169,11 +173,11 @@ impl Subscriber<i32> for Output {
 struct Elements;
 
 impl Publisher<i32> for Elements {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
     let elements = ActorOutputBoundary::new();
     (0..ELEMENTS).for_each(|element| elements.offer_upstream(element));
     elements.complete_upstream();
-    elements.subscribe(Arc::new(Owning { subscriber, elements: elements.clone() }));
+    elements.subscribe(Arc::new(Owning { subscriber, elements: elements.clone() }))
   }
 }
 
@@ -184,32 +188,34 @@ struct Owning {
 }
 
 impl Subscriber<i32> for Owning {
-  fn on_subscribe(&self, _: Arc<dyn Subscription>) {
-    self.subscriber.on_subscribe(Arc::new(Handle(self.elements.clone())));
+  fn on_subscribe(&self, _: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    self.subscriber.on_subscribe(Arc::new(Handle(self.elements.clone())))
   }
 
-  fn on_next(&self, element: i32) {
-    self.subscriber.on_next(element);
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
+    self.subscriber.on_next(element)
   }
 
-  fn on_error(&self, error: StreamError) {
-    self.subscriber.on_error(error);
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
+    self.subscriber.on_error(error)
   }
 
-  fn on_complete(&self) {
-    self.subscriber.on_complete();
+  fn on_complete(&self) -> Result<(), StreamError> {
+    self.subscriber.on_complete()
   }
 }
 
 struct Handle(Arc<ActorOutputBoundary<i32>>);
 
 impl Subscription for Handle {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     self.0.request_more(n);
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     self.0.cancel_downstream();
+    Ok(())
   }
 }
 
@@ -376,7 +382,7 @@ impl World {
       let subscription = output.subscription.lock().unwrap().clone();
       subscription
     });
-    subscription.request(i64::from(ELEMENTS));
+    subscription.request(i64::from(ELEMENTS)).expect("request");
     let ended = self.drive("the stream ends", || {
       let output = output.lock().unwrap().clone();
       let ended = output.ended.lock().unwrap().clone();

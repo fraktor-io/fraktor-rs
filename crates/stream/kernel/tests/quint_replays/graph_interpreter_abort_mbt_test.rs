@@ -90,6 +90,8 @@ impl GraphStage for Source {
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(Vec::new(), outs);
     logic.set_out_handler(0, Box::new(Self));
+    // A rejected abort must leave the later output's terminal signal and cause unchanged.
+    logic.set_boundary_abort(|_| Err(StreamError::from_message("source rejected abort")));
     let send = logic.async_callback(|cx, element| match element {
       | Some(element) => cx.push(OUT, element).map_err(StreamError::from_protocol),
       | None => {
@@ -150,7 +152,10 @@ impl GraphStage for Output {
     let mut logic = StageLogic::new(ins, Vec::new());
     logic.set_in_handler(0, Box::new(self.clone()));
     let (aborted, stopped) = (self.0.clone(), self.0.clone());
-    logic.set_boundary_abort(move |error| end(&aborted, "aborted", Some(&error)));
+    logic.set_boundary_abort(move |error| {
+      end(&aborted, "aborted", Some(&error));
+      Ok(())
+    });
     logic.set_post_stop(move || stopped.lock().expect("seen").stops += 1);
     let ask = logic.async_callback(|cx, ()| cx.pull(IN).map_err(StreamError::from_protocol));
     Ok((logic, ask))

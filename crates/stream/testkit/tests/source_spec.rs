@@ -43,9 +43,9 @@ fn single_source_must_produce_element() {
   let mat = StreamSystem::start();
   let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
   let c = TestSubscriber::manual_probe();
-  p.subscribe(c.clone());
+  p.subscribe(c.clone()).expect("subscribe");
   let sub = c.expect_subscription();
-  sub.request(1);
+  sub.request(1).expect("request");
   c.expect_next(1);
   c.expect_complete();
 }
@@ -57,8 +57,8 @@ fn single_source_must_reject_later_subscriber() {
   let p = Source::single(1).run_with(&Sink::as_publisher(false), &mat).expect("the stream runs");
   let c1 = TestSubscriber::manual_probe();
   let c2 = TestSubscriber::manual_probe();
-  p.subscribe(c1.clone());
-  p.subscribe(c2.clone());
+  p.subscribe(c1.clone()).expect("subscribe");
+  p.subscribe(c2.clone()).expect("subscribe");
 
   let sub1 = c1.expect_subscription();
   let _sub2 = c2.expect_subscription();
@@ -69,7 +69,7 @@ fn single_source_must_reject_later_subscriber() {
     "unexpected error: {err2}"
   );
 
-  sub1.request(1);
+  sub1.request(1).expect("request");
   c1.expect_next(1);
   c1.expect_complete();
 }
@@ -182,22 +182,25 @@ fn sink_from_subscriber_delivers_after_caller_drops_subscriber_arc() {
   }
 
   impl Subscriber<i32> for ForwardingSub {
-    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
       if let Some(tx) = self.sub_tx.lock().unwrap().take() {
         let _ = tx.send(subscription);
       }
+      Ok(())
     }
 
-    fn on_next(&self, element: i32) {
+    fn on_next(&self, element: i32) -> Result<(), StreamError> {
       let _ = self.elem_tx.send(element);
+      Ok(())
     }
 
-    fn on_error(&self, error: StreamError) {
+    fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
       panic!("unexpected error: {error}");
     }
 
-    fn on_complete(&self) {
+    fn on_complete(&self) -> Result<(), StreamError> {
       self.done.store(true, Ordering::SeqCst);
+      Ok(())
     }
   }
 
@@ -210,7 +213,7 @@ fn sink_from_subscriber_delivers_after_caller_drops_subscriber_arc() {
   Source::single(99).run_with(&Sink::from_subscriber(ephemeral), &mat).expect("the stream runs");
 
   let subscription = sub_rx.recv().expect("subscription received");
-  subscription.request(1);
+  subscription.request(1).expect("request");
   assert_eq!(elem_rx.recv().expect("element delivered"), 99);
   StreamTestKit::assert_all_stages_stopped(&mat, || ());
   assert!(done.load(Ordering::SeqCst), "completion delivered");
@@ -233,7 +236,7 @@ fn source_from_publisher_retains_and_releases_ephemeral_boundary() {
   assert_eq!(mat.retained_count(), 1);
 
   let sub = probe.expect_subscription();
-  sub.request(1);
+  sub.request(1).expect("request");
   probe.expect_next(7).expect_complete();
   assert_eq!(mat.retained_count(), 0, "completed from_publisher boundary must be released");
   drop(sub);

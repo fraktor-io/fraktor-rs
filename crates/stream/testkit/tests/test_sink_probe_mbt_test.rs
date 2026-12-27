@@ -61,9 +61,13 @@ impl Observed {
 struct NoopSubscription;
 
 impl Subscription for NoopSubscription {
-  fn request(&self, _n: i64) {}
+  fn request(&self, _n: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn cancel(&self) {}
+  fn cancel(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 struct Replay {
@@ -75,7 +79,7 @@ struct Replay {
 impl Replay {
   fn new() -> Self {
     let probe = TestSubscriber::<i32>::probe();
-    probe.on_subscribe(Arc::new(NoopSubscription));
+    probe.on_subscribe(Arc::new(NoopSubscription)).expect("on_subscribe");
     Self { probe, error: StreamError::from_message("boom"), observed: Observed::initial() }
   }
 
@@ -86,9 +90,9 @@ impl Replay {
     };
     let window = dilated(Duration::from_millis(20));
     match name {
-      | "emitNext" => self.probe.on_next(value(argument)),
-      | "emitError" => self.probe.on_error(self.error.clone()),
-      | "emitComplete" => self.probe.on_complete(),
+      | "emitNext" => self.probe.on_next(value(argument)).expect("on_next"),
+      | "emitError" => self.probe.on_error(self.error.clone()).expect("on_error"),
+      | "emitComplete" => self.probe.on_complete().expect("on_complete"),
       | "expectNextOrError" => {
         let error = self.error.clone();
         self.check(|probe| {

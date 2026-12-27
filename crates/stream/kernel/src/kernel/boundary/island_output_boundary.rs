@@ -106,7 +106,10 @@ impl IslandOutputBoundary {
       handle_upstream_event(&cb_st, cx, ev);
       Ok(())
     });
-    logic.set_boundary_abort(move |reason| finish_upstream(&abort_st, DownstreamBoundaryEvent::Error(reason)));
+    logic.set_boundary_abort(move |reason| {
+      finish_upstream(&abort_st, DownstreamBoundaryEvent::Error(reason));
+      Ok(())
+    });
     logic.set_boundary_flush(move || flush_batch(&flush_st));
     (Self { state }, logic, to_up)
   }

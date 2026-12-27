@@ -44,7 +44,8 @@ fn have_all_events_accessible_from_manual_probes() {
     Source::from_publisher(upstream.clone())
       .run_with(&Sink::as_publisher(false), &mat)
       .expect("the stream runs")
-      .subscribe(downstream.clone());
+      .subscribe(downstream.clone())
+      .expect("subscribe");
 
     upstream.expect_subscription();
     let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
@@ -52,7 +53,7 @@ fn have_all_events_accessible_from_manual_probes() {
     };
 
     upstream.send_next(1);
-    downstream_subscription.request(1);
+    downstream_subscription.request(1).expect("request");
     let requested = upstream.expect_event_pf(|event| match event {
       | PublisherEvent::RequestMore(e) => Some(*e),
       | _ => None,
@@ -64,7 +65,7 @@ fn have_all_events_accessible_from_manual_probes() {
     assert_eq!(element, 1);
 
     upstream.send_next(1);
-    downstream_subscription.request(1);
+    downstream_subscription.request(1).expect("request");
     assert_eq!(downstream.expect_next_pf(|&e| Some(e)), 1);
 
     upstream.send_complete();
@@ -82,14 +83,15 @@ fn handle_gracefully_partial_function_that_is_not_suitable() {
     Source::from_publisher(upstream.clone())
       .run_with(&Sink::as_publisher(false), &mat)
       .expect("the stream runs")
-      .subscribe(downstream.clone());
+      .subscribe(downstream.clone())
+      .expect("subscribe");
     upstream.expect_subscription();
     let SubscriberEvent::OnSubscribe(downstream_subscription) = downstream.expect_event() else {
       panic!("expected OnSubscribe");
     };
 
     upstream.send_next(1);
-    downstream_subscription.request(1);
+    downstream_subscription.request(1).expect("request");
     let publisher_mismatch = catch_unwind(AssertUnwindSafe(|| {
       upstream.expect_event_pf(|event| matches!(event, PublisherEvent::Subscribe).then_some(()));
     }));
@@ -115,7 +117,7 @@ fn properly_update_pending_request_in_expect_request() {
     .run_with(&Sink::from_subscriber(downstream.clone()), &mat)
     .expect("the stream runs");
 
-  downstream.expect_subscription().request(10);
+  downstream.expect_subscription().request(10).expect("request");
 
   assert_eq!(upstream.expect_request(), 10);
   upstream.send_next(1);

@@ -132,6 +132,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
     let abort_signals = signals.clone();
     sink.set_boundary_abort(move |error| {
       lock(&abort_signals).push_back(Signal::Error(error));
+      Ok(())
     });
     Self::run(vec![source, sink], supervisor, Arc::new(Mutex::new(VecDeque::new())), signals, demand)
   }
@@ -171,6 +172,7 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> ActorStreamP
     let abort_signals = signals.clone();
     sink.set_boundary_abort(move |error| {
       lock(&abort_signals).push_back(Signal::Error(error));
+      Ok(())
     });
     let mut interpreter = GraphInterpreter::new(
       vec![source, logic, sink],

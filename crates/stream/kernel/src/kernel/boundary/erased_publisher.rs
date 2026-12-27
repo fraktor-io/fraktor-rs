@@ -39,26 +39,26 @@ impl<T: Send + 'static> ErasedPublisher<T> {
 }
 
 impl<T: Send + 'static> Publisher<Box<dyn Any + Send>> for ErasedPublisher<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<Box<dyn Any + Send>>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<Box<dyn Any + Send>>>) -> Result<(), StreamError> {
     let boxing: Box<dyn Subscriber<T>> = Box::new(BoxingSubscriber { inner: subscriber });
-    self.inner.subscribe(Arc::from(boxing));
+    self.inner.subscribe(Arc::from(boxing))
   }
 }
 
 impl<T: Send + 'static> Subscriber<T> for BoxingSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    self.inner.on_subscribe(subscription);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    self.inner.on_subscribe(subscription)
   }
 
-  fn on_next(&self, element: T) {
-    self.inner.on_next(Box::new(element));
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
+    self.inner.on_next(Box::new(element))
   }
 
-  fn on_error(&self, error: StreamError) {
-    self.inner.on_error(error);
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
+    self.inner.on_error(error)
   }
 
-  fn on_complete(&self) {
-    self.inner.on_complete();
+  fn on_complete(&self) -> Result<(), StreamError> {
+    self.inner.on_complete()
   }
 }

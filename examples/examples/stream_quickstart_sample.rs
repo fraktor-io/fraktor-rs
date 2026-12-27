@@ -59,13 +59,14 @@ impl CollectingSubscriber {
   }
 
   /// Requests `n` elements and runs the actors of the stream on this thread until they have no more work.
-  fn request(&self, n: i64, system: &mut ActorSystem) {
+  fn request(&self, n: i64, system: &mut ActorSystem) -> io::Result<()> {
     system.run_until_idle();
     let subscription = self.received.lock().ok().and_then(|received| received.subscription.clone());
     if let Some(subscription) = subscription {
-      subscription.request(n);
+      subscription.request(n).map_err(stream_error)?;
     }
     system.run_until_idle();
+    Ok(())
   }
 }
 
@@ -77,20 +78,24 @@ impl fmt::Display for CollectingSubscriber {
 }
 
 impl Subscriber<i32> for CollectingSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     self.update(|received| received.subscription = Some(subscription));
+    Ok(())
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.update(|received| received.items.push(element));
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.update(|received| received.error = Some(error.to_string()));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.update(|received| received.completed = true);
+    Ok(())
   }
 }
 
@@ -103,7 +108,7 @@ fn run_single_source(system: &mut ActorSystem, mat: &StreamMaterializer, out: &m
   let graph = Source::single(42_i32).to(Sink::from_subscriber(subscriber.clone()));
   graph.run(mat).map_err(stream_error)?;
 
-  subscriber.request(1, system);
+  subscriber.request(1, system)?;
   writeln!(out, "single: {subscriber}")
 }
 
@@ -112,12 +117,12 @@ fn run_vec_with_flow(system: &mut ActorSystem, mat: &StreamMaterializer, out: &m
   let source = Source::from_vec(vec![1_i32, 2, 3, 4]).via(scale);
   let publisher = source.run_with(&Sink::as_publisher(false), mat).map_err(stream_error)?;
   let subscriber = Arc::new(CollectingSubscriber::default());
-  publisher.subscribe(subscriber.clone());
+  publisher.subscribe(subscriber.clone()).map_err(stream_error)?;
 
-  subscriber.request(2, system);
+  subscriber.request(2, system)?;
   writeln!(out, "flow(scale-x10) after request(2): {subscriber}")?;
 
-  subscriber.request(2, system);
+  subscriber.request(2, system)?;
   writeln!(out, "flow(scale-x10) after request(2): {subscriber}")
 }
 
@@ -126,7 +131,7 @@ fn run_failing_source(system: &mut ActorSystem, mat: &StreamMaterializer, out: &
   let source = Source::from_vec_then_fail(vec![7_i32, 8], StreamError::from_message("upstream boom"));
   source.run_with(&Sink::from_subscriber(subscriber.clone()), mat).map_err(stream_error)?;
 
-  subscriber.request(4, system);
+  subscriber.request(4, system)?;
   writeln!(out, "failing: {subscriber}")
 }
 

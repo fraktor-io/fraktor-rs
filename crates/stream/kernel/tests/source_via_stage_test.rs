@@ -84,22 +84,25 @@ impl Recorder {
 }
 
 impl Subscriber<i32> for Recorder {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     self.signals.lock().expect("signals").push(Signal::Subscribe);
     *self.subscription.lock().expect("subscription") = Some(subscription.clone());
-    subscription.request(self.initial);
+    subscription.request(self.initial)
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.signals.lock().expect("signals").push(Signal::Next(element));
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.signals.lock().expect("signals").push(Signal::Error(error.to_string()));
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.signals.lock().expect("signals").push(Signal::Complete);
+    Ok(())
   }
 }
 
@@ -120,13 +123,13 @@ struct CountingSubscription {
 }
 
 impl Subscription for CountingSubscription {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     let burst = if self.over_deliver { n.saturating_add(1) } else { n };
     for _ in 0..burst {
       let next = {
         let mut state = self.state.lock().expect("state");
         if state.1 {
-          return;
+          return Ok(());
         }
         if state.0 >= self.limit {
           state.1 = true;
@@ -139,23 +142,25 @@ impl Subscription for CountingSubscription {
       match next {
         | Some(value) => {
           self.emitted.fetch_add(1, Ordering::SeqCst);
-          self.subscriber.on_next(value);
+          self.subscriber.on_next(value)?;
         },
         | None => {
-          self.subscriber.on_complete();
-          return;
+          self.subscriber.on_complete()?;
+          return Ok(());
         },
       }
     }
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     self.state.lock().expect("state").1 = true;
+    Ok(())
   }
 }
 
 impl Publisher<i32> for CountingPublisher {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
     let subscription = Arc::new(CountingSubscription {
       subscriber: subscriber.clone(),
       state: Mutex::new((0, false)),
@@ -163,7 +168,7 @@ impl Publisher<i32> for CountingPublisher {
       emitted: self.emitted.clone(),
       over_deliver: self.over_deliver,
     });
-    subscriber.on_subscribe(subscription);
+    subscriber.on_subscribe(subscription)
   }
 }
 
@@ -223,22 +228,27 @@ fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
     first: Arc<AtomicUsize>,
   }
   impl Subscriber<i32> for FirstNext {
-    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-      subscription.request(i64::MAX);
+    fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+      subscription.request(i64::MAX)
     }
 
-    fn on_next(&self, _element: i32) {
+    fn on_next(&self, _element: i32) -> Result<(), StreamError> {
       let _first = self.first.compare_exchange(
         usize::MAX,
         self.emitted.load(Ordering::SeqCst),
         Ordering::SeqCst,
         Ordering::SeqCst,
       );
+      Ok(())
     }
 
-    fn on_error(&self, _error: StreamError) {}
+    fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+      Ok(())
+    }
 
-    fn on_complete(&self) {}
+    fn on_complete(&self) -> Result<(), StreamError> {
+      Ok(())
+    }
   }
   Source::from_publisher(publisher)
     .log("bridge")
@@ -319,9 +329,9 @@ fn delays_upstream_cancellation_until_the_timer_fires() {
     .expect("materialized");
   let sub = subscription_of(&mut system, &recorder);
   let start = Instant::now();
-  sub.cancel();
+  sub.cancel().expect("cancel");
   wait_until(&mut system, || !cancellations.lock().unwrap().is_empty());
-  sub.cancel();
+  sub.cancel().expect("cancel");
   system.run_until_idle();
   let after: Vec<_> = cancellations.lock().unwrap().iter().map(|at| at.duration_since(start)).collect();
   assert!(matches!(after.as_slice(), [at] if *at >= delay), "delay={delay:?}, cancelled after {after:?}");
@@ -348,7 +358,7 @@ fn extractor_can_cancel_its_subscription() {
   let source = Source::from_vec(vec![1, 2]).log_with_extract("bridge", move |value| {
     if let Some(rec) = target.upgrade() {
       if let Some(sub) = rec.subscription.lock().expect("subscription").clone() {
-        sub.cancel();
+        sub.cancel().expect("cancel");
       }
     }
     *value
@@ -480,7 +490,7 @@ fn long_after_delay_is_accepted_by_hosted_interpreter_and_aborts_on_shutdown() {
     .run_with(&Sink::from_subscriber(recorder.clone()), &mat)
     .expect("materialized");
   let sub = subscription_of(&mut system, &recorder);
-  sub.cancel();
+  sub.cancel().expect("cancel");
   system.run_until_idle();
   assert_eq!(cancels.load(Ordering::SeqCst), 0);
   mat.shutdown();
@@ -510,13 +520,13 @@ fn upstream_completion_before_deadline_suppresses_late_cancel() {
     .run_with(&Sink::from_subscriber(recorder.clone()), &mat)
     .expect("materialized");
   let sub = subscription_of(&mut system, &recorder);
-  sub.cancel();
+  sub.cancel().expect("cancel");
   system.run_until_idle();
   upstream.offer_upstream(1);
   upstream.complete_upstream();
   let end = Instant::now() + 2 * delay;
   wait_until(&mut system, || Instant::now() >= end);
-  sub.cancel();
+  sub.cancel().expect("cancel");
   assert_eq!(count.load(Ordering::SeqCst), 0);
   assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe]);
 }
@@ -571,12 +581,14 @@ struct CountedSubscription {
 }
 
 impl Subscription for CountedSubscription {
-  fn request(&self, _n: i64) {
+  fn request(&self, _n: i64) -> Result<(), StreamError> {
     self.requested.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     self.cancelled.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 }
 
@@ -587,13 +599,14 @@ struct LatePublisher(Mutex<Option<Arc<dyn Subscriber<i32>>>>);
 impl LatePublisher {
   fn hand_out(&self, subscription: &Arc<CountedSubscription>) {
     let subscriber = self.0.lock().expect("subscriber").clone().expect("the bridge subscribed");
-    subscriber.on_subscribe(subscription.clone());
+    subscriber.on_subscribe(subscription.clone()).expect("on_subscribe");
   }
 }
 
 impl Publisher<i32> for LatePublisher {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
     *self.0.lock().expect("subscriber") = Some(subscriber);
+    Ok(())
   }
 }
 
@@ -652,4 +665,68 @@ fn a_second_subscription_is_cancelled_and_the_first_one_stays() {
   wait_until(&mut system, || second.cancelled.load(Ordering::SeqCst) > 0 && first.requested.load(Ordering::SeqCst) > 0);
   assert_eq!((first.requested.load(Ordering::SeqCst), first.cancelled.load(Ordering::SeqCst)), (1, 0));
   assert_eq!((second.requested.load(Ordering::SeqCst), second.cancelled.load(Ordering::SeqCst)), (0, 1));
+}
+
+struct RejectCancel(bool);
+
+impl Subscription for RejectCancel {
+  fn request(&self, _n: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn cancel(&self) -> Result<(), StreamError> {
+    assert!(!self.0, "cancel panicked");
+    Err(StreamError::from_message("cancel failed"))
+  }
+}
+
+struct ExternalPublisher {
+  panic_on_cancel: bool,
+  refuse: bool,
+}
+
+impl Publisher<i32> for ExternalPublisher {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
+    if self.refuse {
+      return Err(StreamError::from_message("attach failed"));
+    }
+    subscriber.on_subscribe(Arc::new(RejectCancel(self.panic_on_cancel)))
+  }
+}
+
+#[test]
+fn failed_cancellation_still_notifies_the_same_subscriber_and_later_streams() {
+  let (_system, mat) = setup("FailedCancellation");
+  let mut observations = Vec::new();
+  for panic_on_cancel in [false, true, false] {
+    let (recorder, signals) = Recorder::new(1);
+    Source::from_publisher(Arc::new(ExternalPublisher { panic_on_cancel, refuse: false }))
+      .run_with(&Sink::from_subscriber(recorder), &mat)
+      .expect("attach");
+    observations.push(signals);
+  }
+  assert_eq!(mat.retained_count(), 3);
+  mat.shutdown();
+  mat.shutdown();
+  for signals in observations {
+    let signals = signals.lock().unwrap();
+    assert!(
+      matches!(&signals[..], [Signal::Subscribe, Signal::Error(reason)] if reason.contains("shut down abruptly")),
+      "{signals:?}"
+    );
+  }
+  assert_eq!(mat.retained_count(), 0);
+}
+
+#[test]
+fn refused_attachment_releases_retention_and_preserves_the_publishers_error() {
+  let (_system, mat) = setup("FailedAttachment");
+  let (recorder, signals) = Recorder::new(1);
+  let reason = Source::from_publisher(Arc::new(ExternalPublisher { panic_on_cancel: false, refuse: true }))
+    .run_with(&Sink::from_subscriber(recorder), &mat)
+    .expect_err("publisher refuses the subscription");
+  assert_eq!(reason.to_string(), "attach failed");
+  assert_eq!(mat.retained_count(), 0);
+  mat.shutdown();
+  assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe, Signal::Error("attach failed".into())]);
 }

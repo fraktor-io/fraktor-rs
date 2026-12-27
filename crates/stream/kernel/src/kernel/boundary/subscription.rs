@@ -16,11 +16,19 @@
 
 //! Internal Reactive Streams `Subscription` trait for stream island boundaries.
 
+use crate::kernel::error::StreamError;
+
 /// Subscription handle given to a [`Subscriber`](super::Subscriber) via `on_subscribe`.
 pub trait Subscription: Send + Sync {
   /// Requests `n` additional elements from upstream (`n >= 1`; `n < 1` violates rule 3.9).
-  fn request(&self, n: i64);
+  ///
+  /// # Errors
+  /// Returns a stream error if the publisher cannot process the demand.
+  fn request(&self, n: i64) -> Result<(), StreamError>;
 
   /// Cancels the subscription so upstream stops emitting elements.
-  fn cancel(&self);
+  ///
+  /// # Errors
+  /// Returns a stream error if the publisher fails to cancel the subscription.
+  fn cancel(&self) -> Result<(), StreamError>;
 }

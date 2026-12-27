@@ -38,7 +38,7 @@ use crate::{
 const DEFAULT_INPUT_BUFFER_MAX: u32 = 16;
 
 type ErasedSource = Arc<dyn Publisher<Box<dyn Any + Send>>>;
-type TakePublisherFn = Box<dyn FnOnce(ErasedSource) + Send>;
+type TakePublisherFn = Box<dyn FnOnce(ErasedSource) -> Result<(), StreamError> + Send>;
 
 /// The islands of a traversal, which are ready but do not run yet, and its materialized value.
 pub(crate) struct MaterializedTraversal {
@@ -95,14 +95,17 @@ impl MaterializedTraversal {
       sinks: BTreeMap::new(),
       values: MatValueStack::default(),
     };
-    let value = match visit.run(traversal, &wiring, &pending) {
+    let value = match visit.run(traversal, &wiring, &pending).and_then(|value| {
+      visit.connect_boundaries(&wiring)?;
+      Ok(value)
+    }) {
       | Ok(value) => value,
       | Err(err) => {
         visit.abort_all(&err);
         return Err(err);
       },
     };
-    visit.connect_boundaries(&wiring);
+
     let mut islands: Vec<PhaseIsland> = mem::take(&mut visit.logics)
       .into_iter()
       .zip(pending.into_timers())
@@ -229,7 +232,7 @@ impl Visit {
   /// Bridges each wire that leaves an island (`createPublisher`, `takePublisher`): by an output and an
   /// input boundary between two actors, by one boundary next to a source or sink module, and by a
   /// direct subscription between two modules.
-  fn connect_boundaries(&mut self, wiring: &TraversalWiring) {
+  fn connect_boundaries(&mut self, wiring: &TraversalWiring) -> Result<(), StreamError> {
     for wire in &wiring.boundary_wires {
       match (wire.from, wire.to) {
         | (WireEnd::Stage { island: from, connection: out }, WireEnd::Stage { island: to, connection }) => {
@@ -252,20 +255,22 @@ impl Visit {
         | (WireEnd::Stage { island, connection }, WireEnd::Module(sink)) => {
           let (output_logic, publisher) = PublisherOutputBoundary::build(connection);
           self.logics[island].push(output_logic);
-          self.attach(sink, Some(publisher));
+          self.attach(sink, Some(publisher))?;
         },
         | (WireEnd::Module(source), WireEnd::Module(sink)) => {
           let publisher = self.sources.remove(&source);
-          self.attach(sink, publisher);
+          self.attach(sink, publisher)?;
         },
       }
     }
+    Ok(())
   }
 
-  fn attach(&mut self, sink: usize, publisher: Option<ErasedSource>) {
+  fn attach(&mut self, sink: usize, publisher: Option<ErasedSource>) -> Result<(), StreamError> {
     if let Some((take, publisher)) = self.sinks.remove(&sink).zip(publisher) {
-      take(publisher);
+      take(publisher)?;
     }
+    Ok(())
   }
 
   /// The top of the attribute stack, which `PopAttributes` never empties.

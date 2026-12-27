@@ -28,7 +28,7 @@ use crate::kernel::{
 };
 
 type ErasedSource = Arc<dyn Publisher<Box<dyn Any + Send>>>;
-type TakeErasedFn = Box<dyn FnOnce(ErasedSource) + Send>;
+type TakeErasedFn = Box<dyn FnOnce(ErasedSource) -> Result<(), StreamError> + Send>;
 type CreateSinkFn = dyn Fn(&CreateContext<'_>) -> Result<(TakeErasedFn, MatValue), StreamError> + Send + Sync;
 
 /// Creates the consumer of a publisher and a materialized value for each materialization
@@ -44,7 +44,9 @@ pub struct SinkModule {
 impl SinkModule {
   /// `create` returns the function that takes the upstream publisher (`takePublisher`).
   pub(crate) fn new<In: Send + 'static, Mat: Send + 'static>(
-    create: impl Fn(&CreateContext<'_>) -> Result<(Box<dyn FnOnce(Arc<dyn Publisher<In>>) + Send>, Mat), StreamError>
+    create: impl Fn(
+        &CreateContext<'_>,
+      ) -> Result<(Box<dyn FnOnce(Arc<dyn Publisher<In>>) -> Result<(), StreamError> + Send>, Mat), StreamError>
       + Send
       + Sync
       + 'static,

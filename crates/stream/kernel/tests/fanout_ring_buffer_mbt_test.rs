@@ -204,30 +204,34 @@ impl RecordingSubscriber {
 }
 
 impl Subscriber<u32> for RecordingSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     assert!(self.sub.lock().unwrap().replace(subscription).is_none(), "duplicate on_subscribe");
     if self.request_on_subscribe {
       self.inside_subscribe.store(true, Ordering::SeqCst);
-      self.subscription().request(1);
+      self.subscription().request(1)?;
       self.inside_subscribe.store(false, Ordering::SeqCst);
     }
+    Ok(())
   }
 
-  fn on_next(&self, element: u32) {
+  fn on_next(&self, element: u32) -> Result<(), StreamError> {
     if self.inside_subscribe.load(Ordering::SeqCst) {
       self.during_subscribe_deliveries.fetch_add(1, Ordering::SeqCst);
     }
     self.items.lock().unwrap().push(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     assert!(self.error.lock().unwrap().replace(error).is_none(), "duplicate on_error");
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let mut completed = self.completed.lock().unwrap();
     assert!(!*completed, "duplicate on_complete");
     *completed = true;
+    Ok(())
   }
 }
 
@@ -260,7 +264,15 @@ impl PublisherHarness {
       | PublisherAction::FanoutSubscribe => self.subscribe(false),
       | PublisherAction::FanoutSubscribeWithDemand => self.subscribe(true),
       | PublisherAction::FanoutCancelSub => {
-        self.subscribers.iter_mut().rev().find_map(Option::take).expect("subscriber to cancel").subscription().cancel();
+        self
+          .subscribers
+          .iter_mut()
+          .rev()
+          .find_map(Option::take)
+          .expect("subscriber to cancel")
+          .subscription()
+          .cancel()
+          .expect("cancel");
       },
       | PublisherAction::BufWrite => assert!(self.bridge.push_upstream(7)),
       | PublisherAction::FanoutUpstreamComplete => {
@@ -292,7 +304,7 @@ impl PublisherHarness {
 
   fn subscribe(&mut self, request_on_subscribe: bool) {
     let subscriber = Arc::new(RecordingSubscriber { request_on_subscribe, ..RecordingSubscriber::default() });
-    self.bridge.subscribe(subscriber.clone());
+    self.bridge.subscribe(subscriber.clone()).expect("subscribe");
     drop(subscriber.subscription());
     self.late_sub_outcome = subscriber.terminal();
     self.during_subscribe_deliveries += subscriber.during_subscribe_deliveries.load(Ordering::SeqCst);
@@ -311,7 +323,7 @@ impl PublisherHarness {
 
   fn request_one(&self, index: usize) {
     let subscriber = self.subscribers[index].as_ref().expect("active subscriber");
-    subscriber.subscription().request(1);
+    subscriber.subscription().request(1).expect("request");
     assert_eq!(*subscriber.items.lock().unwrap(), [7]);
     assert_eq!(subscriber.terminal(), i32::from(self.upstream_completed));
   }

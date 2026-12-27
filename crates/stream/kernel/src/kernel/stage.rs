@@ -44,5 +44,6 @@ pub use materialization_env::MaterializationEnv;
 pub use out_handler::OutHandler;
 pub(crate) use shared_source_message::SharedSourceMessage;
 pub use stage_context::StageContext;
+pub(crate) use stage_logic::BoundaryAbortHook;
 pub use stage_logic::StageLogic;
 pub(crate) use wake_gate::WakeGate;

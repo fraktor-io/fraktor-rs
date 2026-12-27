@@ -43,20 +43,22 @@ struct ProbeSubscription<T> {
 }
 
 impl<T: Send + 'static> Subscription for ProbeSubscription<T> {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     if let Some(pub_ref) = self.publisher.upgrade() {
       let mut guard = pub_ref.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.events.push_back(PublisherEvent::RequestMore(n));
       pub_ref.notify.notify_all();
     }
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     if let Some(pub_ref) = self.publisher.upgrade() {
       let mut guard = pub_ref.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.events.push_back(PublisherEvent::CancelSubscription);
       pub_ref.notify.notify_all();
     }
+    Ok(())
   }
 }
 
@@ -191,7 +193,7 @@ impl<T: Send + 'static> TestPublisher<T> {
       }
       guard.subscriber.clone().expect("no subscriber attached to TestPublisher")
     };
-    sub.on_next(element);
+    sub.on_next(element).expect("on_next");
   }
 
   /// Sends `on_complete` to the attached subscriber.
@@ -204,7 +206,7 @@ impl<T: Send + 'static> TestPublisher<T> {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.subscriber.take().expect("no subscriber attached to TestPublisher")
     };
-    sub.on_complete();
+    sub.on_complete().expect("on_complete");
   }
 
   /// Sends `on_error` to the attached subscriber.
@@ -217,12 +219,12 @@ impl<T: Send + 'static> TestPublisher<T> {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       guard.subscriber.take().expect("no subscriber attached to TestPublisher")
     };
-    sub.on_error(error);
+    sub.on_error(error).expect("on_error");
   }
 }
 
 impl<T: Send + 'static> Publisher<T> for TestPublisher<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let prev_subscriber = {
       let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
       let prev = guard.subscriber.replace(subscriber.clone());
@@ -234,7 +236,8 @@ impl<T: Send + 'static> Publisher<T> for TestPublisher<T> {
     let weak = self.self_ref.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(publisher) = weak {
       let sub: Box<dyn Subscription> = Box::new(ProbeSubscription { publisher });
-      subscriber.on_subscribe(Arc::from(sub));
+      subscriber.on_subscribe(Arc::from(sub))?;
     }
+    Ok(())
   }
 }

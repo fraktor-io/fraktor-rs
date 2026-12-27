@@ -35,18 +35,18 @@ struct RetainedSubState<T> {
   subscribed: bool,
   subscribing: bool,
   terminated: bool,
-  aborted: bool,
+  deferred_abort: Option<StreamError>,
 }
 
 impl<T: Send + 'static> RetainedSubState<T> {
-  fn abort_shared(shared: &LockCell<Self>) {
+  fn abort_shared(shared: &LockCell<Self>, reason: StreamError) {
     let (up, down, needs_noop_subscribe) = shared.with(|st| {
-      if st.terminated || st.aborted {
+      if st.terminated || st.deferred_abort.is_some() {
         return (None, None, false);
       }
-      st.aborted = true;
       if st.subscribing {
         // Defer downstream on_error until inner on_subscribe returns so we never interleave.
+        st.deferred_abort = Some(reason.clone());
         return (st.upstream.take(), None, false);
       }
       st.terminated = true;
@@ -55,14 +55,14 @@ impl<T: Send + 'static> RetainedSubState<T> {
       (st.upstream.take(), st.downstream.take(), needs_noop)
     });
     if let Some(sub) = up {
-      sub.cancel();
+      StreamError::run_cleanup(|| sub.cancel());
     }
     if let Some(down_sub) = down {
       if needs_noop_subscribe {
         let noop: Box<dyn Subscription> = Box::new(NoopSubscription);
-        down_sub.on_subscribe(Arc::from(noop));
+        StreamError::run_cleanup(|| down_sub.on_subscribe(Arc::from(noop)));
       }
-      down_sub.on_error(StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly")));
+      StreamError::run_cleanup(|| down_sub.on_error(reason));
     }
   }
 }
@@ -74,25 +74,24 @@ struct ReleasingSubscription<T> {
 }
 
 impl<T: Send + 'static> Subscription for ReleasingSubscription<T> {
-  fn request(&self, n: i64) {
-    let active = self.shared.with(|st| !st.terminated && !st.aborted);
+  fn request(&self, n: i64) -> Result<(), StreamError> {
+    let active = self.shared.with(|st| !st.terminated && st.deferred_abort.is_none());
     if active {
-      self.inner.request(n);
+      self.inner.request(n)?;
     }
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     let (up, down) = self.shared.with(|st| {
       st.terminated = true;
       (st.upstream.take(), st.downstream.take())
     });
     drop(down);
-    if let Some(sub) = up {
-      sub.cancel();
-    } else {
-      self.inner.cancel();
-    }
+    // The subscription may only hold a weak reference to the retained publisher.
+    let cancelled = StreamError::catching(|| up.as_ref().unwrap_or(&self.inner).cancel()).flatten();
     self.retention.release();
+    cancelled
   }
 }
 
@@ -102,10 +101,10 @@ struct ReleasingSubscriber<T> {
 }
 
 impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     let (refused, down, replaced) = self.shared.with(|st| {
       // The first subscription stays (Reactive Streams 2.5, `ActorGraphInterpreter.scala:293-294`).
-      if st.aborted || st.terminated || st.subscribed {
+      if st.deferred_abort.is_some() || st.terminated || st.subscribed {
         return (true, None, None);
       }
       st.subscribing = true;
@@ -114,44 +113,47 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
     });
     drop(replaced);
     if refused {
-      subscription.cancel();
-      return;
+      return subscription.cancel();
     }
-    if let Some(inner_sub) = down {
+    let subscribed = down.map_or(Ok(()), |inner_sub| {
       let wrapped: Box<dyn Subscription> = Box::new(ReleasingSubscription {
         shared: self.shared.clone(),
         inner: subscription,
         retention: self.retention.clone(),
       });
-      inner_sub.on_subscribe(Arc::from(wrapped));
-    }
-    let (deferred_up, deferred_down) = self.shared.with(|st| {
+      StreamError::catching(|| inner_sub.on_subscribe(Arc::from(wrapped))).flatten()
+    });
+    let deferred = self.shared.with(|st| {
       st.subscribing = false;
-      if st.aborted && !st.terminated {
-        st.terminated = true;
-        (st.upstream.take(), st.downstream.take())
-      } else {
-        (None, None)
+      if st.terminated {
+        return None;
       }
+      let reason = st.deferred_abort.take()?;
+      st.terminated = true;
+      st.downstream.take().map(|sub| (sub, reason))
     });
-    if let Some(up) = deferred_up {
-      up.cancel();
+    if let Some((down_sub, reason)) = deferred {
+      return subscribed.and(StreamError::catching(|| down_sub.on_error(reason)).flatten());
     }
-    if let Some(down_sub) = deferred_down {
-      down_sub.on_error(StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly")));
+    if let Err(error) = &subscribed {
+      RetainedSubState::abort_shared(&self.shared, error.clone());
+      self.retention.release();
     }
+    subscribed
   }
 
-  fn on_next(&self, element: T) {
-    let down = self.shared.with(|st| if st.terminated || st.aborted { None } else { st.downstream.clone() });
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
+    let down =
+      self.shared.with(|st| if st.terminated || st.deferred_abort.is_some() { None } else { st.downstream.clone() });
     if let Some(inner_sub) = down {
-      inner_sub.on_next(element);
+      inner_sub.on_next(element)?;
     }
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     let (up, down) = self.shared.with(|st| {
-      if st.terminated || st.aborted {
+      if st.terminated || st.deferred_abort.is_some() {
         (None, None)
       } else {
         st.terminated = true;
@@ -159,15 +161,14 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
       }
     });
     drop(up);
-    if let Some(inner_sub) = down {
-      inner_sub.on_error(error);
-    }
+    let result = down.map_or(Ok(()), |sub| StreamError::catching(|| sub.on_error(error)).flatten());
     self.retention.release();
+    result
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let (up, down) = self.shared.with(|st| {
-      if st.terminated || st.aborted {
+      if st.terminated || st.deferred_abort.is_some() {
         (None, None)
       } else {
         st.terminated = true;
@@ -175,10 +176,9 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
       }
     });
     drop(up);
-    if let Some(inner_sub) = down {
-      inner_sub.on_complete();
-    }
+    let result = down.map_or(Ok(()), |sub| StreamError::catching(|| sub.on_complete()).flatten());
     self.retention.release();
+    result
   }
 }
 
@@ -191,6 +191,13 @@ pub(crate) struct RetainedPublisher<T> {
 }
 
 impl<T: Send + 'static> RetainedPublisher<T> {
+  fn refuse_after_shutdown(subscriber: &dyn Subscriber<T>) -> Result<(), StreamError> {
+    let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
+    let subscribed = StreamError::catching(|| subscriber.on_subscribe(Arc::from(sub))).flatten();
+    let reason = StreamError::from_error(MaterializerError::ShutDown);
+    subscribed.and(StreamError::catching(|| subscriber.on_error(reason)).flatten())
+  }
+
   /// Wraps `inner` with the retention `registry` and explicit `shutdown_flag`.
   #[must_use]
   pub(crate) fn new(
@@ -203,18 +210,16 @@ impl<T: Send + 'static> RetainedPublisher<T> {
 }
 
 impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
-  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let Some(reg) = self.registry.upgrade() else {
       if self.shutdown_flag.load(Ordering::Acquire) {
-        let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-        subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(StreamError::from_error(MaterializerError::ShutDown));
+        Self::refuse_after_shutdown(&*subscriber)?;
       } else {
         // Materializer was dropped without explicit shutdown(): connect directly to the owned
         // upstream.
-        self.inner.subscribe(subscriber);
+        self.inner.subscribe(subscriber)?;
       }
-      return;
+      return Ok(());
     };
     let shared = Arc::new(LockCell::new(RetainedSubState {
       upstream: None,
@@ -222,23 +227,28 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
       subscribed: false,
       subscribing: false,
       terminated: false,
-      aborted: false,
+      deferred_abort: None,
     }));
     let holder: Box<dyn Any + Send + Sync> = Box::new(self.inner.clone());
     let shared_for_shutdown = shared.clone();
     let on_shutdown: Box<dyn FnOnce() + Send> = Box::new(move || {
-      RetainedSubState::abort_shared(&shared_for_shutdown);
+      let reason = StreamError::from_error(AbruptTerminationError::new("StreamMaterializer shut down abruptly"));
+      RetainedSubState::abort_shared(&shared_for_shutdown, reason);
     });
     match RetainedRegistry::try_retain_with_hooks(&reg, Arc::from(holder), Some(on_shutdown), None) {
       | Ok(retention) => {
-        let wrapped: Box<dyn Subscriber<T>> = Box::new(ReleasingSubscriber { shared, retention });
-        self.inner.subscribe(Arc::from(wrapped));
+        let wrapped: Box<dyn Subscriber<T>> =
+          Box::new(ReleasingSubscriber { shared: shared.clone(), retention: retention.clone() });
+        if let Err(error) = StreamError::catching(|| self.inner.subscribe(Arc::from(wrapped))).flatten() {
+          RetainedSubState::abort_shared(&shared, error.clone());
+          retention.release();
+          return Err(error);
+        }
       },
       | Err(_on_shutdown) => {
-        let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
-        subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(StreamError::from_error(MaterializerError::ShutDown));
+        Self::refuse_after_shutdown(&*subscriber)?;
       },
     }
+    Ok(())
   }
 }

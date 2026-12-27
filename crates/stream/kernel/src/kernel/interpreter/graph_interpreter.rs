@@ -41,7 +41,7 @@ use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
-  stage::{AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, StageContext, StageLogic},
+  stage::{AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, BoundaryAbortHook, StageContext, StageLogic},
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
 };
@@ -79,7 +79,7 @@ pub struct GraphInterpreter {
   error_log: StageErrorLog,
   stage_errors_default_log_level: LogLevel,
   supervisor_abort: Option<(StreamSupervisor, u64)>,
-  output_boundaries: Vec<Box<dyn FnOnce(StreamError) + Send>>,
+  output_boundaries: Vec<BoundaryAbortHook>,
   abort_limit: usize,
   executed_events: usize,
 }
@@ -169,6 +169,7 @@ impl GraphInterpreter {
       if let Some(boundary) = weak.upgrade() {
         boundary.abort(error);
       }
+      Ok(())
     }));
   }
 
@@ -425,16 +426,8 @@ impl GraphInterpreter {
     }
     self.finish();
     for hook in boundary_aborts {
-      let mut hook = Some(hook);
-      let mut err = Some(error.clone());
-      let caught = execution_host().catch(&mut || {
-        if let (Some(f), Some(e)) = (hook.take(), err.take()) {
-          f(e);
-        }
-      });
-      if caught.is_err() {
-        // Isolate panicking boundary hooks so remaining boundaries still receive the abort.
-      }
+      // A second failure during abort cannot replace the original reason or skip a sibling.
+      StreamError::run_cleanup(|| hook(error.clone()));
     }
   }
 

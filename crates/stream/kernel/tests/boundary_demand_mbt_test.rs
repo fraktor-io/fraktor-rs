@@ -118,12 +118,14 @@ struct RecordingSubscription {
 }
 
 impl Subscription for RecordingSubscription {
-  fn request(&self, n: i64) {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
     self.requested.fetch_add(n, Ordering::SeqCst);
+    Ok(())
   }
 
-  fn cancel(&self) {
+  fn cancel(&self) -> Result<(), StreamError> {
     self.cancelled.store(true, Ordering::SeqCst);
+    Ok(())
   }
 }
 
@@ -136,20 +138,24 @@ struct CollectingSubscriber {
 }
 
 impl Subscriber<i32> for CollectingSubscriber {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     *self.subscription.lock().unwrap() = Some(subscription);
+    Ok(())
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.elements.lock().unwrap().push(element);
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     self.errors.lock().unwrap().push(error);
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.completed.store(true, Ordering::SeqCst);
+    Ok(())
   }
 }
 
@@ -164,7 +170,7 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
   let upstream_sub = Arc::new(RecordingSubscription::default());
   let out = ActorOutputBoundary::<i32>::new();
   let sub = Arc::new(CollectingSubscriber::default());
-  out.subscribe(sub.clone());
+  out.subscribe(sub.clone()).expect("subscribe");
 
   let mut next_elem = 1_i32;
   let mut next_expected_dequeue = 1_i32;
@@ -194,13 +200,13 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
         input.cancel();
       },
       | "outRequestPositive(1)" => {
-        sub.subscription().request(1);
+        sub.subscription().request(1).expect("request");
       },
       | "outRequestPositive(6)" => {
-        sub.subscription().request(SATURATING_HALF_PLUS_ONE);
+        sub.subscription().request(SATURATING_HALF_PLUS_ONE).expect("request");
       },
       | "outRequestNonPositive" => {
-        sub.subscription().request(0);
+        sub.subscription().request(0).expect("request");
       },
       | "outDeliverNext" => {
         out.offer_upstream(42);
@@ -209,7 +215,7 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
         out.complete_upstream();
       },
       | "outCancelDownstream" => {
-        sub.subscription().cancel();
+        sub.subscription().cancel().expect("cancel");
       },
       | other => panic!("{run_name} step {idx}: unexpected Quint action: {other}"),
     }
@@ -301,7 +307,7 @@ fn boundary_demand_rejects_broken_modes() {
   // demand.
   let out = ActorOutputBoundary::<i32>::new();
   let sub = Arc::new(CollectingSubscriber::default());
-  out.subscribe(sub.clone());
+  out.subscribe(sub.clone()).expect("subscribe");
   out.offer_upstream(1);
   assert!(sub.elements.lock().unwrap().is_empty());
   assert_eq!(out.delivered_count(), 0);
@@ -309,7 +315,7 @@ fn boundary_demand_rejects_broken_modes() {
   // Leak check: dropping both boundary and subscriber without request/cancel frees both cleanly.
   let leak_out = ActorOutputBoundary::<i32>::new();
   let leak_sub = Arc::new(CollectingSubscriber::default());
-  leak_out.subscribe(leak_sub.clone());
+  leak_out.subscribe(leak_sub.clone()).expect("subscribe");
   leak_out.offer_upstream(77);
   let weak_out = Arc::downgrade(&leak_out);
   let weak_sub = Arc::downgrade(&leak_sub);
@@ -325,7 +331,7 @@ fn boundary_demand_rejects_broken_modes() {
 
   // Negative control 4 (bugNonPositiveRequestLeavesOpenTest): negative request cancels and signals
   // onError.
-  sub.subscription().request(-1);
+  sub.subscription().request(-1).expect("request");
   assert!(out.is_downstream_cancelled());
   assert_eq!(sub.errors.lock().unwrap().len(), 1);
 }

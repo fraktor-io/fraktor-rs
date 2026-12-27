@@ -33,9 +33,9 @@ use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
 use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{Subscriber, Subscription},
+  boundary::{Publisher, Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
-  error::StreamError,
+  error::{AbruptTerminationError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   materializer::StreamMaterializer,
   operators::{recover::RecoverSource, sink::ForeachSink, FlowStage, MapStage, SinkStage, SourceStage},
@@ -57,21 +57,46 @@ impl Seen {
 }
 
 impl Subscriber<i32> for Seen {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(i64::MAX);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(i64::MAX)
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.push(element.to_string());
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
+    if error.downcast_ref::<AbruptTerminationError>().is_some() {
+      self.push("abrupt".to_owned());
+      return Err(StreamError::from_message("shutdown callback rejected termination"));
+    }
     self.push(error.to_string());
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     self.push("complete".to_owned());
+    Ok(())
   }
+}
+
+#[test]
+fn shutdown_continues_after_returned_subscriber_errors_without_unwinding() {
+  let mat = StreamMaterializer::defaults();
+  let first = mat.create_fanout_publisher(&Attributes::none()).expect("first publisher");
+  let second = mat.create_fanout_publisher(&Attributes::none()).expect("second publisher");
+  let subscribers = [Arc::new(Seen::default()), Arc::new(Seen::default()), Arc::new(Seen::default())];
+  for (publisher, subscriber) in [&first, &first, &second].into_iter().zip(&subscribers) {
+    publisher.subscribe(subscriber.clone()).expect("subscribe");
+  }
+  mat.shutdown();
+  mat.shutdown();
+  for subscriber in subscribers {
+    assert_eq!(*subscriber.0.lock().expect("lock"), ["abrupt"]);
+  }
+  assert_eq!(mat.retained_count(), 0);
+  assert_eq!((first.subscriber_count(), second.subscriber_count()), (0, 0));
 }
 
 fn materializer(system: &ActorSystem) -> StreamMaterializer {

@@ -79,28 +79,31 @@ type DrainAcc<T> = Arc<Mutex<(Result<Vec<T>, StreamError>, bool)>>;
 struct DrainSub<T>(Option<DrainAcc<T>>);
 
 impl<T: Send + 'static> Subscriber<T> for DrainSub<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(i64::MAX);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(i64::MAX)
   }
 
-  fn on_next(&self, element: T) {
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
     if let Some(acc) = &self.0 {
       if let Ok(items) = acc.lock().expect("drain").0.as_mut() {
         items.push(element);
       }
     }
+    Ok(())
   }
 
-  fn on_error(&self, error: StreamError) {
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
     if let Some(acc) = &self.0 {
       acc.lock().expect("drain").0 = Err(error);
     }
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     if let Some(acc) = &self.0 {
       acc.lock().expect("drain").1 = true;
     }
+    Ok(())
   }
 }
 

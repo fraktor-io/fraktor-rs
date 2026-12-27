@@ -72,19 +72,24 @@ struct RecordingSubscriber {
 }
 
 impl Subscriber<i32> for RecordingSubscriber {
-  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) {
+  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
     self.on_subscribe_count.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 
-  fn on_next(&self, element: i32) {
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
     self.elements.lock().unwrap().push(element);
+    Ok(())
   }
 
-  fn on_error(&self, _error: StreamError) {
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
     self.on_error_count.fetch_add(1, Ordering::SeqCst);
+    Ok(())
   }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }
 
 fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> {
@@ -98,12 +103,12 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
       | "init" | "idle" => {},
       | "userSubscribeFirst" | "userSubscribeAfterRegister" => {
         let sub = Arc::new(RecordingSubscriber::default());
-        vp.subscribe(sub.clone());
+        vp.subscribe(sub.clone()).expect("subscribe");
         real_sub = Some(sub);
       },
       | "userSubscribeRejected" => {
         let sub = Arc::new(RecordingSubscriber::default());
-        vp.subscribe(sub.clone());
+        vp.subscribe(sub.clone()).expect("subscribe");
         rejected_subs.push(sub);
       },
       | "registerPublisherFirst" | "registerPublisherAfterSubscribe" => {
@@ -205,8 +210,8 @@ fn virtual_publisher_rejects_broken_modes() {
   vp.register_publisher(ActorOutputBoundary::<i32>::new());
   let first = Arc::new(RecordingSubscriber::default());
   let second = Arc::new(RecordingSubscriber::default());
-  vp.subscribe(first);
-  vp.subscribe(second.clone());
+  vp.subscribe(first).expect("subscribe");
+  vp.subscribe(second.clone()).expect("subscribe");
   assert_eq!(vp.real_subscriber_count(), 1);
   assert_eq!(second.on_error_count.load(Ordering::SeqCst), 1);
 
@@ -215,14 +220,14 @@ fn virtual_publisher_rejects_broken_modes() {
   let vp2 = Arc::new(VirtualPublisher::<i32>::new());
   vp2.on_subscription_timeout(SubscriptionTimeoutMode::Cancel);
   let late = Arc::new(RecordingSubscriber::default());
-  vp2.subscribe(late.clone());
+  vp2.subscribe(late.clone()).expect("subscribe");
   assert_eq!(vp2.real_subscriber_count(), 0);
   assert_eq!(late.on_error_count.load(Ordering::SeqCst), 1);
 
   // Negative control 3 (bugDeliverOnSubscribeWithoutPublisherTest): no onSubscribe before register.
   let vp3 = Arc::new(VirtualPublisher::<i32>::new());
   let waiting = Arc::new(RecordingSubscriber::default());
-  vp3.subscribe(waiting.clone());
+  vp3.subscribe(waiting.clone()).expect("subscribe");
   assert_eq!(waiting.on_subscribe_count.load(Ordering::SeqCst), 0);
 }
 

@@ -20,11 +20,11 @@ use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::{any::Any, mem};
 
 use fraktor_actor_kernel::kernel::sync::SharedU64;
-use fraktor_actor_port::execution_host;
 use portable_atomic::Ordering;
 
 use super::RetentionHandle;
 use crate::kernel::{
+  error::StreamError,
   stage_actor::StreamSupervisor,
   sync::{Arc, LockCell},
 };
@@ -154,8 +154,8 @@ impl RetainedRegistry {
   /// panics does not keep the other boundaries from being aborted, as each Pekko stream actor
   /// aborts on its own (`ActorGraphInterpreter.scala:887-912,1063-1080`). The panic is discarded
   /// without a log, as `tryAbort` gives up on an error raised by the abort itself
-  /// (`ActorGraphInterpreter.scala:906-909`), so `shutdown_all` returns. A host that catches
-  /// nothing (`no_std`) unwinds from the first panicking hook.
+  /// (`ActorGraphInterpreter.scala:906-909`), so `shutdown_all` returns. Boundary callbacks can
+  /// report failures through `Result` on every host, including those without unwinding.
   pub(crate) fn shutdown_all(&self) -> Option<Arc<StreamSupervisor>> {
     let (adopter, entries) = self.state.with(|st| {
       st.shutdown = st.adopter.is_none();
@@ -257,20 +257,7 @@ fn abort_entries(entries: BTreeMap<u64, RetainedEntry>) {
 
 fn run_cleanup_hooks(hooks: Vec<CleanupFn>, resources: Vec<Arc<dyn Any + Send + Sync>>) {
   for hook in hooks {
-    let mut hook = Some(hook);
-    let caught = execution_host().catch(&mut || {
-      if let Some(hook) = hook.take() {
-        hook();
-      }
-    });
-    if let Err(payload) = caught {
-      // The payload is dropped under the host's catch too, so a payload whose `Drop` panics
-      // cannot cut the remaining hooks short.
-      let mut payload = Some(payload);
-      if let Err(drop_failure) = execution_host().catch(&mut || drop(payload.take())) {
-        mem::forget(drop_failure);
-      }
-    }
+    StreamError::run_cleanup(hook);
   }
   drop(resources);
 }

@@ -42,13 +42,19 @@ impl<T> Default for CancellingSubscriber<T> {
 }
 
 impl<T: Send + 'static> Subscriber<T> for CancellingSubscriber<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.cancel();
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.cancel()
   }
 
-  fn on_next(&self, _element: T) {}
+  fn on_next(&self, _element: T) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_error(&self, _error: StreamError) {}
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
 
-  fn on_complete(&self) {}
+  fn on_complete(&self) -> Result<(), StreamError> {
+    Ok(())
+  }
 }

@@ -174,26 +174,29 @@ impl<T: Send + 'static> CollectingSubscriber<T> {
 }
 
 impl<T: Send + 'static> Subscriber<T> for CollectingSubscriber<T> {
-  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    subscription.request(4);
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    subscription.request(4)
   }
 
-  fn on_next(&self, element: T) {
+  fn on_next(&self, element: T) -> Result<(), StreamError> {
     let (lock, cv) = &*self.state;
     lock.lock().expect("collector").0.push(element);
     cv.notify_all();
+    Ok(())
   }
 
-  fn on_error(&self, _error: StreamError) {
+  fn on_error(&self, _error: StreamError) -> Result<(), StreamError> {
     let (lock, cv) = &*self.state;
     lock.lock().expect("collector").1 = true;
     cv.notify_all();
+    Ok(())
   }
 
-  fn on_complete(&self) {
+  fn on_complete(&self) -> Result<(), StreamError> {
     let (lock, cv) = &*self.state;
     lock.lock().expect("collector").1 = true;
     cv.notify_all();
+    Ok(())
   }
 }
 
