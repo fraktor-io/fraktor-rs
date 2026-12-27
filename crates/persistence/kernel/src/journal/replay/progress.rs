@@ -33,6 +33,14 @@ impl Progress {
     ended.unwrap_or_else(|cause| Self::Failed { replay_id, cause })
   }
 
+  pub(super) const fn replay_id(&self) -> u64 {
+    match self {
+      | Self::Highest { replay_id, .. } | Self::BatchCompleted { replay_id, .. } | Self::Failed { replay_id, .. } => {
+        *replay_id
+      },
+    }
+  }
+
   /// Sends this to the journal. Nothing reads the sender.
   pub(super) fn report_to(self, journal: &ActorRef) {
     journal.tell(Message::new(self), journal.no_sender());

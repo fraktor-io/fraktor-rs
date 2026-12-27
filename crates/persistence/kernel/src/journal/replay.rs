@@ -16,6 +16,7 @@
 
 //! The replays of a journal.
 
+mod admissions;
 mod event_reader;
 mod progress;
 mod recovered;
@@ -43,6 +44,7 @@ use super::{
 };
 use crate::replay::ReplayFilterMode;
 
+use admissions::Admissions;
 use event_reader::EventRange;
 pub(super) use event_reader::EventReader;
 use progress::Progress;
@@ -62,12 +64,14 @@ pub(super) struct Replays {
   /// The actors whose next replay goes in batches, with their incarnations.
   batching_requesters: Vec<(ActorRef, i32)>,
   sessions: BTreeMap<u64, Session>,
+  admissions: Admissions,
   /// The admissions of replays whose last response is still on its way through the relay.
   ending: Vec<(ActorRef, Arc<AcceptedCallGuard>)>,
 }
 
 impl Replays {
-  pub(super) const fn new(
+  pub(super) fn new(
+    context: &mut ActorContext<'_>,
     drain: CallDrainTracker,
     reader: EventReader,
     breaker: CircuitBreaker,
@@ -82,6 +86,7 @@ impl Replays {
       published_commands,
       batching_requesters: Vec::new(),
       sessions: BTreeMap::new(),
+      admissions: Admissions::new(context),
       ending: Vec::new(),
     }
   }
@@ -90,7 +95,12 @@ impl Replays {
   /// they do in Pekko, where they are fields of the actor.
   pub(super) fn stop(&mut self) {
     self.sessions.clear();
+    self.admissions.release_all();
     self.ending.clear();
+  }
+
+  pub(super) fn stop_listening(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.admissions.stop_listening(context)
   }
 
   /// Handles `message` if it is about a replay, and returns whether it is.
@@ -201,7 +211,8 @@ impl Replays {
     let persistent_actor = request.persistent_actor.clone();
     let relay = context.actor_of_anonymous(ReplayForwarder::props(persistent_actor.clone(), actor_instance_id));
     let reply_to = self.filtered(context, relay.clone())?;
-    self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay, Arc::clone(&guard)));
+    self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay));
+    self.admissions.insert(replay_id, Arc::clone(&guard));
     context.watch(&persistent_actor)?;
     let dispatcher = context.dispatcher();
     let highest = protected(guard, &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
@@ -245,8 +256,9 @@ impl Replays {
     else {
       return;
     };
-    // The replay was accepted once. Admission may have closed since.
-    let guard = Arc::clone(&session.guard);
+    // The replay was accepted once. Admission may have closed since. A replay whose progress
+    // was refused has given its own back, and nobody would wait for another batch.
+    let Some(guard) = self.admissions.share(replay_id) else { return };
     let batch_size = self.settings.replay_batch_size();
     let to_sequence_nr = events.batch_end(batch_size);
     let persistence_id = session.request.persistence_id.clone();
@@ -288,10 +300,13 @@ impl Replays {
   /// Tells the end of a replay. Its admission lasts until the relay has handed that on
   /// and has stopped, because the end of the system stops the relay as well.
   fn finish(&mut self, context: &mut ActorContext<'_>, replay_id: u64, response: ReplayResponse) {
+    let admission = self.admissions.take(replay_id);
     if let Some(session) = self.remove(context, replay_id) {
       session.reply_to.tell(response, context.self_ref());
-      if context.watch(&session.relay).is_ok() {
-        self.ending.push((session.relay, session.guard));
+      if let Some(guard) = admission {
+        if context.watch(&session.relay).is_ok() {
+          self.ending.push((session.relay, guard));
+        }
       }
       self.publish(session.request);
     }
@@ -303,6 +318,7 @@ impl Replays {
         context.stop(&session.reply_to);
       }
       context.stop(&session.relay);
+      drop(self.admissions.take(replay_id));
       self.publish(session.request);
     }
   }

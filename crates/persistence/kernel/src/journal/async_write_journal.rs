@@ -146,7 +146,8 @@ impl AsyncWriteJournal {
     let (journal, receive_plugin_internal) = create(context)?;
     let adapters = plugin.adapters();
     let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
-    let replays = Replays::new(drain.clone(), reader, breaker.clone(), settings.clone(), published_commands.clone());
+    let replays =
+      Replays::new(context, drain.clone(), reader, breaker.clone(), settings.clone(), published_commands.clone());
     Ok(Self {
       journal,
       receive_plugin_internal,
@@ -244,6 +245,12 @@ struct StartedJournal(Result<AsyncWriteJournal, Option<ActorError>>);
 
 impl Actor for StartedJournal {
   /// A restart runs this as well, through the default `pre_restart`.
+  fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.unstash_all();
+    self.post_stop()?;
+    self.0.as_mut().map_or(Ok(()), |journal| journal.replays.stop_listening(context))
+  }
+
   fn post_stop(&mut self) -> Result<(), ActorError> {
     if let Ok(journal) = &mut self.0 {
       journal.replays.stop();

@@ -133,6 +133,62 @@ fn an_unfinished_batched_replay_gives_its_admission_back() {
   }
 }
 
+/// Ends the call `lost` while the mailbox of the journal is full, so that the journal never hears of it.
+fn lose_progress(filter: ReplayFilterMode, lost: u64, closed: bool) -> BatchedReplay {
+  let mut world = BatchedReplay::bounded(filter);
+  world.request();
+  for call in LOOKUP..=lost {
+    assert_eq!(world.next_call(), Some(call), "the replay goes on");
+    if call == lost {
+      if closed {
+        world.begin_termination();
+      }
+      world.hold_full();
+    }
+    world.end_call(call, true);
+    if call == FIRST_BATCH && lost != FIRST_BATCH {
+      world.batch_end();
+      world.acknowledge();
+    }
+  }
+  world.await_refusal();
+  world
+}
+
+#[test]
+fn a_refused_progress_gives_the_admission_of_its_replay_back() {
+  for filter in [ReplayFilterMode::Off, ReplayFilterMode::RepairByDiscardOld] {
+    for lost in [LOOKUP, FIRST_BATCH, SECOND_BATCH] {
+      for closed in [false, true] {
+        let mut world = lose_progress(filter, lost, closed);
+        world.go_on();
+        world.begin_shutdown();
+        assert!(world.terminated(), "call {lost} held the system, admission closed before: {closed}");
+      }
+    }
+  }
+}
+
+#[test]
+fn a_replay_without_admission_starts_nothing_and_ends_cleanly() {
+  let ends = [
+    BatchedReplay::acknowledge,
+    BatchedReplay::cancel,
+    BatchedReplay::stop_journal,
+    BatchedReplay::await_requester_end,
+  ];
+  for end in ends {
+    let mut world = lose_progress(ReplayFilterMode::RepairByDiscardOld, SECOND_BATCH, false);
+    world.go_on();
+    world.acknowledge();
+    end(&mut world);
+    assert!(!world.terminated_early(), "nobody has ended the system");
+    assert!(!world.has_open_call(), "a late acknowledgement started a batch");
+    world.begin_shutdown();
+    assert!(world.terminated());
+  }
+}
+
 #[test]
 fn retained_failed_save_dead_letters_never_hold_the_termination_hook() {
   for queued in [false, true] {
