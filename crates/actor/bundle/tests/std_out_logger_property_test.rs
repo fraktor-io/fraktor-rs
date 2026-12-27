@@ -28,10 +28,24 @@
 // inputs come from a fixed-seed SplitMix64, so a failure repeats; every
 // failure message names the seed and the case.
 
-use std::{cell::RefCell, collections::BTreeMap};
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  fmt,
+  sync::{Arc, Mutex},
+};
 
-use fraktor_actor_kernel::kernel::actor::logging::{
-  std_out::StdOutLogger, Debug, Error, Info, LogEvent, LogLevel, LogMarker, Mdc, MdcValue, Warning,
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    logging::{std_out::StdOutLogger, Debug, Error, Info, LogEvent, LogLevel, LogMarker, Mdc, MdcValue, Warning},
+    supervision::{ActorError, FailureCause},
+    Actor, ActorContext, Props,
+  },
+  event::EventClass,
+  message::Message,
 };
 use jiff::{tz::TimeZone, Timestamp};
 
@@ -420,4 +434,146 @@ fn std_out_logger_prints_no_stack_trace_for_a_no_stack_trace_cause() {
     assert!(printed.ends_with(&format!(" message ({name})")), "{printed}");
     assert_eq!(printed.lines().count(), 1, "{printed}");
   }
+}
+
+/// Prints `event`, and returns the text with its `Caused by: ` lines.
+fn print_with_causes(event: &Error) -> (String, Vec<String>) {
+  let logger = Capture::default();
+  logger.print(event);
+  let printed = logger.lines.borrow().concat();
+  let causes = printed.lines().filter(|line| line.starts_with("Caused by: ")).map(str::to_owned).collect();
+  (printed, causes)
+}
+
+// `Throwable.printStackTrace` writes the frames of the cause, and then
+// `Caused by: <class>: <message>` for each `getCause` below it, the outer one
+// first.
+#[test]
+fn std_out_logger_prints_every_nested_cause_after_the_frames() {
+  let root = ActorError::custom("root cause");
+  let middle = ActorError::custom(String::from("middle cause")).with_cause(root);
+  let cause = FailureCause::from_actor_error(ActorError::custom("outer cause").with_cause(middle));
+  let event = Error::with_failure_cause(&cause, "source".to_owned(), 0, "message");
+
+  let (printed, causes) = print_with_causes(&event);
+
+  assert_eq!(causes, ["Caused by: alloc::string::String: middle cause", "Caused by: &str: root cause"], "{printed}");
+  let lines: Vec<&str> = printed.lines().collect();
+  assert_eq!(lines[1], "&str: outer cause", "{printed}");
+  assert!(lines[2..lines.len() - 2].iter().any(|line| line.contains("with_failure_cause")), "{printed}");
+  assert!(lines[lines.len() - 2..].iter().all(|line| line.starts_with("Caused by: ")), "{printed}");
+}
+
+// `stackTraceFor` writes `getClass.getName: getMessage` alone for a
+// `NoStackTrace`, also when it has a cause (Logging.scala:1167).
+#[test]
+fn std_out_logger_prints_no_nested_cause_for_a_no_stack_trace_cause() {
+  #[derive(Debug)]
+  struct AskTimeoutException;
+
+  impl fmt::Display for AskTimeoutException {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+      formatter.write_str("timed out")
+    }
+  }
+
+  let error = ActorError::custom(AskTimeoutException).with_cause(ActorError::custom("root cause"));
+  let cause = FailureCause::from_actor_error(error);
+
+  let (printed, _) = print_with_causes(&Error::with_failure_cause(&cause, "source".to_owned(), 0, "message"));
+
+  assert!(printed.ends_with("AskTimeoutException: timed out)"), "{printed}");
+  assert_eq!(printed.lines().count(), 1, "{printed}");
+}
+
+/// The hook in which an actor of [`FailingHook`] fails.
+#[derive(Clone, Copy, PartialEq)]
+enum Hook {
+  PreStart,
+  PreRestart,
+  PostRestart,
+  Receive,
+}
+
+/// An actor whose `receive` fails, and whose `hook` fails around another failure.
+struct FailingHook {
+  hook: Hook,
+}
+
+impl FailingHook {
+  fn run(&self, hook: Hook) -> Result<(), ActorError> {
+    if self.hook == hook {
+      return Err(ActorError::custom("hook failed").with_cause(ActorError::custom(String::from("root cause"))));
+    }
+    Ok(())
+  }
+}
+
+impl Actor for FailingHook {
+  fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.run(Hook::PreStart)
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.run(Hook::Receive)?;
+    Err(ActorError::custom("receive failed"))
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.run(Hook::PreRestart)
+  }
+
+  fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    self.run(Hook::PostRestart)
+  }
+}
+
+/// Returns the first error event named `cause_name` of an actor that fails in `hook`.
+fn event_of_a_failing_hook(hook: Hook, cause_name: &str) -> Error {
+  let mut system = ActorSystem::new("NestedCauses", Arc::new(ChannelBoundary::new()));
+  let seen: Arc<Mutex<Vec<Error>>> = Arc::default();
+  let sink = Arc::clone(&seen);
+  let listener = system.function_ref("errors", move |_sender: Option<&ActorRef>, message: Message| {
+    if let Some(error) = message.downcast_ref::<Error>() {
+      sink.lock().unwrap().push(error.clone());
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+  let actor = system.actor_of(Props::new(move || FailingHook { hook }));
+  actor.tell("fail", system.dead_letters());
+  system.run_until_idle();
+  let seen = seen.lock().unwrap();
+  let names: Vec<_> = seen.iter().map(LogEvent::cause_name).collect();
+  let found = seen.iter().find(|error| error.cause_name() == Some(cause_name));
+  found.unwrap_or_else(|| panic!("no {cause_name} in {names:?}")).clone()
+}
+
+// The wrappers that Pekko raises around a failure of a hook take it as their
+// `getCause` (Actor.scala:198-199, 233-241, 253-258), and it keeps its own.
+#[test]
+fn std_out_logger_prints_the_failure_that_a_wrapper_was_raised_around() {
+  for (hook, wrapper) in [
+    (Hook::PreStart, "ActorInitializationException"),
+    (Hook::PreRestart, "PreRestartException"),
+    (Hook::PostRestart, "PostRestartException"),
+  ] {
+    let (printed, causes) = print_with_causes(&event_of_a_failing_hook(hook, wrapper));
+    assert_eq!(
+      causes,
+      ["Caused by: &str: hook failed", "Caused by: alloc::string::String: root cause"],
+      "{wrapper}: {printed}"
+    );
+  }
+}
+
+// A failure of `receive` is logged as it is, so only what is below it is a cause.
+#[test]
+fn std_out_logger_does_not_print_an_unwrapped_failure_as_its_own_cause() {
+  let (printed, causes) = print_with_causes(&event_of_a_failing_hook(Hook::Receive, "&str"));
+  assert_eq!(causes, ["Caused by: alloc::string::String: root cause"], "{printed}");
 }

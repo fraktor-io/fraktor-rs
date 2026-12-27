@@ -3851,9 +3851,11 @@
   "std-out-logger-format": {
     "pbt": [
       "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
-      "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone"
+      "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone",
+      "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_every_nested_cause_after_the_frames",
+      "crates/actor/bundle/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_failure_that_a_wrapper_was_raised_around"
     ],
-    "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error its cause: the class and the frames on the lines below when the event recorded a stack trace (LogEvent::cause_stack_trace, from ExecutionHost::capture_stack_trace), and the NoStackTrace form otherwise. docs/pekko-differences/304-stdout-logger-cause.yaml records where the frames start. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
+    "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error its cause: the class and the frames on the lines below when the event recorded a stack trace (LogEvent::cause_stack_trace, from ExecutionHost::capture_stack_trace), then one Caused by line for each nested cause (LogEvent::nested_cause), and the NoStackTrace form otherwise. docs/pekko-differences/304-stdout-logger-cause.yaml records where the frames start. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
   },
   "std-retry-jitter-seed": {
     "quint": [

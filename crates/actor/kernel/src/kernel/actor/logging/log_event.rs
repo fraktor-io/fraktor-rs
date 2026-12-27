@@ -21,6 +21,7 @@ use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::logging::MdcValue;
+use crate::kernel::actor::supervision::FailureCause;
 use core::any::TypeId;
 use core::fmt::Display;
 
@@ -87,6 +88,15 @@ pub trait LogEvent {
   /// first line. The stack is the one that made the event, since a Rust cause
   /// records none of its own. The default is `None`.
   fn cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)> {
+    None
+  }
+
+  /// Returns the failure that the cause was raised around, or `None` when the
+  /// cause has none or the event has no cause.
+  ///
+  /// Mirrors `LogEventWithCause.cause.getCause`. The failures further down are
+  /// read through [`FailureCause::cause`]. The default is `None`.
+  fn nested_cause(&self) -> Option<&FailureCause> {
     None
   }
 
