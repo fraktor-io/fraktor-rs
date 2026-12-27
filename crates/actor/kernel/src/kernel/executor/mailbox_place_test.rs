@@ -16,19 +16,24 @@
 
 //! Where the mailbox of a new actor runs, and how much it handles in one run.
 
-use super::pooled_ticket_test::{executor_with, Counter, HeldPool};
+use super::pooled_ticket_test::{executor_set_up, executor_with, Counter, HeldPool};
 use super::router_mailbox_selection_mbt_test::ThrowingQueues;
 use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::Actor;
 use crate::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID,
   INTERNAL_DISPATCHER_ID,
 };
 use crate::kernel::tests::StdLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 const PINNED: &str = "pinned";
 const THROWING: &str = "throwing";
+const TIMED: &str = "timed";
 const SENT: usize = 12;
 
 fn executor_on(pool: &HeldPool) -> Arc<Executor> {
@@ -40,9 +45,18 @@ fn executor_on(pool: &HeldPool) -> Arc<Executor> {
 /// Returns how many of the messages an actor on `dispatcher` holds it handles
 /// in its next run, which `run_next` starts.
 fn handled_in_one_run(executor: &Executor, dispatcher: &str, run_next: impl Fn() -> bool) -> usize {
+  handled_by_one_run(executor, dispatcher, |handled| Props::new(move || Counter(Arc::clone(&handled))), run_next)
+}
+
+/// The same for the actor of `props`, which counts its messages.
+fn handled_by_one_run(
+  executor: &Executor,
+  dispatcher: &str,
+  props: impl FnOnce(Arc<AtomicUsize>) -> Props,
+  run_next: impl Fn() -> bool,
+) -> usize {
   let handled = Arc::new(AtomicUsize::new(0));
-  let counter = Arc::clone(&handled);
-  let props = Props::new(move || Counter(Arc::clone(&counter))).with_dispatcher(dispatcher);
+  let props = props(Arc::clone(&handled)).with_dispatcher(dispatcher);
   let actor = executor.try_spawn_user(props, None).unwrap();
   while run_next() {}
   for _ in 0..SENT {
@@ -72,6 +86,63 @@ fn a_run_handles_as_many_messages_as_the_dispatcher_allows() {
     let run_next = || ManualExecutor::pop(&by_hand.manual).map(|task| run_popped_task(&by_hand, task)).is_some();
     assert_eq!(handled_in_one_run(&by_hand, dispatcher, run_next), expected, "{dispatcher} by hand");
     by_hand.run_until_idle();
+  }
+}
+
+/// Counts messages, and moves the time on by three milliseconds with each of them.
+struct Slow(Arc<AtomicUsize>, Arc<TickingClock>);
+
+impl Actor for Slow {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    self.1 .0.fetch_add(3, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+#[derive(Default)]
+struct TickingClock(AtomicUsize);
+
+impl Clock for TickingClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_millis(self.0.load(Ordering::SeqCst) as u64)
+  }
+}
+
+/// `PinnedDispatcher.scala:38`: a pinned dispatcher has no deadline, also when its section or the one of the
+/// default dispatcher names one.
+#[test]
+fn a_deadline_ends_the_run_of_a_shared_dispatcher_but_not_of_a_pinned_one() {
+  let pool = HeldPool::default();
+  let clock = Arc::new(TickingClock::default());
+  let deadline = ExecutorSettings::empty().with_throughput_deadline_time(Duration::from_millis(5));
+  let handled = |table: Dispatchers, dispatcher: &str| {
+    let table = table.with_executor_settings(DEFAULT_DISPATCHER_ID, deadline);
+    let setup = ActorSystemSetup::empty().with_setup(table).with_setup(ClockSetup::new(clock.clone()));
+    let boundary = Arc::new(ChannelBoundary::new());
+    let executor = executor_set_up(None, "MailboxDeadline", &boundary, setup, Arc::new(StdLockFactory));
+    let time = Arc::clone(&clock);
+    let props = |handled| Props::new(move || Slow(Arc::clone(&handled), Arc::clone(&time)));
+    let handled = handled_by_one_run(&executor, dispatcher, props, || pool.run_next());
+    while pool.run_next() {}
+    handled
+  };
+  let shared =
+    || Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+
+  for (dispatcher, table) in [
+    (DEFAULT_DISPATCHER_ID, shared()),
+    (INTERNAL_DISPATCHER_ID, shared()),
+    (TIMED, shared().with_executor(TIMED, Arc::new(pool.clone()), Throughput::new(5))),
+  ] {
+    // Three milliseconds after the first message, six after the second one.
+    assert_eq!(handled(table, dispatcher), 2, "{dispatcher}");
+  }
+  for (dispatcher, table) in [
+    (PINNED, shared().with_pinned(PINNED, Arc::new(pool.clone())).with_executor_settings(PINNED, deadline)),
+    (DEFAULT_DISPATCHER_ID, Dispatchers::with_defaults().with_pinned(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()))),
+  ] {
+    assert_eq!(handled(table, dispatcher), SENT, "{dispatcher}, pinned");
   }
 }
 

@@ -40,6 +40,7 @@ use crate::kernel::dispatch::DispatcherConfig;
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::dispatch::Throughput;
+use crate::kernel::dispatch::ThroughputDeadline;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -120,6 +121,10 @@ impl Dispatchers {
   ///
   /// Mirrors `Dispatchers.registerConfigurator`. A system whose dispatchers
   /// have executors needs `DispatcherPrerequisites` in its setup.
+  ///
+  /// A run has a deadline too when
+  /// [`with_executor_settings`](Self::with_executor_settings) gives `id`, or
+  /// the default dispatcher, a `throughput_deadline_time`.
   ///
   /// # Panics
   ///
@@ -226,7 +231,8 @@ impl Dispatchers {
   ///
   /// When `id` has no explicit executor registered via
   /// [`with_executor`](Self::with_executor), the inherited fallback pool
-  /// merges these settings ahead of `default-dispatcher`. Ensures `id` is
+  /// merges these settings ahead of `default-dispatcher`. A dispatcher with a
+  /// registered executor takes `throughput_deadline_time` from them. Ensures `id` is
   /// known in this table (preserving its [`DispatcherKind`] if already
   /// listed in [`Dispatchers::new`]).
   ///
@@ -310,6 +316,21 @@ impl Dispatchers {
   ) -> bool {
     let (own, default) = self.own_and_default_settings(terminal, resolved_default, extra);
     [own, default].into_iter().flatten().find_map(|settings| settings.attempt_teamwork).unwrap_or(true)
+  }
+
+  /// Resolves `throughput-deadline-time` of the dispatcher `terminal`: its own,
+  /// or the default dispatcher's. A time of zero is a setting like any other, so
+  /// a dispatcher turns the deadline of the default dispatcher off with it
+  /// (`Dispatchers.scala:218-232`, `AbstractDispatcher.scala:372`).
+  pub(crate) fn resolve_throughput_deadline(
+    &self,
+    terminal: &str,
+    resolved_default: &str,
+    extra: impl Fn(&str) -> Option<ExecutorSettings>,
+  ) -> Option<ThroughputDeadline> {
+    let (own, default) = self.own_and_default_settings(terminal, resolved_default, extra);
+    let time = [own, default].into_iter().flatten().find_map(|settings| settings.throughput_deadline_time)?;
+    ThroughputDeadline::new(time)
   }
 
   /// Resolves fallback throughput and optional executor settings for

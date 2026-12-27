@@ -34,8 +34,8 @@ const DEFAULT_THREAD_POOL_MIN: usize = 8;
 const DEFAULT_THREAD_POOL_FACTOR: f64 = 3.0;
 const DEFAULT_THREAD_POOL_MAX: usize = 64;
 
-/// Executor kind, the settings of the executor, `throughput`, and
-/// `attempt-teamwork` of a dispatcher configuration section, including
+/// Executor kind, the settings of the executor, `throughput`,
+/// `throughput-deadline-time`, and `attempt-teamwork` of a dispatcher configuration section, including
 /// deployment `pool-dispatcher` sections.
 ///
 /// Mirrors the executor and throughput keys merged by Pekko's
@@ -86,6 +86,9 @@ pub struct ExecutorSettings {
   pub task_queue_type: Option<TaskQueueType>,
   /// `throughput` (messages handled per mailbox run; 0 counts as 1).
   pub throughput: Option<u32>,
+  /// `throughput-deadline-time` (how long a mailbox run may go on taking
+  /// messages; under one millisecond means no deadline).
+  pub throughput_deadline_time: Option<Duration>,
   /// `attempt-teamwork` of a balancing dispatcher: whether a message for a
   /// busy actor wakes an idle one.
   pub attempt_teamwork: Option<bool>,
@@ -115,6 +118,7 @@ impl ExecutorSettings {
       task_queue_size: None,
       task_queue_type: None,
       throughput: None,
+      throughput_deadline_time: None,
       attempt_teamwork: None,
     }
   }
@@ -255,6 +259,19 @@ impl ExecutorSettings {
     self
   }
 
+  /// Sets `throughput-deadline-time`: once a mailbox run has lasted this long,
+  /// it takes no further message. A message that is being handled is never
+  /// interrupted.
+  ///
+  /// A time under one millisecond means no deadline (`reference.conf:624-625`,
+  /// `AbstractDispatcher.scala:372`), also where the default dispatcher has one.
+  /// A pinned dispatcher never has a deadline (`PinnedDispatcher.scala:38`).
+  #[must_use]
+  pub const fn with_throughput_deadline_time(mut self, deadline: Duration) -> Self {
+    self.throughput_deadline_time = Some(deadline);
+    self
+  }
+
   /// Sets `attempt-teamwork`. Only a balancing dispatcher reads it, and its
   /// default is on (`reference.conf:627-630`).
   #[must_use]
@@ -289,6 +306,7 @@ impl ExecutorSettings {
       task_queue_size: self.task_queue_size.or(fallback.task_queue_size),
       task_queue_type: self.task_queue_type.or(fallback.task_queue_type),
       throughput: self.throughput.or(fallback.throughput),
+      throughput_deadline_time: self.throughput_deadline_time.or(fallback.throughput_deadline_time),
       attempt_teamwork: self.attempt_teamwork.or(fallback.attempt_teamwork),
     }
   }
@@ -437,6 +455,7 @@ impl PartialEq for ExecutorSettings {
       && self.task_queue_size == other.task_queue_size
       && self.task_queue_type == other.task_queue_type
       && self.throughput == other.throughput
+      && self.throughput_deadline_time == other.throughput_deadline_time
       && self.attempt_teamwork == other.attempt_teamwork
   }
 }

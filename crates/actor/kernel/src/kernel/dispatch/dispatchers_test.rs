@@ -26,7 +26,9 @@ use fraktor_actor_port::{
 
 use super::{Dispatchers, DEFAULT_DISPATCHER_ID, DEFAULT_SHUTDOWN_TIMEOUT};
 use crate::kernel::actor::setup::{ActorSystemSetup, Setup};
-use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput};
+use crate::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput, ThroughputDeadline,
+};
 use crate::kernel::sync::Arc;
 
 const PINNED: &str = "module.pinned";
@@ -292,4 +294,35 @@ fn an_executor_of_the_module_does_not_lift_the_refusal_of_an_interceptor() {
     Throughput::new(3),
   );
   assert!(Dispatchers::with_defaults().with_fallback(&early).validate_interceptors().is_err());
+}
+
+/// `Dispatchers.scala:218-232`: the section of a dispatcher falls back to the one of the default dispatcher.
+#[test]
+fn a_dispatcher_takes_the_throughput_deadline_of_the_default_one_unless_it_gives_its_own() {
+  let time = |millis| ExecutorSettings::empty().with_throughput_deadline_time(Duration::from_millis(millis));
+  let deadline = |millis| ThroughputDeadline::new(Duration::from_millis(millis));
+  let throughput = ExecutorSettings::empty().with_throughput(3);
+
+  for (own, default, expected) in [
+    (None, None, None),
+    (Some(throughput), None, None),
+    (None, Some(time(20)), deadline(20)),
+    (Some(throughput), Some(time(20)), deadline(20)),
+    (Some(time(10)), Some(time(20)), deadline(10)),
+    (Some(time(0)), Some(time(20)), None),
+  ] {
+    for has_executor in [false, true] {
+      let mut table = Dispatchers::with_defaults();
+      if has_executor {
+        table = table.with_executor(POOL, factory(), Throughput::new(2));
+      }
+      for (id, settings) in [(POOL, own), (DEFAULT_DISPATCHER_ID, default)] {
+        if let Some(settings) = settings {
+          table = table.with_executor_settings(id, settings);
+        }
+      }
+      let found = table.resolve_throughput_deadline(POOL, DEFAULT_DISPATCHER_ID, |_| None);
+      assert_eq!(found, expected, "own {own:?}, default {default:?}, executor {has_executor}");
+    }
+  }
 }

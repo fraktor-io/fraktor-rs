@@ -105,8 +105,12 @@ pub(crate) struct Picks<'a>(&'a dyn StepView);
 
 impl Picks<'_> {
   pub(crate) fn name(self, variable: &str) -> String {
+    self.value(variable)
+  }
+
+  pub(crate) fn value<T: DeserializeOwned>(self, variable: &str) -> T {
     let value = self.0.nondet_pick(variable).unwrap_or_else(|| panic!("the step picks `{variable}`"));
-    String::deserialize(value.clone()).expect("the pick is a name")
+    T::deserialize(value.clone()).unwrap_or_else(|error| panic!("the pick of `{variable}`: {error}"))
   }
 }
 

@@ -260,12 +260,22 @@ impl House {
   /// A system that publishes dead letters on the thread that raises them by default, as Pekko does.
   /// `activity` counts the runs of the pools in `dispatchers`.
   pub(crate) fn open(dispatchers: Dispatchers, settings: DispatchSettings, activity: Arc<Activity>) -> Self {
+    Self::open_with(ActorSystemSetup::empty(), dispatchers, settings, activity)
+  }
+
+  /// A system as [`open`](Self::open) makes it, which also has what `setup` brings.
+  pub(crate) fn open_with(
+    setup: ActorSystemSetup,
+    dispatchers: Dispatchers,
+    settings: DispatchSettings,
+    activity: Arc<Activity>,
+  ) -> Self {
     let (event_sender, events) = mpsc::channel();
     let (note_sender, notes) = mpsc::channel();
     let (decision_sender, decisions) = mpsc::channel();
     let reports =
       Reports { activity: activity.clone(), events: event_sender, notes: note_sender, decisions: decision_sender };
-    let setup = ActorSystemSetup::empty()
+    let setup = setup
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(dispatchers)
       .with_setup(settings);

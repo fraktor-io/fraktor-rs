@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_deadline_contract.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/throughput_deadline.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "test": "throughput_deadline::a_timed_turn_differs_from_each_broken_one",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

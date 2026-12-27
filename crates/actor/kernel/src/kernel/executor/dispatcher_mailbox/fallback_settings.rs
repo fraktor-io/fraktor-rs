@@ -31,7 +31,7 @@ use super::{
 };
 use crate::kernel::{
   actor::deploy::classify_dispatcher_ref,
-  dispatch::{DispatcherKind, Throughput},
+  dispatch::{DispatcherKind, Throughput, ThroughputDeadline},
 };
 
 impl SharedTables {
@@ -86,6 +86,21 @@ pub(super) fn resolve_attempt_teamwork(tables: &SharedTables, state: &ExecutorSt
   state
     .dispatchers
     .resolve_attempt_teamwork(terminal, resolved_default_id(tables, state), |id| configured_settings(tables, state, id))
+}
+
+/// Returns the `throughput-deadline-time` of the shared dispatcher `terminal`.
+/// A pinned dispatcher never has one, whatever its settings say
+/// (`PinnedDispatcher.scala:38`).
+pub(in super::super) fn resolve_throughput_deadline(
+  tables: &SharedTables,
+  state: &ExecutorState,
+  terminal: &str,
+) -> Option<ThroughputDeadline> {
+  if !SharedTables::inherits_default_executor(state.dispatchers.kind_of(terminal)) {
+    return None;
+  }
+  let default = resolved_default_id(tables, state);
+  state.dispatchers.resolve_throughput_deadline(terminal, default, |id| configured_settings(tables, state, id))
 }
 
 fn resolved_default_id<'a>(tables: &SharedTables, state: &'a ExecutorState) -> &'a str {

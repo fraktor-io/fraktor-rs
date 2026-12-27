@@ -3214,10 +3214,10 @@ nodes:
     module: actor-tests
     class: DispatcherActorSpec
     test_cases_approx: 4
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "原典4件のうち support tell と support ask/reply を移植した（#256、プールの dispatcher）。respect the throughput setting と respect throughput deadline の2件は、receive の中で試験のスレッドが下げるラッチを待つ。#234 段5a の直列の実行では、そのあいだ試験のスレッドの送信が permit を待って止まるので、mailbox の実行を並べる #1224 待ち"
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'default-timeout']
     premise_flags: ['thread-sleep']
@@ -3226,13 +3226,14 @@ nodes:
     coverage: approx
   cases:
     total: 4
-    ported: 2
-    passing: 2
+    ported: 4
+    passing: 4
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/actor/bundle/tests/dispatcher_actor_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/DispatcherActorsSpec.scala
   name: actor-tests:DispatcherActorsSpec
   kind: test

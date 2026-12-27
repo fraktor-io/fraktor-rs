@@ -51,7 +51,8 @@ use super::{
   children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
-    BuiltMailbox, ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup, MailboxPlan,
+    resolve_throughput_deadline, BuiltMailbox, ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance,
+    DispatcherLookup, MailboxPlan, PoolPlace,
   },
   dispatcher_task_executor::DispatcherTaskExecutor,
   executor_id::ExecutorId,
@@ -160,6 +161,7 @@ use crate::kernel::dispatch::InitializationWrapper;
 use crate::kernel::dispatch::RestartCause;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::Throughput;
+use crate::kernel::dispatch::ThroughputDeadline;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::event::EventStream;
 use crate::kernel::executor::ActorCell;
@@ -2318,24 +2320,28 @@ impl SharedTables {
   /// Returns where a mailbox of the default dispatcher runs: its shared pool
   /// slot, a newly created dedicated pinned slot when the resolved default
   /// dispatcher is `Pinned` (#1566), or `None` when a caller drives it by hand.
-  pub(super) fn default_place(&self) -> Option<(usize, Throughput, bool)> {
-    let (pool_slot, pinned) = self.inner.with(|s| match self.lookup_dispatcher_in(s, None) {
+  /// The deadline of its runs comes along.
+  pub(super) fn default_place(&self) -> (Option<PoolPlace>, Option<ThroughputDeadline>) {
+    let (pool_slot, pinned, deadline) = self.inner.with(|s| match self.lookup_dispatcher_in(s, None) {
       | DispatcherLookup::Configured(ConfiguredDispatcher { id: terminal, .. }) => {
         let pool_slot = s.place_of(terminal).map(|(slot, throughput)| (slot, throughput, false));
         let kind = s.dispatchers.kind_of(terminal);
         let pinned = if pool_slot.is_none() { self.pinned_configurator_in(s, terminal, false, kind) } else { None };
-        (pool_slot, pinned)
+        (pool_slot, pinned, resolve_throughput_deadline(self, s, terminal))
       },
-      | _ => (None, None),
+      | _ => (None, None, None),
     });
     match DefaultDispatcherPolicy::actor_placement(pool_slot.is_some(), pinned.is_some()) {
-      | ActorExecutorPlacement::SharedPoolSlot => pool_slot,
+      | ActorExecutorPlacement::SharedPoolSlot => (pool_slot, deadline),
       | ActorExecutorPlacement::DedicatedPinnedExecutor => {
-        let pool = self.manual.pool()?;
-        let slot = pool.add_dispatcher(self.make_pinned(pinned?));
-        Some((slot, Throughput::new(u32::MAX), true))
+        let place = self
+          .manual
+          .pool()
+          .zip(pinned)
+          .map(|(pool, pinned)| (pool.add_dispatcher(self.make_pinned(pinned)), Throughput::new(u32::MAX), true));
+        (place, None)
       },
-      | ActorExecutorPlacement::Manual => None,
+      | ActorExecutorPlacement::Manual => (None, deadline),
     }
   }
 

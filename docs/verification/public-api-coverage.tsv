@@ -507,6 +507,7 @@ pub const fn fraktor_actor_port::executor::ExecutorSettings::with_task_peeking_m
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_task_queue_size(mut self, size: i32) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_task_queue_type(mut self, queue_type: TaskQueueType) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput(mut self, throughput: u32) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_throughput_deadline_time(mut self, deadline: Duration) -> Self	dispatcher-throughput-deadline
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::as_u64(self) -> u64	coordinated-shutdown-hooks
 pub const fn fraktor_actor_port::shutdown_hook::ShutdownHookId::new(value: u64) -> Self	coordinated-shutdown-hooks
 pub const fn fraktor_actor_typed::actor_system::RestartStashCapacity::get(self) -> usize	stored-value
@@ -9064,6 +9065,7 @@ pub fraktor_actor_port::executor::ExecutorSettings::task_peeking_mode: Option<Ta
 pub fraktor_actor_port::executor::ExecutorSettings::task_queue_size: Option<i32>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::task_queue_type: Option<TaskQueueType>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::throughput: Option<u32>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::throughput_deadline_time: Option<Duration>	dispatcher-throughput-deadline
 pub fraktor_actor_port::executor::FixedPoolSize::Off	data-value
 pub fraktor_actor_port::executor::FixedPoolSize::Threads(usize)	data-value
 pub fraktor_actor_port::executor::TaskPeekingMode::Fifo	data-value
