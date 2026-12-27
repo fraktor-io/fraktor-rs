@@ -38,6 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::format;
 use std::io;
 use std::result;
+use std::string::String;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc as StdArc, Mutex};
 use std::time::Duration;
@@ -45,7 +46,7 @@ use std::vec::Vec;
 
 use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use quint_connect::runner::run_test;
+use quint_connect::runner::{run_test, Config as WalkConfig, RunConfig};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -62,7 +63,7 @@ use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
-  assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt_with_step, ChannelBoundary, RunMutant,
+  assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, resolve_seed, ChannelBoundary, RunMutant,
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt";
@@ -424,6 +425,28 @@ const RUNS: [&str; 10] = [
   "lateReplyBeforeDriveTest",
 ];
 
+/// Replays random walks from `begin`. The `init` of the spec is the start of its
+/// induction, which no real system can take up.
+fn replay_walks() -> Result {
+  let config = WalkConfig {
+    test_name: String::from("replayStep"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: None,
+      init: Some(String::from("begin")),
+      step: Some(String::from("replayStep")),
+      max_samples: Some(100),
+      max_steps: Some(60),
+      seed: resolve_seed(SEED),
+    },
+  };
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, BookingDriver::default())
+  } else {
+    run_test(BookingDriver::default(), config)
+  }
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn router_deadline_booking_matches_quint_spec() {
@@ -441,7 +464,7 @@ fn router_deadline_booking_matches_quint_spec() {
     }
     .unwrap_or_else(|error| panic!("{run}: {error:#}"));
   }
-  run_mbt_with_step("replayStep", SPEC, "replayStep", SEED, 100, 60, BookingDriver::default());
+  replay_walks().unwrap_or_else(|error| panic!("replayStep: {error:#}"));
 }
 
 const MUTANTS: &[RunMutant<'_, Observed>] = &[
