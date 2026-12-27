@@ -21,14 +21,21 @@
 //! failure. The child of the child is on a pool that runs only when the model says
 //! that it ends. After each step the replay compares what the supervisor was told,
 //! how many instances were made, and what became of the child.
+//!
+//! The runs of the spec are replayed twice: by hand, and on threads that run each
+//! mailbox as soon as its dispatcher schedules it. A work item that nobody schedules
+//! is found only there, because `run_until_idle` looks for work of its own accord.
 
 use alloc::format;
 use alloc::string::ToString;
 use core::result;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
 
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
@@ -36,8 +43,10 @@ use serde::Deserialize;
 use super::pooled_ticket_test::{executor_set_up, HeldPool};
 use super::*;
 use crate::kernel::actor::setup::ActorSystemSetup;
-use crate::kernel::dispatch::{Dispatchers, Throughput};
-use crate::kernel::tests::{assert_all_rejected, named_mbt_config, rejected_as_named, run_mbt, StdLockFactory};
+use crate::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::tests::{
+  assert_all_rejected, dilated, named_mbt_config, rejected_as_named, run_mbt, StdLockFactory,
+};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/boundary/create_failure_boundary.qnt";
 const SEED: &str = "0x2933";
@@ -45,6 +54,8 @@ const SAMPLES: usize = 60;
 const STEPS: usize = 4;
 /// The dispatcher of the child of the child.
 const HELD: &str = "held";
+/// The dispatcher of the child when threads run it.
+const CHILD: &str = "child";
 const START_FAILS: &str = "the start fails";
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -146,9 +157,141 @@ fn mismatch(what: &str) -> io::Error {
   io::Error::other(what)
 }
 
+/// Counts the tasks that threads have not finished.
+#[derive(Default)]
+struct Unfinished {
+  tasks: Mutex<usize>,
+  changed: Condvar,
+}
+
+impl Unfinished {
+  fn run(self: &Arc<Self>, task: Runnable) {
+    *self.tasks.lock().unwrap() += 1;
+    let unfinished = Arc::clone(self);
+    thread::spawn(move || {
+      task.run();
+      *unfinished.tasks.lock().unwrap() -= 1;
+      unfinished.changed.notify_all();
+    });
+  }
+
+  /// Waits until no task runs. A task counts from the moment it is scheduled, and one
+  /// that schedules another is not finished yet, so nothing is left to happen then.
+  fn wait_for_rest(&self) {
+    let limit = dilated(Duration::from_secs(20));
+    let tasks = self.tasks.lock().unwrap();
+    let (tasks, _) = self.changed.wait_timeout_while(tasks, limit, |tasks| *tasks > 0).unwrap();
+    assert_eq!(*tasks, 0, "the threads come to rest");
+  }
+}
+
+/// A pool that runs each task on a thread of its own, once its gate is open.
+#[derive(Clone)]
+struct GatedThreads {
+  /// The tasks that wait for the gate, or `None` once it is open.
+  waiting: Arc<Mutex<Option<Vec<Runnable>>>>,
+  unfinished: Arc<Unfinished>,
+}
+
+impl GatedThreads {
+  fn closed(unfinished: &Arc<Unfinished>) -> Self {
+    Self { waiting: Arc::new(Mutex::new(Some(Vec::new()))), unfinished: Arc::clone(unfinished) }
+  }
+
+  fn open(&self) {
+    let waiting = self.waiting.lock().unwrap().take();
+    waiting.into_iter().flatten().for_each(|task| self.unfinished.run(task));
+  }
+}
+
+impl DispatcherExecutor for GatedThreads {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+    match self.waiting.lock().unwrap().as_mut() {
+      | Some(waiting) => waiting.push(task),
+      | None => self.unfinished.run(task),
+    }
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for GatedThreads {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+/// What runs the mailboxes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Runs {
+  #[default]
+  ByHand,
+  OnThreads,
+}
+
+/// The pools of the child and of the child of the child.
+enum Pools {
+  ByHand(HeldPool),
+  OnThreads { child: GatedThreads, held: GatedThreads },
+}
+
+impl Pools {
+  fn new(runs: Runs) -> (Self, Dispatchers) {
+    let (defaults, throughput) = (Dispatchers::with_defaults(), Throughput::new(5));
+    if runs == Runs::ByHand {
+      let pool = HeldPool::default();
+      let dispatchers = defaults.with_executor(HELD, Arc::new(pool.clone()), throughput);
+      return (Self::ByHand(pool), dispatchers);
+    }
+    let unfinished = Arc::new(Unfinished::default());
+    let (open, child, held) =
+      (GatedThreads::closed(&unfinished), GatedThreads::closed(&unfinished), GatedThreads::closed(&unfinished));
+    open.open();
+    let dispatchers = defaults
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(open), throughput)
+      .with_executor(CHILD, Arc::new(child.clone()), throughput)
+      .with_executor(HELD, Arc::new(held.clone()), throughput);
+    (Self::OnThreads { child, held }, dispatchers)
+  }
+
+  fn dispatcher_of_child(&self) -> &'static str {
+    match self {
+      | Self::ByHand(_) => DEFAULT_DISPATCHER_ID,
+      | Self::OnThreads { .. } => CHILD,
+    }
+  }
+
+  /// Lets the child start.
+  fn release_child(&self) {
+    if let Self::OnThreads { child, .. } = self {
+      child.open();
+    }
+  }
+
+  fn release_held(&self) {
+    match self {
+      | Self::ByHand(pool) => while pool.run_next() {},
+      | Self::OnThreads { held, .. } => held.open(),
+    }
+  }
+
+  /// Runs `executor` by hand, or waits for the threads that do.
+  fn settle(&self, executor: &Executor) {
+    match self {
+      | Self::ByHand(_) => executor.run_until_idle(),
+      | Self::OnThreads { child, .. } => child.unfinished.wait_for_rest(),
+    }
+  }
+}
+
 struct CreateFailure {
   executor: Arc<Executor>,
-  pool: HeldPool,
+  pools: Pools,
   supervisor: Supervisor,
   parent: ActorRef,
   child: ActorRef,
@@ -158,24 +301,24 @@ struct CreateFailure {
 }
 
 impl CreateFailure {
-  fn new() -> Self {
-    let pool = HeldPool::default();
-    let dispatchers = Dispatchers::with_defaults().with_executor(HELD, Arc::new(pool.clone()), Throughput::new(5));
+  fn new(runs: Runs) -> Self {
+    let (pools, dispatchers) = Pools::new(runs);
     let setup = ActorSystemSetup::empty().with_setup(dispatchers);
     let boundary = Arc::new(ChannelBoundary::new());
     let executor = executor_set_up(None, "CreateFailure", &boundary, setup, Arc::new(StdLockFactory));
     let supervisor = Supervisor::default();
     let actor = supervisor.clone();
     let parent = executor.try_spawn_user(Props::new(move || actor.clone()), Some("parent")).unwrap();
-    executor.run_until_idle();
+    pools.settle(&executor);
     let (fails, made) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
     let (first_fails, count) = (Arc::clone(&fails), Arc::clone(&made));
     let props = Props::new(move || {
       count.fetch_add(1, Ordering::SeqCst);
       Child { fails: Arc::clone(&first_fails) }
-    });
+    })
+    .with_dispatcher(pools.dispatcher_of_child());
     let child = executor.spawn_named_child(&parent, props, "child").unwrap();
-    Self { executor, pool, supervisor, parent, child, fails, made, raised: 0 }
+    Self { executor, pools, supervisor, parent, child, fails, made, raised: 0 }
   }
 
   /// Puts a `Create` with the failure of `named` into the mailbox. A child that has
@@ -209,10 +352,11 @@ impl CreateFailure {
       | "CreateNamesAnother" => self.create_with(&parent),
       | "ReceiveNamesItself" => self.receive_from(&child),
       | "ReceiveNamesAnother" => self.receive_from(&parent),
-      | "ChildEnds" => while self.pool.run_next() {},
+      | "ChildEnds" => self.pools.release_held(),
       | other => return Err(mismatch(&format!("unexpected action `{other}`")).into()),
     }
-    self.executor.run_until_idle();
+    self.pools.release_child();
+    self.pools.settle(&self.executor);
     Ok(())
   }
 
@@ -264,7 +408,16 @@ impl CreateFailure {
 }
 
 #[derive(Default)]
-struct CreateFailureDriver(Option<CreateFailure>);
+struct CreateFailureDriver {
+  runs: Runs,
+  system: Option<CreateFailure>,
+}
+
+impl CreateFailureDriver {
+  fn new(runs: Runs) -> Self {
+    Self { runs, system: None }
+  }
+}
 
 impl ReplayDriver for CreateFailureDriver {
   type State = Seen;
@@ -275,14 +428,14 @@ impl ReplayDriver for CreateFailureDriver {
 
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken() == "Init" {
-      self.0 = Some(CreateFailure::new());
+      self.system = Some(CreateFailure::new(self.runs));
       return Ok(());
     }
-    self.0.as_mut().ok_or_else(|| mismatch("the trace has not begun"))?.apply(step.action_taken())
+    self.system.as_mut().ok_or_else(|| mismatch("the trace has not begun"))?.apply(step.action_taken())
   }
 
   fn observe_state(&self) -> Result<Self::State> {
-    Ok(self.0.as_ref().ok_or_else(|| mismatch("the trace has not begun"))?.seen())
+    Ok(self.system.as_ref().ok_or_else(|| mismatch("the trace has not begun"))?.seen())
   }
 }
 
@@ -304,13 +457,17 @@ impl State<CreateFailureDriver> for Seen {
   }
 }
 
-/// Returns what the replay sees after `actions`.
+/// Returns what the replay sees after `actions`, which is the same by hand and on threads.
 fn after(actions: &[&str]) -> Seen {
-  let mut system = CreateFailure::new();
-  for action in actions {
-    system.apply(action).unwrap();
-  }
-  system.seen()
+  let [by_hand, on_threads] = [Runs::ByHand, Runs::OnThreads].map(|runs| {
+    let mut system = CreateFailure::new(runs);
+    for action in actions {
+      system.apply(action).unwrap();
+    }
+    system.seen()
+  });
+  assert_eq!(on_threads, by_hand, "{actions:?}");
+  by_hand
 }
 
 /// `create` throws what `Create` carries before it looks at anything else
@@ -354,8 +511,10 @@ fn create_failure_mbt() {
     "aRaisedFailureKeepsItsActorTest",
     "aRaisedFailureNamesItsOwnActorTest",
   ] {
-    if let Err(err) = replay_run(run, CreateFailureDriver::default()) {
-      panic!("{run}: {err:#}");
+    for runs in [Runs::ByHand, Runs::OnThreads] {
+      if let Err(err) = replay_run(run, CreateFailureDriver::new(runs)) {
+        panic!("{run} {runs:?}: {err:#}");
+      }
     }
   }
   run_mbt("create_failure_mbt", SPEC, None, SEED, SAMPLES, STEPS, CreateFailureDriver::default());
@@ -397,7 +556,9 @@ fn create_failure_mbt_rejects_each_mutant() {
       (model.last, rust.last) == (Told::NamesItself, Told::NamesAnother)
     }),
   ];
-  assert_all_rejected(controls.into_iter().map(|(run, at, differs)| {
-    rejected_as_named(run, CreateFailureDriver::default(), Some(at), differs, |observed| replay_run(run, observed))
-  }));
+  for runs in [Runs::ByHand, Runs::OnThreads] {
+    assert_all_rejected(controls.into_iter().map(|(run, at, differs)| {
+      rejected_as_named(run, CreateFailureDriver::new(runs), Some(at), differs, |observed| replay_run(run, observed))
+    }));
+  }
 }
