@@ -10,15 +10,9 @@ use std::{
   path::{Path, PathBuf},
 };
 
+use crate::example_inventory::{manifest_dir, read};
+
 const COMMAND_PREFIX: &str = "cargo test -p fraktor-examples";
-
-fn manifest_dir() -> PathBuf {
-  PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
-
-fn read(path: &Path) -> String {
-  fs::read_to_string(path).unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()))
-}
 
 fn registered_test_targets(manifest: &str) -> BTreeSet<String> {
   manifest

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Integration tests that execute every example in `fraktor-examples` and verify its stdout
-//! against `examples/expected/<example>.out`.
+//! against `examples/expected/<group>/<role>/<example>.out`.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
-  fs, io,
+  io,
   path::{Path, PathBuf},
   process::Command,
   sync::mpsc,
@@ -16,23 +16,12 @@ use std::{
 use fraktor_examples::{run_example, verify_output};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
-fn manifest_dir() -> PathBuf {
-  PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-}
+use crate::example_inventory::{
+  example_name, examples_by_name, manifest_dir, read, registered_examples, relative_stems,
+};
 
-fn stems_with_extension(dir: &Path, extension: &str) -> BTreeSet<String> {
-  let entries = fs::read_dir(dir).unwrap_or_else(|err| panic!("failed to read {}: {err}", dir.display()));
-  entries
-    .map(|entry| entry.unwrap_or_else(|err| panic!("failed to read entry in {}: {err}", dir.display())).path())
-    .filter(|path| path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some(extension))
-    .map(|path| {
-      path
-        .file_stem()
-        .and_then(|stem| stem.to_str())
-        .unwrap_or_else(|| panic!("non-utf8 filename: {}", path.display()))
-        .to_string()
-    })
-    .collect()
+fn read_expected(stem: &str) -> String {
+  read(&manifest_dir().join("expected").join(format!("{stem}.out")))
 }
 
 fn json_string(value: &str) -> Option<String> {
@@ -121,22 +110,34 @@ fn run_example_binary(workspace_root: &Path, executable: &Path, example: &str) -
 }
 
 #[test]
-fn examples_and_expected_files_match_one_to_one() {
+fn examples_expected_files_and_cargo_entries_match_one_to_one() {
   let root = manifest_dir();
-  let examples = stems_with_extension(&root.join("examples"), "rs");
-  let expected = stems_with_extension(&root.join("expected"), "out");
+  let examples: BTreeSet<String> = examples_by_name().into_values().collect();
+  let expected = relative_stems(&root.join("expected"), "out");
+  assert_eq!(examples, expected, "examples/examples/<path>.rs and examples/expected/<path>.out must match");
 
-  assert!(!examples.is_empty(), "expected at least one runnable example under examples/examples/");
-  assert_eq!(examples, expected, "examples/examples/*.rs and examples/expected/*.out must have identical stems");
+  let manifest = read(&root.join("Cargo.toml"));
+  assert!(manifest.lines().any(|line| line == "autoexamples = false"), "Cargo.toml must list each example itself");
+  let entries = registered_examples(&manifest);
+  let mut registered = BTreeSet::new();
+  for (name, path) in &entries {
+    let stem = path
+      .strip_prefix("examples/")
+      .and_then(|path| path.strip_suffix(".rs"))
+      .unwrap_or_else(|| panic!("example `{name}` has the path `{path}` outside examples/"));
+    assert_eq!(name, example_name(stem), "the name and the file of an [[example]] entry must match");
+    registered.insert(stem.to_string());
+  }
+  assert_eq!(entries.len(), registered.len(), "Cargo.toml registers an example more than once");
+  assert_eq!(examples, registered, "examples/examples/<path>.rs and the [[example]] entries must match");
 }
 
 #[test]
 fn every_example_documents_its_run_command() {
   let examples_dir = manifest_dir().join("examples");
-  for example in stems_with_extension(&examples_dir, "rs") {
-    let source_path = examples_dir.join(format!("{example}.rs"));
-    let source =
-      fs::read_to_string(&source_path).unwrap_or_else(|err| panic!("failed to read {}: {err}", source_path.display()));
+  for (example, stem) in examples_by_name() {
+    let source_path = examples_dir.join(format!("{stem}.rs"));
+    let source = read(&source_path);
     let expected_cmd = format!("cargo run -p fraktor-examples --example {example}");
     let has_header_cmd = source
       .lines()
@@ -152,21 +153,15 @@ fn every_example_documents_its_run_command() {
 #[test]
 fn every_example_matches_its_expected_stdout() {
   let root = manifest_dir();
-  let examples = stems_with_extension(&root.join("examples"), "rs");
-  assert!(!examples.is_empty(), "expected at least one runnable example under examples/examples/");
-
+  let examples = examples_by_name();
   let workspace_root = root.parent().expect("examples crate sits under workspace root");
   let executables = build_examples(workspace_root, true);
-  let expected_dir = &root.join("expected");
   thread::scope(|scope| {
-    for example in &examples {
+    for (example, stem) in &examples {
       let executable = executables.get(example).unwrap_or_else(|| panic!("Cargo did not build example `{example}`"));
       scope.spawn(move || {
-        let expected_path = expected_dir.join(format!("{example}.out"));
-        let expected = fs::read_to_string(&expected_path)
-          .unwrap_or_else(|err| panic!("failed to read {}: {err}", expected_path.display()));
         let actual = run_example_binary(workspace_root, executable, example);
-        verify_output(example, &actual, &expected).unwrap_or_else(|err| panic!("{err}"));
+        verify_output(example, &actual, &read_expected(stem)).unwrap_or_else(|err| panic!("{err}"));
       });
     }
   });
@@ -210,6 +205,7 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
   let root = manifest_dir();
   let workspace_root = root.parent().expect("examples crate sits under workspace root");
   let executables = build_examples(workspace_root, true);
+  let stems = examples_by_name();
   let examples = [
     "typed_fsm_buncher",
     "typed_stash_buffer",
@@ -245,9 +241,7 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
 
   for example in examples {
     let executable = executables.get(example).unwrap_or_else(|| panic!("Cargo did not build example `{example}`"));
-    let expected_path = root.join("expected").join(format!("{example}.out"));
-    let expected = fs::read_to_string(&expected_path)
-      .unwrap_or_else(|err| panic!("failed to read {}: {err}", expected_path.display()));
+    let expected = read_expected(&stems[example]);
     let first = run_example_binary(workspace_root, executable, example);
     let second = run_example_binary(workspace_root, executable, example);
     assert_eq!(first, second, "example `{example}` produced non-deterministic stdout across runs");
@@ -260,13 +254,12 @@ fn remote_examples_are_deterministic_across_repeated_runs() {
   let root = manifest_dir();
   let workspace_root = root.parent().expect("examples crate sits under workspace root");
   let executables = build_examples(workspace_root, true);
+  let stems = examples_by_name();
   let examples = ["remote_ping_pong", "remote_actor_selection", "remote_association_lifecycle"];
 
   for example in examples {
     let executable = executables.get(example).unwrap_or_else(|| panic!("Cargo did not build example `{example}`"));
-    let expected_path = root.join("expected").join(format!("{example}.out"));
-    let expected = fs::read_to_string(&expected_path)
-      .unwrap_or_else(|err| panic!("failed to read {}: {err}", expected_path.display()));
+    let expected = read_expected(&stems[example]);
     let first = run_example_binary(workspace_root, executable, example);
     let second = run_example_binary(workspace_root, executable, example);
     assert_eq!(first, second, "example `{example}` produced non-deterministic stdout across runs");

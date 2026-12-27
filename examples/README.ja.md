@@ -5,6 +5,38 @@
 `fraktor-examples` は、`crates/` の外に独立して配置したサンプル専用ワークスペースクレートです。
 各サンプルは再エクスポートに頼らず、型を定義元のクレートパス（`fraktor_actor_port::...`・`fraktor_actor_kernel::...`・`fraktor_actor_adaptor_std::...`・`fraktor_actor_typed::...` 等）から直接 import します。
 
+## フォルダ構成
+
+`examples/examples/` のフォルダは、`crates/<group>/<role>` の分け方に合わせています。
+
+| フォルダ | 内容 |
+|---|---|
+| `actor/classic/` | Classic アクター |
+| `actor/typed/` | Typed アクター |
+| `actor/adaptor/` | 実行アダプタ・独自ポート・最小の疎通サンプル |
+| `stream/classic/` | `fraktor-stream-kernel` の API を使うストリーム |
+| `remote/` | Artery TCP リモート通信 |
+
+次のフォルダは予定です。最初のサンプルを追加するときに作ります。
+
+| フォルダ | 内容 |
+|---|---|
+| `stream/typed/` | Typed のストリーム API |
+| `persistence/classic/` | Classic の永続化 |
+| `persistence/typed/` | Typed の永続化 |
+| `config/` | 設定 |
+| `edge/` | エッジ |
+| `coordination/` | コーディネーション |
+| `cluster/` | クラスタ |
+| `wasm/` | WebAssembly |
+
+サンプルを追加する手順:
+
+1. `examples/examples/<group>/<role>/<example-name>.rs` を作る。
+2. 期待する標準出力を `examples/expected/<group>/<role>/<example-name>.out` に置く。
+3. `examples/Cargo.toml` に、`name` と `path` を書いた `[[example]]` を追加する。Cargo はサンプルを自動では見つけない（`autoexamples = false`）。
+4. 新しいフォルダなら、`examples/tests/example_pair_matrix.rs` の `FOLDERS` に加える。Classic か Typed のサンプルなら、[ペア一覧](#ペア一覧)にも加える。
+
 ## 実行方法
 
 ```sh
@@ -57,7 +89,7 @@ cargo test -p fraktor-examples --no-default-features --test no_std_minimal_test
 
 ## 出力照合の検証
 
-各サンプルの期待標準出力は `examples/expected/<example-name>.out` に置きます。
+各サンプルの期待標準出力は `examples/expected/<group>/<role>/<example-name>.out` に置きます。
 以下のどちらでも、全サンプルの実行結果と期待出力の一致を検証できます（feature 必須サンプルを含める場合は `--all-features` を付けます）。
 
 ```sh
@@ -71,32 +103,32 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 | 題材 | Classic | Typed | 主な違い |
 |---|---|---|---|
-| 入門・アクター生成 | [`classic_01_hello`](examples/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/typed_intro_hello_world.rs) | `Props`・`actor_of`・型なし `tell` と、guardian `Behavior`・型付き `ActorRef<T>` |
-| リクエスト応答・ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs), [`typed_standalone_ask`](examples/typed_standalone_ask.rs), [`typed_standalone_ask_with_status`](examples/typed_standalone_ask_with_status.rs) | 暗黙の `sender()`・`ask_with_timeout` と、明示の `reply_to`・`ActorContext::ask` / `ask_with_status`、アクターシステム外からの `AskPattern::ask` / `ask_with_status` |
-| 非同期結果の転送（pipe） | [`classic_pipe_to`](examples/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/typed_pipe_to_self.rs) | `AskFuture::pipe_to` と `ActorContext::pipe_to_self` |
-| セッション別子アクター | [`classic_per_session_child`](examples/classic_per_session_child.rs) | [`typed_per_session_child`](examples/typed_per_session_child.rs) | 依頼ごとの子生成（`context.actor_of` と `ActorContext::spawn_anonymous`） |
-| 応答集約（Aggregator） | [`classic_aggregator`](examples/classic_aggregator.rs) | [`typed_aggregator`](examples/typed_aggregator.rs) | 受信タイムアウト付きの複数応答集約（Typed は `message_adapter` を使用） |
-| テールチョッピング | [`classic_tail_chopping`](examples/classic_tail_chopping.rs) | [`typed_tail_chopping`](examples/typed_tail_chopping.rs) | 遅延時に予備へ問い合わせ、最初の応答または最終タイムアウトを返す |
-| 生存期間・停止・監視 | [`classic_lifecycle_stop_watch`](examples/classic_lifecycle_stop_watch.rs) | [`typed_lifecycle_watch`](examples/typed_lifecycle_watch.rs) | 生存期間フック・`PoisonPill` / `Kill` と、`Behaviors::stopped`・`watch_with`・`PostStop` / `Terminated` シグナル |
-| グレースフル停止 | [`classic_graceful_stop`](examples/classic_graceful_stop.rs) | [`typed_graceful_stop`](examples/typed_graceful_stop.rs) | 独自の `Shutdown` メッセージと振る舞い切り替えによる `graceful_stop_with` |
-| CoordinatedShutdown | [`classic_coordinated_shutdown`](examples/classic_coordinated_shutdown.rs) | [`typed_coordinated_shutdown`](examples/typed_coordinated_shutdown.rs) | フェーズ実行とアクター停止タスク（Typed は `TypedActorRefOps::to_classic` を経由） |
-| 監督戦略・障害処理 | [`classic_supervision_strategies`](examples/classic_supervision_strategies.rs), [`classic_fault_handling_sample`](examples/classic_fault_handling_sample.rs) | [`typed_supervision_strategies`](examples/typed_supervision_strategies.rs), [`typed_supervision_lifecycle`](examples/typed_supervision_lifecycle.rs), [`typed_supervision_bubbling`](examples/typed_supervision_bubbling.rs) | 親の `SupervisorStrategy` と、`Behaviors::supervise` によるラップ・`DeathPactException` の伝播 |
-| バックオフ監督 | [`classic_backoff_supervisor`](examples/classic_backoff_supervisor.rs) | [`typed_supervision_backoff`](examples/typed_supervision_backoff.rs) | `BackoffSupervisor`・`BackoffOpts` と `SupervisorStrategy::restart_with_backoff` |
-| アクタータイマー | [`classic_timers`](examples/classic_timers.rs) | [`typed_timer_buncher`](examples/typed_timer_buncher.rs) | Classic の `Timers` と `Behaviors::with_timers` |
-| スケジューラ | [`classic_scheduler`](examples/classic_scheduler.rs) | [`typed_scheduler`](examples/typed_scheduler.rs) | `ActorSystem::scheduler()` による単発・固定遅延・固定レート実行とキャンセル |
-| 受信タイムアウト | [`classic_receive_timeout`](examples/classic_receive_timeout.rs) | [`typed_receive_timeout`](examples/typed_receive_timeout.rs) | `ReceiveTimeout` メッセージと `ActorContext::set_receive_timeout` / `cancel_receive_timeout` |
-| 振る舞い切り替え・FSM | [`classic_hotswap_become`](examples/classic_hotswap_become.rs), [`classic_fsm_buncher`](examples/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/typed_fsm_buncher.rs) | `change_behavior` / `push_behavior`・`Fsm` と、次の `Behavior` を返す設計 |
-| スタッシュ | [`classic_stash_protocol`](examples/classic_stash_protocol.rs) | [`typed_stash_buffer`](examples/typed_stash_buffer.rs) | `stash` / `unstash_all` と `Behaviors::with_stash`・`StashBuffer` |
-| EventStream・DeadLetter | [`classic_event_stream_dead_letter`](examples/classic_event_stream_dead_letter.rs) | [`typed_event_stream`](examples/typed_event_stream.rs) | `EventStream` による `DeadLetter` と親チャネルの購読 |
-| ルータ | [`classic_router_pool_group`](examples/classic_router_pool_group.rs), [`classic_consistent_hashing_router`](examples/classic_consistent_hashing_router.rs), [`classic_custom_routing_logic`](examples/classic_custom_routing_logic.rs), [`classic_worker_pool`](examples/classic_worker_pool.rs) | [`typed_routers`](examples/typed_routers.rs) | Classic の pool / group / コンシステントハッシュ / カスタム `RoutingLogic` と、`Routers::pool` / `Routers::group` |
-| ロギング | [`classic_logging`](examples/classic_logging.rs) | [`typed_logging`](examples/typed_logging.rs) | `Props::diagnostic`・`EventFilter` と `ActorContext::log()`・`LoggingTestKit` |
-| メールボックス選択 | [`classic_mailbox_selection`](examples/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/typed_mailbox_selection.rs) | `Props::with_mailbox` と `spawn_with_props` によるメールボックス指定 |
-| ディスパッチャー選択 | [`classic_dispatcher_selection`](examples/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/typed_dispatcher_selection.rs) | `Props::with_dispatcher` と `spawn_with_props` によるディスパッチャー指定 |
+| 入門・アクター生成 | [`classic_01_hello`](examples/actor/classic/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/actor/typed/typed_intro_hello_world.rs) | `Props`・`actor_of`・型なし `tell` と、guardian `Behavior`・型付き `ActorRef<T>` |
+| リクエスト応答・ask | [`classic_02_request_response_ask`](examples/actor/classic/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/actor/typed/typed_request_response.rs), [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs), [`typed_standalone_ask`](examples/actor/typed/typed_standalone_ask.rs), [`typed_standalone_ask_with_status`](examples/actor/typed/typed_standalone_ask_with_status.rs) | 暗黙の `sender()`・`ask_with_timeout` と、明示の `reply_to`・`ActorContext::ask` / `ask_with_status`、アクターシステム外からの `AskPattern::ask` / `ask_with_status` |
+| 非同期結果の転送（pipe） | [`classic_pipe_to`](examples/actor/classic/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/actor/typed/typed_pipe_to_self.rs) | `AskFuture::pipe_to` と `ActorContext::pipe_to_self` |
+| セッション別子アクター | [`classic_per_session_child`](examples/actor/classic/classic_per_session_child.rs) | [`typed_per_session_child`](examples/actor/typed/typed_per_session_child.rs) | 依頼ごとの子生成（`context.actor_of` と `ActorContext::spawn_anonymous`） |
+| 応答集約（Aggregator） | [`classic_aggregator`](examples/actor/classic/classic_aggregator.rs) | [`typed_aggregator`](examples/actor/typed/typed_aggregator.rs) | 受信タイムアウト付きの複数応答集約（Typed は `message_adapter` を使用） |
+| テールチョッピング | [`classic_tail_chopping`](examples/actor/classic/classic_tail_chopping.rs) | [`typed_tail_chopping`](examples/actor/typed/typed_tail_chopping.rs) | 遅延時に予備へ問い合わせ、最初の応答または最終タイムアウトを返す |
+| 生存期間・停止・監視 | [`classic_lifecycle_stop_watch`](examples/actor/classic/classic_lifecycle_stop_watch.rs) | [`typed_lifecycle_watch`](examples/actor/typed/typed_lifecycle_watch.rs) | 生存期間フック・`PoisonPill` / `Kill` と、`Behaviors::stopped`・`watch_with`・`PostStop` / `Terminated` シグナル |
+| グレースフル停止 | [`classic_graceful_stop`](examples/actor/classic/classic_graceful_stop.rs) | [`typed_graceful_stop`](examples/actor/typed/typed_graceful_stop.rs) | 独自の `Shutdown` メッセージと振る舞い切り替えによる `graceful_stop_with` |
+| CoordinatedShutdown | [`classic_coordinated_shutdown`](examples/actor/classic/classic_coordinated_shutdown.rs) | [`typed_coordinated_shutdown`](examples/actor/typed/typed_coordinated_shutdown.rs) | フェーズ実行とアクター停止タスク（Typed は `TypedActorRefOps::to_classic` を経由） |
+| 監督戦略・障害処理 | [`classic_supervision_strategies`](examples/actor/classic/classic_supervision_strategies.rs), [`classic_fault_handling_sample`](examples/actor/classic/classic_fault_handling_sample.rs) | [`typed_supervision_strategies`](examples/actor/typed/typed_supervision_strategies.rs), [`typed_supervision_lifecycle`](examples/actor/typed/typed_supervision_lifecycle.rs), [`typed_supervision_bubbling`](examples/actor/typed/typed_supervision_bubbling.rs) | 親の `SupervisorStrategy` と、`Behaviors::supervise` によるラップ・`DeathPactException` の伝播 |
+| バックオフ監督 | [`classic_backoff_supervisor`](examples/actor/classic/classic_backoff_supervisor.rs) | [`typed_supervision_backoff`](examples/actor/typed/typed_supervision_backoff.rs) | `BackoffSupervisor`・`BackoffOpts` と `SupervisorStrategy::restart_with_backoff` |
+| アクタータイマー | [`classic_timers`](examples/actor/classic/classic_timers.rs) | [`typed_timer_buncher`](examples/actor/typed/typed_timer_buncher.rs) | Classic の `Timers` と `Behaviors::with_timers` |
+| スケジューラ | [`classic_scheduler`](examples/actor/classic/classic_scheduler.rs) | [`typed_scheduler`](examples/actor/typed/typed_scheduler.rs) | `ActorSystem::scheduler()` による単発・固定遅延・固定レート実行とキャンセル |
+| 受信タイムアウト | [`classic_receive_timeout`](examples/actor/classic/classic_receive_timeout.rs) | [`typed_receive_timeout`](examples/actor/typed/typed_receive_timeout.rs) | `ReceiveTimeout` メッセージと `ActorContext::set_receive_timeout` / `cancel_receive_timeout` |
+| 振る舞い切り替え・FSM | [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs), [`classic_fsm_buncher`](examples/actor/classic/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/actor/typed/typed_fsm_buncher.rs) | `change_behavior` / `push_behavior`・`Fsm` と、次の `Behavior` を返す設計 |
+| スタッシュ | [`classic_stash_protocol`](examples/actor/classic/classic_stash_protocol.rs) | [`typed_stash_buffer`](examples/actor/typed/typed_stash_buffer.rs) | `stash` / `unstash_all` と `Behaviors::with_stash`・`StashBuffer` |
+| EventStream・DeadLetter | [`classic_event_stream_dead_letter`](examples/actor/classic/classic_event_stream_dead_letter.rs) | [`typed_event_stream`](examples/actor/typed/typed_event_stream.rs) | `EventStream` による `DeadLetter` と親チャネルの購読 |
+| ルータ | [`classic_router_pool_group`](examples/actor/classic/classic_router_pool_group.rs), [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs), [`classic_custom_routing_logic`](examples/actor/classic/classic_custom_routing_logic.rs), [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | [`typed_routers`](examples/actor/typed/typed_routers.rs) | Classic の pool / group / コンシステントハッシュ / カスタム `RoutingLogic` と、`Routers::pool` / `Routers::group` |
+| ロギング | [`classic_logging`](examples/actor/classic/classic_logging.rs) | [`typed_logging`](examples/actor/typed/typed_logging.rs) | `Props::diagnostic`・`EventFilter` と `ActorContext::log()`・`LoggingTestKit` |
+| メールボックス選択 | [`classic_mailbox_selection`](examples/actor/classic/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/actor/typed/typed_mailbox_selection.rs) | `Props::with_mailbox` と `spawn_with_props` によるメールボックス指定 |
+| ディスパッチャー選択 | [`classic_dispatcher_selection`](examples/actor/classic/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/actor/typed/typed_dispatcher_selection.rs) | `Props::with_dispatcher` と `spawn_with_props` によるディスパッチャー指定 |
 | テスト（TestKit） | [`classic_testkit_guide`](tests/classic_testkit_guide.rs)（結合試験） | [`typed_sync_testing`](tests/typed_sync_testing.rs), [`typed_async_testing`](tests/typed_async_testing.rs), [`typed_manual_time_test`](tests/typed_manual_time_test.rs)（結合試験） | `FraktorSpec`・`TestProbe`・`TestActorRef` と `BehaviorTestKit`・`ActorTestKit`、および `ManualTime` による決定的な時刻制御 |
-| ミニアプリ：レートリミッター | [`classic_mini_rate_limiter`](examples/classic_mini_rate_limiter.rs) | [`typed_mini_rate_limiter`](examples/typed_mini_rate_limiter.rs) | トークン補充・FIFO 待機キュー・満杯時の拒否 |
-| ミニアプリ：銀行口座 | [`classic_mini_bank_account`](examples/classic_mini_bank_account.rs) | [`typed_mini_bank_account`](examples/typed_mini_bank_account.rs) | メモリ上の開設・入金・出金・照会・閉鎖と残高・上限チェック |
-| ミニアプリ：チャットルーム | [`classic_mini_chatroom`](examples/classic_mini_chatroom.rs) | [`typed_mini_chatroom`](examples/typed_mini_chatroom.rs) | `ChatRoom`・`Session`・`Gabbler` のブロードキャストプロトコル |
-| チュートリアル：IoT デバイス階層 | [`classic_iot_tutorial`](examples/classic_iot_tutorial.rs) | [`typed_iot_tutorial`](examples/typed_iot_tutorial.rs) | `IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery` |
+| ミニアプリ：レートリミッター | [`classic_mini_rate_limiter`](examples/actor/classic/classic_mini_rate_limiter.rs) | [`typed_mini_rate_limiter`](examples/actor/typed/typed_mini_rate_limiter.rs) | トークン補充・FIFO 待機キュー・満杯時の拒否 |
+| ミニアプリ：銀行口座 | [`classic_mini_bank_account`](examples/actor/classic/classic_mini_bank_account.rs) | [`typed_mini_bank_account`](examples/actor/typed/typed_mini_bank_account.rs) | メモリ上の開設・入金・出金・照会・閉鎖と残高・上限チェック |
+| ミニアプリ：チャットルーム | [`classic_mini_chatroom`](examples/actor/classic/classic_mini_chatroom.rs) | [`typed_mini_chatroom`](examples/actor/typed/typed_mini_chatroom.rs) | `ChatRoom`・`Session`・`Gabbler` のブロードキャストプロトコル |
+| チュートリアル：IoT デバイス階層 | [`classic_iot_tutorial`](examples/actor/classic/classic_iot_tutorial.rs) | [`typed_iot_tutorial`](examples/actor/typed/typed_iot_tutorial.rs) | `IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery` |
 
 ### モデル固有の対応と Typed 専用パターン
 
@@ -104,11 +136,105 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 | 概念 | Classic | Typed | 備考 |
 |---|---|---|---|
-| アクター発見 | [`classic_03_selection_identify`](examples/classic_03_selection_identify.rs)（`ActorSelection` / `Identify`） | [`typed_receptionist`](examples/typed_receptionist.rs)（`Receptionist`） | Typed ではパス検索の代わりに型付きサービス登録・購読を使う |
-| Publish-Subscribe | [`classic_event_bus`](examples/classic_event_bus.rs)（`EventBus`） | [`typed_pubsub_topic`](examples/typed_pubsub_topic.rs)（`Topic`） | Classic は `EventBus` で分類し、Typed は型付き `Topic` アクターを使う |
-| プロトコル変換 | 不要（型なし `AnyMessage` を受信） | [`typed_adapted_response`](examples/typed_adapted_response.rs)（`message_adapter`） | 外部アクターの応答型を自分のコマンド enum に変換する |
-| 振る舞いのインターセプト | なし（Classic は `Actor` トレイトのメソッドで実装） | [`typed_behavior_interceptor`](examples/typed_behavior_interceptor.rs)（`Behaviors::intercept`） | 再利用可能な部分ハンドラで型付き `Behavior` をラップする（fraktor の拡張） |
-| Typed スタイルガイド | なし（Typed 固有） | [`typed_style_guide`](examples/typed_style_guide.rs) | enum プロトコル設計・可視性境界・ファクトリ関数・関数型スタイル |
+| アクター発見 | [`classic_03_selection_identify`](examples/actor/classic/classic_03_selection_identify.rs)（`ActorSelection` / `Identify`） | [`typed_receptionist`](examples/actor/typed/typed_receptionist.rs)（`Receptionist`） | Typed ではパス検索の代わりに型付きサービス登録・購読を使う |
+| Publish-Subscribe | [`classic_event_bus`](examples/actor/classic/classic_event_bus.rs)（`EventBus`） | [`typed_pubsub_topic`](examples/actor/typed/typed_pubsub_topic.rs)（`Topic`） | Classic は `EventBus` で分類し、Typed は型付き `Topic` アクターを使う |
+| プロトコル変換 | 不要（型なし `AnyMessage` を受信） | [`typed_adapted_response`](examples/actor/typed/typed_adapted_response.rs)（`message_adapter`） | 外部アクターの応答型を自分のコマンド enum に変換する |
+| 振る舞いのインターセプト | なし（Classic は `Actor` トレイトのメソッドで実装） | [`typed_behavior_interceptor`](examples/actor/typed/typed_behavior_interceptor.rs)（`Behaviors::intercept`） | 再利用可能な部分ハンドラで型付き `Behavior` をラップする（fraktor の拡張） |
+| Typed スタイルガイド | なし（Typed 固有） | [`typed_style_guide`](examples/actor/typed/typed_style_guide.rs) | enum プロトコル設計・可視性境界・ファクトリ関数・関数型スタイル |
+
+### ペア一覧
+
+上の表は題材ごとの比較です。この一覧は、Classic と Typed のサンプルをちょうど 1 回ずつ載せます。
+`examples/tests/example_pair_matrix.rs` が、一覧と実際のファイルの一致を検査します。サンプルを追加・改名・削除したら、このテストと両方の README を直してください。
+
+#### 名前がそろっているペア
+
+<a id="pairs-same-name"></a>
+
+名前の違いは `classic_` と `typed_` の接頭辞だけです。
+
+| 用途 | Classic | Typed |
+|---|---|---|
+| 応答の集約 | [`classic_aggregator`](examples/actor/classic/classic_aggregator.rs) | [`typed_aggregator`](examples/actor/typed/typed_aggregator.rs) |
+| 協調シャットダウン | [`classic_coordinated_shutdown`](examples/actor/classic/classic_coordinated_shutdown.rs) | [`typed_coordinated_shutdown`](examples/actor/typed/typed_coordinated_shutdown.rs) |
+| ディスパッチャの選択 | [`classic_dispatcher_selection`](examples/actor/classic/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/actor/typed/typed_dispatcher_selection.rs) |
+| 有限状態機械 | [`classic_fsm_buncher`](examples/actor/classic/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/actor/typed/typed_fsm_buncher.rs) |
+| グレースフルストップ | [`classic_graceful_stop`](examples/actor/classic/classic_graceful_stop.rs) | [`typed_graceful_stop`](examples/actor/typed/typed_graceful_stop.rs) |
+| IoT チュートリアル | [`classic_iot_tutorial`](examples/actor/classic/classic_iot_tutorial.rs) | [`typed_iot_tutorial`](examples/actor/typed/typed_iot_tutorial.rs) |
+| ログ出力 | [`classic_logging`](examples/actor/classic/classic_logging.rs) | [`typed_logging`](examples/actor/typed/typed_logging.rs) |
+| メールボックスの選択 | [`classic_mailbox_selection`](examples/actor/classic/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/actor/typed/typed_mailbox_selection.rs) |
+| ミニアプリ：銀行口座 | [`classic_mini_bank_account`](examples/actor/classic/classic_mini_bank_account.rs) | [`typed_mini_bank_account`](examples/actor/typed/typed_mini_bank_account.rs) |
+| ミニアプリ：チャットルーム | [`classic_mini_chatroom`](examples/actor/classic/classic_mini_chatroom.rs) | [`typed_mini_chatroom`](examples/actor/typed/typed_mini_chatroom.rs) |
+| ミニアプリ：流量制限 | [`classic_mini_rate_limiter`](examples/actor/classic/classic_mini_rate_limiter.rs) | [`typed_mini_rate_limiter`](examples/actor/typed/typed_mini_rate_limiter.rs) |
+| セッションごとの子アクター | [`classic_per_session_child`](examples/actor/classic/classic_per_session_child.rs) | [`typed_per_session_child`](examples/actor/typed/typed_per_session_child.rs) |
+| 受信タイムアウト | [`classic_receive_timeout`](examples/actor/classic/classic_receive_timeout.rs) | [`typed_receive_timeout`](examples/actor/typed/typed_receive_timeout.rs) |
+| スケジューラ | [`classic_scheduler`](examples/actor/classic/classic_scheduler.rs) | [`typed_scheduler`](examples/actor/typed/typed_scheduler.rs) |
+| 監督戦略 | [`classic_supervision_strategies`](examples/actor/classic/classic_supervision_strategies.rs) | [`typed_supervision_strategies`](examples/actor/typed/typed_supervision_strategies.rs) |
+| テイルチョッピング | [`classic_tail_chopping`](examples/actor/classic/classic_tail_chopping.rs) | [`typed_tail_chopping`](examples/actor/typed/typed_tail_chopping.rs) |
+
+#### 名前が異なるペア
+
+<a id="pairs-different-name"></a>
+
+用途は同じですが、接頭辞を除いた名前が異なります。
+
+| 用途 | Classic | Typed |
+|---|---|---|
+| 入門・アクター生成 | [`classic_01_hello`](examples/actor/classic/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/actor/typed/typed_intro_hello_world.rs) |
+| リクエストと応答 | [`classic_02_request_response_ask`](examples/actor/classic/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/actor/typed/typed_request_response.rs) |
+| 間隔を延ばしながらの再起動 | [`classic_backoff_supervisor`](examples/actor/classic/classic_backoff_supervisor.rs) | [`typed_supervision_backoff`](examples/actor/typed/typed_supervision_backoff.rs) |
+| イベントストリームとデッドレター | [`classic_event_stream_dead_letter`](examples/actor/classic/classic_event_stream_dead_letter.rs) | [`typed_event_stream`](examples/actor/typed/typed_event_stream.rs) |
+| ライフサイクル・停止・監視 | [`classic_lifecycle_stop_watch`](examples/actor/classic/classic_lifecycle_stop_watch.rs) | [`typed_lifecycle_watch`](examples/actor/typed/typed_lifecycle_watch.rs) |
+| 非同期の結果をアクターへ送る | [`classic_pipe_to`](examples/actor/classic/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/actor/typed/typed_pipe_to_self.rs) |
+| プールルーターとグループルーター | [`classic_router_pool_group`](examples/actor/classic/classic_router_pool_group.rs) | [`typed_routers`](examples/actor/typed/typed_routers.rs) |
+| メッセージの退避 | [`classic_stash_protocol`](examples/actor/classic/classic_stash_protocol.rs) | [`typed_stash_buffer`](examples/actor/typed/typed_stash_buffer.rs) |
+| アクターのタイマー | [`classic_timers`](examples/actor/classic/classic_timers.rs) | [`typed_timer_buncher`](examples/actor/typed/typed_timer_buncher.rs) |
+
+#### 仕組みが異なるペア
+
+<a id="pairs-different-mechanism"></a>
+
+同じ必要に、それぞれのモデル固有の仕組みで応えます。
+
+| 用途 | Classic | Typed |
+|---|---|---|
+| アクターの発見：パスの選択とサービス登録 | [`classic_03_selection_identify`](examples/actor/classic/classic_03_selection_identify.rs) | [`typed_receptionist`](examples/actor/typed/typed_receptionist.rs) |
+| Publish-Subscribe：イベントの分類とトピックアクター | [`classic_event_bus`](examples/actor/classic/classic_event_bus.rs) | [`typed_pubsub_topic`](examples/actor/typed/typed_pubsub_topic.rs) |
+
+#### Classic だけのサンプル
+
+<a id="classic-only"></a>
+
+1 対 1 で対応する Typed のサンプルはありません。`stream/typed/` にはまだサンプルがないので、ストリームのサンプルもここに載せます。
+
+| サンプル | 用途 | 近い相手側のサンプル |
+|---|---|---|
+| [`classic_consistent_hashing_router`](examples/actor/classic/classic_consistent_hashing_router.rs) | コンシステントハッシュルーター | `typed_routers` |
+| [`classic_custom_routing_logic`](examples/actor/classic/classic_custom_routing_logic.rs) | 独自のルーティング | なし |
+| [`classic_fault_handling_sample`](examples/actor/classic/classic_fault_handling_sample.rs) | 障害処理の通しアプリ | `typed_supervision_strategies` |
+| [`classic_hotswap_become`](examples/actor/classic/classic_hotswap_become.rs) | 振る舞いスタックの入れ替え | `typed_fsm_buncher` |
+| [`classic_worker_pool`](examples/actor/classic/classic_worker_pool.rs) | 停止したワーカーを補充するプール | `typed_routers` |
+| [`stream_custom_graph_stage_sample`](examples/stream/classic/stream_custom_graph_stage_sample.rs) | 独自のストリームステージ | なし |
+| [`stream_materializer_attributes_sample`](examples/stream/classic/stream_materializer_attributes_sample.rs) | ストリームのマテリアライザと属性 | なし |
+| [`stream_quickstart_sample`](examples/stream/classic/stream_quickstart_sample.rs) | ストリーム入門 | なし |
+
+#### Typed だけのサンプル
+
+<a id="typed-only"></a>
+
+1 対 1 で対応する Classic のサンプルはありません。
+
+| サンプル | 用途 | 近い相手側のサンプル |
+|---|---|---|
+| [`typed_actor_ask`](examples/actor/typed/typed_actor_ask.rs) | アクターの中からの問い合わせ | `classic_02_request_response_ask` |
+| [`typed_actor_ask_with_status`](examples/actor/typed/typed_actor_ask_with_status.rs) | `StatusReply` を使うアクターの中からの問い合わせ | `classic_02_request_response_ask` |
+| [`typed_adapted_response`](examples/actor/typed/typed_adapted_response.rs) | 外部プロトコルの変換 | なし |
+| [`typed_behavior_interceptor`](examples/actor/typed/typed_behavior_interceptor.rs) | 振る舞いのインターセプト | なし |
+| [`typed_standalone_ask`](examples/actor/typed/typed_standalone_ask.rs) | アクターシステムの外からの問い合わせ | `classic_02_request_response_ask` |
+| [`typed_standalone_ask_with_status`](examples/actor/typed/typed_standalone_ask_with_status.rs) | `StatusReply` を使うアクターシステムの外からの問い合わせ | `classic_02_request_response_ask` |
+| [`typed_style_guide`](examples/actor/typed/typed_style_guide.rs) | 型付きプロトコルのスタイルガイド | なし |
+| [`typed_supervision_bubbling`](examples/actor/typed/typed_supervision_bubbling.rs) | 階層を上へ伝わる失敗 | `classic_supervision_strategies` |
+| [`typed_supervision_lifecycle`](examples/actor/typed/typed_supervision_lifecycle.rs) | 再起動をまたぐ子アクター | `classic_supervision_strategies` |
 
 ## サンプル索引
 

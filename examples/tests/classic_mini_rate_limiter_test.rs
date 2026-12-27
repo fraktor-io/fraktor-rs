@@ -30,7 +30,7 @@ fn example_run_is_deterministic_across_repeated_executions() {
   let second = run_rate_limiter_example();
   assert_eq!(first, second, "example stdout must be identical across repeated runs");
 
-  let expected = include_str!("../expected/classic_mini_rate_limiter.out");
+  let expected = include_str!("../expected/actor/classic/classic_mini_rate_limiter.out");
   verify_output("classic_mini_rate_limiter", &first, expected).unwrap_or_else(|err| panic!("{err}"));
 }
 
