@@ -22,6 +22,8 @@ use core::time::Duration;
 use std::sync::Mutex;
 
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+#[cfg(feature = "test-support")]
+use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 
 use super::ExtensionScheduler;
@@ -84,6 +86,17 @@ impl Bench {
     scheduler.schedule_once(delay, Arc::new(task), Arc::new(InlineTaskExecutor::new())).unwrap();
   }
 
+  /// Steps the wheels by hand until none of them has a due tick.
+  #[cfg(feature = "test-support")]
+  fn step_to_rest(&self) -> TickOutcome {
+    loop {
+      match self.system.next_tick() {
+        | TickOutcome::Advanced => {},
+        | rest => return rest,
+      }
+    }
+  }
+
   fn ran(&self) -> Vec<&'static str> {
     self.ran.lock().unwrap().clone()
   }
@@ -105,6 +118,52 @@ fn the_driver_waits_no_longer_than_the_next_tick_of_either_wheel() {
   bench.system.fire_due_tasks(&|| {});
   assert_eq!(bench.ran(), ["extension"]);
   assert!(!bench.system.needs_drive());
+}
+
+/// The receive timeouts of the system wait for the next drive as long as this holds.
+#[test]
+fn a_due_task_of_the_dedicated_wheel_is_due_work_until_the_drive() {
+  let bench = Bench::new(SchedulerSettings::new(TICK));
+  bench.book(&bench.extension, TICK, "extension");
+  assert!(!bench.system.has_due_work());
+
+  bench.clock.advance(TICK * 2);
+  assert!(bench.system.has_due_work());
+
+  bench.system.fire_due_tasks(&|| {});
+  assert_eq!(bench.ran(), ["extension"]);
+  assert!(!bench.system.has_due_work());
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn a_step_by_hand_moves_the_dedicated_wheel_too() {
+  let bench = Bench::new(SchedulerSettings::new(TICK));
+  bench.book(bench.system.as_scheduler(), COARSE_TICK, "system");
+  bench.book(&bench.extension, TICK, "extension");
+  assert_eq!(bench.step_to_rest(), TickOutcome::Sleep(TICK));
+
+  bench.clock.advance(TICK * 2);
+  bench.step_to_rest();
+  assert_eq!(bench.ran(), ["extension"]);
+
+  bench.clock.advance(COARSE_TICK * 2);
+  bench.step_to_rest();
+  assert_eq!(bench.ran(), ["extension", "system"]);
+}
+
+#[cfg(feature = "test-support")]
+#[test]
+fn a_step_by_hand_goes_on_until_both_wheels_have_closed() {
+  let bench = Bench::new(SchedulerSettings::new(TICK));
+  bench.extension.close();
+  assert_eq!(bench.step_to_rest(), TickOutcome::Sleep(COARSE_TICK));
+  bench.system.close();
+  assert_eq!(bench.step_to_rest(), TickOutcome::Stopped);
+
+  let bench = Bench::new(SchedulerSettings::new(TICK));
+  bench.system.close();
+  assert_eq!(bench.step_to_rest(), TickOutcome::Sleep(TICK));
 }
 
 #[test]

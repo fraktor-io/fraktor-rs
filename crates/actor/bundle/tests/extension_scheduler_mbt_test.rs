@@ -18,7 +18,8 @@
 //! scheduler that an extension of a real `ActorSystem` starts (#3274).
 //!
 //! The boundary has no threads and the walk moves the clock, so the drive of the
-//! system moves both wheels. Every compared value is read from the two schedulers.
+//! system, or a step by hand, moves both wheels. Every compared value is read from the
+//! two schedulers.
 
 mod support {
   mod replay_trail;
@@ -41,6 +42,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTask
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
+use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
@@ -194,15 +196,25 @@ impl Bench {
     Self { clock, system, extension, extension_ran: false, system_ran: false }
   }
 
-  fn drive_for(&mut self, time: Duration) {
+  fn advance_clock(&self, time: Duration) {
     *self.clock.0.lock().expect("clock") += time;
+  }
+
+  /// Moves the wheels as a tick driver does, step by step.
+  fn step_for(&self, time: Duration) {
+    self.advance_clock(time);
+    while self.system.advance_scheduler_tick() == TickOutcome::Advanced {}
+  }
+
+  fn drive_for(&mut self, time: Duration) {
+    self.advance_clock(time);
     self.system.run_until_idle();
   }
 
   fn pass_time(&mut self) {
     let of_extension = book(&self.extension);
     let of_system = book(&*self.system.scheduler());
-    self.drive_for(SOON);
+    self.step_for(SOON);
     self.extension_ran = has_run(&of_extension);
     self.drive_for(LATER);
     self.system_ran = has_run(&of_system);
