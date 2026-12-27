@@ -72,6 +72,12 @@ fn named(name: &str) -> CertificateParams {
   CertificateParams::new(vec![name.to_owned()]).expect("a valid name")
 }
 
+/// A peer on this machine. The address is for a test whose listener is on IPv4 only, because `localhost` may be
+/// `::1` first.
+fn local() -> CertificateParams {
+  CertificateParams::new(vec!["localhost".to_owned(), "127.0.0.1".to_owned()]).expect("valid names")
+}
+
 /// The identities of the tests. Every node trusts the same authority.
 pub(crate) struct Certificates {
   roots: Arc<RootCertStore>,
@@ -88,14 +94,14 @@ impl Certificates {
     let authority = Authority::new("trusted");
     let mut roots = RootCertStore::empty();
     roots.add(authority.certificate.der().clone()).expect("root");
-    let mut expired = named("localhost");
+    let mut expired = local();
     expired.not_after = date_time_ymd(2020, 1, 1);
     Self {
-      server: authority.issue(named("localhost")),
+      server: authority.issue(local()),
       other_name: authority.issue(named("other.example.com")),
       expired: authority.issue(expired),
       client: authority.issue(named("client.example.com")),
-      stranger: Authority::new("stranger").issue(named("localhost")),
+      stranger: Authority::new("stranger").issue(local()),
       roots: Arc::new(roots),
     }
   }

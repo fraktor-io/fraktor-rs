@@ -58,7 +58,8 @@ use super::{
 };
 
 /// The host that every node binds to, and that the certificates name.
-pub(crate) const HOST: &str = "localhost";
+/// The address of the listeners. A stranger may listen at the same port of `localhost`, which can be `::1`.
+pub(crate) const HOST: &str = "127.0.0.1";
 
 pub(crate) type ConnectionFlow = Flow<ByteString, ByteString, TcpConnectionHandle>;
 

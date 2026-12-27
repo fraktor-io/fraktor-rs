@@ -201,7 +201,7 @@ fn fail_the_stream_of_a_connection_that_does_not_open() {
   for adaptor in ADAPTORS {
     let node = Node::start(adaptor);
     let refused = node.refused(&node.flows(&settings(false, |_| {}), None));
-    assert!(refused.failure().contains("[localhost:"), "{}", refused.failure());
+    assert!(refused.failure().contains(&format!("[{HOST}:")), "{}", refused.failure());
     eventually("the outcome stays open", || refused.handle.is_failed());
 
     // `outbound-client-hostname` is the local address.
