@@ -12,7 +12,7 @@ use alloc::{
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
-  resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack},
+  resolve::{CycleVerdict, ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack},
 };
 
 use crate::{
@@ -321,7 +321,7 @@ impl Resolver<'_> {
       },
       | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
         match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs) {
-          | Err(ConfigError::Cycle { chain }) if *sub_opt && is_link_inside_chain(sub_path, &chain) => {
+          | Err(ConfigError::Cycle { chain }) if decide_cycle(*sub_opt, sub_path, &chain) == CycleVerdict::OmitLink => {
             Ok(ExtractOutcome::MissingInObject)
           },
           | outcome => outcome,
@@ -593,13 +593,12 @@ fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<Str
   chain
 }
 
-/// Returns `true` when the lookup reached `path` over a link of the cycle `chain`.
-///
-/// `chain` starts and ends with the path that came twice. The link that reached it first may lie
-/// outside the cycle, so the ends do not count.
-fn is_link_inside_chain(path: &ConfigPath, chain: &[String]) -> bool {
-  let rendered = path.render();
-  matches!(chain, [_, inner @ .., _] if inner.contains(&rendered))
+/// Asks the domain what a cycle below the link to `path` means. Every entry of `chain` is numbered
+/// by the first entry with the same text, and a path that is not in `chain` gets a number of its own.
+fn decide_cycle(optional: bool, path: &ConfigPath, chain: &[String]) -> CycleVerdict {
+  let number_of = |text: &str| chain.iter().position(|entry| entry == text).unwrap_or(chain.len());
+  let numbered: Vec<usize> = chain.iter().map(|entry| number_of(entry)).collect();
+  CycleVerdict::decide(optional, number_of(&path.render()), &numbered)
 }
 
 fn should_memoize(slot: &ResolvedSlot) -> bool {

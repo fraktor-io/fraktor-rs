@@ -2,16 +2,16 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012).
+`ExpansionBudget`, #1012, and `CycleVerdict`, #3186).
 
-Covers the 8 cycle-detection, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
+Covers the 11 cycle-detection, cycle-verdict, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
 `docs/design/config-forward-specs.md` (`window_excludes_current` and `window_strictly_below` land
 in CFG-12 when `StackWindow` is introduced). -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
+open resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
   resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
@@ -354,5 +354,164 @@ theorem expansion_exhaust_sticky (b : ExpansionBudget)
           · simp only [has, ↓reduceIte]
             step as ⟨nb, hnb⟩
             step as ⟨ns, hns⟩
+
+/-- Whether `target` stands strictly between the two ends of `chain`. The ends of a cycle that a
+    lookup reports are the two visits of the target that came twice. -/
+def IsInside (chain : List Std.Usize) (target : Std.Usize) : Prop :=
+  ∃ (first last : Std.Usize) (inner : List Std.Usize),
+    chain = first :: (inner ++ [last]) ∧ target ∈ inner
+
+private theorem isInside_iff_index (chain : List Std.Usize) (target : Std.Usize) :
+    IsInside chain target ↔
+      ∃ j : Nat, 1 ≤ j ∧ j < chain.length - 1 ∧ ∃ h : j < chain.length, chain[j]'h = target := by
+  constructor
+  · rintro ⟨first, last, inner, rfl, hmem⟩
+    obtain ⟨j, hj, hjeq⟩ := List.getElem_of_mem hmem
+    refine ⟨j + 1, by simp, by simp; exact hj, by simp; exact Nat.le_of_lt hj, ?_⟩
+    simp [List.getElem_append_left hj, hjeq]
+  · rintro ⟨j, hj1, hjlt, hj, hjeq⟩
+    cases chain with
+    | nil => simp at hj
+    | cons first rest =>
+      cases j with
+      | zero => simp at hj1
+      | succ j =>
+        have hlt : j < rest.length - 1 := by simp at hjlt; scalar_tac
+        have hne : rest ≠ [] := by
+          rintro rfl
+          simp at hlt
+        refine ⟨first, rest.getLast hne, rest.dropLast, by rw [List.dropLast_append_getLast], ?_⟩
+        rw [List.mem_iff_getElem]
+        refine ⟨j, by simpa using hlt, ?_⟩
+        simpa [List.getElem_dropLast] using hjeq
+
+private theorem slice_index_ok {α : Type} (s : Slice α) (i : Std.Usize)
+    (hlt : i.val < s.val.length) :
+    Slice.index_usize s i = ok (s.val[i.val]'hlt) := by
+  simp [Slice.index_usize, List.getElem?_eq_getElem hlt]
+
+private theorem is_inside_loop_spec (target : Std.Usize) (chain : Slice Std.Usize)
+    (last : Std.Usize) (hlast : last.val ≤ chain.val.length) :
+    ∀ (k : Nat) (i : Std.Usize), last.val - i.val = k →
+      CycleVerdict.is_inside_loop target chain last i ⦃ b =>
+        b = true ↔ ∃ j : Nat, i.val ≤ j ∧ j < last.val ∧
+          ∃ h : j < chain.val.length, chain.val[j]'h = target ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro i hi
+    rw [CycleVerdict.is_inside_loop]
+    have hnot : ¬ (i < last) := by scalar_tac
+    simp only [hnot, ↓reduceIte, WP.spec_ok]
+    constructor
+    · intro h; cases h
+    · rintro ⟨j, hij, hjlt, _⟩; exfalso; scalar_tac
+  | succ k ih =>
+    intro i hi
+    rw [CycleVerdict.is_inside_loop]
+    have hlt : i < last := by scalar_tac
+    have hlt_c : i.val < chain.val.length := by scalar_tac
+    have hidx := slice_index_ok chain i hlt_c
+    simp only [hlt, ↓reduceIte, hidx, bind_ok]
+    by_cases heq : chain.val[i.val]'hlt_c = target
+    · simp only [heq, ↓reduceIte, WP.spec_ok]
+      constructor
+      · intro _; exact ⟨i.val, Nat.le_refl _, by scalar_tac, hlt_c, heq⟩
+      · intro _; trivial
+    · simp only [heq, ↓reduceIte]
+      step as ⟨i2, hi2⟩
+      refine WP.spec_mono (ih i2 (by scalar_tac)) ?_
+      intro b hb
+      constructor
+      · intro hbt
+        obtain ⟨j, hj1, hj2, hjc, hjeq⟩ := hb.mp hbt
+        exact ⟨j, by scalar_tac, hj2, hjc, hjeq⟩
+      · rintro ⟨j, hj1, hj2, hjc, hjeq⟩
+        apply hb.mpr
+        by_cases hji : j = i.val
+        · subst hji; exact absurd hjeq heq
+        · exact ⟨j, by scalar_tac, hj2, hjc, hjeq⟩
+
+private theorem is_inside_spec (target : Std.Usize) (chain : Slice Std.Usize) :
+    CycleVerdict.is_inside target chain ⦃ b => b = true ↔ IsInside chain.val target ⦄ := by
+  unfold CycleVerdict.is_inside
+  rw [isInside_iff_index]
+  by_cases hnil : chain.val.length = 0
+  · have hempty : core.slice.Slice.is_empty chain = ok true := by
+      simp [core.slice.Slice.is_empty, List.length_eq_zero_iff.mp hnil]
+    simp only [hempty, bind_ok, ↓reduceIte, WP.spec_ok]
+    constructor
+    · intro h; cases h
+    · rintro ⟨j, _, _, hj, _⟩; exfalso; scalar_tac
+  · have hempty : core.slice.Slice.is_empty chain = ok false := by
+      have hne : chain.val ≠ [] := fun h => hnil (by simp [h])
+      simp [core.slice.Slice.is_empty, hne]
+    simp only [hempty, bind_ok, Bool.false_eq_true, ↓reduceIte]
+    step as ⟨last, hlast⟩
+    have hlen : last.val = chain.val.length - 1 := by scalar_tac
+    refine WP.spec_mono (is_inside_loop_spec target chain last (by scalar_tac) _ 1#usize rfl) ?_
+    intro b hb
+    rw [hb, hlen]
+    rfl
+
+/-- For every chain, also an empty or an open one, `CycleVerdict::decide` ends without a panic, and
+    the cycle is a missing value exactly at an optional link whose target stands strictly inside the
+    chain (`HOCON.md:714-717`, `HOCON.md:851-853`). -/
+theorem cycle_omits_iff_optional_inside (optional : Bool) (target : Std.Usize)
+    (chain : Slice Std.Usize) :
+    CycleVerdict.decide optional target chain ⦃ v =>
+      (v = .OmitLink ↔ optional = true ∧ IsInside chain.val target) ∧
+      (v = .ReportCycle ↔ ¬ (optional = true ∧ IsInside chain.val target)) ⦄ := by
+  unfold CycleVerdict.decide
+  cases optional with
+  | false => simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]; simp
+  | true =>
+    simp only [↓reduceIte]
+    refine WP.spec_bind (is_inside_spec target chain) ?_
+    intro b hb
+    cases b with
+    | true =>
+      have hin := hb.mp rfl
+      simp only [↓reduceIte, WP.spec_ok]
+      simp [hin]
+    | false =>
+      have hout : ¬ IsInside chain.val target := fun h => by cases hb.mpr h
+      simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+      simp [hout]
+
+/-- A cycle of a lookup that went over the targets `lead`, then `first`, then `inner`, and came back
+    to `first`. No target is active twice (`push_rejects_iff_member`). The optional links to `inner`
+    are part of the cycle and drop out of it. The optional links to `lead` and the one that reached
+    `first` only lead into the cycle, which stays an error
+    (`ConfigSubstitutionTest.scala:242-268`, `throwOnOptionalReferenceToNonOptionalCycle`). -/
+theorem cycle_separates_inner_from_leading_links (lead inner : List Std.Usize) (first : Std.Usize)
+    (hactive : (lead ++ first :: inner).Nodup) (chain : Slice Std.Usize)
+    (hchain : chain.val = first :: (inner ++ [first])) (target : Std.Usize) :
+    CycleVerdict.decide true target chain ⦃ v =>
+      (target ∈ inner → v = .OmitLink) ∧
+      (target ∈ lead ∨ target = first → v = .ReportCycle) ⦄ := by
+  have hiff : IsInside chain.val target ↔ target ∈ inner := by
+    rw [hchain]
+    constructor
+    · rintro ⟨f, l, mid, heq, hmem⟩
+      obtain ⟨_, htail⟩ := List.cons.inj heq
+      rw [(List.append_inj' htail rfl).1]
+      exact hmem
+    · intro hmem; exact ⟨first, first, inner, rfl, hmem⟩
+  refine WP.spec_mono (cycle_omits_iff_optional_inside true target chain) ?_
+  rintro v ⟨homit, hreport⟩
+  refine ⟨fun hmem => homit.mpr ⟨rfl, hiff.mpr hmem⟩, fun hout => hreport.mpr ?_⟩
+  rintro ⟨_, hin⟩
+  have hmem := hiff.mp hin
+  rw [List.nodup_append] at hactive
+  obtain ⟨_, htail, hdisj⟩ := hactive
+  rcases hout with hlead | rfl
+  · exact hdisj target hlead target (List.mem_cons_of_mem _ hmem) rfl
+  · exact (List.nodup_cons.mp htail).1 hmem
+
+/-- A required link never drops out of a cycle, for every target and every chain. -/
+theorem cycle_required_link_reports (target : Std.Usize) (chain : Slice Std.Usize) :
+    CycleVerdict.decide false target chain = ok .ReportCycle := by
+  simp [CycleVerdict.decide]
 
 end fraktor_config_domain

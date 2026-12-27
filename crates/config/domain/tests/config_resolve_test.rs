@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for `VisitStack`, `ResolveVerdict`, and `ExpansionBudget` (#1012).
+//! Unit and property tests for `VisitStack`, `ResolveVerdict`, `ExpansionBudget` (#1012), and
+//! `CycleVerdict` (#3186).
 
-use fraktor_config_domain::resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack};
+use fraktor_config_domain::resolve::{
+  CycleVerdict, ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack,
+};
 
 #[test]
 fn visit_stack_push_rejects_cycles_and_enforces_capacity() {
@@ -131,4 +134,18 @@ fn expansion_budget_rejects_steps_and_u64_max_overflow() {
   assert_eq!(wide_budget.consume(u64::MAX - 10, 1), Ok(()));
   assert_eq!(wide_budget.consume(11, 1), Err(ExpansionError::BytesExceeded));
   assert!(wide_budget.is_exhausted());
+}
+
+#[test]
+fn a_cycle_is_a_missing_value_only_at_an_optional_link_between_its_ends() {
+  // The lookup went over 9, 1, 2, 3 and came back to 1, so 9 only leads into the cycle.
+  let chain = [1, 2, 3, 1];
+  for (target, inside) in [(9, false), (1, false), (2, true), (3, true)] {
+    let expected = if inside { CycleVerdict::OmitLink } else { CycleVerdict::ReportCycle };
+    assert_eq!(CycleVerdict::decide(true, target, &chain), expected, "target={target}");
+    assert_eq!(CycleVerdict::decide(false, target, &chain), CycleVerdict::ReportCycle, "target={target}");
+  }
+  for short in [&[][..], &[1], &[1, 1]] {
+    assert_eq!(CycleVerdict::decide(true, 1, short), CycleVerdict::ReportCycle, "chain={short:?}");
+  }
 }

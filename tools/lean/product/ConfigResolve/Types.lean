@@ -20,6 +20,14 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_verdict::CycleVerdict]
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle_verdict.CycleVerdict where
+| OmitLink : resolve.cycle_verdict.CycleVerdict
+| ReportCycle : resolve.cycle_verdict.CycleVerdict
+
 /-- [fraktor_config_domain::resolve::expansion_budget::ExpansionBudget]
     Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 12:0-18:1
     Visibility: public -/

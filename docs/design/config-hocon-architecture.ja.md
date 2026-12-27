@@ -84,7 +84,8 @@ crates/config/domain/src/
   units/       duration_unit.rs, memory_unit.rs, memory_size.rs, decimal_quantity.rs, unit_error.rs,
                unit_suffix.rs
   merge/       merge_decision.rs, value_kind.rs
-  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs
+  resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs,
+               cycle_verdict.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
                url_rule.rs, authority_rule.rs, byte_scan.rs, url_verdict.rs
