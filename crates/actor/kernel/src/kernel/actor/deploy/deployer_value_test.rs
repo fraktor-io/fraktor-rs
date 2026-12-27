@@ -25,6 +25,7 @@ use alloc::{
 };
 use core::time::Duration;
 use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::split_deployment_path;
 use crate::kernel::actor::deploy::CustomRouterRegistry;
@@ -396,5 +397,55 @@ fn a_section_that_waits_for_a_substitution_is_refused() {
     let error = Deployer::from_sections([(key.to_string(), section)]).unwrap_err();
     assert_eq!(error, DeployError::NotResolved { key: key.to_string(), path: path.to_string() });
     assert_eq!(error.to_string(), format!("[{path}] of [{key}] holds a substitution that is not resolved"));
+  }
+}
+
+/// A field that is set after the section was read replaces the substitution at its path, so nothing waits for it.
+#[test]
+fn a_field_set_over_a_substitution_is_deployed() {
+  let missing = || DeploymentValue::Substitution("${missing}".to_string());
+  let enabled = || ResizerSection { enabled: DeploySetting::Given(true), ..ResizerSection::empty() };
+  let mut section = DeploymentSection::empty();
+  for path in ["within", "resizer", "routees"] {
+    section.settings.insert(path.to_string(), missing());
+  }
+  section.settings.insert("mailbox.nested".to_string(), missing());
+  section.settings.insert("nr-of-instances".to_string(), DeploymentValue::Number("1.5".to_string()));
+  section.nr_of_instances = DeploySetting::Given(NumberOfInstances::Value(1));
+  section.router = RouterSelection::RoundRobinPool.into();
+  section.within = DeploySetting::Given(Duration::from_secs(3));
+  section.resizer = DeploySetting::Given(enabled());
+  section.routees_paths = DeploySetting::Given(vec!["/user/a".to_string()]);
+  section.mailbox = DeploySetting::Given("own".to_string());
+
+  let deployer = Deployer::from_sections([("/svc".to_string(), section.clone())]).expect("no setting waits");
+  let deploy = deployer.lookup_path("/svc").expect("the deployment");
+  assert_eq!(deploy.section.within, DeploySetting::Given(Duration::from_secs(3)));
+  assert_eq!(deploy.mailbox, "own".to_string().into());
+  let kept: Vec<_> = deploy.section.settings.keys().map(String::as_str).collect();
+  assert_eq!(kept, ["nr-of-instances"], "only what waits is dropped");
+  let DeployedRouter::Pool { resizer, .. } = &deploy.router else { panic!("a pool, got {:?}", deploy.router) };
+  assert!(resizer.is_some(), "the resizer that was set is enabled");
+
+  let layered =
+    DeploymentSection { resizer: DeploySetting::Given(ResizerSection::empty()), ..DeploymentSection::empty() }
+      .with_fallback(section);
+  assert_eq!(layered.resizer, DeploySetting::Given(enabled()), "the fallback's field counts, not its substitution");
+}
+
+/// A field replaces the values at its own path only, and the settings of an executor are kept beside a substitution.
+#[test]
+fn a_substitution_that_no_field_replaces_is_refused() {
+  let resizer =
+    DeploySetting::Given(ResizerSection { lower_bound: DeploySetting::Given(2), ..ResizerSection::empty() });
+  let executor = DeploySetting::Given(ExecutorSettings::empty());
+  for (path, section) in [
+    ("resizer.enabled", DeploymentSection { resizer, ..DeploymentSection::empty() }),
+    ("pool-dispatcher", DeploymentSection { pool_dispatcher: executor, ..DeploymentSection::empty() }),
+  ] {
+    let mut waits = DeploymentSection::empty();
+    waits.settings.insert(path.to_string(), DeploymentValue::Substitution("${b}".to_string()));
+    let error = Deployer::from_sections([("/svc".to_string(), waits.with_fallback(section))]).unwrap_err();
+    assert_eq!(error, DeployError::NotResolved { key: "/svc".to_string(), path: path.to_string() });
   }
 }

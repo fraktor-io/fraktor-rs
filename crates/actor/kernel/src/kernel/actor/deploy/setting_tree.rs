@@ -54,6 +54,13 @@ impl Node {
     }
   }
 
+  fn holds_unresolved(&self) -> bool {
+    match self {
+      | Self::Value(_, value) => value.holds_unresolved(),
+      | Self::Object(object) => object.nodes.values().any(Self::holds_unresolved),
+    }
+  }
+
   fn with_fallback(self, fallback: Self) -> Self {
     match (self, fallback) {
       | (Self::Object(preferred), Self::Object(fallback)) => Self::Object(preferred.with_fallback(fallback)),
@@ -201,6 +208,17 @@ impl SettingTree {
 
   /// Drops what a preferred value at `path` hides.
   pub(super) fn yield_to(&mut self, path: &[&str], is_object: bool) {
+    self.yield_where(path, is_object, &|_| true);
+  }
+
+  /// Drops what a field at `path`, set after the settings were read, replaces and what waits for a substitution.
+  /// A resolved value stays, since the field may have been read from it.
+  pub(super) fn yield_unresolved_to(&mut self, path: &[&str], is_object: bool) {
+    self.yield_where(path, is_object, &Node::holds_unresolved);
+  }
+
+  /// Drops the value that a preferred one at `path` hides, when `drops` takes it.
+  fn yield_where(&mut self, path: &[&str], is_object: bool, drops: &dyn Fn(&Node) -> bool) {
     let Some((key, rest)) = path.split_first() else {
       return;
     };
@@ -210,11 +228,13 @@ impl SettingTree {
     match SettingShadowing::decide(Some(SettingShape::on_path(rest.is_empty(), is_object)), node.shape()) {
       | SettingShadowing::Visible => {},
       | SettingShadowing::Hidden => {
-        self.nodes.remove(*key);
+        if drops(node) {
+          self.nodes.remove(*key);
+        }
       },
       | SettingShadowing::Merged => {
         if let Node::Object(object) = node {
-          object.yield_to(rest, is_object);
+          object.yield_where(rest, is_object, drops);
         }
       },
     }

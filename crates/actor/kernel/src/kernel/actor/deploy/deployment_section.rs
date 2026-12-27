@@ -108,7 +108,9 @@ pub struct DeploymentSection {
   /// holds what the key reads as otherwise, such as `1` for `1.5`. The field
   /// counts when it is set to something else afterwards. A value that waits for a substitution leaves its field
   /// unset and is here as [`DeploymentValue::Substitution`] or [`DeploymentValue::DelayedMerge`]; the
-  /// [`Deployer`](super::Deployer) refuses a section that holds one. A router named by
+  /// [`Deployer`](super::Deployer) refuses a section that holds one, unless its
+  /// field was set afterwards. For `pool-dispatcher` that field is
+  /// [`pool_dispatcher_given`](Self::pool_dispatcher_given). A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
   pub settings: BTreeMap<String, DeploymentValue>,
@@ -172,6 +174,8 @@ impl DeploymentSection {
   /// The keys of [`pool_dispatcher`](Self::pool_dispatcher) have no form as a setting, so that field stays given.
   #[must_use]
   pub fn with_fallback(mut self, mut other: DeploymentSection) -> Self {
+    self = self.without_replaced_substitutions();
+    other = other.without_replaced_substitutions();
     let mut settings = SettingTree::from_settings(mem::take(&mut self.settings));
     let mut other_settings = SettingTree::from_settings(mem::take(&mut other.settings));
     let pool_dispatcher =
@@ -216,6 +220,25 @@ impl DeploymentSection {
       tail_chopping_interval: self.tail_chopping_interval.with_fallback(other.tail_chopping_interval),
       settings: settings.with_fallback(other_settings).into_settings(),
     }
+  }
+
+  /// This section without the settings that wait for a substitution and that a field replaces. Reading a section
+  /// leaves such a field unset, so a given one was set later and counts. The settings of an executor alone do not:
+  /// [`with_fallback`](Self::with_fallback) keeps them beside a substitution.
+  pub(super) fn without_replaced_substitutions(mut self) -> Self {
+    if self.unresolved_path().is_none() {
+      return self;
+    }
+    let mut settings = SettingTree::from_settings(mem::take(&mut self.settings));
+    let pool_dispatcher_given = self.pool_dispatcher_given;
+    self.retain_fields(&mut |path, _, is_object| {
+      if pool_dispatcher_given || path != ["pool-dispatcher"] {
+        settings.yield_unresolved_to(path, is_object);
+      }
+      true
+    });
+    self.settings = settings.into_settings();
+    self
   }
 
   /// Unsets each field that is given and that `keep` refuses. `keep` takes the path of the field, its value, and
