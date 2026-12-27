@@ -35,7 +35,7 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
 use fraktor_remote_kernel::kernel::{
   artery::{
-    artery_settings::{AdvancedValues, ArterySettings, ArteryTransport},
+    artery_settings::{AdvancedValues, ArterySettings},
     outbound::{OutboundListener, OutboundOfferError, OutboundStreams, OutboundTransport, TransportKillSwitch},
     tcp::ConnectionFlows,
   },
@@ -140,12 +140,9 @@ impl Outbound {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a listener of the peer");
     listener.set_nonblocking(true).expect("nonblocking");
     let port = listener.local_addr().expect("address").port();
-    // `localhost` may reach a stranger's listener at the same port of `::1`. Only the certificate needs the name.
-    let is_tls = settings.values().transport == ArteryTransport::TlsTcp;
-    let host = if is_tls { HOST } else { "127.0.0.1" };
     let (told, switch) = (Arc::new(Told::default()), TransportKillSwitch::new());
     let streams = OutboundStreams::new(
-      OutboundTransport::new(flows, settings, host, port),
+      OutboundTransport::new(flows, settings, HOST, port),
       switch.clone(),
       |_| Flow::from_function(|message: Vec<u8>| ByteString::from_array(&message, 0, message.len())),
       Arc::clone(&told) as Arc<dyn OutboundListener<Vec<u8>>>,
@@ -398,14 +395,16 @@ impl<F: Fn() -> u32 + Send + Sync> FlushedAssociation for Association<F> {
 }
 
 /// Starts the flush of one association.
+///
+/// A flush that times out has the same outcome as one that the peer acknowledges. So its timeout is far behind the
+/// wait of a test.
 fn flush(
   node: &Node,
-  timeout: Duration,
   peer: &UniqueAddress,
   send_hint: impl Fn() -> u32 + Send + Sync + 'static,
 ) -> (FlushCompletion, ActorRef) {
   let (done, association) = (FlushCompletion::new(), Arc::new(Association { send_hint, peer: peer.clone() }));
-  let props = FlushOnShutdown::props(done.clone(), timeout, vec![association]).expect("an association");
+  let props = FlushOnShutdown::props(done.clone(), patience() * 10, vec![association]).expect("an association");
   let flush = node.system().downgrade().system_actor_of(props, "remoteFlushOnShutdown").expect("a free name");
   (done, flush)
 }
@@ -429,7 +428,7 @@ fn flush_the_streams_before_a_shutdown() {
 
     let (peer, streams) = (remote_peer(), Arc::clone(&outbound.streams));
     let send_hint = move || streams.send_to_running(false, || HINT.to_vec());
-    let (done, flush) = flush(&node, patience(), &peer, send_hint);
+    let (done, flush) = flush(&node, &peer, send_hint);
 
     let peers = STREAMS.map(|_| Peer::new(outbound.accept(), None));
     let mut sent: Vec<&[u8]> = messages.iter().take(200).map(Vec::as_slice).collect();
@@ -441,7 +440,7 @@ fn flush_the_streams_before_a_shutdown() {
       assert_eq!(done.outcome(), None, "{adaptor:?}: {stream:?} is not acknowledged");
       flush.tell(ActorSystemTerminatingAck::new(peer.clone()), node.system().dead_letters());
     }
-    eventually("the flush does not end", || done.outcome().is_some());
+    eventually("the flush does not end", || done.outcome() == Some(Ok(())));
 
     outbound.switch.abort_streams();
     node.block_on(outbound.streams.streams_completed());
@@ -494,8 +493,7 @@ fn flush_waits_for_no_stream_that_ends_during_the_shutdown() {
     assert!(outbound.switch.begin_shutdown());
     HINT.to_vec()
   });
-  // The flush must end long before its own timeout.
-  let (done, _) = flush(&node, patience() * 10, &remote_peer(), move || sent);
-  eventually("the flush waits for a hint that is in no queue", || done.outcome().is_some());
+  let (done, _) = flush(&node, &remote_peer(), move || sent);
+  eventually("the flush waits for a hint that is in no queue", || done.outcome() == Some(Ok(())));
   assert_eq!(sent, 0);
 }
