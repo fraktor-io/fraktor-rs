@@ -22,7 +22,10 @@ use std::{
   sync::atomic::{AtomicU64, Ordering},
 };
 
-use super::{ensure_dir_durable_with, sync_dir};
+use super::{
+  crc32, encode_log_frame_into, ensure_dir_durable_with, invalid, sync_dir, LOG_FRAME_DELIM, LOG_HEADER_COBS_LEN,
+  LOG_HEADER_RAW_LEN,
+};
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -149,4 +152,59 @@ fn tolerates_permission_denied_on_non_required_system_ancestor() {
   assert!(synced.contains(&canonical_new));
   assert!(synced.contains(&canonical_existing));
   assert!(!synced.contains(&restricted_parent));
+}
+
+// Independent reference for the original on-disk encoding.
+fn legacy_frame(magic: [u8; 4], body: &[u8]) -> io::Result<Vec<u8>> {
+  let cobs_body = cobs_encode(body);
+  let cobs_len = u32::try_from(cobs_body.len()).map_err(|_| invalid("log frame exceeds u32 length"))?;
+  let mut header = [0u8; LOG_HEADER_RAW_LEN];
+  header[0..4].copy_from_slice(&magic);
+  header[4..8].copy_from_slice(&cobs_len.to_le_bytes());
+  header[8..12].copy_from_slice(&crc32(body).to_le_bytes());
+  let header_crc = crc32(&header[0..12]);
+  header[12..16].copy_from_slice(&header_crc.to_le_bytes());
+  let cobs_header = cobs_encode(&header);
+  let mut frame = Vec::with_capacity(1 + LOG_HEADER_COBS_LEN + cobs_body.len());
+  frame.push(LOG_FRAME_DELIM);
+  frame.extend_from_slice(&cobs_header);
+  frame.extend_from_slice(&cobs_body);
+  Ok(frame)
+}
+
+fn cobs_encode(input: &[u8]) -> Vec<u8> {
+  let mut out = Vec::with_capacity(input.len() + input.len() / 254 + 2);
+  let mut code_idx = 0usize;
+  out.push(0);
+  let mut code = 1u8;
+  for &byte in input {
+    if byte == 0 {
+      out[code_idx] = code;
+      code_idx = out.len();
+      out.push(0);
+      code = 1;
+    } else {
+      out.push(byte);
+      code += 1;
+      if code == 0xFF {
+        out[code_idx] = code;
+        code_idx = out.len();
+        out.push(0);
+        code = 1;
+      }
+    }
+  }
+  out[code_idx] = code;
+  out
+}
+
+#[test]
+fn encode_log_frame_into_matches_legacy_wire_format_and_preserves_prefix() {
+  let mut frames = vec![8, 6, 7];
+  let mut expected = frames.clone();
+  for body in [vec![], vec![0], vec![0, 1, 0, 0, 2, 0], vec![1; 253], vec![7; 254], vec![8; 509], (0..=255).collect()] {
+    expected.extend(legacy_frame(*b"FJ01", &body).unwrap());
+    encode_log_frame_into(*b"FJ01", &body, &mut frames).unwrap();
+    assert_eq!(frames, expected);
+  }
 }

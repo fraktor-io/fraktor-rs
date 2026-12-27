@@ -352,21 +352,38 @@ fn decode_next_frame(magic: [u8; 4], data: &[u8], offset: usize) -> io::Result<O
   Ok(Some((&data[header_end..body_end], body_end)))
 }
 
-pub(crate) fn encode_log_frame(magic: [u8; 4], body: &[u8]) -> io::Result<Vec<u8>> {
-  let cobs_body = cobs_encode(body);
-  let cobs_len = u32::try_from(cobs_body.len()).map_err(|_| invalid("log frame exceeds u32 length"))?;
+/// Append a delimited frame. The encoded header has fixed width, so the body can go
+/// directly to its final position before its encoded length is known.
+pub(crate) fn encode_log_frame_into(magic: [u8; 4], body: &[u8], out: &mut Vec<u8>) -> io::Result<()> {
+  let start = out.len();
+  // Leave room for small changes in a short record, such as another manifest digit.
+  let frame_capacity = 1 + LOG_HEADER_COBS_LEN + body.len() + body.len() / 254 + 1;
+  out.reserve(frame_capacity.max(128));
+  out.push(LOG_FRAME_DELIM);
+  let header_start = out.len();
+  let body_start = header_start + LOG_HEADER_COBS_LEN;
+  out.resize(body_start, 0);
+  cobs_encode_into(body, out);
+  let Ok(cobs_len) = u32::try_from(out.len() - body_start) else {
+    out.truncate(start);
+    return Err(invalid("log frame exceeds u32 length"));
+  };
   let mut header = [0u8; LOG_HEADER_RAW_LEN];
   header[0..4].copy_from_slice(&magic);
   header[4..8].copy_from_slice(&cobs_len.to_le_bytes());
   header[8..12].copy_from_slice(&crc32(body).to_le_bytes());
   let header_crc = crc32(&header[0..12]);
   header[12..16].copy_from_slice(&header_crc.to_le_bytes());
-  let cobs_header = cobs_encode(&header);
-  let mut frame = Vec::with_capacity(1 + LOG_HEADER_COBS_LEN + cobs_body.len());
-  frame.push(LOG_FRAME_DELIM);
-  frame.extend_from_slice(&cobs_header);
-  frame.extend_from_slice(&cobs_body);
-  Ok(frame)
+  // A 16-byte header never reaches the 254-byte run limit. Each zero ends a run,
+  // and the final run contributes the single extra byte, even if it is empty.
+  let mut cursor = header_start;
+  for run in header.split(|&byte| byte == 0) {
+    out[cursor] = (run.len() + 1) as u8;
+    cursor += 1;
+    out[cursor..cursor + run.len()].copy_from_slice(run);
+    cursor += run.len();
+  }
+  Ok(())
 }
 
 pub(crate) fn decode_next_log_frame(
@@ -451,9 +468,8 @@ fn decode_log_header(magic: [u8; 4], encoded: &[u8]) -> io::Result<(usize, u32)>
   Ok((cobs_body_len, body_crc))
 }
 
-fn cobs_encode(input: &[u8]) -> Vec<u8> {
-  let mut out = Vec::with_capacity(input.len() + input.len() / 254 + 2);
-  let mut code_idx = 0usize;
+fn cobs_encode_into(input: &[u8], out: &mut Vec<u8>) {
+  let mut code_idx = out.len();
   out.push(0);
   let mut code = 1u8;
   for &byte in input {
@@ -474,7 +490,6 @@ fn cobs_encode(input: &[u8]) -> Vec<u8> {
     }
   }
   out[code_idx] = code;
-  out
 }
 
 fn cobs_decode(input: &[u8]) -> io::Result<Vec<u8>> {
