@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/logger_queue_cleanup_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/logger_queue_cleanup_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "logger-queue-cleanup-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::dispatch::message_queue::tests::logger_queue_cleanup_mbt_test::logger_queue_cleanup_mbt"
+}

@@ -18,6 +18,7 @@
 //! queue hands out envelopes, against a model of the queue.
 
 mod control_aware_mailbox_mbt_test;
+mod logger_queue_cleanup_mbt_test;
 
 use alloc::boxed::Box;
 use alloc::format;
