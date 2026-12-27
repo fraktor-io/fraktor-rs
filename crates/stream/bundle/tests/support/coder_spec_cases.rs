@@ -187,7 +187,7 @@ macro_rules! coder_spec_cases {
     fn support_chunked_round_trip_encoding_decoding() {
       let mut compressor = <$codec>::new_compressor();
       let mut compressed: ::std::vec::Vec<_> = coder_bytes(::fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE)
-        .grouped(512)
+        .grouped(::core::num::NonZeroUsize::new(512).expect("a positive size"))
         .map(|chunk| compressor.compress_and_flush(&chunk).expect("compress"))
         .collect();
       compressed.push(compressor.finish().expect("finish"));

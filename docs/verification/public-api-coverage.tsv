@@ -3775,7 +3775,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_shared
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_shared_range(bytes: Arc<[u8]>, offset: usize, length: usize) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::from_string(string: &str) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::get(&self, index: usize) -> Option<u8>	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::grouped(&self, size: usize) -> impl Iterator<Item = ByteString>	gap-collections
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::grouped(&self, size: NonZeroUsize) -> impl Iterator<Item = ByteString>	byte-string-bounded-ops
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::head(&self) -> Option<u8>	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::index_of(&self, elem: u8) -> Option<usize>	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::index_of_from(&self, elem: u8, from: usize) -> Option<usize>	gap-collections
@@ -3796,12 +3796,12 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::last_index_
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::len(&self) -> usize	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::map(&self, f: impl FnMut(u8) -> u8) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::new_builder() -> ByteStringBuilder	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_int_be(&self, offset: usize) -> i32	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_int_le(&self, offset: usize) -> i32	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_long_be(&self, offset: usize) -> i64	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_long_le(&self, offset: usize) -> i64	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_short_be(&self, offset: usize) -> i16	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_short_le(&self, offset: usize) -> i16	gap-collections
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_int_be(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError>	byte-string-bounded-ops
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_int_le(&self, offset: usize) -> Result<i32, IndexOutOfBoundsError>	byte-string-bounded-ops
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_long_be(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError>	byte-string-bounded-ops
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_long_le(&self, offset: usize) -> Result<i64, IndexOutOfBoundsError>	byte-string-bounded-ops
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_short_be(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError>	byte-string-bounded-ops
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::read_short_le(&self, offset: usize) -> Result<i16, IndexOutOfBoundsError>	byte-string-bounded-ops
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::slice(&self, from: usize, until: usize) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::span(&self, pred: impl FnMut(u8) -> bool) -> (Self, Self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteString::split_at(&self, at: usize) -> (Self, Self)	gap-collections
@@ -3828,7 +3828,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_int(&mut self, x: i32, byte_order: ByteOrder) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_ints(&mut self, values: &[i32], byte_order: ByteOrder) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_long(&mut self, x: i64, byte_order: ByteOrder) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_long_part(&mut self, x: i64, n: usize, byte_order: ByteOrder) -> &mut Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_long_part(&mut self, x: i64, n: u8, byte_order: ByteOrder) -> &mut Self	byte-string-bounded-ops
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_longs(&mut self, values: &[i64], byte_order: ByteOrder) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_short(&mut self, x: i16, byte_order: ByteOrder) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringBuilder::put_shorts(&mut self, values: &[i16], byte_order: ByteOrder) -> &mut Self	gap-collections

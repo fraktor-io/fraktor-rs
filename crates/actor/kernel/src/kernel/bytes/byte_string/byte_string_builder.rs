@@ -119,19 +119,17 @@ impl ByteStringBuilder {
 
   /// Adds the `n` least significant bytes of `x` in `byte_order`.
   ///
-  /// Corresponds to Pekko's `putLongPart(x, n)(byteOrder)`.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `n` is more than 8.
-  pub fn put_long_part(&mut self, x: i64, n: usize, byte_order: ByteOrder) -> &mut Self {
-    assert!(n <= 8, "putLongPart takes at most 8 bytes, got {n}");
-    let bytes = x.to_be_bytes();
-    let low = &bytes[8 - n..];
+  /// Corresponds to Pekko's `putLongPart(x, n)(byteOrder)`. As there, `n` can be
+  /// more than 8: the eight bytes of `x` then repeat, because the JVM takes a
+  /// `Long` shift distance modulo 64. `n` is a `u8`, so every value of it is
+  /// valid and no call can ask for an unbounded buffer.
+  pub fn put_long_part(&mut self, x: i64, n: u8, byte_order: ByteOrder) -> &mut Self {
+    let n = usize::from(n);
+    let bytes = x.to_le_bytes();
     self.ensure_pending_capacity(n);
     match byte_order {
-      | ByteOrder::BigEndian => self.pending.extend_from_slice(low),
-      | ByteOrder::LittleEndian => self.pending.extend(low.iter().rev()),
+      | ByteOrder::BigEndian => self.pending.extend((0..n).rev().map(|i| bytes[i % bytes.len()])),
+      | ByteOrder::LittleEndian => self.pending.extend(bytes.iter().cycle().take(n)),
     }
     self
   }

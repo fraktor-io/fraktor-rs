@@ -26,6 +26,7 @@ extern crate fraktor_actor;
 use std::{
   any::Any,
   io::{Read, Result as IoResult},
+  num::NonZeroUsize,
   sync::{Arc, Mutex},
 };
 
@@ -298,7 +299,8 @@ macro_rules! zstd_extra_cases {
       fn fragmented(bytes: &ByteString) -> ByteString {
         let mut padded = vec![0_u8];
         padded.extend(bytes.to_vec());
-        super::bytes_of(&padded).drop(1).grouped(100).fold(ByteString::empty(), |all, part| all.concat(&part))
+        let size = NonZeroUsize::new(100).expect("a positive size");
+        super::bytes_of(&padded).drop(1).grouped(size).fold(ByteString::empty(), |all, part| all.concat(&part))
       }
       let input = fragmented(&coder_bytes(CoderSpecTexts::LARGE));
       let compressed = our_encode(&input);

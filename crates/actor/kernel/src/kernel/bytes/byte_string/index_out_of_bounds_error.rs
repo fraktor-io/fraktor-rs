@@ -14,18 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The error a stream reports when a buffer range lies outside the buffer.
+//! The error for a range that lies outside a buffer or a byte string.
 
 use core::error;
 use core::fmt;
 
-/// The range `offset .. offset + length` given to
+/// A range does not lie inside the bytes it is taken from: the range
+/// `offset .. offset + length` of the buffer given to
 /// [`ByteStringInputStream::read_range`](super::ByteStringInputStream::read_range)
-/// or [`read_n_bytes_into`](super::ByteStringInputStream::read_n_bytes_into)
-/// does not lie inside the buffer.
+/// or [`read_n_bytes_into`](super::ByteStringInputStream::read_n_bytes_into),
+/// or the bytes that a numeric read such as
+/// [`ByteString::read_int_be`](super::ByteString::read_int_be) takes.
 ///
 /// Mirrors the `IndexOutOfBoundsException` that `Objects.checkFromIndexSize`
-/// throws in Java's `InputStream.read(b, off, len)`.
+/// throws in Java's `InputStream.read(b, off, len)`, and the one that
+/// `checkReadBounds` of Pekko's `ByteString` throws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexOutOfBoundsError;
 

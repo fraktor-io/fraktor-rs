@@ -331,6 +331,15 @@
     ],
     "scope": "The parent of / decides once: the end of / completes the termination of the system, and a failure of / stops / and leaves the termination open for good (#2688). The Lean proofs cover BubbleWalkerState::receive and is_walking as extracted from the crate, and the replay compares a real system with the model after every step."
   },
+  "byte-string-bounded-ops": {
+    "pbt": [
+      "crates/actor/bundle/tests/byte_string_spec.rs#grouped_matches_chunks_and_shares_the_arrays",
+      "crates/actor/bundle/tests/byte_string_spec.rs#numeric_reads_match_the_flat_model_at_any_offset",
+      "crates/actor/bundle/tests/byte_string_spec.rs#long_part_of_any_length_matches_the_shifts_of_pekko",
+      "crates/actor/bundle/tests/byte_string_spec.rs#broken_models_of_the_bounded_operations_are_told_apart"
+    ],
+    "scope": "ByteString::grouped, the six numeric reads, and ByteStringBuilder::put_long_part against independent flat models: every positive group size, every offset including usize::MAX with IndexOutOfBoundsError past the end, and every length of a long part, whose bytes repeat past eight as in Pekko 2.0.0. The negative control tells a dropped short group, a bound that is one byte too loose, and a part cut at eight bytes apart."
+  },
   "calling-thread-lock": {
     "lean": [
       "tools/lean/product/CallingThreadLock/Proofs.lean#decide_refines"
