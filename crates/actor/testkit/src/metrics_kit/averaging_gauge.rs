@@ -43,6 +43,10 @@ impl AveragingGauge {
   /// Adds one value.
   ///
   /// Mirrors `add(Long)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the gauge is poisoned.
   pub fn add(&self, value: i64) {
     let mut sum_and_count = self.state.sum_and_count.lock().expect("gauge lock");
     sum_and_count.0 = sum_and_count.0.wrapping_add(value);
@@ -52,6 +56,10 @@ impl AveragingGauge {
   /// Adds every value of `values`.
   ///
   /// Mirrors `add(Seq[Long])`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the gauge is poisoned.
   pub fn add_slice(&self, values: &[i64]) {
     let sum = values.iter().copied().fold(0_i64, i64::wrapping_add);
     let mut sum_and_count = self.state.sum_and_count.lock().expect("gauge lock");
@@ -62,6 +70,10 @@ impl AveragingGauge {
   /// Returns the sum divided by the number of values, `NaN` when empty.
   ///
   /// Mirrors `getValue`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the gauge is poisoned.
   pub fn value(&self) -> f64 {
     let sum_and_count = self.state.sum_and_count.lock().expect("gauge lock");
     sum_and_count.0 as f64 / sum_and_count.1 as f64

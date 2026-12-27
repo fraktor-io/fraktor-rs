@@ -35,6 +35,11 @@ pub struct InterleaveCursor {
 
 impl InterleaveCursor {
   /// Creates a cursor, rejecting zero inputs or a zero segment size (`Graph.scala:470-471`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`InterleaveConfigError::NoInputPorts`] when `input_ports` is zero, and otherwise
+  /// [`InterleaveConfigError::ZeroSegmentSize`] when `segment_size` is zero.
   pub const fn new(input_ports: u32, segment_size: u32) -> Result<Self, InterleaveConfigError> {
     if input_ports == 0 {
       Err(InterleaveConfigError::NoInputPorts)

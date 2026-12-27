@@ -141,6 +141,11 @@ impl LoggingEvent {
   /// after the source itself when the event has no class (Pekko's
   /// `DummyClassForStringSources`); the MDC carries the source under
   /// `pekkoSource`, then the event's own entries.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the level of `event` is not one of the error, warning, info,
+  /// and debug levels.
   pub fn from_log_event(event: &dyn LogEvent) -> Self {
     let logger_name = match event.logger_name() {
       | Some(name) => name.to_owned(),

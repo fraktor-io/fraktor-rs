@@ -42,6 +42,10 @@ impl BoundaryDemand {
   }
 
   /// Adds `elements` to demand, rejecting `< 1` and saturating at `i64::MAX`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BoundaryDemandError::NonPositiveRequest`] when `elements` is less than 1.
   pub fn add_saturating(self, elements: i64) -> Result<Self, BoundaryDemandError> {
     if elements < 1 {
       return Err(BoundaryDemandError::NonPositiveRequest);

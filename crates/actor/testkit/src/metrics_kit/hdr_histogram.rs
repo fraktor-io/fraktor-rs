@@ -82,6 +82,10 @@ impl HdrHistogram {
   /// # Errors
   ///
   /// Returns [`MetricsError`] when the value cannot be stored.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the histogram is poisoned.
   pub fn update(&self, value: i64) -> Result<(), MetricsError> {
     if value < 0 {
       return Err(self.out_of_range(value));
@@ -104,6 +108,10 @@ impl HdrHistogram {
   ///
   /// Returns [`MetricsError`] when the value cannot be stored or the count
   /// is invalid.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the histogram is poisoned.
   pub fn update_with_count(&self, value: i64, count: i64) -> Result<(), MetricsError> {
     if count < 0 {
       return Err(MetricsError::InvalidArgument { reason: format!("count must not be negative: {count}") });
@@ -137,6 +145,10 @@ impl HdrHistogram {
   }
 
   /// Returns the number of recorded values.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the histogram is poisoned.
   pub fn count(&self) -> u64 {
     self.inner.lock().expect("histogram lock").len()
   }
@@ -149,6 +161,10 @@ impl HdrHistogram {
   /// Returns the lowest recorded value, `0` when empty.
   ///
   /// Mirrors `getData.getMinValue`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the histogram is poisoned.
   pub fn min(&self) -> u64 {
     self.inner.lock().expect("histogram lock").min()
   }
@@ -156,6 +172,10 @@ impl HdrHistogram {
   /// Returns the highest recorded value, `0` when empty.
   ///
   /// Mirrors `getData.getMaxValue`.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the lock of the histogram is poisoned.
   pub fn max(&self) -> u64 {
     self.inner.lock().expect("histogram lock").max()
   }

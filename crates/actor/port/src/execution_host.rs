@@ -48,6 +48,11 @@ pub type PanicPayload = Box<dyn Any + Send>;
 /// signal either, so the kernel cannot measure a blocking wait's limit on it.
 pub trait ExecutionHost: Send + Sync {
   /// Runs `body` once, and returns the payload when it unwinds.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`PanicPayload`] of the panic that unwound out of `body`. A host
+  /// that cannot catch a panic never returns an error.
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>;
 
   /// Raises `payload` as a panic.

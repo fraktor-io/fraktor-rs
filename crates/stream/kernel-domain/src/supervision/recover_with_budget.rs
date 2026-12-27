@@ -44,6 +44,11 @@ impl RecoverWithBudget {
   }
 
   /// Records one switch to an alternative source, or rejects it once the budget is exhausted.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`RecoverBudgetError::Exhausted`] when `max_retries` is not negative and `attempts`
+  /// has reached it.
   pub const fn record_retry(self) -> Result<Self, RecoverBudgetError> {
     if !self.can_retry() {
       return Err(RecoverBudgetError::Exhausted);

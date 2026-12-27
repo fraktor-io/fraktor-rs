@@ -59,6 +59,12 @@ impl SystemHostDnsConfiguration {
   /// Creates a configuration reader for the current host platform.
   ///
   /// Returns `Ok(Self)` on Unix (reading `/etc/resolv.conf`) and Windows (reading via IP Helper).
+  ///
+  /// # Errors
+  ///
+  /// Never returns [`UnsupportedHostDnsPlatformError`] at present, because no
+  /// platform is rejected. A missing or unreadable `/etc/resolv.conf` is not an
+  /// error here; the lookups return `None` instead.
   pub fn new() -> Result<Self, UnsupportedHostDnsPlatformError> {
     Ok(Self::from_resolv_conf_path(PathBuf::from(DEFAULT_RESOLV_CONF_PATH)))
   }

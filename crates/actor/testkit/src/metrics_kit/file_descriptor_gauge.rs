@@ -74,6 +74,13 @@ impl FileDescriptorGauge {
   }
 
   /// Reads the current file descriptor measurement from the configured reader.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`io::Error`] of the operating system when the open descriptors
+  /// cannot be listed or the descriptor limit cannot be read, whichever this
+  /// gauge needs. On non-Unix platforms, the open and the maximum gauge return
+  /// [`io::ErrorKind::Unsupported`], and the ratio gauge returns `NaN`.
   pub fn value(&self) -> Result<FileDescriptorValue> {
     match self.kind {
       | FileDescriptorGaugeKind::Open => (self.reads.open)().map(FileDescriptorValue::Open),
