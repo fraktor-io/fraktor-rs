@@ -14,10 +14,11 @@ pekko_source: >-
 current_behavior: >-
   A system that a typed constructor creates, and a classic system whose setup has `Receptionist::preparation()`,
   create the adapter while they start, as Pekko does, so no later call meets its creation on any host. A
-  classic system without that setup creates the adapter at the first `to_typed`, `spawn` or `spawn_anonymous`
+  classic system without that setup creates the adapter at the first `to_typed`, or when an actor first calls `context.system()`
   (`2598-classic-system-does-not-load-receptionist.yaml` says why it is not prepared by itself). For such a
   system on a host whose `ExecutionHost::new_wait_signal` returns `None`, a context that calls `to_typed`
-  while another context is still creating the adapter gets an in-progress `ExtensionError` at once. The first
+  while another context is still creating the adapter gets an in-progress `ExtensionError` at once, and
+  `context.system()` panics with that error. The first
   context succeeds, and every later call returns the same typed system. A host that can wait sleeps up to
   `creation-timeout` and then returns the system or a failure, as Pekko does. To avoid the failure, select
   the preparation, or convert the system once before sharing it with another context.

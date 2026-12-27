@@ -82,7 +82,10 @@ pub trait ActorContext<T: 'static> {
   /// # Panics
   ///
   /// Panics on context implementations that do not yet expose an actor
-  /// system view.
+  /// system view, and when the typed adapter of a classic system could not be
+  /// created, with the failure that
+  /// [`to_typed`](crate::adapter::classic::ClassicActorSystemOps::to_typed)
+  /// returns, as Pekko throws it from `context.system`.
   fn system(&self) -> &dyn ActorSystemView {
     panic!("ActorContext::system is not implemented for this context")
   }

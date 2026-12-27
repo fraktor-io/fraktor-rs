@@ -33,9 +33,11 @@ use crate::{
   actor_ref::ActorRef,
   actor_system::{ActorSystem, ActorSystemView},
   eventstream::{EventStream, EventStreamCommand},
-  extension::TypedExtensionRegistry,
   receptionist::{Receptionist, ReceptionistCommand},
 };
+
+/// The cause of the error that a dropped system gives in place of its adapter.
+const SYSTEM_GONE: &str = "ActorSystemGone";
 
 /// Minimal read-only system view derived from the running actor's root path.
 pub(crate) struct KernelActorSystemView {
@@ -45,8 +47,23 @@ pub(crate) struct KernelActorSystemView {
 }
 
 impl KernelActorSystemView {
-  /// Builds the system view from the kernel actor's `root_path`.
+  /// Builds the system view from the kernel actor's `root_path`, and creates the
+  /// typed adapter of the system unless it exists.
+  ///
+  /// Mirrors `ActorSystemAdapter(classicActorContext.system)`
+  /// (`ActorContextAdapter.scala:65`). The view does not keep the adapter,
+  /// because the adapter owns the executor that owns the actor.
+  ///
+  /// # Panics
+  ///
+  /// Panics with the failure of the creation, as Pekko throws it again
+  /// (`ActorSystem.scala:1220`). An actor that outlives its dropped system still
+  /// gets a view.
   pub(crate) fn new(root_path: RootActorPath, system: WeakActorSystem) -> Self {
+    match ActorSystem::<Infallible>::adapter_of(&system) {
+      | Err(error) if error.cause_name() != SYSTEM_GONE => panic!("{error}"),
+      | _ => {},
+    }
     let path = root_path.with_child("user");
     Self { root_path, path, system }
   }
@@ -82,7 +99,7 @@ impl ActorSystemView for KernelActorSystemView {
   }
 
   fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
-    TypedExtensionRegistry::try_for_weak(&self.system).ok()?.typed_system()
+    ActorSystem::<Infallible>::adapter_of(&self.system).ok()
   }
 
   fn coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>> {

@@ -18,7 +18,7 @@
 
 use alloc::{
   collections::{btree_map::Entry, BTreeMap},
-  sync::{Arc, Weak},
+  sync::Arc,
   vec::Vec,
 };
 use core::{any::Any, convert::Infallible, mem};
@@ -96,7 +96,6 @@ impl ClassicExtensionId for TypedExtensionRegistryId {
 #[derive(Default)]
 pub(crate) struct TypedExtensionRegistry {
   entries: Mutex<BTreeMap<ExtensionKey, TypedExtensionEntry>>,
-  typed_system: Mutex<Option<Weak<ActorSystem<Infallible>>>>,
 }
 
 impl ClassicExtension for TypedExtensionRegistry {}
@@ -104,14 +103,6 @@ impl ClassicExtension for TypedExtensionRegistry {}
 impl TypedExtensionRegistry {
   pub(crate) fn try_for_weak(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError> {
     system.register_typed_extension_with(&TypedExtensionRegistryId, |_| Ok(Self::default()))
-  }
-
-  pub(crate) fn bind_typed_system(&self, system: &Arc<ActorSystem<Infallible>>) {
-    drop(self.typed_system.lock().replace(Arc::downgrade(system)));
-  }
-
-  pub(crate) fn typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
-    self.typed_system.lock().clone()?.upgrade()
   }
 
   pub(crate) fn register_extension<E: ExtensionId>(

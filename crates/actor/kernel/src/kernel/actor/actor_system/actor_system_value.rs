@@ -366,23 +366,6 @@ impl ActorSystem {
     )
   }
 
-  pub(super) fn adapter_view(&self, extensions: ExtensionAccess) -> Self {
-    Self {
-      name: self.name.clone(),
-      executor: Arc::clone(&self.executor),
-      when_terminated: self.when_terminated.clone(),
-      boundary: self.boundary.clone(),
-      dead_letters: self.dead_letters.clone(),
-      scheduler: Arc::clone(&self.scheduler),
-      default_task_executor: Arc::clone(&self.default_task_executor),
-      execution_context: Arc::clone(&self.execution_context),
-      event_stream: self.event_stream.clone(),
-      setup: self.setup.clone(),
-      extensions,
-      platform: self.platform.clone(),
-    }
-  }
-
   /// Returns the scheduler of the system.
   ///
   /// Mirrors `ActorSystem.scheduler`.

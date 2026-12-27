@@ -518,18 +518,20 @@ fn conversions_report_an_adapter_in_the_making_and_a_failed_one() {
     assert_eq!(classic.to_typed().err().unwrap().cause_name(), "ExtensionCreationPanicked");
     let classic = Arc::get_mut(&mut classic).expect("the leader has let go of the system");
     let (seen, sees) = mpsc::channel();
-    let reports_its_system = || {
+    let asks_for_its_system = || {
       let seen = seen.clone();
       Behaviors::setup(move |context: &mut dyn ActorContext<()>| {
-        seen.send(context.system().as_typed_system().is_some()).unwrap();
+        let asked = panic::catch_unwind(AssertUnwindSafe(|| context.system().name().to_owned()));
+        seen.send(asked.map_err(panic_text)).unwrap();
         Behaviors::empty()
       })
     };
-    classic.spawn(reports_its_system(), "named", &Props::empty()).expect("the adapter is not asked for");
-    classic.spawn_anonymous(reports_its_system(), &Props::empty());
+    classic.spawn(asks_for_its_system(), "named", &Props::empty()).expect("the start does not ask for the adapter");
+    classic.spawn_anonymous(asks_for_its_system(), &Props::empty());
     classic.run_until_idle();
+    let kept = classic.to_typed().err().unwrap().to_string();
     for actor in ["the named actor", "the anonymous actor"] {
-      assert!(!receive(&sees, actor), "{actor} finds a typed system whose creation failed");
+      assert_eq!(receive(&sees, actor), Err(kept.clone()), "{actor} gets the kept failure of the creation");
     }
   });
 }
