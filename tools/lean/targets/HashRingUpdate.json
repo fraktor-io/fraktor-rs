@@ -1,0 +1,30 @@
+{
+  "rust_paths": [
+    "crates/actor/typed-domain/src/routing.rs",
+    "crates/actor/typed-domain/src/routing/hash_ring_update.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/HashRingUpdate.lean",
+    "tools/lean/product/HashRingUpdate/*"
+  ],
+  "axioms_file": "product/HashRingUpdate/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/typed-domain",
+    "start_from": "crate::routing::hash_ring_update::HashRingUpdate::between",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "HashRingUpdate.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec"
+    ],
+    "generated_files": [
+      {
+        "generated": "HashRingUpdate.lean",
+        "committed": "tools/lean/product/HashRingUpdate/Generated.lean"
+      }
+    ]
+  }
+}

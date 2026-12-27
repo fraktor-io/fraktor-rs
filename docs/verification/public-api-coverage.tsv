@@ -2404,6 +2404,7 @@ pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_actor_typed_domain::routing::HashRingUpdate	typed-pool-router
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
 pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
@@ -5078,6 +5079,7 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribe(&mut self, 
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriber_terminated(&mut self, actor: &A)	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, key: &K) -> impl Iterator<Item = & U>	typed-receptionist
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
+pub fn fraktor_actor_typed_domain::routing::HashRingUpdate::between<P: PartialEq>(current: &[P], updated: &[P]) -> Self	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
 pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, right: ConcatKind) -> Self	config-concat-domain
@@ -8770,6 +8772,8 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_actor_typed_domain::routing::HashRingUpdate::Keep	typed-pool-router
+pub fraktor_actor_typed_domain::routing::HashRingUpdate::Rebuild	typed-pool-router
 pub fraktor_config_domain::concat::ConcatDecision::AppendLists	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::JoinStrings	config-concat-domain
 pub fraktor_config_domain::concat::ConcatDecision::MergeObjects	config-concat-domain

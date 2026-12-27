@@ -1,0 +1,11 @@
+import HashRingUpdate
+#print axioms HashRingUpdate.Proofs.unchanged_iff_same_paths
+#print axioms HashRingUpdate.Proofs.ascending_ext
+#print axioms HashRingUpdate.Proofs.common_prefix_len_loop_spec
+#print axioms HashRingUpdate.Proofs.keeps_iff_equal
+#print axioms HashRingUpdate.Proofs.keeps_iff_unchanged
+#print axioms HashRingUpdate.Proofs.rebuilds_on_changed_membership
+#print axioms HashRingUpdate.Proofs.empty_ring_keeps_iff_no_routees
+#print axioms HashRingUpdate.Proofs.no_routees_keep_iff_empty_ring
+#print axioms HashRingUpdate.Proofs.keeps_when_only_references_change
+#print axioms HashRingUpdate.Proofs.ring_follows_updated_paths

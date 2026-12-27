@@ -25,6 +25,7 @@ use alloc::{
 
 use fraktor_actor_kernel::kernel::routing::ConsistentHash;
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_typed_domain::routing::HashRingUpdate;
 
 use crate::{actor_ref::ActorRef, internal::routing::RoutingLogic};
 
@@ -96,7 +97,9 @@ impl<T: Send> RoutingLogic<T> for ConsistentHashingLogic<T> {
     // Which node owns a point does not depend on the order in which the nodes
     // came, so this is the ring of Pekko's chain of `:-` and `:+`
     // (`RoutingLogic.scala:111-115`).
-    if !self.path_to_refs.keys().eq(updated.keys()) {
+    let current_paths: Vec<&String> = self.path_to_refs.keys().collect();
+    let updated_paths: Vec<&String> = updated.keys().collect();
+    if HashRingUpdate::between(&current_paths, &updated_paths) == HashRingUpdate::Rebuild {
       self.consistent_hash = ConsistentHash::new(updated.keys().cloned(), self.consistent_hash.virtual_nodes_factor());
     }
     self.path_to_refs = updated;
