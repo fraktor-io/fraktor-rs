@@ -17,10 +17,12 @@
 //! Optional query capabilities of a read journal.
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
-use core::future::Future;
 
 use fraktor_persistence_domain::{PersistenceIdScan, QueryCursor};
-use fraktor_persistence_port::read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset};
+use fraktor_persistence_port::{
+  read_journal::{QueryPage, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
+  PortFuture,
+};
 use fraktor_stream_kernel::kernel::dsl::Source;
 
 use crate::{
@@ -44,15 +46,15 @@ pub(crate) trait Pages: ReadJournal + Clone + Send + Sync + 'static {
     from: u64,
     to: u64,
     limit: usize,
-  ) -> impl Future<Output = Rows<ReadJournalEnvelope, u64>> + Send;
+  ) -> impl PortFuture<Output = Rows<ReadJournalEnvelope, u64>>;
   fn by_tag(
     &self,
     tag: &str,
     offset: &ReadJournalOffset,
     to: Upper<'_>,
     limit: usize,
-  ) -> impl Future<Output = Rows<ReadJournalEnvelope>> + Send;
-  fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> impl Future<Output = Rows<String>> + Send;
+  ) -> impl PortFuture<Output = Rows<ReadJournalEnvelope>>;
+  fn ids(&self, cursor: Option<&str>, to: Upper<'_>, limit: usize) -> impl PortFuture<Output = Rows<String>>;
 }
 
 fn invalid() -> ReadJournalError {
