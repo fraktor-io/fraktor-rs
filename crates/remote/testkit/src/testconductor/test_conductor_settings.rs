@@ -16,8 +16,6 @@
 
 use std::time::Duration;
 
-use fraktor_config_kernel::{Config, ConfigError};
-
 /// The settings of the test conductor under `pekko.testconductor`
 /// (`Extension.scala`, `reference.conf` of `multi-node-testkit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,15 +28,6 @@ impl TestConductorSettings {
   #[must_use]
   pub const fn new(barrier_timeout: Duration) -> Self {
     Self { barrier_timeout }
-  }
-
-  /// Reads the settings from `config`.
-  ///
-  /// # Errors
-  ///
-  /// Fails when `pekko.testconductor.barrier-timeout` is missing or is no duration.
-  pub fn from_config(config: &Config) -> Result<Self, ConfigError> {
-    config.get_duration("pekko.testconductor.barrier-timeout").map(Self::new)
   }
 
   /// Returns how long a barrier waits for all clients.

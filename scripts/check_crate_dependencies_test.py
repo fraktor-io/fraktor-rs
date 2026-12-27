@@ -470,7 +470,6 @@ class CrateDependenciesTest(unittest.TestCase):
             ("fraktor-actor", None),
             ("fraktor-actor-kernel", None),
             ("fraktor-actor-kernel-domain", None),
-            ("fraktor-config-kernel", None),
             ("fraktor-remote-kernel", None),
             ("fraktor-remote-port", None),
             ("fraktor-testkit", None),
@@ -480,6 +479,8 @@ class CrateDependenciesTest(unittest.TestCase):
         self.assertEqual(violations(metadata), [])
         testkit["dependencies"].append({"name": "fraktor-testkit-itf", "kind": None})
         self.assertEqual(violations(metadata), ["fraktor-remote-testkit depends on fraktor-testkit-itf (normal)"])
+        testkit["dependencies"][-1] = {"name": "fraktor-config-kernel", "kind": None}
+        self.assertEqual(violations(metadata), ["fraktor-remote-testkit depends on fraktor-config-kernel (normal)"])
 
     def test_every_edge_of_a_cluster_crate_has_the_direction_of_the_plan(self) -> None:
         packages = []

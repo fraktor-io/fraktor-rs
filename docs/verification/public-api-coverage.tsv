@@ -6824,7 +6824,6 @@ pub fn fraktor_remote_testkit::FakeTransport::written_bytes(&self) -> &[u8]	remo
 pub fn fraktor_remote_testkit::FakeTransport::written_chunks(&self) -> &[Vec<u8>]	remote-testkit
 pub fn fraktor_remote_testkit::testconductor::RoleName::name(&self) -> &str	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::RoleName::new(name: impl Into<String>) -> Self	remote-testkit-barrier
-pub fn fraktor_remote_testkit::testconductor::TestConductorSettings::from_config(config: &Config) -> Result<Self, ConfigError>	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::barrier::BarrierCoordinator::props(settings: TestConductorSettings) -> Props	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::controller::Controller::props(initial_participants: u32, address: SocketAddr, settings: TestConductorSettings) -> Props	remote-testkit-barrier
 pub fn fraktor_remote_testkit::testconductor::messages::ToClient::barrier_result(name: impl Into<String>, success: bool) -> Self	remote-testkit-barrier

@@ -18,15 +18,11 @@
 
 use std::time::Duration;
 
-use fraktor_config_kernel::Config;
 use fraktor_remote_testkit::testconductor::TestConductorSettings;
 
 #[test]
-fn the_barrier_timeout_comes_from_the_configuration() {
-  let config = Config::parse_str("pekko.testconductor.barrier-timeout = 5s").expect("valid text");
-  let settings = TestConductorSettings::from_config(&config).expect("a duration");
-  assert_eq!(settings, TestConductorSettings::new(Duration::from_secs(5)));
-  assert_eq!(TestConductorSettings::default().barrier_timeout(), Duration::from_secs(30));
-  let empty = Config::parse_str("").expect("valid text");
-  TestConductorSettings::from_config(&empty).expect_err("the setting is missing");
+fn barriers_wait_30_seconds_unless_told_otherwise() {
+  let five_seconds = Duration::from_secs(5);
+  assert_eq!(TestConductorSettings::new(five_seconds).barrier_timeout(), five_seconds);
+  assert_eq!(TestConductorSettings::default(), TestConductorSettings::new(Duration::from_secs(30)));
 }
