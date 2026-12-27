@@ -66,9 +66,12 @@ fn machine(
   fsm.when(
     0,
     Fsm::transform(|_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _: &i32| {
-      match word(event)? {
-        | "go" => Some(FsmState::stay()),
-        | _ => None,
+      let Some(received) = word(event) else {
+        return Ok(None);
+      };
+      match received {
+        | "go" => Ok(Some(FsmState::stay())),
+        | _ => Ok(None),
       }
     })
     .using(move |_state| {
@@ -78,10 +81,11 @@ fn machine(
   );
   fsm.when(0, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
     fell_through.fetch_add(1, Ordering::SeqCst);
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  fsm
-    .when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| Some(FsmState::stay()));
+  fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _: &i32| {
+    Ok(Some(FsmState::stay()))
+  });
   fsm.attach_handle(handle);
   fsm
 }

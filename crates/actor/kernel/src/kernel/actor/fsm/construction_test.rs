@@ -81,7 +81,7 @@ fn stays_in(fsm: &mut Machine, state: i32, timeout: Option<Duration>, log: &Log)
       if event.is::<StateTimeout>() {
         log.lock().push(format!("timeout in {}", view.state_name()));
       }
-      Some(FsmState::stay().for_max(FsmTimeout::Infinite))
+      Ok(Some(FsmState::stay().for_max(FsmTimeout::Infinite)))
     },
   );
 }
@@ -148,11 +148,11 @@ impl Actor for Wrapper {
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if let Some(Arm(timer)) = message.downcast_ref() {
-      self.fsm.start_single_timer("T", timer.clone(), LONG);
+      self.fsm.start_single_timer("T", timer.clone(), LONG)?;
       return Ok(());
     }
     if message.is::<Initialize>() {
-      self.fsm.initialize(context);
+      self.fsm.initialize(context)?;
       return Ok(());
     }
     self.fsm.receive(context, message)
@@ -246,9 +246,11 @@ fn an_over_limit_start_keeps_the_timers_started_before_it() {
   let made = timers.clone();
   let run = Run::spawn(move |context, log| {
     let mut fsm = machine(context, 1, log);
-    fsm.start_single_timer("A", Message::new(made.make("A")), LONG);
-    fsm.start_single_timer("B", Message::new(made.make("B")), over_limit());
-    fsm.start_single_timer("C", Message::new(made.make("C")), LONG);
+    fsm.start_single_timer("A", Message::new(made.make("A")), LONG).expect("the scheduler takes the timer");
+    fsm
+      .start_single_timer("B", Message::new(made.make("B")), over_limit())
+      .expect("the constructor passes the refusal on");
+    fsm.start_single_timer("C", Message::new(made.make("C")), LONG).expect("the scheduler takes the timer");
     fsm
   });
   assert!(run.has_failed_to_start(), "the start fails as the constructor does");
@@ -264,10 +266,12 @@ fn a_failed_initialize_before_an_over_limit_start_is_heard_once() {
   let made = timers.clone();
   let run = Run::spawn(move |context, log| {
     let mut fsm = machine(context, NOWHERE, log);
-    fsm.start_single_timer("T", Message::new(made.make("T")), LONG);
-    fsm.initialize(context);
-    fsm.start_single_timer("U", Message::new(made.make("U")), LONG);
-    fsm.start_single_timer("B", Message::new(made.make("B")), over_limit());
+    fsm.start_single_timer("T", Message::new(made.make("T")), LONG).expect("the scheduler takes the timer");
+    fsm.initialize(context).expect("the machine enters its first state");
+    fsm.start_single_timer("U", Message::new(made.make("U")), LONG).expect("the scheduler takes the timer");
+    fsm
+      .start_single_timer("B", Message::new(made.make("B")), over_limit())
+      .expect("the constructor passes the refusal on");
     fsm
   });
   assert!(run.has_failed_to_start());
@@ -281,8 +285,8 @@ fn a_failed_initialize_before_an_over_limit_start_is_heard_once() {
 fn an_over_limit_start_before_a_failed_initialize_fails_the_start_alone() {
   let run = Run::spawn(|context, log| {
     let mut fsm = machine(context, NOWHERE, log);
-    fsm.start_single_timer("B", Message::new("b"), over_limit());
-    fsm.initialize(context);
+    fsm.start_single_timer("B", Message::new("b"), over_limit()).expect("the constructor passes the refusal on");
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   assert!(run.has_failed_to_start(), "the over-limit start still fails the start");
@@ -296,9 +300,9 @@ fn an_over_limit_start_before_a_failed_initialize_fails_the_start_alone() {
 fn a_stop_after_a_failed_initialize_leaves_the_later_timers() {
   let mut run = Run::spawn(|context, log| {
     let mut fsm = machine(context, NOWHERE, log);
-    fsm.initialize(context);
-    fsm.start_single_timer("U", Message::new("u"), LONG);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
+    fsm.start_single_timer("U", Message::new("u"), LONG).expect("the scheduler takes the timer");
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   run.stop();
@@ -313,9 +317,9 @@ fn a_start_with_after_a_failed_initialize_forgets_the_failure() {
   let mut run = Run::spawn(|context, log| {
     let mut fsm = machine(context, NOWHERE, log);
     logs_moves(&mut fsm, "handler", log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm.start_with(1, 0);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   run.stop();
@@ -332,9 +336,9 @@ fn an_initialize_repeated_once_the_state_exists_is_silent_and_arms_its_timeout()
     fsm.start_with(1, 0);
     logs_end(&mut fsm, log);
     logs_moves(&mut fsm, "handler", log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     stays_in(&mut fsm, 1, Some(LONG), log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   assert_eq!(run.heard(), ["Failure"]);
@@ -353,9 +357,9 @@ fn a_second_initialize_notifies_again_and_arms_beside_the_first() {
   let mut run = Run::spawn(|context, log| {
     let mut fsm = timed_machine(context, log);
     logs_moves(&mut fsm, "first", log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     logs_moves(&mut fsm, "second", log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   assert_eq!(run.heard(), ["first 1->1", "first 1->1", "second 1->1"]);
@@ -371,7 +375,7 @@ fn a_start_with_after_initialize_keeps_the_armed_timeout() {
   let mut run = Run::spawn(|context, log| {
     let mut fsm = timed_machine(context, log);
     stays_in(&mut fsm, 2, None, log);
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm.start_with(2, 0);
     fsm
   });
@@ -391,12 +395,17 @@ fn initialize_in_pre_start_acts_at_the_call() {
       logs_moves(&mut fsm, "handler", log);
       fsm
     },
-    Fsm::initialize,
+    |fsm, context| fsm.initialize(context).expect("the machine enters its first state"),
   );
   assert_eq!(present.heard(), ["handler 1->1"]);
   assert!(present.handle.is_state_timer_active());
 
-  let mut missing = Run::spawn_with(|context, log| machine(context, NOWHERE, log), Fsm::initialize);
+  let mut missing = Run::spawn_with(
+    |context, log| machine(context, NOWHERE, log),
+    |fsm, context| {
+      fsm.initialize(context).expect("a missing first state ends the machine");
+    },
+  );
   assert_eq!(missing.heard(), ["Failure"]);
   missing.stop();
   assert_eq!(missing.heard(), ["Failure"], "the recorded reason keeps the stop from calling it again");
@@ -411,7 +420,7 @@ fn a_later_initialize_enters_the_current_state_the_same_way_again() {
     move |context: &mut ActorContext<'_>, log: &Log| {
       let mut fsm = Fsm::new(context);
       fsm.start_with(1, 0);
-      fsm.when(1, move |_context: &mut ActorContext<'_>, _: &FsmView<i32>, _: &Message, _: &i32| Some(answer()));
+      fsm.when(1, move |_context: &mut ActorContext<'_>, _: &FsmView<i32>, _: &Message, _: &i32| Ok(Some(answer())));
       stays_in(&mut fsm, 2, None, log);
       logs_moves(&mut fsm, "handler", log);
       fsm
@@ -454,14 +463,14 @@ fn a_cancel_before_a_late_failed_initialize_takes_back_the_reservation() {
   let mut run = Run::spawn_with(
     move |context, log| {
       let mut fsm = machine(context, NOWHERE, log);
-      fsm.start_single_timer("T", Message::new(made.make("T")), LONG);
+      fsm.start_single_timer("T", Message::new(made.make("T")), LONG).expect("the scheduler takes the timer");
       assert_eq!(made.still_held(), BTreeSet::from(["T"]), "the start reserved the timer at its call");
       fsm
     },
     move |fsm, context| {
       fsm.cancel_timer("T");
       *seen.lock() = Some(held.still_held());
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
     },
   );
   assert_eq!(*after_the_cancel.lock(), Some(BTreeSet::new()), "the cancel took the reservation back");
@@ -477,12 +486,12 @@ fn a_late_failed_initialize_cancels_the_state_timer() {
   let mut run = Run::spawn_with(
     |context, log| {
       let mut fsm = timed_machine(context, log);
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     },
     |fsm, context| {
       fsm.start_with(NOWHERE, 0);
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
     },
   );
   assert_eq!(run.heard(), ["Failure"]);

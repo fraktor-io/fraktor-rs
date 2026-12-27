@@ -78,14 +78,16 @@ impl RemotingTerminator {
       let (guardian, log) = (self.system_guardian.clone(), self.log.clone());
       machine.when(phase, move |context, view, message, internals| {
         let (next, action) = view.state_name().transition(event_of(message));
-        perform(action, context, &guardian, &log, message, internals.as_ref())?;
-        Some(match action {
+        if perform(action, context, &guardian, &log, message, internals.as_ref()).is_none() {
+          return Ok(None);
+        }
+        Ok(Some(match action {
           | RemotingTerminatorAction::CompleteHook { .. } => FsmState::stop(),
           | RemotingTerminatorAction::RegisterHook => {
             FsmState::goto(next).using(message.downcast_ref::<RemotingTerminatorInternals>().cloned())
           },
           | _ => FsmState::goto(next),
-        })
+        }))
       });
     }
     machine

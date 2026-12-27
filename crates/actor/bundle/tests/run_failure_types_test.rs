@@ -285,7 +285,7 @@ fn a_decider_matches_the_error_of_an_event_in_an_unregistered_state() {
     let mut fsm = Fsm::new(context);
     fsm.with_state_display();
     fsm.start_with(9_u8, ());
-    fsm.when(1, |_, _, _, _| None);
+    fsm.when(1, |_, _, _, _| Ok(None));
     fsm
   }));
   world.send("go");
@@ -298,8 +298,8 @@ fn a_decider_matches_the_refusal_of_a_state_timeout() {
   let mut world = World::supervising::<ScheduleError>(Props::with_context(move |context| {
     let mut fsm = Fsm::new(context);
     fsm.start_with(1_u8, ());
-    fsm.when(1, |_, _, _, _| Some(FsmState::goto(2)));
-    fsm.when_with_state_timeout(2, Some(over), |_, _, _, _| Some(FsmState::stay()));
+    fsm.when(1, |_, _, _, _| Ok(Some(FsmState::goto(2))));
+    fsm.when_with_state_timeout(2, Some(over), |_, _, _, _| Ok(Some(FsmState::stay())));
     fsm
   }));
   world.send("go");

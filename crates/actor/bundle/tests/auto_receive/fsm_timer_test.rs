@@ -28,7 +28,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::fsm::{Fsm, FsmState, FsmView};
-use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler;
+use fraktor_actor_kernel::kernel::actor::scheduler::{ScheduleError, Scheduler};
 use fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
@@ -41,7 +41,7 @@ use crate::scene::{listen, quiet_setup, Journal};
 const PERIOD: Duration = Duration::from_secs(1);
 
 /// Starts the timer `tick`, which brings the message.
-type Start = fn(&FsmView<()>, Message);
+type Start = fn(&FsmView<()>, Message) -> Result<(), ScheduleError>;
 
 /// The name of a timer, how it starts, and how often it brings its message in
 /// two periods.
@@ -86,18 +86,21 @@ fn machine(
   fsm.when((), move |context: &mut ActorContext<'_>, view: &FsmView<()>, event: &Message, kept: &Option<Message>| {
     if event.is::<Terminated>() {
       journal.note("event Terminated");
-      return Some(FsmState::stay().using(Some(event.clone())));
+      return Ok(Some(FsmState::stay().using(Some(event.clone()))));
     }
-    match *event.downcast_ref::<&'static str>()? {
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
       | "watch" => {
         context.watch(&target).expect("a first watch is accepted");
       },
-      | "start" => start(view, kept.clone().expect("the target has stopped")),
+      | "start" => start(view, kept.clone().expect("the target has stopped"))?,
       | _ => journal.note(format!("active {}", view.is_timer_active("tick"))),
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

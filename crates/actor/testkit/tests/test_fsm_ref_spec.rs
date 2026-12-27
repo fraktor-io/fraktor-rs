@@ -76,17 +76,23 @@ fn state_data_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
-      return Some(FsmState::goto(2).using("timeout".to_string()));
+      return Ok(Some(FsmState::goto(2).using("timeout".to_string())));
     }
-    match *event.downcast_ref::<&'static str>()? {
-      | "go" => Some(FsmState::goto(2).using("go".to_string())),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "go" => Ok(Some(FsmState::goto(2).using("go".to_string()))),
+      | _ => Ok(None),
     }
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "back" => Some(FsmState::goto(1).using("back".to_string())),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "back" => Ok(Some(FsmState::goto(1).using("back".to_string()))),
+      | _ => Ok(None),
     }
   });
   fsm
@@ -97,7 +103,7 @@ fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -113,7 +119,7 @@ fn test_fsm_actor(context: &mut ActorContext<'_>, seen: SeenSelf) -> Fsm<i32, ()
   fsm.start_with(1, ());
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     *seen.lock().unwrap() = Some(context.self_ref());
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

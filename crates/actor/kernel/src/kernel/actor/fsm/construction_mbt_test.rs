@@ -288,9 +288,13 @@ impl Walk {
       self.at.store(at, Ordering::SeqCst);
       let number = self.calls[..=at].iter().filter(|made| *made == call).count();
       match call {
-        | Call::StartTimer(name) => fsm.start_single_timer(name, Message::new(()), delay_of(name)),
+        | Call::StartTimer(name) => {
+          fsm.start_single_timer(name, Message::new(()), delay_of(name)).expect("the scheduler takes the timer")
+        },
         | Call::RefuseTimer(name) => {
-          fsm.start_single_timer(name, Message::new(()), FSM_TIMER_MAX_DELAY + Duration::from_millis(10));
+          fsm
+            .start_single_timer(name, Message::new(()), FSM_TIMER_MAX_DELAY + Duration::from_millis(10))
+            .expect("the class passes the refusal on");
         },
         | Call::CancelTimer(name) => fsm.cancel_timer(name),
         | Call::OnTermination => {
@@ -314,11 +318,11 @@ impl Walk {
         },
         | Call::When { state, has_timeout } => {
           let timeout = has_timeout.then_some(STATE_TIMEOUT);
-          let stays = |_: &mut ActorContext<'_>, _: &FsmView<'_, i32>, _: &Message, _: &()| Some(FsmState::stay());
+          let stays = |_: &mut ActorContext<'_>, _: &FsmView<'_, i32>, _: &Message, _: &()| Ok(Some(FsmState::stay()));
           fsm.when_with_state_timeout(*state, timeout, stays);
         },
         | Call::StartWith(state) => fsm.start_with(*state, ()),
-        | Call::Initialize => fsm.initialize(context),
+        | Call::Initialize => fsm.initialize(context).expect("the machine enters its first state"),
         | Call::Throw => panic!("the class throws"),
         | Call::Return | Call::Stop => return,
       }

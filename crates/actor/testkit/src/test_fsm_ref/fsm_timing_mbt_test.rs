@@ -265,10 +265,10 @@ fn replace_unhandled(handler: Handler, notes: &Shared) -> FsmState<i64, ()> {
   let notes = Arc::clone(notes);
   FsmState::stay().with_unhandled(move |_, _, message, _| {
     let takes = matches!(message.downcast_ref(), Some(Event::Unhandled(sent)) if *sent == event);
-    takes.then(|| {
+    Ok(takes.then(|| {
       notes.lock().unwrap().unhandled.push(name);
       FsmState::goto(target)
-    })
+    }))
   })
 }
 
@@ -279,8 +279,8 @@ fn machine(context: &mut ActorContext<'_>, initial: i64, notes: &Shared) -> Fsm<
     let notes = Arc::clone(notes);
     let receive = move |context: &mut ActorContext<'_>, _: &FsmView<i64>, message: &Message, _: &()| {
       match message.downcast_ref::<Event>() {
-        | Some(&Event::Replace(handler)) => return Some(replace_unhandled(handler, &notes)),
-        | Some(event) => return event.state(),
+        | Some(&Event::Replace(handler)) => return Ok(Some(replace_unhandled(handler, &notes))),
+        | Some(event) => return Ok(event.state()),
         | None => {},
       }
       let mut notes = notes.lock().unwrap();
@@ -293,11 +293,11 @@ fn machine(context: &mut ActorContext<'_>, initial: i64, notes: &Shared) -> Fsm<
         assert!(message.is::<StateTimeout>(), "the machine receives what the driver knows");
         notes.timed_out = true;
       }
-      notes.answer.take().expect("the driver receives one mark in a step").state()
+      Ok(notes.answer.take().expect("the driver receives one mark in a step").state())
     };
     fsm.when_with_state_timeout(state, timeout, receive);
   }
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

@@ -105,9 +105,9 @@ fn machine(context: &mut ActorContext<'_>, delivered: &Arc<AtomicU32>) -> Fsm<i6
     if message.is::<Due>() {
       delivered.fetch_add(1, Ordering::Relaxed);
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

@@ -258,13 +258,15 @@ fn timed_machine(who: &'static str, named: usize, clock: &Arc<ControlledClock>, 
           | None => "named timer",
         };
         *heard.lock().unwrap().entry((clock.monotonic().as_millis(), who, what)).or_default() += 1;
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       },
     );
     for name in 0..named {
-      machine.start_single_timer(&format!("{name}"), Message::new(()), Duration::from_millis(90));
+      machine
+        .start_single_timer(&format!("{name}"), Message::new(()), Duration::from_millis(90))
+        .expect("the scheduler takes the timer");
     }
-    machine.initialize(context);
+    machine.initialize(context).expect("the machine enters its first state");
     machine
   })
 }

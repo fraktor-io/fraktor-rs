@@ -59,13 +59,15 @@ fn panic_text(call: impl FnOnce()) -> String {
 fn machine_with_default_timeout(context: &mut ActorContext<'_>, over: Duration) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
-  fsm.when(1, |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Some(FsmState::stay()));
+  fsm.when(1, |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
+    Ok(Some(FsmState::stay()))
+  });
   fsm.when_with_state_timeout(
     2,
     Some(over),
-    |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Some(FsmState::stay()),
+    |_ctx: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Ok(Some(FsmState::stay())),
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

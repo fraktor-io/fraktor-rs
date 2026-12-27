@@ -208,18 +208,18 @@ fn reporting_machine(context: &mut ActorContext<'_>, reporter: ActorRef, delay: 
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
-      view.start_single_timer("tick", Message::new(Tick), delay);
-      return Some(FsmState::stay());
+      view.start_single_timer("tick", Message::new(Tick), delay)?;
+      return Ok(Some(FsmState::stay()));
     }
     if event.is::<Tick>() {
       let sender = context.sender();
       context.tell(&reporter, Processed { sender });
-      return Some(FsmState::goto(1));
+      return Ok(Some(FsmState::goto(1)));
     }
-    None
+    Ok(None)
   });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -345,23 +345,26 @@ fn state_naming_machine(context: &mut ActorContext<'_>, reporter: ActorRef) -> F
   fsm.start_with(0, 0);
   let from_zero = reporter.clone();
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
-    match *event.downcast_ref::<&'static str>()? {
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
       | "arm" => {
-        view.start_single_timer("named", Message::new("1"), DELAY);
-        Some(FsmState::stay())
+        view.start_single_timer("named", Message::new("1"), DELAY)?;
+        Ok(Some(FsmState::stay()))
       },
       | "1" => {
         context.tell(&from_zero, "seen in 0");
-        Some(FsmState::goto(1))
+        Ok(Some(FsmState::goto(1)))
       },
-      | _ => None,
+      | _ => Ok(None),
     }
   });
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.downcast_ref::<&'static str>() == Some(&"1") {
       context.tell(&reporter, "seen in 1");
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -399,15 +402,17 @@ fn restarting_timer_machine(
   fsm.start_with(0, 0);
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
-      view.start_single_timer("named", Message::new("old"), Duration::ZERO);
+      view.start_single_timer("named", Message::new("old"), Duration::ZERO)?;
       view.cancel_timer("named");
-      view.start_single_timer("named", Message::new("new"), DELAY);
+      view.start_single_timer("named", Message::new("new"), DELAY)?;
       started.store(true, Ordering::SeqCst);
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
-    let text = *event.downcast_ref::<&'static str>()?;
+    let Some(&text) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
     context.tell(&reporter, text);
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -448,10 +453,10 @@ fn cancelling_timer_machine(context: &mut ActorContext<'_>, message: Message) ->
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
-      view.start_single_timer("named", message.clone(), Duration::ZERO);
+      view.start_single_timer("named", message.clone(), Duration::ZERO)?;
       view.cancel_timer("named");
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -480,15 +485,15 @@ fn state_timeout_machine(context: &mut ActorContext<'_>, reporter: ActorRef, tim
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-    event.is::<Start>().then(|| FsmState::goto(1).for_max(FsmTimeout::After(timeout)))
+    Ok(event.is::<Start>().then(|| FsmState::goto(1).for_max(FsmTimeout::After(timeout))))
   });
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<StateTimeout>() {
       let sender = context.sender();
       context.tell(&reporter, Processed { sender });
-      return Some(FsmState::goto(0));
+      return Ok(Some(FsmState::goto(0)));
     }
-    None
+    Ok(None)
   });
   fsm
 }
@@ -603,18 +608,18 @@ fn named_and_state_timeout_machine(
   fsm.start_with(0, 0);
   fsm.when(0, move |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
-      view.start_single_timer("tick", Message::new(Tick), delay);
-      return Some(FsmState::goto(1).for_max(FsmTimeout::After(delay)));
+      view.start_single_timer("tick", Message::new(Tick), delay)?;
+      return Ok(Some(FsmState::goto(1).for_max(FsmTimeout::After(delay))));
     }
-    None
+    Ok(None)
   });
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Tick>() || event.is::<StateTimeout>() {
       let sender = context.sender();
       context.tell(&reporter, Processed { sender });
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
-    None
+    Ok(None)
   });
   fsm
 }
@@ -645,18 +650,18 @@ fn child_owning_timer_machine(
           "child",
         )
         .expect("the child spawns");
-      view.start_single_timer("tick", Message::new(Tick), delay);
-      return Some(FsmState::goto(1).for_max(FsmTimeout::After(delay)));
+      view.start_single_timer("tick", Message::new(Tick), delay)?;
+      return Ok(Some(FsmState::goto(1).for_max(FsmTimeout::After(delay))));
     }
-    None
+    Ok(None)
   });
   fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Tick>() || event.is::<StateTimeout>() {
       let sender = context.sender();
       context.tell(&reporter, Processed { sender });
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
-    None
+    Ok(None)
   });
   fsm
 }
@@ -679,17 +684,17 @@ fn repeating_timer_machine(
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<Start>() {
       match mode {
-        | RepeatingMode::FixedDelay => view.start_timer_with_fixed_delay("tick", Message::new(Tick), delay),
-        | RepeatingMode::FixedRate => view.start_timer_at_fixed_rate("tick", Message::new(Tick), delay),
+        | RepeatingMode::FixedDelay => view.start_timer_with_fixed_delay("tick", Message::new(Tick), delay)?,
+        | RepeatingMode::FixedRate => view.start_timer_at_fixed_rate("tick", Message::new(Tick), delay)?,
       }
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
     if event.is::<Tick>() {
       let sender = context.sender();
       context.tell(&reporter, Processed { sender });
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
-    None
+    Ok(None)
   });
   fsm
 }
@@ -891,10 +896,10 @@ fn cancelling_repeating_timer_machine(
   fsm.when(0, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, data: &u32| {
     if event.is::<Start>() {
       match mode {
-        | RepeatingMode::FixedDelay => view.start_timer_with_fixed_delay("tick", Message::new(Tick), delay),
-        | RepeatingMode::FixedRate => view.start_timer_at_fixed_rate("tick", Message::new(Tick), delay),
+        | RepeatingMode::FixedDelay => view.start_timer_with_fixed_delay("tick", Message::new(Tick), delay)?,
+        | RepeatingMode::FixedRate => view.start_timer_at_fixed_rate("tick", Message::new(Tick), delay)?,
       }
-      return Some(FsmState::stay());
+      return Ok(Some(FsmState::stay()));
     }
     if event.is::<Tick>() {
       let sender = context.sender();
@@ -903,9 +908,9 @@ fn cancelling_repeating_timer_machine(
       if count >= 3 {
         view.cancel_timer("tick");
       }
-      return Some(FsmState::stay().using(count));
+      return Ok(Some(FsmState::stay().using(count)));
     }
-    None
+    Ok(None)
   });
   fsm
 }

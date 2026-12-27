@@ -63,10 +63,10 @@ fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when_with_state_timeout(2, Some(FSM_TIMER_MAX_DELAY + Duration::from_nanos(1)), |_, _, _, _| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -185,7 +185,7 @@ fn counting_fsm(context: &mut ActorContext<'_>, seen: Arc<AtomicUsize>) -> Fsm<i
   fsm.start_with(1, ());
   fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
     seen.fetch_add(1, Ordering::SeqCst);
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

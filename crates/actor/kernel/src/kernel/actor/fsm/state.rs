@@ -21,6 +21,7 @@ use alloc::boxed::Box;
 use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 
@@ -28,7 +29,7 @@ use crate::kernel::message::Message;
 use alloc::vec::Vec;
 use core::any::Any;
 pub(crate) type UnhandledFunction<S, D> =
-  Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send>;
+  Box<dyn FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError> + Send>;
 
 /// The `whenUnhandled` change a state asks its machine to make when the
 /// machine applies it.
@@ -123,10 +124,10 @@ impl<S, D> FsmState<S, D> {
   /// Mirrors `FSM.State.forMax(timeout)`: a finite duration arms the state
   /// timer for that long, and [`FsmTimeout::Infinite`] disables the state's
   /// own timeout for this entry. A finite duration over the scheduler's
-  /// limit (`FSM_TIMER_MAX_DELAY` under the default tick) panics when
+  /// limit (`FSM_TIMER_MAX_DELAY` under the default tick) fails the actor when
   /// the move arms it, as Pekko's
   /// scheduler rejects such a delay; a duration of exactly
-  /// `i64::MAX` nanoseconds arms nothing and does not panic, as
+  /// `i64::MAX` nanoseconds arms nothing and fails nothing, as
   /// Pekko's `SomeMaxFiniteDuration` is the value `forMax` carries
   /// for an effectively disabled timeout.
   pub fn for_max(mut self, timeout: FsmTimeout) -> Self {
@@ -138,10 +139,14 @@ impl<S, D> FsmState<S, D> {
   /// applies this state.
   ///
   /// Mirrors calling `whenUnhandled` inside a state function of the
-  /// original: the replacement takes effect from the next event.
+  /// original: the replacement takes effect from the next event. An error the
+  /// function returns fails the actor, as in
+  /// [`Fsm::when`](crate::kernel::actor::fsm::Fsm::when).
   pub fn with_unhandled<F>(mut self, function: F) -> Self
   where
-    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Option<FsmState<S, D>> + Send + 'static,
+    F: FnMut(&mut ActorContext<'_>, &FsmView<S>, &Message, &D) -> Result<Option<FsmState<S, D>>, ActorError>
+      + Send
+      + 'static,
   {
     self.unhandled = Some(UnhandledChange::Set(Box::new(function)));
     self

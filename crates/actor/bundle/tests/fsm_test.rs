@@ -105,21 +105,25 @@ fn counting_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<&'static
   fsm.when(
     "start",
     move |context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, data: &u32| {
-      match *event.downcast_ref::<&'static str>()? {
-        | "stay" => Some(FsmState::stay().using(data + 1)),
+      let Some(&received) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
+      match received {
+        | "stay" => Ok(Some(FsmState::stay().using(data + 1))),
         | "same" => {
           probe.tell(format!("data={data}"), context.self_ref());
-          Some(FsmState::goto("start"))
+          Ok(Some(FsmState::goto("start")))
         },
-        | "nowhere" => Some(FsmState::goto("nowhere")),
-        | "next" => Some(FsmState::goto("next")),
-        | _ => None,
+        | "nowhere" => Ok(Some(FsmState::goto("nowhere"))),
+        | "next" => Ok(Some(FsmState::goto("next"))),
+        | _ => Ok(None),
       }
     },
   );
-  fsm
-    .when("next", |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, _event: &Message, _data: &u32| None);
-  fsm.initialize(context);
+  fsm.when("next", |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, _event: &Message, _data: &u32| {
+    Ok(None)
+  });
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -324,47 +328,46 @@ fn reason_machine_uninitialized(context: &mut ActorContext<'_>, log: Log) -> Fsm
   fsm.when(1, move |context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     let text = event.downcast_ref::<&'static str>().copied().unwrap_or("?");
     handler_log.lock().unwrap().push(format!("recv {text}"));
-    let start = |name: &str, message: &'static str, delay: Duration| {
-      view.start_single_timer(name, Message::new(message), delay);
-    };
+    let start =
+      |name: &str, message: &'static str, delay: Duration| view.start_single_timer(name, Message::new(message), delay);
     match text {
-      | "miss" => Some(FsmState::goto(NOWHERE)),
-      | "stay" => Some(FsmState::stay()),
+      | "miss" => Ok(Some(FsmState::goto(NOWHERE))),
+      | "stay" => Ok(Some(FsmState::stay())),
       | "arm-miss" => {
-        start("t", "tick", Duration::from_millis(100));
-        Some(FsmState::goto(NOWHERE))
+        start("t", "tick", Duration::from_millis(100))?;
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "arm-repeat-miss" => {
-        view.start_timer_with_fixed_delay("t", Message::new("tick"), Duration::from_millis(100));
-        Some(FsmState::goto(NOWHERE))
+        view.start_timer_with_fixed_delay("t", Message::new("tick"), Duration::from_millis(100))?;
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "active?" => {
         handler_log.lock().unwrap().push(format!("t active={}", view.is_timer_active("t")));
-        Some(FsmState::goto(NOWHERE))
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "stop-arm-miss" => {
-        start("t", "tick", Duration::from_millis(100));
+        start("t", "tick", Duration::from_millis(100))?;
         context.stop(&context.self_ref());
-        Some(FsmState::goto(NOWHERE))
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "arm-x-pp" => {
-        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100));
-        Some(FsmState::stay())
+        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100))?;
+        Ok(Some(FsmState::stay()))
       },
       | "arm-x-pp-miss" => {
-        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100));
-        Some(FsmState::goto(NOWHERE))
+        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100))?;
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "arm-x" => {
-        start("x", "tick-x", Duration::from_millis(100));
-        Some(FsmState::stay())
+        start("x", "tick-x", Duration::from_millis(100))?;
+        Ok(Some(FsmState::stay()))
       },
       | "start-x-panic" => {
-        start("x", "tick-x", Duration::from_millis(100));
+        start("x", "tick-x", Duration::from_millis(100))?;
         panic!("the handler fails after it starts x");
       },
       | "start-x-pp-panic" => {
-        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100));
+        view.start_single_timer("x", Message::new(PoisonPill), Duration::from_millis(100))?;
         panic!("the handler fails after it starts x");
       },
       | "cancel-x-panic" => {
@@ -372,19 +375,19 @@ fn reason_machine_uninitialized(context: &mut ActorContext<'_>, log: Log) -> Fsm
         panic!("the handler fails after it cancels x");
       },
       | "arm-p-pp-miss" => {
-        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1));
-        Some(FsmState::goto(NOWHERE))
+        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1))?;
+        Ok(Some(FsmState::goto(NOWHERE)))
       },
       | "new-arm-p" => {
-        start("p", "tick-p", Duration::from_secs(5));
-        Some(FsmState::stay())
+        start("p", "tick-p", Duration::from_secs(5))?;
+        Ok(Some(FsmState::stay()))
       },
       | "new-cancel-p" => {
         view.cancel_timer("p");
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       },
       | "fail" => panic!("the handler fails"),
-      | _ => Some(FsmState::stay()),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
@@ -395,7 +398,7 @@ fn reason_machine_uninitialized(context: &mut ActorContext<'_>, log: Log) -> Fsm
 
 fn reason_machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
   let mut fsm = reason_machine_uninitialized(context, log);
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -428,10 +431,10 @@ fn case_8_machine(context: &mut ActorContext<'_>, log: Log, rearm: bool) -> Fsm<
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.downcast_ref::<&'static str>() == Some(&"go") {
-      view.start_single_timer("named", Message::new(TOCK), Duration::from_millis(100));
-      return Some(FsmState::goto(1));
+      view.start_single_timer("named", Message::new(TOCK), Duration::from_millis(100))?;
+      return Ok(Some(FsmState::goto(1)));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let in_one = log.clone();
   fsm.when_with_state_timeout(
@@ -440,13 +443,13 @@ fn case_8_machine(context: &mut ActorContext<'_>, log: Log, rearm: bool) -> Fsm<
     move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
       if event.is::<StateTimeout>() {
         in_one.lock().unwrap().push("timed-out 1".to_string());
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
       if event.downcast_ref::<&'static str>() == Some(&TOCK) {
         let next = FsmState::goto(2);
-        return Some(if rearm { next } else { next.for_max(FsmTimeout::Infinite) });
+        return Ok(Some(if rearm { next } else { next.for_max(FsmTimeout::Infinite) }));
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     },
   );
   let in_two = log;
@@ -456,12 +459,12 @@ fn case_8_machine(context: &mut ActorContext<'_>, log: Log, rearm: bool) -> Fsm<
     move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
       if event.is::<StateTimeout>() {
         in_two.lock().unwrap().push("timed-out 2".to_string());
-        return Some(FsmState::goto(0));
+        return Ok(Some(FsmState::goto(0)));
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     },
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -736,14 +739,15 @@ fn a_timer_started_before_a_failed_start_fires_once_into_a_dead_letter() {
     |context: &mut ActorContext<'_>, log| {
       let mut fsm = reason_machine_uninitialized(context, log);
       fsm.on_transition_with_view(|_context: &mut ActorContext<'_>, view: &FsmView<u8>, _from: &u8, _to: &u8| {
-        view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(100));
+        view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(100))?;
+        Ok(())
       });
       fsm.when_with_state_timeout(
         1,
         Some(OVER_THE_LIMIT),
-        |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None,
+        |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Ok(None),
       );
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     },
     restarting(),
@@ -763,9 +767,10 @@ fn a_timer_started_before_a_failed_start_fires_once_into_a_dead_letter() {
 fn reason_machine_arming_s(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
   let mut fsm = reason_machine_uninitialized(context, log);
   fsm.on_transition_with_view(|_context: &mut ActorContext<'_>, view: &FsmView<u8>, _from: &u8, _to: &u8| {
-    view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(300));
+    view.start_single_timer("s", Message::new("tick-s"), Duration::from_millis(300))?;
+    Ok(())
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -871,8 +876,9 @@ fn numbered_restart_fsm_uninitialized(
         | RestartTimerPayload::Ordinary => Message::new(RESTART_TIMER),
         | RestartTimerPayload::PoisonPill => Message::new(PoisonPill),
       };
-      view.start_single_timer("restart-instance-2", message, RESTART_TIMER_DELAY);
+      view.start_single_timer("restart-instance-2", message, RESTART_TIMER_DELAY)?;
     }
+    Ok(())
   });
   fsm
 }
@@ -884,7 +890,7 @@ fn numbered_restart_fsm(
   timer: RestartTimerPayload,
 ) -> Fsm<u8, u32> {
   let mut fsm = numbered_restart_fsm_uninitialized(context, log, number, timer);
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -964,9 +970,9 @@ fn reserved_timer_reports_after_failed_restart(payload: RestartTimerPayload) -> 
           // read is the one for the state timeout, outside the callback.
           *arming.lock().unwrap() = 1;
         });
-        fsm.when_with_state_timeout(1, Some(Duration::from_secs(1)), |_, _, _, _| None);
+        fsm.when_with_state_timeout(1, Some(Duration::from_secs(1)), |_, _, _, _| Ok(None));
       }
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     },
     restarting(),
@@ -1012,7 +1018,7 @@ fn issue301_failed_restart_flushes_a_timer_queued_by_bare_fsm_initialization() {
           panic!("instance 2 initialization fails with a timer queued")
         });
       }
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     },
     restarting(),
@@ -1119,9 +1125,9 @@ fn a_machine_starting_in_a_missing_state_records_the_stop_reason() {
     let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(NOWHERE, 0);
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -1251,13 +1257,13 @@ fn event_in_unregistered_state_with_when_unhandled_fails_to_supervisor_without_c
         fsm.start_with(NOWHERE, 0);
         fsm.with_state_display();
         fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         });
         let unhandled = Arc::clone(&unhandled_for_fsm);
         fsm.when_unhandled(
           move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
             unhandled.fetch_add(1, Ordering::SeqCst);
-            Some(FsmState::goto(1))
+            Ok(Some(FsmState::goto(1)))
           },
         );
         let transition_count = Arc::clone(&transitions_for_fsm);
@@ -1265,7 +1271,7 @@ fn event_in_unregistered_state_with_when_unhandled_fails_to_supervisor_without_c
           transition_count.fetch_add(1, Ordering::SeqCst);
         });
         if call_initialize {
-          fsm.initialize(context);
+          fsm.initialize(context).expect("the machine enters its first state");
         }
         fsm
       }),
@@ -1333,7 +1339,7 @@ fn event_in_unregistered_state_without_when_unhandled_fails_without_warning() {
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       fsm
     }),
@@ -1374,12 +1380,12 @@ fn event_in_unregistered_state_triggers_supervisor_restart() {
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       let unhandled = Arc::clone(&unhandled_for_factory);
       fsm.when_unhandled(move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
         unhandled.fetch_add(1, Ordering::SeqCst);
-        Some(FsmState::goto(1))
+        Ok(Some(FsmState::goto(1)))
       });
       UnregisteredRestartWrapper { machine: fsm, post_stop_calls: Arc::clone(&post_stop_for_factory) }
     }),
@@ -1464,12 +1470,12 @@ fn test_fsm_ref_tell_in_unregistered_state_fails_and_restarts_under_guardian() {
     fsm.start_with(NOWHERE, 0);
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     let unhandled = Arc::clone(&unhandled_for_factory);
     fsm.when_unhandled(move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
       unhandled.fetch_add(1, Ordering::SeqCst);
-      Some(FsmState::goto(1).using(99))
+      Ok(Some(FsmState::goto(1).using(99)))
     });
     fsm
   });
@@ -1507,14 +1513,14 @@ fn named_timer_firing_in_unregistered_state_fails_to_supervisor() {
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       let unhandled = Arc::clone(&unhandled_for_factory);
       fsm.when_unhandled(move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
         unhandled.fetch_add(1, Ordering::SeqCst);
-        Some(FsmState::goto(1))
+        Ok(Some(FsmState::goto(1)))
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -1587,7 +1593,7 @@ fn subscribe_transition_callback_in_unregistered_state_still_replies_current_sta
       fsm.start_with(NOWHERE, 0);
       fsm.with_state_display();
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       fsm
     }),
@@ -1619,12 +1625,12 @@ fn when_unhandled_still_handles_events_in_registered_state() {
     let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(1, 0);
     fsm.with_state_display();
-    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None);
+    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Ok(None));
     fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     fsm.when_unhandled(|_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| {
-      Some(FsmState::goto(2).using(42))
+      Ok(Some(FsmState::goto(2).using(42)))
     });
     fsm
   });
@@ -1645,7 +1651,7 @@ fn when_unhandled_still_handles_events_in_registered_state() {
     let mut fsm: Fsm<u8, u32> = Fsm::new(context);
     fsm.start_with(1, 0);
     fsm.with_state_display();
-    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| None);
+    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Ok(None));
     fsm
   });
   world.system.run_until_idle();
@@ -1694,7 +1700,7 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
       fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if event.is::<StateTimeout>() {
           timeouts_in_one.fetch_add(1, Ordering::SeqCst);
-          return Some(FsmState::stay());
+          return Ok(Some(FsmState::stay()));
         }
         match event.downcast_ref::<&'static str>().copied() {
           | Some("arm") => {
@@ -1704,16 +1710,16 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
             let self_ref = context.self_ref();
             self_ref.tell("boom", self_ref.clone());
             self_ref.tell("bump", self_ref.clone());
-            Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::ZERO)))
+            Ok(Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::ZERO))))
           },
           | Some("bump") => {
             if instance >= 2 {
               bump_in_one.fetch_add(1, Ordering::SeqCst);
             }
             // Advances the restarted instance's generation 0 -> 1 without arming a state timer.
-            Some(FsmState::stay())
+            Ok(Some(FsmState::stay()))
           },
-          | _ => Some(FsmState::stay()),
+          | _ => Ok(Some(FsmState::stay())),
         }
       });
 
@@ -1721,16 +1727,16 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
       fsm.when(2, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if event.is::<StateTimeout>() {
           timeouts_in_two.fetch_add(1, Ordering::SeqCst);
-          return Some(FsmState::stay());
+          return Ok(Some(FsmState::stay()));
         }
         assert!(
           event.downcast_ref::<&'static str>() != Some(&"boom"),
           "trigger restart while StateTimeout(gen=1) is queued"
         );
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
 
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -1780,17 +1786,17 @@ fn issue424_stale_state_timeout_after_restart_is_accepted_when_generation_matche
         move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
           if event.is::<StateTimeout>() {
             timeouts_in_one.fetch_add(1, Ordering::SeqCst);
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
           assert!(
             event.downcast_ref::<&'static str>() != Some(&"boom"),
             "trigger restart while StateTimeout(gen=0) is queued"
           );
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         },
       );
 
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -1824,31 +1830,31 @@ fn issue424_stale_state_timeout_after_restart_is_dropped_when_generation_differs
       fsm.when(1, move |context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if event.is::<StateTimeout>() {
           timeouts_in_one.fetch_add(1, Ordering::SeqCst);
-          return Some(FsmState::stay());
+          return Ok(Some(FsmState::stay()));
         }
         if event.downcast_ref::<&'static str>() == Some(&"arm") {
           // Mailbox order: [ "boom", StateTimeout(inst=1, gen=1) ].
           let self_ref = context.self_ref();
           self_ref.tell("boom", self_ref.clone());
-          return Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::ZERO)));
+          return Ok(Some(FsmState::goto(2).for_max(FsmTimeout::After(Duration::ZERO))));
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
 
       let timeouts_in_two = Arc::clone(&timeouts_for_factory);
       fsm.when(2, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
         if event.is::<StateTimeout>() {
           timeouts_in_two.fetch_add(1, Ordering::SeqCst);
-          return Some(FsmState::stay());
+          return Ok(Some(FsmState::stay()));
         }
         assert!(
           event.downcast_ref::<&'static str>() != Some(&"boom"),
           "trigger restart while StateTimeout(gen=1) is queued"
         );
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
 
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -1884,7 +1890,8 @@ fn issue424_stale_named_timer_after_restart_is_still_dropped_despite_matching_na
         // Register the same timer name "t" (gen = 1) on the restarted instance
         // before the queued Named(inst=1, name="t", gen=1) mark is processed.
         fsm.on_transition_with_view(|_context: &mut ActorContext<'_>, view: &FsmView<u8>, _from: &u8, _to: &u8| {
-          view.start_single_timer("t", Message::new("new-tick"), Duration::from_secs(60));
+          view.start_single_timer("t", Message::new("new-tick"), Duration::from_secs(60))?;
+          Ok(())
         });
       }
 
@@ -1896,23 +1903,23 @@ fn issue424_stale_named_timer_after_restart_is_still_dropped_despite_matching_na
             // "boom": [ "boom", Named(inst=1, name="t", gen=1) ].
             let self_ref = context.self_ref();
             self_ref.tell("boom", self_ref.clone());
-            view.start_single_timer("t", Message::new("old-tick"), Duration::ZERO);
-            Some(FsmState::stay())
+            view.start_single_timer("t", Message::new("old-tick"), Duration::ZERO)?;
+            Ok(Some(FsmState::stay()))
           },
           | Some("boom") => panic!("trigger restart while Named(name=\"t\", gen=1) is queued"),
           | Some("old-tick") => {
             ticks_in_one.fetch_add(1, Ordering::SeqCst);
-            Some(FsmState::stay())
+            Ok(Some(FsmState::stay()))
           },
           | Some("new-tick") => {
             ticks_in_one.fetch_add(10, Ordering::SeqCst);
-            Some(FsmState::stay())
+            Ok(Some(FsmState::stay()))
           },
-          | _ => Some(FsmState::stay()),
+          | _ => Ok(Some(FsmState::stay())),
         }
       });
 
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -1949,16 +1956,19 @@ fn issue368_r1_fsm_state_stop_terminates_without_transition_or_listener() {
       let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-        if *event.downcast_ref::<&'static str>()? == "stop" {
-          return Some(FsmState::stop());
+        let Some(&received) = event.downcast_ref::<&'static str>() else {
+          return Ok(None);
+        };
+        if received == "stop" {
+          return Ok(Some(FsmState::stop()));
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       let tlog = log.clone();
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -2002,16 +2012,19 @@ fn issue368_r2_stop_with_reason_and_data_and_using_stop_without_transition() {
         let mut fsm: Fsm<u8, u32> = Fsm::new(context);
         fsm.start_with(1, 0);
         fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-          if *event.downcast_ref::<&'static str>()? == "stop" {
-            return Some(build_stop());
+          let Some(&received) = event.downcast_ref::<&'static str>() else {
+            return Ok(None);
+          };
+          if received == "stop" {
+            return Ok(Some(build_stop()));
           }
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         });
         let tlog = log.clone();
         fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
           tlog.lock().unwrap().push(format!("T {from}->{to}"));
         });
-        fsm.initialize(context);
+        fsm.initialize(context).expect("the machine enters its first state");
         fsm
       }),
     );
@@ -2035,16 +2048,19 @@ fn issue368_r3_stop_replying_delivers_replies_in_order_before_stopping() {
       let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-        if *event.downcast_ref::<&'static str>()? == "stop-reply" {
-          return Some(FsmState::stop().replying("r1").replying("r2"));
+        let Some(&received) = event.downcast_ref::<&'static str>() else {
+          return Ok(None);
+        };
+        if received == "stop-reply" {
+          return Ok(Some(FsmState::stop().replying("r1").replying("r2")));
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       let tlog = log.clone();
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -2069,21 +2085,24 @@ fn issue368_r4_stop_cancels_active_and_same_handler_timers_without_dead_letters(
       fsm.when_with_state_timeout(
         1,
         Some(Duration::from_millis(200)),
-        |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| match *event
-          .downcast_ref::<&'static str>()?
-        {
-          | "arm" => {
-            view.start_single_timer("existing", Message::new("tick-existing"), Duration::from_millis(150));
-            Some(FsmState::stay())
-          },
-          | "stop-with-timer" => {
-            view.start_single_timer("inline", Message::new("tick-inline"), Duration::from_millis(100));
-            Some(FsmState::stop())
-          },
-          | _ => Some(FsmState::stay()),
+        |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
+          let Some(&received) = event.downcast_ref::<&'static str>() else {
+            return Ok(None);
+          };
+          match received {
+            | "arm" => {
+              view.start_single_timer("existing", Message::new("tick-existing"), Duration::from_millis(150))?;
+              Ok(Some(FsmState::stay()))
+            },
+            | "stop-with-timer" => {
+              view.start_single_timer("inline", Message::new("tick-inline"), Duration::from_millis(100))?;
+              Ok(Some(FsmState::stop()))
+            },
+            | _ => Ok(Some(FsmState::stay())),
+          }
         },
       );
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -2106,16 +2125,19 @@ fn issue368_r5_stop_with_recorded_stop_reason_replies_and_leaves_timer_to_dead_l
       let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, view: &FsmView<u8>, event: &Message, _data: &u32| {
-        match *event.downcast_ref::<&'static str>()? {
-          | "nowhere" => Some(FsmState::goto(NOWHERE)),
+        let Some(&received) = event.downcast_ref::<&'static str>() else {
+          return Ok(None);
+        };
+        match received {
+          | "nowhere" => Ok(Some(FsmState::goto(NOWHERE))),
           | "arm-and-stop" => {
-            view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100));
-            Some(FsmState::stop().replying("bye"))
+            view.start_single_timer("t", Message::new("tick"), Duration::from_millis(100))?;
+            Ok(Some(FsmState::stop().replying("bye")))
           },
-          | _ => Some(FsmState::stay()),
+          | _ => Ok(Some(FsmState::stay())),
         }
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -2147,16 +2169,19 @@ fn issue368_r6_stop_with_over_limit_for_max_does_not_panic() {
       let mut fsm: Fsm<u8, u32> = Fsm::new(context);
       fsm.start_with(1, 0);
       fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
-        if *event.downcast_ref::<&'static str>()? == "stop-over-limit" {
-          return Some(FsmState::stop().for_max(FsmTimeout::After(FSM_TIMER_MAX_DELAY + Duration::from_secs(1))));
+        let Some(&received) = event.downcast_ref::<&'static str>() else {
+          return Ok(None);
+        };
+        if received == "stop-over-limit" {
+          return Ok(Some(FsmState::stop().for_max(FsmTimeout::After(FSM_TIMER_MAX_DELAY + Duration::from_secs(1)))));
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
       let tlog = log.clone();
       fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
         tlog.lock().unwrap().push(format!("T {from}->{to}"));
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     }),
   );
@@ -2192,9 +2217,9 @@ fn transition_to_nonexistent_state_publishes_error_log() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       if event.downcast_ref::<&'static str>() == Some(&"go") {
-        return Some(FsmState::goto(2));
+        return Ok(Some(FsmState::goto(2)));
       }
-      None
+      Ok(None)
     });
     fsm
   });
@@ -2216,7 +2241,7 @@ fn transition_to_nonexistent_state_publishes_error_log() {
   let fsm = TestFsmRef::new(&mut world.system, |context| {
     let mut fsm: Fsm<MissingState, ()> = Fsm::new(context);
     fsm.start_with(MissingState, ());
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -2236,9 +2261,9 @@ fn transition_to_nonexistent_state_deduplicates_until_successful_transition() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       match event.downcast_ref::<&'static str>().copied() {
-        | Some("missing") => Some(FsmState::goto(2)),
-        | Some("recover") => Some(FsmState::goto(1)),
-        | _ => None,
+        | Some("missing") => Ok(Some(FsmState::goto(2))),
+        | Some("recover") => Ok(Some(FsmState::goto(1))),
+        | _ => Ok(None),
       }
     });
     fsm
@@ -2276,14 +2301,14 @@ fn normal_transition_and_stop_do_not_publish_error_log() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       if event.downcast_ref::<&'static str>() == Some(&"next") {
-        return Some(FsmState::goto(2));
+        return Ok(Some(FsmState::goto(2)));
       }
-      None
+      Ok(None)
     });
     fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -2308,9 +2333,9 @@ fn transition_to_nonexistent_state_is_captured_by_event_filter_error() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       if event.downcast_ref::<&'static str>() == Some(&"go") {
-        return Some(FsmState::goto(2));
+        return Ok(Some(FsmState::goto(2)));
       }
-      None
+      Ok(None)
     });
     fsm
   }));
@@ -2373,11 +2398,11 @@ fn explicit_failure_stop_publishes_one_error_without_cause() {
       fsm.start_with(1, ());
       fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
         if event.downcast_ref::<&'static str>() == Some(&"fail") {
-          return Some(FsmState::stop_with_reason(build_reason()));
+          return Ok(Some(FsmState::stop_with_reason(build_reason())));
         }
-        None
+        Ok(None)
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     });
     world.system.run_until_idle();
@@ -2403,8 +2428,8 @@ fn set_state_with_failure_stop_reason_publishes_one_error() {
   let fsm = TestFsmRef::new(&mut world.system, |context| {
     let mut fsm: Fsm<u8, ()> = Fsm::new(context);
     fsm.start_with(1, ());
-    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| None);
-    fsm.initialize(context);
+    fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| Ok(None));
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -2430,11 +2455,11 @@ fn explicit_normal_and_shutdown_stop_publish_no_error() {
       fsm.start_with(1, ());
       fsm.when(1, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
         if event.downcast_ref::<&'static str>() == Some(&"stop") {
-          return Some(FsmState::stop_with_reason(build_reason()));
+          return Ok(Some(FsmState::stop_with_reason(build_reason())));
         }
-        None
+        Ok(None)
       });
-      fsm.initialize(context);
+      fsm.initialize(context).expect("the machine enters its first state");
       fsm
     });
     world.system.run_until_idle();
@@ -2458,12 +2483,12 @@ fn explicit_failure_stop_after_missing_state_keeps_the_first_error_only() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       match event.downcast_ref::<&'static str>().copied() {
-        | Some("missing") => Some(FsmState::goto(2)),
-        | Some("fail") => Some(FsmState::stop_with_reason(FsmStopReason::failure("boom"))),
-        | _ => None,
+        | Some("missing") => Ok(Some(FsmState::goto(2))),
+        | Some("fail") => Ok(Some(FsmState::stop_with_reason(FsmStopReason::failure("boom")))),
+        | _ => Ok(None),
       }
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -2490,13 +2515,13 @@ fn explicit_failure_stop_after_recovery_publishes_its_own_error() {
     fsm.with_state_display();
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
       match event.downcast_ref::<&'static str>().copied() {
-        | Some("missing") => Some(FsmState::goto(2)),
-        | Some("recover") => Some(FsmState::goto(1)),
-        | Some("fail") => Some(FsmState::stop_with_reason(FsmStopReason::failure("boom"))),
-        | _ => None,
+        | Some("missing") => Ok(Some(FsmState::goto(2))),
+        | Some("recover") => Ok(Some(FsmState::goto(1))),
+        | Some("fail") => Ok(Some(FsmState::stop_with_reason(FsmStopReason::failure("boom")))),
+        | _ => Ok(None),
       }
     });
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     fsm
   });
   world.system.run_until_idle();
@@ -2562,13 +2587,13 @@ fn machine_with_child(context: &mut ActorContext<'_>, reason: fn() -> FsmStopRea
     match event.downcast_ref::<&'static str>().copied() {
       | Some("spawn") => {
         context.actor_of(Props::new(|| IdleChild), "child").expect("the child spawns");
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       },
-      | Some("stop") => Some(FsmState::stop_with_reason(reason())),
-      | _ => None,
+      | Some("stop") => Ok(Some(FsmState::stop_with_reason(reason()))),
+      | _ => Ok(None),
     }
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

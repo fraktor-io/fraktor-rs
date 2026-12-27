@@ -158,23 +158,23 @@ fn fsm_single_state_and_fixed_delay_timers_round_up_to_tick() {
         let events = Arc::clone(&events);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm") = msg.downcast_ref::<&str>() {
-            view.start_single_timer("single", Message::new("single"), Duration::from_nanos(1));
-            view.start_timer_with_fixed_delay("fixed", Message::new("fixed"), Duration::from_millis(5));
-            return Some(FsmState::stay());
+            view.start_single_timer("single", Message::new("single"), Duration::from_nanos(1))?;
+            view.start_timer_with_fixed_delay("fixed", Message::new("fixed"), Duration::from_millis(5))?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"arm_state") = msg.downcast_ref::<&str>() {
             view.cancel_timer("fixed");
-            return Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_nanos(1))));
+            return Ok(Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_nanos(1)))));
           }
           if msg.is::<StateTimeout>() {
             events.lock().unwrap().push(("state", clock.now()));
-            return Some(FsmState::stay().for_max(FsmTimeout::Infinite));
+            return Ok(Some(FsmState::stay().for_max(FsmTimeout::Infinite)));
           }
           if let Some(&tag) = msg.downcast_ref::<&str>() {
             events.lock().unwrap().push((tag, clock.now()));
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -245,21 +245,21 @@ fn zero_delay_receive_timeout_and_fsm_timers_fire_immediately() {
         let fsm_events = Arc::clone(&fsm_events);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm_single") = msg.downcast_ref::<&str>() {
-            view.start_single_timer("z", Message::new("single"), Duration::ZERO);
-            return Some(FsmState::stay());
+            view.start_single_timer("z", Message::new("single"), Duration::ZERO)?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"arm_state") = msg.downcast_ref::<&str>() {
-            return Some(FsmState::stay().for_max(FsmTimeout::After(Duration::ZERO)));
+            return Ok(Some(FsmState::stay().for_max(FsmTimeout::After(Duration::ZERO))));
           }
           if msg.is::<StateTimeout>() {
             fsm_events.lock().unwrap().push(("state", clock.now()));
-            return Some(FsmState::stay().for_max(FsmTimeout::Infinite));
+            return Ok(Some(FsmState::stay().for_max(FsmTimeout::Infinite)));
           }
           if let Some(&tag) = msg.downcast_ref::<&str>() {
             fsm_events.lock().unwrap().push((tag, clock.now()));
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -306,14 +306,14 @@ fn receive_timeout_and_fsm_timers_snap_to_wheel_tick_phase_boundary() {
         let fsm_fires = Arc::clone(&fsm_fires);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm") = msg.downcast_ref::<&str>() {
-            view.start_single_timer("t", Message::new("fire"), TICK);
-            return Some(FsmState::stay());
+            view.start_single_timer("t", Message::new("fire"), TICK)?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"fire") = msg.downcast_ref::<&str>() {
             fsm_fires.lock().unwrap().push(clock.now());
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -363,14 +363,14 @@ fn fsm_fixed_rate_compensates_sub_tick_drift_for_non_multiple_period() {
         let fires = Arc::clone(&fires);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm") = msg.downcast_ref::<&str>() {
-            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(15));
-            return Some(FsmState::stay());
+            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(15))?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"tick") = msg.downcast_ref::<&str>() {
             fires.lock().unwrap().push(clock.now());
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -413,14 +413,14 @@ fn fsm_fixed_rate_sub_tick_remaining_delay_catches_up_immediately() {
         let fires = Arc::clone(&fires);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm") = msg.downcast_ref::<&str>() {
-            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(20));
-            return Some(FsmState::stay());
+            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(20))?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"tick") = msg.downcast_ref::<&str>() {
             fires.lock().unwrap().push(clock.now());
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -475,14 +475,14 @@ fn fsm_fixed_rate_large_drift_clamps_to_one_nano_and_catches_up() {
         let fires = Arc::clone(&fires);
         move |_ctx: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
           if let Some(&"arm") = msg.downcast_ref::<&str>() {
-            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(20));
-            return Some(FsmState::stay());
+            view.start_timer_at_fixed_rate("r", Message::new("tick"), Duration::from_millis(20))?;
+            return Ok(Some(FsmState::stay()));
           }
           if let Some(&"tick") = msg.downcast_ref::<&str>() {
             fires.lock().unwrap().push(clock.now());
-            return Some(FsmState::stay());
+            return Ok(Some(FsmState::stay()));
           }
-          None
+          Ok(None)
         }
       });
       fsm
@@ -602,18 +602,18 @@ fn observe_short_fixed_rate(bounded: bool, stop_on_first: bool) -> ([u64; 5], us
           .copied()
         {
           | Some("arm") => {
-            view.start_timer_at_fixed_rate("repeat", Message::new("fire"), Duration::from_micros(100));
-            Some(FsmState::stay())
+            view.start_timer_at_fixed_rate("repeat", Message::new("fire"), Duration::from_micros(100))?;
+            Ok(Some(FsmState::stay()))
           },
           | Some("fire") => {
             count.fetch_add(1, Ordering::Relaxed);
             if stop_on_first {
               view.cancel_timer("repeat");
-              return Some(FsmState::stop());
+              return Ok(Some(FsmState::stop()));
             }
-            Some(FsmState::stay())
+            Ok(Some(FsmState::stay()))
           },
-          | _ => None,
+          | _ => Ok(None),
         }
       });
       fsm

@@ -21,6 +21,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::fsm::named_timers::NamedTimers;
 use crate::kernel::actor::fsm::FsmTimerMode;
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::message::Message;
 
 /// The longest delay an FSM timer or state timeout may be armed with
@@ -32,7 +33,8 @@ use crate::kernel::message::Message;
 /// 248 days). A [`SchedulerSettings`](crate::kernel::actor::actor_system::configuration::SchedulerSettings)
 /// placed in the system's setup changes the tick and with it the limit;
 /// this constant states the limit of the default tick. Arming a timer or
-/// a state timeout with a longer delay panics when it is armed.
+/// a state timeout with a longer delay fails when it is armed, with a
+/// [`ScheduleError`].
 pub const FSM_TIMER_MAX_DELAY: Duration = Duration::from_millis(21_474_836_470);
 
 /// A view of the machine, handed to state functions and to transition
@@ -85,16 +87,19 @@ impl<'a, S> FsmView<'a, S> {
   /// or [`Kill`](crate::kernel::actor::Kill): once it waits in the mailbox,
   /// it takes effect whatever happens to the timer (`FSM.scala:141-145`).
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the scheduler refuses the timer, as Pekko's
+  /// Returns the scheduler's refusal of the timer where Pekko's
   /// `startTimer` throws: when `delay` is over the limit of the
   /// scheduler's tick duration, which is [`FSM_TIMER_MAX_DELAY`] under the
   /// default tick, or when the scheduler has shut down. A timer that ran under
   /// `name` is cancelled then, but [`is_timer_active`](Self::is_timer_active)
   /// keeps answering `true` for the name.
-  pub fn start_single_timer(&self, name: &str, message: Message, delay: Duration) {
-    self.timers.borrow_mut().start(name, message, delay, FsmTimerMode::Single);
+  ///
+  /// A handler passes the refusal on with `?`. It ends there, as at the
+  /// exception, and the supervisor of the machine decides.
+  pub fn start_single_timer(&self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError> {
+    self.timers.borrow_mut().start(name, message, delay, FsmTimerMode::Single)
   }
 
   /// Starts a timer that delivers `message`, then again one `delay`
@@ -104,13 +109,18 @@ impl<'a, S> FsmView<'a, S> {
   /// [`start_single_timer`](Self::start_single_timer) for what a start and
   /// a cancel do.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `delay` is zero, as Pekko's scheduler rejects a
+  /// Returns the scheduler's refusal when `delay` is zero, as Pekko's scheduler rejects a
   /// repeating timer whose period is not positive, and in the cases of
   /// [`start_single_timer`](Self::start_single_timer).
-  pub fn start_timer_with_fixed_delay(&self, name: &str, message: Message, delay: Duration) {
-    self.timers.borrow_mut().start(name, message, delay, FsmTimerMode::FixedDelay);
+  pub fn start_timer_with_fixed_delay(
+    &self,
+    name: &str,
+    message: Message,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.borrow_mut().start(name, message, delay, FsmTimerMode::FixedDelay)
   }
 
   /// Starts a timer that delivers `message` every `interval`, at a
@@ -120,13 +130,18 @@ impl<'a, S> FsmView<'a, S> {
   /// [`start_single_timer`](Self::start_single_timer) for what a start and
   /// a cancel do.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `interval` is zero, as Pekko's scheduler rejects a
+  /// Returns the scheduler's refusal when `interval` is zero, as Pekko's scheduler rejects a
   /// repeating timer whose period is not positive, and in the cases of
   /// [`start_single_timer`](Self::start_single_timer).
-  pub fn start_timer_at_fixed_rate(&self, name: &str, message: Message, interval: Duration) {
-    self.timers.borrow_mut().start(name, message, interval, FsmTimerMode::FixedRate);
+  pub fn start_timer_at_fixed_rate(
+    &self,
+    name: &str,
+    message: Message,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.borrow_mut().start(name, message, interval, FsmTimerMode::FixedRate)
   }
 
   /// Cancels the timer running under `name`, if any.

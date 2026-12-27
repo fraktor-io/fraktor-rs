@@ -66,16 +66,19 @@ fn send_any_transition_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> F
   });
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "stay" => Some(FsmState::stay()),
-      | "goto-self" => Some(FsmState::goto(0)),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "stay" => Ok(Some(FsmState::stay())),
+      | "goto-self" => Ok(Some(FsmState::goto(0))),
+      | _ => Ok(None),
     }
   });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &i32| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -85,24 +88,30 @@ fn my_fsm(context: &mut ActorContext<'_>, listener_count: Arc<AtomicI32>) -> Fsm
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "tick" => Some(FsmState::goto(1)),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "tick" => Ok(Some(FsmState::goto(1))),
+      | _ => Ok(None),
     }
   });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "tick" => Some(FsmState::goto(0)),
-      | "goto-self" => Some(FsmState::goto(1)),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "tick" => Ok(Some(FsmState::goto(0))),
+      | "goto-self" => Ok(Some(FsmState::goto(1))),
+      | _ => Ok(None),
     }
   });
   fsm.when_unhandled(move |_context: &mut ActorContext<'_>, view: &FsmView<i32>, _event: &Message, _data: &i32| {
     let count = view.listener_count() as i32;
     listener_count.store(count, Ordering::SeqCst);
-    Some(FsmState::stay().replying(count))
+    Ok(Some(FsmState::stay().replying(count)))
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -121,14 +130,17 @@ fn other_fsm(context: &mut ActorContext<'_>, probe: ActorRef) -> Fsm<i32, i32> {
   );
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "tick" => Some(FsmState::goto(1).using(1)),
-      | "stay" => Some(FsmState::stay()),
-      | _ => None,
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "tick" => Ok(Some(FsmState::goto(1).using(1))),
+      | "stay" => Ok(Some(FsmState::stay())),
+      | _ => Ok(None),
     }
   });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &i32| {
-    Some(FsmState::goto(1))
+    Ok(Some(FsmState::goto(1)))
   });
   fsm
 }
@@ -342,17 +354,20 @@ fn does_not_leak_next_state_data_outside_on_transition() {
     fsm.start_with(0, Arc::new(0));
     let slot_in_state = slot_in_fsm.clone();
     fsm.when(0, move |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &Arc<i32>| {
-      match *event.downcast_ref::<&'static str>()? {
+      let Some(&received) = event.downcast_ref::<&'static str>() else {
+        return Ok(None);
+      };
+      match received {
         | "go" => {
           let next = Arc::new(1);
           *slot_in_state.lock().unwrap() = Some(next.clone());
-          Some(FsmState::goto(1).using(next))
+          Ok(Some(FsmState::goto(1).using(next)))
         },
-        | _ => None,
+        | _ => Ok(None),
       }
     });
     fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &Arc<i32>| {
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     fsm
   }));

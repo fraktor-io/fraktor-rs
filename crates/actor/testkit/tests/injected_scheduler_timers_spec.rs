@@ -183,20 +183,23 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
     f.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
       if msg.is::<StateTimeout>() {
         st.fetch_add(1, Ordering::SeqCst);
-        return Some(FsmState::stay());
+        return Ok(Some(FsmState::stay()));
       }
-      match msg.downcast_ref::<Cmd>()? {
-        | Cmd::ArmState => return Some(FsmState::stay().for_max(FsmTimeout::After(delay))),
+      let Some(received) = msg.downcast_ref::<Cmd>() else {
+        return Ok(None);
+      };
+      match received {
+        | Cmd::ArmState => return Ok(Some(FsmState::stay().for_max(FsmTimeout::After(delay)))),
         | Cmd::ArmNamed => {
-          view.start_timer_with_fixed_delay("repeat", Message::new(Cmd::NamedFire), Duration::from_millis(30))
+          view.start_timer_with_fixed_delay("repeat", Message::new(Cmd::NamedFire), Duration::from_millis(30))?
         },
         | Cmd::CancelNamed => view.cancel_timer("repeat"),
         | Cmd::NamedFire => {
           nf.fetch_add(1, Ordering::SeqCst);
         },
-        | _ => return None,
+        | _ => return Ok(None),
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     f
   }));

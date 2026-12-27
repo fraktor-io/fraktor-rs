@@ -157,10 +157,10 @@ fn machine(
       if event.is::<StateTimeout>() {
         last.heard.fetch_add(1, Ordering::SeqCst);
       }
-      Some(FsmState::stay().for_max(last.answer.lock().map_or(FsmTimeout::Infinite, FsmTimeout::After)))
+      Ok(Some(FsmState::stay().for_max(last.answer.lock().map_or(FsmTimeout::Infinite, FsmTimeout::After))))
     },
   );
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

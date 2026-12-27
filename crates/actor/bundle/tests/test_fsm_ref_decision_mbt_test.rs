@@ -72,13 +72,13 @@ fn failing_fsm(context: &mut ActorContext<'_>, generation: usize) -> Fsm<u8, Dat
   fsm.start_with(1, Data { generation, label: "initial" });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &Data| {
     if event.downcast_ref::<&str>() == Some(&"advance") {
-      return Some(FsmState::goto(2).using(Data { generation: data.generation, label: "advanced" }));
+      return Ok(Some(FsmState::goto(2).using(Data { generation: data.generation, label: "advanced" })));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &Data| {
     assert!(event.downcast_ref::<&str>() != Some(&"fail-in-state"), "held decision in the state function");
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -87,7 +87,7 @@ fn idle_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }

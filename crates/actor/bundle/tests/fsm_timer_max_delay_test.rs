@@ -23,18 +23,16 @@
 // arm such a timer, inside the state function, and the supervisor decides.
 // The port fixes the limit at Pekko's default tick as `FSM_TIMER_MAX_DELAY`
 // (docs/design/issue-198-fsm-timing-actor-ref.md, sections 11.5 and 11.8):
-// exactly the limit is taken, one nanosecond more panics. A restart of
+// exactly the limit is taken, one nanosecond more is refused. A restart of
 // `startTimer` cancels the old timer before it throws (`FSM.scala:599-603`),
 // and `forMax` of `Long.MaxValue` nanoseconds arms nothing
 // (`SomeMaxFiniteDuration`, `FSM.scala:907`). Every case runs on a manual
-// clock in a system with `UnwindCatcher`; the cases that read the panic text
-// run in a system built by `without_failure_catcher`, where the panic leaves
-// `run_until_idle`.
+// clock in a system with `UnwindCatcher`; the cases that read the text
+// of a failure run in a system without a catcher, where a panic would leave
+// `run_until_idle` (#3040).
 
 use core::time::Duration;
 
-use std::panic::catch_unwind;
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -47,10 +45,13 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
-use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, FailureCause, SupervisorStrategy};
+use fraktor_actor_kernel::kernel::actor::{error::FsmInitializationError, scheduler::ScheduleError};
 use fraktor_actor_kernel::kernel::actor::{
-  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, FSM_TIMER_MAX_DELAY},
-  ActorContext, PoisonPill, Props,
+  fsm::{
+    Fsm, FsmState, FsmTimeout, FsmView, StateTimeout, SubscribeTransitionCallBack, Transition, FSM_TIMER_MAX_DELAY,
+  },
+  Actor, ActorContext, PoisonPill, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
@@ -129,11 +130,10 @@ impl ShardBoundary for CatcherlessBoundary {
 }
 
 impl World {
-  /// With `catcher`, a panicking state function fails the actor and the
-  /// parent's strategy decides; without it, the system is built with a
-  /// catcher-less boundary, because `ChannelBoundary` supplies a catcher by
-  /// default and only a catcher-less system lets the panic, with its full
-  /// text, leave `run_until_idle`.
+  /// With `catcher`, the parent's strategy decides on whatever leaves a state
+  /// function; without it, only on an error it returns. A system without one is
+  /// built with a catcher-less boundary, because `ChannelBoundary` supplies a
+  /// catcher by default.
   fn new(catcher: bool) -> Self {
     let clock = ManualClock::new();
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(clock.clone())));
@@ -178,16 +178,25 @@ impl World {
     self.system.run_until_idle();
   }
 
-  /// Sends `event` to a machine in a system without a catcher and returns
-  /// the text of the panic that leaves `run_until_idle`.
-  fn panic_text_of(&mut self, actor: &ActorRef, event: &'static str) -> String {
-    actor.tell(event, self.tester.clone());
-    let payload =
-      catch_unwind(AssertUnwindSafe(|| self.system.run_until_idle())).expect_err("the state function did not panic");
-    if let Some(text) = payload.downcast_ref::<String>() {
-      return text.clone();
-    }
-    payload.downcast_ref::<&str>().map(|text| (*text).to_string()).expect("the panic carries a text")
+  /// Sends `event` and returns the texts of the failures that the supervisor
+  /// logs. The system has no catcher, so a panic would leave this call.
+  fn failure_texts_of(&mut self, actor: &ActorRef, event: &'static str) -> Vec<String> {
+    let errors = self.listen_to_errors();
+    self.send(actor, event);
+    let errors = errors.lock().unwrap();
+    errors.clone()
+  }
+
+  fn listen_to_errors(&mut self) -> Log {
+    let errors: Log = Log::default();
+    let captured = errors.clone();
+    let listener = self.system.function_ref("error-listener", move |_: Option<&ActorRef>, message: Message| {
+      if let Some(error) = message.downcast_ref::<LogError>() {
+        captured.lock().unwrap().push(error.message().expect("the event carries a message").to_string());
+      }
+    });
+    self.system.event_stream().subscribe(Some(listener), EventClass::of::<LogError>());
+    errors
   }
 
   fn advance(&mut self, by: Duration) {
@@ -221,51 +230,51 @@ fn limit_machine(context: &mut ActorContext<'_>, log: Log) -> Fsm<u8, u32> {
     handler_log.lock().unwrap().push(format!("recv {text}"));
     let after = || handler_log.lock().unwrap().push(format!("after {text}"));
     match text {
-      | "far-exact" => view.start_single_timer("far", Message::new("far"), FSM_TIMER_MAX_DELAY),
-      | "far-over" => view.start_single_timer("far", Message::new("far"), OVER),
-      | "far-over-delay" => view.start_timer_with_fixed_delay("far", Message::new("far"), OVER),
-      | "far-over-rate" => view.start_timer_at_fixed_rate("far", Message::new("far"), OVER),
-      | "far-rounded" => view.start_single_timer("far", Message::new("far"), Duration::from_millis(21_474_836_995)),
-      | "far-max" => view.start_single_timer("far", Message::new("far"), Duration::MAX),
-      | "miss" => return Some(FsmState::goto(9)),
-      | "arm-p-pp" => view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1)),
+      | "far-exact" => view.start_single_timer("far", Message::new("far"), FSM_TIMER_MAX_DELAY)?,
+      | "far-over" => view.start_single_timer("far", Message::new("far"), OVER)?,
+      | "far-over-delay" => view.start_timer_with_fixed_delay("far", Message::new("far"), OVER)?,
+      | "far-over-rate" => view.start_timer_at_fixed_rate("far", Message::new("far"), OVER)?,
+      | "far-rounded" => view.start_single_timer("far", Message::new("far"), Duration::from_millis(21_474_836_995))?,
+      | "far-max" => view.start_single_timer("far", Message::new("far"), Duration::MAX)?,
+      | "miss" => return Ok(Some(FsmState::goto(9))),
+      | "arm-p-pp" => view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1))?,
       | "arm-p-pp-miss" => {
-        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1));
-        return Some(FsmState::goto(9));
+        view.start_single_timer("p", Message::new(PoisonPill), Duration::from_secs(1))?;
+        return Ok(Some(FsmState::goto(9)));
       },
-      | "over-rearm-p" => view.start_single_timer("p", Message::new("tick-p"), OVER),
-      | "zero-delay-rearm-p" => view.start_timer_with_fixed_delay("p", Message::new("tick-p"), Duration::ZERO),
-      | "zero-rate-rearm-p" => view.start_timer_at_fixed_rate("p", Message::new("tick-p"), Duration::ZERO),
-      | "for-max-over" => return Some(FsmState::goto(2).for_max(FsmTimeout::After(OVER)).replying("replied")),
-      | "for-max-i64" => return Some(FsmState::goto(2).for_max(FsmTimeout::After(I64_MAX_NANOS))),
-      | "goto-3" => return Some(FsmState::goto(3)),
-      | "goto-4" => return Some(FsmState::goto(4)),
-      | _ => return Some(FsmState::stay()),
+      | "over-rearm-p" => view.start_single_timer("p", Message::new("tick-p"), OVER)?,
+      | "zero-delay-rearm-p" => view.start_timer_with_fixed_delay("p", Message::new("tick-p"), Duration::ZERO)?,
+      | "zero-rate-rearm-p" => view.start_timer_at_fixed_rate("p", Message::new("tick-p"), Duration::ZERO)?,
+      | "for-max-over" => return Ok(Some(FsmState::goto(2).for_max(FsmTimeout::After(OVER)).replying("replied"))),
+      | "for-max-i64" => return Ok(Some(FsmState::goto(2).for_max(FsmTimeout::After(I64_MAX_NANOS)))),
+      | "goto-3" => return Ok(Some(FsmState::goto(3))),
+      | "goto-4" => return Ok(Some(FsmState::goto(4))),
+      | _ => return Ok(Some(FsmState::stay())),
     }
     after();
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   let in_two = log.clone();
   fsm.when(2, move |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &u32| {
     if event.is::<StateTimeout>() {
       in_two.lock().unwrap().push("timed-out 2".to_string());
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when_with_state_timeout(
     3,
     Some(I64_MAX_NANOS),
-    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Some(FsmState::stay()),
+    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Ok(Some(FsmState::stay())),
   );
   fsm.when_with_state_timeout(
     4,
     Some(OVER),
-    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Some(FsmState::stay()),
+    |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &u32| Ok(Some(FsmState::stay())),
   );
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     log.lock().unwrap().push(format!("T {from}->{to}"));
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -320,26 +329,26 @@ fn a_fixed_rate_timer_one_nanosecond_over_the_limit_fails_the_state_function() {
 }
 
 #[test]
-fn the_panic_text_of_a_named_timer_is_pekkos() {
+fn the_failure_text_of_a_named_timer_is_pekkos() {
   let mut world = World::new(false);
   let actor = world.spawn();
-  assert_eq!(world.panic_text_of(&actor, "far-over"), too_far(21_474_836));
+  assert_eq!(world.failure_texts_of(&actor, "far-over"), [too_far(21_474_836)]);
 }
 
 // i1: the seconds are those of the delay rounded up to the 10 ms tick, as
 // Pekko's `roundUp` runs before the text is made.
 #[test]
-fn the_panic_text_rounds_the_delay_up_to_the_tick() {
+fn the_failure_text_rounds_the_delay_up_to_the_tick() {
   let mut world = World::new(false);
   let actor = world.spawn();
-  assert_eq!(world.panic_text_of(&actor, "far-rounded"), too_far(21_474_837));
+  assert_eq!(world.failure_texts_of(&actor, "far-rounded"), [too_far(21_474_837)]);
 }
 
 #[test]
-fn the_panic_text_of_the_largest_duration_does_not_overflow() {
+fn the_failure_text_of_the_largest_duration_does_not_overflow() {
   let mut world = World::new(false);
   let actor = world.spawn();
-  assert_eq!(world.panic_text_of(&actor, "far-max"), too_far(18_446_744_073_709_551_616));
+  assert_eq!(world.failure_texts_of(&actor, "far-max"), [too_far(18_446_744_073_709_551_616)]);
 }
 
 #[test]
@@ -347,21 +356,12 @@ fn the_failure_text_of_a_state_timeout_is_pekkos() {
   // The refusal is an `Err` of the machine's `receive`, so nothing unwinds
   // although the system has no catcher.
   let mut world = World::new(false);
-  let errors: Log = Log::default();
-  let captured = errors.clone();
-  let listener = world.system.function_ref("error-listener", move |_: Option<&ActorRef>, message: Message| {
-    if let Some(error) = message.downcast_ref::<LogError>() {
-      captured.lock().unwrap().push(error.message().expect("the event carries a message").to_string());
-    }
-  });
-  world.system.event_stream().subscribe(Some(listener), EventClass::of::<LogError>());
   let actor = world.spawn();
-  world.send(&actor, "for-max-over");
-  assert_eq!(*errors.lock().unwrap(), [too_far(21_474_836)]);
+  assert_eq!(world.failure_texts_of(&actor, "for-max-over"), [too_far(21_474_836)]);
 }
 
 // e1: with the stop reason recorded, a restart of `p` over the limit
-// cancels the old `PoisonPill` timer before it panics, so the restarted
+// cancels the old `PoisonPill` timer before it fails, so the restarted
 // instance is not stopped by it.
 #[test]
 fn a_restart_over_the_limit_cancels_the_old_timer_with_the_reason_recorded() {
@@ -391,7 +391,7 @@ fn a_restart_over_the_limit_cancels_the_old_timer() {
 }
 
 // e3: the state timeout is armed after the replies and the transition
-// notice, so both are out before the panic restarts the machine.
+// notice, so both are out before the failure restarts the machine.
 #[test]
 fn a_state_timeout_over_the_limit_fails_after_the_reply_and_the_notice() {
   let mut world = World::new(true);
@@ -413,8 +413,8 @@ fn a_registered_state_timeout_over_the_limit_fails_when_the_state_is_entered() {
   assert_eq!(world.lines("T "), ["T 1->1", "T 1->4", "T 1->1"]);
 }
 
-// e4: `for_max` of `Long.MaxValue` nanoseconds arms nothing and does not
-// panic.
+// e4: `for_max` of `Long.MaxValue` nanoseconds arms nothing and fails
+// nothing.
 #[test]
 fn for_max_of_i64_max_nanoseconds_arms_nothing() {
   let mut world = World::new(true);
@@ -428,7 +428,7 @@ fn for_max_of_i64_max_nanoseconds_arms_nothing() {
 }
 
 // e5: the same length registered as a state's own timeout is armed, and
-// panics, as Pekko only skips it when `forMax` carries it.
+// refused, as Pekko only skips it when `forMax` carries it.
 #[test]
 fn a_registered_state_timeout_of_i64_max_nanoseconds_fails_when_the_state_is_entered() {
   let mut world = World::new(true);
@@ -438,7 +438,7 @@ fn a_registered_state_timeout_of_i64_max_nanoseconds_fails_when_the_state_is_ent
 }
 
 // #376 (e1, FixedDelay): with the stop reason recorded, rearming `p` with a
-// zero fixed delay cancels the old `PoisonPill` timer before panicking, so
+// zero fixed delay cancels the old `PoisonPill` timer before it is refused, so
 // the restarted instance is not stopped by it.
 #[test]
 fn a_fixed_delay_zero_period_rearm_cancels_the_old_timer_with_the_reason_recorded() {
@@ -465,4 +465,197 @@ fn a_fixed_rate_zero_period_rearm_cancels_the_old_timer_with_the_reason_recorded
 
   world.advance(Duration::from_secs(1));
   assert!(!world.system.is_actor_terminated(&actor), "the old PoisonPill timer survived the zero-rate rearm of p");
+}
+
+// #3040: what Pekko throws is an error of the call. No system below has a
+// catcher, so a panic would leave `run_until_idle` and fail the test.
+
+/// What the parent of a failed machine was asked to decide on.
+type Causes = Arc<Mutex<Vec<FailureCause>>>;
+
+/// Wraps a machine and initializes it in `pre_start`, as `FSM.scala:691-694`
+/// allows.
+struct InitializedInPreStart {
+  fsm: Fsm<u8, u32>,
+  log: Log,
+}
+
+impl Actor for InitializedInPreStart {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.fsm.initialize(context)?;
+    self.log.lock().unwrap().push("after initialize".to_string());
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.fsm.receive(context, message)
+  }
+}
+
+/// Creates one child and supervises it with `strategy`.
+struct Parent {
+  props: Props,
+  strategy: SupervisorStrategy,
+  child: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Actor for Parent {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    *self.child.lock().unwrap() = Some(context.actor_of(self.props.clone(), "child")?);
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    self.strategy.clone()
+  }
+}
+
+impl World {
+  /// Creates a child of a parent that notes each cause and then follows
+  /// `directive`.
+  fn spawn_supervised(&mut self, props: Props, directive: Directive) -> (ActorRef, Causes) {
+    let causes = Causes::default();
+    let noted = Arc::clone(&causes);
+    let strategy = SupervisorStrategy::one_for_one(1).with_decider(move |_: &ActorRef, cause: &FailureCause| {
+      noted.lock().unwrap().push(cause.clone());
+      directive
+    });
+    let child = Arc::new(Mutex::new(None));
+    let started = Arc::clone(&child);
+    self.system.actor_of(Props::new(move || Parent {
+      props: props.clone(),
+      strategy: strategy.clone(),
+      child: Arc::clone(&started),
+    }));
+    self.system.run_until_idle();
+    let child = child.lock().unwrap().clone().expect("the parent created its child");
+    (child, causes)
+  }
+
+  /// Starts a machine that `build` sets up and `pre_start` initializes, and
+  /// returns the error that `initialize` gave to the supervisor.
+  fn initialization_failure(&mut self, build: fn(&mut Fsm<u8, u32>)) -> FsmInitializationError {
+    let log = self.log.clone();
+    let props = Props::with_context(move |context| {
+      let mut fsm = Fsm::new(context);
+      build(&mut fsm);
+      InitializedInPreStart { fsm, log: log.clone() }
+    });
+    let (actor, causes) = self.spawn_supervised(props, Directive::Stop);
+    assert!(self.lines("after").is_empty(), "`pre_start` went on after the refusal");
+    assert!(self.system.is_actor_terminated(&actor), "the failed start stops the actor");
+    let causes = causes.lock().unwrap();
+    assert_eq!(causes.len(), 1);
+    let thrown = causes[0].cause().expect("`ActorInitializationError` wraps what `pre_start` returned");
+    thrown.with_ref(FsmInitializationError::clone).ok().flatten().expect("the supervisor sees the typed error")
+  }
+}
+
+#[test]
+fn initialize_without_start_with_is_a_typed_error() {
+  let failure = World::new(false).initialization_failure(|_| {});
+  assert_eq!(failure, FsmInitializationError::NotStarted);
+  assert_eq!(failure.to_string(), "You must call `startWith` before calling `initialize`");
+}
+
+#[test]
+fn initialize_with_a_refused_state_timeout_is_a_typed_error() {
+  let failure = World::new(false).initialization_failure(|fsm| {
+    fsm.start_with(1, 0);
+    fsm.when_with_state_timeout(1, Some(OVER), |_, _, _, _| Ok(None));
+  });
+  assert_eq!(failure, FsmInitializationError::Schedule(ScheduleError::DelayTooLong(too_far(21_474_836))));
+  assert_eq!(failure.to_string(), too_far(21_474_836));
+}
+
+#[test]
+fn initialize_passes_on_the_failure_of_a_transition_handler() {
+  let mut world = World::new(false);
+  let failure = world.initialization_failure(|fsm| {
+    fsm.start_with(1, 0);
+    fsm.when(1, |_, _, _, _| Ok(None));
+    fsm.on_transition_with_view(|_, view, _, _| {
+      view.start_single_timer("far", Message::new("far"), OVER)?;
+      Ok(())
+    });
+  });
+  let FsmInitializationError::TransitionHandler(cause) = &failure else {
+    panic!("the handler failed, not {failure:?}");
+  };
+  assert_eq!(cause.downcast_ref(), Some(&ScheduleError::DelayTooLong(too_far(21_474_836))));
+}
+
+// `startTimer` throws out of the state function (`FSM.scala:596-605`): nothing
+// after the call runs, and the supervisor sees the refusal itself. With
+// `Resume` the machine that failed goes on.
+#[test]
+fn a_refused_timer_ends_the_state_function_with_the_schedule_error() {
+  for (event, refusal) in [
+    ("far-over", ScheduleError::DelayTooLong(too_far(21_474_836))),
+    ("far-over-delay", ScheduleError::DelayTooLong(too_far(21_474_836))),
+    ("far-over-rate", ScheduleError::DelayTooLong(too_far(21_474_836))),
+  ] {
+    let mut world = World::new(false);
+    let log = world.log.clone();
+    let props = Props::with_context(move |context| limit_machine(context, log.clone()));
+    let (actor, causes) = world.spawn_supervised(props, Directive::Resume);
+
+    world.send(&actor, event);
+    assert!(world.lines("after").is_empty(), "the state function went on after {event}");
+    let seen: Vec<_> =
+      causes.lock().unwrap().iter().map(|cause| cause.with_ref(ScheduleError::clone).ok().flatten()).collect();
+    assert_eq!(seen, [Some(refusal)], "{event}");
+
+    world.send(&actor, "ping");
+    assert_eq!(world.received("ping"), 1, "the machine takes the next event after {event}");
+    assert_eq!(world.lines("T "), ["T 1->1"], "{event} moved or restarted the machine");
+  }
+}
+
+// An exception in `handleTransition` leaves `makeTransition` before `gossip`
+// and before `currentState = nextState` (`FSM.scala:894-900`).
+#[test]
+fn a_refused_timer_in_a_transition_handler_ends_the_move() {
+  let mut world = World::new(false);
+  let log = world.log.clone();
+  let props = Props::with_context(move |context| {
+    let mut fsm = Fsm::new(context);
+    fsm.start_with(1u8, 0u32);
+    let seen = log.clone();
+    fsm.when(1, move |_, view, event, _| {
+      let is_move = event.downcast_ref() == Some(&"move");
+      seen.lock().unwrap().push(format!("in {}", view.state_name()));
+      Ok(Some(if is_move { FsmState::goto(2).replying("replied") } else { FsmState::stay() }))
+    });
+    fsm.when(2, |_, _, _, _| Ok(None));
+    fsm.on_transition_with_view(|_, view, _, _| {
+      view.start_single_timer("far", Message::new("far"), OVER)?;
+      Ok(())
+    });
+    let later = log.clone();
+    fsm.on_transition(move |_, from, to| later.lock().unwrap().push(format!("T {from}->{to}")));
+    fsm
+  });
+  let (actor, causes) = world.spawn_supervised(props, Directive::Resume);
+  let notices = world.log.clone();
+  let listener = world.system.function_ref("listener", move |_: Option<&ActorRef>, message: Message| {
+    if message.is::<Transition<u8>>() {
+      notices.lock().unwrap().push("notice".to_string());
+    }
+  });
+  actor.tell(SubscribeTransitionCallBack(listener), world.tester.clone());
+
+  world.send(&actor, "move");
+  assert_eq!(world.lines("tester"), ["tester replied"], "the replies go out before the handlers run");
+  assert!(world.lines("T ").is_empty(), "a later handler heard of the move");
+  assert!(world.lines("notice").is_empty(), "a listener heard of the move");
+  let refused = causes.lock().unwrap().iter().filter(|cause| cause.is::<ScheduleError>()).count();
+  assert_eq!(refused, 1);
+
+  world.send(&actor, "ping");
+  assert_eq!(world.lines("in "), ["in 1", "in 1"], "the machine stays in the state it was leaving");
 }

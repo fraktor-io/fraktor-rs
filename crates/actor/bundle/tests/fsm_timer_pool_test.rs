@@ -97,31 +97,31 @@ fn machine(context: &mut ActorContext<'_>, start: fn(&mut Fsm<u8, u32>), arrival
       arrivals.send(thread::current().id()).unwrap_or(());
       if *seen == 2 {
         view.cancel_timer("tick");
-        return Some(next.for_max(FsmTimeout::Infinite));
+        return Ok(Some(next.for_max(FsmTimeout::Infinite)));
       }
     }
-    Some(next)
+    Ok(Some(next))
   });
   start(&mut fsm);
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
 fn single(fsm: &mut Fsm<u8, u32>) {
-  fsm.start_single_timer("tick", Message::new(Tick), DELAY);
+  fsm.start_single_timer("tick", Message::new(Tick), DELAY).expect("the scheduler takes the timer");
 }
 
 fn fixed_delay(fsm: &mut Fsm<u8, u32>) {
-  fsm.start_timer_with_fixed_delay("tick", Message::new(Tick), DELAY);
+  fsm.start_timer_with_fixed_delay("tick", Message::new(Tick), DELAY).expect("the scheduler takes the timer");
 }
 
 fn fixed_rate(fsm: &mut Fsm<u8, u32>) {
-  fsm.start_timer_at_fixed_rate("tick", Message::new(Tick), DELAY);
+  fsm.start_timer_at_fixed_rate("tick", Message::new(Tick), DELAY).expect("the scheduler takes the timer");
 }
 
 /// The machine stays in its state, so the timeout starts again after each one.
 fn state_timeout(fsm: &mut Fsm<u8, u32>) {
-  fsm.when_with_state_timeout(0, Some(DELAY), |_, _, _, _| None);
+  fsm.when_with_state_timeout(0, Some(DELAY), |_, _, _, _| Ok(None));
 }
 
 fn machine_props(start: fn(&mut Fsm<u8, u32>)) -> (Props, Receiver<ThreadId>) {

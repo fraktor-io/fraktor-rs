@@ -205,20 +205,21 @@ fn machine(context: &mut ActorContext<'_>, start: i64, notes: &Shared) -> Fsm<i6
   for (state, timeout) in [(1, None), (2, Some(DEFAULT)), (3, Some(OVER_LIMIT))] {
     let notes = Arc::clone(notes);
     let receive =
-      move |_: &mut ActorContext<'_>, _: &FsmView<i64>, message: &Message, _: &i64| Some(react(&notes, message));
+      move |_: &mut ActorContext<'_>, _: &FsmView<i64>, message: &Message, _: &i64| Ok(Some(react(&notes, message)));
     fsm.when_with_state_timeout(state, timeout, receive);
   }
   // The shape before #448 moves the machine here on an event in state 9.
   let unhandled = Arc::clone(notes);
-  fsm.when_unhandled(move |_, _, message, _| Some(react(&unhandled, message)));
+  fsm.when_unhandled(move |_, _, message, _| Ok(Some(react(&unhandled, message))));
   let notes = Arc::clone(notes);
   fsm.on_transition_with_view(move |_, view, _, _| {
     let started = notes.lock().unwrap().starts.take();
     if let Some(name) = started {
-      view.start_single_timer(&name, Message::new(Named), NAMED);
+      view.start_single_timer(&name, Message::new(Named), NAMED)?;
     }
+    Ok(())
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

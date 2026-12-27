@@ -45,6 +45,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -298,11 +299,17 @@ struct FsmTarget {
   restarting: bool,
 }
 
-fn start_fsm_timer(view: &FsmView<TheState>, name: &str, message: Message, interval: Duration, repeat: bool) {
+fn start_fsm_timer(
+  view: &FsmView<TheState>,
+  name: &str,
+  message: Message,
+  interval: Duration,
+  repeat: bool,
+) -> Result<(), ScheduleError> {
   if repeat {
-    view.start_timer_with_fixed_delay(name, message, interval);
+    view.start_timer_with_fixed_delay(name, message, interval)
   } else {
-    view.start_single_timer(name, message, interval);
+    view.start_single_timer(name, message, interval)
   }
 }
 
@@ -316,9 +323,11 @@ impl FsmTarget {
     fsm.start_with(TheState, initial);
     // The original starts "T" in its constructor, before `initialize()`.
     if repeat {
-      fsm.start_timer_with_fixed_delay("T", Message::new(Tick(initial)), interval);
+      fsm
+        .start_timer_with_fixed_delay("T", Message::new(Tick(initial)), interval)
+        .expect("the scheduler takes the timer");
     } else {
-      fsm.start_single_timer("T", Message::new(Tick(initial)), interval);
+      fsm.start_single_timer("T", Message::new(Tick(initial)), interval).expect("the scheduler takes the timer");
     }
     let tock_monitor = monitor.clone();
     fsm.when(
@@ -326,26 +335,26 @@ impl FsmTarget {
       move |context: &mut ActorContext<'_>, view: &FsmView<TheState>, event: &Message, bump_count: &i32| {
         if let Some(Tick(n)) = event.downcast_ref::<Tick>() {
           context.tell(&tock_monitor, Event::Tock(*n));
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         } else if event.is::<Bump>() {
-          start_fsm_timer(view, "T", Message::new(Tick(bump_count + 1)), interval, repeat);
-          Some(FsmState::stay().using(bump_count + 1))
+          start_fsm_timer(view, "T", Message::new(Tick(bump_count + 1)), interval, repeat)?;
+          Ok(Some(FsmState::stay().using(bump_count + 1)))
         } else if event.is::<End>() {
-          Some(FsmState::stop())
+          Ok(Some(FsmState::stop()))
         } else if event.is::<Cancel>() {
           view.cancel_timer("T");
-          Some(FsmState::stay())
+          Ok(Some(FsmState::stay()))
         } else if event.is::<Throw>() {
           panic!("simulated exc");
         } else if event.is::<AutoReceive>() {
-          start_fsm_timer(view, "A", Message::new(PoisonPill), interval, repeat);
-          Some(FsmState::stay())
+          start_fsm_timer(view, "A", Message::new(PoisonPill), interval, repeat)?;
+          Ok(Some(FsmState::stay()))
         } else {
-          None
+          Ok(None)
         }
       },
     );
-    fsm.initialize(context);
+    fsm.initialize(context).expect("the machine enters its first state");
     Self { fsm, monitor, restarting: false }
   }
 }

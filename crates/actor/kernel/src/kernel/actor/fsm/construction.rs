@@ -20,9 +20,11 @@
 
 use core::time::Duration;
 
+use crate::kernel::actor::error::FsmInitializationError;
 use crate::kernel::actor::fsm::Fsm;
 use crate::kernel::actor::fsm::FsmState;
 use crate::kernel::actor::fsm::FsmTimerMode;
+use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::message::Message;
 
@@ -55,20 +57,26 @@ where
   /// send the replies of the last move again: a message belongs to the actor
   /// that received it.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `start_with` was not called, as Pekko throws
-  /// `IllegalStateException`, and when the scheduler refuses the timeout of
-  /// the state. In the recipe this fails the start of the actor.
-  pub fn initialize(&mut self, context: &mut ActorContext<'_>) {
+  /// Returns [`FsmInitializationError::NotStarted`] when
+  /// [`start_with`](Self::start_with) was not called, as Pekko throws
+  /// `IllegalStateException`, [`FsmInitializationError::Schedule`] when the
+  /// scheduler refuses the timeout of the state, and
+  /// [`FsmInitializationError::TransitionHandler`] when a transition handler
+  /// fails. A `pre_start` that passes the error on fails the start of the actor.
+  pub fn initialize(&mut self, context: &mut ActorContext<'_>) -> Result<(), FsmInitializationError> {
     let Some((state, _)) = &self.current else {
-      panic!("You must call `startWith` before calling `initialize`");
+      return Err(FsmInitializationError::NotStarted);
     };
     let mut current = if self.entry.silent { FsmState::stay() } else { FsmState::goto(state.clone()) };
     current.timeout = self.entry.timeout;
     current.stop_reason = self.stop_reason.clone();
     let sender = context.sender();
-    self.enter(context, current, sender).unwrap_or_else(|refusal| panic!("{refusal}"));
+    if self.make_transition(context, current, sender).map_err(FsmInitializationError::TransitionHandler)? {
+      self.arm_selected_timeout(context)?;
+    }
+    Ok(())
   }
 
   /// Starts a timer that delivers `message` to the machine once, after
@@ -86,14 +94,13 @@ where
   /// A timer outlives a constructor that fails after this call. Its message
   /// then goes to the dead letters.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when the scheduler refuses the timer, in the cases
+  /// Returns the scheduler's refusal of the timer, in the cases
   /// [`FsmView::start_single_timer`](crate::kernel::actor::fsm::FsmView::start_single_timer)
-  /// names. A refused start in the recipe fails the start of the actor, as an
-  /// exception in the original's constructor does.
-  pub fn start_single_timer(&mut self, name: &str, message: Message, delay: Duration) {
-    self.timers.get_mut().start(name, message, delay, FsmTimerMode::Single);
+  /// names.
+  pub fn start_single_timer(&mut self, name: &str, message: Message, delay: Duration) -> Result<(), ScheduleError> {
+    self.timers.get_mut().start(name, message, delay, FsmTimerMode::Single)
   }
 
   /// Starts a timer that delivers `message`, then again one `delay` after
@@ -102,12 +109,17 @@ where
   /// Mirrors `FSM.startTimerWithFixedDelay` (`FSM.scala:553`). See
   /// [`start_single_timer`](Self::start_single_timer) for what the call does.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `delay` is zero, and in the cases of
+  /// Returns the scheduler's refusal when `delay` is zero, and in the cases of
   /// [`start_single_timer`](Self::start_single_timer).
-  pub fn start_timer_with_fixed_delay(&mut self, name: &str, message: Message, delay: Duration) {
-    self.timers.get_mut().start(name, message, delay, FsmTimerMode::FixedDelay);
+  pub fn start_timer_with_fixed_delay(
+    &mut self,
+    name: &str,
+    message: Message,
+    delay: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.get_mut().start(name, message, delay, FsmTimerMode::FixedDelay)
   }
 
   /// Starts a timer that delivers `message` every `interval`, at a fixed
@@ -116,12 +128,17 @@ where
   /// Mirrors `FSM.startTimerAtFixedRate`. See
   /// [`start_single_timer`](Self::start_single_timer) for what the call does.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `interval` is zero, and in the cases of
+  /// Returns the scheduler's refusal when `interval` is zero, and in the cases of
   /// [`start_single_timer`](Self::start_single_timer).
-  pub fn start_timer_at_fixed_rate(&mut self, name: &str, message: Message, interval: Duration) {
-    self.timers.get_mut().start(name, message, interval, FsmTimerMode::FixedRate);
+  pub fn start_timer_at_fixed_rate(
+    &mut self,
+    name: &str,
+    message: Message,
+    interval: Duration,
+  ) -> Result<(), ScheduleError> {
+    self.timers.get_mut().start(name, message, interval, FsmTimerMode::FixedRate)
   }
 
   /// Cancels the timer running under `name`, if any, from outside a state

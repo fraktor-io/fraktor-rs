@@ -145,7 +145,7 @@ fn machine(context: &mut ActorContext<'_>, clock: &Arc<ManualClock>, on_transiti
       if let Some(cancel) = message.downcast_ref::<CancelLate>() {
         cancel.clone().fail(view, &clock);
       }
-      message.downcast_ref().map(|Goto(target)| FsmState::goto(*target).for_max(FsmTimeout::Infinite))
+      Ok(message.downcast_ref().map(|Goto(target)| FsmState::goto(*target).for_max(FsmTimeout::Infinite)))
     };
     fsm.when_with_state_timeout(state, timeout, receive);
   }
@@ -155,8 +155,9 @@ fn machine(context: &mut ActorContext<'_>, clock: &Arc<ManualClock>, on_transiti
     if let Some(cancel) = cancel {
       cancel.fail(view, &clock);
     }
+    Ok(())
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

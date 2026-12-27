@@ -63,18 +63,24 @@ fn machine(context: &mut ActorContext<'_>) -> Fsm<i32, i32> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, 0);
   fsm.when(0, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "tick" => Some(FsmState::goto(1)),
-      | _ => Some(FsmState::stay()),
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "tick" => Ok(Some(FsmState::goto(1))),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &i32| {
-    match *event.downcast_ref::<&'static str>()? {
-      | "tick" => Some(FsmState::goto(0)),
-      | _ => Some(FsmState::stay()),
+    let Some(&received) = event.downcast_ref::<&'static str>() else {
+      return Ok(None);
+    };
+    match received {
+      | "tick" => Ok(Some(FsmState::goto(0))),
+      | _ => Ok(Some(FsmState::stay())),
     }
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

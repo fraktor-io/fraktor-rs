@@ -273,12 +273,12 @@ fn the_schedulers_thread_does_not_put_a_message_in_a_mailbox() {
 fn machine(context: &mut ActorContext<'_>, named: bool) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(0, ());
-  let function = |_: &mut ActorContext<'_>, _: &FsmView<u8>, _: &Message, _: &()| Some(FsmState::stay());
+  let function = |_: &mut ActorContext<'_>, _: &FsmView<u8>, _: &Message, _: &()| Ok(Some(FsmState::stay()));
   fsm.when_with_state_timeout(0, (!named).then_some(DELAY), function);
   if named {
-    fsm.start_single_timer("late", Message::new(Late), DELAY);
+    fsm.start_single_timer("late", Message::new(Late), DELAY).expect("the scheduler takes the timer");
   }
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 

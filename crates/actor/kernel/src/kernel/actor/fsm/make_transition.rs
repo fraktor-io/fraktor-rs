@@ -32,7 +32,7 @@ use crate::kernel::actor::fsm::FsmStopReason;
 use crate::kernel::actor::fsm::FsmTimeout;
 use crate::kernel::actor::fsm::FsmView;
 use crate::kernel::actor::fsm::Transition;
-use crate::kernel::actor::scheduler::ScheduleError;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::ActorContext;
 
 /// A termination handler: hears why the machine stopped, with the state
@@ -159,14 +159,15 @@ where
   ///
   /// # Errors
   ///
-  /// Returns the scheduler's refusal of the state timer. The move stands.
+  /// Returns the error of [`make_transition`](Self::make_transition), and the
+  /// scheduler's refusal of the state timer. The move stands after a refusal.
   pub(super) fn enter(
     &mut self,
     context: &mut ActorContext<'_>,
     next: FsmState<S, D>,
     sender: ActorRef,
-  ) -> Result<(), ScheduleError> {
-    if self.make_transition(context, next, sender) {
+  ) -> Result<(), ActorError> {
+    if self.make_transition(context, next, sender)? {
       self.arm_selected_timeout(context)?;
     }
     Ok(())
@@ -185,14 +186,21 @@ where
   /// listeners are told, which is Pekko's order. Returns whether the move
   /// happened, which a caller that arms the state timer only for a move
   /// that took place needs to know.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of a transition handler. It ends the move where an
+  /// exception ends `makeTransition` (`FSM.scala:894-900`): the replies are
+  /// out, no later handler and no listener hears of the move, and the machine
+  /// keeps its state and data.
   pub(super) fn make_transition(
     &mut self,
     context: &mut ActorContext<'_>,
     next: FsmState<S, D>,
     sender: ActorRef,
-  ) -> bool {
+  ) -> Result<bool, ActorError> {
     let Some((current_state, current_data)) = self.current.as_ref() else {
-      return false;
+      return Ok(false);
     };
     let current_state = current_state.clone();
     let entry = StateEntry::of(&next);
@@ -203,7 +211,7 @@ where
     if !decision.moved {
       let reason = self.missing_state_reason(&next_state);
       self.terminate(context, FsmState::stay(), reason);
-      return false;
+      return Ok(false);
     }
     let self_ref = context.self_ref();
     for reply in replies {
@@ -217,7 +225,7 @@ where
           },
           | TransitionHandler::WithView(handler) => {
             let view = FsmView::new(self.listeners.len(), current_state.clone(), &self.timers);
-            handler(context, &view, &current_state, &next_state);
+            handler(context, &view, &current_state, &next_state)?;
           },
         }
       }
@@ -245,7 +253,7 @@ where
     if let (Some(handle), Some((state, data))) = (&self.handle, &self.current) {
       handle.write_snapshot(state, data);
     }
-    true
+    Ok(true)
   }
 
   fn notify_listeners(&mut self, context: &mut ActorContext<'_>, from: &S, to: &S) {

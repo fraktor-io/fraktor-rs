@@ -112,7 +112,7 @@ fn timer_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -122,12 +122,12 @@ fn timeout_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, String> {
   fsm.start_with(1, String::new());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, event: &Message, _data: &String| {
     if event.is::<StateTimeout>() {
-      return Some(FsmState::goto(2).using("timeout".to_string()));
+      return Ok(Some(FsmState::goto(2).using("timeout".to_string())));
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &String| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -136,12 +136,12 @@ fn failing_fsm(context: &mut ActorContext<'_>) -> Fsm<i32, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<i32>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.on_transition(|_context: &mut ActorContext<'_>, _from: &i32, _to: &i32| {
     panic!("the initial transition fails");
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -255,19 +255,19 @@ fn clock_machine(context: &mut ActorContext<'_>, log: Log, destination_default: 
       received.lock().unwrap().push(format!("recv {text}"));
       assert!(*text != "fail", "the state function fails");
     }
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when_with_state_timeout(
     2,
     destination_default,
     |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, data: &u32| {
-      Some(FsmState::stay().using(data + u32::from(event.is::<StateTimeout>())).for_max(FsmTimeout::Infinite))
+      Ok(Some(FsmState::stay().using(data + u32::from(event.is::<StateTimeout>())).for_max(FsmTimeout::Infinite)))
     },
   );
   fsm.on_transition(move |_context: &mut ActorContext<'_>, from: &u8, to: &u8| {
     log.lock().unwrap().push(format!("T {from}->{to}"));
   });
-  fsm.initialize(context);
+  fsm.initialize(context).expect("the machine enters its first state");
   fsm
 }
 
@@ -724,7 +724,7 @@ fn timeout_limit_uses_state_from_the_preceding_set_state() {
   let fsm = TestFsmRef::new(spec.system_mut(), |context| {
     let mut machine = Fsm::new(context);
     machine.start_with(NOWHERE, ());
-    machine.when(1, |_, _, _, _| Some(FsmState::stay()));
+    machine.when(1, |_, _, _, _| Ok(Some(FsmState::stay())));
     machine
   });
   fsm.set_state(Some(1), None, None);
@@ -765,9 +765,9 @@ fn set_state_after_a_self_stop_reports_termination() {
       if event.downcast_ref::<&str>() == Some(&"die") {
         ctx.stop(&ctx.self_ref());
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    machine.when(2, |_, _, _, _| Some(FsmState::stay()));
+    machine.when(2, |_, _, _, _| Ok(Some(FsmState::stay())));
     machine
   });
   fsm.tell("die", spec.system().dead_letters());
@@ -788,14 +788,15 @@ fn transition_timer(context: &mut ActorContext<'_>, deliveries: TimerDeliveries,
       if event.downcast_ref::<&str>() == Some(&"tick") {
         deliveries.lock().unwrap().push(ctx.sender());
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
   }
   machine.on_transition_with_view(move |_, view, from, to| {
     if (*from, *to) == (1, 2) {
-      view.start_single_timer("s", Message::new("tick"), Duration::from_secs(60));
+      view.start_single_timer("s", Message::new("tick"), Duration::from_secs(60))?;
       assert!(!fail, "boom after timer");
     }
+    Ok(())
   });
   machine
 }
@@ -955,10 +956,10 @@ fn set_state_preserves_data_from_the_preceding_message() {
     let mut machine = Fsm::new(context);
     machine.start_with(1, "");
     machine.when(1, |_, _, event, _| match event.downcast_ref::<&str>() {
-      | Some(&"go") => Some(FsmState::goto(2).using("go")),
-      | _ => None,
+      | Some(&"go") => Ok(Some(FsmState::goto(2).using("go"))),
+      | _ => Ok(None),
     });
-    machine.when(2, |_, _, _, _| Some(FsmState::stay()));
+    machine.when(2, |_, _, _, _| Ok(Some(FsmState::stay())));
     machine
   });
   fsm.tell("go", spec.system().dead_letters());
@@ -1174,7 +1175,7 @@ fn transition_stop_result_for(timeout: Option<Duration>, action: fn(&mut ActorCo
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
     let mut machine = timeout_fsm(context);
-    machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| None);
+    machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| Ok(None));
     machine.on_transition(move |ctx, from, to| {
       if (*from, *to) == (1, 2) {
         action(ctx);
@@ -1244,7 +1245,7 @@ fn set_state_after_self_stop_with_a_calling_thread_child_reports_termination() {
       if event.downcast_ref::<&str>() == Some(&"stop") {
         ctx.stop_and_reply_after_termination(ctx.sender(), "done");
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
     machine
   });
@@ -1276,16 +1277,17 @@ fn check_set_state_transition_timer_deadline_from_call_site(fail: bool) {
         if event.downcast_ref::<&str>() == Some(&"tick") {
           deliveries.lock().unwrap().push(ctx.sender());
         }
-        Some(FsmState::stay())
+        Ok(Some(FsmState::stay()))
       });
     }
     let clock = trans_clock.clone();
     machine.on_transition_with_view(move |_, view, from, to| {
       if (*from, *to) == (1, 2) {
-        view.start_single_timer("s", Message::new("tick"), Duration::from_millis(100));
+        view.start_single_timer("s", Message::new("tick"), Duration::from_millis(100))?;
         clock.advance(Duration::from_millis(60));
         assert!(!fail, "boom after timer");
       }
+      Ok(())
     });
     machine
   });
@@ -1364,14 +1366,14 @@ fn panicking_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
     if event.downcast_ref::<&str>() == Some(&"advance") {
-      return Some(FsmState::goto(2));
+      return Ok(Some(FsmState::goto(2)));
     }
     assert!(event.downcast_ref::<&str>() != Some(&"boom"), "fsm failure");
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, event: &Message, _data: &()| {
     assert!(event.downcast_ref::<&str>() != Some(&"boom"), "fsm failure");
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm
 }
@@ -1380,10 +1382,10 @@ fn self_stopping_transition_fsm(context: &mut ActorContext<'_>) -> Fsm<u8, ()> {
   let mut fsm = Fsm::new(context);
   fsm.start_with(1, ());
   fsm.when(1, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.when(2, |_context: &mut ActorContext<'_>, _view: &FsmView<u8>, _event: &Message, _data: &()| {
-    Some(FsmState::stay())
+    Ok(Some(FsmState::stay()))
   });
   fsm.on_transition(|ctx, from, to| {
     if (*from, *to) == (1, 2) {
@@ -1738,11 +1740,11 @@ fn stop_fsm_with_pending_state_timers() -> StoppedFsmStateTimers {
     machine.start_with(0u8, ());
     machine.when(0, |_, _, event, _| {
       if event.downcast_ref::<&str>() == Some(&"arm") {
-        return Some(FsmState::goto(1).for_max(FsmTimeout::After(Duration::from_millis(40))));
+        return Ok(Some(FsmState::goto(1).for_max(FsmTimeout::After(Duration::from_millis(40)))));
       }
-      Some(FsmState::stay())
+      Ok(Some(FsmState::stay()))
     });
-    machine.when(1, |_, _, _, _| Some(FsmState::stay()));
+    machine.when(1, |_, _, _, _| Ok(Some(FsmState::stay())));
     machine
   });
   let actor = fsm.actor_ref();
