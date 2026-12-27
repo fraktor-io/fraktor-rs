@@ -22740,6 +22740,33 @@
       "qnt_closure_hash": "3fb3713add11e69e8bf2ccfc4a9b0ddb112a2943c2a659de8af458b04abee7f9",
       "itf_json_hash": "acbd46adfe4d0001f9b337d2ea002de23a313f39c9ce49faf93b252d675367de"
     },
+    "pool_routee_refusal_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/pool_routee_refusal_boundary.qnt",
+      "trace": "itf-cache/traces/pool_routee_refusal_boundary/init.itf.json",
+      "kind": "run",
+      "main": "pool_routee_refusal_boundary",
+      "init": "init",
+      "seed": "0x3040",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "52b4def37ec423c3317c714c7f20b6235710003271be0fdee8ecffa334084063",
+      "itf_json_hash": "8ba7f661d11a0d3a29a321b3159d5b18af545662ce3fe38a83eae6f5f6aac41b"
+    },
+    "pool_routee_refusal_boundary/mutantStepRefusalUnwinds": {
+      "spec": "crates/actor/kernel/specs/boundary/pool_routee_refusal_boundary.qnt",
+      "trace": "itf-cache/traces/pool_routee_refusal_boundary/mutantStepRefusalUnwinds.itf.json",
+      "kind": "run",
+      "main": "pool_routee_refusal_boundary",
+      "init": "init",
+      "step": "mutantStepRefusalUnwinds",
+      "seed": "0x3040",
+      "max_samples": 60,
+      "max_steps": 7,
+      "mbt": true,
+      "qnt_closure_hash": "52b4def37ec423c3317c714c7f20b6235710003271be0fdee8ecffa334084063",
+      "itf_json_hash": "b6ecdea832f5708ec074b9410a1fb11a128d1f228768ad4751a5871705aecbb5"
+    },
     "pool_cell_watch_impl/handoverStep": {
       "spec": "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt",
       "trace": "itf-cache/traces/pool_cell_watch_impl/handoverStep.itf.json",

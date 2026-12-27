@@ -84,6 +84,7 @@ mod mailbox_place_test;
 mod non_user_guardian_failure_test;
 mod outside_watch_mbt_test;
 mod pool_drain_idle_mbt_test;
+mod pool_routee_refusal_mbt_test;
 mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
