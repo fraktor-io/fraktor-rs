@@ -466,7 +466,7 @@ pub(super) const SUITES: &[Suite] = &[
     args:   &[
       "--locked",
       "--manifest-path",
-      "tools/cluster-domain-replay/Cargo.toml",
+      "tools/actor-architecture/Cargo.toml",
       "--test",
       "quint_replays",
     ],
