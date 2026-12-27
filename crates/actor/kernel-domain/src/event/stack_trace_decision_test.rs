@@ -14,70 +14,59 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{format, string::ToString};
+use alloc::format;
 
 use super::StackTraceDecision;
 use crate::event::CausePayload;
 use crate::supervision::SupervisionFailureKind;
 
-const NO_STACK_TRACE: [&str; 5] =
-  ["NoCause", "ActorKilledException", "ActorKilledError", "DeathPactException", "AskTimeoutException"];
+const NO_STACK_TRACE: [&str; 4] = ["NoCause", "ActorKilledException", "DeathPactException", "AskTimeoutException"];
 
-fn is_no_stack_trace(cause: &str) -> bool {
-  StackTraceDecision::is_no_stack_trace(cause.as_bytes())
+fn is_no_stack_trace(name: &str) -> bool {
+  StackTraceDecision::is_no_stack_trace(name.as_bytes())
 }
 
 #[test]
-fn the_class_decides_whatever_its_module_and_the_text_after_it() {
+fn only_the_exact_name_of_a_no_stack_trace_leaves_the_trace_out() {
   for class in NO_STACK_TRACE {
-    for cause in [
-      class.to_string(),
-      format!("some::path::{class}"),
+    assert!(is_no_stack_trace(class), "{class}");
+    for name in [
+      format!("app::{class}"),
       format!("{class}: text"),
       format!("{class}::"),
-      format!("{class}(\"text\")"),
-      format!("m::{class} {{ field: 1 }}"),
-    ] {
-      assert!(is_no_stack_trace(&cause), "{cause}");
-    }
-  }
-}
-
-#[test]
-fn every_other_cause_has_a_stack_trace() {
-  for class in NO_STACK_TRACE {
-    for cause in [
       format!("My{class}"),
       format!("{class}2"),
-      format!("{class}\u{e9}"),
-      format!("{class}::Inner"),
-      format!("Boom({class})"),
-      format!(" {class}"),
       class.to_lowercase(),
-      class[1..].to_string(),
+      class[1..].into(),
     ] {
-      assert!(!is_no_stack_trace(&cause), "{cause}");
+      assert!(!is_no_stack_trace(&name), "{name}");
     }
   }
-  for cause in ["", ":", "::", "Boom", "&str", "alloc::string::String"] {
-    assert!(!is_no_stack_trace(cause), "{cause}");
+  for name in ["", "Boom", "&str", "ActorInitializationException", "PostRestartException"] {
+    assert!(!is_no_stack_trace(name), "{name}");
   }
 }
 
 #[test]
-fn a_recorded_type_name_decides_whatever_the_kind_and_the_value_are() {
-  for kind in [
-    SupervisionFailureKind::Initialization,
-    SupervisionFailureKind::Killed,
-    SupervisionFailureKind::DeathPact,
-    SupervisionFailureKind::MessageHandling,
-    SupervisionFailureKind::PostRestart,
-    SupervisionFailureKind::NonException,
+fn a_failure_that_the_actor_raised_is_told_by_its_value() {
+  for kind in [SupervisionFailureKind::MessageHandling, SupervisionFailureKind::NonException] {
+    for payload in [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout] {
+      assert!(StackTraceDecision::leaves_out(kind, payload));
+    }
+    assert!(!StackTraceDecision::leaves_out(kind, CausePayload::Other));
+  }
+}
+
+#[test]
+fn a_failure_that_the_kernel_raised_is_told_by_its_kind() {
+  for (kind, leaves_out) in [
+    (SupervisionFailureKind::Initialization, false),
+    (SupervisionFailureKind::PostRestart, false),
+    (SupervisionFailureKind::Killed, true),
+    (SupervisionFailureKind::DeathPact, true),
   ] {
     for payload in [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout, CausePayload::Other] {
-      assert!(!StackTraceDecision::leaves_out(Some(b"my::Boom"), kind, payload));
-      assert!(!StackTraceDecision::leaves_out(Some(b""), kind, payload));
-      assert!(StackTraceDecision::leaves_out(Some(b"my::AskTimeoutException"), kind, payload));
+      assert_eq!(StackTraceDecision::leaves_out(kind, payload), leaves_out);
     }
   }
 }

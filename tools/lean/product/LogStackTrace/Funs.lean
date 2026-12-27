@@ -86,240 +86,73 @@ def event.cause_class.CauseClass.is_no_stack_trace
   | event.cause_class.CauseClass.DeathPact => ok true
   | event.cause_class.CauseClass.AskTimeout => ok true
 
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 37:2-42:3
+    Visibility: public -/
+def event.stack_trace_decision.StackTraceDecision.leaves_out
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (payload : event.cause_payload.CausePayload) :
+  Result Bool
+  := do
+  let o ← event.cause_class.CauseClass.of_failure kind payload
+  match o with
+  | none => ok false
+  | some «class» => event.cause_class.CauseClass.is_no_stack_trace «class»
+
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop body 0:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
 @[rust_loop_body]
-def event.stack_trace_decision.StackTraceDecision.names_loop.body
-  (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
-  (index : Std.Usize) :
+def event.stack_trace_decision.StackTraceDecision.equal_loop.body
+  («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
-  let i := Slice.len «name»
+  let i := Slice.len other
   if index < i
   then
-    let i1 ← start + index
-    let i2 ← Slice.index_usize cause i1
-    let i3 ← Slice.index_usize «name» index
-    if i2 != i3
+    let i1 ← Slice.index_usize «name» index
+    let i2 ← Slice.index_usize other index
+    if i1 != i2
     then ok (done false)
     else let index1 ← index + 1#usize
          ok (cont index1)
   else ok (done true)
 
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::equal]: loop 0:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 65:4-72:3 -/
 @[rust_loop]
-def event.stack_trace_decision.StackTraceDecision.names_loop
-  (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
-  (index : Std.Usize) :
+def event.stack_trace_decision.StackTraceDecision.equal_loop
+  («name» : Slice Std.U8) (other : Slice Std.U8) (index : Std.Usize) :
   Result Bool
   := do
   loop
     (fun index1 =>
-      event.stack_trace_decision.StackTraceDecision.names_loop.body cause start
-      «name» index1)
+      event.stack_trace_decision.StackTraceDecision.equal_loop.body «name»
+      other index1)
     index
 
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 108:2-120:3 -/
-def event.stack_trace_decision.StackTraceDecision.names
-  (cause : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
-  («name» : Slice Std.U8) :
-  Result Bool
-  := do
-  let i ← «end» - start
-  let i1 := Slice.len «name»
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::equal]:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 60:2-72:3 -/
+def event.stack_trace_decision.StackTraceDecision.equal
+  («name» : Slice Std.U8) (other : Slice Std.U8) : Result Bool := do
+  let i := Slice.len «name»
+  let i1 := Slice.len other
   if i != i1
   then ok false
   else
-    event.stack_trace_decision.StackTraceDecision.names_loop cause start
-      «name» 0#usize
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
-@[rust_loop_body]
-def event.stack_trace_decision.StackTraceDecision.class_start_loop.body
-  (cause : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  if index > 0#usize
-  then
-    let i ← index - 1#usize
-    let i1 ← Slice.index_usize cause i
-    if i1 != 58#u8
-    then ok (cont i)
-    else ok (done index)
-  else ok (done index)
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
-@[rust_loop]
-def event.stack_trace_decision.StackTraceDecision.class_start_loop
-  (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 =>
-      event.stack_trace_decision.StackTraceDecision.class_start_loop.body cause
-      index1)
-    index
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 99:2-105:3 -/
-@[reducible]
-def event.stack_trace_decision.StackTraceDecision.class_start
-  (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
-  event.stack_trace_decision.StackTraceDecision.class_start_loop cause «end»
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
-@[rust_loop_body]
-def event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
-  (cause : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  if index > 0#usize
-  then
-    let i ← index - 1#usize
-    let i1 ← Slice.index_usize cause i
-    if i1 = 58#u8
-    then ok (cont i)
-    else ok (done index)
-  else ok (done index)
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
-@[rust_loop]
-def event.stack_trace_decision.StackTraceDecision.without_colons_loop
-  (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 =>
-      event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
-      cause index1)
-    index
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 90:2-96:3 -/
-@[reducible]
-def event.stack_trace_decision.StackTraceDecision.without_colons
-  (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
-  event.stack_trace_decision.StackTraceDecision.without_colons_loop cause
-    «end»
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_path_byte]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:2-78:3 -/
-def event.stack_trace_decision.StackTraceDecision.is_path_byte
-  (byte : Std.U8) : Result Bool := do
-  if byte >= 97#u8
-  then
-    if byte <= 122#u8
-    then ok true
-    else
-      if byte >= 65#u8
-      then
-        if byte <= 90#u8
-        then ok true
-        else
-          if byte >= 48#u8
-          then
-            if byte <= 58#u8
-            then ok true
-            else if byte = 95#u8
-                 then ok true
-                 else ok (byte >= 128#u8)
-          else if byte = 95#u8
-               then ok true
-               else ok (byte >= 128#u8)
-      else
-        if byte >= 48#u8
-        then
-          if byte <= 58#u8
-          then ok true
-          else if byte = 95#u8
-               then ok true
-               else ok (byte >= 128#u8)
-        else if byte = 95#u8
-             then ok true
-             else ok (byte >= 128#u8)
-  else
-    if byte >= 65#u8
-    then
-      if byte <= 90#u8
-      then ok true
-      else
-        if byte >= 48#u8
-        then
-          if byte <= 58#u8
-          then ok true
-          else if byte = 95#u8
-               then ok true
-               else ok (byte >= 128#u8)
-        else if byte = 95#u8
-             then ok true
-             else ok (byte >= 128#u8)
-    else
-      if byte >= 48#u8
-      then
-        if byte <= 58#u8
-        then ok true
-        else if byte = 95#u8
-             then ok true
-             else ok (byte >= 128#u8)
-      else if byte = 95#u8
-           then ok true
-           else ok (byte >= 128#u8)
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
-@[rust_loop_body]
-def event.stack_trace_decision.StackTraceDecision.path_end_loop.body
-  (cause : Slice Std.U8) (index : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i := Slice.len cause
-  if index < i
-  then
-    let i1 ← Slice.index_usize cause index
-    let b ← event.stack_trace_decision.StackTraceDecision.is_path_byte i1
-    if b
-    then let index1 ← index + 1#usize
-         ok (cont index1)
-    else ok (done index)
-  else ok (done index)
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
-@[rust_loop]
-def event.stack_trace_decision.StackTraceDecision.path_end_loop
-  (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun index1 =>
-      event.stack_trace_decision.StackTraceDecision.path_end_loop.body cause
-      index1)
-    index
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:2-87:3 -/
-@[reducible]
-def event.stack_trace_decision.StackTraceDecision.path_end
-  (cause : Slice Std.U8) : Result Std.Usize := do
-  event.stack_trace_decision.StackTraceDecision.path_end_loop cause 0#usize
+    event.stack_trace_decision.StackTraceDecision.equal_loop «name» other
+      0#usize
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 59:2-67:3
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 52:2-57:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
-  (cause : Slice Std.U8) : Result Bool := do
-  let i ← event.stack_trace_decision.StackTraceDecision.path_end cause
-  let «end» ←
-    event.stack_trace_decision.StackTraceDecision.without_colons cause i
-  let start ←
-    event.stack_trace_decision.StackTraceDecision.class_start cause «end»
+  («name» : Slice Std.U8) : Result Bool := do
   let s ←
     lift (Array.to_slice
       (Array.make 7#usize [
         78#u8, 111#u8, 67#u8, 97#u8, 117#u8, 115#u8, 101#u8
         ]))
-  let b ←
-    event.stack_trace_decision.StackTraceDecision.names cause start «end» s
+  let b ← event.stack_trace_decision.StackTraceDecision.equal «name» s
   if b
   then ok true
   else
@@ -330,64 +163,29 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
           101#u8, 100#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
           111#u8, 110#u8
           ]))
-    let b1 ←
-      event.stack_trace_decision.StackTraceDecision.names cause start «end»
-        s1
+    let b1 ← event.stack_trace_decision.StackTraceDecision.equal «name» s1
     if b1
     then ok true
     else
       let s2 ←
         lift (Array.to_slice
-          (Array.make 16#usize [
-            65#u8, 99#u8, 116#u8, 111#u8, 114#u8, 75#u8, 105#u8, 108#u8,
-            108#u8, 101#u8, 100#u8, 69#u8, 114#u8, 114#u8, 111#u8, 114#u8
+          (Array.make 18#usize [
+            68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8, 116#u8,
+            69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8, 111#u8,
+            110#u8
             ]))
       let b2 ←
-        event.stack_trace_decision.StackTraceDecision.names cause start «end»
-          s2
+        event.stack_trace_decision.StackTraceDecision.equal «name» s2
       if b2
       then ok true
       else
         let s3 ←
           lift (Array.to_slice
-            (Array.make 18#usize [
-              68#u8, 101#u8, 97#u8, 116#u8, 104#u8, 80#u8, 97#u8, 99#u8,
-              116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8, 105#u8,
-              111#u8, 110#u8
+            (Array.make 19#usize [
+              65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
+              117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
+              105#u8, 111#u8, 110#u8
               ]))
-        let b3 ←
-          event.stack_trace_decision.StackTraceDecision.names cause start
-            «end» s3
-        if b3
-        then ok true
-        else
-          let s4 ←
-            lift (Array.to_slice
-              (Array.make 19#usize [
-                65#u8, 115#u8, 107#u8, 84#u8, 105#u8, 109#u8, 101#u8, 111#u8,
-                117#u8, 116#u8, 69#u8, 120#u8, 99#u8, 101#u8, 112#u8, 116#u8,
-                105#u8, 111#u8, 110#u8
-                ]))
-          event.stack_trace_decision.StackTraceDecision.names cause start
-            «end» s4
-
-/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 40:2-48:3
-    Visibility: public -/
-def event.stack_trace_decision.StackTraceDecision.leaves_out
-  (type_name : Option (Slice Std.U8))
-  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
-  (payload : event.cause_payload.CausePayload) :
-  Result Bool
-  := do
-  match type_name with
-  | none =>
-    let o ← event.cause_class.CauseClass.of_failure kind payload
-    match o with
-    | none => ok false
-    | some «class» =>
-      event.cause_class.CauseClass.is_no_stack_trace «class»
-  | some «name» =>
-    event.stack_trace_decision.StackTraceDecision.is_no_stack_trace «name»
+        event.stack_trace_decision.StackTraceDecision.equal «name» s3
 
 end fraktor_actor_kernel_domain

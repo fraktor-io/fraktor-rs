@@ -536,7 +536,7 @@ inductive event.notification_sequence.NotificationSequence where
 | Blocked : event.notification_sequence.NotificationSequence
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 30:0-30:30
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:0-29:30
     Visibility: public -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision := Unit

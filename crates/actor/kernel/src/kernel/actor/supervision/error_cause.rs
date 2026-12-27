@@ -118,9 +118,13 @@ impl ErrorCause {
   }
 
   /// Returns the cause that `value` has of its own, which is the `getCause` of an
-  /// `ActorInitializationException` (`Actor.scala:198-199`) or an
-  /// `AskTimeoutException` (`AskSupport.scala:39-42`).
+  /// `ActorInitializationException` (`Actor.scala:198-199`), of an
+  /// `AskTimeoutException` (`AskSupport.scala:39-42`), or of the failure that an
+  /// [`ActorError`] is.
   pub(crate) fn own_cause(value: &dyn Any) -> Option<&ActorError> {
+    if let Some(error) = value.downcast_ref::<ActorError>() {
+      return error.cause();
+    }
     match value.downcast_ref::<ActorInitializationError>() {
       | Some(error) => error.cause(),
       | None => value.downcast_ref::<AskTimeoutException>()?.cause(),

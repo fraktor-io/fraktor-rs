@@ -31,7 +31,7 @@ fn a_kind_that_pekko_raises_as_one_exception_decides_whatever_the_value_is() {
   ] {
     for payload in PAYLOADS {
       assert_eq!(CauseClass::of_failure(kind, payload).map(CauseClass::name), Some(name));
-      assert_eq!(StackTraceDecision::leaves_out(None, kind, payload), no_stack_trace, "{name}");
+      assert_eq!(StackTraceDecision::leaves_out(kind, payload), no_stack_trace, "{name}");
     }
   }
 }
@@ -46,7 +46,7 @@ fn the_value_decides_for_a_failure_that_the_actor_raised_itself() {
       None,
     ]) {
       assert_eq!(CauseClass::of_failure(kind, payload).map(CauseClass::name), name);
-      assert_eq!(StackTraceDecision::leaves_out(None, kind, payload), name.is_some(), "{name:?}");
+      assert_eq!(StackTraceDecision::leaves_out(kind, payload), name.is_some(), "{name:?}");
     }
   }
 }

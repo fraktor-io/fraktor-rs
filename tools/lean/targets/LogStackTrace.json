@@ -13,7 +13,7 @@
   "axioms_file": "product/LogStackTrace/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
-    "start_from": "crate::event::stack_trace_decision::StackTraceDecision::leaves_out,crate::event::cause_class::CauseClass::name",
+    "start_from": "crate::event::stack_trace_decision::StackTraceDecision::leaves_out,crate::event::stack_trace_decision::StackTraceDecision::is_no_stack_trace,crate::event::cause_class::CauseClass::name",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

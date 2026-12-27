@@ -29,6 +29,7 @@
 // failure message names the seed and the case.
 
 use std::{
+  any,
   cell::RefCell,
   collections::BTreeMap,
   fmt,
@@ -40,7 +41,10 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    logging::{std_out::StdOutLogger, Debug, Error, Info, LogEvent, LogLevel, LogMarker, Mdc, MdcValue, Warning},
+    logging::{
+      std_out::StdOutLogger, Debug, Error, Info, LogClass, LogEvent, LogLevel, LogMarker, LogPublisher, Mdc, MdcValue,
+      Warning,
+    },
     supervision::{ActorError, FailureCause, FailureKind, SupervisorStrategy},
     Actor, ActorContext, Kill, Props,
   },
@@ -425,16 +429,56 @@ fn std_out_logger_prints_the_stack_trace_of_an_error_cause() {
 
 // Pekko's `ActorKilledException` (Actor.scala:177), `DeathPactException`
 // (Actor.scala:281-284) and `AskTimeoutException` (AskSupport.scala:39) are
-// `NoStackTrace`: one line, under the short and under the full type name.
+// `NoStackTrace`: one line. A type of an application with the same last segment is not.
 #[test]
 fn std_out_logger_prints_no_stack_trace_for_a_no_stack_trace_cause() {
-  for name in ["ActorKilledException", "DeathPactException", "some::path::AskTimeoutException"] {
+  for name in
+    ["ActorKilledException", "DeathPactException", "AskTimeoutException", any::type_name::<AskTimeoutException>()]
+  {
     let logger = Capture::default();
     logger.print(&raise_a_cause(name));
     let printed = logger.lines.borrow().concat();
     assert!(printed.ends_with(&format!(" message ({name})")), "{printed}");
     assert_eq!(printed.lines().count(), 1, "{printed}");
   }
+}
+
+/// An application's own error whose name and `Debug` text are those of a
+/// `NoStackTrace` of Pekko.
+mod app {
+  use std::fmt;
+
+  pub struct AskTimeoutException;
+
+  impl fmt::Debug for AskTimeoutException {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+      formatter.write_str("AskTimeoutException: failed")
+    }
+  }
+
+  impl fmt::Display for AskTimeoutException {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+      formatter.write_str("failed")
+    }
+  }
+}
+
+/// Returns the event that `LogPublisher::error` publishes for `cause`.
+fn published<C: fmt::Debug + fmt::Display + Send + Sync + 'static>(cause: C) -> Error {
+  let mut system = ActorSystem::new("PublishedCause", Arc::new(ChannelBoundary::new()));
+  let seen: Arc<Mutex<Vec<Error>>> = Arc::default();
+  let sink = Arc::clone(&seen);
+  let listener = system.function_ref("errors", move |_sender: Option<&ActorRef>, message: Message| {
+    if let Some(error) = message.downcast_ref::<Error>() {
+      sink.lock().unwrap().push(error.clone());
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<Error>());
+  let log = LogPublisher::new(&system.event_stream(), "source", LogClass::new(0));
+  log.error::<_, &str>(Arc::new(cause), "message", &[]);
+  system.run_until_idle();
+  let event = seen.lock().unwrap().pop().expect("the error is published");
+  event
 }
 
 /// Prints `event`, and returns the text with its `Caused by: ` lines.
@@ -469,16 +513,7 @@ fn std_out_logger_prints_every_nested_cause_after_the_frames() {
 // `NoStackTrace`, also when it has a cause (Logging.scala:1167).
 #[test]
 fn std_out_logger_prints_no_nested_cause_for_a_no_stack_trace_cause() {
-  #[derive(Debug)]
-  struct AskTimeoutException;
-
-  impl fmt::Display for AskTimeoutException {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-      formatter.write_str("timed out")
-    }
-  }
-
-  let error = ActorError::custom(AskTimeoutException).with_cause(ActorError::custom("root cause"));
+  let error = ActorError::custom(AskTimeoutException::new("timed out")).with_cause(ActorError::custom("root cause"));
   let cause = FailureCause::from_actor_error(error);
 
   let (printed, _) = print_with_causes(&Error::with_failure_cause(&cause, "source".to_owned(), 0, "message"));
@@ -692,4 +727,38 @@ fn std_out_logger_tells_a_failure_of_the_runtime_by_its_value_and_not_by_its_tex
     let (event, printed) = print_failure_cause(&causes[0]);
     assert_eq!(event.cause_stack_trace().is_some(), has_stack_trace, "{printed}");
   }
+}
+
+// `stackTraceFor` tests the class of the cause (Logging.scala:1165-1174). An
+// application's error that only shares the name of a `NoStackTrace` is another
+// class, whatever its `Debug` text is.
+#[test]
+fn std_out_logger_prints_the_stack_trace_of_an_application_error_named_like_a_no_stack_trace() {
+  let failure = FailureCause::from_actor_error(ActorError::custom(app::AskTimeoutException));
+  for event in [
+    raise_a_cause(any::type_name::<app::AskTimeoutException>()),
+    Error::with_cause(app::AskTimeoutException, "source".to_owned(), 0, "message"),
+    Error::with_failure_cause(&failure, "source".to_owned(), 0, "message"),
+    published(app::AskTimeoutException),
+    published(ActorError::custom(app::AskTimeoutException)),
+  ] {
+    let (printed, _) = print_with_causes(&event);
+    assert!(event.cause_stack_trace().is_some(), "{printed}");
+    assert!(printed.lines().count() > 2, "{printed}");
+  }
+  for event in [
+    Error::with_cause(AskTimeoutException::new("timed out"), "source".to_owned(), 0, "message"),
+    published(AskTimeoutException::new("timed out")),
+    published(ActorError::custom(AskTimeoutException::new("timed out"))),
+  ] {
+    assert!(event.cause_stack_trace().is_none(), "{:?}", event.cause_name());
+  }
+}
+
+// `printStackTrace` follows `getCause`, also for a shared `ActorError`.
+#[test]
+fn std_out_logger_prints_the_nested_causes_of_a_shared_actor_error() {
+  let middle = ActorError::custom(String::from("middle cause")).with_cause(ActorError::custom("root cause"));
+  let (printed, causes) = print_with_causes(&published(ActorError::custom("outer cause").with_cause(middle)));
+  assert_eq!(causes, ["Caused by: alloc::string::String: middle cause", "Caused by: &str: root cause"], "{printed}");
 }
