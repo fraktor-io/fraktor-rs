@@ -93,7 +93,9 @@ pub trait ExecutionHost: Send + Sync {
   }
 
   /// Makes a signal for one blocking wait to sleep on, which the wait's own
-  /// wake raises. `None` when the host cannot block a caller.
+  /// wake raises. `None` when the host cannot block a caller; a caller with a
+  /// [`WakeSignal::wait_timeout`] to make then reports
+  /// [`CannotBlock`](crate::timed_wait::CannotBlock) itself.
   ///
   /// It is a `Box`, not an `Arc`, so that the port builds on targets without
   /// atomic pointers; the wait shares it as it needs.

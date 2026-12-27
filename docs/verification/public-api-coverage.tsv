@@ -2480,6 +2480,7 @@ pub enum fraktor_actor_port::scheduler::TickOutcome	gap-ports
 pub enum fraktor_actor_port::shutdown_hook::ShutdownHookError	coordinated-shutdown-hooks
 pub enum fraktor_actor_port::supervision::RunOutcome	gap-ports
 pub enum fraktor_actor_port::sync::AcquireRefusal	raw-lock-take-release
+pub enum fraktor_actor_port::timed_wait::WaitOutcome	std-timed-wait
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed::behavior::error::BehaviorProtocolError	data-value
@@ -4632,6 +4633,7 @@ pub fn fraktor_actor_port::Transport::poll_within(&self, max: Duration) -> Optio
 pub fn fraktor_actor_port::Transport::post(&self, item: E)	gap-ports
 pub fn fraktor_actor_port::WakeSignal::notify(&self)	gap-ports
 pub fn fraktor_actor_port::WakeSignal::wait(&self, max: Duration) -> bool	gap-ports
+pub fn fraktor_actor_port::WakeSignal::wait_timeout(&self, _limit: Duration) -> Result<WaitOutcome, CannotBlock>	std-timed-wait
 pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeSignal>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
@@ -8996,6 +8998,8 @@ pub fraktor_actor_port::supervision::RunOutcome::Completed	gap-ports
 pub fraktor_actor_port::supervision::RunOutcome::Failed { message: Option<String>, cause_type: &'static str, payload: Option<Box<dyn Any + Send>> }	gap-ports
 pub fraktor_actor_port::sync::AcquireRefusal::Held	raw-lock-take-release
 pub fraktor_actor_port::sync::AcquireRefusal::SectionsOnly	raw-lock-take-release
+pub fraktor_actor_port::timed_wait::WaitOutcome::Signaled	std-timed-wait
+pub fraktor_actor_port::timed_wait::WaitOutcome::TimedOut	std-timed-wait
 pub fraktor_actor_typed::behavior::PartialReceive::Handled(Behavior<T>)	data-value
 pub fraktor_actor_typed::behavior::PartialReceive::Unhandled(T)	data-value
 pub fraktor_actor_typed::behavior::Signal::ChildFailed(ChildFailed)	gap-typed-runtime
@@ -10852,6 +10856,7 @@ pub mod fraktor_actor_port::shutdown_hook	namespace
 pub mod fraktor_actor_port::supervision	namespace
 pub mod fraktor_actor_port::sync	namespace
 pub mod fraktor_actor_port::thread	namespace
+pub mod fraktor_actor_port::timed_wait	namespace
 pub mod fraktor_actor_typed::actor_ref	namespace
 pub mod fraktor_actor_typed::actor_system	namespace
 pub mod fraktor_actor_typed::adapter	namespace
@@ -11521,6 +11526,7 @@ pub struct fraktor_actor_port::executor::ExecutorSettings	data-value
 pub struct fraktor_actor_port::shutdown_hook::ShutdownHookId	coordinated-shutdown-hooks
 pub struct fraktor_actor_port::thread::NewThread	thread-names
 pub struct fraktor_actor_port::thread::NoThread	thread-names
+pub struct fraktor_actor_port::timed_wait::CannotBlock	std-timed-wait
 pub struct fraktor_actor_typed::actor_ref::ActorRef<T>	gap-typed-runtime
 pub struct fraktor_actor_typed::actor_ref::ActorRefResolver	typed-actor-ref-resolver
 pub struct fraktor_actor_typed::actor_system::ActorSystem<T: 'static>	gap-typed-runtime

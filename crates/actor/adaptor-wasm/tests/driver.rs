@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{define_execution_host, timed_wait::CannotBlock, ExecutionHost, PanicPayload, WakeSignal};
 use support::FakeHost;
 
 struct TestExecutionHost;
@@ -139,6 +139,16 @@ impl Actor for Ticker {
     }
     Ok(())
   }
+}
+
+#[test]
+fn a_timed_wait_is_refused_on_the_only_context() {
+  let signal = HostWakeSignal::new(Arc::new(FakeHost::default()));
+  signal.notify();
+
+  assert_eq!(signal.wait_timeout(Duration::MAX), Err(CannotBlock));
+  assert!(signal.wait(Duration::ZERO), "the refused wait leaves the signal raised");
+  assert!(WasmExecutionHost.new_wait_signal().is_none(), "the host offers no signal to block on");
 }
 
 #[test]

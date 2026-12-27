@@ -4696,6 +4696,15 @@
     ],
     "scope": "ThreadPoolExecutorFactory::new and with_config read back their threads, and default_blocking_io_dispatcher has 16. create makes a pool as the factory is configured, and create_pinned one whose only thread stays. create_with_settings takes the fixed-pool-size, the core-pool-size bounds, the keep-alive-time, and the allow-core-timeout of a dispatcher's section, key by key, then those of the fallback section, then the factory's, and refuses a fixed size of 0 and a core that times out after less than a millisecond. A ForkJoinExecutorFactory does the same when the section names the thread-pool-executor. The std-thread-pool-factory MBT replays these on real pools: it counts the threads that run tasks at the same time, and watches whether the idle ones end."
   },
+  "std-timed-wait": {
+    "mbt": [
+      "std-timed-wait"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/interface/std_timed_wait_contract.qnt#invariant"
+    ],
+    "scope": "WakeSignal::wait_timeout ends with WaitOutcome::Signaled when the signal is raised before the limit, also by a task of the same one-worker fork-join pool, and with WaitOutcome::TimedOut otherwise. A raise before the wait is kept for one wait. A signal that keeps the default method returns CannotBlock at once. The std-timed-wait MBT replays these steps on the signal of StdExecutionHost, a real ForkJoinExecutor, and a signal with the default method, and rejects a starved task, a timeout answered as a signal, a raise taken twice, and a refusal answered as a timeout. TokioSignal, EmbassyWakeSignal, and HostWakeSignal are covered by tests only."
+  },
   "stored-value": {
     "exclude": "pure-dto-accessor",
     "reason": "\u4fdd\u5b58\u3057\u305f\u5024\u3092\u305d\u306e\u307e\u307e\u8fd4\u3059 getter\u3002\u59d4\u8b72\u5148\u306e getter \u3092\u542b\u3080\u3002\u5024\u3092\u6c7a\u3081\u308b\u30b3\u30f3\u30b9\u30c8\u30e9\u30af\u30bf\u3068\u72b6\u614b\u3092\u66f4\u65b0\u3059\u308b\u64cd\u4f5c\u306f\u500b\u5225\u306e\u53f0\u5e33\u884c\u3067\u6271\u3046\u3002"

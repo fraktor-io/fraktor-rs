@@ -51,6 +51,7 @@ pub mod supervision;
 pub mod sync;
 mod task_spawner;
 pub mod thread;
+pub mod timed_wait;
 mod transport;
 mod wake_signal;
 mod wake_signal_factory;
