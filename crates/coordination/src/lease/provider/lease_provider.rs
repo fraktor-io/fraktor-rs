@@ -94,7 +94,12 @@ impl LeaseProvider {
     loop {
       let slot = self.slot(&key);
       let answer = slot.get_or_create(|| self.make_lease(&key));
-      if matches!(answer, None | Some(Err(_))) {
+      let retired = match &answer {
+        // The slot is still in use: a caller further up this stack makes the lease.
+        | Some(Ok(_) | Err(LeaseProviderError::RecursiveLookup)) => false,
+        | Some(Err(_)) | None => true,
+      };
+      if retired {
         self.remove(&key, &slot);
       }
       if let Some(answer) = answer {
