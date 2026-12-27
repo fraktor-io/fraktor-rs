@@ -69,6 +69,10 @@ impl<'a> LockedSwitch<'a> {
   /// Switches the switch on and runs `action`, if it was off, without
   /// entering the monitor again. If the action returns `Err` or panics, the
   /// state is reverted while the caller still holds the monitor.
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of `action`, after the state is reverted.
   pub fn switch_on_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
     self.switch.transcend(false, action)
   }
@@ -76,6 +80,10 @@ impl<'a> LockedSwitch<'a> {
   /// Switches the switch off and runs `action`, if it was on, without
   /// entering the monitor again. The mirror of
   /// [`LockedSwitch::switch_on_with`].
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of `action`, after the state is reverted.
   pub fn switch_off_with<E>(&self, action: impl FnOnce() -> Result<(), E>) -> Result<bool, E> {
     self.switch.transcend(true, action)
   }

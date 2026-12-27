@@ -64,6 +64,11 @@ impl ConfigurationError {
   /// [`Error::with_cause_ref`](crate::kernel::actor::logging::Error::with_cause_ref):
   /// `Ok(None)` for no value or a value of another type, `Err(CauseReadBusy)`
   /// while another call holds the value, and `Ok(Some(r))` otherwise.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`CauseReadBusy`] when the value has type `T` and another call
+  /// holds it.
   pub fn with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
     match &self.thrown {
       | Some(thrown) => thrown.with_ref::<T, R>(f),

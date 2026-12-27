@@ -43,6 +43,13 @@ impl StatusAskFuture {
   /// Waits for the reply up to the given limit and returns its success value or failure.
   ///
   /// The underlying ask tracks its own deadline separately from this wait.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`StatusAskError::Ask`] when the ask fails or `max` elapses first,
+  /// [`StatusAskError::Reply`] with the error of a failed status reply, and
+  /// [`StatusAskError::UnexpectedReply`] when the reply is not a
+  /// [`StatusReply`].
   #[cfg(feature = "blocking-api")]
   pub fn try_await_result(&self, max: Duration) -> Result<Message, StatusAskError> {
     status_result(self.ask.try_await_result(max).map_err(StatusAskError::Ask)?)

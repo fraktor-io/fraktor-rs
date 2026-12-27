@@ -52,6 +52,11 @@ pub trait ExtensionId: Any + Send + Sync {
   /// through [`fail_on_creation_access`](Self::fail_on_creation_access).
   /// A panic propagates to the caller and leaves the id marked as being
   /// created. Pekko keeps the thrown exception and rethrows it.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ExtensionError`] with which the creation fails. The system
+  /// keeps it for later requests.
   fn create_extension(&self, system: &mut ActorSystem) -> Result<Self::Ext, ExtensionError>;
 
   /// Tells this id apart from others of its type.

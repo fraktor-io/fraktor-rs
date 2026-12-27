@@ -522,6 +522,11 @@ impl DispatchSettings {
   /// `Mailboxes.lookupConfigurator` makes `BoundedMailbox(N, Duration.Zero)`
   /// from the name alone (`Mailboxes.scala:220-226`). A name whose capacity is
   /// not a positive `i32` is undefined.
+  ///
+  /// # Errors
+  ///
+  /// Never returns an error at present: each [`DispatchResolutionError`]
+  /// describes an alias, and mailboxes do not follow aliases.
   pub fn resolve_mailbox(&self, name: &str) -> Result<Option<MailboxDefinition>, DispatchResolutionError> {
     if let Some(capacity) = Self::bounded_capacity(name) {
       return Ok(Some(MailboxDefinition::new(Some(capacity), None).with_push_timeout(PushTimeout::ZERO)));

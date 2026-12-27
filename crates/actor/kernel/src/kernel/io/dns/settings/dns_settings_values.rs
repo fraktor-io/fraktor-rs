@@ -67,6 +67,13 @@ impl DnsSettingsValues {
   /// this port checks it last, after the other failures. The `resolv.conf` is
   /// read at most once, as the original's `lazy val resolvConf` does, and only
   /// when the search domains or `ndots` are `default`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`DnsSettingsError`] when a name server address does not parse, an
+  /// explicit name server list is empty, the host names no default name server,
+  /// a cache TTL is not positive, an explicit `ndots` is negative, or the ID
+  /// generator policy is not recognized.
   pub fn new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError> {
     let name_servers = config.nameservers().resolve(|| host.name_servers())?;
     let resolve_timeout = config.resolve_timeout();

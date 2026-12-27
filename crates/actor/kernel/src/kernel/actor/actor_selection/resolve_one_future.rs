@@ -59,6 +59,8 @@ impl ResolveOneFuture {
 
   /// Waits up to `max` for the resolved [`ActorRef`].
   ///
+  /// # Errors
+  ///
   /// Returns [`ResolveOneError::NotFound`] when no actor matches, the reply is
   /// not a positive [`ActorIdentity`], the resolve timeout expires, or `max`
   /// elapses, and [`ResolveOneError::Refused`] when the identification could

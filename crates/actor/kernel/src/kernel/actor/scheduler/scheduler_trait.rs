@@ -41,6 +41,12 @@ mod tests;
 /// (`ManualTime.scala:45-48`).
 pub trait Scheduler: Any + Send + Sync {
   /// Schedules `task` to run once after `delay`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ScheduleError::DelayTooLong`] when `delay` exceeds the range of
+  /// the scheduler, and [`ScheduleError::SchedulerShutDown`] once the scheduler
+  /// has shut down.
   fn schedule_once(
     &self,
     delay: Duration,
@@ -54,6 +60,13 @@ pub trait Scheduler: Any + Send + Sync {
   /// [`SchedulerTask::run`], and a round that returns [`RepeatControl::Stop`](super::RepeatControl::Stop)
   /// is the last one: no further round is scheduled. The message helpers rely
   /// on this to stop once `receiver` terminates.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ScheduleError::InvalidPeriod`] when `delay` is zero. Returns
+  /// [`ScheduleError::DelayTooLong`] when `initial_delay` or `delay` exceeds
+  /// the range of the scheduler, and [`ScheduleError::SchedulerShutDown`] once
+  /// the scheduler has shut down.
   fn schedule_with_fixed_delay(
     &self,
     initial_delay: Duration,
@@ -68,6 +81,13 @@ pub trait Scheduler: Any + Send + Sync {
   /// [`SchedulerTask::run`], and a round that returns [`RepeatControl::Stop`](super::RepeatControl::Stop)
   /// is the last one: no further round is scheduled. The message helpers rely
   /// on this to stop once `receiver` terminates.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ScheduleError::InvalidPeriod`] when `interval` is zero. Returns
+  /// [`ScheduleError::DelayTooLong`] when `initial_delay` or `interval` exceeds
+  /// the range of the scheduler, and [`ScheduleError::SchedulerShutDown`] once
+  /// the scheduler has shut down.
   fn schedule_at_fixed_rate(
     &self,
     initial_delay: Duration,
@@ -77,6 +97,10 @@ pub trait Scheduler: Any + Send + Sync {
   ) -> Result<Arc<dyn Cancellable>, ScheduleError>;
 
   /// Schedules `message` to be sent once to `receiver` after `delay`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of [`schedule_once`](Self::schedule_once).
   fn schedule_once_message(
     &self,
     delay: Duration,
@@ -93,6 +117,11 @@ pub trait Scheduler: Any + Send + Sync {
 
   /// Schedules `message` to be sent repeatedly to `receiver` with a fixed
   /// `delay` between sends, stopping automatically once `receiver` terminates.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of
+  /// [`schedule_with_fixed_delay`](Self::schedule_with_fixed_delay).
   fn schedule_with_fixed_delay_message(
     &self,
     initial_delay: Duration,
@@ -108,6 +137,11 @@ pub trait Scheduler: Any + Send + Sync {
 
   /// Schedules `message` to be sent repeatedly to `receiver` at a fixed
   /// `interval`, stopping automatically once `receiver` terminates.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ScheduleError`] of
+  /// [`schedule_at_fixed_rate`](Self::schedule_at_fixed_rate).
   fn schedule_at_fixed_rate_message(
     &self,
     initial_delay: Duration,

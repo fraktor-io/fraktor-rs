@@ -148,6 +148,12 @@ impl ActorPath {
   }
 
   /// Validates a path element and returns an error message when it is illegal.
+  ///
+  /// # Errors
+  ///
+  /// Returns the message when `element` is empty, starts with `$`, or contains
+  /// a character that a path element does not allow, such as a `%` without two
+  /// hexadecimal digits after it.
   pub fn validate_path_element(element: &str) -> Result<(), String> {
     match find_invalid_path_element_char_position(element) {
       | PathCode::Valid => Ok(()),
@@ -168,6 +174,12 @@ impl ActorPath {
   /// `Deployer.deploy` calls with the deployment's path: the message
   /// names the full path after the element. The empty message keeps
   /// the original's trailing space before the path part.
+  ///
+  /// # Errors
+  ///
+  /// Returns the message, which names `full_path`, when `element` is empty,
+  /// starts with `$`, or contains a character that a path element does not
+  /// allow, such as a `%` without two hexadecimal digits after it.
   pub fn validate_path_element_in_path(element: &str, full_path: &str) -> Result<(), String> {
     match find_invalid_path_element_char_position(element) {
       | PathCode::Valid => Ok(()),

@@ -101,6 +101,11 @@ pub fn calculate_delay(
 ///
 /// The first attempt starts on the first poll. Both errors from the attempt
 /// factory and failed attempt futures count as failures.
+///
+/// # Errors
+///
+/// Returns the error of the last attempt when that attempt and every retry
+/// before it failed.
 pub async fn retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E>
 where
   F: Future<Output = Result<T, E>>,
@@ -118,6 +123,11 @@ where
 /// The wait callback receives the retry number starting at one. The next
 /// attempt starts after its wait future completes. Return [`ready(())`](ready)
 /// for immediate retries. Dropping the retry drops the active attempt or wait.
+///
+/// # Errors
+///
+/// Returns the error of the latest attempt when `should_retry` declines it or
+/// no further attempt is allowed.
 pub async fn retry_with<T, E, F, W>(
   mut attempt: impl FnMut() -> Result<F, E>,
   additional_attempts: usize,

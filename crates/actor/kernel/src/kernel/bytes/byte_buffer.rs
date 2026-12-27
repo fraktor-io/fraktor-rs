@@ -71,6 +71,11 @@ impl ByteBuffer {
   }
 
   /// Writes a slice at the cursor and advances it on success.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Overflow`] when `bytes` is longer than the
+  /// space that remains before the limit. Nothing is written then.
   pub fn put_slice(&mut self, bytes: &[u8]) -> Result<(), ByteBufferError> {
     if bytes.len() > self.remaining() {
       return Err(ByteBufferError::Overflow);
@@ -89,17 +94,32 @@ impl ByteBuffer {
   }
 
   /// Writes one byte at the cursor.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Overflow`] when no byte remains before the
+  /// limit.
   pub fn put_u8(&mut self, value: u8) -> Result<(), ByteBufferError> {
     self.put_slice(&[value])
   }
 
   /// Reads one byte at the cursor.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Underflow`] when no byte remains before the
+  /// limit.
   pub fn get_u8(&mut self) -> Result<u8, ByteBufferError> {
     let [value] = self.take_array()?;
     Ok(value)
   }
 
   /// Writes a 32-bit integer in the configured byte order.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Overflow`] when fewer than four bytes remain
+  /// before the limit.
   pub fn put_i32(&mut self, value: i32) -> Result<(), ByteBufferError> {
     let bytes = match self.order {
       | ByteOrder::BigEndian => value.to_be_bytes(),
@@ -109,6 +129,11 @@ impl ByteBuffer {
   }
 
   /// Reads a 32-bit integer in the configured byte order.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Underflow`] when fewer than four bytes remain
+  /// before the limit.
   pub fn get_i32(&mut self) -> Result<i32, ByteBufferError> {
     let bytes = self.take_array()?;
     Ok(match self.order {
@@ -118,6 +143,11 @@ impl ByteBuffer {
   }
 
   /// Writes a 64-bit integer in the configured byte order.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Overflow`] when fewer than eight bytes remain
+  /// before the limit.
   pub fn put_i64(&mut self, value: i64) -> Result<(), ByteBufferError> {
     let bytes = match self.order {
       | ByteOrder::BigEndian => value.to_be_bytes(),
@@ -127,6 +157,11 @@ impl ByteBuffer {
   }
 
   /// Reads a 64-bit integer in the configured byte order.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ByteBufferError::Underflow`] when fewer than eight bytes remain
+  /// before the limit.
   pub fn get_i64(&mut self) -> Result<i64, ByteBufferError> {
     let bytes = self.take_array()?;
     Ok(match self.order {

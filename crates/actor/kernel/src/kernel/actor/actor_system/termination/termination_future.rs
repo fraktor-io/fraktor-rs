@@ -170,6 +170,11 @@ impl TerminationFuture {
   /// own system. Otherwise it only sleeps until the future is woken, so
   /// another context has to end the system. The limit is measured on the
   /// execution host's wait clock.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TerminationWaitError::WaitTimedOut`] when `max` elapses before
+  /// the system has terminated.
   pub fn try_await_result(&self, max: Duration) -> Result<Terminated, TerminationWaitError> {
     let deadline = WaitDeadline::after(max);
     let sleeper = execution_host().new_wait_signal().map(|signal| Arc::new(SignalWaker::new(signal)));

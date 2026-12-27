@@ -425,6 +425,14 @@ impl ActorSystem {
   /// panics, the panic propagates, waiters are woken, and waiters and later
   /// requests return the kept creation failure, as Pekko keeps the
   /// `Throwable`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ExtensionError`] of the creation, whether this call or an
+  /// earlier one ran it. Returns an error as well on same-context re-entry, on
+  /// overlapping creation when the host has no wait signal, when the wait for
+  /// another context's creation exceeds the creation timeout, and when the
+  /// system's extensions are gone.
   pub fn register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
     let key = ExtensionKey::of(id);
@@ -453,6 +461,14 @@ impl ActorSystem {
   /// in-progress error on hosts without a wait signal). Same-context
   /// re-entry returns an in-progress error immediately, or keeps the
   /// re-entry failure supplied by the id.
+  ///
+  /// # Errors
+  ///
+  /// Returns an [`ExtensionError`] when `id` was never registered or the
+  /// system's extensions are gone, and the kept failure when the creation
+  /// failed. Returns an error as well on same-context re-entry, on overlapping
+  /// creation when the host has no wait signal, and when the wait for another
+  /// context's creation exceeds the creation timeout.
   pub fn extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
     let extensions = self.extensions.registry().ok_or_else(ExtensionError::not_registered)?;
     let caller = extensions.classic_caller(&self.executor);

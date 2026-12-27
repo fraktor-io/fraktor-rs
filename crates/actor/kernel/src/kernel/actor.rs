@@ -163,6 +163,11 @@ pub trait Actor: Send {
   ///
   /// Returning `Err(error)` enters the same supervision funnel as a caught
   /// panic in `std`, and works identically in `no_std`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the actor fails to handle `message`.
+  /// The parent's supervisor strategy then decides what happens to the actor.
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError>;
 
   /// Reports whether the kernel should keep a clone of the current [`Message`]
@@ -185,6 +190,11 @@ pub trait Actor: Send {
   /// active before the first message arrives. The context's `sender()` is
   /// dead letters: the hook runs inside a system message, so there is no
   /// current message.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the actor fails to start, which
+  /// supervision handles as a failed initialization. The default never fails.
   fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     Ok(())
   }
@@ -193,6 +203,11 @@ pub trait Actor: Send {
   ///
   /// Mirrors `org.apache.pekko.actor.Actor.postStop`, which does nothing by
   /// default.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the clean-up fails. The stop path
+  /// publishes the error and still ends the actor. The default never fails.
   fn post_stop(&mut self) -> Result<(), ActorError> {
     Ok(())
   }
@@ -208,6 +223,12 @@ pub trait Actor: Send {
   /// the failing message. During an ordinary stop, and when the actor stops
   /// while its restart waits for children, it carries dead letters.
   /// When the default `pre_restart` calls this hook, it passes its own context.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the clean-up fails. The stop path
+  /// publishes the error and still ends the actor. The default returns the
+  /// error of [`Actor::post_stop`].
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.unstash_all();
     self.post_stop()
@@ -222,6 +243,12 @@ pub trait Actor: Send {
   /// that triggered the restart, the same value the parent's decider received.
   /// The `message` is the message whose handling failed, or `None` when no
   /// message is at fault, as in Pekko's `preRestart(reason, message: Option[Any])`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the hook fails. The executor logs
+  /// the error and goes on with the restart. The default returns the error of
+  /// [`Actor::post_stop_with_context`].
   fn pre_restart(
     &mut self,
     context: &mut ActorContext<'_>,
@@ -242,6 +269,12 @@ pub trait Actor: Send {
   /// default runs `preStart`. The `reason` is the cause the restart answered,
   /// the same value the parent's decider received for the failure. The
   /// context's `sender()` is dead letters, as in `pre_start`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the new instance fails to start,
+  /// which fails the restart. The default returns the error of
+  /// [`Actor::pre_start`].
   fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
     self.pre_start(context)
   }
@@ -263,6 +296,11 @@ pub trait Actor: Send {
   /// actors override: its last parameter is a `BeforeInstallToken`,
   /// a type private to the crate, so outside code can neither call
   /// the hook nor override it.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] with which the candidate fails to initialize,
+  /// which fails the restart. The default never fails.
   #[allow(private_interfaces)]
   fn initialize_before_install(
     &mut self,
@@ -281,6 +319,11 @@ pub trait Actor: Send {
   /// `DiagnosticActorLogging` uses it to install `mdc(msg)` on the actor's
   /// log. The hook is an internal entry of the kernel: its last parameter is
   /// a `DeliveryToken`, a type private to the crate.
+  ///
+  /// # Errors
+  ///
+  /// Returns the [`ActorError`] that fails the delivery. The behaviour then
+  /// does not see `message`. The default never fails.
   #[allow(private_interfaces)]
   fn enter_delivery(
     &mut self,
