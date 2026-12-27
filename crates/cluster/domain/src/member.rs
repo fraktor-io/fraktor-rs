@@ -24,6 +24,7 @@ mod member_status;
 mod merge_comparison;
 mod node_key;
 mod node_uid;
+mod reserved_role;
 mod reserved_role_error;
 mod roles;
 mod up_number;

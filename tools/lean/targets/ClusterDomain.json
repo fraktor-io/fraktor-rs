@@ -14,6 +14,7 @@
     "crates/cluster/domain/src/member/merge_comparison.rs",
     "crates/cluster/domain/src/member/node_key.rs",
     "crates/cluster/domain/src/member/node_uid.rs",
+    "crates/cluster/domain/src/member/reserved_role.rs",
     "crates/cluster/domain/src/member/reserved_role_error.rs",
     "crates/cluster/domain/src/member/roles.rs",
     "crates/cluster/domain/src/member/up_number.rs"
@@ -26,7 +27,7 @@
   "axioms_file": "product/ClusterDomain/Axioms.lean",
   "extract": {
     "crate_dir": "crates/cluster/domain",
-    "start_from": "crate::member::member_status::MemberStatus::can_become,crate::member::member_status::MemberStatus::change_to,crate::member::member_status::MemberStatus::merge_priority,crate::member::up_number::UpNumber::MAX,crate::member::up_number::UpNumber::new,crate::member::up_number::UpNumber::get,crate::member::up_number::UpNumber::compare_rise,crate::member::node_uid::NodeUid::new,crate::member::node_uid::NodeUid::bits,crate::member::node_uid::NodeUid::compare_nodes,crate::member::age_comparison::AgeComparison::is_older,crate::member::merge_comparison::MergeComparison::keeps_first,crate::app_version::version_parts::VersionParts::compare,crate::app_version::version_parser::parse_units",
+    "start_from": "crate::member::member_status::MemberStatus::can_become,crate::member::member_status::MemberStatus::change_to,crate::member::member_status::MemberStatus::merge_priority,crate::member::up_number::UpNumber::MAX,crate::member::up_number::UpNumber::new,crate::member::up_number::UpNumber::get,crate::member::up_number::UpNumber::compare_rise,crate::member::node_uid::NodeUid::new,crate::member::node_uid::NodeUid::bits,crate::member::node_uid::NodeUid::compare_nodes,crate::member::age_comparison::AgeComparison::is_older,crate::member::merge_comparison::MergeComparison::keeps_first,crate::member::reserved_role::is_reserved,crate::app_version::version_parts::VersionParts::compare,crate::app_version::version_parser::parse_units,{impl core::cmp::Eq for crate::app_version::AppVersion},{impl core::cmp::Ord for crate::member::Member<_>}",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"
@@ -44,6 +45,14 @@
       {
         "generated": "Funs.lean",
         "committed": "tools/lean/product/ClusterDomain/Funs.lean"
+      },
+      {
+        "generated": "TypesExternal_Template.lean",
+        "committed": "tools/lean/product/ClusterDomain/TypesExternal_Template.lean"
+      },
+      {
+        "generated": "FunsExternal_Template.lean",
+        "committed": "tools/lean/product/ClusterDomain/FunsExternal_Template.lean"
       }
     ]
   }

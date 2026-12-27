@@ -30,7 +30,7 @@ use crate::support::{joining, node, with_status, Node};
 const ALL: [MemberStatus; 9] =
   [Joining, WeaklyUp, Up, Leaving, Exiting, Down, Removed, PreparingForShutdown, ReadyForShutdown];
 
-fn number(value: u32) -> UpNumber {
+fn number(value: i32) -> UpNumber {
   UpNumber::new(value).expect("a number of a member")
 }
 
@@ -85,9 +85,11 @@ fn a_member_comes_up_with_its_number() {
 /// Line 121: `Int.MaxValue` is the number of a member that is not up.
 #[test]
 fn the_number_of_a_member_that_is_not_up_is_no_number() {
-  assert_eq!(UpNumber::new(i32::MAX as u32), None);
-  assert_eq!(UpNumber::new(i32::MAX as u32 - 1), Some(UpNumber::MAX));
-  assert_eq!(UpNumber::new(0).map(UpNumber::get), Some(0));
+  assert_eq!(UpNumber::new(i32::MAX), None);
+  assert_eq!(UpNumber::new(i32::MAX - 1), Some(UpNumber::MAX));
+  for value in [i32::MIN, -1, 0, 1] {
+    assert_eq!(UpNumber::new(value).map(UpNumber::get), Some(value));
+  }
 }
 
 /// Lines 83-92.
@@ -101,6 +103,9 @@ fn the_older_member_has_the_lower_number_and_then_the_lower_address() {
     (up(&second, 2), up(&first, 1), false),
     (up(&first, 2), up(&second, 2), true),
     (up(&second, 2), up(&first, 2), false),
+    (up(&second, -1), up(&first, 0), true),
+    (up(&first, 0), up(&second, -1), false),
+    (up(&second, i32::MIN), up(&first, last), true),
     (up(&second, last), first.clone(), true),
     (first.clone(), up(&second, last), false),
     (first.clone(), second.clone(), true),
@@ -163,6 +168,17 @@ fn the_roles_name_the_data_center() {
   assert_eq!(Roles::default().data_center(), &DataCenter::default());
   let refused = Roles::new(["a", "dc-west"], DataCenter::default()).unwrap_err();
   assert_eq!(refused.role(), "dc-west");
+}
+
+/// Only what starts with `dc-` is reserved (`ClusterSettings.scala:163-169`).
+#[test]
+fn a_role_that_starts_like_the_data_center_role_is_refused() {
+  for role in ["dc-", "dc--", "dc-\u{65E5}"] {
+    assert_eq!(Roles::new([role], DataCenter::default()).unwrap_err().role(), role);
+  }
+  for role in ["", "d", "dc", "dc_", "DC-", "Dc-a", " dc-", "adc-", "d-c", "\u{FF44}c-", "dc\u{2010}"] {
+    assert!(Roles::new([role], DataCenter::default()).unwrap().contains(role), "{role:?}");
+  }
 }
 
 #[test]

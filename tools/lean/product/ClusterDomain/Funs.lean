@@ -3,6 +3,7 @@
 module
 public import Aeneas
 public import ClusterDomain.Types
+public import ClusterDomain.FunsExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -18,6 +19,9 @@ set_option maxHeartbeats 1000000
 
 /- You can set the `maxRecDepth` value with the `-max-recdepth` CLI option -/
 set_option maxRecDepth 2048
+
+/- You can remove the following line by using the CLI option `-all-computable`: -/
+noncomputable section
 
 namespace fraktor_cluster_domain
 
@@ -442,6 +446,30 @@ def app_version.version_parser.parse_units
               app_version.app_version_error.AppVersionError.UnsupportedParts)
           else app_version.version_parser.parse_three first second last
 
+/-- [fraktor_cluster_domain::app_version::version_parts::{impl core::cmp::PartialEq<fraktor_cluster_domain::app_version::version_parts::VersionParts> for fraktor_cluster_domain::app_version::version_parts::VersionParts}::eq]:
+    Source: 'crates/cluster/domain/src/app_version/version_parts.rs', lines 22:32-22:41
+    Visibility: public -/
+def
+  app_version.version_parts.VersionParts.Insts.CoreCmpPartialEqVersionParts.eq
+  (self : app_version.version_parts.VersionParts)
+  (other : app_version.version_parts.VersionParts) :
+  Result Bool
+  := do
+  if self.first = other.first
+  then
+    if self.second = other.second
+    then
+      if self.third = other.third
+      then
+        if self.fourth = other.fourth
+        then
+          alloc.vec.partial_eq.PartialEqVec.eq core.cmp.PartialEqU16 
+            self.rest other.rest
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
 /-- [fraktor_cluster_domain::app_version::version_parts::compare_units]: loop 0:
     Source: 'crates/cluster/domain/src/app_version/version_parts.rs', lines 82:2-98:1 -/
 @[rust_loop]
@@ -586,8 +614,38 @@ def app_version.version_parts.VersionParts.compare
     app_version.version_parts.compare_rest s s1
   | Ordering.gt => ok Ordering.gt
 
+/-- [fraktor_cluster_domain::app_version::{impl core::cmp::PartialEq<fraktor_cluster_domain::app_version::AppVersion> for fraktor_cluster_domain::app_version::AppVersion}::eq]:
+    Source: 'crates/cluster/domain/src/app_version.rs', lines 85:2-87:3
+    Visibility: public -/
+def app_version.AppVersion.Insts.CoreCmpPartialEqAppVersion.eq
+  (self : app_version.AppVersion) (other : app_version.AppVersion) :
+  Result Bool
+  := do
+  let p ←
+    alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref alloc.alloc.Global self
+  let p1 ←
+    alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref alloc.alloc.Global other
+  app_version.version_parts.VersionParts.Insts.CoreCmpPartialEqVersionParts.eq
+    p.parts p1.parts
+
+/-- Trait implementation: [fraktor_cluster_domain::app_version::{impl core::cmp::PartialEq<fraktor_cluster_domain::app_version::AppVersion> for fraktor_cluster_domain::app_version::AppVersion}]
+    Source: 'crates/cluster/domain/src/app_version.rs', lines 84:0-88:1 -/
+@[reducible]
+def app_version.AppVersion.Insts.CoreCmpPartialEqAppVersion :
+  core.cmp.PartialEq app_version.AppVersion app_version.AppVersion := {
+  eq := app_version.AppVersion.Insts.CoreCmpPartialEqAppVersion.eq
+}
+
+/-- Trait implementation: [fraktor_cluster_domain::app_version::{impl core::cmp::Eq for fraktor_cluster_domain::app_version::AppVersion}]
+    Source: 'crates/cluster/domain/src/app_version.rs', lines 90:0-90:25 -/
+@[reducible]
+def app_version.AppVersion.Insts.CoreCmpEq : core.cmp.Eq app_version.AppVersion
+  := {
+  partialEqInst := app_version.AppVersion.Insts.CoreCmpPartialEqAppVersion
+}
+
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::compare_rise]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 47:2-62:3 -/
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 48:2-63:3 -/
 def member.up_number.UpNumber.compare_rise
   (this : Option member.up_number.UpNumber)
   (other : Option member.up_number.UpNumber) :
@@ -837,30 +895,117 @@ def member.node_uid.NodeUid.compare_nodes
          else ok Ordering.gt
   | Ordering.gt => ok Ordering.gt
 
+/-- [fraktor_cluster_domain::member::reserved_role::is_reserved]:
+    Source: 'crates/cluster/domain/src/member/reserved_role.rs', lines 21:0-23:1 -/
+def member.reserved_role.is_reserved (role : Slice Std.U8) : Result Bool := do
+  let i := Slice.len role
+  if i >= 3#usize
+  then
+    let i1 ← Slice.index_usize role 0#usize
+    if i1 = 100#u8
+    then
+      let i2 ← Slice.index_usize role 1#usize
+      if i2 = 99#u8
+      then let i3 ← Slice.index_usize role 2#usize
+           ok (i3 = 45#u8)
+      else ok false
+    else ok false
+  else ok false
+
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::MAX]
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 29:2-29:50
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 30:2-30:43
     Visibility: public -/
 @[global_simps, irreducible]
 def member.up_number.UpNumber.MAX : Result member.up_number.UpNumber := do
-  let i ← lift (IScalar.hcast .U32 core.num.I32.MAX)
-  let i1 ← i - 1#u32
-  ok i1
+  let i ← core.num.I32.MAX - 1#i32
+  ok i
 
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::new]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 32:2-38:3
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 33:2-39:3
     Visibility: public -/
 def member.up_number.UpNumber.new
-  (value : Std.U32) : Result (Option member.up_number.UpNumber) := do
+  (value : Std.I32) : Result (Option member.up_number.UpNumber) := do
   let un ← member.up_number.UpNumber.MAX
   if value <= un
   then ok (some value)
   else ok none
 
 /-- [fraktor_cluster_domain::member::up_number::{fraktor_cluster_domain::member::up_number::UpNumber}::get]:
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 41:2-43:3
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 42:2-44:3
     Visibility: public -/
 def member.up_number.UpNumber.get
-  (self : member.up_number.UpNumber) : Result Std.U32 := do
+  (self : member.up_number.UpNumber) : Result Std.I32 := do
   ok self
+
+/-- [fraktor_cluster_domain::member::{impl core::cmp::PartialEq<fraktor_cluster_domain::member::Member<N>> for fraktor_cluster_domain::member::Member<N>}::eq]:
+    Source: 'crates/cluster/domain/src/member.rs', lines 159:2-161:3
+    Visibility: public -/
+def member.Member.Insts.CoreCmpPartialEqMember.eq
+  {N : Type _} (corecmpPartialEqInst : core.cmp.PartialEq N N)
+  (self : member.Member N) (other : member.Member N) :
+  Result Bool
+  := do
+  corecmpPartialEqInst.eq self.node other.node
+
+/-- Trait implementation: [fraktor_cluster_domain::member::{impl core::cmp::PartialEq<fraktor_cluster_domain::member::Member<N>> for fraktor_cluster_domain::member::Member<N>}]
+    Source: 'crates/cluster/domain/src/member.rs', lines 158:0-162:1 -/
+@[reducible]
+def member.Member.Insts.CoreCmpPartialEqMember {N : Type _}
+  (corecmpPartialEqInst : core.cmp.PartialEq N N) : core.cmp.PartialEq
+  (member.Member N) (member.Member N) := {
+  eq := member.Member.Insts.CoreCmpPartialEqMember.eq corecmpPartialEqInst
+}
+
+/-- Trait implementation: [fraktor_cluster_domain::member::{impl core::cmp::Eq for fraktor_cluster_domain::member::Member<N>}]
+    Source: 'crates/cluster/domain/src/member.rs', lines 164:0-164:31 -/
+@[reducible]
+def member.Member.Insts.CoreCmpEq {N : Type _} (corecmpEqInst : core.cmp.Eq N)
+  : core.cmp.Eq (member.Member N) := {
+  partialEqInst := member.Member.Insts.CoreCmpPartialEqMember
+    corecmpEqInst.partialEqInst
+}
+
+/-- [fraktor_cluster_domain::member::{impl core::cmp::PartialOrd<fraktor_cluster_domain::member::Member<N>> for fraktor_cluster_domain::member::Member<N>}::partial_cmp]:
+    Source: 'crates/cluster/domain/src/member.rs', lines 173:2-175:3
+    Visibility: public -/
+def member.Member.Insts.CoreCmpPartialOrdMember.partial_cmp
+  {N : Type _} (corecmpPartialOrdInst : core.cmp.PartialOrd N N)
+  (self : member.Member N) (other : member.Member N) :
+  Result (Option Ordering)
+  := do
+  corecmpPartialOrdInst.partial_cmp self.node other.node
+
+/-- Trait implementation: [fraktor_cluster_domain::member::{impl core::cmp::PartialOrd<fraktor_cluster_domain::member::Member<N>> for fraktor_cluster_domain::member::Member<N>}]
+    Source: 'crates/cluster/domain/src/member.rs', lines 172:0-176:1 -/
+@[reducible]
+def member.Member.Insts.CoreCmpPartialOrdMember {N : Type _}
+  (corecmpPartialOrdInst : core.cmp.PartialOrd N N) : core.cmp.PartialOrd
+  (member.Member N) (member.Member N) := {
+  partialEqInst := member.Member.Insts.CoreCmpPartialEqMember
+    corecmpPartialOrdInst.partialEqInst
+  partial_cmp := member.Member.Insts.CoreCmpPartialOrdMember.partial_cmp
+    corecmpPartialOrdInst
+}
+
+/-- [fraktor_cluster_domain::member::{impl core::cmp::Ord for fraktor_cluster_domain::member::Member<N>}::cmp]:
+    Source: 'crates/cluster/domain/src/member.rs', lines 179:2-181:3
+    Visibility: public -/
+def member.Member.Insts.CoreCmpOrd.cmp
+  {N : Type _} (corecmpOrdInst : core.cmp.Ord N) (self : member.Member N)
+  (other : member.Member N) :
+  Result Ordering
+  := do
+  corecmpOrdInst.cmp self.node other.node
+
+/-- Trait implementation: [fraktor_cluster_domain::member::{impl core::cmp::Ord for fraktor_cluster_domain::member::Member<N>}]
+    Source: 'crates/cluster/domain/src/member.rs', lines 178:0-182:1 -/
+@[reducible]
+def member.Member.Insts.CoreCmpOrd {N : Type _} (corecmpOrdInst : core.cmp.Ord
+  N) : core.cmp.Ord (member.Member N) := {
+  eqInst := member.Member.Insts.CoreCmpEq corecmpOrdInst.eqInst
+  partialOrdInst := member.Member.Insts.CoreCmpPartialOrdMember
+    corecmpOrdInst.partialOrdInst
+  cmp := member.Member.Insts.CoreCmpOrd.cmp corecmpOrdInst
+}
 
 end fraktor_cluster_domain

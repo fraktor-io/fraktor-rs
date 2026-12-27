@@ -31,7 +31,7 @@ const RUNS: [(&str, usize); 7] = [
   ("lifecycleTest", 7),
   ("shutdownTest", 7),
   ("refusedChangeKeepsTheMemberTest", 4),
-  ("ageTest", 10),
+  ("ageTest", 12),
   ("dataCentersTest", 6),
   ("mergeTest", 16),
   ("nodeOrderTest", 6),
@@ -89,16 +89,16 @@ enum Rise {
   NotUp,
   UpAt {
     #[serde(deserialize_with = "number")]
-    value: u32,
+    value: i32,
   },
 }
 
 /// An integer inside a tagged value, which serde hands over as a number or as text.
-fn number<'de, D: Deserializer<'de>>(from: D) -> Result<u32, D::Error> {
+fn number<'de, D: Deserializer<'de>>(from: D) -> Result<i32, D::Error> {
   #[derive(Deserialize)]
   #[serde(untagged)]
   enum Integer {
-    Number(u32),
+    Number(i32),
     Text(String),
   }
   match Integer::deserialize(from)? {

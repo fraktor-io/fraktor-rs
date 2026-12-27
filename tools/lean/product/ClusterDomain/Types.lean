@@ -2,6 +2,7 @@
 -- [fraktor_cluster_domain]: type definitions
 module
 public import Aeneas
+public import ClusterDomain.TypesExternal
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -38,11 +39,23 @@ structure app_version.version_parts.VersionParts where
   fourth : Std.I32
   rest : alloc.vec.Vec Std.U16
 
-/-- [fraktor_cluster_domain::member::up_number::UpNumber]
-    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 25:0-25:25
+/-- [fraktor_cluster_domain::app_version::Parsed]
+    Source: 'crates/cluster/domain/src/app_version.rs', lines 33:0-36:1 -/
+structure app_version.Parsed where
+  text : String
+  parts : app_version.version_parts.VersionParts
+
+/-- [fraktor_cluster_domain::app_version::AppVersion]
+    Source: 'crates/cluster/domain/src/app_version.rs', lines 51:0-51:35
     Visibility: public -/
 @[reducible]
-def member.up_number.UpNumber := Std.U32
+def app_version.AppVersion := alloc.rcs.arc.Arc app_version.Parsed
+
+/-- [fraktor_cluster_domain::member::up_number::UpNumber]
+    Source: 'crates/cluster/domain/src/member/up_number.rs', lines 26:0-26:25
+    Visibility: public -/
+@[reducible]
+def member.up_number.UpNumber := Std.I32
 
 /-- [fraktor_cluster_domain::member::age_comparison::AgeComparison]
     Source: 'crates/cluster/domain/src/member/age_comparison.rs', lines 22:0-28:1 -/
@@ -57,6 +70,12 @@ structure member.age_comparison.AgeComparison where
     Visibility: public -/
 @[reducible]
 def member.different_data_centers.DifferentDataCenters := Unit
+
+/-- [fraktor_cluster_domain::member::data_center::DataCenter]
+    Source: 'crates/cluster/domain/src/member/data_center.rs', lines 22:0-22:32
+    Visibility: public -/
+@[reducible]
+def member.data_center.DataCenter := alloc.rcs.arc.Arc Str
 
 /-- [fraktor_cluster_domain::member::member_status::MemberStatus]
     Source: 'crates/cluster/domain/src/member/member_status.rs', lines 24:0-43:1
@@ -94,5 +113,23 @@ structure member.merge_comparison.MergeComparison where
     Visibility: public -/
 @[reducible]
 def member.node_uid.NodeUid := Std.I64
+
+/-- [fraktor_cluster_domain::member::roles::Roles]
+    Source: 'crates/cluster/domain/src/member/roles.rs', lines 23:0-26:1
+    Visibility: public -/
+structure member.roles.Roles where
+  names : alloc.rcs.arc.Arc (alloc.collections.btree.set.BTreeSet
+    (alloc.rcs.arc.Arc Str) alloc.alloc.Global)
+  data_center : member.data_center.DataCenter
+
+/-- [fraktor_cluster_domain::member::Member]
+    Source: 'crates/cluster/domain/src/member.rs', lines 56:0-62:1
+    Visibility: public -/
+structure member.Member (N : Type _) where
+  node : N
+  status : member.member_status.MemberStatus
+  up_number : Option member.up_number.UpNumber
+  roles : member.roles.Roles
+  app_version : app_version.AppVersion
 
 end fraktor_cluster_domain
