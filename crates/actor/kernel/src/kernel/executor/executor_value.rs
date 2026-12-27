@@ -6461,22 +6461,25 @@ impl SharedTables {
     }
   }
 
-  /// Tells the watchers of the stopping `cell` that it died.
+  /// Tells the watchers of the stopping `cell` that it died: remote watchers
+  /// first, then local watchers (`DeathWatch.scala:134-164`). Otherwise the end
+  /// of a local watcher could shut the remoting down before a remote watcher's
+  /// notice is on its way.
   fn tell_watchers_we_died(&self, cell: &mut ActorCell, parent_notified_via_dwn: bool) {
     let target = cell.self_ref();
     let parent = if parent_notified_via_dwn { cell.parent() } else { None };
-    for watcher in cell.death_watch_mut().take_watchers() {
-      if parent.as_ref() == Some(&watcher) {
-        continue;
+    let watchers = cell.death_watch_mut().take_watchers();
+    for local in [false, true] {
+      for watcher in watchers.iter().filter(|watcher| watcher.is_local() == local && parent.as_ref() != Some(watcher)) {
+        self.send_system_message(
+          watcher,
+          SystemMessage::DeathWatchNotification {
+            actor: target.clone(),
+            existence_confirmed: true,
+            address_terminated: false,
+          },
+        );
       }
-      self.send_system_message(
-        &watcher,
-        SystemMessage::DeathWatchNotification {
-          actor: target.clone(),
-          existence_confirmed: true,
-          address_terminated: false,
-        },
-      );
     }
   }
 
