@@ -15,11 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Compare two live aggregates on independent held journal plugins.
-use crate::effector::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
 use crate::effector::{
   persistence_setup, run_until_idle, test_kit_with_setup, Answer, Event, HeldJournal, IdAdapter, TestKit,
 };
 use crate::effector::{system_on_threads, PATIENCE};
+use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,

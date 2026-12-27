@@ -19,17 +19,19 @@
 mod effector {
   mod aggregate_fixture;
   mod four_phase_host;
-  pub(crate) mod mbt_support_test;
+  mod mbt_support_test;
   mod threadless_boundary;
 
   pub(crate) use aggregate_fixture::{
     persistence_setup, run_until_idle, test_kit_with_setup, Answer, Event, HeldJournal, IdAdapter, TestKit,
   };
   pub(crate) use four_phase_host::{system_on_threads, PATIENCE};
+  pub(crate) use mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant, ReplayDriver};
   pub(crate) use threadless_boundary::ThreadlessBoundary;
 }
 
 use effector as aggregate_fixture;
+use effector as mbt_support_test;
 use effector as threadless_boundary;
 
 mod event_sourced_behavior {
