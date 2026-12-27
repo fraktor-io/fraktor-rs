@@ -19,13 +19,18 @@
 use std::{
   future::{poll_fn, ready, Future, Ready},
   pin::Pin,
-  sync::{mpsc::Sender, Arc, Mutex},
+  sync::{
+    mpsc::{channel, Receiver, Sender},
+    Arc, Mutex,
+  },
   task::{Poll, Waker},
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::actor_ref::ActorRef, message::Message, pattern::circuit_breaker::CircuitBreakerSettings,
+  actor::{actor_ref::ActorRef, extension::ExtensionError},
+  message::Message,
+  pattern::circuit_breaker::CircuitBreakerSettings,
 };
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
@@ -43,6 +48,7 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 pub(crate) const CLEANUP: u64 = 4;
 
@@ -216,4 +222,55 @@ pub(crate) fn submit_to(actor: &ActorRef, id: u64, snapshot: bool, reply: ActorR
     request.bypass_circuit_breaker = id == 2;
     actor.tell(request, reply);
   }
+}
+
+pub(crate) enum FactoryResult {
+  Start,
+  Fail,
+  Panic,
+}
+
+/// Pause construction on the plugin dispatcher, before the actor can process requests.
+pub(crate) struct FactoryGate {
+  entered: Receiver<()>,
+  resume: Sender<FactoryResult>,
+}
+
+impl FactoryGate {
+  pub(crate) fn plugin(store: &GatedStore, snapshot: bool) -> (Self, PluginSettings) {
+    let (started, entered) = channel();
+    let (resume, released) = channel();
+    let released = Arc::new(Mutex::new(released));
+    let backend = store.clone();
+    let plugin = PluginSettings::new(move |_, _| {
+      let (started, released, backend) = (started.clone(), Arc::clone(&released), backend.clone());
+      let create = move || {
+        started.send(()).expect("observe factory");
+        let result = released.lock().expect("factory gate").recv_timeout(wait()).expect("release factory");
+        match result {
+          | FactoryResult::Start => Ok(backend.clone()),
+          | FactoryResult::Fail => Err(ExtensionError::new("StoreUnavailable", "backend refused startup")),
+          | FactoryResult::Panic => panic!("backend construction panicked"),
+        }
+      };
+      if snapshot {
+        Ok(SnapshotStore::props_with_context(move |_| create()))
+      } else {
+        Ok(AsyncWriteJournal::props_with_context(move |_| create()))
+      }
+    });
+    (Self { entered, resume }, plugin.with_dispatcher("factory-dispatcher"))
+  }
+
+  pub(crate) fn wait_for_entry(&self) {
+    self.entered.recv_timeout(wait()).expect("factory entered");
+  }
+
+  pub(crate) fn finish(&self, result: FactoryResult) {
+    self.resume.send(result).expect("factory is waiting");
+  }
+}
+
+pub(crate) fn wait() -> Duration {
+  TestTimeFactor::from_env().dilated(Duration::from_secs(5))
 }

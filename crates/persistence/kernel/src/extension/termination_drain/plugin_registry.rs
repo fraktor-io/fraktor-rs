@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Only actors implementing the drain protocol participate. Looking up adapters
-//! or configuring an arbitrary actor as a plugin must not create a waiter.
+//! Register each spawned plugin before the holder publishes its reference.
+//! Looking up adapters alone creates no registry entry.
 
 use alloc::{string::ToString, vec::Vec};
 use core::cell::RefCell;
@@ -28,9 +28,9 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, LendCell},
 };
 
-use super::{CallDrainTracker, DrainCoordinator};
+use super::{CallDrainTracker, DrainCoordinator, PluginStart};
 
-pub(super) type Started = Arc<LendCell<RefCell<Option<Vec<CallDrainTracker>>>>>;
+pub(super) type Started = Arc<LendCell<RefCell<Option<Vec<Arc<PluginStart>>>>>>;
 
 pub(in crate::extension) struct PluginRegistry {
   coordinator: ActorRef,
@@ -50,15 +50,20 @@ impl PluginRegistry {
     Ok(Self { coordinator, started })
   }
 
-  pub(in crate::extension) fn register(&self, actor: ActorRef) -> Result<CallDrainTracker, ExtensionError> {
+  pub(in crate::extension) fn closed(&self) -> bool {
+    self.started.lend().expect("permanent registry").borrow().is_none()
+  }
+
+  pub(in crate::extension) fn register(&self, actor: ActorRef) -> Result<Arc<PluginStart>, ExtensionError> {
     let started = self.started.lend().expect("permanent registry");
     let mut entries = started.borrow_mut();
     let plugins = entries.as_mut().ok_or_else(|| ExtensionError::new("PluginShutdown", "plugin admission closed"))?;
-    if let Some(existing) = plugins.iter().find(|entry| entry.plugin == actor) {
-      return Ok(existing.clone());
-    }
-    let tracker = CallDrainTracker::new(actor, self.coordinator.clone());
-    plugins.push(tracker.clone());
-    Ok(tracker)
+    let slot = Arc::new(PluginStart::new(actor));
+    plugins.push(Arc::clone(&slot));
+    Ok(slot)
+  }
+
+  pub(in crate::extension) fn participate(&self, slot: &PluginStart) -> CallDrainTracker {
+    slot.participate(&self.coordinator)
   }
 }

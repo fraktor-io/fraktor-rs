@@ -120,7 +120,7 @@ impl SnapshotStore {
   ) -> Result<Self, ExtensionError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
-    let plugin = persistence.plugin_of(&context.self_ref())?;
+    let (plugin, drain) = persistence.plugin_of(&context.self_ref())?;
     let settings = plugin.settings().snapshot_store();
     let clock = system.monotonic_clock().ok_or_else(|| {
       ExtensionError::new("MissingMonotonicClock", "a snapshot store needs a clock for its circuit breaker")
@@ -130,7 +130,6 @@ impl SnapshotStore {
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     let (store, receive_plugin_internal) = create(context)?;
-    let drain = persistence.track_plugin(context.self_ref())?;
     Ok(Self { drain, store, receive_plugin_internal, serialization, breaker, published_commands })
   }
 

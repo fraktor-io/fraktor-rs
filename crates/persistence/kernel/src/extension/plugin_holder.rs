@@ -20,7 +20,6 @@ use alloc::string::ToString;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     extension::{Extension, ExtensionError},
   },
@@ -29,7 +28,11 @@ use fraktor_actor_kernel::kernel::{
 
 use crate::adapter::EventAdapters;
 
-use super::{lazy_value::LazyValue, PluginSettings};
+use super::{
+  lazy_value::LazyValue,
+  termination_drain::{PluginRegistry, PluginStart},
+  PluginSettings,
+};
 
 /// The event adapters of a plugin, and its actor once somebody needs it.
 ///
@@ -37,7 +40,7 @@ use super::{lazy_value::LazyValue, PluginSettings};
 pub(crate) struct PluginHolder {
   settings: PluginSettings,
   adapters: Arc<EventAdapters>,
-  actor: LazyValue<ActorRef>,
+  actor: LazyValue<Arc<PluginStart>>,
 }
 
 impl Extension for PluginHolder {}
@@ -63,14 +66,22 @@ impl PluginHolder {
   pub(super) fn actor(
     &self,
     system: &WeakActorSystem,
+    registry: &PluginRegistry,
     config_path: &str,
     starting: impl FnOnce(&str),
-  ) -> Result<ActorRef, ExtensionError> {
+  ) -> Result<Arc<PluginStart>, ExtensionError> {
     self.actor.get_or_create(|| {
+      if registry.closed() {
+        return Err(ExtensionError::new("PluginShutdown", "plugin admission closed"));
+      }
       starting(self.settings.factory_name());
       let props = self.settings.props(system, config_path)?;
-      let started = system.system_actor_of(props, config_path);
-      started.map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))
+      let actor = system
+        .system_actor_of(props, config_path)
+        .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
+      // The constructor also looks up this holder. Publish the slot and the
+      // reference together so neither it nor a sender can outrun registration.
+      registry.register(actor.clone()).inspect_err(|_| system.stop(&actor))
     })
   }
 }
