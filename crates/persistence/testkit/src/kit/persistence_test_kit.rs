@@ -122,13 +122,15 @@ impl PersistenceTestKit {
     let start_seq = self.storage.next_sequence_nr(persistence_id);
     let count = events.len();
     let mut records = Vec::with_capacity(count);
+    let pid: KernelArc<str> = KernelArc::from(persistence_id);
+    let writer = KernelArc::from("persistence-testkit");
     for (offset, payload) in events.into_iter().enumerate() {
       let repr = PersistentRepr {
-        persistence_id: persistence_id.to_owned(),
+        persistence_id: KernelArc::clone(&pid),
         sequence_nr: start_seq.saturating_add(offset as u64),
-        writer_uuid: "persistence-testkit".to_owned(),
+        writer_uuid: KernelArc::clone(&writer),
         timestamp_millis: 0,
-        manifest: String::new(),
+        manifest: KernelArc::default(),
         tags: Vec::new(),
         deleted: false,
         payload,

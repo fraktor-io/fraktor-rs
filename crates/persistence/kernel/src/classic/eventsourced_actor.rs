@@ -119,7 +119,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     if let Some(store) = &self.state.snapshot_store {
       store.tell(
         LoadSnapshot {
-          persistence_id: self.state.persistence_id.clone(),
+          persistence_id: self.state.persistence_id.to_string(),
           criteria: selection,
           to_sequence_nr: recovery.to_sequence_nr(),
         },
@@ -185,7 +185,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
           from_sequence_nr,
           to_sequence_nr,
           max: recovery.replay_max(),
-          persistence_id: self.state.persistence_id.clone(),
+          persistence_id: self.state.persistence_id.to_string(),
           persistent_actor: self_ref.clone(),
         },
         self_ref,

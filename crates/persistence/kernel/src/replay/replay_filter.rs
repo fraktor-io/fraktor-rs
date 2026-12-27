@@ -16,7 +16,7 @@
 
 //! Sliding-window writer filter preserving Apache Pekko v2.0.0 `ReplayFilter` semantics.
 
-use alloc::{collections::VecDeque, format, vec, vec::Vec};
+use alloc::{collections::VecDeque, format, string::ToString, vec, vec::Vec};
 use core::{mem, num::NonZeroUsize};
 
 use fraktor_persistence_domain::journal::{ReplayFilterBounds, ReplayFilterConfigError};
@@ -173,9 +173,9 @@ impl ReplayFilter {
       )
     };
     self.issues.push(ReplayFilterIssue {
-      persistence_id: record.persistence_id.clone(),
+      persistence_id: record.persistence_id.to_string(),
       sequence_nr: record.sequence_nr,
-      writer_uuid: record.writer_uuid.clone(),
+      writer_uuid: record.writer_uuid.to_string(),
       is_error,
       message,
     });
@@ -196,9 +196,9 @@ impl ReplayFilter {
       if entry.sequence_nr >= record.sequence_nr {
         count += 1;
         self.issues.push(ReplayFilterIssue {
-          persistence_id: record.persistence_id.clone(),
+          persistence_id: record.persistence_id.to_string(),
           sequence_nr: record.sequence_nr,
-          writer_uuid: record.writer_uuid.clone(),
+          writer_uuid: record.writer_uuid.to_string(),
           is_error,
           message: format!(
             "Invalid replayed event [sequenceNr={}, writerUUID={}] from a new writer. An older writer already sent an \

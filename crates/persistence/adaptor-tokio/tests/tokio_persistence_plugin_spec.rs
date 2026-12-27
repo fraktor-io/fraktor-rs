@@ -154,11 +154,11 @@ fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
     let seq = (idx + 1) as u64;
     // Write one event through AsyncWriteJournal actor backed by TokioJournal.
     let repr = PersistentRepr {
-      persistence_id: String::from(entity_id),
+      persistence_id: entity_id.into(),
       sequence_nr: seq,
-      writer_uuid: String::from("writer-1"),
+      writer_uuid: "writer-1".into(),
       timestamp_millis: 0,
-      manifest: String::new(),
+      manifest: Default::default(),
       tags: Vec::new(),
       deleted: false,
       payload: Message::new(format!("ev-{seq}")),

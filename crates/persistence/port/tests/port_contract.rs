@@ -19,6 +19,7 @@
 use std::{
   future::{ready, Future, Ready},
   pin::pin,
+  ptr,
   sync::{Arc, Mutex},
   task::{Context, Poll, Waker},
 };
@@ -36,13 +37,13 @@ struct StubPlugins;
 
 fn sample_record(id: &str, sequence_nr: u64) -> JournalRecord {
   JournalRecord {
-    persistence_id: id.to_owned(),
+    persistence_id: id.into(),
     sequence_nr,
     payload: Vec::new(),
     serializer_id: 1,
-    manifest: String::new(),
-    adapter_manifest: String::new(),
-    writer_uuid: String::new(),
+    manifest: Arc::default(),
+    adapter_manifest: Arc::default(),
+    writer_uuid: Arc::default(),
     timestamp_millis: 0,
     tags: Vec::new(),
     deleted: false,
@@ -300,7 +301,7 @@ fn registry_selects_journals_and_preserves_partial_failures() {
   let journal = reg.journal(&id).unwrap();
   assert_eq!(immediate(journal.read_highest_sequence_nr_erased(&key, 99)), Ok(1));
   assert_eq!(immediate(journal.delete_messages_to_erased(&key, 1)), Ok(()));
-  let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new()).expect("valid empty batch");
+  let batch = JournalWriteBatch::new("p-1".into(), Vec::new()).expect("valid empty batch");
   assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
   let result = immediate(journal.write_messages_erased(vec![batch])).unwrap();
   assert!(matches!(result[0], Err(JournalError::Rejected(_))));
@@ -412,12 +413,12 @@ fn selection_and_errors_match_specifications() {
   assert_eq!(format!("{:?}", ReadJournalOffset::Opaque("raw-tok".into())), "Opaque(..)");
 
   let unsorted = JournalWriteBatch::new(
-    String::from("p-1"),
+    "p-1".into(),
     vec![sample_record("p-1", 5), sample_record("p-1", 2), sample_record("p-1", 4)],
   )
   .expect("ok");
   assert_eq!((unsorted.lowest_sequence_nr(), unsorted.highest_sequence_nr()), (Some(2), Some(5)));
-  let mismatch = JournalWriteBatch::new(String::from("p-1"), vec![sample_record("p-2", 1)]);
+  let mismatch = JournalWriteBatch::new("p-1".into(), vec![sample_record("p-2", 1)]);
   assert!(matches!(mismatch, Err(JournalError::Rejected(_))));
 }
 
@@ -441,7 +442,7 @@ fn minimal_registry_defaults_return_none_without_overrides() {
 
 #[test]
 fn write_batch_preserves_length_order_and_content_across_ownership_transfer() {
-  let empty = JournalWriteBatch::new(String::from("p-empty"), Vec::new()).expect("empty batch");
+  let empty = JournalWriteBatch::new("p-empty".into(), Vec::new()).expect("empty batch");
   assert_eq!(empty.persistence_id(), "p-empty");
   assert_eq!(empty.len(), 0);
   assert!(empty.is_empty());
@@ -451,43 +452,43 @@ fn write_batch_preserves_length_order_and_content_across_ownership_transfer() {
 
   let expected = vec![
     JournalRecord {
-      persistence_id: String::from("p-multi"),
+      persistence_id: "p-multi".into(),
       sequence_nr: 5,
       payload: vec![1, 2],
       serializer_id: 10,
-      manifest: String::from("evt.a"),
-      adapter_manifest: String::from("adapter.a"),
-      writer_uuid: String::from("w-1"),
+      manifest: "evt.a".into(),
+      adapter_manifest: "adapter.a".into(),
+      writer_uuid: "w-1".into(),
       timestamp_millis: 100,
       tags: vec![String::from("t1")],
       deleted: false,
     },
     JournalRecord {
-      persistence_id: String::from("p-multi"),
+      persistence_id: "p-multi".into(),
       sequence_nr: 2,
       payload: vec![3, 4, 5],
       serializer_id: 20,
-      manifest: String::from("evt.b"),
-      adapter_manifest: String::from("adapter.b"),
-      writer_uuid: String::from("w-2"),
+      manifest: "evt.b".into(),
+      adapter_manifest: "adapter.b".into(),
+      writer_uuid: "w-2".into(),
       timestamp_millis: 200,
       tags: vec![String::from("t2"), String::from("t3")],
       deleted: true,
     },
     JournalRecord {
-      persistence_id: String::from("p-multi"),
+      persistence_id: "p-multi".into(),
       sequence_nr: 9,
       payload: Vec::new(),
       serializer_id: 30,
-      manifest: String::new(),
-      adapter_manifest: String::new(),
-      writer_uuid: String::from("w-1"),
+      manifest: Arc::default(),
+      adapter_manifest: Arc::default(),
+      writer_uuid: "w-1".into(),
       timestamp_millis: 300,
       tags: Vec::new(),
       deleted: false,
     },
   ];
-  let batch = JournalWriteBatch::new(String::from("p-multi"), expected.clone()).expect("multi-record batch");
+  let batch = JournalWriteBatch::new("p-multi".into(), expected.clone()).expect("multi-record batch");
   assert_eq!(batch.persistence_id(), "p-multi");
   assert_eq!(batch.len(), expected.len());
   assert!(!batch.is_empty());
@@ -526,4 +527,21 @@ fn error_displays_and_offset_debug_cover_all_variants() {
 
   assert_eq!(format!("{:?}", ReadJournalOffset::NoOffset), "NoOffset");
   assert_eq!(format!("{:?}", ReadJournalOffset::Sequence(42)), "Sequence(42)");
+}
+
+#[test]
+fn batch_and_cloned_records_share_their_identifiers() {
+  let record = JournalRecord {
+    writer_uuid: "writer".into(),
+    manifest: "serializer".into(),
+    adapter_manifest: "adapter".into(),
+    ..sample_record("shared", 1)
+  };
+  let batch = JournalWriteBatch::new(Arc::clone(&record.persistence_id), vec![record.clone()]).unwrap();
+  let stored = &batch.records()[0];
+  assert!(ptr::eq(batch.persistence_id(), &*record.persistence_id));
+  assert!(Arc::ptr_eq(&stored.persistence_id, &record.persistence_id));
+  assert!(Arc::ptr_eq(&stored.writer_uuid, &record.writer_uuid));
+  assert!(Arc::ptr_eq(&stored.manifest, &record.manifest));
+  assert!(Arc::ptr_eq(&stored.adapter_manifest, &record.adapter_manifest));
 }

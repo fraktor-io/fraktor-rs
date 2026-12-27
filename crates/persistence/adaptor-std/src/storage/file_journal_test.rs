@@ -44,7 +44,7 @@ use fraktor_persistence_testkit::{
   tck::{drive_port_future, file_dispatcher},
 };
 
-use super::{FileJournal, OwnedRead, WriteScratch};
+use super::{decode_frame_body, FileJournal, JournalFrame, OwnedRead, WriteScratch};
 use crate::storage::{
   atomic_io::{ensure_dir_durable, sync_dir},
   FileDurableStateStore, LocalSnapshotStore,
@@ -94,7 +94,7 @@ fn record(pid: &str, seq: u64) -> JournalRecord {
     payload: vec![seq as u8, 0xCC, 0xDD],
     serializer_id: 1,
     manifest: "evt".into(),
-    adapter_manifest: format!("adp-{seq}"),
+    adapter_manifest: format!("adp-{seq}").into(),
     writer_uuid: "w1".into(),
     timestamp_millis: seq * 100,
     tags: vec!["tag".into()],
@@ -1020,4 +1020,17 @@ fn concurrent_writes_and_unwinding_return_clean_bounded_buffers() {
   let pool = core.scratch_pool.lock().unwrap();
   assert!((1..=4).contains(&pool.len()));
   assert!(pool.iter().all(|s| s.body.is_empty() && s.frame.is_empty()));
+}
+
+#[test]
+fn decoding_keeps_unicode_identifiers_and_reuses_empty_manifests() {
+  let rows = [
+    JournalRecord { writer_uuid: "書き手".into(), ..record("注文", 1) },
+    JournalRecord { manifest: Arc::default(), adapter_manifest: Arc::default(), ..record("注文", 2) },
+  ];
+  let mut scratch = WriteScratch::default();
+  scratch.append_batch(&rows).unwrap();
+  let JournalFrame::Batch(decoded) = decode_frame_body(&scratch.body).unwrap() else { panic!("expected a batch") };
+  assert_eq!(decoded, rows);
+  assert!(Arc::ptr_eq(&decoded[1].manifest, &decoded[1].adapter_manifest));
 }

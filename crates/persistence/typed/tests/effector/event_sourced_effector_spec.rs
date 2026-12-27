@@ -87,7 +87,7 @@ fn should_store_what_the_configuration_and_the_adapter_name() {
     fixture.answer(Answer::Accept);
     let rows = fixture.journal.rows();
     let [row] = rows.as_slice() else { panic!("one event: {rows:?}") };
-    let stored = (row.persistence_id.as_str(), row.adapter_manifest.as_str(), row.timestamp_millis);
+    let stored = (row.persistence_id.as_ref(), row.adapter_manifest.as_ref(), row.timestamp_millis);
     assert_eq!(stored, ("orders", "id", millis));
     assert!(row.writer_uuid.starts_with(&format!("{writer}/")), "{}", row.writer_uuid);
   }
@@ -301,4 +301,21 @@ fn should_accept_messages_that_are_neither_clone_nor_sync() {
   journal.answer(Answer::Accept);
   run_until_idle(&kit);
   assert_eq!(log.entries.lock().expect("log").len(), 1);
+}
+
+#[test]
+fn single_and_batched_writes_share_identifiers_within_one_incarnation() {
+  let fixture = Fixture::new("SharedIdentifiers");
+  let actor = fixture.spawn();
+  fixture.answer(Answer::Accept);
+  fixture.send(&actor, Kind::Persist, 1);
+  fixture.answer(Answer::Accept);
+  fixture.send(&actor, Kind::Batch, 2);
+  fixture.answer(Answer::Accept);
+  let rows = fixture.journal.rows();
+  assert_eq!(rows.len(), 3);
+  for row in &rows[1..] {
+    assert!(Arc::ptr_eq(&row.persistence_id, &rows[0].persistence_id));
+    assert!(Arc::ptr_eq(&row.writer_uuid, &rows[0].writer_uuid));
+  }
 }

@@ -21,6 +21,7 @@ use std::{
   borrow::Cow,
   future::{ready, Ready},
   num::{NonZeroU64, NonZeroUsize},
+  ptr,
   sync::Arc,
   task::Waker,
   time::Duration,
@@ -61,8 +62,8 @@ fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
     sequence_nr: seq,
     payload: vec![seq as u8],
     serializer_id: 1,
-    manifest: String::new(),
-    adapter_manifest: String::new(),
+    manifest: Arc::default(),
+    adapter_manifest: Arc::default(),
     writer_uuid: writer.into(),
     timestamp_millis: 100,
     tags: Vec::new(),
@@ -81,7 +82,7 @@ fn replay_filter_repairs_overlapping_writers_together_or_split() {
     out.extend(single.push(r).unwrap());
   }
   out.extend(single.flush());
-  let pairs: Vec<(u64, &str)> = out.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
+  let pairs: Vec<(u64, &str)> = out.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_ref())).collect();
   assert_eq!(pairs, vec![(13, "A"), (14, "A"), (15, "B")]);
 
   let mut split = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 2, 10).expect("valid bounds");
@@ -90,7 +91,7 @@ fn replay_filter_repairs_overlapping_writers_together_or_split() {
     out2.extend(split.push(r).unwrap());
   }
   out2.extend(split.flush());
-  let pairs2: Vec<(u64, &str)> = out2.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
+  let pairs2: Vec<(u64, &str)> = out2.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_ref())).collect();
   assert_eq!(pairs2, vec![(13, "A"), (14, "A"), (15, "B")]);
 }
 
@@ -151,7 +152,7 @@ fn run_filter(
   }
   emitted.extend(filter.flush());
   assert_eq!(filter.is_failed(), error.is_some(), "{mode:?} {rows:?}");
-  (emitted.into_iter().map(|r| (r.sequence_nr, r.writer_uuid)).collect(), filter.warnings(), error)
+  (emitted.into_iter().map(|r| (r.sequence_nr, r.writer_uuid.to_string())).collect(), filter.warnings(), error)
 }
 
 fn owned(rows: &[FilterRow]) -> Vec<(u64, String)> {
@@ -614,11 +615,19 @@ fn persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manife
     };
     let record = repr.to_journal_record(serialization.as_ref()).expect("encode with string manifest");
     assert_eq!(record.serializer_id, 101);
-    assert_eq!(record.manifest, "ser.string.v1");
-    assert_eq!(record.adapter_manifest, adapter_manifest);
+    assert_eq!(record.manifest.as_ref(), "ser.string.v1");
+    assert_eq!(record.adapter_manifest.as_ref(), adapter_manifest);
 
     let decoded = PersistentRepr::from_journal_record(&record, serialization.as_ref()).expect("decode cleanly");
-    assert_eq!(decoded.manifest, adapter_manifest);
+    assert!(Arc::ptr_eq(&repr.persistence_id, &record.persistence_id));
+    assert!(Arc::ptr_eq(&repr.writer_uuid, &record.writer_uuid));
+    assert!(Arc::ptr_eq(&repr.manifest, &record.adapter_manifest));
+    assert!(Arc::ptr_eq(&decoded.persistence_id, &record.persistence_id));
+    assert!(Arc::ptr_eq(&decoded.writer_uuid, &record.writer_uuid));
+    assert!(Arc::ptr_eq(&decoded.manifest, &record.adapter_manifest));
+    let batch = JournalWriteBatch::new(Arc::clone(&record.persistence_id), vec![record]).unwrap();
+    assert!(ptr::eq(batch.persistence_id(), &*batch.records()[0].persistence_id));
+    assert_eq!(decoded.manifest.as_ref(), adapter_manifest);
     assert_eq!(decoded.payload.downcast_ref::<DomainEvent>(), Some(&DomainEvent(event.into())));
   }
 }

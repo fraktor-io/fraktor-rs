@@ -278,7 +278,7 @@ fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
     payload: vec![seq as u8],
     serializer_id: 1,
     manifest: "tck".into(),
-    adapter_manifest: format!("tck-adapter-{seq}"),
+    adapter_manifest: format!("tck-adapter-{seq}").into(),
     writer_uuid: writer.into(),
     timestamp_millis: seq * 10,
     tags: vec!["tck-tag".into()],

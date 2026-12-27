@@ -36,7 +36,7 @@ fn repr_of(persistence_id: &str, sequence_nr: u64, sender: Option<ActorRef>) -> 
     sequence_nr,
     writer_uuid: WRITER.into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Arc::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(format!("a-{sequence_nr}")),
@@ -66,7 +66,7 @@ fn text_of(response: &ReplayResponse) -> String {
     | ReplayResponse::ReplayedMessage(event) => {
       let payload = event.payload.downcast_ref::<String>().expect("a text");
       assert_eq!(*payload, format!("a-{}", event.sequence_nr), "the payload belongs to the event");
-      assert_eq!(event.writer_uuid, WRITER);
+      assert_eq!(event.writer_uuid.as_ref(), WRITER);
       assert!(!event.deleted && event.sender.is_none(), "neither deleted nor with a sender");
       payload.clone()
     },

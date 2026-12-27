@@ -5654,7 +5654,7 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::into_records(self) 
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::is_empty(&self) -> bool	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::len(&self) -> usize	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: Arc<str>, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
 pub fn fraktor_persistence_port::journal::WriterUuid::as_str(&self) -> &str	data-value
@@ -9227,14 +9227,14 @@ pub fraktor_persistence_kernel::OperationTimeouts::state_write: OperationTimeout
 pub fraktor_persistence_kernel::adapter::EventAdaptersError::Extension(ExtensionError)	persistence-event-adapters
 pub fraktor_persistence_kernel::adapter::EventAdaptersError::UndefinedAdapter { type_name: String, adapter: String, bindings: Vec<String>, known_adapters: Vec<String> }	persistence-event-adapters
 pub fraktor_persistence_kernel::adapter::PersistentRepr::deleted: bool	data-value
-pub fraktor_persistence_kernel::adapter::PersistentRepr::manifest: String	data-value
+pub fraktor_persistence_kernel::adapter::PersistentRepr::manifest: Arc<str>	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::payload: Message	data-value
-pub fraktor_persistence_kernel::adapter::PersistentRepr::persistence_id: String	data-value
+pub fraktor_persistence_kernel::adapter::PersistentRepr::persistence_id: Arc<str>	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::sender: Option<ActorRef>	persistence-journal-actor
 pub fraktor_persistence_kernel::adapter::PersistentRepr::sequence_nr: u64	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::tags: Vec<String>	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::timestamp_millis: u64	data-value
-pub fraktor_persistence_kernel::adapter::PersistentRepr::writer_uuid: String	data-value
+pub fraktor_persistence_kernel::adapter::PersistentRepr::writer_uuid: Arc<str>	data-value
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::max_unconfirmed_messages: u64	data-value
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redeliver_interval: Duration	data-value
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redelivery_burst_limit: u64	data-value
@@ -9396,16 +9396,16 @@ pub fraktor_persistence_port::journal::JournalError::IoFailure(Box<str>)	data-va
 pub fraktor_persistence_port::journal::JournalError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::journal::JournalError::Serialization(Box<str>)	data-value
 pub fraktor_persistence_port::journal::JournalError::Unavailable(Box<str>)	data-value
-pub fraktor_persistence_port::journal::JournalRecord::adapter_manifest: String	data-value
+pub fraktor_persistence_port::journal::JournalRecord::adapter_manifest: Arc<str>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::deleted: bool	data-value
-pub fraktor_persistence_port::journal::JournalRecord::manifest: String	data-value
+pub fraktor_persistence_port::journal::JournalRecord::manifest: Arc<str>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::payload: Vec<u8>	data-value
-pub fraktor_persistence_port::journal::JournalRecord::persistence_id: String	data-value
+pub fraktor_persistence_port::journal::JournalRecord::persistence_id: Arc<str>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::sequence_nr: u64	data-value
 pub fraktor_persistence_port::journal::JournalRecord::serializer_id: i32	data-value
 pub fraktor_persistence_port::journal::JournalRecord::tags: Vec<String>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::timestamp_millis: u64	data-value
-pub fraktor_persistence_port::journal::JournalRecord::writer_uuid: String	data-value
+pub fraktor_persistence_port::journal::JournalRecord::writer_uuid: Arc<str>	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::manifest: String	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::offset: ReadJournalOffset	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::payload: Option<Vec<u8>>	data-value

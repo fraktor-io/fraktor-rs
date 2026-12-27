@@ -16,8 +16,10 @@
 
 //! Per-incarnation writer identity (`EventSourcedBehaviorImpl.scala:68-78`).
 
-use alloc::{format, string::String};
+use alloc::format;
 use core::sync::atomic::{AtomicI32, Ordering};
+
+use fraktor_actor_kernel::kernel::sync::Arc as KernelArc;
 
 static INSTANCE_ID_COUNTER: AtomicI32 = AtomicI32::new(1);
 
@@ -26,7 +28,7 @@ static INSTANCE_ID_COUNTER: AtomicI32 = AtomicI32::new(1);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WriterIdentity {
   pub(crate) instance_id: i32,
-  pub(crate) writer_uuid: String,
+  pub(crate) writer_uuid: KernelArc<str>,
 }
 
 impl WriterIdentity {
@@ -34,7 +36,7 @@ impl WriterIdentity {
   /// random system UID, and actor UID.
   pub(crate) fn new(writer_prefix: &str, system_uid: i64, actor_uid: i32) -> Self {
     let instance_id = INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let writer_uuid = format!("{writer_prefix}/{system_uid:016x}/{actor_uid}/{instance_id}");
+    let writer_uuid = KernelArc::from(format!("{writer_prefix}/{system_uid:016x}/{actor_uid}/{instance_id}"));
     Self { instance_id, writer_uuid }
   }
 }

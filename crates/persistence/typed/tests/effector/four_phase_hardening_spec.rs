@@ -561,7 +561,9 @@ impl JournalPort for SteppingReplayJournal {
       .lock()
       .expect("rows")
       .iter()
-      .filter(|r| r.persistence_id == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr))
+      .filter(|r| {
+        r.persistence_id.as_ref() == persistence_id && (from_sequence_nr..=to_sequence_nr).contains(&r.sequence_nr)
+      })
       .take(max as usize)
       .cloned()
       .collect();
@@ -598,7 +600,7 @@ impl JournalPort for SteppingReplayJournal {
       .lock()
       .expect("rows")
       .iter()
-      .filter(|r| r.persistence_id == persistence_id)
+      .filter(|r| r.persistence_id.as_ref() == persistence_id)
       .map(|r| r.sequence_nr)
       .max()
       .unwrap_or(0);

@@ -620,8 +620,11 @@ fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {
   match frame {
     | JournalFrame::Batch(records) => {
       for r in records {
-        let e = highest.entry(r.persistence_id.clone()).or_insert(0);
-        *e = (*e).max(r.sequence_nr);
+        if let Some(seq) = highest.get_mut(r.persistence_id.as_ref()) {
+          *seq = (*seq).max(r.sequence_nr);
+        } else {
+          highest.insert(r.persistence_id.to_string(), r.sequence_nr);
+        }
       }
     },
     | JournalFrame::HighWater { pid, highest: v } => {
@@ -643,7 +646,7 @@ fn decode_all_frames(data: &[u8]) -> Result<Vec<JournalFrame>, JournalError> {
 fn rewrite_frame(frame: JournalFrame, pid: &str, to_seq: u64, out: &mut WriteScratch) -> Result<(), JournalError> {
   match frame {
     | JournalFrame::Batch(mut records) => {
-      records.retain(|r| r.persistence_id != pid || r.sequence_nr > to_seq);
+      records.retain(|r| r.persistence_id.as_ref() != pid || r.sequence_nr > to_seq);
       if !records.is_empty() {
         out.append_batch(&records).map_err(io_err)?;
       }
@@ -664,7 +667,10 @@ fn replay_events(data: &[u8], read: &OwnedRead, mut recovery_callback: RecoveryC
       continue;
     };
     for event in records {
-      if event.deleted || event.persistence_id != read.pid || !(read.from..=read.to).contains(&event.sequence_nr) {
+      if event.deleted
+        || event.persistence_id.as_ref() != read.pid
+        || !(read.from..=read.to).contains(&event.sequence_nr)
+      {
         continue;
       }
       recovery_callback(event)?;
@@ -748,15 +754,22 @@ fn decode_bool(c: &mut Cursor<'_>) -> io::Result<bool> {
   }
 }
 
+fn decode_shared_str(c: &mut Cursor<'_>) -> io::Result<Arc<str>> {
+  Ok(match c.read_str_slice()? {
+    | "" => Arc::default(),
+    | text => Arc::from(text),
+  })
+}
+
 fn decode_record(c: &mut Cursor<'_>) -> io::Result<JournalRecord> {
   Ok(JournalRecord {
-    persistence_id: c.read_str()?,
+    persistence_id: decode_shared_str(c)?,
     sequence_nr: c.read_u64()?,
     payload: c.read_bytes()?,
     serializer_id: c.read_i32()?,
-    manifest: c.read_str()?,
-    adapter_manifest: c.read_str()?,
-    writer_uuid: c.read_str()?,
+    manifest: decode_shared_str(c)?,
+    adapter_manifest: decode_shared_str(c)?,
+    writer_uuid: decode_shared_str(c)?,
     timestamp_millis: c.read_u64()?,
     tags: decode_tags(c)?,
     deleted: decode_bool(c)?,

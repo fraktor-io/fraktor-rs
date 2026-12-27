@@ -102,11 +102,11 @@ fn file_persistence_setup_persists_replays_and_snapshots_across_restart() {
     for (idx, entity_id) in entities.into_iter().enumerate() {
       let seq = (idx + 1) as u64;
       let repr = PersistentRepr {
-        persistence_id: String::from(entity_id),
+        persistence_id: entity_id.into(),
         sequence_nr: seq,
-        writer_uuid: String::from("w1"),
+        writer_uuid: "w1".into(),
         timestamp_millis: 0,
-        manifest: String::new(),
+        manifest: Default::default(),
         tags: Vec::new(),
         deleted: false,
         payload: Message::new(format!("evt-{seq}")),

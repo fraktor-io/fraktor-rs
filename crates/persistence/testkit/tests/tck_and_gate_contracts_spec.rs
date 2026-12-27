@@ -240,8 +240,8 @@ fn journal_tck_rejects_replay_corruption_of_payload_metadata_timestamps_and_tags
   let corruptions: [(&str, RecordCorruptor); 6] = [
     ("payload", |r| r.payload.clear()),
     ("serializer_id", |r| r.serializer_id = 999),
-    ("manifest", |r| r.manifest.clear()),
-    ("adapter_manifest", |r| r.adapter_manifest.clear()),
+    ("manifest", |r| r.manifest = Default::default()),
+    ("adapter_manifest", |r| r.adapter_manifest = Default::default()),
     ("timestamp_millis", |r| r.timestamp_millis = 0),
     ("tags", |r| r.tags.clear()),
   ];

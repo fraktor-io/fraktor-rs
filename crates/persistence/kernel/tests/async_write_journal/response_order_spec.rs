@@ -153,7 +153,7 @@ fn a_bypassed_write_that_never_completes_times_out_and_releases_the_responses_of
   let WriteResponse::WriteMessageFailure { message, cause, .. } = spec.spec.expect_msg_type() else {
     panic!("the bypassed write fails");
   };
-  assert_eq!(message.persistence_id, "1");
+  assert_eq!(message.persistence_id.as_ref(), "1");
   assert!(cause.is::<TimeoutException>(), "{cause}");
   assert!(matches!(spec.spec.expect_msg_type(), WriteResponse::WriteMessagesSuccessful));
   assert_eq!(spec.receive_ids(1), [2]);

@@ -77,9 +77,9 @@ pub(super) struct IntegratedDelivery {
 }
 
 pub(super) struct RuntimeState<B: PersistentActorBehavior> {
-  pub(super) persistence_id: String,
+  pub(super) persistence_id: Arc<str>,
   pub(super) instance_id: i32,
-  pub(super) writer_uuid: String,
+  pub(super) writer_uuid: Arc<str>,
   pub(super) journal: Option<ActorRef>,
   pub(super) snapshot_store: Option<ActorRef>,
   pub(super) recovery_permitter: Option<ActorRef>,
@@ -108,9 +108,9 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
   pub(super) fn new(behavior: &B) -> Self {
     let instance_id = INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
     Self {
-      persistence_id: behavior.persistence_id().to_string(),
+      persistence_id: Arc::from(behavior.persistence_id()),
       instance_id,
-      writer_uuid: random_uuid(),
+      writer_uuid: Arc::from(random_uuid()),
       journal: None,
       snapshot_store: None,
       recovery_permitter: None,
@@ -207,11 +207,11 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let seq_nr = self.next_sequence_nr()?;
     self.push_invocation(stashing, handler);
     let repr = Arc::new(PersistentRepr {
-      persistence_id: self.persistence_id.clone(),
+      persistence_id: Arc::clone(&self.persistence_id),
       sequence_nr: seq_nr,
-      writer_uuid: self.writer_uuid.clone(),
+      writer_uuid: Arc::clone(&self.writer_uuid),
       timestamp_millis: Self::now_wall_clock_millis(),
-      manifest: String::new(),
+      manifest: Arc::default(),
       tags: Vec::new(),
       deleted: false,
       payload: event,
@@ -248,11 +248,11 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let mut reprs = Vec::with_capacity(count);
     for (seq_nr, event) in (self.sequence_nr + 1..=final_seq_nr).zip(events) {
       reprs.push(Arc::new(PersistentRepr {
-        persistence_id: self.persistence_id.clone(),
+        persistence_id: Arc::clone(&self.persistence_id),
         sequence_nr: seq_nr,
-        writer_uuid: self.writer_uuid.clone(),
+        writer_uuid: Arc::clone(&self.writer_uuid),
         timestamp_millis,
-        manifest: String::new(),
+        manifest: Arc::default(),
         tags: Vec::new(),
         deleted: false,
         payload: event,
@@ -311,7 +311,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       if let Some(journal) = &self.journal {
         journal.tell(
           DeleteMessagesTo {
-            persistence_id: self.persistence_id.clone(),
+            persistence_id: self.persistence_id.to_string(),
             to_sequence_nr,
             persistent_actor: context.self_ref(),
           },
@@ -330,7 +330,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
   pub(super) fn save_snapshot(&self, context: &ActorContext<'_>, snapshot: Message) {
     if let Some(store) = &self.snapshot_store {
       let metadata = SnapshotMetadata {
-        persistence_id: self.persistence_id.clone(),
+        persistence_id: self.persistence_id.to_string(),
         sequence_nr: self.last_sequence_nr,
         timestamp_millis: Self::now_wall_clock_millis(),
       };
@@ -340,7 +340,8 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
 
   pub(super) fn delete_snapshot(&self, context: &ActorContext<'_>, sequence_nr: u64) {
     if let Some(store) = &self.snapshot_store {
-      let metadata = SnapshotMetadata { persistence_id: self.persistence_id.clone(), sequence_nr, timestamp_millis: 0 };
+      let metadata =
+        SnapshotMetadata { persistence_id: self.persistence_id.to_string(), sequence_nr, timestamp_millis: 0 };
       store.tell(DeleteSnapshot { metadata }, context.self_ref());
     }
   }
@@ -353,8 +354,10 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
         min_timestamp_millis: criteria.min_timestamp(),
         max_timestamp_millis: criteria.max_timestamp(),
       };
-      store
-        .tell(DeleteSnapshots { persistence_id: self.persistence_id.clone(), criteria: selection }, context.self_ref());
+      store.tell(
+        DeleteSnapshots { persistence_id: self.persistence_id.to_string(), criteria: selection },
+        context.self_ref(),
+      );
     }
   }
 

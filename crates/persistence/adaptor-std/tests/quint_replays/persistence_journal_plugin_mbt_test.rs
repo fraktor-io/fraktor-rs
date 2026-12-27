@@ -190,13 +190,13 @@ impl Walk {
   fn event(&mut self, owner: u64, sequence_nr: u64, write: usize) -> JournalRecord {
     let id = self.written.len();
     let event = JournalRecord {
-      persistence_id: name_of(owner),
+      persistence_id: name_of(owner).into(),
       sequence_nr,
       payload: id.to_be_bytes().to_vec(),
       serializer_id: 7,
-      manifest: format!("manifest-{id}"),
-      adapter_manifest: format!("adapter-{id}"),
-      writer_uuid: format!("writer-{write}"),
+      manifest: format!("manifest-{id}").into(),
+      adapter_manifest: format!("adapter-{id}").into(),
+      writer_uuid: format!("writer-{write}").into(),
       timestamp_millis: 1_000 + sequence_nr,
       tags: vec![format!("tag-{id}")],
       deleted: false,
@@ -220,7 +220,7 @@ impl Walk {
       units.push(self.written.len());
       let events = (1..=*size).map(|place| self.event(owner, number + place, write)).collect();
       number += size;
-      batches.push(JournalWriteBatch::new(name_of(owner), events).expect("events of one persistence id"));
+      batches.push(JournalWriteBatch::new(name_of(owner).into(), events).expect("events of one persistence id"));
     }
     match self.answer(self.opened.journal.write_messages_erased(batches)) {
       | None => drop(self.answers.open.insert(write)),

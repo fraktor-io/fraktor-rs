@@ -155,11 +155,11 @@ pub fn system_with_persistence(persistence: PersistenceSetup) -> ActorSystem {
 pub fn write_request(entity_id: &str, probe: &TestProbe) -> WriteMessages {
   let seq = 1;
   let repr = PersistentRepr {
-    persistence_id: String::from(entity_id),
+    persistence_id: entity_id.into(),
     sequence_nr: seq,
-    writer_uuid: String::from("writer-1"),
+    writer_uuid: "writer-1".into(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Default::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(format!("ev-{seq}")),

@@ -230,14 +230,15 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     let payload = config.adapter.adapt_to_journal(event);
     let tags = (config.tagger)(&state, event);
     let manifest = manifest_first.unwrap_or_else(|| config.adapter.manifest(event));
+    let manifest = if manifest.is_empty() { KernelArc::default() } else { KernelArc::from(manifest) };
     let timestamp_millis = (config.clock)();
     if snapshot_sees == PredicateState::AfterEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
       should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
     }
     reprs.push(PersistentRepr {
-      persistence_id: config.persistence.persistence_id.clone(),
+      persistence_id: KernelArc::clone(&cell.setup.persistence_id),
       sequence_nr: seq_nr,
-      writer_uuid: cell.setup.writer.writer_uuid.clone(),
+      writer_uuid: KernelArc::clone(&cell.setup.writer.writer_uuid),
       timestamp_millis,
       manifest,
       tags,

@@ -227,7 +227,7 @@ impl Scene {
       payload: vec![1],
       serializer_id: 1,
       manifest: "evt".into(),
-      adapter_manifest: String::new(),
+      adapter_manifest: Default::default(),
       writer_uuid: "w1".into(),
       timestamp_millis: 0,
       tags: Vec::new(),

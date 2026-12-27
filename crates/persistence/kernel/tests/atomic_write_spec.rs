@@ -27,9 +27,9 @@ fn repr(sequence_nr: u64, persistence_id: &str) -> Arc<PersistentRepr> {
   Arc::new(PersistentRepr {
     persistence_id: persistence_id.into(),
     sequence_nr,
-    writer_uuid: String::new(),
+    writer_uuid: Default::default(),
     timestamp_millis: 0,
-    manifest: String::new(),
+    manifest: Default::default(),
     tags: Vec::new(),
     deleted: false,
     payload: Message::new(String::new()),
