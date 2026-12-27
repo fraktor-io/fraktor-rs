@@ -23,11 +23,12 @@ use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
 use std::collections::hash_map::RandomState;
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::panic;
 use std::process;
 use std::string::String;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::thread_local;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -53,6 +54,34 @@ thread_local! {
   // A constant to begin with: reading it is one load, without the question
   // whether the value has been made (#2379).
   static THREAD: Cell<usize> = const { Cell::new(UNNAMED) };
+
+  // Apart from `THREAD`, which has no destructor, so that a destructor of the
+  // thread that runs after this one still reads the thread's own name.
+  static LIFE: Cell<Option<ThreadLife>> = const { Cell::new(None) };
+}
+
+/// The names of the threads that have not ended. It holds one entry for each
+/// such thread, however many have ended.
+static LIVE_THREADS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
+
+fn live_threads() -> MutexGuard<'static, BTreeSet<usize>> {
+  LIVE_THREADS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Keeps the name of a thread among the live ones until the thread ends.
+struct ThreadLife(usize);
+
+impl ThreadLife {
+  fn begin(name: usize) -> Self {
+    live_threads().insert(name);
+    Self(name)
+  }
+}
+
+impl Drop for ThreadLife {
+  fn drop(&mut self) {
+    live_threads().remove(&self.0);
+  }
 }
 
 /// Gives the calling thread its name, the first time a caller asks for it.
@@ -61,6 +90,10 @@ thread_local! {
 fn name_this_thread() -> usize {
   let name = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
   THREAD.set(name);
+  let life = ThreadLife::begin(name);
+  // The thread may ask for the first time while it already ends. `LIFE` may then
+  // be gone, and `life` drops here: the thread counts as departed at once.
+  LIFE.try_with(|slot| slot.set(Some(life))).unwrap_or(());
   name
 }
 
@@ -92,6 +125,13 @@ impl ExecutionHost for StdExecutionHost {
   fn context_id(&self) -> Option<usize> {
     let name = THREAD.get();
     Some(if name == UNNAMED { name_this_thread() } else { name })
+  }
+
+  /// A thread departs when its thread-local values drop. Another destructor of
+  /// the thread may still run after that, and then keeps the thread's name.
+  fn is_context_live(&self, context_id: usize) -> Option<bool> {
+    let is_named = context_id != UNNAMED && context_id < NEXT_THREAD.load(Ordering::Relaxed);
+    is_named.then(|| live_threads().contains(&context_id))
   }
 
   fn wait_time(&self) -> Option<Duration> {

@@ -4463,6 +4463,7 @@ pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::current_thread_name(&self) -> Option<String>	gap-ports
+pub fn fraktor_actor_port::ExecutionHost::is_context_live(&self, _context_id: usize) -> Option<bool>	execution-context-life
 pub fn fraktor_actor_port::ExecutionHost::new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>>	typed-extension-initialization
 pub fn fraktor_actor_port::ExecutionHost::new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::random_u64(&self) -> u64	gap-ports

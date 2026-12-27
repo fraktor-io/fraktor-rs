@@ -307,6 +307,21 @@
     ],
     "scope": "\u547c\u3073\u624b\u304c\u30ed\u30c3\u30af\u3092\u65e2\u306b\u4fdd\u6301\u3059\u308b\u304b\u3001\u4ed5\u4e8b\u304c\u6b8b\u308b\u304b\u3092\u5165\u529b\u306b\u53d6\u5f97\u30fb\u5f85\u6a5f\u30fb\u7d42\u4e86\u3092\u9078\u3076\u3002"
   },
+  "execution-context-life": {
+    "mbt": [
+      "std-thread-life"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/impl/std_thread_life_impl.qnt#invariant"
+    ],
+    "pbt": [
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#ended_threads_leave_nothing_behind",
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_number_that_names_no_thread_is_neither_live_nor_departed",
+      "crates/actor/adaptor-std/src/std_execution_host_test.rs#a_thread_that_asks_while_it_ends_keeps_one_name_and_departs",
+      "crates/actor/port/src/execution_host_test.rs#a_host_that_tracks_no_departure_answers_none_for_every_context"
+    ],
+    "scope": "Whether an execution context is live, has departed, or is unknown to the host (#2882). The replay checks StdExecutionHost with real threads that ask from their body and from their destructors; the default answer is checked on a host that tracks nothing."
+  },
   "circuit-breaker": {
     "mbt": [
       "circuit-breaker"

@@ -23,7 +23,13 @@ use fraktor_actor_port::ExecutionHost;
 
 use super::StdExecutionHost;
 
-use std::{env, process::Command, thread};
+use std::{
+  cell::Cell,
+  env,
+  process::Command,
+  sync::mpsc::{channel, Sender},
+  thread, thread_local,
+};
 
 // A thread gets its context at the first question (#2379) and keeps it, and no
 // other thread has the same one.
@@ -38,6 +44,81 @@ fn each_thread_keeps_a_context_of_its_own() {
   assert_eq!(here[0], here[1]);
   assert_eq!(there[0], there[1]);
   assert_ne!(here[0], there[0]);
+}
+
+/// A thread is live from its first question until it ends, whoever asks (#2882).
+#[test]
+fn a_thread_is_live_until_it_ends() {
+  let (named, name) = channel();
+  let (end, may_end) = channel::<()>();
+  let thread = thread::spawn(move || {
+    named.send(StdExecutionHost.context_id().expect("a std thread has a context")).expect("the test listens");
+    may_end.recv().unwrap_or(());
+  });
+  let context = name.recv_timeout(dilated(Duration::from_secs(5))).expect("the thread names itself");
+
+  assert_eq!(StdExecutionHost.is_context_live(context), Some(true));
+  drop(end);
+  thread.join().expect("the thread ends");
+  assert_eq!(StdExecutionHost.is_context_live(context), Some(false));
+
+  let here = StdExecutionHost.context_id().expect("a std thread has a context");
+  assert_eq!(StdExecutionHost.is_context_live(here), Some(true));
+}
+
+/// The live set holds no trace of the threads that have ended, so it does not
+/// grow with their number.
+#[test]
+fn ended_threads_leave_nothing_behind() {
+  let ended: Vec<usize> = (0..200)
+    .map(|_| thread::spawn(|| StdExecutionHost.context_id().expect("a context")).join().expect("the thread ends"))
+    .collect();
+
+  let live = super::live_threads().clone();
+  assert!(ended.iter().all(|context| !live.contains(context)), "{ended:?} against {live:?}");
+  assert!(ended.iter().all(|&context| StdExecutionHost.is_context_live(context) == Some(false)));
+}
+
+#[test]
+fn a_number_that_names_no_thread_is_neither_live_nor_departed() {
+  for context in [super::UNNAMED, usize::MAX - 1, usize::MAX] {
+    assert_eq!(StdExecutionHost.is_context_live(context), None, "{context}");
+  }
+}
+
+/// A destructor of the ending thread may ask for the first time, or again after
+/// the thread counts as departed. It gets one name, and the name does not stay
+/// among the live ones.
+#[test]
+fn a_thread_that_asks_while_it_ends_keeps_one_name_and_departs() {
+  struct AsksAtTheEnd(Sender<[Option<usize>; 2]>);
+  impl Drop for AsksAtTheEnd {
+    fn drop(&mut self) {
+      self.0.send([StdExecutionHost.context_id(), StdExecutionHost.context_id()]).unwrap_or(());
+    }
+  }
+  thread_local! {
+    static AT_THE_END: Cell<Option<AsksAtTheEnd>> = const { Cell::new(None) };
+  }
+
+  for asks_before in [None, Some(true), Some(false)] {
+    let (asked, answers) = channel();
+    let before = thread::spawn(move || {
+      // The order of the two first uses decides which destructor runs first.
+      let early = (asks_before == Some(true)).then(|| StdExecutionHost.context_id()).flatten();
+      AT_THE_END.set(Some(AsksAtTheEnd(asked)));
+      let late = (asks_before == Some(false)).then(|| StdExecutionHost.context_id()).flatten();
+      early.or(late)
+    })
+    .join()
+    .expect("the thread ends");
+
+    let [first, again] = answers.recv_timeout(dilated(Duration::from_secs(5))).expect("the destructor asks");
+    assert_eq!(first, again);
+    assert!(asks_before.is_none() || first == before, "{asks_before:?}");
+    let context = first.expect("a std thread has a context");
+    assert_eq!(StdExecutionHost.is_context_live(context), Some(false), "{asks_before:?}");
+  }
 }
 
 #[test]

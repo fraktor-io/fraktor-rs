@@ -66,6 +66,13 @@ fn a_host_without_a_clock_or_a_signal_answers_none_for_both() {
   assert!(BareHost.new_wait_signal().is_none());
 }
 
+#[test]
+fn a_host_that_tracks_no_departure_answers_none_for_every_context() {
+  for context in [0, 1, usize::MAX] {
+    assert_eq!(BareHost.is_context_live(context), None);
+  }
+}
+
 /// The contexts the test host names, one for each call, `None` after the last.
 const CONTEXTS: [Option<usize>; 5] = [Some(0), Some(7), None, Some(usize::MAX), Some(usize::MAX - 1)];
 
