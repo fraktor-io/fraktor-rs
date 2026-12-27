@@ -936,12 +936,14 @@
       "tools/lean/product/LeaseHeartbeat/Proofs.lean#derived_is_a_tenth_or_five_seconds"
     ],
     "mbt": [
-      "coordination-lease"
+      "coordination-lease",
+      "coordination-lease-construction"
     ],
     "quint": [
-      "crates/coordination/specs/interface/lease_contract.qnt#invariant"
+      "crates/coordination/specs/interface/lease_contract.qnt#invariant",
+      "crates/coordination/specs/boundary/lease_construction_boundary.qnt#invariant"
     ],
-    "scope": "TimeoutSettings::from_config reads the three timeouts and refuses an interval that is not shorter than half the timeout, which the Lean proof covers for every value. LeaseProvider::get_lease returns one lease for each key, names why a lookup fails, logs the failures that Pekko logs, and tries again after one. LeaseHealthCheck::check releases the lease that it acquired and asks no more once it passed. The coordination-lease MBT replays these on a real actor system. It plays acquire, acquire_with_callback, release, check_lease, and the lost-lease callback on a lease in memory that the real provider makes, because the crate has no lease of its own. LeaseHealthCheck::with_lease, LeaseSettings::from_config, RecursiveLookup, Missing, and the message of each failure are covered by tests."
+    "scope": "TimeoutSettings::from_config reads the three timeouts and refuses an interval that is not shorter than half the timeout, which the Lean proof covers for every value. LeaseProvider::get_lease returns one lease for each key, names why a lookup fails, logs the failures that Pekko logs, and tries again after one. LeaseHealthCheck::check releases the lease that it acquired and asks no more once it passed. The coordination-lease MBT replays these on a real actor system. It plays acquire, acquire_with_callback, release, check_lease, and the lost-lease callback on a lease in memory that the real provider makes, because the crate has no lease of its own. The coordination-lease-construction MBT holds the real provider inside a lookup that has not ended and replays RecursiveLookup, the callers that sleep behind the maker, and how a lease, a failure, and a panic wake them. LeaseHealthCheck::with_lease, LeaseSettings::from_config, Missing, and the message of each failure are covered by tests."
   },
   "coordinated-shutdown-hooks": {
     "mbt": [
