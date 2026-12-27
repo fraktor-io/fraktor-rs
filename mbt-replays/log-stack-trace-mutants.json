@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/log_stack_trace_contract.qnt",
+  "source": "crates/actor/bundle/tests/log_stack_trace_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "log_stack_trace_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "role": "negative",
+  "test": "log_stack_trace_rejects_a_wrapper_told_by_its_value"
+}

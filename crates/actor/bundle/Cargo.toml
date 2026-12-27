@@ -343,6 +343,11 @@ name = "last_messages_mbt_test"
 path = "tests/last_messages_mbt_test.rs"
 
 [[test]]
+name = "log_stack_trace_mbt_test"
+path = "tests/log_stack_trace_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "logging_filter_marker_mbt_test"
 path = "tests/logging_filter_marker_mbt_test.rs"
 
