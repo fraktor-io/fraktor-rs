@@ -14,16 +14,14 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! A pool head that has started leaves its parent while a forced end closes the system
-//! (#3144).
+//! An actor leaves its parent while a forced end closes the system (#3144, #3148).
 //!
-//! [`Race`] has a thread for each side. Both are real calls: one creates a pool that is
-//! refused on a message held during its start, and the other one is
-//! [`Executor::force_release`]. A thread stops at places of its call where it holds no lock
+//! [`Race`] has a thread for each side. Both are real calls: one takes the actor out of its
+//! parent in one of the ways of [`Way`], and the other one is [`Executor::force_release`]. A thread stops at places of its call where it holds no lock
 //! of the system, so a test decides how the two mix.
 
 use super::creation_window_test::{collect_dead_letters, Letters};
-use super::pooled_ticket_test::{pooled_executor, HeldPool};
+use super::pooled_ticket_test::{executor_with, HeldPool};
 use super::*;
 use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
 use crate::kernel::routing::{Resizer, Routee};
@@ -31,9 +29,12 @@ use crate::kernel::tests::StdLockFactory;
 use alloc::boxed::Box;
 use core::cell::RefCell;
 use fraktor_actor_port::sync::RawLock;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::OnceLock;
 use std::thread_local;
+
+use serde::Deserialize;
 
 /// Whether the call of a thread has come to a place.
 type Place = Box<dyn Fn() -> bool + Send>;
@@ -182,20 +183,80 @@ impl Side {
   }
 }
 
-/// Sends its pool a message while the pool starts, stops when the pool routes it, and fails.
-struct FailsOnHeldMessage {
-  parent: ActorRef,
-  /// The pool head, once it is about to leave. The head holds this resizer.
+/// How an actor comes out of its parent without an end of its own.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+pub(super) enum Way {
+  /// A pool head that has started, when its creation is refused on a held message
+  /// (`SharedTables::leave_started_router_head`).
+  StartedHead,
+  /// The routee of a pool head that never started, because its dispatcher refused it
+  /// (`SharedTables::leave_children_of_refused_head`).
+  RefusedHead,
+  /// A pool that its parent could not start, when that parent ends
+  /// (`SharedTables::teardown_leftover_children`).
+  EndedParent,
+}
+
+impl Way {
+  pub(super) const ALL: [Self; 3] = [Self::StartedHead, Self::RefusedHead, Self::EndedParent];
+}
+
+/// The dispatcher that refuses the head of a [`Way::RefusedHead`].
+const REFUSING: &str = "refusing";
+
+/// Refuses a head, and says who leaves at the refusal that counts: a mailbox asks its
+/// dispatcher a second time (`Dispatcher.scala:128-139`).
+#[derive(Clone, Default)]
+struct RefusesHead {
+  was_asked: Arc<AtomicBool>,
+  /// The routee of the head, which leaves once the head is refused.
+  routee: Arc<OnceLock<WeakActorRef>>,
+  /// See [`Refuses::leaving`].
   leaving: Arc<OnceLock<WeakActorRef>>,
 }
 
-impl Resizer for FailsOnHeldMessage {
+impl DispatcherExecutor for RefusesHead {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    if self.was_asked.swap(true, Ordering::SeqCst) {
+      let routee = self.routee.get().expect("the head has its routee").clone();
+      self.leaving.set(routee).ok().expect("the head is refused once");
+    }
+    Err(RejectedExecution::new(task))
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for RefusesHead {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+}
+
+/// Refuses its pool, and stops just before. The pool of a [`Way::StartedHead`] first sends
+/// itself a message while it starts, and is refused when it routes that message. The pool of
+/// a [`Way::RefusedHead`] is left to its dispatcher.
+struct Refuses {
+  way: Way,
+  parent: ActorRef,
+  /// The actor that leaves, once it is about to. The head holds this resizer.
+  leaving: Arc<OnceLock<WeakActorRef>>,
+  /// See [`RefusesHead::routee`].
+  routee: Arc<OnceLock<WeakActorRef>>,
+}
+
+impl Resizer for Refuses {
   fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
-    if message_counter == 0 {
+    if self.way != Way::EndedParent && message_counter == 0 {
       return Ok(true);
     }
     let head = self.parent.child_by_name("pool").expect("the parent holds the head");
-    self.leaving.set(head.downgrade()).ok().expect("one message is held");
+    self.leaving.set(head.downgrade()).ok().expect("the pool is refused once");
     stop_if(|_| true);
     Err(ActorError::message("the resizer fails (expected)"))
   }
@@ -206,22 +267,49 @@ impl Resizer for FailsOnHeldMessage {
     let [Routee::ActorRef(routee)] = current_routees else {
       panic!("the pool has one routee while it starts: {current_routees:?}");
     };
+    if self.way == Way::RefusedHead {
+      self.routee.set(routee.downgrade()).ok().expect("the pool starts once");
+      return Ok(0);
+    }
     let pool = routee.actor_node().and_then(|node| node.parent().upgrade()).expect("the head of the routee");
     pool.tell("held", pool.no_sender());
     Ok(0)
   }
 }
 
-/// A started pool head that leaves its parent, and a forced end of its system.
+fn only_child_of(parent: &ActorRef) -> ActorRef {
+  let children = parent.children();
+  assert_eq!(children.len(), 1, "{parent} has one child");
+  children[0].clone()
+}
+
+/// Stops its thread at the end of its life, before its children are given away.
+struct StopsAtItsEnd;
+
+impl Actor for StopsAtItsEnd {
+  fn receive(&mut self, _context: &mut ActorContext, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    stop_if(|_| true);
+    Ok(())
+  }
+}
+
+/// An actor that leaves its parent, and a forced end of its system.
 ///
 /// The end stops when it has closed the routes, when it has taken `orphaned_stopping`, and
-/// when it has walked the tree and closed nobody yet. The head stops before it is
-/// recorded, when it is recorded, and when its parent does not hold it any more.
+/// when it has walked the tree and closed nobody yet. The other call stops before its first
+/// step, when the actor is recorded, and when it is out of its parent.
 pub(super) struct Race {
+  pub(super) way: Way,
   pub(super) executor: Arc<Executor>,
   pub(super) parent: ActorRef,
-  pub(super) head: ActorRef,
-  pub(super) routee: ActorRef,
+  /// The actor that leaves.
+  pub(super) leaver: ActorRef,
+  /// The child of `leaver`.
+  pub(super) below: ActorRef,
   /// Is in `orphaned_stopping` until the end takes what is there.
   marker: ActorRef,
   letters: Letters,
@@ -231,36 +319,84 @@ pub(super) struct Race {
 }
 
 impl Race {
-  /// The head has started, and the message that makes it leave is about to throw.
-  pub(super) fn new() -> Self {
-    let pool = HeldPool::default();
-    let executor = pooled_executor("HeadLeaves", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StoppingLocks));
+  /// The call that takes the actor out of its parent is about to do so.
+  pub(super) fn new(way: Way) -> Self {
+    let (pool, refuses_head) = (HeldPool::default(), RefusesHead::default());
+    let (leaving, routee) = (Arc::clone(&refuses_head.leaving), Arc::clone(&refuses_head.routee));
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+      .with_executor(REFUSING, Arc::new(refuses_head), Throughput::new(5));
+    let boundary = Arc::new(ChannelBoundary::new());
+    let executor = executor_with("LeavesParent", &boundary, dispatchers, Arc::new(StoppingLocks));
     let (bus, letters) = collect_dead_letters(&executor);
-    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+    let parent = executor.try_spawn_user(Props::new(|| StopsAtItsEnd), Some("parent")).unwrap();
     let marker = executor.try_spawn_user(Props::empty(), Some("marker")).unwrap();
     while pool.run_next() {}
     executor.inner.with(|s| executor.record_orphaned_stopping_in(s, &marker));
 
-    let leaving = Arc::new(OnceLock::<WeakActorRef>::new());
-    let (system, head) = (Arc::downgrade(&executor), Arc::clone(&leaving));
-    let is_recorded: Place = Box::new(move || {
-      let Some((system, head)) = system.upgrade().zip(head.get().and_then(WeakActorRef::upgrade)) else { return false };
-      system.inner.with(|s| s.orphaned_stopping.contains_key(&head.key()))
-    });
-    let above = parent.clone();
-    let is_detached: Place = Box::new(move || above.child_by_name("pool").is_none());
-    let (system, above, notes) = (Arc::clone(&executor), parent.clone(), Arc::clone(&leaving));
-    let mut leave = Side::new(vec![is_recorded, is_detached], move || {
-      let resizer = FailsOnHeldMessage { parent: above.clone(), leaving: notes };
-      let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
-      let refusal = system.spawn_named_child(&above, Props::empty().with_router(config), "pool");
-      assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{refusal:?}");
-    });
+    let resizer = Refuses { way, parent: parent.clone(), leaving: Arc::clone(&leaving), routee };
+    let router = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
+    let router = if way == Way::RefusedHead { router.with_router_dispatcher(REFUSING) } else { router };
+    let props = Props::empty().with_router(router);
+    let call: Box<dyn FnOnce() + Send> = if way == Way::EndedParent {
+      let strategy = SupervisorStrategy::default_strategy();
+      executor.try_spawn_child_from_weak(&parent, props, Some("pool"), strategy).unwrap();
+      while pool.run_next() {}
+      assert!(!parent.mailbox_is_closed(), "the parent goes on without the pool");
+      executor.stop(&parent);
+      let last_run = pool.clone();
+      Box::new(move || assert!(last_run.run_next(), "the parent has its last run"))
+    } else {
+      let (system, above) = (Arc::clone(&executor), parent.clone());
+      Box::new(move || {
+        let refusal = system.spawn_named_child(&above, props, "pool");
+        assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{refusal:?}");
+      })
+    };
+    let mut leave = Side::new(Self::places_of_the_call(way, &executor, &parent, &leaving), call);
     leave.arrive();
-    let head = leaving.get().and_then(WeakActorRef::upgrade).expect("the head is about to leave");
-    let routee = head.children().first().cloned().expect("the pool has its routee");
-    assert!(executor.mailbox_of(&head).expect("the head has its mailbox").is_started(), "the head has started");
-    Self { executor, parent, head, routee, marker, letters, _bus: bus, end: None, leave }
+    let leaver = leaving.get().and_then(WeakActorRef::upgrade).expect("the actor is about to leave");
+    let below = if way == Way::RefusedHead {
+      while pool.run_next() {}
+      executor.spawn_named_child(&leaver, Props::empty(), "below").unwrap()
+    } else {
+      only_child_of(&leaver)
+    };
+    let is_started = executor.mailbox_of(&leaver).expect("the actor has its mailbox").is_started();
+    assert_eq!(is_started, way != Way::EndedParent, "only the pool of an ended parent never started");
+    Self { way, executor, parent, leaver, below, marker, letters, _bus: bus, end: None, leave }
+  }
+
+  /// Only a started head is recorded before its parent lets go of it.
+  fn places_of_the_call(
+    way: Way,
+    executor: &Arc<Executor>,
+    parent: &ActorRef,
+    leaving: &Arc<OnceLock<WeakActorRef>>,
+  ) -> Vec<Place> {
+    let (system, leaver) = (Arc::downgrade(executor), Arc::clone(leaving));
+    let is_recorded: Place = Box::new(move || {
+      let Some((system, leaver)) = system.upgrade().zip(leaver.get().and_then(WeakActorRef::upgrade)) else {
+        return false;
+      };
+      system.inner.with(|s| s.orphaned_stopping.contains_key(&leaver.key()))
+    });
+    let routee = Arc::clone(leaving);
+    // The head counts as started while its dispatcher is asked, and is not once it is refused.
+    let is_refused: Place = Box::new(move || {
+      let routee = routee.get().and_then(WeakActorRef::upgrade);
+      let head = routee.and_then(|routee| routee.actor_node().and_then(|node| node.parent().upgrade()));
+      head.is_some_and(|head| head.mailbox_endpoint().is_some_and(|mailbox| !mailbox.is_started()))
+    });
+    let (above, leaver) = (parent.clone(), Arc::clone(leaving));
+    // Before the pool is refused, its parent may not have it yet.
+    let is_detached: Place = Box::new(move || leaver.get().is_some() && above.child_by_name("pool").is_none());
+    match way {
+      | Way::StartedHead => vec![is_recorded, is_detached],
+      // Its dispatcher cannot stop it: an end that closes the head there takes the refusal back.
+      | Way::RefusedHead => vec![is_refused, is_detached, is_recorded],
+      | Way::EndedParent => vec![is_detached, is_recorded],
+    }
   }
 
   /// Lets the forced end go on to its next place. It starts with the first call.
@@ -285,8 +421,8 @@ impl Race {
     self.end = Some(end);
   }
 
-  /// Lets the head go on to its next place.
-  pub(super) fn head_goes_on(&mut self) {
+  /// Lets the call that takes the actor out go on to its next place.
+  pub(super) fn leaver_goes_on(&mut self) {
     self.leave.go_on();
   }
 
@@ -294,7 +430,7 @@ impl Race {
     self.end.as_ref().is_some_and(Side::has_finished)
   }
 
-  pub(super) fn head_has_left(&self) -> bool {
+  pub(super) fn has_left(&self) -> bool {
     self.leave.has_finished()
   }
 
@@ -317,35 +453,55 @@ impl Drop for Race {
   }
 }
 
-/// The forced end takes `orphaned_stopping`, then the head is recorded there and its parent
-/// lets go of it, and then the end walks the parent. It finds the head at neither place, so
-/// the head closes itself and its routee.
-#[test]
-fn a_head_that_leaves_behind_the_records_of_a_forced_end_is_closed_with_its_routee() {
-  let mut race = Race::new();
+/// The forced end takes `orphaned_stopping`, then the actor is recorded there and its parent
+/// lets go of it, and then the end walks the parent. It finds the actor at neither place, so
+/// the call that took it out closes it and what is below it.
+fn is_closed_behind_the_records_of_a_forced_end(way: Way) {
+  let mut race = Race::new(way);
   race.end_goes_on();
   race.end_goes_on();
   assert!(race.end_has_taken_records() && !race.end_has_finished(), "the end has the records and walks nobody yet");
-  race.head_goes_on();
-  assert!(race.is_recorded(&race.head) && race.parent.child_by_name("pool").is_some(), "the head is recorded late");
-  race.head_goes_on();
-  assert!(race.parent.child_by_name("pool").is_none(), "the parent has let go of the head");
-  race.head_goes_on();
-  assert!(race.head_has_left(), "the creation has returned its error");
-  assert!(race.head.mailbox_is_closed() && race.routee.mailbox_is_closed(), "nobody else finds the head");
-  assert!(!race.parent.mailbox_is_closed(), "the rest is the business of the end");
+  race.leaver_goes_on();
+  race.leaver_goes_on();
+  assert!(race.is_recorded(&race.leaver), "{way:?}: the actor is recorded late");
+  assert!(race.parent.child_by_name("pool").is_none(), "{way:?}: the parent has let go of the pool");
+  assert!(!race.has_left() && !race.leaver.mailbox_is_closed(), "{way:?}: the call has still to look");
+  race.leaver_goes_on();
+  assert!(race.has_left(), "{way:?}: the call is over");
+  assert!(race.leaver.mailbox_is_closed() && race.below.mailbox_is_closed(), "{way:?}: nobody else finds the actor");
+  assert!(!race.marker.mailbox_is_closed(), "{way:?}: the rest is the business of the end");
   while !race.end_has_finished() {
     race.end_goes_on();
   }
 
-  assert!(race.parent.mailbox_is_closed(), "the end goes on with everybody else");
-  assert!(!race.executor.has_orphaned_stopping.load(Ordering::Acquire), "nothing remembers the head");
-  assert_eq!(race.letters.lock().unwrap().clone(), [], "nothing goes to dead letters");
-  let mailboxes = [&race.head, &race.routee].map(|actor| {
+  assert!(race.parent.mailbox_is_closed() && race.marker.mailbox_is_closed(), "{way:?}: the end goes on with the rest");
+  assert!(!race.executor.has_orphaned_stopping.load(Ordering::Acquire), "{way:?}: nothing remembers the actor");
+  let actors = [&race.leaver, &race.below];
+  let lost: Vec<_> = race.letters.lock().unwrap().iter().filter(|(to, _)| actors.contains(&to)).cloned().collect();
+  assert_eq!(lost, [], "{way:?}: nothing goes to dead letters");
+  let mailboxes = actors.map(|actor| {
     let mailbox = actor.mailbox_endpoint().expect("a local actor has its mailbox");
-    assert!(mailbox.with_cell(|_| ()).is_none(), "the mailbox has given its cell back");
+    assert!(mailbox.with_cell(|_| ()).is_none(), "{way:?}: the mailbox has given its cell back");
     Arc::downgrade(mailbox)
   });
   drop(race);
-  assert!(mailboxes.iter().all(|mailbox| mailbox.upgrade().is_none()), "no cycle keeps the head and its routee");
+  assert!(mailboxes.iter().all(|mailbox| mailbox.upgrade().is_none()), "{way:?}: no cycle keeps the two");
+}
+
+/// `SharedTables::leave_started_router_head` (#3144).
+#[test]
+fn a_started_head_that_leaves_behind_the_records_of_a_forced_end_is_closed_with_its_routee() {
+  is_closed_behind_the_records_of_a_forced_end(Way::StartedHead);
+}
+
+/// `SharedTables::leave_children_of_refused_head` (#3144).
+#[test]
+fn a_routee_of_a_refused_head_is_closed_behind_the_records_of_a_forced_end() {
+  is_closed_behind_the_records_of_a_forced_end(Way::RefusedHead);
+}
+
+/// `SharedTables::teardown_leftover_children` (#3148).
+#[test]
+fn a_leftover_child_of_an_ended_parent_is_closed_behind_the_records_of_a_forced_end() {
+  is_closed_behind_the_records_of_a_forced_end(Way::EndedParent);
 }

@@ -1,0 +1,18 @@
+{
+  "issue": 3148,
+  "behavior": "A child that its ended parent leaves over after a forced end of the system has taken orphaned_stopping is closed with what is below it, so nothing keeps a mailbox open once both calls are over",
+  "spec": "crates/actor/kernel/specs/impl/started_head_leaves_impl.qnt",
+  "module": "started_head_leaves_impl",
+  "run": "aLeftoverChildThatTheEndMissesIsClosedTest",
+  "replay": "started-head-leaves",
+  "evidence": {
+    "operation": "Let a parent end that holds a pool which could not start on one thread, and call Executor::force_release on another one, which takes orphaned_stopping before the pool is recorded there and walks the parent after it has given its children away",
+    "observation": "The mailboxes of the pool head and its routee are closed when the last run of the parent is over",
+    "pending": {
+      "quint": "Locally, quint test passes aLeftoverChildThatTheEndMissesIsClosedTest and mutantEndedParentLooksNowhereTest. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, started_head_leaves_matches_quint_spec passes in cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, started_head_leaves_rejects_each_mutant names mutantEndedParentLooksNowhere, the claim, the pool head and its routee. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at leaverLooks (seen.leaver, seen.below and closer)."
+    }
+  }
+}
