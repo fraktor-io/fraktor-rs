@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
+// spec-version: 0.2.0
+//
+// One peer and one payload per observation. The stream has demand throughout.
+// Time advances to the indicated timer. Counts are per transition except for
+// requests, which include the initial request and retries at one-second intervals.
+// The timeout is five seconds. No retry is sent at the deadline.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
+// spec: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165, remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:66-114
+// Differences: none.
+module artery_handshake_stages_contract {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221
+  type Phase = Start | Waiting | Active | TimedOut
+
+  // fraktor-added: observations on an inbound lane and its reply channel.
+  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed
+
+  // fraktor-added: delivery, replies and scheduled work observed for one peer.
+  type State = {
+    phase: Phase, event: Event, requests: int, forwarded: bool, replies: int, scheduled: bool, harmless: bool
+  }
+
+  // fraktor-added: the current observation.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-84
+  pure val initial: State = { phase: Start, event: Idle, requests: 0, forwarded: false, replies: 0, scheduled: false, harmless: false }
+
+  // fraktor-added: start with an unassociated peer.
+  action init: bool = state' = initial
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165
+  action pull: bool = all {
+    state == initial,
+    state' = { ...state, phase: Waiting, requests: 1 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:213-215
+  action retry: bool = all {
+    state.phase == Waiting and state.requests == 1,
+    state' = { ...state, requests: 2 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:216-219
+  action timeout: bool = all {
+    state.phase == Waiting,
+    state' = { ...state, phase: TimedOut, requests: 5 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-264
+  action complete: bool = all {
+    state.phase == Waiting,
+    state' = { ...state, phase: Active },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:66-114
+  action unknown: bool = all {
+    state == initial,
+    state' = { ...state, event: Unknown },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:282-289
+  action request: bool = all {
+    state.event == Unknown,
+    state' = { ...state, event: Replied, replies: 1 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:66-114
+  action deliver: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: Accepted, forwarded: true, replies: 0 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84
+  action quarantined: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: Refused, replies: 1 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84
+  action heartbeat: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: Silent, replies: 0 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:945-958
+  action flush: bool = {
+    nondet onControl = Set(true, false).oneOf()
+    all {
+      state == initial,
+      state' = { ...state, event: if (onControl) ControlFlush else Flush, replies: 1 },
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-937
+  action ordinary: bool = all {
+    state == initial,
+    state' = { ...state, event: OrdinaryHint, replies: 1 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-937
+  action control: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: ControlHint, replies: 1, scheduled: true },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:925-929
+  action endControl: bool = all {
+    state.event == ControlHint,
+    state' = { ...state, event: Draining, replies: 0 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:925-929
+  action expire: bool = all {
+    state.event == ControlHint or state.event == Draining,
+    state' = { ...state, event: Expired, replies: 0, scheduled: false, harmless: true },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:930-933
+  action missing: bool = all {
+    state == initial,
+    state' = { ...state, event: Missing },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165
+  action inject: bool = all {
+    state.phase == Active and state.event == Idle,
+    state' = { ...state, event: Injected, requests: state.requests + 1, forwarded: true },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165
+  action probe: bool = all {
+    state.phase == Active and state.event == Idle,
+    state' = { ...state, event: Probed, requests: state.requests + 1 },
+  }
+
+  // fraktor-added: observe the same state without advancing a timer.
+  action idle: bool = all {
+    state.phase == TimedOut or Set(Accepted, Refused, Flush, ControlFlush, OrdinaryHint, Expired, Missing, Silent, Injected, Probed).contains(state.event),
+    state' = state,
+  }
+
+  // fraktor-added: one bounded exchange. Terminal observations stutter.
+  action step: bool = any {
+    pull,
+    retry,
+    timeout,
+    complete,
+    unknown,
+    request,
+    deliver,
+    quarantined,
+    heartbeat,
+    flush,
+    ordinary,
+    control,
+    endControl,
+    expire,
+    missing,
+    inject,
+    probe,
+    idle,
+  }
+
+  // fraktor-added: negative control for Unknown.
+  action mutantUnknown: bool = all {
+    state == initial,
+    state' = { ...state, event: Unknown, forwarded: true },
+  }
+
+  // fraktor-added: negative control for Ordinary.
+  action mutantOrdinary: bool = all {
+    state == initial,
+    state' = { ...state, event: OrdinaryHint, replies: 1, scheduled: true },
+  }
+
+  // fraktor-added: negative control for Quarantined.
+  action mutantQuarantined: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: Refused, replies: 1, forwarded: true },
+  }
+
+  // fraktor-added: the inbound connection cancels a transport deadline.
+  action mutantLoseDeadline: bool = all {
+    state.event == ControlHint,
+    state' = { ...state, event: Draining, replies: 0, scheduled: false },
+  }
+
+  // fraktor-added: close the connection after the hint.
+  action mutantStepDeadline: bool = any { unknown, request, control, mutantLoseDeadline }
+
+  // fraktor-added: establish an association before the quarantine mutation.
+  action mutantStepQuarantined: bool = any { unknown, request, mutantQuarantined }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
+  val invariant: bool = and {
+    state.forwarded implies (state.event == Accepted or state.event == Injected),
+    state.scheduled == (state.event == ControlHint or state.event == Draining),
+    state.harmless == (state.event == Expired),
+    (state.event == Refused or state.event == Flush or state.event == ControlFlush) implies state.replies == 1,
+    state.phase == Waiting implies (state.requests >= 1 and state.requests <= 2),
+  }
+
+  // fraktor-added: exercise retry.
+  run retryTest = init.then(pull).then(retry).then(timeout)
+    .expect(state.phase == TimedOut and invariant)
+
+  // fraktor-added: exercise release.
+  run releaseTest = init.then(pull).then(complete).then(inject)
+    .expect(state.forwarded and invariant)
+
+  // fraktor-added: exercise probe.
+  run probeTest = init.then(pull).then(complete).then(probe)
+    .expect(state.requests == 2 and invariant)
+
+  // fraktor-added: exercise gate.
+  run gateTest = init.then(unknown).then(request).then(deliver)
+    .expect(state.forwarded and invariant)
+
+  // fraktor-added: exercise drop.
+  run dropTest = init.then(unknown).then(request).then(quarantined)
+    .expect(not(state.forwarded) and invariant)
+
+  // fraktor-added: exercise quiet.
+  run quietTest = init.then(unknown).then(request).then(heartbeat)
+    .expect(state.replies == 0 and invariant)
+
+  // fraktor-added: exercise shutdown.
+  run shutdownTest = init.then(unknown).then(request).then(control).then(expire)
+    .expect(state.harmless and invariant)
+
+  // fraktor-added: the transport survives the inbound connection.
+  run drainTest = init.then(unknown).then(request).then(control).then(endControl).then(expire)
+    .expect(state.harmless and invariant)
+
+  // fraktor-added: detect early deadline cancellation.
+  run lostDeadlineTest = init.then(unknown).then(request).then(control).then(mutantLoseDeadline)
+    .expect(not(invariant))
+
+  // fraktor-added: exercise ordinary.
+  run ordinaryTest = init.then(ordinary)
+    .expect(not(state.scheduled) and invariant)
+
+  // fraktor-added: exercise flush.
+  run flushTest = init.then(flush)
+    .expect(state.replies == 1 and invariant)
+
+  // fraktor-added: exercise missing.
+  run missingTest = init.then(missing)
+    .expect(state.replies == 0 and invariant)
+
+  // fraktor-added: exercise illegalDelivery.
+  run illegalDeliveryTest = init.then(mutantUnknown)
+    .expect(not(invariant))
+
+  // fraktor-added: exercise illegalTimer.
+  run illegalTimerTest = init.then(mutantOrdinary)
+    .expect(not(invariant))
+
+  // fraktor-added: exercise illegalOrigin.
+  run illegalOriginTest = init.then(unknown).then(request).then(mutantQuarantined)
+    .expect(not(invariant))
+}

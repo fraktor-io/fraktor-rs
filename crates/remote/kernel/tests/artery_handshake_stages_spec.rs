@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Artery stages on an interpreter (OutboundHandshakeSpec and InboundHandshakeSpec).
+
+extern crate fraktor_remote_testkit;
+
+mod support {
+  mod test_host;
+  mod test_node;
+  mod test_time;
+  pub(super) use test_node::TestNode;
+  pub(super) use test_time::TestTime;
+}
+
+mod artery_handshake_stages {
+  mod streams;
+
+  pub(super) use streams::{local, outbound, remote, Probe, Streams};
+}
+
+use artery_handshake_stages::{local, outbound, remote, Probe, Streams};
+use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_remote_kernel::kernel::{
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  handshake::AssociationState,
+  serialization::artery::{ActorSystemTerminating, Flush, Quarantined},
+};
+use fraktor_stream_kernel::{
+  async_time::StageTimerRegistry,
+  kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
+};
+use std::{
+  thread,
+  time::{Duration, Instant},
+};
+use support::{TestNode, TestTime};
+
+fn fresh() -> Streams {
+  Streams::new(AssociationState::new())
+}
+fn known() -> Streams {
+  Streams::new(AssociationState::with_peer(remote().uid()))
+}
+fn hint() -> Message {
+  Message::new(ActorSystemTerminating::new(remote()))
+}
+
+#[test]
+fn first_pull_always_sends_a_request_and_only_a_known_peer_pulls_data() {
+  let mut lane = known();
+  lane.start();
+  let seen = lane.probe.seen();
+  assert_eq!((seen.requests, seen.pulled), (1, true));
+  lane.data(42);
+  assert_eq!(lane.probe.seen().data, [42]);
+}
+
+#[test]
+fn retry_precedes_timeout_without_pulling_upstream() {
+  let mut lane = fresh();
+  lane.start();
+  lane.tick(1);
+  lane.tick(1);
+  let seen = lane.probe.seen();
+  assert_eq!((seen.requests, seen.pulled), (3, false));
+  lane.tick(3);
+  assert_eq!(lane.probe.seen().error.as_deref(), Some("Artery handshake timed out"));
+  assert_eq!(lane.timers.queued(), 0);
+  assert!(!lane.timers.has_handler(1));
+}
+
+#[test]
+fn only_control_response_releases_waiting_lane_and_injection_preserves_order() {
+  let mut lane = fresh();
+  lane.start();
+  lane.send(Message::new(HandshakeRsp::new(remote())), false, false);
+  assert!(!lane.probe.seen().pulled);
+  lane.send(Message::new(HandshakeRsp::new(remote())), true, false);
+  assert!(lane.probe.seen().pulled);
+  lane.data(1);
+  lane.tick(2);
+  assert_eq!(lane.probe.seen().requests, 1);
+  lane.data(2);
+  lane.data(3);
+  assert_eq!(lane.probe.seen().requests, 2);
+  assert_eq!(lane.probe.seen().data, [1, 2, 3]);
+}
+
+#[test]
+fn unanswered_probes_do_not_count_as_peer_activity() {
+  let mut lane = known();
+  lane.start();
+  lane.tick(3);
+  lane.tick(3);
+  assert_eq!(lane.probe.seen().requests, 3);
+  assert!(lane.probe.seen().error.is_none());
+}
+
+#[test]
+fn request_must_target_local_and_registration_reaches_both_lanes() {
+  let mut lane = fresh();
+  lane.send(Message::new(HandshakeReq::new(remote(), remote().address().clone())), false, false);
+  lane.send(Message::new(1), true, false);
+  assert_eq!(lane.probe.seen().unknown, 1);
+  assert_eq!(lane.probe.seen().responses, 0);
+  lane.send(Message::new(HandshakeReq::new(remote(), local().address().clone())), false, false);
+  lane.send(Message::new(2), true, false);
+  lane.send(Message::new(3), false, false);
+  assert_eq!(lane.probe.seen().responses, 1);
+  assert_eq!(lane.probe.seen().inbound, 2);
+}
+
+#[test]
+fn quarantine_does_not_answer_a_notice_or_an_actor_selection_heartbeat() {
+  let mut lane = known();
+  lane.peer.quarantine(&remote(), false);
+  lane.send(Message::new(Quarantined::new(remote(), local())), true, false);
+  lane.send(Message::new("selection heartbeat"), false, false);
+  assert_eq!(lane.probe.seen().notices, 0);
+  lane.send(Message::new(42), false, false);
+  assert_eq!(lane.probe.seen().notices, 1);
+  assert_eq!(lane.probe.seen().inbound, 0);
+}
+
+#[test]
+fn flush_replies_before_admission_and_missing_senders_are_reported() {
+  let mut lane = fresh();
+  lane.send(Message::new(Flush), false, true);
+  lane.send(Message::new(Flush), true, false);
+  lane.send(hint(), true, false);
+  let seen = lane.probe.seen();
+  assert_eq!(seen.flush, [3]);
+  assert_eq!((seen.missing, seen.hints, seen.inbound), (2, 0, 0));
+  assert_eq!(lane.control_timers.queued(), 0);
+}
+
+#[test]
+fn shutdown_replies_on_every_lane_and_only_control_retires_the_peer() {
+  let mut lane = known();
+  lane.send(hint(), false, true);
+  lane.send(hint(), true, true);
+  assert_eq!(lane.probe.seen().hints, 2);
+  assert_eq!(lane.ordinary_timers.queued(), 0);
+  assert_eq!(lane.control_timers.queued(), 1);
+  assert_eq!(lane.probe.seen().harmless, 0);
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().harmless, 1);
+  lane.send(Message::new(1), false, false);
+  assert_eq!(lane.probe.seen().notices, 0);
+  assert_eq!(lane.probe.seen().inbound, 0);
+}
+
+#[test]
+fn a_control_hint_outlives_the_inbound_connection() {
+  let mut lane = known();
+  lane.send(hint(), true, true);
+  lane.end_control();
+  assert_eq!(lane.control_timers.queued(), 1);
+  lane.tick(1);
+  assert_eq!(lane.probe.seen().harmless, 1);
+  assert!(!lane.control_timers.has_handler(2));
+}
+
+#[test]
+fn shutdown_or_reincarnation_prevents_a_stale_quarantine() {
+  for shutdown in [false, true] {
+    let mut lane = known();
+    lane.send(hint(), true, true);
+    if shutdown {
+      lane.probe.0.lock().unwrap().shutdown = true;
+    } else {
+      lane.send(Message::new(HandshakeRsp::new(UniqueAddress::new(remote().address().clone(), 3))), true, false);
+    }
+    lane.tick(1);
+    assert_eq!(lane.probe.seen().harmless, 0);
+  }
+}
+
+#[test]
+fn actor_interpreter_retries_and_fails_on_its_own_threads() {
+  let node = TestNode::threaded("handshakeTimers");
+  let supervisor = StreamSupervisor::start(&node.system).unwrap();
+  let timers = StageTimerRegistry::new(supervisor.clock().unwrap());
+  let probe = Probe::default();
+  let graph =
+    outbound(&probe, probe.peer(AssociationState::new()), &timers, TestTime::dilated(Duration::from_millis(100)));
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  materializer.materialize_interpreter(graph, Some(timers)).unwrap();
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(10));
+  while probe.seen().error.is_none() && Instant::now() < deadline {
+    thread::sleep(TestTime::dilated(Duration::from_millis(5)));
+  }
+  let seen = probe.seen();
+  materializer.shutdown();
+  node.system.terminate();
+  assert_eq!(seen.error.as_deref(), Some("Artery handshake timed out"));
+  assert!(seen.requests >= 2);
+  assert!(!seen.pulled);
+}

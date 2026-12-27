@@ -1,0 +1,7 @@
+import ArteryHandshakeStages
+#print axioms ArteryHandshakeStages.Proofs.harmless_quarantine_only_on_control_stream
+#print axioms ArteryHandshakeStages.Proofs.reply_obligations
+#print axioms ArteryHandshakeStages.Proofs.quarantined_origin_never_forwarded
+#print axioms ArteryHandshakeStages.Proofs.non_handshake_dropped_before_completion
+#print axioms ArteryHandshakeStages.Proofs.gate_obligations
+#print axioms ArteryHandshakeStages.Proofs.notice_suppression

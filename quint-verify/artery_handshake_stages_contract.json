@@ -1,0 +1,7 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/artery_handshake_stages_contract.qnt",
+  "main": "artery_handshake_stages_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 45
+}

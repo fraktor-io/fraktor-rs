@@ -50,6 +50,8 @@ pub(crate) struct Log {
   pub(crate) first_mismatch: Rc<RefCell<Option<(String, Value, Value)>>>,
   /// Paths of the compared values that differ after the last action.
   pub(crate) differing: Rc<RefCell<BTreeSet<String>>>,
+  /// The first mismatching pair, in model and implementation order.
+  pub(crate) mismatch: Rc<RefCell<Option<(Value, Value)>>>,
 }
 
 pub(crate) struct ReplayDriver<T> {
@@ -108,6 +110,7 @@ impl PartialEq for ComparedState {
         .first_mismatch
         .borrow_mut()
         .get_or_insert_with(|| (log.action.borrow().clone(), model.state.clone(), observed.state.clone()));
+      log.mismatch.borrow_mut().get_or_insert_with(|| (model.state.clone(), observed.state.clone()));
     }
     *log.differing.borrow_mut() = differing;
     agrees
