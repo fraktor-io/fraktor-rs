@@ -43,7 +43,7 @@ use crate::{
   internal::{
     drop_input, handle_typed_stash_overflow, AdmitOutcome, ContinuationBehavior, IncarnationReply, Input, SignalGuard,
   },
-  state::{DurableStateSignal, DurableStateStoreError, StateEffectorSignal, StateSourcedEffector},
+  state::{DurableStateSignal, DurableStateStoreError, StateEffectorSignal, StateQuery, StateSourcedEffector},
   EffectorError, RecoveryTimedOutError,
 };
 
@@ -185,10 +185,14 @@ where
   }
 
   fn admit(&self, ctx: &mut dyn ActorContext<M>, input: Input<M>) -> Outcome<M> {
-    match self.cell.admit(input) {
+    self.on_admitted(ctx, self.cell.admit(input))
+  }
+
+  fn on_admitted(&self, ctx: &mut dyn ActorContext<M>, admitted: AdmitOutcome<M>) -> Outcome<M> {
+    match admitted {
       | AdmitOutcome::Handle(input, current) => {
         return self.run(ctx, |ctx| {
-          let next = Self::interpret(ctx, &current, input)?;
+          let next = self.interpret(ctx, &current, input)?;
           self.advance(ctx, next)
         });
       },
@@ -201,7 +205,13 @@ where
     Ok(Behaviors::same())
   }
 
-  fn interpret(ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, input: Input<M>) -> Outcome<M> {
+  fn interpret(&self, ctx: &mut dyn ActorContext<M>, current: &Behavior<M>, input: Input<M>) -> Outcome<M> {
+    if let Input::Erased(message) = &input {
+      if let Some(query) = message.downcast_ref::<Message>().and_then(Message::downcast_ref::<StateQuery<S>>) {
+        self.cell.lend(|state| query.answer(self.cell.persistence_id(), state)).ok_or(EffectorError::NotReady)?;
+        return Ok(current.clone());
+      }
+    }
     EffectorScope::with_current(ctx, current, |ctx| {
       let next = match input {
         | Input::Command(command) => ctx.try_delegate(current.clone(), command)?,
@@ -248,7 +258,7 @@ where
           unstash.handle_next(ctx, &current)?.canonicalize(&current, ctx)?.start(ctx)
         })?
       } else if let Some(input) = self.cell.next_ready() {
-        Self::interpret(ctx, &current, input)?
+        self.interpret(ctx, &current, input)?
       } else {
         return Ok(if self.stops_when_idle() { Behaviors::stopped() } else { Behaviors::same() });
       };
@@ -381,6 +391,10 @@ where
     };
     if classic.is::<RecoveryPermitGranted>() {
       return self.run(ctx, |ctx| self.on_permit_granted(ctx));
+    }
+    if StateQuery::<S>::is_in(&classic) {
+      let query = Input::Erased(Box::new(classic));
+      return self.on_admitted(ctx, self.cell.admit_query(query));
     }
     if let Some(IncarnationReply { actor_instance_id, payload }) = classic.downcast_ref::<IncarnationReply>() {
       return match payload.downcast_ref::<StateReply>() {

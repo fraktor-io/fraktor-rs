@@ -24,11 +24,14 @@ mod durable_state_signal;
 mod durable_state_store_error;
 mod internal;
 mod state_effector_signal;
+mod state_query;
 mod state_sourced_effector;
 mod state_sourced_effector_config;
 
 pub use durable_state_signal::DurableStateSignal;
 pub use durable_state_store_error::DurableStateStoreError;
 pub use state_effector_signal::StateEffectorSignal;
+#[doc(hidden)]
+pub use state_query::StateQuery;
 pub use state_sourced_effector::StateSourcedEffector;
 pub use state_sourced_effector_config::StateSourcedEffectorConfig;

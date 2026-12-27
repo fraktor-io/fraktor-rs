@@ -267,6 +267,22 @@ impl<S, M: 'static> StateCell<S, M> {
     }
   }
 
+  /// The same for a question of a test kit. It waits also after a poison pill, unless the aggregate
+  /// has no recovery permit yet (`RequestingRecoveryPermit.scala:59-66`,
+  /// `Recovering.scala:101-103`, `Running.scala:299-301`).
+  pub(super) fn admit_query(&self, query: Input<M>) -> AdmitOutcome<M> {
+    let is_kept = {
+      let machine = self.meta.lock().machine;
+      machine.is_poisoned()
+        && matches!(machine.phase(), StateEffectorPhase::Recovering | StateEffectorPhase::Persisting)
+    };
+    if is_kept {
+      self.stash.stash(query).map_or_else(AdmitOutcome::Overflow, |()| AdmitOutcome::Stashed)
+    } else {
+      self.admit(query)
+    }
+  }
+
   /// Takes the oldest waiting input when the aggregate can handle one.
   pub(super) fn next_ready(&self) -> Option<Input<M>> {
     if self.phase() == StateEffectorPhase::Running {
