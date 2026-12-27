@@ -60,7 +60,7 @@ use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Envelope;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit::TestProbe;
@@ -778,8 +778,8 @@ fn coordinated_shutdown_must_abort_if_recover_is_off() {
   assert_eq!(test_actor.received(), ["B"]);
   assert!(shutdown.advance_until(Duration::from_secs(1), || result.is_completed()));
   match result.result() {
-    | Some(Err(error)) => assert!(error.downcast_ref::<TimeoutException>().is_some(), "{error}"),
-    | other => panic!("the run fails with a TimeoutException: {other:?}"),
+    | Some(Err(error)) => assert!(error.downcast_ref::<TimeoutError>().is_some(), "{error}"),
+    | other => panic!("the run fails with a TimeoutError: {other:?}"),
   }
   shutdown.advance_until(Duration::from_millis(100), || false);
   assert_eq!(test_actor.received(), ["B"], "C not run");

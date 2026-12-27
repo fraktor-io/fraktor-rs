@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
-  serialization::{MiscMessageSerializer, SerializedMessage, ThrowableNotSerializableException},
+  serialization::{MiscMessageSerializer, SerializedMessage, ThrowableNotSerializableError},
 };
 
 use crate::{assert_replaced, Fixture, TestError};
@@ -102,6 +102,6 @@ fn still_deserialize_ordinary_wrapped_messages() {
   let fixture = Fixture::new();
   let read = fixture.round_trip(MiscMessageSerializer::NAME, &Message::new(Status::failure(TestError("boom"))));
   let status = read.downcast_ref::<Status>().expect("a status");
-  let cause = status.cause().expect("a failure").downcast_ref::<ThrowableNotSerializableException>();
+  let cause = status.cause().expect("a failure").downcast_ref::<ThrowableNotSerializableError>();
   assert_replaced(cause.expect("the replacement"), "boom");
 }

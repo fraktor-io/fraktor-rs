@@ -57,7 +57,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{
   after, calculate_delay, graceful_stop, pipe_to, pipe_to_selection, retry, retry_with, timeout, AskFuture,
 };
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
@@ -515,8 +515,7 @@ fn test_failed_completed_stage_with_timeout() {
 fn completed_with_timeout_reports_the_scala_api_text() {
   let clock = ManualClock::default();
   let delayed_stage = timeout(TWO_HUNDRED_MILLIS, |delay| clock.after(delay), pending::<&str>);
-  let error: TimeoutException =
-    drive(&clock, delayed_stage, TWO_HUNDRED_MILLIS).expect_err("the stage never completes");
+  let error: TimeoutError = drive(&clock, delayed_stage, TWO_HUNDRED_MILLIS).expect_err("the stage never completes");
   assert_eq!(error.to_string(), "Timeout of 200 milliseconds expired");
 }
 

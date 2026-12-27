@@ -22,7 +22,7 @@ use core::fmt;
 use super::CircuitBreakerOpenError;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 
 /// The failure of a call through a circuit breaker.
 ///
@@ -36,7 +36,7 @@ pub enum CircuitBreakerError<E> {
   /// The breaker refused the call.
   Open(CircuitBreakerOpenError),
   /// The call did not complete within the call timeout.
-  Timeout(TimeoutException),
+  Timeout(TimeoutError),
   /// The body failed.
   Failed(E),
   /// The body panicked, on a host that catches panics. Two panics are equal

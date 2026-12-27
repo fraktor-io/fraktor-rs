@@ -31,7 +31,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_host::catch_unwind;
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::Arc;
 
 type Body<T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send>>;
@@ -46,8 +46,8 @@ type DefineFailure<T, E> = Arc<DefineFailureFn<T, E>>;
 /// The message of the breaker's `timeoutEx` (`CircuitBreaker.scala:727`).
 const CALL_TIMEOUT_MESSAGE: &str = "Circuit Breaker Timed out.";
 
-fn call_timeout_exception() -> TimeoutException {
-  TimeoutException::new(CALL_TIMEOUT_MESSAGE)
+fn call_timeout_error() -> TimeoutError {
+  TimeoutError::new(CALL_TIMEOUT_MESSAGE)
 }
 
 struct CallTimer<T, E> {
@@ -196,7 +196,7 @@ impl<T: 'static, E: 'static> Attempt<T, E> {
         let Some(breaker) = breaker.upgrade() else {
           return;
         };
-        let timed_out: Result<T, CircuitBreakerError<E>> = Err(CircuitBreakerError::Timeout(call_timeout_exception()));
+        let timed_out: Result<T, CircuitBreakerError<E>> = Err(CircuitBreakerError::Timeout(call_timeout_error()));
         settle_judged(&breaker, origin, start, &*define_failure, &timed_out);
         // The caller's future completes before the timeout listeners run, as
         // Pekko's `tryFailure` completes it before
@@ -240,7 +240,7 @@ impl<T, E> Attempt<T, E> {
       return result;
     };
     if !timer.settlement.settle_by_body() {
-      return Err(CircuitBreakerError::Timeout(call_timeout_exception()));
+      return Err(CircuitBreakerError::Timeout(call_timeout_error()));
     }
     timer.cancellable.cancel();
     settle_judged(&self.breaker, self.origin, self.start, &*timer.define_failure, &result);
@@ -287,7 +287,7 @@ fn settle_judged<T, E>(
 impl<T, E> RunningCall<T, E> {
   fn poll(&mut self, context: &mut Context<'_>) -> Poll<Result<T, CircuitBreakerError<E>>> {
     if self.attempt.timed_out() {
-      return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception())));
+      return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_error())));
     }
     let polled = materialize(|| match self.body.as_mut().poll(context) {
       | Poll::Ready(result) => result.map(Poll::Ready),
@@ -297,7 +297,7 @@ impl<T, E> RunningCall<T, E> {
       | Ok(Poll::Ready(value)) => Ok(value),
       | Err(error) => Err(error),
       | Ok(Poll::Pending) if self.attempt.wait(context.waker()) => return Poll::Pending,
-      | Ok(Poll::Pending) => return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_exception()))),
+      | Ok(Poll::Pending) => return Poll::Ready(Err(CircuitBreakerError::Timeout(call_timeout_error()))),
     };
     Poll::Ready(self.attempt.complete(result))
   }

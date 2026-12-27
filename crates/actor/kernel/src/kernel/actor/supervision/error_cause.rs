@@ -27,8 +27,8 @@ use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
   actor::error::{ActorInitializationError, ActorKilledError},
-  actor::supervision::{ActorError, CauseReadBusy, DeathPactException, FailureCause},
-  routing::AskTimeoutException,
+  actor::supervision::{ActorError, CauseReadBusy, DeathPactError, FailureCause},
+  routing::AskTimeoutError,
   sync::{Arc, LockCell, SpinLockFactory},
 };
 
@@ -128,7 +128,7 @@ impl ErrorCause {
     }
     match value.downcast_ref::<ActorInitializationError>() {
       | Some(error) => error.cause(),
-      | None => value.downcast_ref::<AskTimeoutException>()?.cause(),
+      | None => value.downcast_ref::<AskTimeoutError>()?.cause(),
     }
   }
 
@@ -167,9 +167,9 @@ impl ErrorCause {
   pub(crate) fn payload(&self) -> CausePayload {
     if self.is::<ActorKilledError>() {
       CausePayload::ActorKilled
-    } else if self.is::<DeathPactException>() {
+    } else if self.is::<DeathPactError>() {
       CausePayload::DeathPact
-    } else if self.is::<AskTimeoutException>() {
+    } else if self.is::<AskTimeoutError>() {
       CausePayload::AskTimeout
     } else {
       CausePayload::Other

@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Kill, Props,
   },
   message::Message,
-  routing::AskTimeoutException,
+  routing::AskTimeoutError,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -71,7 +71,7 @@ impl Value {
   fn raise(self) -> ActorError {
     match self {
       | Self::ActorKilled => ActorError::from(ActorKilledError::new("raised")),
-      | Self::AskTimeout => ActorError::from(AskTimeoutException::new("raised")),
+      | Self::AskTimeout => ActorError::from(AskTimeoutError::new("raised")),
       | Self::Unknown => ActorError::custom("raised"),
     }
   }

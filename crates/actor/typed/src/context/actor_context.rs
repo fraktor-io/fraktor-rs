@@ -666,7 +666,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// Sends a request created by `create_request` to `target` and adapts the
   /// response, or what failed the ask, into `T` using `map_response`.
   ///
-  /// The failure is a [`TimeoutException`] when `target` had already ended or
+  /// The failure is a [`TimeoutError`] when `target` had already ended or
   /// did not answer in time, a [`NonPositiveAskTimeoutError`] when
   /// `response_timeout` is zero, and the cause of a `Status::failure` that
   /// `target` sent.
@@ -678,7 +678,7 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// Mirrors `ActorContext.ask` (`ActorContextImpl.scala:230-234`,
   /// `AskPattern.scala:140-183`).
   ///
-  /// [`TimeoutException`]: fraktor_actor_kernel::kernel::routing::TimeoutException
+  /// [`TimeoutError`]: fraktor_actor_kernel::kernel::routing::TimeoutError
   /// [`NonPositiveAskTimeoutError`]: fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError
   pub fn ask<Req: Clone + Send + Sync + 'static, Res: Send + 'static>(
     &mut self,

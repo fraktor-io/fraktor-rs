@@ -48,7 +48,7 @@ use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, SystemMessag
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::UnsupportedRecipientError;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::timing::timeout::Timeout;
@@ -249,7 +249,7 @@ pub(super) fn is_timed_out_failure(message: &Message) -> bool {
   message
     .downcast_ref::<Status>()
     .and_then(Status::cause)
-    .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some())
+    .is_some_and(|cause| cause.downcast_ref::<AskTimeoutError>().is_some())
 }
 
 #[test]
@@ -514,7 +514,7 @@ fn refused_expiry_does_not_clear_watchers_or_wedge_later_reply() {
   slot.with(|state| {
     assert!(state.lifecycle.terminate_system());
   });
-  let cause = AskTimeoutException::timed_out(&responder, TIMEOUT, "&str", None);
+  let cause = AskTimeoutError::timed_out(&responder, TIMEOUT, "&str", None);
   assert!(reply.try_finish(ReplyOutcome::TimedOut(cause)).is_err(), "expiry after system termination must be refused");
 
   // A subsequent reply must still succeed and notify the retained watcher.

@@ -56,7 +56,7 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
 };
 use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel::kernel::pattern::pipe_to;
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
@@ -276,7 +276,7 @@ fn a_write_ends_after_the_call_timeout_of_its_breaker() {
   let (answered, ended) = write_through_breaker(&mut system, &store, call_timeout);
 
   let error = arrives(&answered, "the breaker answers").expect_err("the write does not end in time");
-  assert_eq!(error, TimeoutException::new("Circuit Breaker Timed out.").to_string());
+  assert_eq!(error, TimeoutError::new("Circuit Breaker Timed out.").to_string());
   assert!(ended.try_recv().is_err(), "the write waits for its store");
 
   store.finish();
@@ -597,7 +597,7 @@ struct Piper {
 impl Actor for Piper {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     let (myself, mut read) = (context.self_ref(), self.read.take().expect("one start"));
-    let read = poll_fn(move |context| Pin::new(&mut read).poll(context).map(Ok::<_, TimeoutException>));
+    let read = poll_fn(move |context| Pin::new(&mut read).poll(context).map(Ok::<_, TimeoutError>));
     pipe_to(read, &myself, myself.no_sender(), Arc::clone(&self.dispatcher));
     Ok(())
   }
@@ -638,7 +638,7 @@ fn a_pipe_sends_the_panic_of_its_future_as_a_failure() {
   let recipient = system.actor_of(props);
   let broken = async { panic!("the read broke") };
   let dispatcher = system.execution_context();
-  pipe_to::<u32, TimeoutException>(broken, &recipient, recipient.no_sender(), dispatcher);
+  pipe_to::<u32, TimeoutError>(broken, &recipient, recipient.no_sender(), dispatcher);
   assert_eq!(arrives(&received, "the failure"), "the read broke");
 }
 

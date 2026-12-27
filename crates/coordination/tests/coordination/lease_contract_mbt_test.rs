@@ -32,7 +32,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 use fraktor_coordination::lease::{
   config::{CoordinationSetup, HeartbeatInterval, LeaseConfig},
   provider::{LeaseProvider, LeaseProviderError},
@@ -351,7 +351,7 @@ impl Real {
       | AcquireEnd::Free => Ok(true),
       | AcquireEnd::Conflict => Ok(false),
       | AcquireEnd::LeaseFails => Err(LeaseError::Failed("API error".to_owned())),
-      | AcquireEnd::AskTimesOut => Err(LeaseError::AskTimedOut(AskTimeoutException::new("timeout"))),
+      | AcquireEnd::AskTimesOut => Err(LeaseError::AskTimedOut(AskTimeoutError::new("timeout"))),
       | AcquireEnd::AnythingFails => Err(LeaseError::Other(Arc::new(fmt::Error))),
     });
     let healthy = self.system.wait_for(self.health_check.check()).expect("the check ends");

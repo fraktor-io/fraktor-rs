@@ -21,13 +21,13 @@ use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 
 /// Failure returned immediately when a scatter-gather router has no routees.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TimeoutException {
+pub struct TimeoutError {
   message: String,
   /// The frames of the sender, when the failure came from another system.
   stack_trace: Vec<StackTraceElement>,
 }
 
-impl TimeoutException {
+impl TimeoutError {
   /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
     Self { message: message.into(), stack_trace: Vec::new() }
@@ -39,15 +39,15 @@ impl TimeoutException {
   }
 }
 
-impl fmt::Display for TimeoutException {
+impl fmt::Display for TimeoutError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl Error for TimeoutException {}
+impl Error for TimeoutError {}
 
-impl Throwable for TimeoutException {
+impl Throwable for TimeoutError {
   fn stack_trace(&self) -> &[StackTraceElement] {
     &self.stack_trace
   }

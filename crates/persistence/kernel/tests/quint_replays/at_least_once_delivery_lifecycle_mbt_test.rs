@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
-    error::IllegalStateException,
+    error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
@@ -479,7 +479,7 @@ impl LifecycleBehavior {
   fn on_accepted_persisted(&mut self, ctx: &mut CommandContext<'_, '_, Self>, _evt: Message) -> Result<(), ActorError> {
     ctx
       .deliver(self.destination.clone(), |id| Message::new(DeliveredMsg(id)))
-      .map_err(|err| IllegalStateException::new(format!("{err:?}")))?;
+      .map_err(|err| IllegalStateError::new(format!("{err:?}")))?;
     self.sync_unconfirmed_from_command(ctx);
     Ok(())
   }
@@ -515,7 +515,7 @@ impl PersistentActorBehavior for LifecycleBehavior {
           if evt == EVT_ACCEPTED_REQ {
             ctx
               .deliver(self.destination.clone(), |id| Message::new(DeliveredMsg(id)))
-              .map_err(|err| IllegalStateException::new(format!("{err:?}")))?;
+              .map_err(|err| IllegalStateError::new(format!("{err:?}")))?;
           } else if let Ok(id) = u64::try_from(evt) {
             ctx.confirm_delivery(id);
           }
@@ -560,7 +560,7 @@ impl PersistentActorBehavior for LifecycleBehavior {
         }
         Ok(())
       },
-      | ActorCmd::Boom => Err(IllegalStateException::new("boom".to_owned()).into()),
+      | ActorCmd::Boom => Err(IllegalStateError::new("boom".to_owned()).into()),
       | ActorCmd::UserNote(note) => {
         self.notes.lock().expect("notes").push(note);
         Ok(())

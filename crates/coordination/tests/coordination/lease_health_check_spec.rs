@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
   },
-  routing::AskTimeoutException,
+  routing::AskTimeoutError,
 };
 use fraktor_coordination::lease::{
   config::{CoordinationSetup, HeartbeatInterval, LeaseConfig},
@@ -116,7 +116,7 @@ fn returns_false_on_lease_error() {
 // LeaseHealthCheckSpec: return false on AskTimeoutException
 #[test]
 fn returns_false_on_ask_timeout() {
-  let mut fixture = health_check_with(|| Err(LeaseError::AskTimedOut(AskTimeoutException::new("timeout"))));
+  let mut fixture = health_check_with(|| Err(LeaseError::AskTimedOut(AskTimeoutError::new("timeout"))));
   assert!(!fixture.check());
 }
 

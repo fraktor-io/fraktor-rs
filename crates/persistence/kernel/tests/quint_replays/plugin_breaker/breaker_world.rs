@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
   pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
-  routing::TimeoutException,
+  routing::TimeoutError,
   sync::Arc as KernelArc,
 };
 use fraktor_persistence_kernel::{
@@ -97,7 +97,7 @@ impl Answer {
   fn of(cause: &ActorError) -> Self {
     if let Some(refused) = cause.downcast_ref::<CircuitBreakerOpenError>() {
       Self::FailedFast(refused.remaining_duration().as_secs())
-    } else if cause.is::<TimeoutException>() {
+    } else if cause.is::<TimeoutError>() {
       Self::TimedOut
     } else {
       Self::CallFailed

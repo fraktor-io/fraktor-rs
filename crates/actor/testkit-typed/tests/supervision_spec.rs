@@ -1809,7 +1809,7 @@ mod nesting {
   use fraktor_actor_typed::{
     actor_ref::ActorRef,
     behavior::{
-      Behavior, BehaviorInterceptor, Behaviors, DeathPactException, ExtensibleBehavior, PartialReceive, ReceiveTarget,
+      Behavior, BehaviorInterceptor, Behaviors, DeathPactError, ExtensibleBehavior, PartialReceive, ReceiveTarget,
       Signal, SupervisorStrategy,
     },
     context::{ActorContext, PipedFailure},
@@ -2147,10 +2147,10 @@ mod nesting {
           Behaviors::same()
         })
       }))
-      .on_failure::<DeathPactException>(SupervisorStrategy::restart()),
+      .on_failure::<DeathPactError>(SupervisorStrategy::restart()),
     );
 
-    LoggingTestKit::error_cause::<DeathPactException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<DeathPactError>().expect(kit.system(), || {
       actor.tell(String::from("boom"));
       let PactEvent::Child(child) = probe.receive_message() else { panic!("expected the child") };
       probe.expect_terminated_within(&child, Duration::from_secs(3));

@@ -19,7 +19,7 @@
 //! Pekko's `PromiseActorRef.apply` schedules the timeout before the question
 //! is sent (`pattern/AskSupport.scala:728`), so a reply that comes later finds
 //! the address stopped and goes to dead letters (`:616-618`), and the future
-//! holds an `AskTimeoutException`, however late it is read. The tests run on a
+//! holds an `AskTimeoutError`, however late it is read. The tests run on a
 //! system driven by hand, on one whose actors run on a pool of threads, and,
 //! with the feature `tokio`, on one that Tokio drives.
 

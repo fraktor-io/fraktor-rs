@@ -25,8 +25,8 @@ use fraktor_actor_kernel_domain::event::{CauseClass, CausePayload, StackTraceDec
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::error::ActorKilledError,
-  actor::supervision::{ActorError, CauseReadBusy, DeathPactException, ErrorCause, FailureKind},
-  routing::AskTimeoutException,
+  actor::supervision::{ActorError, CauseReadBusy, DeathPactError, ErrorCause, FailureKind},
+  routing::AskTimeoutError,
   sync::Arc,
 };
 
@@ -54,7 +54,7 @@ mod tests;
 /// - `ActorKilledException` and `DeathPactException` are causes of kind
 ///   [`FailureKind::Killed`] and [`FailureKind::DeathPact`] whose value is the
 ///   port's [`ActorKilledError`](crate::kernel::actor::error::ActorKilledError)
-///   and [`DeathPactException`](super::DeathPactException).
+///   and [`DeathPactError`](super::DeathPactError).
 ///
 /// A clone shares the value, as Pekko passes one `Throwable` along an
 /// escalation.
@@ -237,9 +237,9 @@ impl FailureCause {
     }
     if type_name == any::type_name::<ActorKilledError>() {
       CausePayload::ActorKilled
-    } else if type_name == any::type_name::<DeathPactException>() {
+    } else if type_name == any::type_name::<DeathPactError>() {
       CausePayload::DeathPact
-    } else if type_name == any::type_name::<AskTimeoutException>() {
+    } else if type_name == any::type_name::<AskTimeoutError>() {
       CausePayload::AskTimeout
     } else {
       CausePayload::Other

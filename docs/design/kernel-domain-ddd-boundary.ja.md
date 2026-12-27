@@ -306,7 +306,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letters_shared.rs:67` | `DeadLettersShared` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/actor/death_pact_exception.rs:32` | `DeathPactException` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
+| `crates/actor/kernel/src/kernel/actor/death_pact_error.rs:32` | `DeathPactError` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs:29` | `DebugSettings` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/deploy.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_adapter.rs:38` | `DiagnosticActorAdapter` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト |
@@ -333,7 +333,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`message_value` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value` |
-| `crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs:34` | `IllegalStateException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
+| `crates/actor/kernel/src/kernel/actor/error/illegal_state_error.rs:34` | `IllegalStateError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`timer_msg_header` |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_error.rs:32` | `InvalidActorNameError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_message_error.rs:31` | `InvalidMessageError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
@@ -805,7 +805,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/pattern/graceful_stop_future.rs:35` | `GracefulStopFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref`、`ask_error`、`ask_protocol`、`message_value`ほか |
 | `crates/actor/kernel/src/kernel/pattern/non_positive_ask_timeout_error.rs:31` | `NonPositiveAskTimeoutError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/actor/kernel/src/kernel/pattern/pipe.rs:1` | 関数のみ | ランタイム機構 | kernel 残置 | — | — | — | Future/Waker |
-| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`ask_timeout_exception`、`message_value` |
+| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`ask_timeout_error`、`message_value` |
 | `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_sink.rs:20` | `ReplySink` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
 | `crates/actor/kernel/src/kernel/pattern/retry.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/pattern/status_ask_error.rs:11` | `StatusAskError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
@@ -821,7 +821,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`routee` |
 | `crates/actor/kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
-| `crates/actor/kernel/src/kernel/routing/ask_timeout_exception.rs:30` | `AskTimeoutException` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
+| `crates/actor/kernel/src/kernel/routing/ask_timeout_error.rs:30` | `AskTimeoutError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/routing/broadcast.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/actor/kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_context`、`actor_ref`、`message_value`、`subscribe`ほか |
@@ -848,7 +848,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`、`ScatterGatherRequest` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/actor/kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`message_value`、`random_routing_logic`、`routee`、`routing_logic` |
-| `crates/actor/kernel/src/kernel/routing/timeout_exception.rs:22` | `TimeoutException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
+| `crates/actor/kernel/src/kernel/routing/timeout_error.rs:22` | `TimeoutError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 
 ### 8.24 `kernel/sync`（9 ファイル）
 

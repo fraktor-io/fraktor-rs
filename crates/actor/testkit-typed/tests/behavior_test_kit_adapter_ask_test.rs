@@ -25,7 +25,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{pattern::ErrorMessage, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::{pattern::ErrorMessage, routing::TimeoutError};
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_testkit_typed::behavior_test_kit::{
   effect::{AskInitiated, Effect},
@@ -185,7 +185,7 @@ fn ask_with_status_records_ask_initiated_and_unwraps_outcomes() {
           | Ok(value) => format!("ok:{value}"),
           | Err(err) if err.downcast_ref::<ErrorMessage>().is_some() => format!("err-msg:{err}"),
           | Err(err) if err.downcast_ref::<CustomAskError>().is_some() => format!("err-custom:{err}"),
-          | Err(err) if err.downcast_ref::<TimeoutException>().is_some() => format!("err-timeout:{err}"),
+          | Err(err) if err.downcast_ref::<TimeoutError>().is_some() => format!("err-timeout:{err}"),
           | Err(err) => format!("err-other:{err}"),
         }
       });
@@ -222,7 +222,7 @@ fn ask_with_status_timeout_runs_adapted_timeout_error() {
     if msg == "ask" {
       context.ask_with_status(&target_ref, response_timeout, StatusPing, |res| match res {
         | Ok(value) => format!("ok:{value}"),
-        | Err(err) if err.downcast_ref::<TimeoutException>().is_some() => format!("timed-out:{err}"),
+        | Err(err) if err.downcast_ref::<TimeoutError>().is_some() => format!("timed-out:{err}"),
         | Err(err) => format!("other:{err}"),
       });
     } else {

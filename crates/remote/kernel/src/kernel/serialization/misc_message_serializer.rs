@@ -47,7 +47,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
   remote_deployment::Config, router_format::RouterFormat, throwable::ThrowableSupport, wire_fields::WireFields,
-  ThrowableNotSerializableException,
+  ThrowableNotSerializableError,
 };
 use crate::kernel::{
   control::{ControlPayload, ProtoWriter, UniqueAddress},
@@ -152,7 +152,7 @@ impl MiscMessageSerializer {
     if message.is::<ActorInitializationError>() {
       return Some(Self::ACTOR_INITIALIZATION_EXCEPTION);
     }
-    if message.is::<ThrowableNotSerializableException>() {
+    if message.is::<ThrowableNotSerializableError>() {
       return Some(Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION);
     }
     // Pekko asks for a `Throwable` before it asks for the values. No value is one, and the failures are
@@ -242,7 +242,7 @@ impl MiscMessageSerializer {
     if let Some(exception) = message.downcast_ref::<ActorInitializationError>() {
       return Some(self.encode_initialization_exception(exception));
     }
-    if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
+    if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableError>() {
       return Some(Ok(Self::encode_not_serializable(exception)));
     }
     self.encode_value(message).or_else(|| self.throwables().encode(message))
@@ -328,7 +328,7 @@ impl MiscMessageSerializer {
     Ok(writer.finish())
   }
 
-  fn encode_not_serializable(exception: &ThrowableNotSerializableException) -> Vec<u8> {
+  fn encode_not_serializable(exception: &ThrowableNotSerializableError) -> Vec<u8> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(exception.to_string().as_bytes());
     writer.bytes::<2>(exception.original_message().as_bytes());
@@ -384,7 +384,7 @@ impl MiscMessageSerializer {
       | Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION => {
         let fields = WireFields::new("ThrowableNotSerializable", &payload);
         let (text, class_name) = (fields.text(2, "originalMessage")?, fields.text(3, "originalClassName")?);
-        Ok(Message::new(ThrowableNotSerializableException::new(text, class_name)))
+        Ok(Message::new(ThrowableNotSerializableError::new(text, class_name)))
       },
       | _ => Self::decode_value(bytes, manifest, cx),
     }

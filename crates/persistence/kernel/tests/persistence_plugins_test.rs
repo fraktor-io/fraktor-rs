@@ -59,7 +59,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
-  routing::TimeoutException,
+  routing::TimeoutError,
 };
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_persistence_kernel::{
@@ -480,7 +480,7 @@ fn journal_timeout_does_not_finish_the_storage_call() {
     let WriteResponse::WriteMessageFailure { cause, .. } = probe.expect_msg_type() else {
       panic!("expected a timed out write");
     };
-    assert!(cause.is::<TimeoutException>(), "{cause}");
+    assert!(cause.is::<TimeoutError>(), "{cause}");
     let term = system.terminate();
     let early = term.try_await_result(factor.dilated(Duration::from_millis(100))).is_ok();
     store.release(id, true);
@@ -526,7 +526,7 @@ fn snapshot_timeout_keeps_both_storage_futures_until_the_last_return() {
     submit_to(&snapshots, 1, true, probe.ref_handle());
     assert_eq!(arrives(&entries, "save"), 1);
     let failure = probe.expect_msg_type::<SaveSnapshotFailure>();
-    assert!(failure.cause.is::<TimeoutException>(), "{}", failure.cause);
+    assert!(failure.cause.is::<TimeoutError>(), "{}", failure.cause);
     assert_eq!(arrives(&entries, "cleanup"), CLEANUP);
     let term = system.terminate();
     for id in order {

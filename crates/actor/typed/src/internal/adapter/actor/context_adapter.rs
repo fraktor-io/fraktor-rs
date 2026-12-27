@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::pattern::{AskStart, NonPositiveAskTimeoutError};
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use spin::Mutex;
 
@@ -132,7 +132,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
         // A failure that the recipient sent stays what it is. The typed ask
         // names its timeout a `TimeoutException` (`AskPattern.scala:142`).
         | Err(AskError::Failed(cause)) => Err(cause),
-        | Err(timeout) => Err(Self::ask_failure(TimeoutException::new(timeout.to_string()))),
+        | Err(timeout) => Err(Self::ask_failure(TimeoutError::new(timeout.to_string()))),
       });
     });
   }
@@ -697,7 +697,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     };
     let failure = match AskStart::decide(target_terminated, timeout.is_zero()) {
       | AskStart::RecipientTerminated => {
-        Self::ask_failure(TimeoutException::new(format!("Recipient[{target:?}] had already been terminated.")))
+        Self::ask_failure(TimeoutError::new(format!("Recipient[{target:?}] had already been terminated.")))
       },
       | AskStart::NonPositiveTimeout => {
         Self::ask_failure(NonPositiveAskTimeoutError::typed(&format_args!("{target:?}")))

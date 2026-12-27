@@ -33,7 +33,7 @@ mod router_format;
 mod serialized_message;
 mod system_message_serializer;
 pub mod throwable;
-mod throwable_not_serializable_exception;
+mod throwable_not_serializable_error;
 mod wire_fields;
 
 pub use artery_message_serializer::ArteryMessageSerializer;
@@ -44,4 +44,4 @@ pub use message_serializer::MessageSerializer;
 pub use misc_message_serializer::MiscMessageSerializer;
 pub use serialized_message::SerializedMessage;
 pub use system_message_serializer::SystemMessageSerializer;
-pub use throwable_not_serializable_exception::ThrowableNotSerializableException;
+pub use throwable_not_serializable_error::ThrowableNotSerializableError;

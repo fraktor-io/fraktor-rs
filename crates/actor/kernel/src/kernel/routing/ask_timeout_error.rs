@@ -32,7 +32,7 @@ use core::time::Duration;
 /// (L712-737) and `recipientTerminatedException` (L311-318), which name the
 /// sender of an ask that was made from one.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AskTimeoutException {
+pub struct AskTimeoutError {
   /// Shared, so that each read of a timed-out ask copies no text under the
   /// ask's lock.
   message: Arc<String>,
@@ -41,7 +41,7 @@ pub struct AskTimeoutException {
   stack_trace: Vec<StackTraceElement>,
 }
 
-impl AskTimeoutException {
+impl AskTimeoutError {
   /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
     Self { message: Arc::new(message.into()), cause: None, stack_trace: Vec::new() }
@@ -97,19 +97,19 @@ impl AskTimeoutException {
   }
 }
 
-impl fmt::Display for AskTimeoutException {
+impl fmt::Display for AskTimeoutError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl Error for AskTimeoutException {
+impl Error for AskTimeoutError {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
     self.cause.as_ref()?.as_source()
   }
 }
 
-impl Throwable for AskTimeoutException {
+impl Throwable for AskTimeoutError {
   fn stack_trace(&self) -> &[StackTraceElement] {
     &self.stack_trace
   }

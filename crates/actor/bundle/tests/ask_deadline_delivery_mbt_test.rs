@@ -21,7 +21,7 @@
 //! `function_ref` watcher or `pipe_to` recipient blocks on an external signal
 //! until `releaseBlocked` frees it. `submitFastAsk` starts another ask with
 //! both a non-blocking watcher and a non-blocking `pipe_to` recipient and
-//! verifies that both `Terminated` and `Status::failure(AskTimeoutException)`
+//! verifies that both `Terminated` and `Status::failure(AskTimeoutError)`
 //! arrive within the timeout window even while more than two earlier
 //! `function_ref` deliveries remain blocked.
 
@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::ActorSystem, Status, Terminated},
   message::Message,
   pattern::AskFuture,
-  routing::AskTimeoutException,
+  routing::AskTimeoutError,
   timing::timeout::Timeout,
 };
 use serde::Deserialize;
@@ -196,7 +196,7 @@ impl Replay {
       let is_timeout_failure = message
         .downcast_ref::<Status>()
         .and_then(Status::cause)
-        .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some());
+        .is_some_and(|cause| cause.downcast_ref::<AskTimeoutError>().is_some());
       let _sent = pipe_tx.send(is_timeout_failure);
     });
 

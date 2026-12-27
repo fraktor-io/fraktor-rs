@@ -33,7 +33,7 @@ use crate::{
     behavior::PartialAnyReceive,
     context::erased::ErasedActorContext,
   },
-  stash::UnstashException,
+  stash::UnstashError,
 };
 
 /// An input held back until the behavior that shall handle it has started: by
@@ -118,7 +118,7 @@ impl<T: Send + 'static> StashedInput<T> {
   /// (`StashBufferImpl.scala:192-257`): the inputs behind one that stops the
   /// actor go to the dead letters, and while a behavior handles an input the
   /// context keeps it, so that a failure, which gets the layer of an
-  /// [`UnstashException`], signals `PreRestart` or `PostStop` to it. A
+  /// [`UnstashError`], signals `PreRestart` or `PostStop` to it. A
   /// `StashBuffer` itself needs messages of one type that are `Clone`, which
   /// these inputs are not.
   ///
@@ -138,7 +138,7 @@ impl<T: Send + 'static> StashedInput<T> {
       };
       let current = behavior;
       let kept = ctx.keep_behavior_on_failure(&current);
-      let next = UnstashException::wrapping(ctx, &current, |ctx| input.interpret(ctx, &current))?;
+      let next = UnstashError::wrapping(ctx, &current, |ctx| input.interpret(ctx, &current))?;
       if kept {
         ctx.forget_behavior_on_failure();
       }

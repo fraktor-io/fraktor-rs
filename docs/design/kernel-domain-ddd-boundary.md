@@ -306,7 +306,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_settings.rs:48` | `DeadLetterSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letter_suppression.rs:31` | `DeadLetterSuppression` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/actor/dead_letter/dead_letters_shared.rs:67` | `DeadLettersShared` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/actor/death_pact_exception.rs:32` | `DeathPactException` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
+| `crates/actor/kernel/src/kernel/actor/death_pact_error.rs:32` | `DeathPactError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/debug_settings.rs:29` | `DebugSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `setup_trait` |
 | `crates/actor/kernel/src/kernel/actor/deploy.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/diagnostic_actor_adapter.rs:38` | `DiagnosticActorAdapter` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects |
@@ -333,7 +333,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/function_ref.rs:51` | `FunctionRef` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
 | `crates/actor/kernel/src/kernel/routing/router_config/group_router_config.rs:31` | `GroupRouterConfig` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
-| `crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs:34` | `IllegalStateException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/illegal_state_error.rs:34` | `IllegalStateError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer_msg_header` |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_error.rs:32` | `InvalidActorNameError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_message_error.rs:31` | `InvalidMessageError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
@@ -805,7 +805,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/pattern/graceful_stop_future.rs:35` | `GracefulStopFuture` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `ask_error`, `ask_protocol`, `message_value`, and others |
 | `crates/actor/kernel/src/kernel/pattern/non_positive_ask_timeout_error.rs:31` | `NonPositiveAskTimeoutError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/pattern/pipe.rs:1` | Functions only | Runtime mechanism | Keep in kernel | — | — | — | Future/Waker |
-| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `ask_timeout_exception`, `message_value` |
+| `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `ask_timeout_error`, `message_value` |
 | `crates/actor/kernel/src/kernel/pattern/temporary_reply/reply_sink.rs:20` | `ReplySink` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures, trait definition (extension point / port) |
 | `crates/actor/kernel/src/kernel/pattern/retry.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/pattern/status_ask_error.rs:11` | `StatusAskError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
@@ -821,7 +821,7 @@ Column definitions:
 |---|---|---|---|---|---|---|---|
 | `crates/actor/kernel/src/kernel/routing/management/add_routee.rs:27` | `AddRoutee` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `routee` |
 | `crates/actor/kernel/src/kernel/routing/management/adjust_pool_size.rs:26` | `AdjustPoolSize` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/actor/kernel/src/kernel/routing/ask_timeout_exception.rs:30` | `AskTimeoutException` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
+| `crates/actor/kernel/src/kernel/routing/ask_timeout_error.rs:30` | `AskTimeoutError` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/routing/broadcast.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/routing/broadcast/subscribe.rs:26` | `Subscribe` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/routing/broadcast/subscriber_registry.rs:46` | `Subscribers` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_context`, `actor_ref`, `message_value`, `subscribe`, and others |
@@ -848,7 +848,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/request.rs:24` | `Phase`, `ScatterGatherRequest` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs:35` | `ScatterGatherRoutees` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/routing/smallest_mailbox_routing_logic.rs:38` | `SmallestMailboxRoutingLogic` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value`, `random_routing_logic`, `routee`, `routing_logic` |
-| `crates/actor/kernel/src/kernel/routing/timeout_exception.rs:22` | `TimeoutException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/routing/timeout_error.rs:22` | `TimeoutError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 
 ### 8.24 `kernel/sync` (9 files)
 

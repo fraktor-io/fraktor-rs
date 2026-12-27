@@ -30,7 +30,7 @@ use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
   temporary_reply::TemporaryReply,
 };
-use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutException, RouterDeliveryError};
+use crate::kernel::routing::{scatter_gather::ScatterGatherRequest, AskTimeoutError, RouterDeliveryError};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -104,7 +104,7 @@ impl ScatterGatherReply {
       let pending = pending.clone();
       Box::new(move || {
         let millis = within.as_millis();
-        let cause = AskTimeoutException::new(format!(
+        let cause = AskTimeoutError::new(format!(
           "Ask timed out on [{target}] after [{millis} ms]. Message of type [{message_type}]. \
            A typical reason for `AskTimeoutException` is that the recipient actor didn't send a reply."
         ));

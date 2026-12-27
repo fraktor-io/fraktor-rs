@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Broadcast, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutError, Broadcast, Routee};
 use fraktor_actor_port::Clock;
 
 use core::error;
@@ -440,7 +440,7 @@ fn assert_watch_survives_a_panicking_sender(reply_before_timeout: bool) {
     assert_eq!(replies[0].1.downcast_ref::<&str>(), Some(&"done"));
   } else {
     let cause = replies[0].1.downcast_ref::<Status>().and_then(Status::cause).expect("timeout failure");
-    assert!(cause.is::<AskTimeoutException>());
+    assert!(cause.is::<AskTimeoutError>());
   }
   assert_terminated_once(&notices, &replier);
 

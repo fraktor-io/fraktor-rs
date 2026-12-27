@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput};
-use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutException};
+use fraktor_actor_kernel::kernel::{message::Message, routing::TimeoutError};
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup},
   journal::protocol::{ReplayResponse, WriteResponse},
@@ -127,7 +127,7 @@ impl Actor for Replies {
       | _ => message.downcast_ref::<SaveSnapshotFailure>().map(|failure| &failure.cause),
     };
     if let Some(cause) = cause {
-      self.0.send(cause.is::<TimeoutException>()).expect("record failure");
+      self.0.send(cause.is::<TimeoutError>()).expect("record failure");
     }
     Ok(())
   }
@@ -671,7 +671,7 @@ impl ReplayInBatches {
         assert_eq!(self.events, [1, 2, 3], "the success comes after every event");
         Status::Completed
       },
-      | ReplayResponse::ReplayMessagesFailure { cause } if cause.is::<TimeoutException>() => Status::TimedOut,
+      | ReplayResponse::ReplayMessagesFailure { cause } if cause.is::<TimeoutError>() => Status::TimedOut,
       | ReplayResponse::ReplayMessagesFailure { .. } => Status::ReplayFailed,
       | _ => panic!("the replay has not ended"),
     };

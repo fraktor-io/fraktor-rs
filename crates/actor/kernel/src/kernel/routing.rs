@@ -18,7 +18,7 @@
 //!
 //! Mirrors the core types of `org.apache.pekko.routing`.
 
-mod ask_timeout_exception;
+mod ask_timeout_error;
 mod balancing_routing_logic;
 pub mod broadcast;
 mod broadcast_envelope;
@@ -44,10 +44,10 @@ pub mod scatter_gather;
 pub mod selection;
 mod smallest_mailbox_routing_logic;
 pub mod tail_chopping;
-mod timeout_exception;
+mod timeout_error;
 mod under_utilization_streak;
 
-pub use ask_timeout_exception::AskTimeoutException;
+pub use ask_timeout_error::AskTimeoutError;
 pub use balancing_routing_logic::BalancingRoutingLogic;
 pub use broadcast_envelope::Broadcast;
 pub use broadcast_routing_logic::BroadcastRoutingLogic;
@@ -65,5 +65,5 @@ pub use router::Router;
 pub use router_delivery_error::RouterDeliveryError;
 pub use routing_logic::RoutingLogic;
 pub use smallest_mailbox_routing_logic::SmallestMailboxRoutingLogic;
-pub use timeout_exception::TimeoutException;
+pub use timeout_error::TimeoutError;
 pub use under_utilization_streak::UnderUtilizationStreak;

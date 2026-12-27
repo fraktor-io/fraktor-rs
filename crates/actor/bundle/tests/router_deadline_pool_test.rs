@@ -48,7 +48,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
 use fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic;
-use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Routee, Router, RoutingLogic};
+use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Routee, Router, RoutingLogic};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
@@ -154,7 +154,7 @@ fn tail_chopping(within: Duration, interval: Duration) -> Arc<dyn RoutingLogic> 
 
 fn is_ask_timeout(reply: &Message) -> bool {
   let cause = reply.downcast_ref::<Status>().and_then(Status::cause);
-  cause.is_some_and(|cause| cause.is::<AskTimeoutException>())
+  cause.is_some_and(|cause| cause.is::<AskTimeoutError>())
 }
 
 /// Whether nothing arrives for several times the deadline.

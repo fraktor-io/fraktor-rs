@@ -30,7 +30,7 @@ use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, SchedulerTask};
 use crate::kernel::actor::Terminated;
 use crate::kernel::message::Message;
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
@@ -39,7 +39,7 @@ use alloc::vec;
 use core::mem;
 #[derive(Default)]
 struct Waiting {
-  outcome: Option<Result<(), TimeoutException>>,
+  outcome: Option<Result<(), TimeoutError>>,
   waker: Option<Waker>,
   timer: Option<Arc<dyn Cancellable>>,
 }
@@ -48,7 +48,7 @@ type Waiter = Arc<LockCell<Waiting>>;
 
 /// Ends `waiter` with `outcome` unless it has ended, and wakes its task
 /// after the lock is released. Returns whether `outcome` was kept.
-fn settle(waiter: &Waiter, outcome: Result<(), TimeoutException>) -> bool {
+fn settle(waiter: &Waiter, outcome: Result<(), TimeoutError>) -> bool {
   let taken = waiter.with(|waiting| {
     if waiting.outcome.is_some() {
       return None;
@@ -77,7 +77,7 @@ fn arm_timeout(system: &WeakActorSystem, actor: &ActorRef, timeout: Duration, wa
     timeout.as_millis()
   );
   let task = Arc::from(Box::new(FnSchedulerTask::new(move || {
-    settle(&expired, Err(TimeoutException::new(message.clone())));
+    settle(&expired, Err(TimeoutError::new(message.clone())));
   })) as Box<dyn SchedulerTask>);
   if let Ok(timer) = system.scheduler().schedule_once(timeout, task, system.default_task_executor()) {
     let refused =
@@ -128,7 +128,7 @@ fn actor_ended(watched: &LockCell<Watched>, actor: &ActorRef) {
 ///
 /// Mirrors `CoordinatedShutdownTerminationWatcher`
 /// (`CoordinatedShutdown.scala:902-956`): a task waits until the actor it
-/// names ends, or fails with a [`TimeoutException`] when its phase's timeout
+/// names ends, or fails with a [`TimeoutError`] when its phase's timeout
 /// passes first. An actor that has already ended lets a task end at once.
 /// The original is an actor under `/system` that watches the actors. Here the
 /// watcher hears of every actor of its system that stops through the system's

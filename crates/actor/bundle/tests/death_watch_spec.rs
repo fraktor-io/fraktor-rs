@@ -28,7 +28,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::supervision::{
-  DeathPactException, Directive, FailureKind, RestartLimit, RestartWindow, SupervisorStrategy,
+  DeathPactError, Directive, FailureKind, RestartLimit, RestartWindow, SupervisorStrategy,
 };
 use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, ActorIdentity, Identify, Kill, PoisonPill, Props, Terminated,
@@ -479,7 +479,7 @@ fn fail_a_monitor_which_does_not_handle_terminated() {
     let test_actor = spec.test_actor();
     let strategy = SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded)
       .with_decider(move |child, cause| {
-        let dead_peer = cause.with_ref::<DeathPactException, _>(|error| error.dead().clone()).ok().flatten();
+        let dead_peer = cause.with_ref::<DeathPactError, _>(|error| error.dead().clone()).ok().flatten();
         test_actor.tell(FF { kind: cause.kind(), dead_peer }, child.clone());
         SupervisorStrategy::default_decider(child, cause)
       });

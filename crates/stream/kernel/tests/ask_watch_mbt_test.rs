@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
     Status,
   },
   message::Message,
-  routing::AskTimeoutException,
+  routing::AskTimeoutError,
   timing::timeout::Timeout,
 };
 use fraktor_stream_kernel::kernel::{
@@ -290,7 +290,7 @@ fn classify(error: &StreamError) -> (i64, i64) {
       | other => panic!("unexpected watching stage name {other}"),
     };
     (CAUSE_WATCHED_TERMINATED, name)
-  } else if error.downcast_ref::<AskTimeoutException>().is_some() {
+  } else if error.downcast_ref::<AskTimeoutError>().is_some() {
     (CAUSE_TIMEOUT, NAME_NONE)
   } else if error.downcast_ref::<BoomError>().is_some() {
     (CAUSE_REPLY_FAILURE, NAME_NONE)

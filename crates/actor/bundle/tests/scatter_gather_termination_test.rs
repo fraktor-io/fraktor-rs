@@ -48,7 +48,7 @@ use fraktor_actor_kernel::kernel::actor::Terminated;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutError, Routee};
 use fraktor_actor_port::Clock;
 
 use core::mem;
@@ -157,7 +157,7 @@ fn assert_timed_out_once(replies: &Replies) {
   let replies = mem::take(&mut *replies.lock().unwrap());
   assert_eq!(replies.len(), 1, "the asker gets exactly one answer");
   let cause = replies[0].downcast_ref::<Status>().and_then(Status::cause).expect("the ask fails");
-  assert!(cause.downcast_ref::<AskTimeoutException>().is_some(), "the ask fails with AskTimeoutException: {cause}");
+  assert!(cause.downcast_ref::<AskTimeoutError>().is_some(), "the ask fails with AskTimeoutError: {cause}");
 }
 
 impl Fixture {

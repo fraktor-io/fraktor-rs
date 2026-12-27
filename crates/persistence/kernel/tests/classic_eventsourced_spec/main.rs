@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_system::ActorSystem,
     dead_letter::DeadLetter,
-    error::IllegalStateException,
+    error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -465,7 +465,7 @@ fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
     fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
       if let Some(s) = message.downcast_ref::<String>() {
         if s == "boom" {
-          return Err(IllegalStateException::new("boom".into()).into());
+          return Err(IllegalStateError::new("boom".into()).into());
         }
         ctx.persist(Message::new(s.clone()), |this, _c, m| {
           let v = m.downcast_ref::<String>().expect("str");
@@ -704,7 +704,7 @@ fn classic_failure_on_recovery_completed_stops_the_actor() {
     ) -> Result<(), ActorError> {
       self.recoveries.fetch_add(1, Ordering::SeqCst);
       if self.recoveries.load(Ordering::SeqCst) < 10 {
-        return Err(IllegalStateException::new("boom".into()).into());
+        return Err(IllegalStateError::new("boom".into()).into());
       }
       Ok(())
     }

@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, DeathPactException, Signal, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, DeathPactError, Signal, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_persistence_typed::{
@@ -113,7 +113,7 @@ fn failure_name(failure: &FailureCause, recovered: bool) -> &'static str {
     }
   } else if failure.is::<Resumable>() {
     "HandlerReplaced"
-  } else if failure.is::<DeathPactException>() {
+  } else if failure.is::<DeathPactError>() {
     "DeathPact"
   } else if failure
     .with_ref::<EffectorError, _>(|err| matches!(err, EffectorError::ChangedBySignal))

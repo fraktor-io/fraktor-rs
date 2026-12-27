@@ -27,9 +27,9 @@ use core::fmt;
 /// Mirrors Pekko's `IllegalStateException`. A refused child is an
 /// [`ActorSpawnError`](super::ActorSpawnError) instead.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IllegalStateException(String);
+pub struct IllegalStateError(String);
 
-impl IllegalStateException {
+impl IllegalStateError {
   /// Creates the error with `message`.
   pub fn new(message: String) -> Self {
     Self(message)
@@ -45,10 +45,10 @@ impl IllegalStateException {
   }
 }
 
-impl fmt::Display for IllegalStateException {
+impl fmt::Display for IllegalStateError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.0)
   }
 }
 
-impl error::Error for IllegalStateException {}
+impl error::Error for IllegalStateError {}

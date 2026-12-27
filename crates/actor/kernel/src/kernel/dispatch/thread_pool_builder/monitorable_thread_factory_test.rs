@@ -31,7 +31,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use super::MonitorableThreadFactory;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::{IllegalStateException, UnsupportedOperationError};
+use crate::kernel::actor::error::{IllegalStateError, UnsupportedOperationError};
 use crate::kernel::actor::logging::{
   filter::{LoggingFilter, LoggingFilterSetup},
   ActorLogClass, Error as LogError, LogClass, LogEvent, LogLevel, LogPublisher,
@@ -56,7 +56,7 @@ impl ThreadSpawner for Threads {
   fn spawn(&self, name: &str, task: Box<dyn FnOnce() + Send>) -> Result<(), NoThread> {
     self.asked.lock().push(String::from(name));
     if self.refused.contains(&name) {
-      return Err(NoThread::new(Box::new(IllegalStateException::new(String::from("too many threads")))));
+      return Err(NoThread::new(Box::new(IllegalStateError::new(String::from("too many threads")))));
     }
     task();
     Ok(())

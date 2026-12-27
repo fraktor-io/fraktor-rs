@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_remote_kernel_domain::throwable::{ReceivedCause, ReceivedClass, ThrowableVerdict};
 
 use super::{
-  super::{payload_support::PayloadSupport, wire_fields::WireFields, ThrowableNotSerializableException},
+  super::{payload_support::PayloadSupport, wire_fields::WireFields, ThrowableNotSerializableError},
   throwable_class::ThrowableClass,
   ThrowableTypeRegistry,
 };
@@ -103,7 +103,7 @@ impl<'a> ThrowableSupport<'a> {
 
   /// Writes the payload of a failure, whose Rust type is named `type_name` if that is known.
   ///
-  /// A failure without a serializer crosses the wire as a [`ThrowableNotSerializableException`]
+  /// A failure without a serializer crosses the wire as a [`ThrowableNotSerializableError`]
   /// (`WrappedPayloadSupport.scala:60-85`).
   pub(in crate::kernel::serialization) fn enclose(
     &self,
@@ -167,7 +167,7 @@ impl<'a> ThrowableSupport<'a> {
   }
 
   fn replacement(text: &str, class_name: &str) -> Message {
-    Message::new(ThrowableNotSerializableException::new(text, class_name))
+    Message::new(ThrowableNotSerializableError::new(text, class_name))
   }
 
   /// Reads a failure.
@@ -175,7 +175,7 @@ impl<'a> ThrowableSupport<'a> {
   /// # Errors
   ///
   /// `NotSerializable` when the bytes are malformed or lack a required field. Every other obstacle
-  /// makes the failure a [`ThrowableNotSerializableException`] (`ThrowableSupport.scala:102-109`).
+  /// makes the failure a [`ThrowableNotSerializableError`] (`ThrowableSupport.scala:102-109`).
   pub(in crate::kernel::serialization) fn decode(
     &self,
     bytes: &[u8],

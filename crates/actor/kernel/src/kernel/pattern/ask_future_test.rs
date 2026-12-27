@@ -601,7 +601,7 @@ fn an_ask_to_the_root_guardian_returns_a_future_instead_of_panicking() {
 fn ask_timed_out(outcome: Result<Message, AskError>) -> String {
   match outcome {
     | Err(AskError::AskTimedOut(cause)) => ToString::to_string(cause.message()),
-    | other => panic!("expected the ask to fail with AskTimeoutException, got {other:?}"),
+    | other => panic!("expected the ask to fail with AskTimeoutError, got {other:?}"),
   }
 }
 

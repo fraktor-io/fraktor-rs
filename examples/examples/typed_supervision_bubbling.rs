@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Let a worker failure bubble up through two managers using `watch`.
-//! Leaving `Terminated` unhandled raises `DeathPactException`, which the boss supervises.
+//! Leaving `Terminated` unhandled raises `DeathPactError`, which the boss supervises.
 //!
 //! Based on Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FaultToleranceDocSpec.scala`

@@ -25,12 +25,12 @@ use core::{error::Error, fmt};
 /// (`ThrowableNotSerializableException.scala:22-29`). It keeps the text of the original failure and
 /// the name of its type. The optional cause of the original never crosses the wire.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThrowableNotSerializableException {
+pub struct ThrowableNotSerializableError {
   original_message: String,
   original_class_name: String,
 }
 
-impl ThrowableNotSerializableException {
+impl ThrowableNotSerializableError {
   /// Creates the replacement of a failure of type `original_class_name`.
   #[must_use]
   pub fn new(original_message: impl Into<String>, original_class_name: impl Into<String>) -> Self {
@@ -50,10 +50,10 @@ impl ThrowableNotSerializableException {
   }
 }
 
-impl fmt::Display for ThrowableNotSerializableException {
+impl fmt::Display for ThrowableNotSerializableError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(formatter, "Serialization of [{}] failed. {}", self.original_class_name, self.original_message)
   }
 }
 
-impl Error for ThrowableNotSerializableException {}
+impl Error for ThrowableNotSerializableError {}

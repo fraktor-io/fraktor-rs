@@ -30,12 +30,12 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, Throwable},
   },
   message::Message,
-  routing::{AskTimeoutException, TimeoutException},
+  routing::{AskTimeoutError, TimeoutError},
   serialization::SerializableTypes,
   sync::Arc,
 };
 
-use super::{super::ThrowableNotSerializableException, throwable_class::ThrowableClass, throwable_type::ThrowableType};
+use super::{super::ThrowableNotSerializableError, throwable_class::ThrowableClass, throwable_type::ThrowableType};
 
 /// Names the failure types that cross the wire with their own type.
 ///
@@ -44,7 +44,7 @@ use super::{super::ThrowableNotSerializableException, throwable_class::Throwable
 /// constructors, and gives the registry to the setup of its actor system. As in Pekko that is not
 /// enough: the type also needs a serializer, by a binding of its name or of a parent to `pekko-misc`
 /// (`remote/src/main/resources/reference.conf:106-111`). Every other failure arrives as a
-/// [`ThrowableNotSerializableException`] with the text and the class name of the original.
+/// [`ThrowableNotSerializableError`] with the text and the class name of the original.
 ///
 /// The text of a failure is its `Display`, and its cause is its [`source`](Error::source). The frames of
 /// its stack trace are those of [`Throwable`]. A failure that is made here has none, because Rust records
@@ -212,12 +212,12 @@ impl ThrowableTypeRegistry {
 
 impl Default for ThrowableTypeRegistry {
   /// The failures of `remote/src/main/resources/reference.conf:65-71` that the workspace can rebuild,
-  /// and `AskTimeoutException`, which extends one of them.
+  /// and `AskTimeoutError`, which extends one of them.
   fn default() -> Self {
     // Neither of the first two has a constructor for a text (`Actor.scala:195`,
     // `ThrowableNotSerializableException.scala:22-29`): their own manifests bring them back.
     Self { classes: Vec::new() }
-      .with_own_manifest::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE, None)
+      .with_own_manifest::<ThrowableNotSerializableError>(Self::NOT_SERIALIZABLE, None)
       .with_own_manifest(
         "org.apache.pekko.actor.ActorInitializationException",
         Some(ActorInitializationError::with_cause),
@@ -225,12 +225,12 @@ impl Default for ThrowableTypeRegistry {
       .with_type("org.apache.pekko.actor.ActorKilledException", &[], ActorKilledError::new)
       .with_type("org.apache.pekko.actor.InvalidActorNameException", &[], InvalidActorNameError::invalid_name)
       .with_type("org.apache.pekko.actor.InvalidMessageException", &[], InvalidMessageError::new)
-      .with_type(Self::TIMEOUT, &[], TimeoutException::new)
+      .with_type(Self::TIMEOUT, &[], TimeoutError::new)
       .with_caused_type(
         "org.apache.pekko.pattern.AskTimeoutException",
         &[Self::TIMEOUT],
-        AskTimeoutException::new,
-        AskTimeoutException::caused,
+        AskTimeoutError::new,
+        AskTimeoutError::caused,
       )
   }
 }

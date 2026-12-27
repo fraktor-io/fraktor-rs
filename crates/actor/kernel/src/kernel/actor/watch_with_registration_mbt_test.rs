@@ -33,7 +33,7 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::logging::{Error, LogEvent};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -145,7 +145,7 @@ impl Fixture {
       }
     });
     if !system.event_stream().subscribe(Some(listener), EventClass::of::<Error>()) {
-      return Err(IllegalStateException::new("the error listener was not subscribed".into()).into());
+      return Err(IllegalStateError::new("the error listener was not subscribed".into()).into());
     }
     let target = system.actor_of(Props::empty());
     let seen = Arc::new(Mutex::new(Seen { watching: false, received: Received::NothingYet }));
@@ -169,7 +169,7 @@ impl Fixture {
         self.system.run_until_idle();
         return Ok(());
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected watch action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected watch action {other}")).into()),
     };
     self.watcher.tell(command, self.system.dead_letters());
     self.system.run_until_idle();
@@ -209,7 +209,7 @@ impl ReplayDriver for WatchWithDriver {
       self.0 = Some(Fixture::start()?);
       return Ok(());
     }
-    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     fixture.step(step.action_taken())
   }
 
@@ -232,7 +232,7 @@ impl Driver for WatchWithDriver {
 
 impl State<WatchWithDriver> for WatchState {
   fn from_driver(driver: &WatchWithDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let seen = fixture.seen.lock();
     Ok(Self {
       target_alive: !fixture.system.is_actor_terminated(&fixture.target),

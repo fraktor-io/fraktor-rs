@@ -29,7 +29,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   context::{AskRequest, ErasedAskResponseMapper},
@@ -219,7 +219,7 @@ impl<T: 'static> AskInitiated<T> {
   /// Panics if this effect was created with [`Self::expected`].
   pub fn adapt_timeout_with_message_erased(&self, msg: &str) -> Box<dyn Any + Send> {
     let mapper = self.mapper();
-    let timeout: Box<dyn Error + Send + Sync> = Box::new(TimeoutException::new(msg));
+    let timeout: Box<dyn Error + Send + Sync> = Box::new(TimeoutError::new(msg));
     mapper(Err(Arc::from(timeout)))
   }
 

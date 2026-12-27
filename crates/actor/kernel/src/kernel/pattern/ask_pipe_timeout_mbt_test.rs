@@ -52,12 +52,12 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::message::Message;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
@@ -229,7 +229,7 @@ impl Recipient {
     let failures = self.count(|message| is_timed_out_failure(message) || is_reply_failure(message));
     let total = self.received.lock().len();
     if replies + failures != total {
-      return Err(IllegalStateException::new(format!("unexpected piped messages {:?}", self.received.lock())).into());
+      return Err(IllegalStateError::new(format!("unexpected piped messages {:?}", self.received.lock())).into());
     }
     Ok(Piped { piped: self.piped, queued: self.dispatcher.pending(), replies, failures })
   }
@@ -239,14 +239,14 @@ fn is_timed_out_failure(message: &Message) -> bool {
   message
     .downcast_ref::<Status>()
     .and_then(Status::cause)
-    .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some())
+    .is_some_and(|cause| cause.downcast_ref::<AskTimeoutError>().is_some())
 }
 
 fn is_reply_failure(message: &Message) -> bool {
   message
     .downcast_ref::<Status>()
     .and_then(Status::cause)
-    .is_some_and(|cause| cause.downcast_ref::<IllegalStateException>().is_some())
+    .is_some_and(|cause| cause.downcast_ref::<IllegalStateError>().is_some())
 }
 
 struct Fixture {
@@ -316,13 +316,13 @@ impl Fixture {
       | "PipeSecond" => self.pipe(true),
       | "Reply" => {
         let replier = self.replier.lock().clone();
-        let replier = replier.ok_or_else(|| IllegalStateException::new("the question has no sender".into()))?;
+        let replier = replier.ok_or_else(|| IllegalStateError::new("the question has no sender".into()))?;
         replier.tell("reply", self.responder.clone());
       },
       | "Fail" => {
         let replier = self.replier.lock().clone();
-        let replier = replier.ok_or_else(|| IllegalStateException::new("the question has no sender".into()))?;
-        replier.tell(Status::failure(IllegalStateException::new("failed".into())), self.responder.clone());
+        let replier = replier.ok_or_else(|| IllegalStateError::new("the question has no sender".into()))?;
+        replier.tell(Status::failure(IllegalStateError::new("failed".into())), self.responder.clone());
       },
       // Moves the clock past the deadline and drives the asked system's
       // scheduler, which runs the reserved timeout task.
@@ -344,7 +344,7 @@ impl Fixture {
         self.second.dispatcher.drain();
       },
       | "Terminate" => drop(self.system.terminate()),
-      | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask action {other}")).into()),
     }
     if action != "Look" && !self.system.is_terminated() {
       self.system.run_until_idle();
@@ -363,7 +363,7 @@ impl Fixture {
       | [message] if message.downcast_ref::<&str>() == Some(&"reply") => Outcome::Replied,
       | [message] if is_reply_failure(message) => Outcome::Failed,
       | [message] if is_timed_out_failure(message) => Outcome::TimedOut,
-      | other => return Err(IllegalStateException::new(format!("unexpected ask result {other:?}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask result {other:?}")).into()),
     })
   }
 }
@@ -410,7 +410,7 @@ impl ReplayDriver for PipeDriver {
       self.0 = Some(Fixture::start());
       return Ok(());
     }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+    self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?.step(step.action_taken())
   }
 
   fn observe_state(&self) -> Result<Self::State> {
@@ -432,7 +432,7 @@ impl Driver for PipeDriver {
 
 impl State<PipeDriver> for PipeState {
   fn from_driver(driver: &PipeDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let first = fixture.first.observed()?;
     let second = fixture.second.observed()?;
     Ok(Self {

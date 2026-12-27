@@ -21,7 +21,7 @@ mod backoff_supervisor_strategy;
 mod behavior_interceptor;
 mod behaviors;
 mod child_failed;
-mod death_pact_exception;
+mod death_pact_error;
 pub mod error;
 mod extensible_behavior;
 mod into_message_transformer;
@@ -44,7 +44,7 @@ pub use backoff_supervisor_strategy::BackoffSupervisorStrategy;
 pub use behavior_interceptor::BehaviorInterceptor;
 pub use behaviors::Behaviors;
 pub use child_failed::ChildFailed;
-pub use death_pact_exception::DeathPactException;
+pub use death_pact_error::DeathPactError;
 pub use extensible_behavior::ExtensibleBehavior;
 pub use into_message_transformer::IntoMessageTransformer;
 pub use message_adaption_failure::MessageAdaptionFailure;
@@ -432,13 +432,13 @@ impl<T: 'static> Behavior<T> {
   ///
   /// Returns [`ActorError`] when the signal handler or its interceptor returns
   /// an error, as [`Self::interpret_message`] does for a behavior that cannot
-  /// handle an input, and with a [`DeathPactException`] when a `Terminated` (or
+  /// handle an input, and with a [`DeathPactError`] when a `Terminated` (or
   /// `ChildFailed`) signal is left unhandled: that is the death pact.
   pub fn interpret_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
     let result = self.interpret(ctx, Input::Signal(signal))?;
     if let Some(terminated) = signal.terminated() {
       if result.is_unhandled() {
-        return Err(ActorError::from(DeathPactException::new(terminated.actor_ref().clone())));
+        return Err(ActorError::from(DeathPactError::new(terminated.actor_ref().clone())));
       }
     }
     Ok(result)

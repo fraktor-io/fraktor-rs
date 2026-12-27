@@ -40,8 +40,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, DeathPactException, PartialReceive, ReceiveTarget, Signal,
-    SupervisorStrategy,
+    Behavior, BehaviorInterceptor, Behaviors, DeathPactError, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy,
   },
   context::ActorContext,
 };
@@ -674,7 +673,7 @@ fn an_actor_context_must_terminate_upon_not_handling_terminated() {
     let child_ref = expect_child_made(&probe);
     actor.tell(Command::Inert);
     probe.expect_message(Event::Inert);
-    LoggingTestKit::error_cause::<DeathPactException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<DeathPactError>().expect(kit.system(), || {
       child_ref.tell(Command::Stop);
       probe.expect_message(Event::GotChildSignal(Signal::PostStop));
       probe.expect_message(Event::ReceivedSignal(Signal::PostStop));

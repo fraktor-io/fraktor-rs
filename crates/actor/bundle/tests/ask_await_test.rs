@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{graceful_stop, graceful_stop_with, AskError};
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::test_actors::echo_actor_props;
 use fraktor_testkit::test_kit::TestKit;
@@ -228,7 +228,7 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
       let is_timeout = message
         .downcast_ref::<Status>()
         .and_then(Status::cause)
-        .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some());
+        .is_some_and(|cause| cause.downcast_ref::<AskTimeoutError>().is_some());
       let _sent = done_tx.send(is_timeout);
     });
 
@@ -260,7 +260,7 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
     assert_eq!(
       done_rx.recv_timeout(dilated(WAIT)),
       Ok(true),
-      "{name}: the piped recipient must receive Status::failure(AskTimeoutException) on the dispatcher"
+      "{name}: the piped recipient must receive Status::failure(AskTimeoutError) on the dispatcher"
     );
   }
 
@@ -274,7 +274,7 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
     let is_timeout = message
       .downcast_ref::<Status>()
       .and_then(Status::cause)
-      .is_some_and(|cause| cause.downcast_ref::<AskTimeoutException>().is_some());
+      .is_some_and(|cause| cause.downcast_ref::<AskTimeoutError>().is_some());
     let _sent = done_tx.send(is_timeout);
   });
   let late_future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(20))));
@@ -292,7 +292,7 @@ fn observer_timeout_returns_without_waiting_for_blocking_piped_function_ref() {
   assert_eq!(
     done_rx.recv_timeout(dilated(WAIT)),
     Ok(true),
-    "late_pipe_to must receive Status::failure(AskTimeoutException) on the dispatcher"
+    "late_pipe_to must receive Status::failure(AskTimeoutError) on the dispatcher"
   );
   drop(system.terminate_and_run());
 }

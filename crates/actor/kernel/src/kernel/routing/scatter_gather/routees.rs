@@ -23,8 +23,8 @@ use crate::kernel::actor::Status;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{
-  scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest, AskTimeoutException, CustomRoutee, Routee,
-  RouterDeliveryError, TimeoutException,
+  scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest, AskTimeoutError, CustomRoutee, Routee,
+  RouterDeliveryError, TimeoutError,
 };
 use crate::kernel::sync::{Arc, Weak};
 
@@ -59,7 +59,7 @@ impl ScatterGatherRoutees {
 
   fn deliver(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
     if self.routees.is_empty() {
-      sender.tell(Status::failure(TimeoutException::new("Timeout due to no routees")), dead_letters.clone());
+      sender.tell(Status::failure(TimeoutError::new("Timeout due to no routees")), dead_letters.clone());
       return;
     }
     if !self.routees.iter().any(|routee| matches!(routee, Routee::ActorRef(_) | Routee::ActorSelection(_))) {
@@ -95,7 +95,7 @@ impl ScatterGatherRoutees {
     let target = match routee {
       | Routee::ActorRef(actor) if actor.mailbox_is_closed() => {
         actor.send_message(message.clone(), request.dead_letters().clone());
-        let cause = AskTimeoutException::new(format!(
+        let cause = AskTimeoutError::new(format!(
           "Recipient [{actor}] had already been terminated. Message of type [{message_type}]."
         ));
         request.complete(Message::new(Status::failure(cause)));

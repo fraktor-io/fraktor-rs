@@ -63,7 +63,7 @@ use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary,
 use crate::kernel::message::Message;
 use crate::kernel::pattern::temporary_reply::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
 use crate::kernel::pattern::UnsupportedRecipientError;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::{Arc, LockCell, SharedU64, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
 
@@ -79,7 +79,7 @@ pub(crate) type TimerCancel = Box<dyn FnOnce() + Send>;
 pub(crate) enum AskFailure {
   /// The ask expired without a reply, or its recipient had already been
   /// terminated, and its result is final.
-  AskTimedOut(AskTimeoutException),
+  AskTimedOut(AskTimeoutError),
   /// This wait expired. The ask retains its own result.
   #[cfg(feature = "blocking-api")]
   WaitTimedOut,
@@ -131,7 +131,7 @@ pub(crate) enum AskDeadline {
   /// with `cause`.
   After {
     timeout: Duration,
-    cause: AskTimeoutException,
+    cause: AskTimeoutError,
   },
 }
 
@@ -144,7 +144,7 @@ impl AskDeadline {
     message_type: &str,
     sender: Option<&ActorRef>,
   ) -> Self {
-    let cause = AskTimeoutException::timed_out(target, timeout.duration(), message_type, sender);
+    let cause = AskTimeoutError::timed_out(target, timeout.duration(), message_type, sender);
     Self::After { timeout: timeout.duration(), cause }
   }
 
@@ -159,7 +159,7 @@ impl AskDeadline {
 enum AskOutcome {
   Reply { message: Message },
   Failed { cause: Arc<dyn Error + Send + Sync> },
-  TimedOut(AskTimeoutException),
+  TimedOut(AskTimeoutError),
 }
 
 struct PipedRecipient {
@@ -202,7 +202,7 @@ impl AskState {
     })
   }
 
-  fn timeout_cause(&self) -> Option<AskTimeoutException> {
+  fn timeout_cause(&self) -> Option<AskTimeoutError> {
     if !self.lifecycle.can_expire() {
       return None;
     }
@@ -288,7 +288,7 @@ impl AskState {
     Some((mem::take(&mut self.pending), forwarded))
   }
 
-  fn time_out(&mut self, cause: AskTimeoutException) -> Option<CompletedAsk> {
+  fn time_out(&mut self, cause: AskTimeoutError) -> Option<CompletedAsk> {
     if !matches!(self.lifecycle.expire(), AskCompletionAction::FlushTimeout) {
       return None;
     }
@@ -320,7 +320,7 @@ enum Piped {
   Queued,
 }
 
-fn timed_out_failure(cause: &AskTimeoutException) -> Message {
+fn timed_out_failure(cause: &AskTimeoutError) -> Message {
   Message::new(Status::failure(cause.clone()))
 }
 
@@ -366,7 +366,7 @@ type SettledAsk = (
 );
 
 impl AskSink {
-  fn timeout_cause(&self) -> Option<AskTimeoutException> {
+  fn timeout_cause(&self) -> Option<AskTimeoutError> {
     self.slot.with(|state| state.timeout_cause())
   }
 
@@ -531,7 +531,7 @@ pub(crate) struct AskHandle {
 }
 
 impl AskHandle {
-  pub(crate) fn recipient_terminated(cause: AskTimeoutException) -> Self {
+  pub(crate) fn recipient_terminated(cause: AskTimeoutError) -> Self {
     Self::settled(AskOutcome::TimedOut(cause))
   }
 
@@ -568,7 +568,7 @@ impl AskHandle {
     message_type: &str,
     sender: Option<&ActorRef>,
   ) {
-    let named = AskTimeoutException::timed_out(target, timeout.duration(), message_type, sender);
+    let named = AskTimeoutError::timed_out(target, timeout.duration(), message_type, sender);
     let replaced = self.slot.with(|state| {
       if state.lifecycle.is_completed() {
         return None;

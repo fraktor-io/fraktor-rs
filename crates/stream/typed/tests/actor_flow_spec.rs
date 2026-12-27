@@ -27,7 +27,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::IllegalStateError;
 use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
 use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::pattern::ErrorMessage;
@@ -195,13 +195,13 @@ fn preserve_failed_reply_cause_for_downcast() {
   let mut kit = ActorTestKit::new("ActorFlowFailedCause");
   let replier = kit.spawn(Behaviors::receive_message(|Asking(_s, to): Asking| {
     let reply_to = to.classic_ref().unwrap();
-    reply_to.tell(Status::failure(IllegalStateException::new("boom".into())), reply_to.no_sender());
+    reply_to.tell(Status::failure(IllegalStateError::new("boom".into())), reply_to.no_sender());
     Behaviors::same()
   }));
   let saw_cause = Arc::new(AtomicBool::new(false));
   let flag = saw_cause.clone();
   let check_cause = GraphFlow::from_flow_stage(MapErrorStage::<String>::new(move |err| {
-    assert!(err.downcast_ref::<IllegalStateException>().is_some(), "{err:?}");
+    assert!(err.downcast_ref::<IllegalStateError>().is_some(), "{err:?}");
     flag.store(true, Ordering::SeqCst);
     None
   }));

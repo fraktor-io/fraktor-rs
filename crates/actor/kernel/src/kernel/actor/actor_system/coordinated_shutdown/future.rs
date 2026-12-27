@@ -46,7 +46,7 @@ struct Slot {
 /// (`actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:715-777`):
 /// every call of `run` returns a handle on the same completion, which holds
 /// the first result. A failure is the error of a task in a phase that does
-/// not recover, or a `TimeoutException` when such a phase times out.
+/// not recover, or a `TimeoutError` when such a phase times out.
 #[derive(Clone)]
 pub struct CoordinatedShutdownFuture {
   slot: Arc<LockCell<Slot>>,

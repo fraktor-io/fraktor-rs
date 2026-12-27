@@ -27,7 +27,7 @@
 use std::{any, error::Error, fmt, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::Status, message::Message, pattern::NonPositiveAskTimeoutError, routing::TimeoutException,
+  actor::Status, message::Message, pattern::NonPositiveAskTimeoutError, routing::TimeoutError,
 };
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext, pattern::StatusReply};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
@@ -54,7 +54,7 @@ impl Error for Unprintable {}
 fn name_of(result: Result<u32, Failure>) -> String {
   let name = match result {
     | Ok(_) => "answer",
-    | Err(failure) if failure.is::<TimeoutException>() => "timeout",
+    | Err(failure) if failure.is::<TimeoutError>() => "timeout",
     | Err(failure) if failure.is::<NonPositiveAskTimeoutError>() => "illegal argument",
     | Err(failure) if failure.is::<Unprintable>() => "the failure of the recipient",
     | Err(_) => "another failure",

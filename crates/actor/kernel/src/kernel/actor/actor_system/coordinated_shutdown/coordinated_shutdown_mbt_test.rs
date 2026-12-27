@@ -49,7 +49,7 @@ use super::super::CoordinatedShutdown;
 use super::{settings, shutdown_with_executor, Completion, QueuedTaskExecutor, TestScheduler};
 use crate::kernel::actor::actor_system::coordinated_shutdown::{CoordinatedShutdownFuture, Reason};
 use crate::kernel::actor::scheduler::{Cancellable, TaskExecutor};
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{pick_bool, pick_i64, run_mbt};
 
@@ -335,7 +335,7 @@ impl State<ShutdownDriver> for ShutdownState {
     let result = match driver.run.as_ref().and_then(CoordinatedShutdownFuture::result) {
       | None => RunResult::Open,
       | Some(Ok(())) => RunResult::Done,
-      | Some(Err(error)) if error.downcast_ref::<TimeoutException>().is_some() => RunResult::TimedOut,
+      | Some(Err(error)) if error.downcast_ref::<TimeoutError>().is_some() => RunResult::TimedOut,
       | Some(Err(_)) => RunResult::TaskFailed,
     };
     Ok(Self { tasks, reason, active, result, cancelled: driver.cancelled, now: driver.now })

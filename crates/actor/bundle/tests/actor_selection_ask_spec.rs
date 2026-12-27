@@ -387,7 +387,7 @@ fn r9_selection_ask_and_resolve_one_after_system_termination_fail_at_once_as_the
 
 // Pekko's `AskableActorRef.internalAsk` looks at the recipient first: an
 // actor of a terminated system has been terminated, so the ask fails at once
-// with `AskTimeoutException` and never reaches the scheduler
+// with `AskTimeoutError` and never reaches the scheduler
 // (`pattern/AskSupport.scala` L371-379, #1646).
 #[test]
 fn actor_ref_ask_after_system_termination_fails_at_once_as_recipient_terminated() {
@@ -408,7 +408,7 @@ fn actor_ref_ask_after_system_termination_fails_at_once_as_recipient_terminated(
       cause.message(),
       format!("Recipient [{echo}] had already been terminated. Message of type [{}].", type_name::<&str>()),
     ),
-    | other => panic!("expected the AskTimeoutException of a terminated recipient, got {other:?}"),
+    | other => panic!("expected the AskTimeoutError of a terminated recipient, got {other:?}"),
   }
 }
 

@@ -27,13 +27,13 @@ use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::actor::error::{ActorInitializationError, ActorKilledError};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseLink;
-use crate::kernel::actor::supervision::DeathPactException;
+use crate::kernel::actor::supervision::DeathPactError;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::executor::FunctionBoundary;
 use crate::kernel::message::Message;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -132,14 +132,14 @@ fn returned_and_panicked<E: Error + Clone + Send + Sync + 'static>(error: &E) ->
 /// `AskSupport.scala:39-42`.
 #[test]
 fn an_ask_timeout_leads_to_the_cause_that_it_has_of_its_own() {
-  for failure in returned_and_panicked(&AskTimeoutException::caused("late", ActorError::message("inner"))) {
-    assert!(failure.is::<AskTimeoutException>());
+  for failure in returned_and_panicked(&AskTimeoutError::caused("late", ActorError::message("inner"))) {
+    assert!(failure.is::<AskTimeoutError>());
     let inner = failure.cause().expect("the timeout has a cause");
     assert_eq!(inner.message(), Some("inner"));
     assert!(inner.cause().is_none());
   }
-  for failure in returned_and_panicked(&AskTimeoutException::new("late")) {
-    assert!(failure.is::<AskTimeoutException>() && failure.cause().is_none());
+  for failure in returned_and_panicked(&AskTimeoutError::new("late")) {
+    assert!(failure.is::<AskTimeoutError>() && failure.cause().is_none());
   }
 }
 
@@ -147,12 +147,12 @@ fn an_ask_timeout_leads_to_the_cause_that_it_has_of_its_own() {
 #[test]
 fn a_chain_of_initialization_failures_and_ask_timeouts_is_kept_whole() {
   let below = ActorInitializationError::from_parts(None, String::from("below"), Some(ActorError::message("inner")));
-  let timeout = AskTimeoutException::caused("late", below.into());
+  let timeout = AskTimeoutError::caused("late", below.into());
   let error = ActorInitializationError::from_parts(None, String::from("start"), Some(timeout.into()));
   for failure in returned_and_panicked(&error) {
     assert!(failure.is::<ActorInitializationError>());
     let timeout = failure.cause().expect("the initialization failure has a cause");
-    assert!(timeout.is::<AskTimeoutException>());
+    assert!(timeout.is::<AskTimeoutError>());
     let below = timeout.cause().expect("the timeout has a cause");
     assert!(below.is::<ActorInitializationError>());
     let inner = below.cause().expect("the nested failure has a cause");
@@ -170,14 +170,14 @@ fn texts(failure: &FailureCause) -> Vec<Option<&str>> {
 /// the one that it was given comes after the last of them.
 #[test]
 fn a_cause_that_is_given_to_a_value_with_a_cause_comes_after_it() {
-  let own = ActorError::from(AskTimeoutException::caused("own", ActorError::message("root")));
-  let timeout = || AskTimeoutException::caused("outer", own.clone());
+  let own = ActorError::from(AskTimeoutError::caused("own", ActorError::message("root")));
+  let timeout = || AskTimeoutError::caused("outer", own.clone());
   let panicked = || ActorError::from_panic_payload(Box::new(timeout()));
   for (error, text) in [(ActorError::from(timeout()), Some("outer")), (panicked(), None)] {
     let failure = error.with_cause(ActorError::message("given"));
     assert_eq!(failure.cause().map(ToString::to_string).as_deref(), Some("own"));
     let failure = FailureCause::from_actor_error(failure);
-    assert!(failure.is::<AskTimeoutException>());
+    assert!(failure.is::<AskTimeoutError>());
     assert_eq!(texts(&failure), [text, Some("own"), Some("root"), Some("given")]);
   }
 }
@@ -186,7 +186,7 @@ fn a_cause_that_is_given_to_a_value_with_a_cause_comes_after_it() {
 #[test]
 fn a_cause_that_the_value_has_already_is_not_added_twice() {
   let own = ActorError::message("own");
-  let timeout = ActorError::from(AskTimeoutException::caused("outer", own.clone()));
+  let timeout = ActorError::from(AskTimeoutError::caused("outer", own.clone()));
   let same = FailureCause::from_actor_error(timeout.clone().with_cause(own.clone()));
   assert_eq!(texts(&same), [Some("outer"), Some("own")]);
 
@@ -205,8 +205,8 @@ fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
   let killed = || ErrorCause::from_payload(Box::new(ActorKilledError::new("text")));
   let path = ActorPath::from_string("pekko://test/user/dead").expect("the test path is valid");
   let dead = next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))));
-  let death_pact = || ErrorCause::from_payload(Box::new(DeathPactException::new(dead.clone())));
-  let timeout = || ErrorCause::from_payload(Box::new(AskTimeoutException::new("text")));
+  let death_pact = || ErrorCause::from_payload(Box::new(DeathPactError::new(dead.clone())));
+  let timeout = || ErrorCause::from_payload(Box::new(AskTimeoutError::new("text")));
   let other = || ErrorCause::from_payload(Box::new(Thrown(1)));
   for kind in [FailureKind::MessageHandling, FailureKind::NonException] {
     for (value, class) in [
@@ -235,11 +235,11 @@ fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
 fn a_recorded_type_tells_the_exception_by_its_whole_path() {
   for (type_name, leaves_out) in [
     ("app::Boom", false),
-    ("app::AskTimeoutException", false),
+    ("app::AskTimeoutError", false),
     ("app::ActorKilledError", false),
-    (any::type_name::<AskTimeoutException>(), true),
+    (any::type_name::<AskTimeoutError>(), true),
     (any::type_name::<ActorKilledError>(), true),
-    (any::type_name::<DeathPactException>(), true),
+    (any::type_name::<DeathPactError>(), true),
   ] {
     let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, None, Some(type_name), None);
     let cause = FailureCause::from_chain(vec![link]);

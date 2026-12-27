@@ -39,7 +39,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{
   AskDeadline, AskError, AskFailure, AskHandle, AskStart, NonPositiveAskTimeoutError, UNBUILT_QUESTION_TYPE,
 };
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::timing::timeout::Timeout;
 
@@ -322,7 +322,7 @@ impl ActorRef {
   ) -> AskFuture {
     let (handle, reply_to) = match self.ask_start(timeout) {
       | AskStart::RecipientTerminated => {
-        let cause = AskTimeoutException::new(format!("Recipient[{self}] had already been terminated."));
+        let cause = AskTimeoutError::new(format!("Recipient[{self}] had already been terminated."));
         (AskHandle::recipient_terminated(cause), Some(self.asked_dead_letters()))
       },
       | AskStart::NonPositiveTimeout => {
@@ -357,9 +357,9 @@ impl ActorRef {
 
   /// Sends the question to this recipient, which has already been terminated,
   /// from no sender, and fails the ask at once with
-  /// [`AskTimeoutException`] naming `sender`, as Pekko's `internalAsk` does.
+  /// [`AskTimeoutError`] naming `sender`, as Pekko's `internalAsk` does.
   fn ask_terminated(&self, message: Message, sender: Option<&ActorRef>) -> AskFuture {
-    let cause = AskTimeoutException::recipient_terminated(self, message.payload_type_name(), sender);
+    let cause = AskTimeoutError::recipient_terminated(self, message.payload_type_name(), sender);
     self.tell(message, self.no_sender());
     AskFuture::new(AskHandle::recipient_terminated(cause))
   }

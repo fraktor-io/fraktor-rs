@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutError, Routee};
 use fraktor_actor_port::Clock;
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 
@@ -234,7 +234,7 @@ fn injected_manual_scheduler_drives_receive_timeout_fsm_and_scatter_gather() {
   assert!(replies.lock().unwrap()[0]
     .downcast_ref::<Status>()
     .and_then(Status::cause)
-    .is_some_and(|c| c.is::<AskTimeoutException>()));
+    .is_some_and(|c| c.is::<AskTimeoutError>()));
   system.terminate_and_run();
 
   // 4. Clockless boundary with injected ManualScheduler.

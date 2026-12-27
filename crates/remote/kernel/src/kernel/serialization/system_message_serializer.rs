@@ -38,7 +38,7 @@ use crate::kernel::control::{ControlPayload, ProtoWriter};
 /// Wire serializer of the messages by which actor cells drive each other (`serializer id = 22`).
 ///
 /// Mirrors `org.apache.pekko.remote.serialization.SystemMessageSerializer`. A cause crosses the wire
-/// as a [`ThrowableNotSerializableException`](super::ThrowableNotSerializableException) unless the
+/// as a [`ThrowableNotSerializableError`](super::ThrowableNotSerializableError) unless the
 /// [`ThrowableTypeRegistry`](super::throwable::ThrowableTypeRegistry) knows its type and a serializer is
 /// bound to it.
 #[derive(Clone)]

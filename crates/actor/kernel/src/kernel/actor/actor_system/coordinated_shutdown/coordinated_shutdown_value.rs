@@ -359,7 +359,7 @@ impl CoordinatedShutdown {
   ///
   /// Mirrors `CoordinatedShutdown.addActorTerminationTask`
   /// (`CoordinatedShutdown.scala:648-656`). The task fails with a
-  /// `TimeoutException` when `actor` has not ended within the timeout of
+  /// `TimeoutError` when `actor` has not ended within the timeout of
   /// `phase`. The same actor may be waited for by several tasks, in one
   /// phase or in several.
   ///

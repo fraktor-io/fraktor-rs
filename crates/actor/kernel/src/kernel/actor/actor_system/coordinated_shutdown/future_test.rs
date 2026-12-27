@@ -25,7 +25,7 @@ use core::task::{Context, Poll, Waker};
 use std::sync::Mutex;
 
 use super::CoordinatedShutdownFuture;
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::{Arc, SpinLockFactory};
 
 /// Polls the completion again when it is woken, as an executor that polls
@@ -54,7 +54,7 @@ fn the_first_result_is_kept_and_read_by_every_handle() {
   assert!(!other.is_completed());
 
   assert!(completion.complete(Ok(())));
-  assert!(!completion.complete(Err(Arc::new(TimeoutException::new(String::from("late"))))));
+  assert!(!completion.complete(Err(Arc::new(TimeoutError::new(String::from("late"))))));
 
   assert!(matches!(other.result(), Some(Ok(()))));
 }

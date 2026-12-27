@@ -40,7 +40,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -48,7 +48,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
@@ -135,7 +135,7 @@ impl Fixture {
       }
     });
     if !system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()) {
-      return Err(IllegalStateException::new("the dead letter listener was not subscribed".into()).into());
+      return Err(IllegalStateError::new("the dead letter listener was not subscribed".into()).into());
     }
     let received = Arc::new(Mutex::new(Received::default()));
     let recipient = match kind {
@@ -149,7 +149,7 @@ impl Fixture {
       },
       | RecipientKind::DeadLetters => system.dead_letters(),
       | RecipientKind::Stopped => {
-        return Err(IllegalStateException::new("a trace starts with a recipient that runs or never ran".into()).into());
+        return Err(IllegalStateError::new("a trace starts with a recipient that runs or never ran".into()).into());
       },
     };
     system.run_until_idle();
@@ -166,7 +166,7 @@ impl Fixture {
         let terminated = self.system.terminate();
         self.system.run_until_idle();
         if terminated.try_await_result(dilated(POSITIVE)).is_err() {
-          return Err(IllegalStateException::new("the system did not terminate cleanly".into()).into());
+          return Err(IllegalStateError::new("the system did not terminate cleanly".into()).into());
         }
       },
       | "NameSender" => self.sender = Some(self.system.actor_of(Props::empty())),
@@ -176,14 +176,14 @@ impl Fixture {
       | "SelectPositive" => self.select(dilated(POSITIVE)),
       | "Reply" => {
         let sender = self.received.lock().sender.clone();
-        let sender = sender.ok_or_else(|| IllegalStateException::new("the question has no sender".into()))?;
+        let sender = sender.ok_or_else(|| IllegalStateError::new("the question has no sender".into()))?;
         sender.tell("reply", self.recipient.clone());
       },
       | "Expire" => {
-        let future = self.future.as_ref().ok_or_else(|| IllegalStateException::new("nothing was asked".into()))?;
+        let future = self.future.as_ref().ok_or_else(|| IllegalStateError::new("nothing was asked".into()))?;
         drop(future.try_await_result(dilated(POSITIVE * 3)));
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask action {other}")).into()),
     }
     self.system.run_until_idle();
     Ok(())
@@ -221,8 +221,8 @@ impl Fixture {
     let message_type = type_name::<&str>();
     let named = |sender: Option<&ActorRef>| {
       (
-        AskTimeoutException::recipient_terminated(asked, message_type, sender),
-        AskTimeoutException::timed_out(asked, dilated(POSITIVE), message_type, sender),
+        AskTimeoutError::recipient_terminated(asked, message_type, sender),
+        AskTimeoutError::timed_out(asked, dilated(POSITIVE), message_type, sender),
         NonPositiveAskTimeoutError::new(asked, message_type, sender),
       )
     };
@@ -245,7 +245,7 @@ impl Fixture {
       | Err(AskError::Failed(cause)) if cause.downcast_ref::<ScheduleError>() == Some(&refused) => {
         (Outcome::Refused, false)
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected ask result {other:?}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask result {other:?}")).into()),
     })
   }
 }
@@ -297,7 +297,7 @@ impl ReplayDriver for AskStartDriver {
       | "InitEmpty" => RecipientKind::Empty,
       | "InitDeadLetters" => RecipientKind::DeadLetters,
       | action => {
-        let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+        let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
         return fixture.step(action);
       },
     };
@@ -324,7 +324,7 @@ impl Driver for AskStartDriver {
 
 impl State<AskStartDriver> for AskState {
   fn from_driver(driver: &AskStartDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let recipient = match fixture.kind {
       | RecipientKind::Live if fixture.recipient.is_terminated() => RecipientKind::Stopped,
       | kind => kind,
