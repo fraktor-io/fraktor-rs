@@ -21,7 +21,8 @@
 //! the replay decides what happens between two steps, and everything inside a step, a submission
 //! and a ring is the code of the executor and of Tokio.
 //!
-//! `run_queue_free_mbt_test.rs` replays the same walks on workers that nobody leads.
+//! Its threads wake in time, so its walks leave out what Tokio does to a worker behind a blocked
+//! thread. `run_queue_free_mbt_test.rs` replays that, on workers that nobody leads.
 
 use std::{
   cell::RefCell,
@@ -79,6 +80,7 @@ pub(super) enum Phase {
   InSlot,
   Running,
   Yielding,
+  Stranded,
   Left,
 }
 
@@ -101,6 +103,7 @@ pub(super) struct Model {
   pub(super) workers: BTreeMap<i64, ModelWorker>,
   pub(super) waiting: usize,
   pub(super) closed: bool,
+  pub(super) watched: bool,
   pub(super) seen: Seen,
 }
 
@@ -563,7 +566,7 @@ pub(super) fn outcome(step: &str, verdict: QuintResult, watch: &RefCell<Watch>) 
 #[test]
 #[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
 fn tokio_dispatcher_follows_its_model() {
-  for step in ["step", "openStep"] {
+  for step in ["ledStep", "openStep"] {
     if let Err(divergence) = replay(walks(), step, Flaw::None) {
       panic!("{step}: the executor leaves its model: {divergence}");
     }

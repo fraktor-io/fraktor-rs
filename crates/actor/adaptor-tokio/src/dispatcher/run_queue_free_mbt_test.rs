@@ -21,6 +21,9 @@
 //! model leaves the steps of its workers open, and the real ones take theirs at once. So after each
 //! action the replay compares what both have in common once the workers have nothing left to do: a
 //! task waits only while each worker runs one.
+//!
+//! The walks of `sleeperStep` start on a runtime whose threads fall asleep as in #3321: one takes
+//! both workers and blocks in the first, and the other one sleeps beside the second.
 
 use std::{
   cell::RefCell,
@@ -46,8 +49,10 @@ use super::run_queue_mbt_test::{
   config_of, outcome, suspend_resting, walks, Model, Phase, Watch, RUNS_PER_YIELD, WAIT, WAKE,
 };
 use crate::{
-  dispatcher::{run_queue::RunQueue, tokio_dispatcher_executor::TokioDispatcherExecutor, worker::Worker},
-  tests::dilated,
+  dispatcher::{
+    lookout::Lookout, run_queue::RunQueue, tokio_dispatcher_executor::TokioDispatcherExecutor, worker::Worker,
+  },
+  tests::{dilated, Bedtime},
 };
 
 const WORKERS: usize = 2;
@@ -64,13 +69,16 @@ struct Load {
   watch: Option<Rc<RefCell<Watch>>>,
   /// Whether the runtime has ended, which drops other tasks than in the model.
   over: bool,
+  /// Whether no thread has taken a worker yet.
+  held: bool,
 }
 
 impl From<Model> for Load {
   fn from(model: Model) -> Self {
     let started = model.workers.values().filter(|worker| worker.phase == Phase::Running).count();
     let live = started + model.waiting;
-    let running = live.min(WORKERS);
+    let lost = model.workers.values().filter(|worker| worker.phase == Phase::Stranded && !model.watched).count();
+    let running = live.min(WORKERS - lost);
     Self {
       ended: model.seen.started - started,
       running,
@@ -79,6 +87,7 @@ impl From<Model> for Load {
       closed: model.closed,
       watch: None,
       over: false,
+      held: false,
     }
   }
 }
@@ -86,10 +95,11 @@ impl From<Model> for Load {
 impl PartialEq for Load {
   fn eq(&self, other: &Self) -> bool {
     let (model, real) = if self.watch.is_none() { (self, other) } else { (other, self) };
+    let running = if real.held { 0 } else { model.running };
     let fields = [
       ("ended", model.ended, real.ended),
-      ("running", model.running, real.running),
-      ("waiting", model.waiting, real.waiting),
+      ("running", running, real.running),
+      ("waiting", model.running + model.waiting - running, real.waiting),
       ("refused", model.refused, real.refused),
       ("closed", usize::from(model.closed), usize::from(real.closed)),
     ];
@@ -136,10 +146,23 @@ fn obey(executor: &Arc<TokioDispatcherExecutor>, events: &Sender<Event>) {
   }
 }
 
+/// The runtime of a replay, and what is broken in the executor on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+  Awake,
+  /// A ring leaves the worker in a slot that no other thread takes work from.
+  AwakeWithSlot,
+  /// Both threads are on their way to sleep when the executor starts.
+  Sleepy,
+  /// The same, and the executor has no lookout.
+  SleepyWithoutLookout,
+}
+
 struct FreeScene {
-  /// Whether a ring moves the worker to a queue that all threads take work from.
-  steals: bool,
+  host: Host,
   runtime: Option<Runtime>,
+  /// Lets the threads of a sleepy runtime go, the first one first.
+  threads: Option<[Sender<()>; WORKERS]>,
   executor: Arc<TokioDispatcherExecutor>,
   events: Receiver<Event>,
   reports: Sender<Event>,
@@ -153,17 +176,26 @@ struct FreeScene {
 }
 
 impl FreeScene {
-  fn new(steals: bool, watch: Rc<RefCell<Watch>>) -> Self {
-    let runtime = Builder::new_multi_thread().worker_threads(WORKERS).build().expect("a runtime");
-    let queue = Arc::new(RunQueue::new(WORKERS, steals.then(|| runtime.handle().clone())));
+  fn new(host: Host, watch: Rc<RefCell<Watch>>) -> Self {
+    let (runtime, threads) = if matches!(host, Host::Sleepy | Host::SleepyWithoutLookout) {
+      let (runtime, threads) = Bedtime::runtime();
+      (runtime, Some(threads))
+    } else {
+      (Builder::new_multi_thread().worker_threads(WORKERS).build().expect("a runtime"), None)
+    };
+    let queue = Arc::new(RunQueue::new(WORKERS, (host != Host::AwakeWithSlot).then(|| runtime.handle().clone())));
     for _ in 0..WORKERS {
       let runs = RUNS_PER_YIELD.try_into().expect("a number above zero");
       drop(runtime.spawn(Worker::new(Arc::clone(&queue), runs).work()));
     }
+    if matches!(host, Host::Awake | Host::Sleepy) {
+      Lookout::start(&queue, runtime.handle());
+    }
     let (reports, events) = channel();
     Self {
-      steals,
+      host,
       runtime: Some(runtime),
+      threads,
       executor: Arc::new(TokioDispatcherExecutor { queue, refusal: None }),
       events,
       reports,
@@ -186,7 +218,8 @@ impl FreeScene {
   }
 
   fn submit_inside(&mut self) {
-    if self.running.len() < WORKERS {
+    // On a sleepy runtime the other worker may be stranded, and never rest.
+    if self.running.len() < WORKERS && self.host != Host::Sleepy {
       self.await_rest();
     }
     self.command(Command::Submit);
@@ -222,6 +255,19 @@ impl FreeScene {
     self.ended += 1;
   }
 
+  /// Lets the first thread take both workers and block in a task. Then the other one falls asleep.
+  fn fall_asleep(&mut self) {
+    let Some([first, second]) = self.threads.take() else {
+      return;
+    };
+    drop(first);
+    let Event::Started(commands) = self.events.recv_timeout(dilated(WAIT)).expect("the first task starts") else {
+      panic!("nobody told a task to submit");
+    };
+    self.running.push_back(commands);
+    drop(second);
+  }
+
   /// Waits for the tasks that free workers start, and takes note of any other one.
   fn settle(&mut self) {
     loop {
@@ -237,8 +283,8 @@ impl FreeScene {
 
   fn play(&mut self, action: &str) {
     match action {
-      | "init" => *self = Self::new(self.steals, Rc::clone(&self.watch)),
-      | "submit" => {
+      | "init" => *self = Self::new(self.host, Rc::clone(&self.watch)),
+      | "submit" | "mutantSubmitUnwatched" => {
         let taken = submit(&self.executor, &self.reports);
         self.count(taken);
       },
@@ -247,10 +293,15 @@ impl FreeScene {
       | "panicIn" => self.end(Command::Panic),
       | "close" => self.executor.shutdown(),
       | "endRuntime" => self.over = true,
-      | "look" | "settle" | "wake" | "goOn" => assert!(!self.over, "the model has no worker left for {action}"),
+      | "fallAsleep" => self.fall_asleep(),
+      | "look" | "settle" | "wake" | "goOn" | "strand" | "rescue" | "doze" => {
+        assert!(!self.over, "the model has no worker left for {action}")
+      },
       | other => panic!("unexpected action {other}"),
     }
-    self.settle();
+    if self.threads.is_none() {
+      self.settle();
+    }
   }
 }
 
@@ -291,6 +342,7 @@ impl ReplayDriver for FreeScene {
       closed: queue.closed,
       watch: Some(Rc::clone(&self.watch)),
       over: self.over,
+      held: self.threads.is_some(),
     })
   }
 }
@@ -314,9 +366,9 @@ impl State<FreeScene> for Load {
 }
 
 /// Replays walks of `step`, and names how the executor first leaves them.
-fn replay(mode: ReplayMode, step: &str, steals: bool) -> Result<(), String> {
+fn replay(mode: ReplayMode, step: &str, host: Host) -> Result<(), String> {
   let watch = Rc::new(RefCell::new(Watch::default()));
-  let (config, scene) = (config_of(step), FreeScene::new(steals, Rc::clone(&watch)));
+  let (config, scene) = (config_of(step), FreeScene::new(host, Rc::clone(&watch)));
   let verdict = match mode {
     | ReplayMode::Cache => ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, scene),
     | ReplayMode::Live => run_test(scene, config),
@@ -327,8 +379,8 @@ fn replay(mode: ReplayMode, step: &str, steals: bool) -> Result<(), String> {
 #[test]
 #[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
 fn free_tokio_workers_follow_their_model() {
-  for step in ["step", "openStep"] {
-    if let Err(divergence) = replay(walks(), step, true) {
+  for (step, host) in [("step", Host::Awake), ("openStep", Host::Awake), ("sleeperStep", Host::Sleepy)] {
+    if let Err(divergence) = replay(walks(), step, host) {
       panic!("{step}: the executor leaves its model: {divergence}");
     }
   }
@@ -337,6 +389,21 @@ fn free_tokio_workers_follow_their_model() {
 #[test]
 #[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn free_tokio_workers_rung_into_a_slot_leave_the_model() {
-  let verdict = replay(ReplayMode::Cache, "openStep", false);
+  let verdict = replay(ReplayMode::Cache, "openStep", Host::AwakeWithSlot);
   assert_eq!(verdict, Err("submitInside: running: expected 2, got 1".to_owned()));
+}
+
+/// #3321: the second worker is stranded, and nobody wakes a thread for the task that waits.
+#[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
+fn free_tokio_workers_without_a_lookout_leave_the_model() {
+  let verdict = replay(ReplayMode::Cache, "sleeperStep", Host::SleepyWithoutLookout);
+  assert_eq!(verdict, Err("fallAsleep: running: expected 2, got 1".to_owned()));
+}
+
+#[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
+fn free_tokio_workers_leave_a_model_without_a_lookout() {
+  let verdict = replay(ReplayMode::Cache, "submitUnwatchedStep", Host::Sleepy);
+  assert_eq!(verdict, Err("mutantSubmitUnwatched: running: expected 1, got 2".to_owned()));
 }

@@ -20,7 +20,8 @@ use core::pin::Pin;
 use std::{
   collections::VecDeque,
   mem,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{Arc, Condvar, Mutex, MutexGuard},
+  time::Duration,
 };
 
 use fraktor_actor_port::Runnable;
@@ -44,6 +45,8 @@ mod tests;
 pub(super) struct RunQueue {
   state: Mutex<QueueState>,
   bell: Arc<Notify>,
+  /// Rings for the lookout.
+  alarm: Condvar,
   /// The runtime whose tasks the workers are, or `None` for a worker with a
   /// thread of its own.
   handle: Option<Handle>,
@@ -56,6 +59,16 @@ pub(super) enum Next {
   Leave,
 }
 
+/// What the lookout finds after a round.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Sight {
+  /// A task waits.
+  Waiting,
+  Empty,
+  /// All workers have left.
+  Over,
+}
+
 struct QueueState {
   tasks: VecDeque<Runnable>,
   closed: bool,
@@ -63,17 +76,19 @@ struct QueueState {
   workers: usize,
   resting: usize,
   running: usize,
+  /// Whether the lookout sleeps until a task comes.
+  dozing: bool,
 }
 
 impl RunQueue {
   /// A queue for `workers` workers, each of which has to [`leave`](Self::leave).
   pub(super) fn new(workers: usize, handle: Option<Handle>) -> Self {
-    let state = QueueState { tasks: VecDeque::new(), closed: false, workers, resting: 0, running: 0 };
-    Self { state: Mutex::new(state), bell: Arc::new(Notify::new()), handle }
+    let state = QueueState { tasks: VecDeque::new(), closed: false, workers, resting: 0, running: 0, dozing: false };
+    Self { state: Mutex::new(state), bell: Arc::new(Notify::new()), alarm: Condvar::new(), handle }
   }
 
-  /// Takes `task` and rings a resting worker for it, or hands it back once the
-  /// queue is closed.
+  /// Takes `task`, rings a resting worker for it and wakes the lookout, or hands
+  /// the task back once the queue is closed.
   pub(super) fn push(&self, task: Runnable) -> Result<(), Runnable> {
     let mut state = self.lock();
     if state.closed {
@@ -84,9 +99,13 @@ impl RunQueue {
     if rings {
       state.resting -= 1;
     }
+    let dozed = mem::take(&mut state.dozing);
     drop(state);
     if rings {
       self.ring();
+    }
+    if dozed {
+      self.alarm.notify_all();
     }
     Ok(())
   }
@@ -152,7 +171,23 @@ impl RunQueue {
     state.closed = true;
     let orphans = mem::take(&mut state.tasks);
     drop(state);
+    self.alarm.notify_all();
     drop(orphans);
+  }
+
+  /// Sleeps until a task is in the queue, and gives the workers `round` to take it.
+  pub(super) fn watch(&self, round: Duration) -> Sight {
+    let mut state = self.lock();
+    state.dozing = state.tasks.is_empty();
+    let awake = self.alarm.wait_while(state, |state| state.dozing && state.workers > 0);
+    let state = awake.unwrap_or_else(|poisoned| poisoned.into_inner());
+    let after = self.alarm.wait_timeout_while(state, round, |state| state.workers > 0);
+    let (state, _) = after.unwrap_or_else(|poisoned| poisoned.into_inner());
+    match (state.workers, state.tasks.is_empty()) {
+      | (0, _) => Sight::Over,
+      | (_, true) => Sight::Empty,
+      | (_, false) => Sight::Waiting,
+    }
   }
 
   /// Wakes one resting worker.

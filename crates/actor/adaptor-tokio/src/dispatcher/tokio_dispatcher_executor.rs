@@ -26,7 +26,7 @@ use std::{
 use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable};
 use tokio::runtime::Handle;
 
-use super::{run_queue::RunQueue, worker::Worker};
+use super::{lookout::Lookout, run_queue::RunQueue, worker::Worker};
 use crate::wait::block_until;
 
 #[cfg(test)]
@@ -45,12 +45,13 @@ pub(super) struct TokioDispatcherExecutor {
 }
 
 impl TokioDispatcherExecutor {
-  /// Starts `workers` tasks on the runtime of `handle`.
+  /// Starts `workers` tasks on the runtime of `handle`, and a [`Lookout`] for them.
   pub(super) fn on_tasks(handle: &Handle, workers: NonZeroUsize, runs_per_yield: NonZeroU32) -> Self {
     let queue = Arc::new(RunQueue::new(workers.get(), Some(handle.clone())));
     for _ in 0..workers.get() {
       drop(handle.spawn(Worker::new(Arc::clone(&queue), runs_per_yield).work()));
     }
+    Lookout::start(&queue, handle);
     Self { queue, refusal: None }
   }
 

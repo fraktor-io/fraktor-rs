@@ -1,0 +1,18 @@
+{
+  "issue": 3321,
+  "behavior": "A worker of the Tokio dispatcher that is left behind a blocked thread, while the last free thread of the runtime falls asleep, gets to a thread as long as a task waits (Pekko v2.0.0 Dispatcher.scala:146-171, ForkJoinExecutorConfigurator.scala:60-72)",
+  "spec": "crates/actor/adaptor-tokio/specs/impl/tokio_dispatcher_impl.qnt",
+  "module": "tokio_dispatcher_impl",
+  "run": "lookoutRescuesStrandedWorkerTest",
+  "replay": "tokio-dispatcher-free-workers",
+  "evidence": {
+    "operation": "Hold both threads of a runtime on their way to sleep, start two workers and submit tasks, let the first thread take both workers and block in a task, then let the second thread fall asleep",
+    "observation": "The second worker runs the next task that waits, and an executor without the lookout leaves it in the queue",
+    "pending": {
+      "quint": "Locally, quint test passes 14 runs, and mutantSubmitUnwatchedTest breaks the contract; no CI run is recorded yet",
+      "reach": "Locally, free_tokio_workers_follow_their_model replays the 40 walks of sleeperStep; no CI run is recorded yet",
+      "rust": "Locally, free_tokio_workers_without_a_lookout_leave_the_model stops at `fallAsleep: running: expected 2, got 1`; no CI run is recorded yet",
+      "before_fix": "Locally, a_worker_behind_a_blocked_thread_goes_on_when_the_last_thread_falls_asleep times out on the dispatcher before the fix; no CI run is recorded"
+    }
+  }
+}
