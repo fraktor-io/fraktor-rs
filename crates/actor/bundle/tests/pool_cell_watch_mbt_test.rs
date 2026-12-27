@@ -787,6 +787,11 @@ impl ReplayDriver for PoolCellWatchDriver {
       self.scene = Some(Scene::new());
       return Ok(());
     }
+    // The model allows its next actions in a state that the system has left, so an action could wait
+    // for a notice that never comes. The divergence is recorded, and the walk ends with it.
+    if self.walks.borrow().diverged {
+      return Ok(());
+    }
     self.scene.as_mut().expect("a walk begins with `init`").play(action)
   }
 
