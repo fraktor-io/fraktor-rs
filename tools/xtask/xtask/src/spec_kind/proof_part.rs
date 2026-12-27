@@ -7,6 +7,7 @@
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
+  io::ErrorKind,
   path::Path,
 };
 
@@ -16,6 +17,7 @@ use spec_kind_domain::{Declared, Kind};
 use super::{files, header, input};
 use crate::qnt_imports::{extract_direct_imports, lex_quint, Token};
 
+const DIRECTORY: &str = "quint-verify";
 const FIELD: &str = "proof_part_of";
 
 /// Every entry of `quint-verify/`, by file.
@@ -27,7 +29,15 @@ impl Registry {
       let entry = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
       Ok((file, entry))
     };
-    files(root, "quint-verify", "json")?.into_iter().map(read).collect::<Result<_, String>>().map(Self)
+    files(root, DIRECTORY, "json")?.into_iter().map(read).collect::<Result<_, String>>().map(Self)
+  }
+
+  /// No entry where `quint-verify/` does not exist.
+  pub(crate) fn read_if_present(root: &Path) -> Result<Self, String> {
+    match fs::metadata(root.join(DIRECTORY)) {
+      | Err(err) if err.kind() == ErrorKind::NotFound => Ok(Self(BTreeMap::new())),
+      | _ => Self::read(root),
+    }
   }
 
   pub(super) fn entries(&self) -> impl Iterator<Item = (&String, &Value)> {

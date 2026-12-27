@@ -76,8 +76,8 @@ fn section(declaration: &Declaration) -> Option<usize> {
   }
 }
 
-/// Checks every module of the file. The state and the scenarios of a proof part are those of its
-/// parent.
+/// Checks every module of the file. A proof part needs no state and no scenario of its own, and what
+/// it declares follows every rule.
 pub(super) fn check(source: &Source<'_>, kind: Kind, name: &Name<'_>, is_part: bool, found: &mut Findings<'_>) {
   let has_steps = source.modules.iter().flat_map(|module| &module.declarations).any(is_step_form);
   let only_rules = source.modules.len() == 1 && source.modules[0].name == name.rules;
@@ -109,8 +109,8 @@ pub(super) fn check(source: &Source<'_>, kind: Kind, name: &Name<'_>, is_part: b
   if is_rules_file {
     check_rules(primary, found);
   } else {
+    check_state(primary, is_part, found);
     if !is_part {
-      check_state(primary, found);
       check_scenario(primary, found);
     }
     check_required(primary, found);
@@ -193,10 +193,12 @@ fn check_order(module: &Module, found: &mut Findings<'_>) {
   }
 }
 
-/// One record `State` in `var state`, and at most `var lastAction` beside it.
-fn check_state(module: &Module, found: &mut Findings<'_>) {
+/// One record `State` in `var state`, and at most `var lastAction` beside it. A proof part may leave
+/// both out.
+fn check_state(module: &Module, is_part: bool, found: &mut Findings<'_>) {
   let record = named(module, Form::Type, "State");
-  if !record.is_some_and(|record| is_symbol(record.tokens.get(1), "{")) {
+  let is_left_out = is_part && record.is_none();
+  if !is_left_out && !record.is_some_and(|record| is_symbol(record.tokens.get(1), "{")) {
     let line = record.map_or(module.line, |record| record.line);
     found.add(line, "state-record", "the module has no record `type State`", "write `type State = { ... }`");
   }
@@ -209,7 +211,7 @@ fn check_state(module: &Module, found: &mut Findings<'_>) {
       found.add(variable.line, "state-record", message, "keep the whole state in the record of `var state: State`");
     }
   }
-  if named(module, Form::Var, "state").is_none() {
+  if !is_part && named(module, Form::Var, "state").is_none() {
     found.add(module.line, "state-record", "the module has no `var state`", "write `var state: State`");
   }
   if let Some(initial) = named(module, Form::PureVal, "initial").filter(|initial| !has_type(initial, "State")) {
