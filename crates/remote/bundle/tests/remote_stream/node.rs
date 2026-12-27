@@ -32,13 +32,19 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_remote::{StdRemoteBundle, TokioRemoteBundle};
-use fraktor_remote_adaptor_std::{tcp::StdTcpListener, RecordingFlightRecorder};
-use fraktor_remote_adaptor_tokio::tcp::{stream::TokioTcpConnector, TokioTcpListener};
+use fraktor_remote_adaptor_std::{
+  tcp::{stream::StdBoundListener, StdTcpListener},
+  RecordingFlightRecorder,
+};
+use fraktor_remote_adaptor_tokio::tcp::{
+  stream::{TokioBoundListener, TokioTcpConnector},
+  TokioTcpListener,
+};
 use fraktor_remote_kernel::kernel::artery::{
   artery_settings::{AdvancedSettings, AdvancedValues, ArterySettings, ArteryTransport, ArteryValues},
   tcp::ConnectionFlows,
 };
-use fraktor_remote_port::tcp::RemoteTcpIncomingPort;
+use fraktor_remote_port::tcp::{RemoteTcpIncomingPort, RemoteTcpListenerPort};
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Sink, Source},
   io::tcp::TcpConnectionHandle,
@@ -178,6 +184,25 @@ impl Node {
     let port = listener.local_addr().expect("address").port();
     drop(listener);
     self.run(flows.outbound(HOST, port))
+  }
+
+  /// A new listener for a transport, and its port.
+  pub(crate) fn bind(&self, recorder: &Arc<RecordingFlightRecorder>) -> (Box<dyn RemoteTcpListenerPort>, u16) {
+    let (settings, recorder) = (settings(false, |_| {}), Arc::clone(recorder));
+    match self.adaptor {
+      | Adaptor::Std => {
+        let config = StdRemoteBundle::bind_config(HOST, 0, &settings);
+        let listener = StdTcpListener::bind(&config, &*recorder).expect("bind");
+        let port = listener.bind_port();
+        (Box::new(StdBoundListener::new(listener, recorder)), port)
+      },
+      | Adaptor::Tokio => {
+        let config = TokioRemoteBundle::bind_config(HOST, 0, &settings);
+        let listener = self.handle.block_on(TokioTcpListener::bind(&config, &*recorder)).expect("bind");
+        let port = listener.bind_port();
+        (Box::new(TokioBoundListener::new(listener, recorder, self.handle.clone())), port)
+      },
+    }
   }
 
   /// The address of the listener.

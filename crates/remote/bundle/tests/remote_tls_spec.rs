@@ -33,10 +33,14 @@ mod remote_tls {
 /// The same transport with its connections as streams, with and without TLS.
 mod remote_stream {
   mod cases;
+  mod inbound;
+  mod inbound_replay;
+  mod inbound_site;
   mod node;
   mod outbound;
   mod outbound_replay;
   mod outbound_starts;
+  mod outbound_timers_replay;
   mod outbound_wire;
   mod peer;
   mod probes;

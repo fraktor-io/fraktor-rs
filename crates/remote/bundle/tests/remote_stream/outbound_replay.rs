@@ -57,8 +57,8 @@ fn index(stream: StreamId) -> usize {
 
 /// A value of a sum type without fields.
 #[derive(Deserialize)]
-struct Variant {
-  tag: String,
+pub(crate) struct Variant {
+  pub(crate) tag: String,
 }
 
 fn picked_lane(picks: &Picks<'_>) -> usize {
