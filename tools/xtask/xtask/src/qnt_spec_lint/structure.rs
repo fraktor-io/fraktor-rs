@@ -76,8 +76,9 @@ fn section(declaration: &Declaration) -> Option<usize> {
   }
 }
 
-/// Checks every module of the file.
-pub(super) fn check(source: &Source<'_>, kind: Kind, name: &Name<'_>, found: &mut Findings<'_>) {
+/// Checks every module of the file. The state and the scenarios of a proof part are those of its
+/// parent.
+pub(super) fn check(source: &Source<'_>, kind: Kind, name: &Name<'_>, is_part: bool, found: &mut Findings<'_>) {
   let has_steps = source.modules.iter().flat_map(|module| &module.declarations).any(is_step_form);
   let only_rules = source.modules.len() == 1 && source.modules[0].name == name.rules;
   let is_rules_file = kind == Kind::Boundary && (name.stem == name.rules || (only_rules && !has_steps));
@@ -108,7 +109,10 @@ pub(super) fn check(source: &Source<'_>, kind: Kind, name: &Name<'_>, found: &mu
   if is_rules_file {
     check_rules(primary, found);
   } else {
-    check_state(primary, found);
+    if !is_part {
+      check_state(primary, found);
+      check_scenario(primary, found);
+    }
     check_required(primary, found);
     if kind != Kind::Interface {
       check_contract(primary, found);
@@ -228,6 +232,9 @@ fn check_required(module: &Module, found: &mut Findings<'_>) {
       found.add(line, "required-declaration", message, format!("write `{word} {name}: bool = ...`"));
     }
   }
+}
+
+fn check_scenario(module: &Module, found: &mut Findings<'_>) {
   if !module.declarations.iter().any(|declaration| declaration.form == Form::Run) {
     let help = "write a scenario that shows the behaviour, `run <scenarioName>Test = init.then(...)`";
     found.add(module.line, "required-declaration", "the module has no witness scenario", help);

@@ -8,6 +8,7 @@ pub(crate) mod layout;
 mod layout_diff;
 pub(crate) mod layout_io;
 mod list;
+pub(crate) mod proof_part;
 pub(crate) mod text;
 
 use std::{
@@ -28,6 +29,7 @@ use spec_kind_domain::{
 pub(crate) use self::list::git_paths;
 use self::{
   list::{BaseTree, List, LIST},
+  proof_part::Registry,
   text::{cites_pekko, has_unapproved_caution, names_state, without_comments, words, QuintText, Registered},
 };
 use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
@@ -357,13 +359,12 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
 }
 
 /// What `quint-verify/*.json` checks, by spec.
-fn registrations(root: &Path) -> Result<BTreeMap<String, Registered>, String> {
+fn registrations(registry: &Registry) -> Result<BTreeMap<String, Registered>, String> {
   let mut by_spec = BTreeMap::new();
-  for (file, text) in files(root, "quint-verify", "json")? {
-    let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
+  for (file, entry) in registry.entries() {
     let registered =
-      Registered { main: field(&entry, "main", &file)?.into(), invariant: field(&entry, "invariant", &file)?.into() };
-    by_spec.insert(field(&entry, "spec", &file)?.to_owned(), registered);
+      Registered { main: field(entry, "main", file)?.into(), invariant: field(entry, "invariant", file)?.into() };
+    by_spec.insert(field(entry, "spec", file)?.to_owned(), registered);
   }
   Ok(by_spec)
 }
@@ -400,11 +401,21 @@ fn has_one_state_record(text: &str) -> bool {
   header_values(text, "// spec-version:").any(|version| version.starts_with("0.2."))
 }
 
-/// The contract file that each `impl` spec keeps, or why it keeps none.
+/// How an `impl` spec keeps a contract.
+#[derive(Clone)]
+struct Tie {
+  /// The file of the contract.
+  above: String,
+  /// Where the model holds the contract state: `seen`, or `state.seen` in a state record.
+  seen: String,
+}
+
+/// The contract that each `impl` spec keeps, or why it keeps none.
 fn ties<'a>(
   specs: &'a BTreeMap<String, Spec>,
   registered: &BTreeMap<String, Registered>,
-) -> BTreeMap<&'a str, Result<String, String>> {
+  parents: &BTreeMap<&'a str, String>,
+) -> BTreeMap<&'a str, Result<Tie, String>> {
   let tie = |path: &str, spec: &Spec| {
     let Some((rules, file)) = spec.quint.contract_import() else {
       return Err("has not one line `import <x>_rules as contract from \"<file>\"`".into());
@@ -422,10 +433,41 @@ fn ties<'a>(
     } else {
       spec.quint.keeps_its_contract(registered)
     };
-    kept.map(|()| above)
+    kept.map(|seen| Tie { above, seen })
   };
   let models = specs.iter().filter(|(_, spec)| spec.declared == Declared::Kind(Kind::Impl));
-  models.map(|(path, spec)| (path.as_str(), tie(path, spec))).collect()
+  let (parts, models): (Vec<_>, Vec<_>) = models.partition(|(path, _)| parents.contains_key(path.as_str()));
+  let mut ties: BTreeMap<_, _> = models.into_iter().map(|(path, spec)| (path.as_str(), tie(path, spec))).collect();
+  for (path, spec) in parts {
+    let parent = parents[path.as_str()].as_str();
+    let above = match ties.get(parent) {
+      | Some(Ok(tie)) => proves_for(path, spec, parent, tie, specs, registered).map(|()| tie.clone()),
+      | Some(Err(missing)) => Err(format!("its parent {parent} {missing}")),
+      | None => Err(format!("its parent {parent} is no `impl` spec under `specs/`")),
+    };
+    ties.insert(path.as_str(), above);
+  }
+  ties
+}
+
+/// Whether a proof part checks the contract of its parent, on the state of its parent.
+fn proves_for(
+  path: &str,
+  spec: &Spec,
+  parent: &str,
+  tie: &Tie,
+  specs: &BTreeMap<String, Spec>,
+  registered: &BTreeMap<String, Registered>,
+) -> Result<(), String> {
+  let contract = |path: &str, spec: &Spec| {
+    spec.quint.contract_import().map(|(rules, file)| (rules.to_owned(), beside(path, &format!("{file}.qnt"))))
+  };
+  if contract(path, spec) != contract(parent, &specs[parent]) {
+    return Err(format!("does not import the contract of its parent, {}, as `contract`", tie.above));
+  }
+  let model = registered.get(parent).map_or("", |registered| registered.main.as_str());
+  let is_parent = |file: &str| beside(path, &format!("{file}.qnt")) == parent;
+  spec.quint.keeps_the_contract_of(model, is_parent, &tie.seen, registered.get(path))
 }
 
 /// The repository-relative path of `file`, which the spec at `path` names from its own directory.
@@ -467,9 +509,10 @@ fn findings<'a>(
   specs: &'a BTreeMap<String, Spec>,
   replays: &BTreeMap<String, Vec<Replay>>,
   registered: &BTreeMap<String, Registered>,
+  parents: &BTreeMap<&'a str, String>,
 ) -> BTreeMap<&'a str, Vec<Finding>> {
-  let ties = ties(specs, registered);
-  let is_kept = |path: &str| ties.values().flatten().any(|above| above == path);
+  let ties = ties(specs, registered, parents);
+  let is_kept = |path: &str| ties.values().flatten().any(|tie| tie.above == path);
   let contract = |path: &str, spec: &Spec| match ties.get(path) {
     | Some(tie) => tie.clone().map(drop),
     | None if spec.quint.is_library() && is_kept(path) => Ok(()),
@@ -655,15 +698,26 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   }
   let root = Path::new(root);
   let product_crates = load_product_crates(root).map_err(|err| input("workspace-crates", err))?;
-  let (specs, stray) = specs(root)?;
+  let (specs, mut errors) = specs(root)?;
   let replays = replays(root, &workspace(root, &product_crates)?)?;
-  let found = findings(&specs, &replays, &registrations(root)?);
+  let registry = Registry::read(root)?;
+  let mut parents = BTreeMap::new();
+  for path in specs.keys() {
+    match registry.parent_of(root, path) {
+      | Some(Ok(parent)) => drop(parents.insert(path.as_str(), parent)),
+      | Some(Err(broken)) => errors.push(format!(
+        "[PROOF_PART] {path}: {broken}\n  fix: follow docs/design/spec-kind.md section 4.4, or delete `proof_part_of`"
+      )),
+      | None => {},
+    }
+  }
+  let found = findings(&specs, &replays, &registrations(&registry)?, &parents);
   if list {
     print!("{}", listing(&specs, &replays, &found));
   }
   let base = BaseTree::read(root)?;
   let here = List::read(root)?;
-  let mut report = Report { errors: stray, ..Report::default() };
+  let mut report = Report { errors, ..Report::default() };
   if base.as_ref().is_some_and(BaseTree::has_list) && here.is_none() {
     report.errors.push(format!(
       "[LIST_GONE] {LIST}: the base has the list and this tree has none\n  fix: put it back, empty when no row is \
