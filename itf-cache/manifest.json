@@ -5667,7 +5667,7 @@
       "max_samples": 40,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "373fba3c3ffdb8e85ca1fc5ce7931855d521ae430d36e02c3e509d876e6ce5a5",
+      "qnt_closure_hash": "6dc0d4d838e124b6b68e3e3fd447f107a8602f88221f9900a494cdb8620f238c",
       "itf_json_hash": "d7605237c9956f4934857258e40411a0eee1eaa8d7d0278cb3aa4fe329dab4f0"
     },
     "death_watch_delivery_impl/death_watch_threads_replay": {
@@ -5679,7 +5679,7 @@
       "max_samples": 40,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "373fba3c3ffdb8e85ca1fc5ce7931855d521ae430d36e02c3e509d876e6ce5a5",
+      "qnt_closure_hash": "6dc0d4d838e124b6b68e3e3fd447f107a8602f88221f9900a494cdb8620f238c",
       "itf_json_hash": "14d4188523d013059163f34831831da1972b73694855510949f023f2638927a9"
     },
     "death_watch_delivery_impl/init": {
@@ -5692,7 +5692,7 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "373fba3c3ffdb8e85ca1fc5ce7931855d521ae430d36e02c3e509d876e6ce5a5",
+      "qnt_closure_hash": "6dc0d4d838e124b6b68e3e3fd447f107a8602f88221f9900a494cdb8620f238c",
       "itf_json_hash": "200a15b878be75b1b42d0dddbe10c1732d66a6fc810f3d12c96749d99cf79f1e"
     },
     "death_watch_delivery_impl/watch-writes-both-tables": {
@@ -5704,7 +5704,7 @@
       "max_samples": 60,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "373fba3c3ffdb8e85ca1fc5ce7931855d521ae430d36e02c3e509d876e6ce5a5",
+      "qnt_closure_hash": "6dc0d4d838e124b6b68e3e3fd447f107a8602f88221f9900a494cdb8620f238c",
       "itf_json_hash": "f2fdb9083fc2003f2fab2b344dcb5c22ed1f88386b27adb56cc9f0d3aa255f5e"
     },
     "death_watch_impl/death_watch_outside_replay": {
@@ -5716,8 +5716,20 @@
       "max_samples": 25,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "de2c7d1588910be1778b976a8d8922e9358db6d644cb7ab636204c953eb83ec4"
+    },
+    "death_watch_impl/death_watch_remote_replay": {
+      "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
+      "trace": "itf-cache/traces/death_watch_impl/death_watch_remote_replay.itf.json",
+      "kind": "run",
+      "main": "death_watch_remote_replay",
+      "seed": "0x2503",
+      "max_samples": 25,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
+      "itf_json_hash": "a1c75779be0c2485d7fa2f735eb993f19132638e5b7fad8b7f1290a7ee37dce1"
     },
     "death_watch_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
@@ -5729,8 +5741,32 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "e591dd7a8faad0b19d148c3e9c512168721f92a5dba1d64fd9be09af2c60572a"
+    },
+    "death_watch_impl/remote_watch_rejects_each_mutant_local-watchers-first": {
+      "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
+      "trace": "itf-cache/traces/death_watch_impl/remote_watch_rejects_each_mutant_local-watchers-first.itf.json",
+      "kind": "run",
+      "main": "death_watch_remote_replay",
+      "seed": "0x2503",
+      "max_samples": 15,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
+      "itf_json_hash": "02dd1b25b4a5cfe5ab79a76e55cc6620bb0fac188541c386eab9985e72ebead2"
+    },
+    "death_watch_impl/remote_watch_rejects_each_mutant_remote-keys-by-endpoint": {
+      "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
+      "trace": "itf-cache/traces/death_watch_impl/remote_watch_rejects_each_mutant_remote-keys-by-endpoint.itf.json",
+      "kind": "run",
+      "main": "death_watch_remote_replay",
+      "seed": "0x2503",
+      "max_samples": 15,
+      "max_steps": 25,
+      "mbt": true,
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
+      "itf_json_hash": "902f49af7d26a1e48b5df44f15d0491970c966944a0b8e9d72ece8f902cbb9da"
     },
     "death_watch_impl/watch_from_outside_rejects_each_mutant_dead-letters-confirm-existence": {
       "spec": "crates/actor/kernel/specs/impl/death_watch_impl.qnt",
@@ -5741,7 +5777,7 @@
       "max_samples": 15,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "167d900774ad642efaae1e61722ac10c64b3aeeae0b794ec72e1c6dde962500f"
     },
     "death_watch_impl/watch_from_outside_rejects_each_mutant_no-answer-behind-a-stop": {
@@ -5753,7 +5789,7 @@
       "max_samples": 15,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "0e73e42e4feb65bc522d92c55253dc3032d4d5c985426560af5bd4626bdf376c"
     },
     "death_watch_impl/watch_from_outside_rejects_each_mutant_stop-keeps-a-late-watch": {
@@ -5765,7 +5801,7 @@
       "max_samples": 15,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "48b3d2bcf15d00b5582906a48083a71ff7ecf454f22226f03fa05f186e48363a"
     },
     "death_watch_impl/watch_from_outside_rejects_each_mutant_unwatch-writes-watcher-table": {
@@ -5777,7 +5813,7 @@
       "max_samples": 15,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "d32ca304a5981dd675bb095e97afd6d1ee385a512c5ac03f2501c70fee9c2791"
     },
     "death_watch_impl/watch_from_outside_rejects_each_mutant_watch-writes-both-tables": {
@@ -5789,7 +5825,7 @@
       "max_samples": 15,
       "max_steps": 60,
       "mbt": true,
-      "qnt_closure_hash": "9d52a85cd152d178352cbae7aac7893734df556544df784606cf278250fdd628",
+      "qnt_closure_hash": "1debace92c282ccf3824f08dcdc45d434c13c03df48a82bd22793151d3b84c45",
       "itf_json_hash": "5e24ce876838538bed8c2b2c98172a4dd26f6c53220f78a0912f06ab0658d046"
     },
     "debug_subscriber_failure_contract/init": {
