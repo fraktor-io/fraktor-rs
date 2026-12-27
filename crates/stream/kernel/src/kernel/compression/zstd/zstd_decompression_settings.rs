@@ -16,9 +16,11 @@
 
 //! `ZstdDecompressionSettings` (`ZstdDecompressionSettings.scala:27-112`).
 
+use alloc::format;
+
 use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
 
-use crate::kernel::compression::zstd::ZstdDictionary;
+use crate::kernel::{compression::zstd::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
 
 /// Settings of the zstd decompression operator; every `with_*` validates and returns a new value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,30 +57,30 @@ impl ZstdDecompressionSettings {
 
   /// Sets the chunk limit (`withMaxBytesPerChunk`).
   ///
-  /// # Panics
-  /// Panics for a value of 0 or less.
-  #[must_use]
-  pub fn with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Self {
-    assert!(
-      max_bytes_per_chunk > 0,
-      "requirement failed: maxBytesPerChunk must be greater than 0, was {max_bytes_per_chunk}"
-    );
-    Self { max_bytes_per_chunk, ..self.clone() }
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a value of 0 or less.
+  pub fn with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Result<Self, StreamError> {
+    if !ZstdParameterBounds::decompression_valid(max_bytes_per_chunk, self.window_log_max) {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
+        "maxBytesPerChunk must be greater than 0, was {max_bytes_per_chunk}"
+      ))));
+    }
+    Ok(Self { max_bytes_per_chunk, ..self.clone() })
   }
 
   /// Sets the window limit (`withWindowLogMax`).
   ///
-  /// # Panics
-  /// Panics for a value other than 0 outside the zstd range.
-  #[must_use]
-  pub fn with_window_log_max(&self, window_log_max: i32) -> Self {
-    assert!(
-      ZstdParameterBounds::decompression_valid(self.max_bytes_per_chunk, window_log_max),
-      "requirement failed: windowLogMax must be 0 or between {} and {}, was {window_log_max}",
-      ZstdParameterBounds::MIN_WINDOW_LOG,
-      ZstdParameterBounds::MAX_WINDOW_LOG
-    );
-    Self { window_log_max, ..self.clone() }
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a value other than 0 outside the zstd range.
+  pub fn with_window_log_max(&self, window_log_max: i32) -> Result<Self, StreamError> {
+    if !ZstdParameterBounds::decompression_valid(self.max_bytes_per_chunk, window_log_max) {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
+        "windowLogMax must be 0 or between {} and {}, was {window_log_max}",
+        ZstdParameterBounds::MIN_WINDOW_LOG,
+        ZstdParameterBounds::MAX_WINDOW_LOG
+      ))));
+    }
+    Ok(Self { window_log_max, ..self.clone() })
   }
 
   /// Sets the dictionary (`withDictionary`).

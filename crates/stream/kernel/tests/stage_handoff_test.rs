@@ -458,7 +458,7 @@ impl ZstdCodecFactoryPort for Codec {
 #[test]
 fn the_zstd_decoder_reads_each_fragment_where_it_lies() {
   let calls = Calls::default();
-  let settings = ZstdDecompressionSettings::default().with_max_bytes_per_chunk(4);
+  let settings = ZstdDecompressionSettings::default().with_max_bytes_per_chunk(4).unwrap();
   let stage = ZstdDecompressorStage::new(Arc::new(Codec(calls.clone())), &settings).expect("a decoder");
   let mut line = Line::<ByteString>::of(&stage);
   let (fragmented, whole) = (joined(&["abcde", "fg", "h"]), joined(&["ijk"]));

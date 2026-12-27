@@ -605,10 +605,10 @@ fn replay(run: &str, rows: &[TraceRow]) -> Result<(), ReplayMismatch> {
     )
   } else if has(rows, "zSetupFails") {
     log.lock().unwrap().fail_dict_load = true;
-    let settings = ZstdDecompressionSettings::new().with_window_log_max(20);
+    let settings = ZstdDecompressionSettings::new().with_window_log_max(20).unwrap();
     (Box::new(ZstdDecompressorStage::new(Arc::new(ScriptedFactory(log.clone())), &settings).unwrap()), false)
   } else if has(rows, "z") {
-    let settings = ZstdDecompressionSettings::new().with_max_bytes_per_chunk(CHUNK as i32);
+    let settings = ZstdDecompressionSettings::new().with_max_bytes_per_chunk(CHUNK as i32).unwrap();
     (Box::new(ZstdDecompressorStage::new(Arc::new(ScriptedFactory(log.clone())), &settings).unwrap()), false)
   } else {
     let buffered = has(rows, "decInflateBuffered");
@@ -711,7 +711,10 @@ fn configure(action: &str) {
     action.trim_start_matches("configure(").trim_end_matches(')').split(',').map(str::trim).collect();
   let number = |index: usize| arguments[index].parse::<i32>().expect("an integer argument");
   let flag = |index: usize| arguments[index] == "true";
-  let compression = ZstdCompressionSettings::new().with_level(number(0)).with_window_log(number(1));
+  let compression = ZstdCompressionSettings::new()
+    .with_level(number(0))
+    .and_then(|settings| settings.with_window_log(number(1)))
+    .expect("compression settings in range");
   assert_eq!((compression.level(), compression.window_log()), (number(0), number(1)), "{action}");
   let dictionary = ZstdDictionary::from_parts(
     ByteString::from_string("dictionary"),
@@ -721,7 +724,8 @@ fn configure(action: &str) {
   );
   let decompression = ZstdDecompressionSettings::new()
     .with_max_bytes_per_chunk(number(2))
-    .with_window_log_max(number(3))
+    .and_then(|settings| settings.with_window_log_max(number(3)))
+    .expect("decompression settings in range")
     .with_dictionary(dictionary);
   let stage = ZstdDecompressorStage::new(Arc::new(ScriptedFactory(Log::default())), &decompression);
   assert!(stage.is_ok(), "{action}: decompression settings and dictionary");

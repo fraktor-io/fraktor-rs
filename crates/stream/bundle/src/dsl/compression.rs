@@ -28,7 +28,7 @@ use fraktor_stream_kernel::kernel::{
     Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, BEST_COMPRESSION,
   },
   error::StreamError,
-  io::ByteStringParserStage,
+  io::{ByteStringParserStage, IllegalArgumentError},
   operators::FlowStage,
   traversal::NotUsed,
 };
@@ -85,13 +85,12 @@ impl Compression {
   /// Decodes concatenated gzip members in chunks of at most `max_bytes_per_chunk` bytes
   /// (`Compression.gzipDecompress`).
   ///
-  /// # Panics
-  /// Materializing the flow panics if the chunk limit is negative.
+  /// Materializing the flow fails with [`IllegalArgumentError`] if the chunk limit is negative.
   #[must_use]
   pub fn gzip_decompress(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(ByteStringParserStage::new(move || {
-      let limit = chunk_limit(max_bytes_per_chunk);
-      InflateDecoderStep::gzip(MinizDeflateCodecFactory.new_inflater(true), limit)
+    Arc::new(ByteStringParserStage::try_new(move || {
+      let limit = chunk_limit(max_bytes_per_chunk)?;
+      Ok::<_, StreamError>(InflateDecoderStep::gzip(MinizDeflateCodecFactory.new_inflater(true), limit))
     }))
   }
 
@@ -119,8 +118,7 @@ impl Compression {
 
   /// Inflates zlib data in chunks of at most `max_bytes_per_chunk` bytes (`Compression.inflate`).
   ///
-  /// # Panics
-  /// Materializing the flow panics if the chunk limit is negative.
+  /// Materializing the flow fails with [`IllegalArgumentError`] if the chunk limit is negative.
   #[must_use]
   pub fn inflate(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
     Self::inflate_with_nowrap(max_bytes_per_chunk, false)
@@ -128,13 +126,12 @@ impl Compression {
 
   /// Inflates raw deflate data when `nowrap`, zlib data otherwise (`Compression.inflate(max, nowrap)`).
   ///
-  /// # Panics
-  /// Materializing the flow panics if the chunk limit is negative.
+  /// Materializing the flow fails with [`IllegalArgumentError`] if the chunk limit is negative.
   #[must_use]
   pub fn inflate_with_nowrap(max_bytes_per_chunk: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(ByteStringParserStage::new(move || {
-      let limit = chunk_limit(max_bytes_per_chunk);
-      InflateDecoderStep::deflate(MinizDeflateCodecFactory.new_inflater(nowrap), limit)
+    Arc::new(ByteStringParserStage::try_new(move || {
+      let limit = chunk_limit(max_bytes_per_chunk)?;
+      Ok::<_, StreamError>(InflateDecoderStep::deflate(MinizDeflateCodecFactory.new_inflater(nowrap), limit))
     }))
   }
 
@@ -146,16 +143,18 @@ impl Compression {
 
   /// Zstd at `level` with an optional dictionary (`Compression.zstd(level, dictionary)`).
   ///
-  /// # Panics
-  /// Panics for a level outside the zstd range.
-  #[must_use]
-  pub fn zstd_with_level(level: i32, dictionary: Option<ZstdDictionary>) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    let settings = ZstdCompressionSettings::new().with_level(level);
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a level outside the zstd range.
+  pub fn zstd_with_level(
+    level: i32,
+    dictionary: Option<ZstdDictionary>,
+  ) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    let settings = ZstdCompressionSettings::new().with_level(level)?;
     let settings = match dictionary {
       | Some(dictionary) => settings.with_dictionary(dictionary),
       | None => settings,
     };
-    Self::zstd_with_settings(&settings)
+    Ok(Self::zstd_with_settings(&settings))
   }
 
   /// Zstd with `settings` (`Compression.zstd(settings)`).
@@ -176,23 +175,30 @@ impl Compression {
   /// Decodes zstd frames in chunks of at most `max_bytes_per_chunk` bytes
   /// (`Compression.zstdDecompress(maxBytesPerChunk)`).
   ///
-  /// # Panics
-  /// Panics for a limit of 0 or less.
-  #[must_use]
-  pub fn zstd_decompress(max_bytes_per_chunk: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Self::zstd_decompress_with_settings(&ZstdDecompressionSettings::new().with_max_bytes_per_chunk(max_bytes_per_chunk))
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a limit of 0 or less.
+  pub fn zstd_decompress(max_bytes_per_chunk: i32) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    Self::zstd_decompress_with_settings(
+      &ZstdDecompressionSettings::new().with_max_bytes_per_chunk(max_bytes_per_chunk)?,
+    )
   }
 
   /// Decodes zstd frames with `settings` (`Compression.zstdDecompress(settings)`).
   ///
-  /// # Panics
-  /// Panics for a dictionary slice outside the dictionary or an unpaired offset and length.
-  #[must_use]
-  pub fn zstd_decompress_with_settings(settings: &ZstdDecompressionSettings) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-    Arc::new(ZstdDecompressorStage::new(Arc::new(ZstdCodecFactory), settings).unwrap_or_else(|error| panic!("{error}")))
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a dictionary slice outside the dictionary or an unpaired
+  /// offset and length.
+  pub fn zstd_decompress_with_settings(
+    settings: &ZstdDecompressionSettings,
+  ) -> Result<Arc<dyn FlowStage<Mat = NotUsed>>, StreamError> {
+    Ok(Arc::new(ZstdDecompressorStage::new(Arc::new(ZstdCodecFactory), settings)?))
   }
 }
 
-fn chunk_limit(max_bytes_per_chunk: i32) -> usize {
-  usize::try_from(max_bytes_per_chunk).unwrap_or_else(|_| panic!("negative max_bytes_per_chunk: {max_bytes_per_chunk}"))
+// The original allocates its output buffer with this length when it creates the logic
+// (`DeflateDecompressorBase.scala:40`), so a negative limit fails the materialization.
+fn chunk_limit(max_bytes_per_chunk: i32) -> Result<usize, StreamError> {
+  usize::try_from(max_bytes_per_chunk).map_err(|_| {
+    StreamError::from_error(IllegalArgumentError::new(format!("negative max_bytes_per_chunk: {max_bytes_per_chunk}")))
+  })
 }

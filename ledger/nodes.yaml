@@ -30937,7 +30937,7 @@ nodes:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/compression_spec.rs
     tests_not_counted:
-    - test: negative_decoder_chunk_limits_panic_at_materialization
+    - test: negative_decoder_chunk_limits_fail_at_materialization
       kind: auxiliary
       reason: "#1900 で Pekko v2.0.0 を実行して確認した、負の伸長上限が materialize 時に失敗する境界の回帰試験。"
     - test: invalid_deflate_and_gzip_levels_fail_with_illegal_argument
