@@ -296,7 +296,28 @@ fn the_generator_reaches_collisions_wrap_around_and_no_op_updates() {
 
 #[test]
 fn the_real_ring_keeps_every_property() {
-  assert_eq!(broken_properties::<Real>(), BTreeSet::new());
+  let mut rng = SplitMix64 { state: SEED };
+  for index in 0..CASES {
+    assert_eq!(violations::<Real>(&draw_case(&mut rng)), BTreeSet::new(), "case {index}");
+  }
+}
+
+#[test]
+fn every_ring_keeps_the_virtual_nodes_factor_it_was_built_with() {
+  let mut rng = SplitMix64 { state: SEED };
+  for _ in 0..CASES {
+    let case = draw_case(&mut rng);
+    let factor = NonZeroU32::new(case.factor).unwrap();
+    let mut ring = Real::build(&case.initial, case.factor);
+    assert_eq!(ring.0.virtual_nodes_factor(), factor);
+    for op in &case.ops {
+      ring = match op {
+        | Op::Add(node) => ring.add(node),
+        | Op::Remove(node) => ring.remove(node),
+      };
+      assert_eq!(ring.0.virtual_nodes_factor(), factor, "after {op:?}");
+    }
+  }
 }
 
 #[test]
