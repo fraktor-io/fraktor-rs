@@ -1989,7 +1989,7 @@ def flush.owed_acks.OwedAcks.after_ack
        ok (some i)
 
 /-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::next]:
-    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 19:2-29:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 33:2-43:3
     Visibility: public -/
 def framing.frame_body_part.FrameBodyPart.next
   (declared : Std.Usize) (buffered : Std.Usize) (capacity : Std.Usize)
@@ -2013,14 +2013,14 @@ def framing.frame_body_part.FrameBodyPart.next
     else ok { taken, capacity := doubled }
 
 /-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::taken]:
-    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 33:2-35:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 47:2-49:3
     Visibility: public -/
 def framing.frame_body_part.FrameBodyPart.impl.taken
   (self : framing.frame_body_part.FrameBodyPart) : Result Std.Usize := do
   ok self.taken
 
 /-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::capacity]:
-    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 39:2-41:3
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 53:2-55:3
     Visibility: public -/
 def framing.frame_body_part.FrameBodyPart.impl.capacity
   (self : framing.frame_body_part.FrameBodyPart) : Result Std.Usize := do
