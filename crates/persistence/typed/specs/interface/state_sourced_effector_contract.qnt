@@ -11,7 +11,10 @@
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/DurableStateBehaviorImpl.scala:103-179, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:49-89, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:56-211, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:99-387, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/StashManagement.scala:54-105
 // spec: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateRevisionSpec.scala:99-192, persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorStashOverflowSpec.scala:109-133
-// Differences: none.
+// Differences: see docs/pekko-differences/948-durable-state-signal-initial-state.yaml.
+// CAUTION (2026-12-27, #948): While the state is being loaded, Pekko gives a signal handler null
+// (Recovering.scala:60). A Rust state is never null, so the handler gets the initial state, as it does
+// in Pekko before the load starts and when the load fails. `visible` holds it as 0.
 module state_sourced_effector_contract {
   // fraktor-added: bound of the commands that arrive in one run, one more than the stash holds.
   pure val MAX_COMMANDS = 3

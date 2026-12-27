@@ -21,7 +21,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{setup::Setup, supervision::ActorError};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
@@ -130,7 +130,12 @@ impl Fixture {
   }
 
   pub(crate) fn with(persistence: PersistenceSetup) -> Self {
-    let kit = test_kit_with_setup("StateSourced", ManualTime::config().with_setup(persistence));
+    Self::with_setup(persistence)
+  }
+
+  /// An actor system with `setup` and the clock of the test.
+  pub(crate) fn with_setup(setup: impl Setup) -> Self {
+    let kit = test_kit_with_setup("StateSourced", ManualTime::config().with_setup(setup));
     let time = ManualTime::from_system(kit.system());
     Self { kit, time, store: HeldStore::default(), log: Log::default() }
   }

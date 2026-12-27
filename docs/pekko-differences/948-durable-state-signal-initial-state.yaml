@@ -1,0 +1,17 @@
+category: Unavoidable (Rust/no_std constraint)
+topic: State observed by signal handlers while a durable state is loaded
+pekko_source: >-
+  `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:60`,
+  `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/RequestingRecoveryPermit.scala:73`,
+  `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Recovering.scala:131`.
+  Pekko passes `null.asInstanceOf[S]` to the signal handler while it waits for the loaded state.
+  It passes `emptyState` while it waits for the permit and with `RecoveryFailed`.
+current_behavior: >-
+  A Rust state type has no null value. A signal handler therefore gets the configured initial
+  state from the start of the aggregate until its state is loaded.
+  See `crates/persistence/typed/specs/interface/state_sourced_effector_contract.qnt`.
+issue: '#948'
+resolution_plan: >-
+  Approved by the owner on 2026-12-27 (#948). Remove when Pekko passes `emptyState` during the
+  load as well, or when the signal handler takes an optional state.
+status: accepted
