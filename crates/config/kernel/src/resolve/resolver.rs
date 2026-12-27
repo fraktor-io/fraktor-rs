@@ -320,7 +320,12 @@ impl Resolver<'_> {
         self.extract_from_layers(&rev_layers, segs, origin, seen_subs)
       },
       | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
-        self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs)
+        match self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs) {
+          | Err(ConfigError::Cycle { chain }) if *sub_opt && is_link_inside_chain(sub_path, &chain) => {
+            Ok(ExtractOutcome::MissingInObject)
+          },
+          | outcome => outcome,
+        }
       },
       | _ => Ok(ExtractOutcome::HiddenByNonObject),
     }
@@ -586,6 +591,15 @@ fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<Str
   let mut chain: Vec<String> = seen[start..].iter().map(ConfigPath::render).collect();
   chain.push(repeated.render());
   chain
+}
+
+/// Returns `true` when the lookup reached `path` over a link of the cycle `chain`.
+///
+/// `chain` starts and ends with the path that came twice. The link that reached it first may lie
+/// outside the cycle, so the ends do not count.
+fn is_link_inside_chain(path: &ConfigPath, chain: &[String]) -> bool {
+  let rendered = path.render();
+  matches!(chain, [_, inner @ .., _] if inner.contains(&rendered))
 }
 
 fn should_memoize(slot: &ResolvedSlot) -> bool {

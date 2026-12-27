@@ -7,6 +7,8 @@
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
 //   `${?path}` removes its field when absent; cycles without optional links fail.
+// - `HOCON.md:714-717`: a cycle is a missing value for an optional link, so a cycle
+//   that has one is never reported as a cycle.
 // - `HOCON.md#duplicate-keys-and-object-merging`: merge stacks resolve in
 //   definition order with the winning (last-defined) layer evaluated first.
 // - `ConfigSubstitutionTest.scala`: `resolveMissingThrows`, `chainSubstitutions`,
@@ -52,6 +54,10 @@ module config_resolution {
 
   pure def hasRequiredCycle(ks: str -> str, ts: str -> str): bool =
     inReqCycle("a", ks, ts) or inReqCycle("b", ks, ts) or inReqCycle("c", ks, ts)
+
+  // The mutant view of the graph in which `?` does not take a link out of a cycle.
+  pure def withoutOptional(ks: str -> str): str -> str =
+    KEYS.mapBy(k => if (ks.get(k) == "opt") "req" else ks.get(k))
 
   pure def reqNextRev(k: str, ks: str -> str, ts: str -> str, fbs: str -> str): str =
     if (k.in(KEYS) and fbs.get(k) != "lit" and ks.get(k) == "req") ts.get(k) else ""
@@ -180,34 +186,32 @@ module config_resolution {
     else "missing"
 
   // End of the lookup of `start.x`, written in the field `name`:
-  // - "missing": nothing on the way is unresolvable, and there is no `x`.
+  // - "missing": nothing on the way is unresolvable, and there is no `x`. A way that closes at a
+  //   cycle ends so as well: `partialWith` leaves out cycles of required links, so this cycle has an
+  //   optional link, which finds nothing (`HOCON.md:714-717`).
   // - "undefined": a required substitution on the way names a key without a value.
   // - "loop": the way comes back to the field `name` itself, whose required reference has no value.
-  // - "cycle": the way closes at a required substitution.
-  // A way that closes at an optional substitution finds nothing there.
+  // - "cycle": the way comes back to the field `name` over required substitutions only.
   pure def lookup(name: str, start: str, isOptional: bool, ks: str -> str, ts: str -> str, fbs: str -> str): str = {
-    pure def closedAt(k: str): str = if (ks.get(k) == "opt") "missing" else "cycle"
+    // Whether a link behind the first one is optional, on a way that comes back to `name`.
+    val k1 = ts.get(start)
+    val optionalBehind = k1.in(KEYS) and (ks.get(k1) == "opt" or (ts.get(k1).in(KEYS) and ks.get(ts.get(k1)) == "opt"))
     val again =
       if (name != "m") ""
-      else if (ks.get(start) != "opt") "cycle"
       else if (isOptional) "missing"
-      else "loop"
+      else if (ks.get(start) == "opt") "loop"
+      else if (optionalBehind) "missing"
+      else "cycle"
     val s0 = hop(start, again, ks, ts, fbs)
-    if (s0 != "next") s0 else {
-      val k1 = ts.get(start)
-      if (k1 == start) closedAt(start) else {
-        val s1 = hop(k1, again, ks, ts, fbs)
-        if (s1 != "next") s1 else {
-          val k2 = ts.get(k1)
-          if (k2 == start) closedAt(start)
-          else if (k2 == k1) closedAt(k1)
-          else {
-            val s2 = hop(k2, again, ks, ts, fbs)
-            if (s2 != "next") s2
-            else if (ts.get(k2) == start) closedAt(start)
-            else closedAt(k2)
-          }
-        }
+    if (s0 != "next") s0
+    else if (k1 == start) "missing"
+    else {
+      val s1 = hop(k1, again, ks, ts, fbs)
+      if (s1 != "next") s1
+      else if (ts.get(k1).in(Set(start, k1))) "missing"
+      else {
+        val s2 = hop(ts.get(k1), again, ks, ts, fbs)
+        if (s2 != "next") s2 else "missing"
       }
     }
   }
@@ -215,12 +219,12 @@ module config_resolution {
   pure def emptyResolved: str -> str =
     Map("a" -> "absent", "b" -> "absent", "c" -> "absent")
 
-  action initWith(r: str): bool = all {
+  action initWithBudget(r: str, limit: int): bool = all {
     rule' = r,
     kind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
     target' = Map("a" -> "", "b" -> "", "c" -> ""),
     fbKind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
-    budgetLimit' = 4,
+    budgetLimit' = limit,
     phase' = "edit",
     errKind' = "none",
     resolvedKeys' = emptyResolved,
@@ -228,13 +232,19 @@ module config_resolution {
     reference' = Map("name" -> "", "start" -> "", "kind" -> "", "outcome" -> ""),
   }
 
+  action initWith(r: str): bool = initWithBudget(r, 4)
+
   action init = initWith("hocon")
+  // Start of the `stepLinks` walks, with a budget that covers every graph of three links.
+  action initLinks = initWithBudget("hocon", 9)
   // Mutant 1: skips cycle reporting and misclassifies required cycles as unresolved.
   action initSkipCycleCheck = initWith("skipCycleCheck")
   // Mutant 2: fails resolution on missing optional substitutions instead of omitting them.
   action initOptionalMissingFails = initWith("optionalMissingFails")
   // Mutant 3: evaluates fallback layer before top layer in merge stacks.
   action initReverseMergeOrder = initWith("reverseMergeOrder")
+  // Mutant 6: still reports a cycle when an optional link has dropped out of it.
+  action initOptionalLinkKeepsCycle = initWithBudget("optionalLinkKeepsCycle", 9)
 
   action setLit(k: str): bool = all {
     phase == "edit",
@@ -318,10 +328,11 @@ module config_resolution {
     val rb = evalKey("b", kind, target, fbKind, rule)
     val rc = evalKey("c", kind, target, fbKind, rule)
     val cost = totalCost(kind, target)
+    val hasUnres = ra == "unresolved" or rb == "unresolved" or rc == "unresolved"
     val hasCyc =
       if (rule == "reverseMergeOrder") hasRequiredCycleRev(kind, target, fbKind)
+      else if (rule == "optionalLinkKeepsCycle" and hasUnres) hasRequiredCycle(withoutOptional(kind), target)
       else hasRequiredCycle(kind, target)
-    val hasUnres = ra == "unresolved" or rb == "unresolved" or rc == "unresolved"
     val hasOptMissing =
       (kind.get("a") == "opt" and (ra == "absent" or ra == "fb"))
         or (kind.get("b") == "opt" and (rb == "absent" or rb == "fb"))
@@ -356,8 +367,7 @@ module config_resolution {
 
   // Partial resolve of the document with one more field, `name = ${start.x}`. The field `m` closes
   // a way through every key that refers to `m`; nothing refers to `r`. Not covered here: documents
-  // with a required cycle, and ways that end in "cycle", also when another link of that cycle is
-  // optional. The mutant values of `rule` belong to `runResolve`. `brokenEnd` is the end that a
+  // with a required cycle, and ways that end in "cycle". The mutant values of `rule` belong to `runResolve`. `brokenEnd` is the end that a
   // mutant answers wrongly.
   action partialWith(name: str, start: str, k: str, brokenEnd: str): bool = {
     val end = lookup(name, start, k == "opt", kind, target, fbKind)
@@ -454,6 +464,23 @@ module config_resolution {
     idle,
   }
 
+  // Walks over links between the keys only, which close cycles far more often than `step` does.
+  // A document with a cycle of required links is left to `step`: it can have a missing value as
+  // well, and HOCON.md does not say which of the two errors comes first.
+  action stepLinks = any {
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(KEYS)
+    setReq(k, t),
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(KEYS)
+    setOpt(k, t),
+    all { not(hasRequiredCycle(kind, target)), runResolve },
+    nondet start = oneOf(KEYS)
+    nondet refKind = oneOf(Set("req", "opt"))
+    runPartial("r", start, refKind),
+    idle,
+  }
+
   val noPartialSuccess: bool =
     (phase == "resolved" implies (errKind == "none" and KEYS.forall(k =>
       resolvedKeys.get(k) == "top" or resolvedKeys.get(k) == "fb" or resolvedKeys.get(k) == "absent"
@@ -539,6 +566,14 @@ module config_resolution {
       .then(runResolve)
       .expect(phase == "resolved" and resolvedKeys.get("a") == "absent" and resolvedKeys.get("b") == "absent")
 
+  run mixedLinkCycleUnresolvedTest =
+    init
+      .then(setReq("a", "b"))
+      .then(setOpt("b", "c"))
+      .then(setReq("c", "a"))
+      .then(runResolve)
+      .expect(phase == "error" and errKind == "unresolved")
+
   run budgetExceededTest =
     init
       .then(setBudget(1))
@@ -571,6 +606,15 @@ module config_resolution {
       .then(setReq("a", "b"))
       .then(runPartial("r", "a", "opt"))
       .expect(phase == "partial" and reference.get("outcome") == "omitted" and partialKeepsReference)
+
+  // `a = ${b}`, `b = ${?c}`, `c = ${a}`, `r = ${a.x}`: the optional link of the cycle finds nothing.
+  run partialKeepsReferenceIntoMixedCycleTest =
+    init
+      .then(setReq("a", "b"))
+      .then(setOpt("b", "c"))
+      .then(setReq("c", "a"))
+      .then(runPartial("r", "a", "req"))
+      .expect(phase == "partial" and reference.get("outcome") == "asWritten" and partialKeepsReference)
 
   run partialRewritingBreaksRuleTest =
     init

@@ -2,6 +2,8 @@
 
 //! CFG-10 substitution resolution conformance tests covering all 46 inventory cases (#1013).
 
+use std::collections::BTreeMap;
+
 use fraktor_config_kernel::{
   resolve::ResolveOptions,
   value::{ConcatPart, ConfigValue, Unresolved},
@@ -175,6 +177,74 @@ fn optional_link_cycles_act_like_undefined() {
     matches!(mixed, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "b"),
     "optional link in cycle should act as undefined, not Cycle: {mixed:?}"
   );
+}
+
+/// Renames the keys `a`, `b` and `c` of `template` in all six ways. Fields are resolved in the
+/// order of their names, so every renaming enters the cycle at another place.
+fn renamed_keys(template: &str) -> Vec<String> {
+  ["abc", "acb", "bac", "bca", "cab", "cba"]
+    .iter()
+    .map(|names| {
+      let rename = |c: char| "abc".find(c).map_or(c, |index| names.as_bytes()[index] as char);
+      template.chars().map(rename).collect()
+    })
+    .collect()
+}
+
+// HOCON.md:714-717 and HOCON.md:851-853: a cycle is a missing value for its optional link, so what
+// remains is a required substitution without a value.
+#[test]
+fn a_path_lookup_through_an_optional_link_of_a_cycle_is_unresolved_for_every_key_order() {
+  for template in [
+    "a = ${?b}\nb = ${c.k}\nc = ${a.c}",
+    "a = ${b}\nb = ${?c.k}\nc = ${a.c}",
+    "a = ${b}\nb = ${c.k}\nc = ${?a.c}",
+    "a = ${?b}\nb = ${?c.k}\nc = ${a.c}",
+    "a = ${b.k}\nb = ${?c}\nc = ${b}",
+    "a = {} ${?b}\nb = ${c.k}\nc = ${a.c}",
+  ] {
+    for doc in renamed_keys(template) {
+      let err = resolve_err(&doc);
+      assert!(matches!(err, ConfigError::UnresolvedSubstitution { .. }), "doc={doc:?} err={err:?}");
+    }
+  }
+}
+
+#[test]
+fn cycles_of_optional_links_only_leave_no_field_for_every_key_order() {
+  for template in ["a = ${?b}\nb = ${?a}", "a = ${?b}\nb = ${?c}\nc = ${?a}", "a = ${?b}\nb = ${?c.k}\nc = ${?a.c}"] {
+    for doc in renamed_keys(template) {
+      assert!(resolve(&doc).root().entries().is_empty(), "doc={doc:?}");
+    }
+  }
+}
+
+// An optional reference that leads into a cycle of required links is no link of that cycle.
+#[test]
+fn cycles_of_required_links_only_stay_cycles_for_every_key_order() {
+  for template in [
+    "a = ${b}\nb = ${a}",
+    "a = ${b}\nb = ${c.k}\nc = ${a.c}",
+    "a = ${?b.k}\nb = ${c}\nc = ${b}",
+    "a = ${?b.k}\nb = ${b}",
+  ] {
+    for doc in renamed_keys(template) {
+      let err = resolve_err(&doc);
+      assert!(matches!(err, ConfigError::Cycle { .. }), "doc={doc:?} err={err:?}");
+    }
+  }
+}
+
+// HOCON.md:630-634 and HOCON.md:847-850: the dropped link uncovers the value below it.
+#[test]
+fn an_optional_link_dropped_from_a_cycle_uncovers_the_earlier_value() {
+  for doc in renamed_keys("a = { c = { k = { z = 1 } } }\na = ${?b}\nb = ${c.k}\nc = ${a.c}") {
+    let resolved = resolve(&doc);
+    for key in ["a", "b", "c"] {
+      let rendered = resolved.get_value(key).unwrap().render_json();
+      assert!(rendered.contains(r#""z":1"#), "doc={doc:?} {key}={rendered}");
+    }
+  }
 }
 
 // ConfigSubstitutionTest: avoidSideEffectCycles, ignoreHiddenUndefinedSubst,
@@ -475,4 +545,46 @@ fn partial_resolution_accepts_paths_whose_joined_length_exceeds_the_depth_limit(
   let partial = resolve_partially(&format!("a = ${{{absent}}}\nb = ${{a.{below}}}"));
   assert!(!partial.is_resolved());
   assert!(matches!(partial.get_int("b"), Err(ConfigError::NotResolved { ref path }) if path == "b"));
+}
+
+// HOCON.md:714-717: the dropped link leaves a missing value. A lookup below a key stays as written.
+// A reference to a whole key takes over what that key holds, so its path is one of the document too.
+#[test]
+fn partial_resolution_keeps_references_into_a_cycle_with_an_optional_link_as_written() {
+  for template in [
+    "a = ${?b}\nb = ${c.k}\nc = ${a.c}",
+    "a = ${b}\nb = ${?c.k}\nc = ${a.c}",
+    "a = ${b}\nb = ${c.k}\nc = ${?a.c}",
+    "a = ${?b}\nb = ${?c.k}\nc = ${a.c}",
+  ] {
+    for doc in renamed_keys(template) {
+      let written = references(&Config::parse_str(&doc).unwrap());
+      let partial = resolve_partially(&doc);
+      let kept = references(&partial);
+      assert!(!kept.is_empty(), "doc={doc:?}");
+      assert_eq!(kept.len(), partial.root().entries().len(), "doc={doc:?} {partial:?}");
+      for (key, (path, is_optional)) in &written {
+        match kept.get(key) {
+          | None => assert!(is_optional, "doc={doc:?} {key} is gone: {partial:?}"),
+          | Some(reference) if path.contains('.') => {
+            assert_eq!(reference, &(path.clone(), *is_optional), "doc={doc:?}")
+          },
+          | Some((path, _)) => assert!(written.values().any(|(known, _)| known == path), "doc={doc:?} {key}={path}"),
+        }
+      }
+    }
+  }
+}
+
+/// The path of every field that is a substitution, and whether that substitution is optional.
+fn references(config: &Config) -> BTreeMap<String, (String, bool)> {
+  let entries = config.root().entries().iter();
+  entries
+    .filter_map(|(key, value)| match value {
+      | ConfigValue::Unresolved(Unresolved::Substitution { path, optional, .. }) => {
+        Some((key.clone(), (path.render(), *optional)))
+      },
+      | _ => None,
+    })
+    .collect()
 }
