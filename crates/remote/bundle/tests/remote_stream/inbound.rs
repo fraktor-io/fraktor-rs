@@ -19,16 +19,27 @@
 
 use std::{
   cell::RefCell,
+  future::{ready, Future},
   net::{Ipv4Addr, TcpListener, TcpStream},
-  sync::Arc,
+  pin::Pin,
+  sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+  },
   thread,
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
 use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
-use fraktor_remote_kernel::kernel::artery::{
-  artery_settings::{AdvancedValues, ArterySettings},
-  outbound::TimedAssociation,
+use fraktor_remote_kernel::kernel::{
+  artery::{
+    artery_settings::{AdvancedValues, ArterySettings},
+    outbound::TimedAssociation,
+    transport::TransportAssociation,
+  },
+  control::UniqueAddress,
+  flush::FlushedAssociation,
 };
 use fraktor_remote_kernel_domain::{
   association_state::{OutboundSendDecision, RemoteUidState},
@@ -44,6 +55,57 @@ use super::{
   outbound::wire,
   Adaptor, Node, Peer, Seen,
 };
+
+/// An association that is unused at the first look at it, and in use from then on.
+#[derive(Default)]
+struct UsedDuringCheck {
+  learns_uid: bool,
+  checks: AtomicUsize,
+  is_removed: AtomicBool,
+}
+
+impl TimedAssociation for UsedDuringCheck {
+  fn last_used_nanos(&self) -> u64 {
+    if self.learns_uid || self.checks.load(Ordering::SeqCst) == 0 {
+      0
+    } else {
+      u64::MAX
+    }
+  }
+
+  fn uid_state(&self) -> RemoteUidState {
+    let is_first = self.checks.fetch_add(1, Ordering::SeqCst) == 0;
+    if self.learns_uid && !is_first {
+      RemoteUidState::UidKnown
+    } else {
+      RemoteUidState::UidUnknown
+    }
+  }
+
+  fn quarantine(&self, reason: String) {
+    panic!("{reason}");
+  }
+}
+
+impl FlushedAssociation for UsedDuringCheck {
+  fn send_termination_hint(&self, _: &ActorRef) -> Result<u32, ActorError> {
+    Ok(0)
+  }
+
+  fn unique_remote_address(&self) -> Option<UniqueAddress> {
+    None
+  }
+}
+
+impl TransportAssociation for UsedDuringCheck {
+  fn streams_completed(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+    Box::pin(ready(()))
+  }
+
+  fn removed_after_quarantined(&self) {
+    self.is_removed.store(true, Ordering::SeqCst);
+  }
+}
 
 const ADAPTORS: [Adaptor; 2] = [Adaptor::Std, Adaptor::Tokio];
 const CONTROL: usize = OutboundSendDecision::CONTROL_QUEUE_INDEX;
@@ -273,5 +335,48 @@ fn remove_an_unused_association_unless_its_peer_is_known() {
       assert!(!link.is_removed());
     }
     node.block_on(async { here.transport.shutdown().await.expect("the shutdown") });
+  }
+}
+
+/// Somebody uses the association, or learns the UID of its peer, while the transport looks at it.
+#[test]
+fn keep_an_association_that_is_used_while_it_is_checked() {
+  for learns_uid in [false, true] {
+    let node = Node::start(Adaptor::Std);
+    let settings = plain(|values| values.remove_quarantined_association_after = short());
+    let here = Site::start(&node, settings, None, true);
+    let association = Arc::new(UsedDuringCheck { learns_uid, ..UsedDuringCheck::default() });
+    here.transport.add_association(Arc::clone(&association) as Arc<dyn TransportAssociation>).expect("running");
+    let is_removed = || association.is_removed.load(Ordering::SeqCst);
+    eventually("nobody checks the association", || is_removed() || association.checks.load(Ordering::SeqCst) >= 2);
+    node.block_on(async { here.transport.shutdown().await.expect("the shutdown") });
+    assert!(!is_removed(), "learns the UID: {learns_uid}");
+  }
+}
+
+/// The scheduler refuses a delay that is too long.
+#[test]
+fn free_the_address_after_a_failed_start() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let settings = plain(|values| {
+      values.remove_quarantined_association_after = Duration::from_secs(1000 * 24 * 60 * 60);
+    });
+    let (transport, port) = Site::fail_to_start(&node, &settings);
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap_or_else(|error| panic!("{adaptor:?}: {error}"));
+    drop(transport);
+  }
+}
+
+#[test]
+fn drop_an_association_with_its_transport() {
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    let settings = plain(|values| values.shutdown_flush_timeout = short());
+    let site = Site::start(&node, settings, None, true);
+    let link = Arc::downgrade(&site.associate(&node, site.port));
+    node.block_on(async { site.transport.shutdown().await.expect("the shutdown") });
+    drop(site);
+    eventually("the association is still referenced", || link.upgrade().is_none());
   }
 }

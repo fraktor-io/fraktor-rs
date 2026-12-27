@@ -25,7 +25,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex, PoisonError,
   },
-  thread::{self, JoinHandle},
+  thread::{self, Builder, JoinHandle},
   time::Duration,
 };
 
@@ -35,6 +35,10 @@ use fraktor_remote_port::{
 };
 
 use crate::tcp::StdTcpListener;
+
+#[cfg(test)]
+#[path = "std_bound_listener_test.rs"]
+mod tests;
 
 /// How long the listener rests after a failed `accept`, for example without a free file descriptor.
 const REST: Duration = Duration::from_millis(100);
@@ -69,6 +73,31 @@ impl StdBoundListener {
     replace(&mut *self.state.lock().unwrap_or_else(PoisonError::into_inner), State::Unbound)
   }
 
+  /// Accepts on the thread of `builder`. A thread that does not start drops the listener.
+  fn listen_on(&self, builder: Builder, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String> {
+    let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+    let listener = match replace(&mut *state, State::Unbound) {
+      | State::Bound(listener) => listener,
+      | State::Listening(thread) => {
+        *state = State::Listening(thread);
+        return Ok(());
+      },
+      | State::Unbound => return Err("the listener is unbound".to_owned()),
+    };
+    let (is_closed, recorder) = (Arc::clone(&self.is_closed), Arc::clone(&self.recorder));
+    match builder.spawn(move || serve(listener, &*acceptor, &is_closed, &recorder)) {
+      | Ok(thread) => {
+        *state = State::Listening(thread);
+        Ok(())
+      },
+      | Err(error) => {
+        drop(state);
+        self.recorder.transport_error(&self.address.to_string(), &error.to_string());
+        Err(format!("the thread of the listener does not start: {error}"))
+      },
+    }
+  }
+
   /// `std` cannot interrupt an `accept`, so a connection of its own ends it.
   fn wake(&self) {
     let mut address = self.address;
@@ -77,6 +106,16 @@ impl StdBoundListener {
     }
     // It is refused when the thread has ended, or when other connections wait. They end the `accept`, too.
     drop(TcpStream::connect_timeout(&address, WAKE_UP));
+  }
+}
+
+impl Drop for StdBoundListener {
+  /// Ends the thread, but does not wait for it, because the thread itself may drop the last reference.
+  fn drop(&mut self) {
+    if let State::Listening(_) = self.take() {
+      self.is_closed.store(true, Ordering::Release);
+      self.wake();
+    }
   }
 }
 
@@ -99,23 +138,8 @@ fn serve(listener: StdTcpListener, acceptor: &dyn ConnectionAcceptor, is_closed:
 }
 
 impl RemoteTcpListenerPort for StdBoundListener {
-  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) {
-    let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-    let listener = match replace(&mut *state, State::Unbound) {
-      | State::Bound(listener) => listener,
-      | other => {
-        *state = other;
-        return;
-      },
-    };
-    let (is_closed, recorder) = (Arc::clone(&self.is_closed), Arc::clone(&self.recorder));
-    let started = thread::Builder::new()
-      .name("fraktor-remote-tcp-in".to_owned())
-      .spawn(move || serve(listener, &*acceptor, &is_closed, &recorder));
-    match started {
-      | Ok(thread) => *state = State::Listening(thread),
-      | Err(error) => self.recorder.transport_error(&self.address.to_string(), &error.to_string()),
-    }
+  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String> {
+    self.listen_on(Builder::new().name("fraktor-remote-tcp-in".to_owned()), acceptor)
   }
 
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
@@ -125,7 +149,9 @@ impl RemoteTcpListenerPort for StdBoundListener {
       | State::Listening(thread) => {
         self.wake();
         // A thread that has panicked has dropped its listener.
-        drop(thread.join());
+        if thread.join().is_err() {
+          self.recorder.transport_error(&self.address.to_string(), "the thread of the listener has panicked");
+        }
       },
       | State::Unbound => {},
     }
