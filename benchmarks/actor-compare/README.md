@@ -193,10 +193,22 @@ Measured on 2026-12-10 17:30–17:37 JST on an Apple M4 Pro (`Mac16,11`, `arm64`
 
 ```sh
 sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+sudo mount -o "remount,mode=0750,gid=$(id -g)" /sys/kernel/tracing
 scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
 ```
 
-The script runs the unchanged benchmark code, built with frame pointers, so its time per operation can differ slightly from the daily table. It reports the CPU time and the context switches per operation, the functions that use CPU time (`cpu-clock` samples), and the functions in which threads block (every context switch). The output directory also holds the folded stacks (`cpu.folded`, `blocked-count.folded`, `blocked-ns.folded`), which flame graph tools read. All events are software events, because virtual machines often have no hardware counters. A `cpu-clock` sample that falls due while the kernel has interrupts off is counted where they are turned on again, so read kernel functions as approximate.
+The script runs the unchanged benchmark code, built with frame pointers, so its time per operation can differ slightly from the daily table. It reports the CPU time, the context switches and the counters of `perf stat` per operation, the functions that use CPU time (`cpu-clock` samples), and the functions in which threads block (every context switch). The output directory also holds the folded stacks (`cpu.folded`, `blocked-count.folded`, `blocked-ns.folded`, `tracepoints.folded`), which flame graph tools read. A `cpu-clock` sample that falls due while the kernel has interrupts off is counted where they are turned on again, so read kernel functions as approximate.
+
+Two parts of the report depend on the machine. Neither fails the run when it is missing:
+
+| Part | Needs | Without it |
+| --- | --- | --- |
+| `cycles`, `instructions`, `cache-misses`, `LLC-load-misses` and `branch-misses` per operation ([how to read them](#hardware-counters-perf-stat)) | A hardware counter unit, which virtual machines often lack | The row reads `not supported`. |
+| Futex calls and context switches by kind and by function (`syscalls:sys_enter_futex`, `sched:sched_switch`) | Read access to `/sys/kernel/tracing`, which the second command above gives | A sentence replaces the two tables. The blocked-time tables use the `context-switches` software event and stay. |
+
+The futex tables show both sides: `WAIT` calls come from threads that park, `WAKE` calls from threads that wake others. Many more `WAIT` calls than `switched out, asleep` mean that many waits ended before the thread slept.
+
+The workflow then runs [`dhat_compare`](#allocation-call-stacks-dhat_compare) for all 8 implementations in the same scenarios and adds the top allocation sites to the run page. The `actor-compare-profile-results` artifact holds the output directory of the script and, in `dhat/`, the `dhat-heap-*.json` files, `summary.md` and `results.json`. It is kept for 30 days. The two parts do not depend on each other: if one fails, the other still reports, and the run fails.
 
 ## Limiting Factors Observed in Profiling
 

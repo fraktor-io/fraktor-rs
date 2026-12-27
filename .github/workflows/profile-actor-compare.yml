@@ -30,34 +30,74 @@ jobs:
     name: Profile fraktor_classic_std
     # The runner of bench-actor-compare.yml, so that the profile explains its figures.
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # More than all steps together, so that a step that hangs still leaves time for the upload.
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        timeout-minutes: 3
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+        id: toolchain
+        timeout-minutes: 5
       # `linux-perf` does not depend on the kernel release, and `libc6-dbg` names the functions of
       # the stripped C library.
       - name: Install perf
         uses: ./.github/actions/apt-install
+        timeout-minutes: 10
         with:
           packages: linux-perf libc6-dbg
       # The two settings let perf read kernel stacks without root.
-      - name: Let perf read kernel stacks
+      - name: Let perf read kernel stacks and tracepoints
+        timeout-minutes: 2
         run: |
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          # Only root can read the tracepoints by default. Without them the profile lacks one run and says so.
+          sudo mount -o "remount,mode=0750,gid=$(id -g)" /sys/kernel/tracing ||
+            echo "::warning::the kernel tracepoints stay restricted: the profile has no futex calls"
           perf --version
       - name: Profile and show the hot functions
+        timeout-minutes: 30
         env:
           SCENARIO: ${{ inputs.scenario }}
           DURATION_SECS: ${{ inputs.duration_secs }}
         run: scripts/profile_actor_compare.sh "$SCENARIO" "$DURATION_SECS" "$RUNNER_TEMP/actor-compare-profile"
+      # The next two steps do not need the perf profile, so they run even if it failed. The job fails all the same.
+      - name: Profile the heap allocations
+        id: allocations
+        if: ${{ !cancelled() && steps.toolchain.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          case "$SCENARIO" in
+            both) scenarios=(single_sender ping_pong) ;;
+            single_sender | ping_pong) scenarios=("$SCENARIO") ;;
+            *) echo "::error::unknown scenario" >&2; exit 1 ;;
+          esac
+          for scenario in "${scenarios[@]}"; do
+            cargo run --profile bench --locked --manifest-path benchmarks/actor-compare/Cargo.toml \
+              --features dhat-heap --bin dhat_compare -- \
+              --scenario "$scenario" --output-dir "$RUNNER_TEMP/actor-compare-profile/dhat"
+          done
+      - name: Show the top allocation sites
+        if: ${{ !cancelled() && steps.allocations.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          dir=$RUNNER_TEMP/actor-compare-profile/dhat
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- dhat-report "$dir" "$dir"
+          jq -e '.profiles | length > 0 and all(.total_blocks > 0)' "$dir/results.json" >/dev/null || {
+            echo "::error::a heap profile recorded no allocation" >&2
+            exit 1
+          }
+          cat "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
       # A failed run keeps its logs and the scenario that was already profiled.
       - name: Upload the profile
+        timeout-minutes: 5
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: actor-compare-profile-results
           path: ${{ runner.temp }}/actor-compare-profile
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30

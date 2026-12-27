@@ -5,13 +5,16 @@
 # Usage: scripts/profile_actor_compare.sh <both|single_sender|ping_pong> <seconds, 5 to 60> <empty output directory>
 #
 # The benchmark code is unchanged, but it is built with frame pointers, so the time per operation can
-# differ slightly from the table of bench-actor-compare.yml. Each scenario runs the binary four times:
+# differ slightly from the table of bench-actor-compare.yml. Each scenario runs the binary up to five times:
 #   1. measured by Criterion, without perf, for the time per operation;
-#   2. counted by `perf stat`, for the CPU time and the context switches per operation;
+#   2. counted by `perf stat`, for the CPU time, the context switches and the hardware counters per operation;
 #   3. sampled by the `cpu-clock` software event, for where threads spend CPU time;
-#   4. recorded at every context switch, for where threads block and for how long.
-# All events are software events, so a virtual machine without a hardware PMU can record them.
-# perf needs kernel.perf_event_paranoid=-1 and kernel.kptr_restrict=0, or root.
+#   4. recorded at every context switch, for where threads block and for how long;
+#   5. recorded at the kernel tracepoints of futex calls and context switches, for who waits and who wakes.
+# Runs 1 to 4 need no hardware PMU. A virtual machine often has none: the report then says that a
+# hardware counter is not available, and says the same of run 5 where the tracepoints are restricted.
+# perf needs kernel.perf_event_paranoid=-1 and kernel.kptr_restrict=0, or root. Run 5 also needs
+# read access to /sys/kernel/tracing.
 #
 # The report goes to stdout and, when it is set, to $GITHUB_STEP_SUMMARY, one scenario at a time.
 set -euo pipefail
@@ -20,6 +23,8 @@ readonly SAMPLE_HZ=997
 # The counting and the switch recording need no long run, and a switch-heavy one writes much data.
 readonly SHORT_SECONDS=3
 readonly TOP=40
+readonly HARDWARE_EVENTS=(cycles instructions cache-misses LLC-load-misses branch-misses)
+readonly TRACE=(-e sched:sched_switch -e syscalls:sys_enter_futex -c 1 --call-graph fp)
 
 die() {
   echo "error: $*" >&2
@@ -58,11 +63,51 @@ WORK=$(mktemp -d)
 readonly WORK
 trap 'rm -rf "$WORK"' EXIT
 
+# perf must work before a refused event can mean that this machine does not have it.
+perf stat -e task-clock -- true >"$WORK/probe.log" 2>&1 || die "perf stat does not work: $(cat "$WORK/probe.log")"
+perf record -e cpu-clock -o "$WORK/probe.data" -- true >"$WORK/probe.log" 2>&1 ||
+  die "perf record does not work: $(cat "$WORK/probe.log")"
+stat_events=duration_time,task-clock,context-switches,cpu-migrations
+refused_events=()
+for event in "${HARDWARE_EVENTS[@]}"; do
+  # perf counts what it can and marks the rest `<not supported>`; it refuses only a name that it cannot resolve.
+  if perf stat -e "task-clock,$event" -- true >/dev/null 2>&1; then
+    stat_events+=,$event
+  else
+    refused_events+=("$event")
+  fi
+done
+tracepoints=yes
+if ! perf record "${TRACE[@]}" -o "$WORK/probe.data" -- true >"$WORK/probe.log" 2>&1; then
+  tracepoints=
+  echo "warning: no tracepoint run, because perf cannot open the tracepoints: $(cat "$WORK/probe.log")" >&2
+fi
+readonly stat_events refused_events tracepoints
+
 # `perf script` text -> folded stacks (`thread-tid;outermost;...;innermost <value>`). The suffixes
 # are those of the common flame graph tools: `_[k]` kernel, `_[i]` inlined. With `offcpu=1` the value
 # is the nanoseconds from a context switch until the thread runs again, and the file `counts` gets the
-# number of these switches; otherwise it is one sample.
+# number of these switches; otherwise it is one sample. The innermost frame of a tracepoint sample is
+# the operation of the futex call, or the state in which the thread left the CPU.
 readonly FOLD='
+  BEGIN {
+    split("WAIT WAKE FD REQUEUE CMP_REQUEUE WAKE_OP LOCK_PI UNLOCK_PI TRYLOCK_PI WAIT_BITSET WAKE_BITSET WAIT_REQUEUE_PI CMP_REQUEUE_PI LOCK_PI2", futex, " ")
+  }
+  function traced(text,   low) {
+    if (text ~ /syscalls:sys_enter_futex: /) {
+      if (!match(text, / op: 0x[0-9a-f]+/)) return ";futex, unknown operation"
+      # The low 7 bits are the operation; the others are flags.
+      low = substr(text, RSTART + RLENGTH - 2, 2)
+      low = (16 * (index("0123456789abcdef", substr(low, 1, 1)) - 1) + index("0123456789abcdef", substr(low, 2, 1)) - 1) % 128
+      return ";futex " (low + 1 in futex ? futex[low + 1] : "operation " low)
+    }
+    if (text ~ /sched:sched_switch: /) {
+      if (!match(text, / prev_state=[^ ]+/)) return ";switched out, unknown state"
+      text = substr(text, RSTART + 12, RLENGTH - 12)
+      return ";switched out, " (text ~ /^R/ ? "still runnable" : text ~ /^S/ ? "asleep" : "state " text)
+    }
+    return ""
+  }
   function emit(id, value) { total[id] += value; count[id]++ }
   function close_sample() {
     if (!open) return
@@ -101,7 +146,7 @@ readonly FOLD='
         emit(waiting[tid], int((time - since[tid]) * 1e9 + 0.5))
         delete waiting[tid]
       }
-    } else { open = 1; stack = "" }
+    } else { open = 1; stack = traced($0) }
   }
   END {
     close_sample()
@@ -139,7 +184,8 @@ readonly TABLE='
     if (mode == "blocked") {
       label = ""
       taken = 0
-      for (i = n; i > 1 && taken < 4; i--) {
+      limit = frame[n] ~ /^(futex|switched out)[ ,]/ ? 5 : 4
+      for (i = n; i > 1 && taken < limit; i--) {
         if (frame[i] ~ /_\[[ki]\]$/ || frame[i] ~ /^\[unknown/ || frame[i] == "syscall") continue
         label = label (taken++ ? "  <-  " : "") substr(frame[i], 1, 110)
       }
@@ -170,12 +216,12 @@ profile() {
   local run=("$BENCH" --bench "^$name\$")
   mkdir "$dir"
 
-  echo "== $scenario: measure, count, sample for $SECONDS_PER_PROFILE s, record switches" >&2
+  echo "== $scenario: measure, count, sample for $SECONDS_PER_PROFILE s, record switches${tracepoints:+ and futex calls}" >&2
   "${run[@]}" >"$dir/criterion.txt" 2>&1 || die "$scenario: the benchmark failed: $(cat "$dir/criterion.txt")"
   # Criterion runs nothing and succeeds when no case has the name.
   local estimates=$CRITERION_HOME/$name/new/estimates.json
   [[ -f $estimates ]] || die "$scenario: Criterion measured no case named $name"
-  LC_ALL=C perf stat -x, -e duration_time,task-clock,context-switches -o "$dir/perf-stat.csv" -- \
+  LC_ALL=C perf stat -x, -e "$stat_events" -o "$dir/perf-stat.csv" -- \
     "${run[@]}" --profile-time "$SHORT_SECONDS" >"$dir/perf-stat.log" 2>&1 || die "perf stat: $(cat "$dir/perf-stat.log")"
   perf record -e cpu-clock -F "$SAMPLE_HZ" --call-graph fp -o "$WORK/cpu.data" -- \
     "${run[@]}" --profile-time "$SECONDS_PER_PROFILE" >"$dir/perf-cpu.log" 2>&1 || die "perf record: $(cat "$dir/perf-cpu.log")"
@@ -196,31 +242,59 @@ profile() {
   # Without symbols the tables would look complete and say nothing.
   grep -q 'fraktor_actor_kernel::' "$dir/cpu.folded" || die "$scenario: no sample names a fraktor function"
   [[ -s $dir/blocked-ns.folded ]] || die "$scenario: no context switch was recorded"
+  if [[ -n $tracepoints ]]; then
+    perf record "${TRACE[@]}" -o "$WORK/trace.data" -- \
+      "${run[@]}" --profile-time "$SHORT_SECONDS" >"$dir/perf-trace.log" 2>&1 || die "perf record: $(cat "$dir/perf-trace.log")"
+    perf script -i "$WORK/trace.data" --ns -F comm,tid,time,event,trace,ip,sym,dso 2>>"$dir/perf-trace.log" |
+      LC_ALL=C awk "$FOLD" | LC_ALL=C sort >"$dir/tracepoints.folded" ||
+      die "$scenario: perf script gave no tracepoint stacks: $(cat "$dir/perf-trace.log")"
+    grep -q ';switched out, ' "$dir/tracepoints.folded" || die "$scenario: the tracepoint run recorded no context switch"
+  fi
 
   local median
   median=$(jq -er .median.point_estimate "$estimates") || die "$scenario: Criterion wrote no median to $estimates"
   {
     printf '## %s (`%s`)\n\n' "$scenario" "$name"
-    LC_ALL=C awk -F, -v ns="$median" -v operations="$operations" -v operation="$operation" '
+    LC_ALL=C awk -F, -v ns="$median" -v operations="$operations" -v operation="$operation" -v refused="${refused_events[*]}" '
+      function is_number(text) { return text ~ /^[0-9]+(\.[0-9]+)?$/ }
+      NF < 5 { next }
       { value[$3] = $1 }
+      $3 !~ /^(duration_time|task-clock|context-switches)$/ { name[++rows] = $3; counted[rows] = $1; share[rows] = $5 }
       END {
         wall = value["duration_time"]
-        if (wall <= 0 || !("context-switches" in value) || value["task-clock"] <= 0) exit 1
+        clock = value["task-clock"]
+        switches = value["context-switches"]
+        if (!is_number(wall) || !is_number(clock) || !is_number(switches) || wall <= 0 || clock <= 0) exit 1
         per = ns / operations
         printf "| Per %s | |\n| --- | ---: |\n", operation
         printf "| Time, measured without perf (median) | %.1f ns |\n", per
-        printf "| CPU time, all threads | %.1f ns |\n", value["task-clock"] * 1e6 / wall * per
-        printf "| Context switches, all threads | %.5f |\n\n", value["context-switches"] / wall * per
-        printf "`perf stat` counted %d context switches in %.2f s.\n\n", value["context-switches"], wall / 1e9
+        printf "| CPU time, all threads | %.1f ns |\n", clock * 1e6 / wall * per
+        printf "| Context switches, all threads | %.5f |\n", switches / wall * per
+        for (i = 1; i <= rows; i++) {
+          if (!is_number(counted[i])) { gsub(/[<>]/, "", counted[i]); printf "| `%s` | %s |\n", name[i], counted[i]; continue }
+          # With more events than counters, perf takes turns and extrapolates.
+          printf "| `%s` | %.5f%s |\n", name[i], counted[i] / wall * per, share[i] < 100 ? " (extrapolated from " share[i] "% of the time)" : ""
+        }
+        count = split(refused, missing, " ")
+        for (i = 1; i <= count; i++) printf "| `%s` | not supported |\n", missing[i]
+        if (is_number(value["cycles"]) && is_number(value["instructions"]) && value["cycles"] > 0)
+          printf "| Instructions per cycle | %.2f |\n", value["instructions"] / value["cycles"]
+        printf "\n`perf stat` counted %d context switches in %.2f s.\n\n", switches, wall / 1e9
       }' "$dir/perf-stat.csv" || die "$scenario: perf stat gave no usable counts: $(cat "$dir/perf-stat.csv")"
     # perf says so when it could not keep up; the tables are then incomplete.
-    grep -hi 'lost' "$dir/perf-cpu.log" "$dir/perf-switch.log" | sed 's/^/> /; $s/$/\n/' || true
+    grep -hi 'lost' "$dir"/perf-{cpu,switch,trace}.log 2>/dev/null | sed 's/^/> /; $s/$/\n/' || true
     table "### CPU time by thread (samples at $SAMPLE_HZ Hz, $SECONDS_PER_PROFILE s)" thread "$dir/cpu.folded" samples 1
     table '### CPU time by function, self' self "$dir/cpu.folded" samples 1
     table '### CPU time charged to the nearest fraktor or benchmark function' owner "$dir/cpu.folded" samples 1
     table '### CPU time by function, inclusive' inclusive "$dir/cpu.folded" samples 1
     table "### Times a thread blocked, by the functions that block, innermost first ($SHORT_SECONDS s)" blocked "$dir/blocked-count.folded" times 1
     table '### Blocked time by the functions that block, innermost first' blocked "$dir/blocked-ns.folded" ms 1000000
+    if [[ -n $tracepoints ]]; then
+      table "### Futex calls and context switches by kind ($SHORT_SECONDS s)" self "$dir/tracepoints.folded" times 1
+      table '### Futex calls and context switches by the functions that make them, innermost first' blocked "$dir/tracepoints.folded" times 1
+    else
+      printf 'No table of futex calls: this machine does not let perf open the kernel tracepoints. The two tables above come from the `context-switches` software event.\n\n'
+    fi
   } >"$dir/report.md"
 }
 
