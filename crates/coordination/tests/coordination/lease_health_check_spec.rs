@@ -25,12 +25,19 @@
 
 use std::{
   error::Error,
-  fmt,
+  fmt, mem,
   sync::{Arc, Mutex},
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    logging::{LoggerSpec, LoggersSetup},
+    scheduler::TaskExecutor,
+    setup::{ActorSystemSetup, BootstrapSetup},
+  },
+  routing::AskTimeoutException,
+};
 use fraktor_coordination::lease::{
   config::{CoordinationSetup, HeartbeatInterval, LeaseConfig},
   LeaseError, LeaseHealthCheck, LeaseSettings,
@@ -53,7 +60,13 @@ struct Fixture {
 }
 
 fn health_check_with(next_acquire: impl Fn() -> Result<bool, LeaseError> + Send + Sync + 'static) -> Fixture {
-  let system = TestSystem::new(CoordinationSetup::new());
+  health_check_in(TestSystem::new(CoordinationSetup::new()), next_acquire)
+}
+
+fn health_check_in(
+  system: TestSystem,
+  next_acquire: impl Fn() -> Result<bool, LeaseError> + Send + Sync + 'static,
+) -> Fixture {
   let settings = LeaseSettings::from_config(mock_lease_config(), "test-lease", "test-owner").expect("valid settings");
   let lease = Arc::new(MockLease::new(settings));
   lease.set_next_acquire(next_acquire);
@@ -136,6 +149,53 @@ fn a_failed_check_is_repeated() {
 }
 
 // A Scala `Future` goes on when nobody waits for it.
+type Task = Box<dyn FnOnce() + Send>;
+
+/// A default dispatcher whose tasks wait until the test runs them.
+#[derive(Clone, Default)]
+struct HeldTasks(Arc<Mutex<Vec<Task>>>);
+
+impl HeldTasks {
+  fn run_all(&self) {
+    loop {
+      let tasks = mem::take(&mut *self.0.lock().expect("tasks"));
+      if tasks.is_empty() {
+        return;
+      }
+      tasks.into_iter().for_each(|task| task());
+    }
+  }
+}
+
+impl TaskExecutor for HeldTasks {
+  fn execute(&self, task: Task) {
+    self.0.lock().expect("tasks").push(task);
+  }
+}
+
+#[test]
+fn an_acquire_that_has_ended_is_judged_on_the_dispatcher_and_not_on_the_caller() {
+  let tasks = HeldTasks::default();
+  let bootstrap = BootstrapSetup::new().with_default_execution_context(Arc::new(tasks.clone()));
+  // The default logger answers from an actor, and nobody would run its task.
+  let loggers = LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]);
+  let system = TestSystem::with_setup(ActorSystemSetup::empty().with_setup(bootstrap).with_setup(loggers));
+  let mut fixture = health_check_in(system, || Ok(true));
+  tasks.run_all();
+
+  let first = fixture.health_check.check();
+  assert_eq!((fixture.lease.acquires(), fixture.lease.releases()), (1, 0), "the caller only acquires");
+  let second = fixture.health_check.check();
+  assert_eq!(fixture.lease.acquires(), 2, "no check has passed before the dispatcher runs");
+  tasks.run_all();
+  assert_eq!(fixture.lease.releases(), 2);
+  assert!(fixture.system.wait_for(first).expect("the first check ends"));
+  assert!(fixture.system.wait_for(second).expect("the second check ends"));
+
+  assert!(fixture.check(), "a check that passed needs no dispatcher");
+  assert_eq!(fixture.lease.acquires(), 2);
+}
+
 #[test]
 fn a_check_goes_on_when_its_future_is_dropped() {
   let mut fixture = health_check_with(|| Ok(true));

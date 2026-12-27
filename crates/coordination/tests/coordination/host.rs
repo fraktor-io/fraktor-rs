@@ -43,11 +43,14 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, logging::Error, setup::ActorSystemSetup},
+  dispatch::DispatcherPrerequisites,
   event::EventClass,
   executor::ShardBoundary,
   message::Envelope,
 };
-use fraktor_actor_port::{define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{
+  define_execution_host, CompletionSignal, ExecutionHost, PanicPayload, WakeSignal, WakeSignalFactory,
+};
 use fraktor_coordination::lease::{
   config::CoordinationSetup, Lease, LeaseError, LeaseFuture, LeaseLostCallback, LeaseSettings,
 };
@@ -123,6 +126,12 @@ impl ExecutionHost for Host {
 
 define_execution_host!(Host);
 
+impl WakeSignalFactory for Host {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(Signal::new())
+  }
+}
+
 #[derive(Default)]
 struct Boundary(Mutex<(bool, VecDeque<Envelope>)>);
 
@@ -172,7 +181,11 @@ pub(crate) struct TestSystem {
 
 impl TestSystem {
   pub(crate) fn new(setup: CoordinationSetup) -> Self {
-    let setup = ActorSystemSetup::empty().with_setup(setup);
+    Self::with_setup(ActorSystemSetup::empty().with_setup(setup))
+  }
+
+  pub(crate) fn with_setup(setup: ActorSystemSetup) -> Self {
+    let setup = setup.with_setup(DispatcherPrerequisites::new(Arc::new(Host)));
     let mut system = ActorSystem::with_setup("coordination", Arc::new(Boundary::default()), setup);
     let errors = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&errors);
