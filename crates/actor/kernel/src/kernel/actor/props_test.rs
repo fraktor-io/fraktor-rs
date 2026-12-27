@@ -25,7 +25,7 @@ use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
 use crate::kernel::actor::deploy::{
   DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer, DeploymentSection, DeploymentValue,
-  OptimalSizeExploringResizerSection, ResizerSection, RouterSelection, Scope,
+  LocalScope, OptimalSizeExploringResizerSection, ResizerSection, RouterSelection, Scope,
 };
 use crate::kernel::actor::supervision::{Directive, SupervisorStrategy};
 use crate::kernel::actor::Props;
@@ -33,6 +33,7 @@ use crate::kernel::message::Message;
 use crate::kernel::routing::router_config::FromConfig;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::router_config::RouterConfig;
+use crate::kernel::sync::Arc;
 
 /// A behaviour that only has to exist, so a recipe can create it.
 use crate::kernel::actor::supervision::ActorError;
@@ -156,7 +157,7 @@ fn stopping() -> SupervisorStrategy {
 fn the_deployment_reads_back_what_was_layered() {
   let first = Deploy {
     path: String::from("/first"),
-    scope: DeploySetting::Given(Scope::Local),
+    scope: LocalScope.into(),
     dispatcher: DeploySetting::Given(String::from("d1")),
     ..Deploy::default()
   };
@@ -167,7 +168,7 @@ fn the_deployment_reads_back_what_was_layered() {
   let deploy = props.deploy();
 
   assert_eq!(deploy.path, "/second");
-  assert_eq!(deploy.scope, DeploySetting::Given(Scope::Local));
+  assert_eq!(deploy.scope, LocalScope.into());
   assert_eq!((deploy.dispatcher.given().map(String::as_str), props.dispatcher()), (Some("d1"), Some("d1")));
   assert_eq!((deploy.mailbox.given().map(String::as_str), props.mailbox()), (Some("m2"), Some("m2")));
   assert_eq!(deploy.router, DeployedRouter::NoRouter);
@@ -177,11 +178,48 @@ fn the_deployment_reads_back_what_was_layered() {
 // (`NoScopeGiven.withFallback(other) = other`, `Deployer.scala:214`).
 #[test]
 fn an_unset_scope_keeps_the_scope_given_before() {
-  let local =
-    Props::new(|| NoOp).with_deploy(&Deploy { scope: DeploySetting::Given(Scope::Local), ..Deploy::default() });
+  let local = Props::new(|| NoOp).with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() });
 
-  assert_eq!(local.with_deploy(&Deploy::default()).deploy().scope, DeploySetting::Given(Scope::Local));
+  assert_eq!(local.with_deploy(&Deploy::default()).deploy().scope, LocalScope.into());
   assert_eq!(Props::new(|| NoOp).with_deploy(&Deploy::default()).deploy().scope, DeploySetting::NotGiven);
+}
+
+/// A scope of a user that counts the scopes below it, and is unset over none.
+#[derive(Clone, Debug, PartialEq)]
+struct StackedScope(usize);
+
+impl Scope for StackedScope {
+  fn with_fallback(&self, other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
+    let below = other?.downcast_ref::<Self>().map_or(1, |Self(below)| below + 1);
+    Some(Arc::new(Self(self.0 + below)))
+  }
+
+  fn equals(&self, other: &dyn Scope) -> bool {
+    other.downcast_ref() == Some(self)
+  }
+
+  fn to_message(&self) -> Message {
+    Message::new(self.clone())
+  }
+}
+
+// `scope.withFallback(other.scope)` (`Deployer.scala:114`) asks the given scope, also one of a user, which may
+// answer with another scope or with `NoScopeGiven`.
+#[test]
+fn a_given_scope_decides_what_it_makes_of_the_scope_before() {
+  let stacked = |count| DeploySetting::Given(Arc::new(StackedScope(count)) as Arc<dyn Scope>);
+  let layered = |props: Props, scope| props.with_deploy(&Deploy { scope, ..Deploy::default() });
+  let scope = |props: &Props| props.deploy().scope;
+
+  let over_none = layered(Props::new(|| NoOp), stacked(0));
+  assert_eq!(scope(&over_none), DeploySetting::NotGiven);
+  let over_local = layered(layered(Props::new(|| NoOp), LocalScope.into()), stacked(0));
+  assert_eq!(scope(&over_local), stacked(1));
+  let over_itself = layered(over_local, stacked(0));
+  assert_eq!(scope(&over_itself), stacked(2));
+  assert_ne!(scope(&over_itself), stacked(1));
+  assert_ne!(scope(&over_itself), LocalScope.into());
+  assert_eq!(scope(&layered(over_itself, LocalScope.into())), LocalScope.into());
 }
 
 // The empty name is `NoDispatcherGiven` and `NoMailboxGiven` (`Deployer.scala:29-30`)

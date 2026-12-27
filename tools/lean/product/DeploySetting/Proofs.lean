@@ -6,17 +6,17 @@ import DeploySetting.Spec
 `Deploy.withFallback` and each key of `DeploymentSection::with_fallback` goes through, against the
 Spec translated from `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
-| `deploy_fallback.qnt`                                     | theorem                                      |
+| `deploy_fallback_contract.qnt`                            | theorem                                      |
 |-----------------------------------------------------------|----------------------------------------------|
 | `configWithFallback`                                      | `with_fallback_refines`                      |
 | `givenOr` (dispatcher, mailbox)                           | `name_with_fallback_refines`                 |
 | `givenSettingsWin` (dispatcher, mailbox: given or empty)  | `given_name_wins`                            |
-| `givenSettingsWin` (scope: given or unset)                | `given_setting_wins`, `unset_setting_keeps`  |
+| `givenScopeDecides` (scope: `LocalScope` or unset)        | `given_setting_wins`, `unset_setting_keeps`  |
 | `givenSettingsWin` (config: same key, one-sided key)      | `given_key_wins`                             |
 | `givenSettingsWin` (neither gives)                        | `neither_given_is_unset`                     |
 | layering consecutive deployments                          | `with_fallback_assoc`                        |
 | the configuration a parser filled the defaults into       | `given_or_reads_the_fallback`                |
-| `objWithFallback` (`resizer` objects key by key)          | `with_fallback_nested_refines`               |
+| `objectWithFallback` (`resizer` objects key by key)       | `with_fallback_nested_refines`               |
 | mutant `mutantEmptyNameOverrides`                         | `refutes_mutant_empty_name_overrides`        |
 | mutant `mutantWholeObject`                                | `refutes_mutant_whole_object`                |
 -/

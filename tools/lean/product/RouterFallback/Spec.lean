@@ -5,20 +5,20 @@
 
 namespace RouterFallback.Spec
 
-/-- The `kind` of a router in `deploy_fallback.qnt`. -/
+/-- The `kind` of a router in `deploy_fallback_contract.qnt`. -/
 inductive Kind | none | pool | balancingPool | chPool | fromConfig | group | chGroup | custom
   deriving DecidableEq, Repr
 
-/-- The strings `verdict` returns in `deploy_fallback.qnt`. -/
+/-- What `verdict` returns in `deploy_fallback_contract.qnt`. -/
 inductive Verdict | takeFallback | keepPreferred | fillUnset | fillStrategy | fillUnsetAndHash | takeHash | refuse
   deriving DecidableEq, Repr
 
-/-- `isPool` of `deploy_fallback.qnt`. -/
+/-- `isPool` of `deploy_fallback_contract.qnt`. -/
 def isPool : Kind → Bool
   | .pool | .balancingPool | .chPool | .fromConfig => true
   | _ => false
 
-/-- `verdict` of `deploy_fallback.qnt`. -/
+/-- `verdict` of `deploy_fallback_contract.qnt`. -/
 def verdict (preferred fallback : Kind) : Verdict :=
   match preferred with
   | .none => .takeFallback

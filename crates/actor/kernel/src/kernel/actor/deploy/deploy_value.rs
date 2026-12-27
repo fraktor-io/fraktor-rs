@@ -28,6 +28,7 @@ use super::deployment_section::DeploymentSection;
 use super::scope::Scope;
 use crate::kernel::actor::Props;
 use crate::kernel::dispatch::{DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
+use crate::kernel::sync::Arc;
 
 /// Sentinel dispatcher id that instructs an actor to inherit its parent's
 /// dispatcher, mirroring `Deploy.DispatcherSameAsParent` (`Deployer.scala:36`).
@@ -59,7 +60,7 @@ pub struct Deploy {
   /// The router the section was interpreted into.
   pub router: DeployedRouter,
   /// The scope of the deployment; unset is `NoScopeGiven`.
-  pub scope: DeploySetting<Scope>,
+  pub scope: DeploySetting<Arc<dyn Scope>>,
   /// The dispatcher name; unset is `NoDispatcherGiven`, and so is a given
   /// empty name.
   pub dispatcher: DeploySetting<String>,
@@ -118,7 +119,10 @@ impl Deploy {
   pub(crate) fn layered_over(&self, props: Props) -> Props {
     let props = self.router.layered_over(props);
     let section = self.section.clone().with_fallback(props.deploy_section());
-    let scope = self.scope.clone().with_fallback(props.scope());
+    let scope = match self.scope.given() {
+      | Some(scope) => scope.with_fallback(props.scope().given()).map_or(DeploySetting::NotGiven, DeploySetting::Given),
+      | None => props.scope().clone(),
+    };
     let dispatcher = self.dispatcher.clone().name().with_fallback(props.dispatcher_setting());
     let mailbox = self.mailbox.clone().name().with_fallback(props.mailbox_setting());
     let props = props.with_placement(&self.path, scope, section);

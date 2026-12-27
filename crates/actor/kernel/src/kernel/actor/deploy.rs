@@ -18,7 +18,7 @@
 //! and the lookup of the resulting [`Deploy`] values by actor path.
 //!
 //! Mirrors `org.apache.pekko.actor.Deployer` and the values it produces
-//! (`Deploy`, `Scope`). The original reads HOCON; the port takes typed
+//! (`Deploy`, `Scope`, `LocalScope`). The original reads HOCON; the port takes typed
 //! [`DeploymentSection`] values instead.
 
 mod custom_router_registry;
@@ -32,6 +32,7 @@ mod deployment_section;
 mod deployment_value;
 mod deployment_value_error;
 mod group_kind;
+mod local_scope;
 mod number_of_instances;
 mod optimal_size_exploring_resizer_section;
 mod resizer_section;
@@ -52,6 +53,7 @@ pub use deployment_section::DeploymentSection;
 pub use deployment_value::DeploymentValue;
 pub use deployment_value_error::DeploymentValueError;
 pub use group_kind::GroupKind;
+pub use local_scope::LocalScope;
 pub use number_of_instances::NumberOfInstances;
 pub use optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection;
 pub use resizer_section::ResizerSection;

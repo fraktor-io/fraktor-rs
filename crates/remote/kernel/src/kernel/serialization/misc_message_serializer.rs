@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
-    deploy::{DefaultResizer, Scope},
+    deploy::{DefaultResizer, LocalScope},
     error::ActorInitializationError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
@@ -172,7 +172,7 @@ impl MiscMessageSerializer {
     if message.is::<UniqueAddress>() {
       return Some(Self::UNIQUE_ADDRESS);
     }
-    if message.is::<Scope>() {
+    if message.is::<LocalScope>() {
       return Some(Self::LOCAL_SCOPE);
     }
     if message.is::<Config>() {
@@ -242,7 +242,7 @@ impl MiscMessageSerializer {
   }
 
   fn encode_value(&self, message: &Message) -> Option<Result<Vec<u8>, SerializationError>> {
-    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Done>() || message.is::<Scope>() {
+    if message.is::<PoisonPill>() || message.is::<Kill>() || message.is::<Done>() || message.is::<LocalScope>() {
       return Some(Ok(Vec::new()));
     }
     if let Some(address) = message.downcast_ref::<Address>() {
@@ -389,7 +389,7 @@ impl MiscMessageSerializer {
       | Self::POISON_PILL => Ok(Message::new(PoisonPill)),
       | Self::KILL => Ok(Message::new(Kill)),
       | Self::DONE => Ok(Message::new(Done)),
-      | Self::LOCAL_SCOPE => Ok(Message::new(Scope::Local)),
+      | Self::LOCAL_SCOPE => Ok(Message::new(LocalScope)),
       | Self::ADDRESS => Self::decode_address(bytes),
       | Self::UNIQUE_ADDRESS => UniqueAddress::decode(bytes).map(Message::new).map_err(|error| {
         SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid UniqueAddress: {error:?}"))

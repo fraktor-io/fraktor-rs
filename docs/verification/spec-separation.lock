@@ -116,7 +116,6 @@ crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt  # moved f
 crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt  # moved from crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt
 crates/actor/kernel/specs/interface/death_watch_debug_contract.qnt  # moved from crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt
 crates/actor/kernel/specs/interface/debug_subscriber_failure_contract.qnt  # moved from crates/actor/bundle/specs/interface/debug_subscriber_failure_contract.qnt
-crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt  # moved from crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt
 crates/actor/kernel/specs/interface/dispatch_failure_reporting_contract.qnt  # moved from crates/actor/bundle/specs/interface/dispatch_failure_reporting_contract.qnt
 crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt  # moved from crates/actor/bundle/specs/interface/dispatcher_execution_context_contract.qnt
 crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt  # moved from crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt

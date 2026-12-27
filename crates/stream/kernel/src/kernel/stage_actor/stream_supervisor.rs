@@ -23,7 +23,7 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
-use fraktor_actor_kernel::kernel::actor::deploy::{Deploy, Scope};
+use fraktor_actor_kernel::kernel::actor::deploy::{Deploy, LocalScope};
 use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, FunctionRefError};
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
@@ -232,7 +232,7 @@ impl StreamSupervisor {
       .get::<DispatcherAttribute>()
       .map_or(DispatcherAttribute::DEFAULT_DISPATCHER, DispatcherAttribute::dispatcher);
     let guard = UnstartedSupervisorGuard::new(String::from(dispatcher), aborts, have_shut_down, retained_registry);
-    let local_deploy = Deploy { scope: Scope::Local.into(), ..Deploy::default() };
+    let local_deploy = Deploy { scope: LocalScope.into(), ..Deploy::default() };
     Props::new(move || guard.start_actor())
       .with_deploy(&local_deploy)
       .with_dispatcher(dispatcher)

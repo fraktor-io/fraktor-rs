@@ -14,133 +14,317 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1358: replays the runs of `../kernel/specs/interface/deploy_fallback_contract.qnt` (written by
-//! scripts/quint_run_fixtures.py) on a real recipe and real systems. Each
-//! `withRouter` and `withDeploy` is applied to one `Props`, whose `deploy()` must
-//! be the model's props after the step; each `spawnAt` creates the recipe at that
-//! name in a system with the model's sections, and the refusal and the number of
-//! routees the router head reports must be the model's. The dispatcher a plain
-//! actor takes from its section is the path `dispatcher_inheritance_mbt_test`
-//! replays.
+//! Replays the walks of `../kernel/specs/interface/deploy_fallback_contract.qnt` on a real recipe, a real
+//! deployer and real systems (#1358, #2501).
+//!
+//! Each `withRouter` and `withDeploy` is applied to one `Props`, whose `deploy()` must be the props of the model
+//! after the step. Each `parseSection` gives the section to a deployer. Each `spawnAt` creates the recipe under that
+//! name in a system with the sections of the model, and the refusal and the number of routees that the head of the
+//! router reports must be those of the model. The dispatcher that a plain actor takes from its section is what
+//! `dispatcher_inheritance_mbt_test` replays.
 
 use core::time::Duration;
 use std::{
-  collections::BTreeMap,
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  fmt::{Debug, Formatter, Result as FmtResult},
+  io,
   panic::{catch_unwind, AssertUnwindSafe},
+  rc::Rc,
   sync::{Arc, Mutex},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::deploy::CustomRouterRegistry;
-use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
-use fraktor_actor_kernel::kernel::actor::deploy::Deploy;
-use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
-use fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer;
-use fraktor_actor_kernel::kernel::actor::deploy::DeployedRouter;
-use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
-use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
-use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
-use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
-use fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection;
-use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
-use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
-use fraktor_actor_kernel::kernel::actor::deploy::Scope;
-use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
-use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::actor::supervision::RestartLimit;
-use fraktor_actor_kernel::kernel::actor::supervision::RestartWindow;
-use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::Actor;
-use fraktor_actor_kernel::kernel::actor::ActorContext;
-use fraktor_actor_kernel::kernel::actor::Props;
-use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashMapping;
-use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
-use fraktor_actor_kernel::kernel::routing::management::Routees;
-use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
-use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
-use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
-use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
-use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
-use fraktor_actor_kernel::kernel::routing::Routee;
-use fraktor_actor_kernel::kernel::routing::Router;
-use fraktor_actor_kernel::kernel::routing::RoutingLogic;
+use fraktor_actor_kernel::kernel::{
+  actor::actor_system::ActorSystem,
+  actor::deploy::{
+    CustomRouterRegistry, DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer,
+    DeploymentSection, GroupKind, LocalScope, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
+    RouterSelection, Scope,
+  },
+  actor::dispatch_settings::{DispatchSettings, MailboxDefinition},
+  actor::setup::ActorSystemSetup,
+  actor::supervision::{ActorError, RestartLimit, RestartWindow, SupervisorStrategy},
+  actor::{Actor, ActorContext, Props},
+  message::Message,
+  routing::consistent_hashing::ConsistentHashMapping,
+  routing::management::{GetRoutees, Routees},
+  routing::router_config::{CustomRouterConfig, FromConfig, GroupRouterConfig, PoolKind, RouterConfig},
+  routing::selection::SelectedRoutee,
+  routing::{Routee, Router, RoutingLogic},
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
-use itf::de::decode_value;
-use serde::Deserialize;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result as ReplayResult, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-#[derive(Deserialize, Debug)]
+const SPEC: &str = "../kernel/specs/interface/deploy_fallback_contract.qnt";
+const MAIN: &str = "deploy_fallback_contract";
+const WALKS: (usize, usize) = (60, 12);
+const BROKEN_WALKS: (usize, usize) = (10, 6);
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum Name {
+  Unset,
+  Named(String),
+}
+
+impl Name {
+  fn get(&self) -> Option<&str> {
+    match self {
+      | Self::Unset => None,
+      | Self::Named(name) => Some(name),
+    }
+  }
+
+  fn setting<T: From<String> + Default>(&self) -> T {
+    self.get().map_or_else(T::default, |name| T::from(String::from(name)))
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag", content = "value")]
+enum RouterKind {
+  NoRouter,
+  Pool,
+  BalancingPool,
+  HashingPool,
+  FromConfig,
+  Group,
+  HashingGroup,
+  CustomRouter,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum Logic {
+  #[serde(rename = "NoLogic")]
+  Absent,
+  #[serde(rename = "RoundRobinLogic")]
+  RoundRobin,
+  #[serde(rename = "RandomLogic")]
+  Random,
+  #[serde(rename = "SmallestMailboxLogic")]
+  SmallestMailbox,
+  #[serde(rename = "BalancingLogic")]
+  Balancing,
+  #[serde(rename = "HashingLogic")]
+  Hashing,
+  #[serde(rename = "UserLogic")]
+  User,
+}
+
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ModelRouter {
-  kind: String,
-  logic: String,
-  #[serde(with = "itf::de::As::<itf::de::Integer>")]
-  size: i64,
-  strategy: String,
-  resizer: String,
-  router_dispatcher: String,
+  kind: RouterKind,
+  logic: Logic,
+  size: usize,
+  strategy: Name,
+  resizer: Name,
+  router_dispatcher: Name,
   use_pool_dispatcher: bool,
-  hash_mapping: String,
+  hash_mapping: Name,
 }
 
-#[derive(Deserialize, Debug)]
-#[serde(rename_all = "camelCase")]
-struct ModelObj {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+struct Parts {
+  first: bool,
+  second: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag", content = "value")]
+enum ModelScope {
+  NoScopeGiven,
+  LocalScope,
+  JoiningScope(Parts),
+  YieldingScope,
+}
+
+impl ModelScope {
+  fn setting<T: From<Arc<dyn Scope>> + Default>(self) -> T {
+    match self {
+      | Self::NoScopeGiven => T::default(),
+      | Self::LocalScope => T::from(Arc::new(LocalScope)),
+      | Self::JoiningScope(parts) => T::from(Arc::new(JoiningScope(parts))),
+      | Self::YieldingScope => T::from(Arc::new(YieldingScope)),
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum Switch {
+  Unwritten,
+  On,
+  Off,
+}
+
+impl Switch {
+  fn setting<T: From<bool> + Default>(self) -> T {
+    match self {
+      | Self::Unwritten => T::default(),
+      | Self::On => T::from(true),
+      | Self::Off => T::from(false),
+    }
+  }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag", content = "value")]
+enum OptionalBound {
+  NoBound,
+  Bound(u32),
+}
+
+impl OptionalBound {
+  fn setting<T: From<u32> + Default>(self) -> T {
+    match self {
+      | Self::NoBound => T::default(),
+      | Self::Bound(bound) => T::from(bound),
+    }
+  }
+}
+
+/// The object `resizer` or `optimal-size-exploring-resizer` of the model.
+#[derive(Clone, Copy, Debug, Deserialize)]
+struct Object {
   held: bool,
-  enabled: String,
-  has_lower: bool,
-  #[serde(with = "itf::de::As::<itf::de::Integer>")]
-  lower: i64,
-  has_upper: bool,
-  #[serde(with = "itf::de::As::<itf::de::Integer>")]
-  upper: i64,
+  enabled: Switch,
+  lower: OptionalBound,
+  upper: OptionalBound,
 }
 
-#[derive(Deserialize, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-struct ModelParsed {
-  parsed: bool,
-  resizer: String,
-  factory_sees_enabled: bool,
-  kept_enabled: String,
+impl Object {
+  fn resizer(self) -> Option<ResizerSection> {
+    self.held.then(|| ResizerSection {
+      enabled: self.enabled.setting(),
+      lower_bound: self.lower.setting(),
+      upper_bound: self.upper.setting(),
+      ..ResizerSection::empty()
+    })
+  }
+
+  fn exploring(self) -> Option<OptimalSizeExploringResizerSection> {
+    self.held.then(|| OptimalSizeExploringResizerSection {
+      enabled: self.enabled.setting(),
+      lower_bound: self.lower.setting(),
+      upper_bound: self.upper.setting(),
+      ..OptimalSizeExploringResizerSection::empty()
+    })
+  }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Clone, Debug, Deserialize)]
 struct ModelDeployment {
   path: String,
-  config: Vec<(String, String)>,
-  resizer: ModelObj,
-  exploring: ModelObj,
+  config: BTreeMap<String, String>,
+  resizer: Object,
+  exploring: Object,
   router: ModelRouter,
-  scope: String,
-  dispatcher: String,
-  mailbox: String,
+  scope: ModelScope,
+  dispatcher: Name,
+  mailbox: Name,
 }
 
-#[derive(Deserialize, Debug)]
-struct ModelCreated {
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(tag = "tag", content = "value")]
+enum SelectedResizer {
+  #[serde(rename = "NoResizer")]
+  Absent,
+  #[serde(rename = "DefaultResizer")]
+  Default,
+  #[serde(rename = "ExploringResizer")]
+  Exploring,
+  BothRefused,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct Parsed {
+  resizer: SelectedResizer,
+  factory_sees_enabled: bool,
+  kept_enabled: Switch,
+}
+
+impl Parsed {
+  const NOTHING: Self =
+    Self { resizer: SelectedResizer::Absent, factory_sees_enabled: false, kept_enabled: Switch::Unwritten };
+}
+
+#[derive(Debug, Deserialize)]
+struct Created {
   refused: bool,
   router: ModelRouter,
 }
 
-#[derive(Deserialize, Debug)]
-struct State {
-  action: String,
-  props: ModelDeployment,
-  given: ModelDeployment,
-  created: ModelCreated,
-  parsed: ModelParsed,
-  last: String,
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
+#[serde(tag = "tag", content = "value")]
+enum LastCall {
+  NoCall,
+  RouterReplaced,
+  DeployLayered,
+  LayeringThrown,
+  SectionParsed,
+  ActorSpawned,
 }
 
-type Traces = BTreeMap<String, Vec<State>>;
+#[derive(Debug, Deserialize)]
+struct ModelState {
+  props: ModelDeployment,
+  last: LastCall,
+  before: ModelDeployment,
+  given: ModelDeployment,
+  created: Created,
+  parsed: Parsed,
+}
 
-const DEFAULT_HEAD: &str = "default-dispatcher";
+/// A scope of a user that takes the parts of the one it falls back to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct JoiningScope(Parts);
+
+impl Scope for JoiningScope {
+  fn with_fallback(&self, other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
+    let Self(own) = *self;
+    let joined = match other.and_then(|scope| scope.downcast_ref::<Self>()) {
+      | Some(Self(theirs)) => Parts { first: own.first || theirs.first, second: own.second || theirs.second },
+      | None => own,
+    };
+    Some(Arc::new(Self(joined)))
+  }
+
+  fn equals(&self, other: &dyn Scope) -> bool {
+    other.downcast_ref() == Some(self)
+  }
+
+  fn to_message(&self) -> Message {
+    Message::new(*self)
+  }
+}
+
+/// A scope of a user that gives way to every other one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct YieldingScope;
+
+impl Scope for YieldingScope {
+  fn with_fallback(&self, other: Option<&Arc<dyn Scope>>) -> Option<Arc<dyn Scope>> {
+    other.cloned()
+  }
+
+  fn equals(&self, other: &dyn Scope) -> bool {
+    other.downcast_ref() == Some(self)
+  }
+
+  fn to_message(&self) -> Message {
+    Message::new(*self)
+  }
+}
 
 const SEEN_ROUTER: &str = "com.example.SeenRouter";
 
@@ -168,7 +352,7 @@ impl CustomRouterConfig for MyRouter {
   }
 }
 
-/// The values the model names, built once per replay so that the user's
+/// The values the model names, built once per driver so that the user's
 /// router and the hash mappings, which compare by identity, are the same
 /// objects in every step.
 struct World {
@@ -183,9 +367,8 @@ impl World {
     Self { custom: Arc::new(MyRouter), mappings }
   }
 
-  fn strategy(name: &str) -> Option<SupervisorStrategy> {
-    let limit = match name {
-      | "" => return None,
+  fn strategy(name: &Name) -> Option<SupervisorStrategy> {
+    let limit = match name.get()? {
       | "stop" => 1,
       | "restart" => 2,
       | other => panic!("unknown strategy {other}"),
@@ -193,72 +376,75 @@ impl World {
     Some(SupervisorStrategy::one_for_one_with_window(RestartLimit::new(limit), RestartWindow::Unbounded))
   }
 
-  fn resizer(name: &str) -> Option<DefaultResizer> {
-    match name {
-      | "" => None,
-      | "default-resizer" => Some(DefaultResizer::defaults()),
-      | "code-resizer" => Some(DefaultResizer::new(2, 8, 1, 0.2, 0.3, 0.1, 10).expect("valid resizer")),
+  fn resizer(name: &Name) -> Option<DefaultResizer> {
+    Some(match name.get()? {
+      | "default-resizer" => DefaultResizer::defaults(),
+      | "code-resizer" => DefaultResizer::new(2, 8, 1, 0.2, 0.3, 0.1, 10).expect("valid resizer"),
       | other => panic!("unknown resizer {other}"),
-    }
+    })
   }
 
-  fn pool_kind(router: &ModelRouter) -> PoolKind {
-    match (router.kind.as_str(), router.logic.as_str()) {
-      | ("pool", "roundRobin") => PoolKind::RoundRobin,
-      | ("pool", "random") => PoolKind::Random,
-      | ("pool", "smallestMailbox") => PoolKind::SmallestMailbox,
-      | ("balancingPool", _) => PoolKind::Balancing,
-      | ("chPool", _) => PoolKind::ConsistentHashing { virtual_nodes_factor: 10 },
-      | other => panic!("unknown pool {other:?}"),
+  fn mapping(&self, name: &Name) -> Option<ConsistentHashMapping> {
+    name.get().map(|name| self.mappings[name].clone())
+  }
+
+  fn pool(&self, router: &ModelRouter) -> RouterConfig {
+    let kind = match router.logic {
+      | Logic::RoundRobin => PoolKind::RoundRobin,
+      | Logic::Random => PoolKind::Random,
+      | Logic::SmallestMailbox => PoolKind::SmallestMailbox,
+      | Logic::Balancing => PoolKind::Balancing,
+      | Logic::Hashing => PoolKind::ConsistentHashing { virtual_nodes_factor: 10 },
+      | Logic::Absent | Logic::User => panic!("no pool of the model has this logic: {router:?}"),
+    };
+    let mut pool = RouterConfig::new(kind, router.size).with_pool_dispatcher(router.use_pool_dispatcher);
+    if let Some(dispatcher) = router.router_dispatcher.get() {
+      pool = pool.with_router_dispatcher(dispatcher);
+    }
+    if let Some(strategy) = Self::strategy(&router.strategy) {
+      pool = pool.with_supervisor_strategy(strategy);
+    }
+    if let Some(resizer) = Self::resizer(&router.resizer) {
+      pool = pool.with_resizer(resizer);
+    }
+    if let Some(mapping) = self.mapping(&router.hash_mapping) {
+      pool = pool.with_hash_mapping(mapping);
+    }
+    pool
+  }
+
+  fn from_config(router: &ModelRouter) -> FromConfig {
+    let mut from_config = FromConfig::default();
+    if let Some(strategy) = Self::strategy(&router.strategy) {
+      from_config = from_config.with_supervisor_strategy(strategy);
+    }
+    if let Some(resizer) = Self::resizer(&router.resizer) {
+      from_config = from_config.with_resizer(resizer);
+    }
+    from_config
+  }
+
+  fn group(&self, router: &ModelRouter, kind: GroupKind) -> GroupRouterConfig {
+    let paths = (0..router.size).map(|n| format!("/user/routee{n}")).collect();
+    let group = GroupRouterConfig::new(kind, paths);
+    match self.mapping(&router.hash_mapping) {
+      | Some(mapping) => group.with_hash_mapping(mapping),
+      | None => group,
     }
   }
 
   fn router(&self, router: &ModelRouter) -> DeployedRouter {
-    let size = usize::try_from(router.size).expect("the model's sizes are not negative");
-    match router.kind.as_str() {
-      | "none" => DeployedRouter::NoRouter,
-      | "pool" | "balancingPool" | "chPool" => {
-        let mut pool =
-          RouterConfig::new(Self::pool_kind(router), size).with_pool_dispatcher(router.use_pool_dispatcher);
-        if router.router_dispatcher != DEFAULT_HEAD {
-          pool = pool.with_router_dispatcher(&router.router_dispatcher);
-        }
-        if let Some(strategy) = Self::strategy(&router.strategy) {
-          pool = pool.with_supervisor_strategy(strategy);
-        }
-        if let Some(resizer) = Self::resizer(&router.resizer) {
-          pool = pool.with_resizer(resizer);
-        }
-        if let Some(mapping) = self.mappings.get(router.hash_mapping.as_str()) {
-          pool = pool.with_hash_mapping(mapping.clone());
-        }
-        DeployedRouter::PoolConfig(pool)
+    match router.kind {
+      | RouterKind::NoRouter => DeployedRouter::NoRouter,
+      | RouterKind::Pool | RouterKind::BalancingPool | RouterKind::HashingPool => {
+        DeployedRouter::PoolConfig(self.pool(router))
       },
-      | "fromConfig" => {
-        let mut from_config = FromConfig::default();
-        if let Some(strategy) = Self::strategy(&router.strategy) {
-          from_config = from_config.with_supervisor_strategy(strategy);
-        }
-        if let Some(resizer) = Self::resizer(&router.resizer) {
-          from_config = from_config.with_resizer(resizer);
-        }
-        DeployedRouter::FromConfig(from_config)
+      | RouterKind::FromConfig => DeployedRouter::FromConfig(Self::from_config(router)),
+      | RouterKind::Group => DeployedRouter::GroupConfig(self.group(router, GroupKind::RoundRobin)),
+      | RouterKind::HashingGroup => {
+        DeployedRouter::GroupConfig(self.group(router, GroupKind::ConsistentHashing { virtual_nodes_factor: 10 }))
       },
-      | "group" | "chGroup" => {
-        let kind = if router.kind == "group" {
-          GroupKind::RoundRobin
-        } else {
-          GroupKind::ConsistentHashing { virtual_nodes_factor: 10 }
-        };
-        let paths = (0..size).map(|n| format!("/user/routee{n}")).collect();
-        let mut group = GroupRouterConfig::new(kind, paths);
-        if let Some(mapping) = self.mappings.get(router.hash_mapping.as_str()) {
-          group = group.with_hash_mapping(mapping.clone());
-        }
-        DeployedRouter::GroupConfig(group)
-      },
-      | "custom" => DeployedRouter::Custom(Arc::clone(&self.custom)),
-      | other => panic!("unknown router kind {other}"),
+      | RouterKind::CustomRouter => DeployedRouter::Custom(Arc::clone(&self.custom)),
     }
   }
 
@@ -267,119 +453,92 @@ impl World {
       path: deployment.path.clone(),
       section: DeploymentSection {
         settings: deployment.config.iter().map(|(key, value)| (key.clone(), value.as_str().into())).collect(),
-        resizer: resizer_object(&deployment.resizer).map_or_else(Default::default, Into::into),
-        optimal_size_exploring_resizer: exploring_object(&deployment.exploring)
-          .map_or_else(Default::default, Into::into),
-        ..DeploymentSection::empty()
+        ..resizers(deployment)
       },
       router: self.router(&deployment.router),
-      scope: if deployment.scope == "local" { Scope::Local.into() } else { Default::default() },
-      dispatcher: name(&deployment.dispatcher),
-      mailbox: name(&deployment.mailbox),
+      scope: deployment.scope.setting(),
+      dispatcher: deployment.dispatcher.setting(),
+      mailbox: deployment.mailbox.setting(),
       ..Deploy::default()
     }
   }
 }
 
-/// The model's `resizer` object: `lower` and `upper` are `lower-bound` and
-/// `upper-bound`, 0 when the object does not hold the key.
-fn resizer_object(object: &ModelObj) -> Option<ResizerSection> {
-  object.held.then(|| ResizerSection {
-    enabled: enabled(&object.enabled),
-    lower_bound: bound(object.has_lower, object.lower),
-    upper_bound: bound(object.has_upper, object.upper),
-    ..ResizerSection::empty()
-  })
-}
-
-/// The model's `optimal-size-exploring-resizer` object, as [`resizer_object`].
-fn exploring_object(object: &ModelObj) -> Option<OptimalSizeExploringResizerSection> {
-  object.held.then(|| OptimalSizeExploringResizerSection {
-    enabled: enabled(&object.enabled),
-    lower_bound: bound(object.has_lower, object.lower),
-    upper_bound: bound(object.has_upper, object.upper),
-    ..OptimalSizeExploringResizerSection::empty()
-  })
-}
-
-/// The model's `enabled`: `""` unset, `"on"` or `"off"`.
-fn enabled<T: From<bool> + Default>(value: &str) -> T {
-  match value {
-    | "" => T::default(),
-    | "on" => T::from(true),
-    | "off" => T::from(false),
-    | other => panic!("unknown enabled {other}"),
-  }
-}
-
-/// A bound the model's object holds or leaves unset.
-fn bound<T: From<u32> + Default>(held: bool, value: i64) -> T {
-  if held {
-    T::from(u32::try_from(value).expect("a bound"))
-  } else {
-    T::default()
-  }
-}
-
-/// What the deployer makes of the model's section: the resizer of a pool
-/// section, the `resizer.enabled` a user's router factory is given, and the
-/// one the deployment keeps (`Deployer.scala:271-305`).
-fn parse(section: &ModelDeployment) -> ModelParsed {
-  let written = |router: RouterSelection| DeploymentSection {
-    router: router.into(),
-    resizer: resizer_object(&section.resizer).map_or_else(Default::default, Into::into),
-    optimal_size_exploring_resizer: exploring_object(&section.exploring).map_or_else(Default::default, Into::into),
+fn resizers(deployment: &ModelDeployment) -> DeploymentSection {
+  DeploymentSection {
+    resizer: deployment.resizer.resizer().map_or_else(Default::default, Into::into),
+    optimal_size_exploring_resizer: deployment.exploring.exploring().map_or_else(Default::default, Into::into),
     ..DeploymentSection::empty()
+  }
+}
+
+/// The section `name` of the model, as a user writes it.
+fn written_section(name: &str) -> DeploymentSection {
+  let lower_2 = ResizerSection { lower_bound: 2.into(), ..ResizerSection::empty() };
+  let resizer_off = ResizerSection { enabled: false.into(), ..ResizerSection::empty() };
+  let exploring = |enabled: bool| OptimalSizeExploringResizerSection {
+    enabled: enabled.into(),
+    ..OptimalSizeExploringResizerSection::empty()
   };
-  let resizer = match Deployer::from_sections([(String::from("/pool"), written(RouterSelection::RoundRobinPool))]) {
-    | Err(DeployError::ResizerInitialization { .. }) => "refused",
-    | Err(other) => panic!("the model's sections are valid: {other:?}"),
-    | Ok(deployer) => match &deployer.lookup_path("/pool").expect("deployed").router {
-      | DeployedRouter::Pool { resizer: None, .. } => "none",
-      | DeployedRouter::Pool { resizer: Some(DeployedResizer::Default(_)), .. } => "default",
-      | DeployedRouter::Pool { resizer: Some(DeployedResizer::OptimalSizeExploring(_)), .. } => "exploring",
-      | other => panic!("a pool section deploys a pool, not {other:?}"),
+  let (resizer, exploring) = match name {
+    | "none" => (None, None),
+    | "partialResizer" => (Some(lower_2), None),
+    | "resizerOff" => (Some(resizer_off), None),
+    | "exploringOn" => (None, Some(exploring(true))),
+    | "exploringOff" => (None, Some(exploring(false))),
+    | "both" => (Some(lower_2), Some(exploring(true))),
+    | other => panic!("unknown section {other}"),
+  };
+  DeploymentSection {
+    resizer: resizer.map_or_else(Default::default, Into::into),
+    optimal_size_exploring_resizer: exploring.map_or_else(Default::default, Into::into),
+    ..DeploymentSection::empty()
+  }
+}
+
+/// The resizer that the deployer gives a pool of `section` (`Resizer.scala:80-90`).
+fn selected_resizer(section: DeploymentSection) -> SelectedResizer {
+  let pool = DeploymentSection { router: RouterSelection::RoundRobinPool.into(), ..section };
+  let deployer = match Deployer::from_sections([(String::from("/pool"), pool)]) {
+    | Ok(deployer) => deployer,
+    | Err(DeployError::ResizerInitialization { .. }) => return SelectedResizer::BothRefused,
+    | Err(other) => panic!("the sections of the model are valid: {other:?}"),
+  };
+  let deployed = deployer.lookup_path("/pool").expect("deployed");
+  match &deployed.router {
+    | DeployedRouter::Pool { resizer: None, .. } => SelectedResizer::Absent,
+    | DeployedRouter::Pool { resizer: Some(DeployedResizer::Default(_)), .. } => SelectedResizer::Default,
+    | DeployedRouter::Pool { resizer: Some(DeployedResizer::OptimalSizeExploring(_)), .. } => {
+      SelectedResizer::Exploring
     },
+    | other => panic!("a section with a pool deploys a pool, not {other:?}"),
+  }
+}
+
+/// What the deployer makes of `section`: the resizer of a pool, the `resizer.enabled` that the factory of a user's
+/// router is given, and the one that the deployment keeps (`Deployer.scala:270-305`).
+fn parse(section: DeploymentSection) -> Parsed {
+  let enabled = |section: &DeploymentSection| match section.resizer.given().and_then(|it| it.enabled.given().copied()) {
+    | Some(true) => Switch::On,
+    | Some(false) => Switch::Off,
+    | None => Switch::Unwritten,
   };
-  let seen = Arc::new(Mutex::new(None));
+  let factory_saw = Arc::new(Mutex::new(None));
   let routers = CustomRouterRegistry::new().with_router(SEEN_ROUTER, {
-    let seen = Arc::clone(&seen);
+    let factory_saw = Arc::clone(&factory_saw);
     move |section: &DeploymentSection| {
-      *seen.lock().unwrap() = Some(section.resizer.given().and_then(|resizer| resizer.enabled.given().copied()));
+      *factory_saw.lock().unwrap() = Some(enabled(section));
       Arc::new(MyRouter) as Arc<dyn CustomRouterConfig>
     }
   });
-  let deployer = Deployer::from_sections_with_routers(
-    [(String::from("/custom"), written(RouterSelection::from_setting(SEEN_ROUTER)))],
-    &routers,
-  )
-  .expect("a user's router reads no resizer");
-  let kept = deployer
-    .lookup_path("/custom")
-    .expect("deployed")
-    .section
-    .resizer
-    .given()
-    .and_then(|resizer| resizer.enabled.given().copied());
-  let factory_seen = seen.lock().unwrap().take().expect("the factory is called");
-  ModelParsed {
-    parsed: true,
-    resizer: String::from(resizer),
-    factory_sees_enabled: factory_seen == Some(true),
-    kept_enabled: String::from(match kept {
-      | Some(true) => "on",
-      | Some(false) => "off",
-      | None => "",
-    }),
-  }
-}
-
-/// The model's name, where `""` is `NoDispatcherGiven` or `NoMailboxGiven`, as a deployment setting.
-fn name<T: From<String> + Default>(name: &str) -> T {
-  if name.is_empty() {
-    T::default()
-  } else {
-    T::from(String::from(name))
+  let custom = DeploymentSection { router: RouterSelection::from_setting(SEEN_ROUTER).into(), ..section.clone() };
+  let deployer = Deployer::from_sections_with_routers([(String::from("/custom"), custom)], &routers)
+    .expect("the router of a user reads no resizer");
+  let factory_saw = factory_saw.lock().unwrap().take().expect("the factory is called");
+  Parsed {
+    resizer: selected_resizer(section),
+    factory_sees_enabled: factory_saw == Switch::On,
+    kept_enabled: enabled(&deployer.lookup_path("/custom").expect("deployed").section),
   }
 }
 
@@ -408,6 +567,11 @@ fn system() -> ActorSystem {
   for dispatcher in ["deploy-dispatcher", "other-dispatcher", "section-dispatcher", "head-dispatcher"] {
     settings.define_dispatcher(dispatcher, MailboxDefinition::default());
   }
+  // A pool that asks for the `pool-dispatcher` of its path starts its routees on it (`RouterConfig.scala:217-221`).
+  for name in ["config", "hashing", "plain", "someOther"] {
+    settings
+      .define_dispatcher(&format!("pekko.actor.deployment./{name}.pool-dispatcher"), MailboxDefinition::default());
+  }
   settings.define_mailbox("deploy-mailbox", MailboxDefinition::default());
   ActorSystem::with_setup_and_failure_catcher(
     "DeployFallbackReplay",
@@ -418,7 +582,7 @@ fn system() -> ActorSystem {
 }
 
 /// What a spawn made: refused, a plain actor, or a router head with routees.
-#[derive(PartialEq, Debug)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum Spawned {
   Refused,
   Plain,
@@ -445,203 +609,487 @@ fn spawn(props: &Props, name: &str, router: bool) -> Spawned {
 /// The routees the model's router head starts with. A pool with a resizer
 /// resizes once as it starts, with no routee busy (`ResizablePoolCell.preSuperStart`),
 /// so it starts with the size its resizer's `capacity` proposes for that.
-fn expected_spawn(created: &ModelCreated) -> Spawned {
+fn expected_spawn(created: &Created) -> Spawned {
   if created.refused {
     return Spawned::Refused;
   }
-  if created.router.kind == "none" {
-    return Spawned::Plain;
+  let size = created.router.size;
+  match (created.router.kind, World::resizer(&created.router.resizer)) {
+    | (RouterKind::NoRouter, _) => Spawned::Plain,
+    | (_, None) => Spawned::Routees(size),
+    | (_, Some(resizer)) => {
+      let delta = resizer.capacity(&vec![Routee::NoRoutee; size]);
+      let started = size.checked_add_signed(isize::try_from(delta).expect("a delta"));
+      Spawned::Routees(started.expect("a size within the bounds"))
+    },
   }
-  let size = usize::try_from(created.router.size).expect("a size");
-  let Some(resizer) = World::resizer(&created.router.resizer) else {
-    return Spawned::Routees(size);
-  };
-  let delta = resizer.capacity(&vec![Routee::NoRoutee; size]);
-  Spawned::Routees(size.checked_add_signed(isize::try_from(delta).expect("a delta")).expect("a size within the bounds"))
 }
 
-/// Replays one run and returns where the real recipe and systems first part
-/// from it.
-fn difference(run: &str, states: &[State]) -> Result<(), String> {
-  let world = World::new();
-  let mut props = Props::new(|| Silent);
-  for (index, state) in states.iter().enumerate() {
-    let action = state.action.split('(').next().expect("an action name");
-    let last = match action {
-      | "init" => "init",
-      | "withRouter" => {
-        props = with_router(props, &world, &state.props.router);
-        "withRouter"
+/// The first field of a walk that differs, after the action that made it differ.
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct Divergence {
+  action: String,
+  field: &'static str,
+  model: String,
+  system: String,
+}
+
+#[derive(Debug, Default)]
+struct Seen {
+  action: String,
+  diverged: bool,
+  steps: usize,
+  found: BTreeSet<Divergence>,
+  calls: BTreeSet<LastCall>,
+  spawned: BTreeSet<Spawned>,
+  /// The scope of each deployment with the one that the recipe had before.
+  scopes: BTreeSet<(ModelScope, ModelScope)>,
+}
+
+impl Seen {
+  /// Notes a difference, unless the walk has left the model before.
+  fn compare<T: Debug + PartialEq>(&mut self, field: &'static str, model: &T, system: &T) {
+    if self.diverged || model == system {
+      return;
+    }
+    self.diverged = true;
+    let (model, system) = (format!("{model:?}"), format!("{system:?}"));
+    self.found.insert(Divergence { action: self.action.clone(), field, model, system });
+  }
+}
+
+/// What the recipe, the deployer and the system show.
+struct Real {
+  world: Rc<World>,
+  deploy: Deploy,
+  last: LastCall,
+  spawned: Option<Spawned>,
+  parsed: Parsed,
+  seen: Rc<RefCell<Seen>>,
+}
+
+impl Real {
+  fn compare(&self, model: &ModelState) {
+    let mut seen = self.seen.borrow_mut();
+    let (expected, system) = (self.world.deployment(&model.props), &self.deploy);
+    seen.compare("last", &model.last, &self.last);
+    seen.compare("path", &expected.path, &system.path);
+    seen.compare("config", &expected.section.settings, &system.section.settings);
+    let upper_bound = |deploy: &Deploy| deploy.section.resizer.given().map(|resizer| resizer.upper_bound.clone());
+    seen.compare("upperBound", &upper_bound(&expected), &upper_bound(system));
+    seen.compare("resizer", &expected.section.resizer, &system.section.resizer);
+    let exploring = &system.section.optimal_size_exploring_resizer;
+    seen.compare("exploring", &expected.section.optimal_size_exploring_resizer, exploring);
+    seen.compare("section", &expected.section, &system.section);
+    seen.compare("router", &expected.router, &system.router);
+    seen.compare("scope", &expected.scope, &system.scope);
+    seen.compare("dispatcher", &expected.dispatcher, &system.dispatcher);
+    seen.compare("mailbox", &expected.mailbox, &system.mailbox);
+    seen.compare("deploy", &expected, system);
+    seen.compare("parsed", &model.parsed, &self.parsed);
+    if let Some(spawned) = &self.spawned {
+      seen.compare("created", &expected_spawn(&model.created), spawned);
+    }
+    if !seen.diverged {
+      seen.calls.insert(self.last);
+      seen.spawned.extend(self.spawned);
+      if self.last == LastCall::DeployLayered {
+        seen.scopes.insert((model.given.scope, model.before.scope));
+      }
+    }
+  }
+}
+
+enum Side {
+  Model(Box<ModelState>),
+  Real(Box<Real>),
+}
+
+impl Debug for Side {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    match self {
+      | Self::Model(model) => model.fmt(formatter),
+      | Self::Real(real) => real.deploy.fmt(formatter),
+    }
+  }
+}
+
+impl<'de> Deserialize<'de> for Side {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    ModelState::deserialize(deserializer).map(|state| Self::Model(Box::new(state)))
+  }
+}
+
+impl PartialEq for Side {
+  /// Notes the differences and goes on, so that every walk is replayed.
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      | (Self::Model(model), Self::Real(real)) | (Self::Real(real), Self::Model(model)) => real.compare(model),
+      | _ => panic!("a state of the model is compared with one of the system"),
+    }
+    true
+  }
+}
+
+struct DeployFallback {
+  world: Rc<World>,
+  props: Props,
+  last: LastCall,
+  spawned: Option<Spawned>,
+  parsed: Parsed,
+  seen: Rc<RefCell<Seen>>,
+}
+
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> ReplayResult<T> {
+  let picked = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
+  Ok(T::deserialize(picked.clone())?)
+}
+
+/// The deployment that the mutants of `withDeploy` layer: they are fixed in the model.
+fn mutant_deployment(action: &str) -> Option<Deploy> {
+  let deploy = Deploy::default();
+  Some(match action {
+    | "bugWithDeployEmptyOverrides" => Deploy { mailbox: "deploy-mailbox".into(), ..deploy },
+    | "bugWithDeployWholeObject" => {
+      let resizer = ResizerSection { lower_bound: 2.into(), ..ResizerSection::empty() }.into();
+      Deploy { section: DeploymentSection { resizer, ..DeploymentSection::empty() }, ..deploy }
+    },
+    | "bugWithDeployScopeNotAsked" => {
+      Deploy { scope: ModelScope::JoiningScope(Parts { first: true, second: false }).setting(), ..deploy }
+    },
+    | _ => return None,
+  })
+}
+
+impl DeployFallback {
+  fn new(seen: Rc<RefCell<Seen>>) -> Self {
+    Self {
+      world: Rc::new(World::new()),
+      props: Props::new(|| Silent),
+      last: LastCall::NoCall,
+      spawned: None,
+      parsed: Parsed::NOTHING,
+      seen,
+    }
+  }
+
+  fn layer(&mut self, deployment: &Deploy) {
+    self.last = match catch_unwind(AssertUnwindSafe(|| self.props.clone().with_deploy(deployment))) {
+      | Ok(layered) => {
+        self.props = layered;
+        LastCall::DeployLayered
       },
+      | Err(_) => LastCall::LayeringThrown,
+    };
+  }
+
+  fn spawn_at(&mut self, name: &str) {
+    let spawned = spawn(&self.props, name, self.props.deploy().router != DeployedRouter::NoRouter);
+    self.spawned = Some(spawned);
+    self.last = LastCall::ActorSpawned;
+  }
+
+  fn parse(&mut self, section: DeploymentSection) {
+    self.parsed = parse(section);
+    self.last = LastCall::SectionParsed;
+  }
+
+  /// `withRouter(r)`: the recipe's router becomes `r` whole.
+  fn replace_router(&mut self, router: &ModelRouter) {
+    let props = self.props.clone();
+    self.props = match self.world.router(router) {
+      | DeployedRouter::PoolConfig(pool) => props.with_router(pool),
+      | DeployedRouter::GroupConfig(group) => props.with_group_router(group),
+      | DeployedRouter::FromConfig(from_config) => props.with_from_config(from_config),
+      | other => panic!("the model gives withRouter a pool, a group or FromConfig, not {other:?}"),
+    };
+    self.last = LastCall::RouterReplaced;
+  }
+}
+
+impl ReplayDriver for DeployFallback {
+  type State = Side;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["state"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    let action = step.action_taken();
+    {
+      let mut seen = self.seen.borrow_mut();
+      seen.steps += 1;
+      action.clone_into(&mut seen.action);
+      if action == "init" {
+        seen.diverged = false;
+      }
+      if seen.diverged {
+        return Ok(());
+      }
+    }
+    match action {
+      | "init" => *self = Self::new(Rc::clone(&self.seen)),
+      | "withRouter" => self.replace_router(&pick(step, "router")?),
       | "withDeploy" => {
-        let deployment = world.deployment(&state.given);
-        match catch_unwind(AssertUnwindSafe(|| props.clone().with_deploy(&deployment))) {
-          | Ok(layered) => {
-            props = layered;
-            "withDeploy"
-          },
-          | Err(_) => "thrown",
-        }
+        let given: ModelDeployment = pick(step, "deploy")?;
+        self.layer(&self.world.deployment(&given));
       },
       | "parseSection" => {
-        let observed = parse(&state.given);
-        if observed != state.parsed {
-          return Err(format!(
-            "{run} step {index} {}: the model parses {:?}, the deployer {observed:?}",
-            state.action, state.parsed
-          ));
-        }
-        "parse"
+        let name: String = pick(step, "section")?;
+        self.parse(written_section(&name));
       },
       | "spawnAt" => {
-        let name = state.action.trim_start_matches("spawnAt(\"").trim_end_matches("\")");
-        let observed = spawn(&props, name, state.props.router.kind != "none");
-        let expected = expected_spawn(&state.created);
-        if observed != expected {
-          return Err(format!(
-            "{run} step {index} {}: the model makes {expected:?}, the system {observed:?}",
-            state.action
-          ));
-        }
-        "spawnAt"
+        let name: String = pick(step, "name")?;
+        self.spawn_at(&name);
       },
-      | other => panic!("unknown action {other}"),
-    };
-    if last != state.last {
-      return Err(format!(
-        "{run} step {index} {}: the model ends in {}, the recipe in {last}",
-        state.action, state.last
-      ));
+      | "bugSpawnCodeFirst" => self.spawn_at("config"),
+      | "bugParseFromKeptSection" => self.parse(written_section("partialResizer")),
+      | "bugParseTakesDefaultOfBoth" => self.parse(written_section("both")),
+      | other => match mutant_deployment(other) {
+        | Some(deployment) => self.layer(&deployment),
+        | None => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+      },
     }
-    let expected = world.deployment(&state.props);
-    let observed = props.deploy();
-    if observed != expected {
-      return Err(format!(
-        "{run} step {index} {}: the model holds {expected:?}, the recipe {observed:?}",
-        state.action
-      ));
-    }
+    Ok(())
   }
-  Ok(())
-}
 
-/// `withRouter(r)`: the recipe's router becomes `r` whole.
-fn with_router(props: Props, world: &World, router: &ModelRouter) -> Props {
-  match world.router(router) {
-    | DeployedRouter::PoolConfig(pool) => props.with_router(pool),
-    | DeployedRouter::GroupConfig(group) => props.with_group_router(group),
-    | DeployedRouter::FromConfig(from_config) => props.with_from_config(from_config),
-    | other => panic!("the runs give withRouter a pool, a group or FromConfig, not {other:?}"),
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    Ok(Side::Real(Box::new(Real {
+      world: Rc::clone(&self.world),
+      deploy: self.props.deploy(),
+      last: self.last,
+      spawned: self.spawned,
+      parsed: self.parsed,
+      seen: Rc::clone(&self.seen),
+    })))
   }
 }
 
-/// The runs of a fixture, by name: the fixture is a record of runs.
-fn traces(fixture: &str) -> Traces {
-  let itf::Value::Record(runs) = itf::from_str::<itf::Value>(fixture).expect("decode the deploy fallback traces")
-  else {
-    panic!("the fixture is a record of runs");
+impl State<DeployFallback> for Side {
+  fn from_driver(driver: &DeployFallback) -> ReplayResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for DeployFallback {
+  type State = Side;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+/// Replays the walks that take the steps of the action `step`.
+fn replay(step: &str, size: (usize, usize), mode: ReplayMode) -> Seen {
+  let seen = Rc::<RefCell<Seen>>::default();
+  let driver = DeployFallback::new(Rc::clone(&seen));
+  let config = Config {
+    test_name: format!("{MAIN}::{step}"),
+    gen_config: RunConfig {
+      spec: SPEC.to_string(),
+      main: Some(MAIN.to_string()),
+      init: None,
+      step: Some(step.to_string()),
+      max_samples: Some(size.0),
+      max_steps: Some(size.1),
+      seed: "0x2501".to_string(),
+    },
   };
-  runs
+  if mode == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  }
+  .unwrap_or_else(|error| panic!("{step} stopped the replay: {error:#}"));
+  let seen = seen.take();
+  assert_eq!(seen.steps, size.0 * (size.1 + 1), "{step}: every step of every walk is replayed");
+  seen
+}
+
+fn mode_of_the_run() -> ReplayMode {
+  ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE")
+}
+
+fn assert_matches_the_model(mode: ReplayMode) {
+  let seen = replay("step", WALKS, mode);
+  assert!(seen.found.is_empty(), "the recipe, the deployer or a system left the model: {:#?}", seen.found);
+  assert_eq!(seen.calls.len(), 6, "every way in which a call ends: {:?}", seen.calls);
+  for spawned in [Spawned::Refused, Spawned::Plain, Spawned::Routees(4), Spawned::Routees(6), Spawned::Routees(12)] {
+    assert!(seen.spawned.contains(&spawned), "no walk made {spawned:?}: {:?}", seen.spawned);
+  }
+  let joining = |first, second| ModelScope::JoiningScope(Parts { first, second });
+  for given in [ModelScope::NoScopeGiven, ModelScope::LocalScope, ModelScope::YieldingScope, joining(true, false)] {
+    for before_given in [false, true] {
+      let layered =
+        |pair: &(ModelScope, ModelScope)| pair.0 == given && (pair.1 != ModelScope::NoScopeGiven) == before_given;
+      assert!(seen.scopes.iter().any(layered), "no walk layered {given:?}, a scope before: {before_given}");
+    }
+  }
+  let joined = (joining(true, false), joining(false, true));
+  assert!(seen.scopes.contains(&joined), "no walk joined two scopes: {:?}", seen.scopes);
+}
+
+/// The walks of a broken model leave the recipe, the deployer or the system after `action` alone, and in `field`
+/// alone. `difference` has the values of the model and the system.
+fn assert_rejects(mode: ReplayMode, step: &str, action: &str, field: &str, differences: &[(&str, &str)]) {
+  let found: Vec<_> = replay(step, BROKEN_WALKS, mode)
+    .found
+    .into_iter()
+    .map(|found| (found.action, found.field, found.model, found.system))
+    .collect();
+  let expected: Vec<_> = differences
     .iter()
-    .map(|(run, states)| (run.clone(), decode_value::<Vec<State>>(states.clone()).expect("decode a run")))
-    .collect()
+    .map(|(model, system)| (action.to_owned(), field, (*model).to_owned(), (*system).to_owned()))
+    .collect();
+  assert_eq!(found, expected, "{step}: the action, the field, and its values in the model and the system");
+}
+
+/// The code wins over the section of `/config` at the spawn, and makes its twelve routees.
+fn rejects_code_beats_section(mode: ReplayMode) {
+  assert_rejects(mode, "bugStepCodeBeatsSection", "bugSpawnCodeFirst", "created", &[("Routees(12)", "Routees(4)")]);
+}
+
+/// A deployment that names no dispatcher empties the one of the recipe.
+fn rejects_empty_name_overrides(mode: ReplayMode) {
+  assert_rejects(
+    mode,
+    "bugStepEmptyNameOverrides",
+    "bugWithDeployEmptyOverrides",
+    "dispatcher",
+    &[("NotGiven", "Given(\"deploy-dispatcher\")")],
+  );
+}
+
+/// The `resizer` of the deployment is taken whole, and the upper bound of the recipe is lost.
+fn rejects_nested_whole(mode: ReplayMode) {
+  assert_rejects(
+    mode,
+    "bugStepNestedWhole",
+    "bugWithDeployWholeObject",
+    "upperBound",
+    &[("Some(NotGiven)", "Some(Given(9))")],
+  );
+}
+
+/// A given scope is kept without being asked for its fallback.
+fn rejects_scope_not_asked(mode: ReplayMode) {
+  assert_rejects(
+    mode,
+    "bugStepScopeNotAsked",
+    "bugWithDeployScopeNotAsked",
+    "scope",
+    &[(
+      "Given(JoiningScope(Parts { first: true, second: false }))",
+      "Given(JoiningScope(Parts { first: true, second: true }))",
+    )],
+  );
+}
+
+/// The router of a user is built from the section that the deployment keeps, with `resizer.enabled` off.
+fn rejects_factory_sees_kept(mode: ReplayMode) {
+  assert_rejects(
+    mode,
+    "bugStepFactorySeesKept",
+    "bugParseFromKeptSection",
+    "parsed",
+    &[(
+      "Parsed { resizer: Default, factory_sees_enabled: false, kept_enabled: Off }",
+      "Parsed { resizer: Default, factory_sees_enabled: true, kept_enabled: Off }",
+    )],
+  );
+}
+
+/// A section that enables both resizers gets the default one.
+fn rejects_both_enabled_not_refused(mode: ReplayMode) {
+  assert_rejects(
+    mode,
+    "bugStepBothEnabledNotRefused",
+    "bugParseTakesDefaultOfBoth",
+    "parsed",
+    &[(
+      "Parsed { resizer: Default, factory_sees_enabled: true, kept_enabled: Off }",
+      "Parsed { resizer: BothRefused, factory_sees_enabled: true, kept_enabled: Off }",
+    )],
+  );
 }
 
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay() {
-  for (run, states) in traces(include_str!("deploy_fallback_traces.json")) {
-    if let Err(difference) = difference(&run, &states) {
-      panic!("{difference}");
-    }
-  }
+  assert_matches_the_model(mode_of_the_run());
 }
 
-// Negative control: in the mutant, the code deployment wins over the section
-// of `/config` at the spawn and makes `RoundRobinPool(12)`; the system makes the
-// section's four routees.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay_rejects_the_code_beats_section_mutant() {
-  let traces = traces(include_str!("deploy_fallback_code_beats_section_traces.json"));
-  let (run, states) = traces.iter().next().expect("one run");
-  let found = difference(run, states).err();
-  assert_eq!(
-    found.as_deref(),
-    Some(
-      "overridableInConfigEvenWithExplicitDeploymentTest step 3 spawnAt(\"config\"): the model makes Routees(12), the \
-       system Routees(4)"
-    )
-  );
+  rejects_code_beats_section(mode_of_the_run());
 }
 
-/// The step, the model's value and the system's value of a departure.
-fn parts<'a>(found: &'a str, separator: &str) -> (&'a str, &'a str) {
-  found.split_once(separator).unwrap_or_else(|| panic!("a departure names both sides: {found}"))
-}
-
-// Negative control: in the mutant, a deployment that names no dispatcher
-// empties the props' dispatcher; the recipe keeps it.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay_rejects_the_empty_name_overrides_mutant() {
-  let traces = traces(include_str!("deploy_fallback_empty_name_overrides_traces.json"));
-  let (run, states) = traces.iter().next().expect("one run");
-  let Err(found) = difference(run, states) else {
-    panic!("the mutant departs from the recipe");
-  };
-  let (model, recipe) = parts(&found, ", the recipe ");
-  assert!(model.starts_with("consecutiveNamesTest step 2 withDeploy(mailboxDeployment): the model holds"), "{found}");
-  assert!(model.contains("dispatcher: NotGiven"), "{found}");
-  assert!(recipe.contains("dispatcher: Given(\"deploy-dispatcher\")"), "{found}");
+  rejects_empty_name_overrides(mode_of_the_run());
 }
 
-// Negative control: in the mutant, the upper `resizer` object is taken whole,
-// so the lower `upper-bound = 9` is lost; the recipe keeps it.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay_rejects_the_nested_whole_mutant() {
-  let traces = traces(include_str!("deploy_fallback_nested_whole_traces.json"));
-  let (run, states) = traces.iter().next().expect("one run");
-  let Err(found) = difference(run, states) else {
-    panic!("the mutant departs from the recipe");
-  };
-  let (model, recipe) = parts(&found, ", the recipe ");
-  assert!(
-    model.starts_with("resizerObjectsLayerKeyByKeyTest step 2 withDeploy(lower2Deployment): the model holds"),
-    "{found}"
-  );
-  assert!(model.contains("upper_bound: NotGiven"), "{found}");
-  assert!(recipe.contains("upper_bound: Given(9)"), "{found}");
+  rejects_nested_whole(mode_of_the_run());
 }
 
-// Negative control: in the mutant, a user's router is built from the kept
-// section and sees `resizer.enabled` off for a section that writes part of
-// `resizer`; the deployer gives it on.
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn deploy_fallback_replay_rejects_the_scope_not_asked_mutant() {
+  rejects_scope_not_asked(mode_of_the_run());
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay_rejects_the_factory_sees_kept_mutant() {
-  let traces = traces(include_str!("deploy_fallback_factory_sees_kept_traces.json"));
-  let (run, states) = traces.iter().next().expect("one run");
-  let Err(found) = difference(run, states) else {
-    panic!("the mutant departs from the deployer");
-  };
-  let (model, deployer) = parts(&found, ", the deployer ");
-  assert!(
-    model.starts_with("resizerSelectionTest step 2 parseSection(\"partialResizer\"): the model parses"),
-    "{found}"
-  );
-  assert!(model.contains("factory_sees_enabled: false"), "{found}");
-  assert!(deployer.contains("factory_sees_enabled: true"), "{found}");
+  rejects_factory_sees_kept(mode_of_the_run());
 }
 
-// Negative control: in the mutant, a section enabling both `resizer` and
-// `optimal-size-exploring-resizer` takes the default one; the deployer refuses
-// it (`Resizer.scala:80-90`).
 #[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn deploy_fallback_replay_rejects_the_both_enabled_not_refused_mutant() {
-  let traces = traces(include_str!("deploy_fallback_both_enabled_not_refused_traces.json"));
-  let (run, states) = traces.iter().next().expect("one run");
-  let Err(found) = difference(run, states) else {
-    panic!("the mutant departs from the deployer");
-  };
-  let (model, deployer) = parts(&found, ", the deployer ");
-  assert!(model.starts_with("resizerSelectionTest step 6 parseSection(\"both\"): the model parses"), "{found}");
-  assert!(model.contains("resizer: \"default\""), "{found}");
-  assert!(deployer.contains("resizer: \"refused\""), "{found}");
+  rejects_both_enabled_not_refused(mode_of_the_run());
+}
+
+#[test]
+fn deploy_fallback_cached_replay() {
+  assert_matches_the_model(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_code_beats_section_mutant() {
+  rejects_code_beats_section(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_empty_name_overrides_mutant() {
+  rejects_empty_name_overrides(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_nested_whole_mutant() {
+  rejects_nested_whole(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_scope_not_asked_mutant() {
+  rejects_scope_not_asked(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_factory_sees_kept_mutant() {
+  rejects_factory_sees_kept(ReplayMode::Cache);
+}
+
+#[test]
+fn deploy_fallback_cached_replay_rejects_the_both_enabled_not_refused_mutant() {
+  rejects_both_enabled_not_refused(ReplayMode::Cache);
 }

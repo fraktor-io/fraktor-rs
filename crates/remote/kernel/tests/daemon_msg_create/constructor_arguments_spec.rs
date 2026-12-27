@@ -26,7 +26,8 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     deploy::{
-      Deploy, DeployedRouter, DeploymentSection, DeploymentValue, GroupKind, NumberOfInstances, RouterSelection, Scope,
+      Deploy, DeployedRouter, DeploymentSection, DeploymentValue, GroupKind, LocalScope, NumberOfInstances,
+      RouterSelection,
     },
     Props,
   },
@@ -115,7 +116,7 @@ fn daemon_msg_create_with_deploy_and_router() {
       path: String::from("path1"),
       section: section("1"),
       router,
-      scope: DeploySetting::Given(Scope::Local),
+      scope: LocalScope.into(),
       dispatcher: DeploySetting::Given(String::from("mydispatcher")),
       ..Deploy::default()
     };
@@ -123,7 +124,7 @@ fn daemon_msg_create_with_deploy_and_router() {
       path: String::from("path2"),
       section: section("2"),
       router: DeployedRouter::FromConfig(FromConfig::default()),
-      scope: DeploySetting::Given(Scope::Local),
+      scope: LocalScope.into(),
       ..Deploy::default()
     };
     let props = props(&node, MY_ACTOR, vec![]).with_deploy(&first);
@@ -186,7 +187,7 @@ fn daemon_msg_create_replaces_the_deployment_of_the_factory() {
     let deploy = Deploy {
       path: String::from("receiver"),
       section: section("receiver"),
-      scope: DeploySetting::Given(Scope::Local),
+      scope: LocalScope.into(),
       ..Deploy::default()
     };
     let props = Props::new(|| EmptyActor)

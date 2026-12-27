@@ -22,7 +22,7 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    deploy::{Deploy, Scope},
+    deploy::{Deploy, LocalScope},
     dispatch_settings::{MailboxRequirement, MailboxSemantics},
     scheduler::Cancellable,
     supervision::ActorError,
@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility;
 
 use super::{
@@ -89,7 +89,7 @@ where
       tasks: Vec::new(),
     })
     .with_dispatcher(INTERNAL_DISPATCHER_ID)
-    .with_deploy(&Deploy { scope: DeploySetting::Given(Scope::Local), ..Deploy::default() })
+    .with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() })
   }
 
   fn change_watch(

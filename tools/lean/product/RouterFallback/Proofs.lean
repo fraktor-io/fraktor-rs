@@ -5,7 +5,7 @@ import RouterFallback.Spec
 (`crates/actor/kernel-domain/src/routing/`, #1358), against the Spec translated from
 `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
-| `deploy_fallback.qnt`                                   | theorem                                         |
+| `deploy_fallback_contract.qnt`                          | theorem                                         |
 |---------------------------------------------------------|-------------------------------------------------|
 | `verdict`                                               | `decide_refines`                                |
 | `isPool`                                                | `is_pool_refines`                               |

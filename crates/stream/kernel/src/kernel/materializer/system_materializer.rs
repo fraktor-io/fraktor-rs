@@ -24,7 +24,7 @@ use fraktor_actor_kernel::{
     actor::{
       actor_ref::ActorRef,
       actor_system::WeakActorSystem,
-      deploy::{Deploy, Scope},
+      deploy::{Deploy, LocalScope},
       extension::{Extension, ExtensionError},
       ClassicActorSystemProvider, Props,
     },
@@ -97,7 +97,7 @@ impl SystemMaterializer {
   }
 
   fn guardian_props(default_attributes: Attributes, system_materializer: Option<Arc<MaterializerPromise>>) -> Props {
-    let local_deploy = Deploy { scope: Scope::Local.into(), ..Deploy::default() };
+    let local_deploy = Deploy { scope: LocalScope.into(), ..Deploy::default() };
     Props::new(move || MaterializerGuardian::new(default_attributes.clone(), system_materializer.clone()))
       .with_dispatcher(INTERNAL_DISPATCHER_ID)
       .with_deploy(&local_deploy)

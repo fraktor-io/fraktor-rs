@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_selection::ActorSelectionMessage,
-    deploy::{DefaultResizer, Scope},
+    deploy::{DefaultResizer, LocalScope},
     error::{ActorInitializationError, ActorKilledError, InvalidActorNameError, InvalidMessageError},
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
@@ -223,7 +223,7 @@ impl ArterySerializationSetup {
       types.register::<ThrowableNotSerializableException>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
-      types.register::<Scope>("org.apache.pekko.actor.LocalScope$"),
+      types.register::<LocalScope>("org.apache.pekko.actor.LocalScope$"),
       types.register::<Config>("com.typesafe.config.Config"),
       types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
       types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),

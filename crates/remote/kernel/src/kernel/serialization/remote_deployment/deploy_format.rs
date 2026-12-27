@@ -21,7 +21,7 @@ use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    deploy::{Deploy, DeployedRouter, DeploymentSection, Scope},
+    deploy::{Deploy, DeployedRouter, DeploymentSection, LocalScope},
     Props,
   },
   message::Message,
@@ -56,7 +56,7 @@ impl<'a> DeployFormat<'a> {
   pub(super) fn encode(&self, deploy: &Deploy) -> Result<Vec<u8>, SerializationError> {
     let config = self.payloads.serialize(&Message::new(SectionFormat::to_config(&deploy.section)?))?;
     let router = Self::router_message(&deploy.router)?.map(|router| self.payloads.serialize(&router)).transpose()?;
-    let scope = deploy.scope.given().map(|scope| self.payloads.serialize(&Message::new(*scope))).transpose()?;
+    let scope = deploy.scope.given().map(|scope| self.payloads.serialize(&scope.to_message())).transpose()?;
     let id = |serialized: &SerializedMessage| i64::from(serialized.serializer_id().value()) as u64;
 
     let mut writer = ProtoWriter::new();
@@ -132,8 +132,8 @@ impl<'a> DeployFormat<'a> {
       },
       | None => DeployedRouter::NoRouter,
     };
-    let scope = match Self::decode_part::<Scope>(&fields, [4, 6, 7], Self::SCOPE, serialization, cx)? {
-      | Some(scope) => DeploySetting::Given(Self::cast::<Scope>(&scope, Self::SCOPE)?),
+    let scope = match Self::decode_part::<LocalScope>(&fields, [4, 6, 7], Self::SCOPE, serialization, cx)? {
+      | Some(scope) => Self::cast::<LocalScope>(&scope, Self::SCOPE)?.into(),
       | None => DeploySetting::NotGiven,
     };
     Ok(Deploy {

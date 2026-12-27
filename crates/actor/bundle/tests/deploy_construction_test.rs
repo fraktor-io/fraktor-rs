@@ -23,7 +23,7 @@ use core::time::Duration;
 
 use fraktor_actor as _;
 use fraktor_actor_kernel::kernel::actor::{
-  deploy::{Deploy, DeploymentSection, ResizerSection, RouterSelection, Scope},
+  deploy::{Deploy, DeploymentSection, LocalScope, ResizerSection, RouterSelection},
   Props,
 };
 
@@ -36,7 +36,7 @@ fn a_deployment_is_built_with_into_and_default() {
       within: Duration::from_secs(9).into(),
       ..DeploymentSection::empty()
     },
-    scope: Scope::Local.into(),
+    scope: LocalScope.into(),
     dispatcher: "my-dispatcher".into(),
     ..Deploy::default()
   };
@@ -44,7 +44,7 @@ fn a_deployment_is_built_with_into_and_default() {
   let props = Props::empty().with_deploy(&deploy);
   let layered = props.deploy();
 
-  assert_eq!(layered.scope.given(), Some(&Scope::Local));
+  assert_eq!(layered.scope, LocalScope.into());
   assert_eq!(layered.dispatcher.given().map(String::as_str), Some("my-dispatcher"));
   assert_eq!(layered.mailbox.given(), None, "NoMailboxGiven");
   assert_eq!(layered.section.within.given(), Some(&Duration::from_secs(9)));
