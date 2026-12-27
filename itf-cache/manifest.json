@@ -8848,6 +8848,86 @@
       "qnt_closure_hash": "68c9fe8e782d479d9d54484339a3a5b0261f79b58de4d4a41ad3636e564bc882",
       "itf_json_hash": "5e3db40cee9b2a8ac6336ea5b946a870388bbea07bfdb7b603b24d7f44667972"
     },
+    "durable_state_behavior_test_kit_contract/clearTest": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/clearTest.itf.json",
+      "kind": "test",
+      "test": "clearTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "f866e75462f549c4c1784bbbf4ebfabe46b28eb7249eba6a20949f126c7dee86"
+    },
+    "durable_state_behavior_test_kit_contract/commandTest": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/commandTest.itf.json",
+      "kind": "test",
+      "test": "commandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "7299e00583a6245b023802cd24c1d870467fd060fd87cdfe6a6a00a894c80bf5"
+    },
+    "durable_state_behavior_test_kit_contract/createAgainTest": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/createAgainTest.itf.json",
+      "kind": "test",
+      "test": "createAgainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "0c890a5478ea9371b9cf78365a89ef24dc8cfcab1ef543a90176187c615144cd"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugClearKeepsTheState": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugClearKeepsTheState.itf.json",
+      "kind": "test",
+      "test": "clearTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "432cc2d249cf09c8ac6abed34570ed4bc91b1ce68d2faf62c2196db33ff9d42b"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugNewKitKeepsTheStore": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugNewKitKeepsTheStore.itf.json",
+      "kind": "test",
+      "test": "createAgainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "1237e4e9a583a729d99e2a0ffeebea9973ccc339b096fa2e77ee216e82f2266f"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugRestartForgets": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugRestartForgets.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "1f32deb389cc0ce1ae1588b684198d88681b5b944730f2e9df8643f9c03edcfc"
+    },
+    "durable_state_behavior_test_kit_contract/mutant/BugStateBeforeTheWrite": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/mutant/BugStateBeforeTheWrite.itf.json",
+      "kind": "test",
+      "test": "commandTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "717f83ba753f30f1f35c37b0555816cd8c1bd7646434fe0ba5e61921e21b2907"
+    },
+    "durable_state_behavior_test_kit_contract/restartTest": {
+      "spec": "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt",
+      "trace": "itf-cache/traces/durable_state_behavior_test_kit_contract/restartTest.itf.json",
+      "kind": "test",
+      "test": "restartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "f38e8f2ee9f41bf7e786798a2f3dfdce437c1b84b3499a43a61d03b9da1fa2ff",
+      "itf_json_hash": "10505d25f39bf7967465963212ed74c0242e98971f5319b84840726234ffe14f"
+    },
     "durable_state_user_stash_overflow_contract/dropTest": {
       "spec": "crates/persistence-typed/kernel/specs/interface/durable_state_user_stash_overflow_contract.qnt",
       "trace": "itf-cache/traces/durable_state_user_stash_overflow_contract/dropTest.itf.json",

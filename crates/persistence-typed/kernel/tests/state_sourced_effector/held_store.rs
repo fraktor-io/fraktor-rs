@@ -145,7 +145,7 @@ pub(crate) fn value_of(record: &DurableStateRecord) -> u64 {
   String::from_utf8_lossy(&record.payload).parse().expect("a total")
 }
 
-fn now<T>(future: impl Future<Output = T>) -> T {
+pub(crate) fn now<T>(future: impl Future<Output = T>) -> T {
   match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
     | Poll::Ready(output) => output,
     | Poll::Pending => panic!("the memory answers at once"),
