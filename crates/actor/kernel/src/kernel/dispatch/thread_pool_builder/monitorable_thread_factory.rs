@@ -22,9 +22,10 @@ use alloc::string::String;
 
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory, ThreadSpawner};
-use portable_atomic::{AtomicU8, AtomicUsize, Ordering};
+use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory, ThreadNumbers, ThreadSpawner};
+use portable_atomic::AtomicU8;
 
+use super::system_thread_numbers::SystemThreadNumbers;
 use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::event::EventStreamBus;
@@ -115,8 +116,7 @@ pub struct MonitorableThreadFactory {
   name: String,
   /// Starts the threads. `None` on a platform without threads.
   threads: Option<Arc<dyn ThreadSpawner>>,
-  /// The last number that a thread took.
-  counter: Arc<AtomicUsize>,
+  counter: SystemThreadNumbers,
   /// Logs an uncaught failure of a thread's task when the platform can catch
   /// panics.
   uncaught: Option<ThreadFailureHandler>,
@@ -125,7 +125,7 @@ pub struct MonitorableThreadFactory {
 impl MonitorableThreadFactory {
   /// Creates a factory called `name` with a counter of its own.
   pub(crate) fn new(name: &str, threads: Option<Arc<dyn ThreadSpawner>>) -> Self {
-    Self { name: String::from(name), threads, counter: Arc::new(AtomicUsize::new(0)), uncaught: None }
+    Self { name: String::from(name), threads, counter: SystemThreadNumbers::new(), uncaught: None }
   }
 
   /// Attaches the system's uncaught failure handler to the factory and to every
@@ -173,6 +173,11 @@ impl MonitorableThreadFactory {
     Self { name: String::from(name), ..self.clone() }
   }
 
+  /// Returns the counter, for the executors of the system.
+  pub(crate) fn numbers(&self) -> &SystemThreadNumbers {
+    &self.counter
+  }
+
   /// Returns whether the platform has threads.
   pub(crate) fn has_threads(&self) -> bool {
     self.threads.is_some()
@@ -181,7 +186,7 @@ impl MonitorableThreadFactory {
 
 impl ThreadFactory for MonitorableThreadFactory {
   fn new_thread(&self, task: Box<dyn FnOnce() + Send>) -> NewThread {
-    let number = self.counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+    let number = self.counter.next_number();
     let threads = self.threads.clone();
     let uncaught = self.uncaught.clone();
     NewThread::new(format!("{}-{number}", self.name), move |name| match threads {

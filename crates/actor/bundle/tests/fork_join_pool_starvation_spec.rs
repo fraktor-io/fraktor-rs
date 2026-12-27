@@ -152,9 +152,12 @@ impl Actor for InnocentActor {
   }
 }
 
-/// The names of the threads of the dispatcher's pool.
-fn pool_threads() -> BTreeSet<String> {
-  (1..=2).map(|thread| format!("ForkJoinPoolStarvationSpec-{DISPATCHER}-{thread}")).collect()
+/// Checks that everything ran on the two threads of the dispatcher's pool. Their
+/// numbers depend on the other threads of the system.
+fn assert_only_pool_threads(threads: &Threads) {
+  let names = threads.names();
+  let prefix = format!("ForkJoinPoolStarvationSpec-{DISPATCHER}-");
+  assert!(names.len() == 2 && names.iter().all(|name| name.starts_with(&prefix)), "other threads ran: {names:?}");
 }
 
 /// A system whose two busy actors hold both threads of the dispatcher.
@@ -178,7 +181,7 @@ fn busy_kit() -> (TestKit, Arc<Threads>) {
   let own_threads: BTreeSet<_> = started.iter().map(|report| &report.thread).collect();
   assert_eq!(own_threads.len(), 2, "timed out: the second thread did not wake, and one ran both actors: {started:?}");
   assert!(started.iter().all(|report| report.both_in_time), "timed out: the second thread woke late: {started:?}");
-  assert_eq!(threads.names(), pool_threads());
+  assert_only_pool_threads(&threads);
   (kit, threads)
 }
 
@@ -195,7 +198,7 @@ fn not_starve_tasks_arriving_from_external_dispatchers_under_high_internal_traff
     innocent.tell("ping", test_actor.clone());
     kit.expect_msg(&"All fine");
   }
-  assert_eq!(threads.names(), pool_threads());
+  assert_only_pool_threads(&threads);
 }
 
 // Not in the original. A task handed to the dispatcher itself waits in the
@@ -215,5 +218,5 @@ fn not_starve_tasks_handed_to_the_dispatcher_under_high_internal_traffic() {
     }));
     assert_eq!(received.recv_timeout(limit()), Ok(iteration), "the busy actors starve the task");
   }
-  assert_eq!(threads.names(), pool_threads());
+  assert_only_pool_threads(&threads);
 }

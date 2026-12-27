@@ -390,6 +390,18 @@ impl Dispatchers {
     &self.executors
   }
 
+  /// Returns the table whose executors are made by what `change` makes of each
+  /// factory.
+  pub(crate) fn map_factories(
+    mut self,
+    change: impl Fn(Arc<dyn DispatcherExecutorFactory>) -> Arc<dyn DispatcherExecutorFactory>,
+  ) -> Self {
+    for registration in &mut self.executors {
+      registration.factory = change(Arc::clone(&registration.factory));
+    }
+    self
+  }
+
   /// Returns the table with only the default dispatcher.
   pub fn with_defaults() -> Self {
     Self::new(Vec::new())

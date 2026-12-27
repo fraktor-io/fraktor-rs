@@ -21,6 +21,7 @@ use std::{io, num::NonZeroUsize, time::Duration};
 use fraktor_actor_port::Runnable;
 
 use super::{Next, SubmitOutcome, ThreadPoolState};
+use crate::thread_numbers::OwnThreadNumbers;
 use crate::thread_pool::ThreadPoolConfig;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(7);
@@ -29,12 +30,13 @@ const KEEP_ALIVE: Duration = Duration::from_secs(7);
 fn new_state(core: usize, core_timeout: bool) -> ThreadPoolState {
   ThreadPoolState::new(
     ThreadPoolConfig::new(core).with_keep_alive_time(KEEP_ALIVE).with_allow_core_timeout(core_timeout),
+    OwnThreadNumbers::shared(),
   )
 }
 
 /// Hands over a task for which the pool starts a thread, which begins it.
 /// Returns the number of the thread.
-fn grow(state: &mut ThreadPoolState) -> u64 {
+fn grow(state: &mut ThreadPoolState) -> usize {
   let mut started = None;
   let start = |number| {
     started = Some(number);
@@ -55,7 +57,7 @@ fn queue_up(state: &mut ThreadPoolState) {
 }
 
 /// An operating system that starts no thread.
-fn refuse(_: u64) -> io::Result<()> {
+fn refuse(_: usize) -> io::Result<()> {
   Err(io::Error::other("no thread is left"))
 }
 
@@ -155,7 +157,7 @@ fn bounded_queue_grows_to_max_pool_size_then_runs_on_caller_and_rejects_after_sh
     .with_task_queue_size(NonZeroUsize::new(1))
     .with_keep_alive_time(KEEP_ALIVE)
     .with_allow_core_timeout(false);
-  let mut state = ThreadPoolState::new(config);
+  let mut state = ThreadPoolState::new(config, OwnThreadNumbers::shared());
 
   // Task 1 starts the core thread.
   assert_eq!(grow(&mut state), 1);

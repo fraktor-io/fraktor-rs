@@ -21,6 +21,7 @@ use std::{fmt, sync::Arc};
 
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings},
+  thread::ThreadNumbers,
   DispatcherExecutor, DispatcherExecutorFactory,
 };
 
@@ -29,7 +30,8 @@ use super::{
   fair_distribution_hash_cache::FairDistributionHashCache, queue_selector::QueueSelector,
   rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
 };
-use crate::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
+use crate::thread_numbers::{NumberedExecutors, NumberedFactory, OwnThreadNumbers};
+use crate::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutor};
 
 type QueueSelectorFactoryFn = Arc<dyn Fn() -> Arc<dyn QueueSelector> + Send + Sync>;
 type RejectionHandlerFactoryFn = Arc<dyn Fn() -> Arc<dyn RejectionHandler> + Send + Sync>;
@@ -101,8 +103,22 @@ impl AffinityPoolExecutorFactory {
   pub const fn config(&self) -> AffinityPoolConfig {
     self.config
   }
+}
 
-  fn build(&self, name: &str, config: AffinityPoolConfig) -> AffinityPoolExecutor {
+impl NumberedExecutors for AffinityPoolExecutorFactory {
+  fn make(
+    &self,
+    name: &str,
+    settings: Option<&ExecutorSettings>,
+    numbers: Arc<dyn ThreadNumbers>,
+  ) -> Box<dyn DispatcherExecutor> {
+    let config = match settings {
+      | None => self.config,
+      | Some(settings) if settings.executor.is_some_and(|named| named != ExecutorKind::AffinityPool) => {
+        return ForkJoinExecutorFactory::default_dispatcher().make(name, Some(settings), numbers);
+      },
+      | Some(settings) => self.config.with_settings(settings),
+    };
     let selector = match &self.queue_selector_factory {
       | Some(factory) => factory(),
       | None => Arc::new(FairDistributionHashCache::new(config.fair_work_distribution_threshold())),
@@ -111,23 +127,24 @@ impl AffinityPoolExecutorFactory {
       | Some(factory) => factory(),
       | None => Arc::new(ThrowOnOverflowRejectionHandler::new()),
     };
-    AffinityPoolExecutor::with_handlers(name, config, selector, handler)
+    Box::new(AffinityPoolExecutor::numbered(name, config, selector, handler, numbers))
   }
 }
 
 impl DispatcherExecutorFactory for AffinityPoolExecutorFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(self.build(name, self.config))
+    self.make(name, None, OwnThreadNumbers::shared())
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    if settings.executor.is_some_and(|named| named != ExecutorKind::AffinityPool) {
-      return ForkJoinExecutorFactory::default_dispatcher().create_with_settings(name, settings);
-    }
-    Box::new(self.build(name, self.config.with_settings(settings)))
+    self.make(name, Some(settings), OwnThreadNumbers::shared())
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(ThreadPoolExecutor::new(name, ThreadPoolConfig::new(1).with_allow_core_timeout(false)))
+    Box::new(ThreadPoolExecutor::pinned(name, OwnThreadNumbers::shared()))
+  }
+
+  fn numbered_by(&self, numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>> {
+    Some(Box::new(NumberedFactory::new(self.clone(), numbers)))
   }
 }

@@ -356,6 +356,7 @@ mod system_end_wait_test;
 mod system_reentry_test;
 mod system_start;
 mod system_termination_test;
+mod system_thread_numbers_test;
 mod tail_chopping_spec;
 mod temp_selection_reply_test;
 mod ticket669_spec;

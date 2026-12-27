@@ -20,14 +20,14 @@ use std::{
   io,
   panic::{self, AssertUnwindSafe},
   sync::{
-    atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
     Arc, Condvar, Mutex, MutexGuard, PoisonError,
   },
   thread::{self, Thread},
   time::{Duration, Instant},
 };
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution, Runnable};
 
 use super::{
   affinity_pool_config::AffinityPoolConfig, fair_distribution_hash_cache::FairDistributionHashCache,
@@ -35,6 +35,7 @@ use super::{
   rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
   worker_queue::WorkerQueue,
 };
+use crate::thread_numbers::OwnThreadNumbers;
 
 #[cfg(test)]
 #[path = "affinity_pool_executor_test.rs"]
@@ -46,7 +47,8 @@ mod tests;
 /// Mirrors Apache Pekko v2.0.0's `org.apache.pekko.dispatch.affinity.AffinityPool`
 /// (`AffinityPool.scala:112-308`, `reference.conf:402-472`):
 ///
-/// - Eagerly starts `parallelism` worker threads named `<name>-<n>` (counting from 1).
+/// - Eagerly starts `parallelism` worker threads named `<name>-<n>`, numbered as those of a
+///   [`ThreadPoolExecutor`](crate::thread_pool::ThreadPoolExecutor) are.
 /// - Routes each submitted task via a [`QueueSelector`] (defaulting to
 ///   [`FairDistributionHashCache`]) into the selected worker's bounded queue of capacity
 ///   `task-queue-size`.
@@ -77,7 +79,7 @@ struct Shared {
   parallelism: usize,
   idle_cpu_level: u8,
   pool_state: AtomicU8,
-  started_threads: AtomicU64,
+  numbers: Arc<dyn ThreadNumbers>,
   slots: Vec<WorkerSlot>,
   queue_selector: Arc<dyn QueueSelector>,
   rejection_handler: Arc<dyn RejectionHandler>,
@@ -122,6 +124,18 @@ impl AffinityPoolExecutor {
     queue_selector: Arc<dyn QueueSelector>,
     rejection_handler: Arc<dyn RejectionHandler>,
   ) -> Self {
+    Self::numbered(name, config, queue_selector, rejection_handler, OwnThreadNumbers::shared())
+  }
+
+  /// As [`with_handlers`](Self::with_handlers), with threads that take their
+  /// numbers from `numbers`.
+  pub(crate) fn numbered(
+    name: &str,
+    config: AffinityPoolConfig,
+    queue_selector: Arc<dyn QueueSelector>,
+    rejection_handler: Arc<dyn RejectionHandler>,
+    numbers: Arc<dyn ThreadNumbers>,
+  ) -> Self {
     assert!(!name.contains('\0'), "the name of an affinity pool cannot contain a NUL byte: {name:?}");
     let parallelism = config.parallelism().get();
     let capacity = config.task_queue_size().get();
@@ -139,7 +153,7 @@ impl AffinityPoolExecutor {
       parallelism,
       idle_cpu_level: config.idle_cpu_level(),
       pool_state: AtomicU8::new(PoolState::Uninitialized as u8),
-      started_threads: AtomicU64::new(0),
+      numbers,
       slots,
       queue_selector,
       rejection_handler,
@@ -288,7 +302,7 @@ impl Shared {
   }
 
   fn spawn_worker(shared: &Arc<Self>, slot_index: usize, bookkeeping: &mut Bookkeeping) -> io::Result<()> {
-    let number = shared.started_threads.fetch_add(1, Ordering::Relaxed) + 1;
+    let number = shared.numbers.next_number();
     let pool = Arc::clone(shared);
     let slot = &shared.slots[slot_index];
     slot.interrupted.store(false, Ordering::Release);

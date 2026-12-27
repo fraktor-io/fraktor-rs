@@ -25,13 +25,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution};
 
 use super::{
   thread_pool_config::ThreadPoolConfig,
   thread_pool_state::{Next, SubmitOutcome, ThreadPoolState},
   worker_loop::{run_tasks, Task},
 };
+use crate::thread_numbers::OwnThreadNumbers;
 
 #[cfg(test)]
 #[path = "thread_pool_executor_test.rs"]
@@ -50,9 +51,10 @@ mod tests;
 ///   first in, first out.
 /// - A thread that stays idle for the keep-alive time ends. The threads of the core do so only
 ///   while the core may time out.
-/// - The threads are named `<name>-<n>`, counting from 1, as Pekko's `MonitorableThreadFactory`
-///   names them (`ThreadPoolBuilder.scala:251`). A dispatcher passes `<system name>-<dispatcher
-///   id>` as `name`.
+/// - The threads are named `<name>-<n>`, as Pekko's `MonitorableThreadFactory` names them
+///   (`ThreadPoolBuilder.scala:251`). A dispatcher passes `<system name>-<dispatcher id>` as `name`.
+///   The executors that a factory makes for an actor system count their threads together. A pool
+///   made with [`new`](Self::new) counts its own from 1.
 /// - A task that panics ends its thread, and the pool starts a new one in its place. The panic's
 ///   payload is dropped only after that, because its drop may wait for a task still queued.
 /// - After [`shutdown`](DispatcherExecutor::shutdown) the pool refuses new tasks, finishes the ones
@@ -83,9 +85,20 @@ impl ThreadPoolExecutor {
   /// Panics when `name` contains a NUL byte, which a thread's name cannot hold,
   /// and when the core of `config` may time out after a keep-alive time of zero.
   pub fn new(name: &str, config: ThreadPoolConfig) -> Self {
+    Self::numbered(name, config, OwnThreadNumbers::shared())
+  }
+
+  /// The pool of one thread for an actor of a pinned dispatcher
+  /// (`PinnedDispatcher.scala:41`).
+  pub(crate) fn pinned(name: &str, numbers: Arc<dyn ThreadNumbers>) -> Self {
+    Self::numbered(name, ThreadPoolConfig::pinned(), numbers)
+  }
+
+  /// As [`new`](Self::new), with threads that take their numbers from `numbers`.
+  pub(crate) fn numbered(name: &str, config: ThreadPoolConfig, numbers: Arc<dyn ThreadNumbers>) -> Self {
     assert!(!name.contains('\0'), "the name of a thread pool cannot contain a NUL byte: {name:?}");
     config.check();
-    let state = Mutex::new(ThreadPoolState::new(config));
+    let state = Mutex::new(ThreadPoolState::new(config, numbers));
     Self { shared: Arc::new(Shared { name: name.to_owned(), state, available: Condvar::new() }) }
   }
 }
@@ -144,7 +157,7 @@ impl Shared {
   }
 
   /// Starts the thread `number`, which waits for the lock that the caller holds.
-  fn start_thread(shared: &Arc<Self>, number: u64) -> io::Result<()> {
+  fn start_thread(shared: &Arc<Self>, number: usize) -> io::Result<()> {
     let worker = Arc::clone(shared);
     let work = move || run_tasks(worker.first(number), || worker.take(), || Self::replace(&worker));
     let started = thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work);
@@ -165,7 +178,7 @@ impl Shared {
   }
 
   /// Waits for the first task of the thread `number`.
-  fn first(&self, number: u64) -> Option<Task> {
+  fn first(&self, number: usize) -> Option<Task> {
     let mut state = self.lock();
     let next = state.begin(number);
     self.wait(state, next)

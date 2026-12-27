@@ -29,7 +29,7 @@ use std::{
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 
 use super::{ForkJoinConfig, ForkJoinExecutor, Shared};
-use crate::{tests::dilated, thread_pool::blocking};
+use crate::{tests::dilated, thread_numbers::OwnThreadNumbers, thread_pool::blocking};
 
 mod fork_join_handover_mbt_test;
 
@@ -290,7 +290,7 @@ fn every_task_of_concurrent_bursts_runs_once() {
 
 #[test]
 fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
-  let shared = Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::MIN)));
+  let shared = Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::MIN), OwnThreadNumbers::shared()));
   let (sent, received) = channel();
   let task = Runnable::new(move || sent.send(thread_name()).unwrap());
   shared.lock().go_on(0);
@@ -363,7 +363,8 @@ fn a_worker_that_wakes_only_to_find_nothing_does_not_fill_the_pool() {
 /// task always arrives behind the count. Only the worker 3 has a thread.
 #[test]
 fn a_task_that_arrives_behind_a_look_does_not_take_the_worker_of_another_one() {
-  let shared = Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::new(4).unwrap())));
+  let shared =
+    Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::new(4).unwrap()), OwnThreadNumbers::shared()));
   let (sent, received) = channel();
   let submit = |slot: usize, name: &'static str| {
     let sent = sent.clone();
