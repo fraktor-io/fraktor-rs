@@ -101,6 +101,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Ensures a subscription was obtained (waiting for `OnSubscribe` if needed) and calls `request(n)`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the subscription returns an error from `request`. If the probe has no subscription yet,
+  /// it also panics if the next event is not `OnSubscribe` or the default timeout expires.
   pub fn request(&self, n: i64) -> &Self {
     let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.request(n).expect("request");
@@ -108,6 +113,11 @@ impl<T: Send + 'static> TestSubscriber<T> {
   }
 
   /// Ensures a subscription was obtained and calls `cancel()`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the subscription returns an error from `cancel`. If the probe has no subscription yet,
+  /// it also panics if the next event is not `OnSubscribe` or the default timeout expires.
   pub fn cancel(&self) -> &Self {
     let sub = self.ensure_subscription(DEFAULT_TIMEOUT);
     sub.cancel().expect("cancel");
