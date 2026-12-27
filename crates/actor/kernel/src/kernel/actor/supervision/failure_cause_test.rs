@@ -23,13 +23,18 @@ use alloc::{
 use core::{error::Error, iter};
 
 use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::error::ActorInitializationError;
+use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
+use crate::kernel::actor::error::{ActorInitializationError, ActorKilledError};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseLink;
+use crate::kernel::actor::supervision::DeathPactException;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::executor::FunctionBoundary;
+use crate::kernel::message::Message;
 use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::sync::Arc;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Thrown(u32);
@@ -190,4 +195,47 @@ fn a_cause_that_the_value_has_already_is_not_added_twice() {
 
   let equal = FailureCause::from_actor_error(timeout.with_cause(ActorError::message("own")));
   assert_eq!(texts(&equal), [Some("outer"), Some("own"), Some("own")], "an equal text is another failure");
+}
+
+/// `Actor.scala:177`, `Actor.scala:198-199`, `Actor.scala:247-251`, `Actor.scala:282-284` and
+/// `AskSupport.scala:39`.
+#[test]
+fn a_panic_with_an_exception_of_the_kernel_has_the_class_of_its_value() {
+  let raised = |kind, value| FailureCause::thrown(kind, Some(String::from("text")), Some(value));
+  let killed = || ErrorCause::from_payload(Box::new(ActorKilledError::new("text")));
+  let path = ActorPath::from_string("pekko://test/user/dead").expect("the test path is valid");
+  let dead = next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(|_: &ActorRef, _: Message| {}))));
+  let death_pact = || ErrorCause::from_payload(Box::new(DeathPactException::new(dead.clone())));
+  let timeout = || ErrorCause::from_payload(Box::new(AskTimeoutException::new("text")));
+  let other = || ErrorCause::from_payload(Box::new(Thrown(1)));
+  for kind in [FailureKind::MessageHandling, FailureKind::NonException] {
+    for (value, class) in [
+      (killed(), Some("ActorKilledException")),
+      (death_pact(), Some("DeathPactException")),
+      (timeout(), Some("AskTimeoutException")),
+      (other(), None),
+    ] {
+      let cause = raised(kind, value);
+      assert_eq!(cause.class_name(), class);
+      assert_eq!(cause.leaves_out_stack_trace(), class.is_some(), "{class:?}");
+    }
+  }
+  for (kind, class, leaves_out) in [
+    (FailureKind::Initialization, "ActorInitializationException", false),
+    (FailureKind::PostRestart, "PostRestartException", false),
+    (FailureKind::Killed, "ActorKilledException", true),
+    (FailureKind::DeathPact, "DeathPactException", true),
+  ] {
+    let cause = raised(kind, timeout());
+    assert_eq!((cause.class_name(), cause.leaves_out_stack_trace()), (Some(class), leaves_out));
+  }
+}
+
+#[test]
+fn a_recorded_type_name_is_the_class_before_the_kind_and_the_value() {
+  for (type_name, leaves_out) in [("my::Boom", false), ("my::AskTimeoutException", true)] {
+    let link = CauseLink::thrown_with_type(FailureKind::Killed, None, Some(type_name), None);
+    let cause = FailureCause::from_chain(vec![link]);
+    assert_eq!((cause.class_name(), cause.leaves_out_stack_trace()), (Some(type_name), leaves_out));
+  }
 }

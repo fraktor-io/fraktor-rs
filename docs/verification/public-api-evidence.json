@@ -3851,9 +3851,12 @@
   "stack-trace-decision": {
     "lean": [
       "tools/lean/product/LogStackTrace/Proofs.lean#is_no_stack_trace_refines",
-      "tools/lean/product/LogStackTrace/Proofs.lean#class_of_a_path"
+      "tools/lean/product/LogStackTrace/Proofs.lean#class_of_a_path",
+      "tools/lean/product/LogStackTrace/Proofs.lean#of_failure_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#leaves_out_refines",
+      "tools/lean/product/LogStackTrace/Proofs.lean#name_decides_as_the_class"
     ],
-    "scope": "For every byte slice the decision is whether the class that the text names, the last segment of its leading path, is Error.NoCause, ActorKilledException (or the Rust name of its value), DeathPactException, or AskTimeoutException, the NoStackTrace causes of Pekko that a log event can carry. The class depends neither on the module before it nor on the text after it."
+    "scope": "For every byte slice the decision is whether the class that the text names, the last segment of its leading path, is Error.NoCause, ActorKilledException (or the Rust name of its value), DeathPactException, or AskTimeoutException, the NoStackTrace causes of Pekko that a log event can carry. The class depends neither on the module before it nor on the text after it. For every recorded type name or none, every SupervisionFailureKind, and every CausePayload, StackTraceDecision::leaves_out is the answer of Logging.stackTraceFor: a recorded name decides alone, or else the class that CauseClass::of_failure gives, whose name is the one of the exception in Pekko, and a failure whose class is not known has a stack trace."
   },
   "std-out-logger-format": {
     "pbt": [

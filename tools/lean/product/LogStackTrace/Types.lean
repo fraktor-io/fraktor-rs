@@ -20,4 +20,37 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel_domain
 
+/-- [fraktor_actor_kernel_domain::event::cause_class::CauseClass]
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 28:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.cause_class.CauseClass where
+| ActorInitialization : event.cause_class.CauseClass
+| PostRestart : event.cause_class.CauseClass
+| ActorKilled : event.cause_class.CauseClass
+| DeathPact : event.cause_class.CauseClass
+| AskTimeout : event.cause_class.CauseClass
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind]
+    Source: 'crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs', lines 29:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive supervision.supervision_failure_kind.SupervisionFailureKind where
+| Initialization : supervision.supervision_failure_kind.SupervisionFailureKind
+| Killed : supervision.supervision_failure_kind.SupervisionFailureKind
+| DeathPact : supervision.supervision_failure_kind.SupervisionFailureKind
+| MessageHandling : supervision.supervision_failure_kind.SupervisionFailureKind
+| PostRestart : supervision.supervision_failure_kind.SupervisionFailureKind
+| NonException : supervision.supervision_failure_kind.SupervisionFailureKind
+
+/-- [fraktor_actor_kernel_domain::event::cause_payload::CausePayload]
+    Source: 'crates/actor/kernel-domain/src/event/cause_payload.rs', lines 23:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive event.cause_payload.CausePayload where
+| ActorKilled : event.cause_payload.CausePayload
+| DeathPact : event.cause_payload.CausePayload
+| AskTimeout : event.cause_payload.CausePayload
+| Other : event.cause_payload.CausePayload
+
 end fraktor_actor_kernel_domain

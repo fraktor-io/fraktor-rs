@@ -39,4 +39,52 @@ def className (cause : List U8) : List U8 :=
 def isNoStackTrace (cause : List U8) : Bool :=
   decide ((className cause).map (·.val) ∈ noStackTraceClasses.map codes)
 
+/-- Where a failure without a recorded type name comes from, as `defaultDecider` tells failures apart
+(`actor/FaultHandling.scala:218-223`). -/
+inductive Origin where
+  | initialization
+  | kill
+  | unhandledTerminated
+  | receive
+  | restart
+  | nonException
+
+/-- The exceptions of Pekko whose value the kernel recognises. -/
+inductive Value where
+  | actorKilled
+  | deathPact
+  | askTimeout
+  | unknown
+
+/-- The exception that Pekko itself raises: `ActorInitializationException`
+(`actor/Actor.scala:198-199`), `ActorKilledException` (`actor/Actor.scala:177`),
+`DeathPactException` (`actor/Actor.scala:282-284`) and `PostRestartException`
+(`actor/Actor.scala:247-251`). In the other cases the actor raised a value of its own. -/
+def raisedByPekko : Origin → Option String
+  | .initialization => some "ActorInitializationException"
+  | .kill => some "ActorKilledException"
+  | .unhandledTerminated => some "DeathPactException"
+  | .restart => some "PostRestartException"
+  | .receive | .nonException => none
+
+/-- The class of the value that the actor raised (`actor/Actor.scala:177,282-284`,
+`pattern/AskSupport.scala:39`). -/
+def classOfValue : Value → Option String
+  | .actorKilled => some "ActorKilledException"
+  | .deathPact => some "DeathPactException"
+  | .askTimeout => some "AskTimeoutException"
+  | .unknown => none
+
+/-- The class of the `Throwable`: what Pekko raises stands around the value of the actor. -/
+def failureClass (origin : Origin) (value : Value) : Option String :=
+  (raisedByPekko origin).or (classOfValue value)
+
+/-- Whether `Logging.stackTraceFor` leaves out the stack trace of a failure
+(`event/Logging.scala:1165-1174`): its class, by the recorded name or else by `failureClass`, is one
+of `noStackTraceClasses`. A class that nothing tells is `case other`, which has a stack trace. -/
+def leavesOut (typeName : Option (List U8)) (origin : Origin) (value : Value) : Bool :=
+  match typeName with
+  | some recorded => isNoStackTrace recorded
+  | none => (failureClass origin value).any (fun cls => decide (cls ∈ noStackTraceClasses))
+
 end LogStackTrace.Spec

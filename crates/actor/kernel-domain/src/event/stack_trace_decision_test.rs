@@ -17,6 +17,8 @@
 use alloc::{format, string::ToString};
 
 use super::StackTraceDecision;
+use crate::event::CausePayload;
+use crate::supervision::SupervisionFailureKind;
 
 const NO_STACK_TRACE: [&str; 5] =
   ["NoCause", "ActorKilledException", "ActorKilledError", "DeathPactException", "AskTimeoutException"];
@@ -59,5 +61,23 @@ fn every_other_cause_has_a_stack_trace() {
   }
   for cause in ["", ":", "::", "Boom", "&str", "alloc::string::String"] {
     assert!(!is_no_stack_trace(cause), "{cause}");
+  }
+}
+
+#[test]
+fn a_recorded_type_name_decides_whatever_the_kind_and_the_value_are() {
+  for kind in [
+    SupervisionFailureKind::Initialization,
+    SupervisionFailureKind::Killed,
+    SupervisionFailureKind::DeathPact,
+    SupervisionFailureKind::MessageHandling,
+    SupervisionFailureKind::PostRestart,
+    SupervisionFailureKind::NonException,
+  ] {
+    for payload in [CausePayload::ActorKilled, CausePayload::DeathPact, CausePayload::AskTimeout, CausePayload::Other] {
+      assert!(!StackTraceDecision::leaves_out(Some(b"my::Boom"), kind, payload));
+      assert!(!StackTraceDecision::leaves_out(Some(b""), kind, payload));
+      assert!(StackTraceDecision::leaves_out(Some(b"my::AskTimeoutException"), kind, payload));
+    }
   }
 }

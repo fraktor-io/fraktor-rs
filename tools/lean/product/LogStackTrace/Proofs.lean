@@ -4,6 +4,10 @@ import LogStackTrace.Spec
 Proofs that the extracted `StackTraceDecision::is_no_stack_trace` of `fraktor-actor-kernel-domain`
 decides `LogStackTrace.Spec.isNoStackTrace` for every byte slice, and that the class of a cause
 depends neither on the module before it nor on the text after it.
+
+`StackTraceDecision::leaves_out` and `CauseClass` are proved against `LogStackTrace.Spec.leavesOut`
+and `LogStackTrace.Spec.failureClass` for every recorded type name, with none as well, every failure
+kind, and every value.
 -/
 
 namespace LogStackTrace.Proofs
@@ -323,5 +327,61 @@ theorem class_of_a_path (modulePath cls rest : List U8)
     simp [hCons, hb]
   rw [hDrop, List.takeWhile_append_of_pos (fun c hc => by simp [hRev c hc])]
   simp [isColon]
+
+open event.cause_class event.cause_payload supervision.supervision_failure_kind
+
+/-- The origin that a failure kind of the kernel stands for. -/
+def originOf : SupervisionFailureKind → Origin
+  | .Initialization => .initialization
+  | .Killed => .kill
+  | .DeathPact => .unhandledTerminated
+  | .MessageHandling => .receive
+  | .PostRestart => .restart
+  | .NonException => .nonException
+
+/-- The value that a payload of the kernel stands for. -/
+def valueOf : CausePayload → Value
+  | .ActorKilled => .actorKilled
+  | .DeathPact => .deathPact
+  | .AskTimeout => .askTimeout
+  | .Other => .unknown
+
+/-- The class of a failure without a recorded type name is Pekko's, by name, for every kind and
+every value, and there is none exactly when Pekko's class is not known. -/
+theorem of_failure_refines (kind : SupervisionFailureKind) (payload : CausePayload) :
+    CauseClass.of_failure kind payload
+      ⦃ cls => match cls, failureClass (originOf kind) (valueOf payload) with
+        | some c, some text => CauseClass.name c ⦃ word => word.val.map (·.val) = codes text ⦄
+        | none, none => True
+        | _, _ => False ⦄ := by
+  cases kind <;> cases payload <;>
+    simp only [CauseClass.of_failure, CauseClass.name, originOf, valueOf, failureClass,
+      raisedByPekko, classOfValue, Option.or, WP.spec_ok] <;> decide +kernel
+
+/-- The extracted decision is `leavesOut` for every recorded type name, with none as well, every
+failure kind, and every value, and it never fails. -/
+theorem leaves_out_refines (typeName : Option (Slice U8)) (kind : SupervisionFailureKind)
+    (payload : CausePayload) :
+    StackTraceDecision.leaves_out typeName kind payload
+      ⦃ b => b = leavesOut (typeName.map (·.val)) (originOf kind) (valueOf payload) ⦄ := by
+  cases typeName with
+  | some recorded => exact is_no_stack_trace_refines recorded
+  | none =>
+    cases kind <;> cases payload <;>
+      simp only [StackTraceDecision.leaves_out, CauseClass.of_failure, CauseClass.is_no_stack_trace,
+        bind_ok, WP.spec_ok] <;> decide
+
+/-- The name of a class, read as a recorded type name, decides as the class itself does. -/
+theorem name_decides_as_the_class (cls : CauseClass) :
+    (do
+        let text ← CauseClass.name cls
+        StackTraceDecision.is_no_stack_trace text)
+      ⦃ b => CauseClass.is_no_stack_trace cls = ok b ⦄ := by
+  cases cls <;>
+    (simp only [CauseClass.name, CauseClass.is_no_stack_trace, bind_ok]
+     apply WP.spec_mono (is_no_stack_trace_refines _)
+     rintro b rfl
+     refine congrArg ok ?_
+     decide +kernel)
 
 end LogStackTrace.Proofs

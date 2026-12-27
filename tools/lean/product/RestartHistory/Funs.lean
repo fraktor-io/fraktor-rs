@@ -6699,6 +6699,121 @@ impl_def dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq :
     dispatch.shutdown_schedule.ShutdownSchedule.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::cause_class::CauseClass}::clone]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 27:9-27:14
+    Visibility: public -/
+def event.cause_class.CauseClass.Insts.CoreCloneClone.clone
+  (self : event.cause_class.CauseClass) :
+  Result event.cause_class.CauseClass
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::cause_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::cause_class::CauseClass}]
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 27:9-27:14 -/
+@[reducible]
+def event.cause_class.CauseClass.Insts.CoreCloneClone : core.clone.Clone
+  event.cause_class.CauseClass := {
+  clone := event.cause_class.CauseClass.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::cause_class::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::cause_class::CauseClass}]
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 27:16-27:20 -/
+@[reducible]
+def event.cause_class.CauseClass.Insts.CoreMarkerCopy : core.marker.Copy
+  event.cause_class.CauseClass := {
+  cloneInst := event.cause_class.CauseClass.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::of_failure]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 47:2-60:3
+    Visibility: public -/
+def event.cause_class.CauseClass.of_failure
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (payload : event.cause_payload.CausePayload) :
+  Result (Option event.cause_class.CauseClass)
+  := do
+  match kind with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok (some event.cause_class.CauseClass.ActorInitialization)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok (some event.cause_class.CauseClass.ActorKilled)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok (some event.cause_class.CauseClass.DeathPact)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    match payload with
+    | event.cause_payload.CausePayload.ActorKilled =>
+      ok (some event.cause_class.CauseClass.ActorKilled)
+    | event.cause_payload.CausePayload.DeathPact =>
+      ok (some event.cause_class.CauseClass.DeathPact)
+    | event.cause_payload.CausePayload.AskTimeout =>
+      ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.Other => ok none
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok (some event.cause_class.CauseClass.PostRestart)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    match payload with
+    | event.cause_payload.CausePayload.ActorKilled =>
+      ok (some event.cause_class.CauseClass.ActorKilled)
+    | event.cause_payload.CausePayload.DeathPact =>
+      ok (some event.cause_class.CauseClass.DeathPact)
+    | event.cause_payload.CausePayload.AskTimeout =>
+      ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.Other => ok none
+
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::name]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 63:2-71:3
+    Visibility: public -/
+def event.cause_class.CauseClass.name
+  (self : event.cause_class.CauseClass) : Result Str := do
+  match self with
+  | event.cause_class.CauseClass.ActorInitialization =>
+    ok (toStr "ActorInitializationException")
+  | event.cause_class.CauseClass.PostRestart =>
+    ok (toStr "PostRestartException")
+  | event.cause_class.CauseClass.ActorKilled =>
+    ok (toStr "ActorKilledException")
+  | event.cause_class.CauseClass.DeathPact => ok (toStr "DeathPactException")
+  | event.cause_class.CauseClass.AskTimeout => ok (toStr "AskTimeoutException")
+
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::is_no_stack_trace]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 74:2-79:3
+    Visibility: public -/
+def event.cause_class.CauseClass.is_no_stack_trace
+  (self : event.cause_class.CauseClass) : Result Bool := do
+  match self with
+  | event.cause_class.CauseClass.ActorInitialization => ok false
+  | event.cause_class.CauseClass.PostRestart => ok false
+  | event.cause_class.CauseClass.ActorKilled => ok true
+  | event.cause_class.CauseClass.DeathPact => ok true
+  | event.cause_class.CauseClass.AskTimeout => ok true
+
+/-- [fraktor_actor_kernel_domain::event::cause_payload::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::cause_payload::CausePayload}::clone]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_payload.rs', lines 22:9-22:14
+    Visibility: public -/
+def event.cause_payload.CausePayload.Insts.CoreCloneClone.clone
+  (self : event.cause_payload.CausePayload) :
+  Result event.cause_payload.CausePayload
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::cause_payload::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::cause_payload::CausePayload}]
+    Source: 'crates/actor/kernel-domain/src/event/cause_payload.rs', lines 22:9-22:14 -/
+@[reducible]
+def event.cause_payload.CausePayload.Insts.CoreCloneClone : core.clone.Clone
+  event.cause_payload.CausePayload := {
+  clone := event.cause_payload.CausePayload.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::event::cause_payload::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::cause_payload::CausePayload}]
+    Source: 'crates/actor/kernel-domain/src/event/cause_payload.rs', lines 22:16-22:20 -/
+@[reducible]
+def event.cause_payload.CausePayload.Insts.CoreMarkerCopy : core.marker.Copy
+  event.cause_payload.CausePayload := {
+  cloneInst := event.cause_payload.CausePayload.Insts.CoreCloneClone
+}
+
 /-- [fraktor_actor_kernel_domain::event::event_filter_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::event_filter_decision::EventFilterDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/event/event_filter_decision.rs', lines 25:9-25:14
     Visibility: public -/
@@ -7178,7 +7293,7 @@ def event.notification_sequence.NotificationSequence.emits_unregister_debug
   else ok false
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::clone]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:9-26:14
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:9-29:14
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.Insts.CoreCloneClone.clone
   (self : event.stack_trace_decision.StackTraceDecision) :
@@ -7187,7 +7302,7 @@ def event.stack_trace_decision.StackTraceDecision.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:9-26:14 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:9-29:14 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.Insts.CoreCloneClone :
   core.clone.Clone event.stack_trace_decision.StackTraceDecision := {
@@ -7196,7 +7311,7 @@ def event.stack_trace_decision.StackTraceDecision.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:16-26:20 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:16-29:20 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.Insts.CoreMarkerCopy :
   core.marker.Copy event.stack_trace_decision.StackTraceDecision := {
@@ -7205,7 +7320,7 @@ def event.stack_trace_decision.StackTraceDecision.Insts.CoreMarkerCopy :
 }
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::fmt]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:22-26:27
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:22-29:27
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.Insts.CoreFmtDebug.fmt
   (self : event.stack_trace_decision.StackTraceDecision)
@@ -7215,7 +7330,7 @@ def event.stack_trace_decision.StackTraceDecision.Insts.CoreFmtDebug.fmt
   core.fmt.Formatter.write_str f (toStr "StackTraceDecision")
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::fmt::Debug for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:22-26:27 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:22-29:27 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.Insts.CoreFmtDebug :
   core.fmt.Debug event.stack_trace_decision.StackTraceDecision := {
@@ -7223,7 +7338,7 @@ def event.stack_trace_decision.StackTraceDecision.Insts.CoreFmtDebug :
 }
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision> for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::eq]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:29-26:38
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:29-29:38
     Visibility: public -/
 def
   event.stack_trace_decision.StackTraceDecision.Insts.CoreCmpPartialEqStackTraceDecision.eq
@@ -7234,7 +7349,7 @@ def
   ok true
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision> for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:29-26:38 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:29-29:38 -/
 @[reducible]
 impl_def
   event.stack_trace_decision.StackTraceDecision.Insts.CoreCmpPartialEqStackTraceDecision
@@ -7247,7 +7362,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:29-26:38 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:29-29:38 -/
 @[reducible]
 def
   event.stack_trace_decision.StackTraceDecision.Insts.CoreMarkerStructuralPartialEq
@@ -7256,7 +7371,7 @@ def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::event::stack_trace_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}]
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 26:40-26:42 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 29:40-29:42 -/
 @[reducible]
 impl_def event.stack_trace_decision.StackTraceDecision.Insts.CoreCmpEq :
   core.cmp.Eq event.stack_trace_decision.StackTraceDecision := {
@@ -7267,7 +7382,7 @@ impl_def event.stack_trace_decision.StackTraceDecision.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 93:4-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.names_loop.body
   (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
@@ -7287,7 +7402,7 @@ def event.stack_trace_decision.StackTraceDecision.names_loop.body
   else ok (done true)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 93:4-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.names_loop
   (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
@@ -7301,7 +7416,7 @@ def event.stack_trace_decision.StackTraceDecision.names_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 88:2-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 108:2-120:3 -/
 def event.stack_trace_decision.StackTraceDecision.names
   (cause : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   («name» : Slice Std.U8) :
@@ -7316,7 +7431,7 @@ def event.stack_trace_decision.StackTraceDecision.names
       «name» 0#usize
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:4-83:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.class_start_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -7332,7 +7447,7 @@ def event.stack_trace_decision.StackTraceDecision.class_start_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:4-83:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.class_start_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -7343,14 +7458,14 @@ def event.stack_trace_decision.StackTraceDecision.class_start_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 79:2-85:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 99:2-105:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.class_start
   (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
   event.stack_trace_decision.StackTraceDecision.class_start_loop cause «end»
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:4-74:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -7366,7 +7481,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:4-74:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.without_colons_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -7377,7 +7492,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 70:2-76:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 90:2-96:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.without_colons
   (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
@@ -7385,7 +7500,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons
     «end»
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_path_byte]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 52:2-58:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:2-78:3 -/
 def event.stack_trace_decision.StackTraceDecision.is_path_byte
   (byte : Std.U8) : Result Bool := do
   if byte >= 97#u8
@@ -7448,7 +7563,7 @@ def event.stack_trace_decision.StackTraceDecision.is_path_byte
            else ok (byte >= 128#u8)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 63:4-65:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.path_end_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -7466,7 +7581,7 @@ def event.stack_trace_decision.StackTraceDecision.path_end_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 63:4-65:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.path_end_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -7477,14 +7592,14 @@ def event.stack_trace_decision.StackTraceDecision.path_end_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 61:2-67:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:2-87:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.path_end
   (cause : Slice Std.U8) : Result Std.Usize := do
   event.stack_trace_decision.StackTraceDecision.path_end_loop cause 0#usize
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 39:2-47:3
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 59:2-67:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   (cause : Slice Std.U8) : Result Bool := do
@@ -7550,6 +7665,25 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
                 ]))
           event.stack_trace_decision.StackTraceDecision.names cause start
             «end» s4
+
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 40:2-48:3
+    Visibility: public -/
+def event.stack_trace_decision.StackTraceDecision.leaves_out
+  (type_name : Option (Slice Std.U8))
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (payload : event.cause_payload.CausePayload) :
+  Result Bool
+  := do
+  match type_name with
+  | none =>
+    let o ← event.cause_class.CauseClass.of_failure kind payload
+    match o with
+    | none => ok false
+    | some «class» =>
+      event.cause_class.CauseClass.is_no_stack_trace «class»
+  | some «name» =>
+    event.stack_trace_decision.StackTraceDecision.is_no_stack_trace «name»
 
 /-- [fraktor_actor_kernel_domain::event::utc_time_of_day::{impl core::clone::Clone for fraktor_actor_kernel_domain::event::utc_time_of_day::UtcTimeOfDay}::clone]:
     Source: 'crates/actor/kernel-domain/src/event/utc_time_of_day.rs', lines 33:9-33:14
@@ -7799,6 +7933,136 @@ def executor.calling_thread_lock_decision.CallingThreadLockDecision.decide
           executor.calling_thread_lock_decision.CallingThreadLockDecision.WaitAndRetry
     else
       ok executor.calling_thread_lock_decision.CallingThreadLockDecision.Done
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 31:9-31:14
+    Visibility: public -/
+def
+  executor.calling_thread_queue_visits.CallingThreadQueueVisits.Insts.CoreCloneClone.clone
+  (self : executor.calling_thread_queue_visits.CallingThreadQueueVisits) :
+  Result executor.calling_thread_queue_visits.CallingThreadQueueVisits
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}]
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 31:9-31:14 -/
+@[reducible]
+def
+  executor.calling_thread_queue_visits.CallingThreadQueueVisits.Insts.CoreCloneClone
+  : core.clone.Clone
+  executor.calling_thread_queue_visits.CallingThreadQueueVisits := {
+  clone :=
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}]
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 31:16-31:20 -/
+@[reducible]
+def
+  executor.calling_thread_queue_visits.CallingThreadQueueVisits.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  executor.calling_thread_queue_visits.CallingThreadQueueVisits := {
+  cloneInst :=
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::NONE]
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 39:2-39:61
+    Visibility: public -/
+@[global_simps, irreducible]
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.NONE
+  : executor.calling_thread_queue_visits.CallingThreadQueueVisits :=
+  { visitors := 0#usize, last_visit := 0#u64 }
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::SWEEP_FROM]
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 42:2-42:35
+    Visibility: public -/
+@[global_simps, irreducible]
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.SWEEP_FROM
+  : Std.Usize :=
+  16#usize
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::number_after]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 46:2-48:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.number_after
+  (latest : Std.U64) : Result Std.U64 := do
+  ok (core.num.U64.saturating_add latest 1#u64)
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::enter]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 52:2-54:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.enter
+  (self : executor.calling_thread_queue_visits.CallingThreadQueueVisits)
+  (number : Std.U64) :
+  Result executor.calling_thread_queue_visits.CallingThreadQueueVisits
+  := do
+  let i ← lift (core.num.Usize.saturating_add self.visitors 1#usize)
+  ok { visitors := i, last_visit := number }
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::leave]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 59:2-65:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.leave
+  (self : executor.calling_thread_queue_visits.CallingThreadQueueVisits) :
+  Result executor.calling_thread_queue_visits.CallingThreadQueueVisits
+  := do
+  if self.visitors = 0#usize
+  then ok self
+  else
+    if self.visitors = core.num.Usize.MAX
+    then ok self
+    else let i ← self.visitors - 1#usize
+         ok { self with visitors := i }
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::may_sweep]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 71:2-76:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.may_sweep
+  (self : executor.calling_thread_queue_visits.CallingThreadQueueVisits)
+  (is_live : Option Bool) :
+  Result Bool
+  := do
+  match is_live with
+  | none => ok false
+  | some b => if b
+              then ok false
+              else ok (self.visitors = 0#usize)
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::may_forget]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 82:2-84:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.may_forget
+  (self : executor.calling_thread_queue_visits.CallingThreadQueueVisits)
+  (noted : executor.calling_thread_queue_visits.CallingThreadQueueVisits)
+  (is_live : Option Bool) (is_drained : Bool) :
+  Result Bool
+  := do
+  let b ←
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.may_sweep
+      self is_live
+  if b
+  then
+    if is_drained
+    then
+      if self.last_visit = noted.last_visit
+      then ok (noted.last_visit != core.num.U64.MAX)
+      else ok false
+    else ok false
+  else ok false
+
+/-- [fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::{fraktor_actor_kernel_domain::executor::calling_thread_queue_visits::CallingThreadQueueVisits}::starts_sweep]:
+    Source: 'crates/actor/kernel-domain/src/executor/calling_thread_queue_visits.rs', lines 91:2-93:3
+    Visibility: public -/
+def executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep
+  (registered : Std.Usize) (new_queues : Std.Usize) : Result Bool := do
+  if registered >=
+    executor.calling_thread_queue_visits.CallingThreadQueueVisits.SWEEP_FROM
+  then
+    let i ← registered / 2#usize
+    let i1 ← registered - i
+    ok (i1 <= new_queues)
+  else ok false
 
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 25:9-25:14
