@@ -127,8 +127,12 @@ impl<T: Send> AtomicList<T> {
   /// Takes every value off the list, which is empty then. A closed list stays
   /// closed and gives none (Pekko's `systemDrain`).
   pub(crate) fn take(&self) -> LatestFirst<T> {
-    let taken =
-      self.latest.fetch_update(Ordering::Acquire, Ordering::Acquire, |latest| is_node(latest).then_some(NONE));
+    // Release: whoever finds the list empty sees what the taker wrote before, such as that
+    // the values are on their way into its buffer. Without it, loom's `a_look_meets_a_take`,
+    // `a_look_meets_a_splice` and `a_close_meets_a_lend` fail (`own_queue`).
+    // Acquire: the nodes are read next. loom does not watch the nodes, so no model of
+    // `own_queue` fails without it.
+    let taken = self.latest.fetch_update(Ordering::AcqRel, Ordering::Acquire, |latest| is_node(latest).then_some(NONE));
     // SAFETY: the compare-and-set took the nodes off the list, so nobody else
     // reaches them, and it acquired what their senders wrote.
     LatestFirst(unsafe { Chain::at(taken.unwrap_or(NONE)) })

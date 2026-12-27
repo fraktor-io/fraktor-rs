@@ -212,7 +212,7 @@ fn check(ops: &[Op], shared: bool) {
       },
       | Op::Take => {
         // In a team the shared queue is one; each member's own queue otherwise.
-        let taken = members.iter().find_map(|member| member.queue.dequeue());
+        let taken = members.iter().find_map(|member| member.queue.dequeue(None));
         if taken.is_some() {
           tally.handled += 1;
         }
@@ -1066,18 +1066,18 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Reads the actor in its slot, or returns `None` when it is out or closed.
   pub(crate) fn with_cell<R>(&self, read: impl FnOnce(&C) -> R) -> Option<R> {
-    self.cell.with_cell_mut(|seat| read(seat), drop)
+    self.with_cell_in_slot(|cell| read(cell))
   }
 
   /// Changes the actor in its slot, or returns `None` when it is out or
   /// closed.
   pub(crate) fn with_cell_mut<R>(&self, change: impl FnOnce(&mut C) -> R) -> Option<R> {
-    self.cell.with_cell_mut(|seat| change(seat), drop)
+    self.with_cell_in_slot(change)
   }
 
   /// Returns the queue behind the mailbox.
   pub(crate) fn shared_queue(&self) -> &dyn MessageQueue {
-    let MailboxQueue::Shared { queue, .. } = &self.queue;
+    let MailboxQueue::Shared { queue, .. } = &self.queue else { panic!("the mailbox has a queue of its own") };
     &**queue
   }
 

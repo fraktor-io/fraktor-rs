@@ -17,7 +17,12 @@
 //! The queue behind one mailbox, by who may take envelopes from it.
 
 mod mailbox_queue;
+mod own_consumer;
+mod own_queue_value;
+mod own_shared;
 mod seat;
 
 pub(crate) use mailbox_queue::MailboxQueue;
+pub(crate) use own_consumer::OwnConsumer;
+pub(crate) use own_queue_value::OwnQueue;
 pub(crate) use seat::Seat;
