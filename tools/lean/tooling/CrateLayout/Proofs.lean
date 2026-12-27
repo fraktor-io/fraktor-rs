@@ -44,13 +44,14 @@ private theorem equal_loop_eq (left right : Slice U8) (index : Usize)
     obtain ⟨b, eb, hb⟩ := ok_of (Slice.index_usize_spec right index hr)
     obtain ⟨next, en, hn⟩ := ok_of (Usize.add_spec (x := index) (y := 1#usize) (by scalar_tac))
     have hn : next.val = index.val + 1 := by scalar_tac
-    simp only [ci, ite_true, ea, eb, bind_tc_ok, en]
+    simp only [ci, ite_true, ea, eb, bind_ok, en]
     rw [List.drop_eq_getElem_cons hi, List.drop_eq_getElem_cons hr, ← ha, ← hb]
     by_cases e : a = b
     · simp only [e, bne_self_eq_false, Bool.false_eq_true, ite_false]
       rw [equal_loop_eq left right next same, hn]
       simp
-    · simp [e]
+    · have : a.val ≠ b.val := fun h => e (UScalar.eq_of_val_eq h)
+      simp [this]
   · have ci : ¬ index < Slice.len left := by scalar_tac
     have hr : ¬ index.val < right.val.length := same ▸ hi
     simp [ci, List.drop_eq_nil_of_le (not_lt.mp hi), List.drop_eq_nil_of_le (not_lt.mp hr)]
@@ -82,7 +83,7 @@ private theorem strip_prefix_cases (text start : Slice U8) :
       ok_of (core.slice.Slice.split_at.spec text (Slice.len start) (by scalar_tac))
     have hlen : (Slice.len start).val = start.val.length := by scalar_tac
     rw [hlen] at ha hb
-    simp only [c, ite_false, e, bind_tc_ok, equal_eq]
+    simp only [c, ite_false, e, bind_ok, equal_eq]
     by_cases same : a.val = start.val
     · left
       refine ⟨b, by simp [same], ?_⟩
@@ -106,9 +107,9 @@ private theorem ends_with_eq (text last : Slice U8) :
     obtain ⟨⟨a, b⟩, es, _, _, _, hb⟩ :=
       ok_of (core.slice.Slice.split_at.spec text at' (by scalar_tac))
     have hlen : at'.val = text.val.length - last.val.length := by scalar_tac
-    simp only [c, ite_false, e, es, bind_tc_ok, equal_eq]
-    rw [hb, hlen, List.suffix_iff_eq_drop]
-    simp [eq_comm]
+    simp only [c, ite_false, e, es, bind_ok, uncurry_apply_pair, equal_eq]
+    rw [hb, hlen]
+    exact congrArg ok (decide_eq_decide.mpr (eq_comm.trans List.suffix_iff_eq_drop.symm))
   · have c : Slice.len last > Slice.len text := by scalar_tac
     have : ¬ last.val <:+ text.val := fun s => h s.length_le
     simp [c, this]
@@ -116,19 +117,31 @@ private theorem ends_with_eq (text last : Slice U8) :
 /-! ### Paths -/
 
 private theorem split_at_first (u : U8) (l : List U8) (h : u ∈ l) :
-    l = l.takeWhile (· != u) ++ u :: (l.dropWhile (· != u)).tail := by
+    ∃ after, l = l.takeWhile (· != u) ++ u :: after := by
   induction l with
   | nil => simp at h
   | cons v l ih =>
     by_cases e : v = u
-    · simp [e]
-    · have : u ∈ l := by simpa [Ne.symm e] using h
-      simpa [e] using ih this
+    · exact ⟨l, by simp [e]⟩
+    · obtain ⟨after, whole⟩ := ih ((List.mem_cons.mp h).resolve_left (Ne.symm e))
+      refine ⟨after, ?_⟩
+      rw [List.takeWhile_cons_of_pos (by simpa using e), List.cons_append, ← whole]
 
 private theorem not_in_scan (u : U8) (l : List U8) : u ∉ l.takeWhile (· != u) := by
-  intro h
-  have := List.mem_takeWhile_imp h
-  simp at this
+  induction l with
+  | nil => simp
+  | cons v l ih =>
+    by_cases e : v = u
+    · simp [e]
+    · rw [List.takeWhile_cons_of_pos (by simpa using e), List.mem_cons]
+      exact not_or.mpr ⟨Ne.symm e, ih⟩
+
+private theorem scan_all (u : U8) (l : List U8) (h : u ∉ l) : l.takeWhile (· != u) = l := by
+  induction l with
+  | nil => rfl
+  | cons v l ih =>
+    have h := not_or.mp (List.mem_cons.not.mp h)
+    rw [List.takeWhile_cons_of_pos (by simpa using Ne.symm h.1), ih h.2]
 
 private theorem first_slash_loop_spec (text : Slice U8) (index : Usize) :
     crate_layout.first_slash_loop text index
@@ -163,42 +176,37 @@ private theorem split_at_slash_cases (text : Slice U8) :
   obtain ⟨r, er, hr⟩ := ok_of (first_slash_loop_spec text 0#usize)
   have hr : r.val = (text.val.takeWhile (· != 47#u8)).length := by simpa using hr
   unfold crate_layout.split_at_slash crate_layout.first_slash
-  simp only [er, bind_tc_ok]
+  simp only [er, bind_ok]
   by_cases h : 47#u8 ∈ text.val
   · left
-    have whole := split_at_first _ _ h
+    obtain ⟨before, after, whole, scan⟩ : ∃ before after,
+        text.val = before ++ 47#u8 :: after ∧ text.val.takeWhile (· != 47#u8) = before := by
+      obtain ⟨after, whole⟩ := split_at_first _ _ h
+      exact ⟨_, after, whole, rfl⟩
+    rw [scan] at hr
     have hlt : r.val < text.val.length := by
-      have := congrArg List.length whole
-      simp only [List.length_append, List.length_cons] at this
-      scalar_tac
-    have c : r < Slice.len text := by scalar_tac
+      rw [hr, whole, List.length_append, List.length_cons]
+      exact Nat.lt_add_of_pos_right (Nat.succ_pos _)
     obtain ⟨⟨a, others⟩, e1, _, l1, ha, ho⟩ :=
       ok_of (core.slice.Slice.split_at.spec text r (by scalar_tac))
     obtain ⟨⟨s, b⟩, e2, _, _, _, hb⟩ :=
       ok_of (core.slice.Slice.split_at.spec others 1#usize (by scalar_tac))
-    have ha : a.val = text.val.takeWhile (· != 47#u8) := by
-      rw [ha, hr]
-      conv_lhs => rw [whole]
+    have ha : a.val = before := by
+      rw [ha, hr, whole]
       exact List.take_left
-    have ho : others.val = 47#u8 :: (text.val.dropWhile (· != 47#u8)).tail := by
-      rw [ho, hr]
-      conv_lhs => rw [whole]
+    have ho : others.val = 47#u8 :: after := by
+      rw [ho, hr, whole]
       exact List.drop_left
-    have hb : b.val = (text.val.dropWhile (· != 47#u8)).tail := by simp [hb, ho]
-    refine ⟨a, b, by simp [c, e1, e2], ?_, ?_⟩
+    have hb : b.val = after := by simp [hb, ho]
+    refine ⟨a, b, by simp [hlt, e1, e2], ?_, ?_⟩
     · rw [ha, hb]
       exact whole
-    · rw [ha]
+    · rw [ha, ← scan]
       exact not_in_scan _ _
   · right
-    have all : text.val.takeWhile (· != 47#u8) = text.val := by
-      rw [List.takeWhile_eq_self_iff]
-      intro x hx
-      simp only [bne_iff_ne]
-      exact fun e => h (e ▸ hx)
-    have c : ¬ r < Slice.len text := by
-      rw [all] at hr
-      scalar_tac
+    have c : ¬ r.val < text.val.length := by
+      rw [hr, scan_all _ _ h]
+      exact Nat.lt_irrefl _
     exact ⟨by simp [c], h⟩
 
 private theorem first_split_unique {u : U8} {a b a' b' : List U8} (h : a ++ u :: b = a' ++ u :: b')
@@ -276,17 +284,17 @@ private theorem placement_cases (path : Slice U8) :
         Placed path.val group.val role.val) ∨
       (crate_layout.placement path = ok none ∧ ¬ ∃ group role, Placed path.val group role) := by
   unfold crate_layout.placement
-  simp only [lift, bind_tc_ok]
+  simp only [lift, bind_ok]
   rcases strip_prefix_cases path (Array.to_slice crate_layout.CRATES) with ⟨below, e, h⟩ | ⟨e, h⟩
   · rw [crates_eq] at h
-    simp only [e, bind_tc_ok]
+    simp only [e, bind_ok]
     rcases split_at_slash_cases below with ⟨group, role, e, hb, sg⟩ | ⟨e, hb⟩
     · have unique : ∀ g r, Placed path.val g r → g = group.val ∧ r = role.val := by
         intro g r p
         obtain ⟨e, _, _, s, _⟩ := (placed_iff _ _ _).mp p
         rw [h, hb] at e
         exact first_split_unique (List.append_cancel_left e).symm s sg
-      simp only [e, bind_tc_ok,
+      simp only [e, bind_ok,
         core.slice.Slice.is_empty, Slice.length, List.length_eq_zero_iff]
       by_cases hg : group.val = []
       · right
@@ -332,13 +340,15 @@ private theorem lists_loop_eq (rows : Slice (alloc.vec.Vec U8)) (path : Slice U8
     have here : (rowsOf rows).drop index.val = row.val :: (rowsOf rows).drop (index.val + 1) := by
       rw [List.drop_eq_getElem_cons (by simpa [rowsOf] using hi)]
       simp [rowsOf, hr]
-    simp only [ci, ite_true, er, bind_tc_ok, equal_eq, en, here, alloc.vec.Vec.deref]
+    simp only [ci, ite_true, er, bind_ok, equal_eq, en, here, alloc.vec.Vec.deref]
     by_cases e : row.val = path.val
     · simp [e]
     · rw [lists_loop_eq rows path next, hn]
       simp [e, Ne.symm e]
   · have ci : ¬ index < Slice.len rows := by scalar_tac
-    simp [ci, rowsOf, List.drop_eq_nil_of_le (not_lt.mp hi)]
+    have rest : (rowsOf rows).drop index.val = [] :=
+      List.drop_eq_nil_of_le (by simpa [rowsOf] using not_lt.mp hi)
+    simp [ci, rest]
 termination_by rows.val.length - index.val
 decreasing_by scalar_tac
 
@@ -380,7 +390,7 @@ private theorem first_row_loop_spec (pinned : Slice crate_layout.pinned_name.Pin
         (pin.path.val, pin.«name».val) :: (pinsOf pinned).drop (index.val + 1) := by
       rw [List.drop_eq_getElem_cons (by simpa [pinsOf] using hi)]
       simp [pinsOf, hp]
-    simp only [ci, ite_true, ep, bind_tc_ok, equal_eq, en, here, alloc.vec.Vec.deref]
+    simp only [ci, ite_true, ep, bind_ok, equal_eq, en, here, alloc.vec.Vec.deref]
     by_cases e : pin.path.val = path.val
     · refine ⟨index, by simp [e], Or.inr ⟨hi, ?_⟩⟩
       simp [e, ← hp]
@@ -401,16 +411,17 @@ private theorem pinned_name_cases (pinned : Slice crate_layout.pinned_name.Pinne
       found.map (·.val) = ((pinsOf pinned).find? (·.1 = path.val)).map (·.2) := by
   obtain ⟨row, er, h⟩ := first_row_loop_spec pinned path 0#usize (by simp)
   unfold crate_layout.pinned_name crate_layout.first_row
-  simp only [er, bind_tc_ok]
+  simp only [er, bind_ok]
+  have start : (pinsOf pinned).drop (0#usize : Usize).val = pinsOf pinned := by simp
+  rw [start] at h
   rcases h with ⟨hr, h⟩ | ⟨hr, h⟩
-  · have c : ¬ row < Slice.len pinned := by scalar_tac
+  · have c : ¬ row.val < pinned.val.length := by
+      rw [hr]
+      exact Nat.lt_irrefl _
     refine ⟨none, by simp [c], ?_⟩
-    simp only [UScalar.ofNat_val_eq, List.drop_zero] at h
     simp [h]
-  · have c : row < Slice.len pinned := by scalar_tac
-    obtain ⟨pin, ep, hp⟩ := ok_of (Slice.index_usize_spec pinned row hr)
-    refine ⟨some (alloc.vec.Vec.deref pin.«name»), by simp [c, ep], ?_⟩
-    simp only [UScalar.ofNat_val_eq, List.drop_zero] at h
+  · obtain ⟨pin, ep, hp⟩ := ok_of (Slice.index_usize_spec pinned row hr)
+    refine ⟨some (alloc.vec.Vec.deref pin.«name»), by simp [hr, ep], ?_⟩
     simp [h, alloc.vec.Vec.deref, ← hp]
 
 /-! ### Names -/
@@ -433,7 +444,7 @@ private theorem expected_name_cases (pinned : Slice crate_layout.pinned_name.Pin
       cases f : (pinsOf pinned).find? (·.1 = path.val) with
       | none => rfl
       | some row => simp [f] at h
-    simp only [lift, bind_tc_ok, equal_eq, bundle_eq, f]
+    simp only [lift, bind_ok, equal_eq, bundle_eq, f]
     by_cases b : role.val = ascii "bundle"
     · exact ⟨none, .Bundle group, e, by simp [b], by simp [shown, nameOfPath, b]⟩
     · exact ⟨none, .Role group role, e, by simp [b], by simp [shown, nameOfPath, b]⟩
@@ -443,7 +454,7 @@ private theorem is_joined_eq (text group role : Slice U8) :
       ok (decide (text.val = group.val ++ (ascii "-" ++ role.val))) := by
   unfold crate_layout.is_joined
   rcases strip_prefix_cases text group with ⟨rest, e, h⟩ | ⟨e, h⟩
-  · simp only [e, bind_tc_ok, lift]
+  · simp only [e, bind_ok, lift]
     rcases strip_prefix_cases rest (Array.to_slice crate_layout.HYPHEN) with ⟨last, e, h'⟩ | ⟨e, h'⟩
     · rw [hyphen_eq] at h'
       simp [e, equal_eq, h, h']
@@ -455,16 +466,16 @@ private theorem is_named_eq (crate_name : Slice U8) (expected : crate_layout.exp
     crate_layout.is_named crate_name expected = ok (decide (crate_name.val = shown expected)) := by
   unfold crate_layout.is_named
   cases expected with
-  | Pinned pinned => simp [equal_eq, shown]
+  | Pinned pinned => exact equal_eq _ _
   | Bundle group =>
-    simp only [lift, bind_tc_ok, shown]
+    simp only [lift, bind_ok, shown]
     rcases strip_prefix_cases crate_name (Array.to_slice crate_layout.NAME_PREFIX) with ⟨rest, e, h⟩ | ⟨e, h⟩
     · rw [fraktor_eq] at h
       simp [e, equal_eq, h]
     · rw [fraktor_eq] at h
       simp [e, h group.val]
   | Role group role =>
-    simp only [lift, bind_tc_ok, shown]
+    simp only [lift, bind_ok, shown]
     rcases strip_prefix_cases crate_name (Array.to_slice crate_layout.NAME_PREFIX) with ⟨rest, e, h⟩ | ⟨e, h⟩
     · rw [fraktor_eq] at h
       simp [e, is_joined_eq, h]
@@ -479,7 +490,7 @@ private theorem has_domain_suffix_cases (group role : Slice U8) :
     ∃ answer, crate_layout.has_domain_suffix group role = ok answer ∧
       (answer = true ↔ EndsInDomain group.val ∨ EndsInDomain role.val) := by
   unfold crate_layout.has_domain_suffix
-  simp only [lift, bind_tc_ok, ends_with_eq, domain_eq, ends_in_domain_iff]
+  simp only [lift, bind_ok, ends_with_eq, domain_eq, ends_in_domain_iff]
   by_cases h : ascii "-domain" <:+ group.val
   · exact ⟨true, by simp [h], by simp [h]⟩
   · exact ⟨decide (ascii "-domain" <:+ role.val), by simp [h], by simp [h]⟩
@@ -523,15 +534,15 @@ private theorem judge_cases (path : Slice U8) (crate_name : Option (Slice U8))
         · exact ⟨.Accepted, by simp [is_named_eq, h], group.val, role.val, placed, may, by simp [h, hn]⟩
         · exact ⟨.WrongName expected, by simp [is_named_eq, h], group.val, role.val, placed, may,
             by simpa [← hn] using h, hn⟩
-    simp only [e, es, bind_tc_ok, lists_eq, ef, ee]
+    simp only [e, es, bind_ok, uncurry_apply_pair, lists_eq, ef, ee]
     cases suffix with
     | false =>
       have free : ¬ (EndsInDomain group.val ∨ EndsInDomain role.val) := by simpa using hs
-      simpa using named (Or.inr (not_or.mp free))
+      cases crate_name <;> simpa using named (Or.inr (not_or.mp free))
     | true =>
       have ends : EndsInDomain group.val ∨ EndsInDomain role.val := by simpa using hs
       by_cases listed : path.val ∈ rowsOf frozen
-      · simpa [listed] using named (Or.inl listed)
+      · cases crate_name <;> simpa [listed] using named (Or.inl listed)
       · refine ⟨.WrongDomainRole, by simp [listed], group.val, role.val, placed, ?_⟩
         rintro (h | h)
         · exact listed h
@@ -624,7 +635,8 @@ theorem wrong_name_iff (path : Slice U8) (crate_name : Option (Slice U8))
   rw [e]
   constructor
   · rintro ⟨expected, same, rfl⟩
-    obtain rfl := ok.inj same
+    rw [ok.injEq] at same
+    subst same
     obtain ⟨g, r, p, may, no, hn⟩ := h
     exact ⟨g, r, p, may, hn, hn ▸ no⟩
   · rintro ⟨g, r, p, may, rfl, no⟩
