@@ -30,7 +30,10 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::SubscriptionTimeoutMode,
   boundary::{ActorOutputBoundary, Publisher, Subscriber, Subscription, VirtualPublisher},
+  dsl::{Sink, Source},
   error::StreamError,
+  graph_ops::GraphDsl,
+  stage::MaterializationEnv,
 };
 use serde::Deserialize;
 
@@ -66,13 +69,15 @@ struct Divergence {
 
 #[derive(Default)]
 struct RecordingSubscriber {
+  saved: Mutex<Option<Arc<dyn Subscription>>>,
   on_subscribe_count: AtomicUsize,
   on_error_count: AtomicUsize,
   elements: Mutex<Vec<i32>>,
 }
 
 impl Subscriber<i32> for RecordingSubscriber {
-  fn on_subscribe(&self, _subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    *self.saved.lock().unwrap() = Some(subscription);
     self.on_subscribe_count.fetch_add(1, Ordering::SeqCst);
     Ok(())
   }
@@ -261,21 +266,130 @@ impl Publisher<i32> for RefusingPublisher {
   }
 }
 
-struct RefusingCancel;
+#[derive(Default)]
+struct RefusingCancel {
+  requests: Mutex<Vec<i64>>,
+  cancellations: AtomicUsize,
+}
 
 impl Subscription for RefusingCancel {
-  fn request(&self, _: i64) -> Result<(), StreamError> {
+  fn request(&self, n: i64) -> Result<(), StreamError> {
+    self.requests.lock().unwrap().push(n);
     Ok(())
   }
 
   fn cancel(&self) -> Result<(), StreamError> {
+    self.cancellations.fetch_add(1, Ordering::SeqCst);
     Err(StreamError::from_message("cancellation refused"))
   }
 }
 
-impl Publisher<i32> for RefusingCancel {
+// The publisher hands over its subscription without retaining the subscriber.
+struct Handoff(Arc<RefusingCancel>);
+
+impl Publisher<i32> for Handoff {
   fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
-    subscriber.on_subscribe(Arc::new(Self))
+    subscriber.on_subscribe(self.0.clone())
+  }
+}
+
+fn handoff(upstream: Arc<RefusingCancel>, subscriber_first: bool) -> Arc<RecordingSubscriber> {
+  let vp = VirtualPublisher::new();
+  let subscriber = Arc::new(RecordingSubscriber::default());
+  let publisher = Arc::new(Handoff(upstream));
+  if subscriber_first {
+    vp.subscribe(subscriber.clone()).unwrap();
+    vp.register_publisher(publisher).unwrap();
+  } else {
+    vp.register_publisher(publisher).unwrap();
+    vp.subscribe(subscriber.clone()).unwrap();
+  }
+  subscriber
+}
+
+#[test]
+fn retained_publisher_forwards_saved_requests_and_cancellation_after_handoff() {
+  for subscriber_first in [false, true] {
+    let upstream = Arc::new(RefusingCancel::default());
+    let subscriber = handoff(upstream.clone(), subscriber_first);
+    let saved = subscriber.saved.lock().unwrap().clone().expect("subscription");
+    saved.request(7).unwrap();
+    let cancelled = saved.cancel();
+    saved.request(9).unwrap();
+    saved.cancel().unwrap();
+    assert_eq!(*upstream.requests.lock().unwrap(), [7]);
+    assert_eq!(upstream.cancellations.load(Ordering::SeqCst), 1);
+    assert_eq!(cancelled.unwrap_err().to_string(), "cancellation refused");
+  }
+}
+
+#[test]
+fn retained_publisher_does_not_keep_the_subscriber_alive_through_its_saved_handle() {
+  let upstream = Arc::new(RefusingCancel::default());
+  let weak_upstream = Arc::downgrade(&upstream);
+  let subscriber = handoff(upstream, false);
+  let weak_subscriber = Arc::downgrade(&subscriber);
+  let saved = subscriber.saved.lock().unwrap().clone().expect("subscription");
+  drop(subscriber);
+  assert!(weak_subscriber.upgrade().is_none(), "saved handle retained its subscriber");
+  assert!(weak_upstream.upgrade().is_some(), "saved handle lost its upstream");
+  drop(saved);
+  assert!(weak_upstream.upgrade().is_none(), "upstream survived the last handle");
+}
+
+#[test]
+fn pending_subscriptions_commit_keeps_the_saved_handle_after_an_unhosted_traversal() {
+  let upstream = Arc::new(RefusingCancel::default());
+  let subscriber = Arc::new(RecordingSubscriber::default());
+  {
+    let source = Source::from_publisher(Arc::new(Handoff(upstream.clone())));
+    let sink = Sink::from_subscriber(subscriber.clone());
+    let mut builder = GraphDsl::new();
+    let (out, left) = source.graph().add_to(&mut builder).unwrap();
+    let (input, right) = sink.graph().add_to(&mut builder).unwrap();
+    builder.connect(out, input).unwrap();
+    builder.discard(left).unwrap();
+    builder.discard(right).unwrap();
+    let graph = builder.build_closed().unwrap();
+    drop(graph.materialize_islands(&MaterializationEnv::empty()).unwrap());
+  }
+  let saved = subscriber.saved.lock().unwrap().take().expect("subscription");
+  saved.request(3).unwrap();
+  assert_eq!(*upstream.requests.lock().unwrap(), [3]);
+  assert_eq!(saved.cancel().unwrap_err().to_string(), "cancellation refused");
+  assert_eq!(upstream.cancellations.load(Ordering::SeqCst), 1);
+}
+
+struct EndingPublisher {
+  upstream: Arc<RefusingCancel>,
+  fail: bool,
+}
+
+impl Publisher<i32> for EndingPublisher {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
+    subscriber.on_subscribe(self.upstream.clone())?;
+    if self.fail {
+      subscriber.on_error(StreamError::from_message("upstream failed"))
+    } else {
+      subscriber.on_complete()
+    }
+  }
+}
+
+#[test]
+fn retained_publisher_clears_the_saved_handle_on_completion_and_error() {
+  for fail in [false, true] {
+    let vp = VirtualPublisher::new();
+    let upstream = Arc::new(RefusingCancel::default());
+    let weak = Arc::downgrade(&upstream);
+    vp.register_publisher(Arc::new(EndingPublisher { upstream, fail })).unwrap();
+    let subscriber = Arc::new(RecordingSubscriber::default());
+    vp.subscribe(subscriber.clone()).unwrap();
+    let saved = subscriber.saved.lock().unwrap().take().expect("subscription");
+    assert_eq!(subscriber.on_error_count.load(Ordering::SeqCst), usize::from(fail));
+    assert!(weak.upgrade().is_none(), "terminal signal left the upstream in the saved handle");
+    saved.request(1).unwrap();
+    saved.cancel().unwrap();
   }
 }
 
@@ -295,7 +409,7 @@ fn late_registration_reports_failure_and_ends_the_waiting_subscriber_once() {
 fn timeout_reports_failed_cancel_in_either_registration_order() {
   for timeout_first in [true, false] {
     let vp = VirtualPublisher::new();
-    let register = || vp.register_publisher(Arc::new(RefusingCancel));
+    let register = || vp.register_publisher(Arc::new(Handoff(Arc::new(RefusingCancel::default()))));
     let timeout = || vp.on_subscription_timeout(SubscriptionTimeoutMode::Cancel);
     let error = if timeout_first {
       timeout().unwrap();

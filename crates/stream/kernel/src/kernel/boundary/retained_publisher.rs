@@ -30,8 +30,12 @@ use crate::kernel::{
   traversal::TrackSubscription,
 };
 
+// When both locks are needed, take the subscriber state before this slot.
+// Move the upstream out before invoking it or releasing its last reference.
+type UpstreamSlot = Arc<LockCell<Option<Arc<dyn Subscription>>>>;
+
 struct RetainedSubState<T> {
-  upstream: Option<Arc<dyn Subscription>>,
+  upstream: UpstreamSlot,
   downstream: Option<Arc<dyn Subscriber<T>>>,
   subscribed: bool,
   subscribing: bool,
@@ -48,12 +52,12 @@ impl<T: Send + 'static> RetainedSubState<T> {
       if st.subscribing {
         // Defer downstream on_error until inner on_subscribe returns so we never interleave.
         st.deferred_abort = Some(reason.clone());
-        return (st.upstream.take(), None, false);
+        return (st.upstream.with(Option::take), None, false);
       }
       st.terminated = true;
       let needs_noop = !st.subscribed;
       st.subscribed = true;
-      (st.upstream.take(), st.downstream.take(), needs_noop)
+      (st.upstream.with(Option::take), st.downstream.take(), needs_noop)
     });
     if let Some(sub) = up {
       StreamError::run_cleanup(|| sub.cancel());
@@ -71,24 +75,28 @@ impl<T: Send + 'static> RetainedSubState<T> {
 }
 
 struct ReleasingSubscription<T> {
-  // The subscriber may store this handle. The publisher and the registry own the state.
+  // A publisher may release its subscriber immediately after on_subscribe. Keep the
+  // upstream alive independently, without owning the downstream that stores this handle.
+  upstream: UpstreamSlot,
   shared: Weak<LockCell<RetainedSubState<T>>>,
   retention: Option<Arc<RetentionHandle>>,
 }
 
 impl<T: Send + 'static> Subscription for ReleasingSubscription<T> {
   fn request(&self, n: i64) -> Result<(), StreamError> {
-    let upstream = self.shared.upgrade().and_then(|shared| shared.with(|st| st.upstream.clone()));
+    let upstream = self.upstream.with(|slot| slot.clone());
     upstream.map_or(Ok(()), |up| up.request(n))
   }
 
   fn cancel(&self) -> Result<(), StreamError> {
-    let Some(shared) = self.shared.upgrade() else { return Ok(()) };
-    let (up, down) = shared.with(|st| {
-      st.terminated = true;
-      (st.upstream.take(), st.downstream.take())
-    });
-    drop(down);
+    let (up, down, deferred) = match self.shared.upgrade() {
+      | Some(shared) => shared.with(|st| {
+        st.terminated = true;
+        (st.upstream.with(Option::take), st.downstream.take(), st.deferred_abort.take())
+      }),
+      | None => (self.upstream.with(Option::take), None, None),
+    };
+    drop((down, deferred));
     // The subscription may only hold a weak reference to the retained publisher.
     let cancelled = up.map_or(Ok(()), |up| StreamError::catching(|| up.cancel()).flatten());
     if let Some(handle) = &self.retention {
@@ -109,7 +117,7 @@ impl<T> ReleasingSubscriber<T> {
     let (up, down, deferred) = self.shared.with(|st| {
       st.subscribing = false;
       st.terminated = true;
-      (st.upstream.take(), st.downstream.take(), st.deferred_abort.take())
+      (st.upstream.with(Option::take), st.downstream.take(), st.deferred_abort.take())
     });
     drop((down, deferred));
     if let Some(up) = up {
@@ -123,22 +131,26 @@ impl<T> ReleasingSubscriber<T> {
 
 impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
-    let (refused, down, replaced) = self.shared.with(|st| {
+    let (upstream, down, replaced) = self.shared.with(|st| {
       // The first subscription stays (Reactive Streams 2.5, `ActorGraphInterpreter.scala:293-294`).
       if st.deferred_abort.is_some() || st.terminated || st.subscribed {
-        return (true, None, None);
+        return (None, None, None);
       }
       st.subscribing = true;
       st.subscribed = true;
-      (false, st.downstream.clone(), st.upstream.replace(subscription.clone()))
+      let replaced = st.upstream.with(|slot| slot.replace(subscription.clone()));
+      (Some(st.upstream.clone()), st.downstream.clone(), replaced)
     });
     drop(replaced);
-    if refused {
+    let Some(upstream) = upstream else {
       return subscription.cancel();
-    }
+    };
     let subscribed = down.map_or(Ok(()), |inner_sub| {
-      let wrapped: Box<dyn Subscription> =
-        Box::new(ReleasingSubscription { shared: Arc::downgrade(&self.shared), retention: self.retention.clone() });
+      let wrapped: Box<dyn Subscription> = Box::new(ReleasingSubscription {
+        upstream,
+        shared: Arc::downgrade(&self.shared),
+        retention: self.retention.clone(),
+      });
       StreamError::catching(|| inner_sub.on_subscribe(Arc::from(wrapped))).flatten()
     });
     if let Err(error) = subscribed {
@@ -178,7 +190,7 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
         (None, None)
       } else {
         st.terminated = true;
-        (st.upstream.take(), st.downstream.take())
+        (st.upstream.with(Option::take), st.downstream.take())
       }
     });
     drop(up);
@@ -195,7 +207,7 @@ impl<T: Send + 'static> Subscriber<T> for ReleasingSubscriber<T> {
         (None, None)
       } else {
         st.terminated = true;
-        (st.upstream.take(), st.downstream.take())
+        (st.upstream.with(Option::take), st.downstream.take())
       }
     });
     drop(up);
@@ -255,7 +267,7 @@ impl<T: Send + 'static> RetainedPublisher<T> {
 impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
   fn subscribe(&self, subscriber: Arc<dyn Subscriber<T>>) -> Result<(), StreamError> {
     let shared = Arc::new(LockCell::new(RetainedSubState {
-      upstream: None,
+      upstream: Arc::new(LockCell::new(None)),
       downstream: Some(subscriber.clone()),
       subscribed: false,
       subscribing: false,
