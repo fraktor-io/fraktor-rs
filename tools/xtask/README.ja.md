@@ -143,7 +143,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## クラスタの crate の境界
 
-- `xtask cluster-boundary`: クラスタの crate から出る依存と、クラスタの crate に入る依存を、`scripts/check_crate_dependencies.py` のために判定します（#884）。標準入力から `cargo metadata` のパッケージの JSON 配列を読み、パッケージごとに 1 つの JSON オブジェクトを出力します。中身は `family`（`registered`、`unregistered`、この系の名前でなければ null）と、`findings`（許されない依存の位置と理由）です。パッケージの形式が正しくなければ終了コード 1 で終わります。規則は `crate-boundary-domain::cluster_family` にあり、`tools/lean/tooling/CrateBoundary/ClusterFamily.lean` で証明しています。依存の向きは計画の[第 2 節](../../docs/design/cluster-port-plan.ja.md)にあります。
+- `xtask cluster-boundary`: クラスタの crate から出る依存と、クラスタの crate に入る依存を、`scripts/check_crate_dependencies.py` のために判定します（#884）。標準入力から `cargo metadata` のパッケージの JSON 配列を読み、パッケージごとに 1 つの JSON オブジェクトを出力します。中身は `family`（`registered`、`unregistered`、この系の名前でなければ null）と、`findings`（許されない依存の位置と理由）です。パッケージの形式が正しくなければ終了コード 1 で終わります。規則は `crate-boundary-domain::cluster_family` にあり、`tools/lean/tooling/CrateBoundary/ClusterFamily.lean` で証明しています。`tools/xtask/tests/cluster_family_mbt.rs` は、`tools/xtask/specs/boundary/cluster_family_boundary.qnt` をこのコマンドで再生します。依存の向きは計画の[第 2 節](../../docs/design/cluster-port-plan.ja.md)にあります。
 
 ## MBT の証明の部分
 
