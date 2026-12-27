@@ -435,7 +435,7 @@ impl Scene {
 
   fn play(&mut self, action: &str, id: i64) {
     match action {
-      | "init" => *self = Self::new(self.flaw, Rc::clone(&self.watch)),
+      | "start" => *self = Self::new(self.flaw, Rc::clone(&self.watch)),
       | "submit" | "mutantSubmitSilently" | "mutantTakeAfterClose" => self.ring(Self::submit),
       | "submitInside" | "mutantRingIntoSlot" => {
         if self.resting() > 0 {
@@ -532,7 +532,7 @@ pub(super) fn config_of(step: &str) -> Config<RunConfig> {
     gen_config: RunConfig {
       spec: SPEC.to_owned(),
       main: None,
-      init: Some("init".to_owned()),
+      init: Some("start".to_owned()),
       step: Some(step.to_owned()),
       max_samples: Some(40),
       max_steps: Some(30),
