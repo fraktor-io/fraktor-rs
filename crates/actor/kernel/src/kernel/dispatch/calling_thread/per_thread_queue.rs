@@ -24,8 +24,10 @@ use alloc::{
 };
 use core::{mem, time::Duration};
 
+use fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits;
 use fraktor_actor_port::sync::LockFactory;
 
+use super::{ContextQueues, QueueVisit};
 use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, LockCell};
@@ -41,6 +43,10 @@ type QueueFactory = Box<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync>;
 /// context key in `no_std`).
 type ContextKeyFn = Arc<dyn Fn() -> usize + Send + Sync>;
 
+/// Tells whether the context of a key is live, `None` when nobody knows
+/// (`ExecutionHost::is_context_live`).
+type ContextLivenessFn = Box<dyn Fn(usize) -> Option<bool> + Send + Sync>;
+
 /// A [`MessageQueue`] that keeps one underlying queue per sending thread,
 /// mirroring Pekko's `CallingThreadMailbox.q`
 /// (`CallingThreadDispatcher.scala:355-376`, #2613).
@@ -50,58 +56,66 @@ type ContextKeyFn = Arc<dyn Fn() -> usize + Send + Sync>;
 /// another thread. On `resume`, [`gather_other_threads`](Self::gather_other_threads)
 /// moves all messages from every other thread's queue into the resuming
 /// thread's queue (`CallingThreadDispatcher.scala:117-133`, `:209-221`).
+///
+/// The drained queues of departed contexts go when a new context registers, as
+/// Pekko's `gc()` runs in `registerQueue` (`:83-106`), and after a gather or a
+/// drain has emptied them (#2882). A live context keeps its queue, as a live
+/// thread keeps its `ThreadLocal` (`:356-362`).
 pub(crate) struct CallingThreadQueue {
   factory: QueueFactory,
   context_key: ContextKeyFn,
-  queues: LockCell<BTreeMap<usize, Arc<dyn MessageQueue>>>,
+  is_live: ContextLivenessFn,
+  queues: ContextQueues,
   overflow: LockCell<BTreeMap<usize, VecDeque<ClassifiedEnvelope>>>,
   admitted: LockCell<BTreeMap<usize, usize>>,
 }
 
 impl CallingThreadQueue {
   /// Creates a per-thread queue backed by `factory` and keyed by `context_key`,
-  /// seeding the calling context with `initial`.
+  /// seeding the calling context with `initial`. `is_live` tells which contexts
+  /// have departed.
   pub(crate) fn with_initial(
     initial: Arc<dyn MessageQueue>,
     factory: QueueFactory,
     context_key: ContextKeyFn,
+    is_live: ContextLivenessFn,
     locks: &dyn LockFactory,
   ) -> Self {
-    let mut initial_map = BTreeMap::new();
-    initial_map.insert((context_key)(), initial);
+    let queues = ContextQueues::new((context_key)(), initial, locks);
     Self {
       factory,
       context_key,
-      queues: LockCell::new(locks.new_lock(), "CallingThreadQueue::queues", initial_map),
+      is_live,
+      queues,
       overflow: LockCell::new(locks.new_lock(), "CallingThreadQueue::overflow", BTreeMap::new()),
       admitted: LockCell::new(locks.new_lock(), "CallingThreadQueue::admitted", BTreeMap::new()),
     }
   }
 
-  fn own_queue(&self) -> Arc<dyn MessageQueue> {
+  /// Visits the calling context's queue, creating it at the first send.
+  fn own_queue(&self) -> QueueVisit<'_> {
     let key = (self.context_key)();
-    if let Some(existing) = self.queues.with(|map| map.get(&key).cloned()) {
+    if let Some(existing) = self.queues.visit(key) {
       return existing;
     }
-    let created = (self.factory)();
-    let (queue, superseded) = self.queues.with(|map| match map.get(&key) {
-      | Some(existing) => (Arc::clone(existing), Some(created)),
-      | None => {
-        map.insert(key, Arc::clone(&created));
-        (created, None)
-      },
-    });
-    drop(superseded);
-    queue
+    let (visit, registered) = self.queues.register(key, (self.factory)());
+    if registered.is_some_and(CallingThreadQueueVisits::starts_sweep) {
+      self.reclaim_departed();
+    }
+    visit
   }
 
   fn existing_own_queue(&self) -> Option<Arc<dyn MessageQueue>> {
-    let key = (self.context_key)();
-    self.queues.with(|map| map.get(&key).cloned())
+    self.queues.get((self.context_key)())
   }
 
-  fn all_queues(&self) -> Vec<Arc<dyn MessageQueue>> {
-    self.queues.with(|map| map.values().cloned().collect())
+  /// Forgets the drained queues of departed contexts that nobody visits. A queue
+  /// stays while overflow of its context waits, because a gather finds overflow by
+  /// the registered queues. Only a visitor of the queue adds to that overflow.
+  fn reclaim_departed(&self) {
+    self
+      .queues
+      .forget_departed(&self.is_live, |context, queue| !queue.has_messages() && !self.has_overflow_for(context));
   }
 
   fn pop_own_overflow(&self) -> Option<Envelope> {
@@ -137,7 +151,7 @@ impl CallingThreadQueue {
   /// Moves gathered overflow entries for `key` into `own` in FIFO order until
   /// overflow is empty or `own` refuses an entry, keeping any later tail
   /// enqueue behind older overflow entries without re-running `classify` (#2890).
-  fn spill_overflow_into(&self, key: usize, own: &Arc<dyn MessageQueue>) {
+  fn spill_overflow_into(&self, key: usize, own: &dyn MessageQueue) {
     while let Some(classified) = self.pop_overflow_for(key) {
       let priority = classified.priority();
       if let Err(refused) = own.enqueue_classified(classified) {
@@ -151,7 +165,7 @@ impl CallingThreadQueue {
   /// any existing destination overflow (`CallingThreadDispatcher.scala:109-123`,
   /// #2894, #2890). A classification made by the source context's queue does
   /// not hold for `own`.
-  fn enqueue_gathered(&self, own_key: usize, own: &Arc<dyn MessageQueue>, envelope: Envelope) {
+  fn enqueue_gathered(&self, own_key: usize, own: &dyn MessageQueue, envelope: Envelope) {
     let classified = own.classify(envelope);
     if self.has_overflow_for(own_key) {
       self.spill_overflow_into(own_key, own);
@@ -176,7 +190,7 @@ impl MessageQueue for CallingThreadQueue {
     let key = (self.context_key)();
     let own = self.own_queue();
     if self.has_overflow_for(key) {
-      self.spill_overflow_into(key, &own);
+      self.spill_overflow_into(key, &*own);
       if self.has_overflow_for(key) {
         return Err(envelope.into_envelope());
       }
@@ -189,7 +203,7 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn wake_waiting_senders(&self) {
-    for queue in self.all_queues() {
+    for (_, queue) in self.queues.all() {
       queue.wake_waiting_senders();
     }
   }
@@ -199,7 +213,7 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn has_messages(&self) -> bool {
-    self.all_queues().iter().any(|queue| queue.has_messages())
+    self.queues.all().iter().any(|(_, queue)| queue.has_messages())
       || self.overflow.with(|map| map.values().any(|queue| !queue.is_empty()))
   }
 
@@ -209,9 +223,8 @@ impl MessageQueue for CallingThreadQueue {
 
   fn gather_other_threads(&self) {
     let own_key = (self.context_key)();
-    let others: Vec<(usize, Arc<dyn MessageQueue>)> = self.queues.with(|map| {
-      map.iter().filter(|&(&key, _)| key != own_key).map(|(&key, queue)| (key, Arc::clone(queue))).collect()
-    });
+    let mut others = self.queues.all();
+    others.retain(|(key, _)| *key != own_key);
     if others.is_empty() {
       return;
     }
@@ -221,12 +234,13 @@ impl MessageQueue for CallingThreadQueue {
     // an unwind out of it must leave the rest queued.
     for (other_key, other) in others {
       while let Some(envelope) = other.dequeue() {
-        self.enqueue_gathered(own_key, &own, envelope);
+        self.enqueue_gathered(own_key, &*own, envelope);
       }
       while let Some(classified) = self.pop_overflow_for(other_key) {
-        self.enqueue_gathered(own_key, &own, classified.into_envelope());
+        self.enqueue_gathered(own_key, &*own, classified.into_envelope());
       }
     }
+    self.reclaim_departed();
   }
 
   fn calling_context_key(&self) -> usize {
@@ -255,14 +269,14 @@ impl MessageQueue for CallingThreadQueue {
   }
 
   fn number_of_messages(&self) -> usize {
-    let queued: usize = self.all_queues().iter().map(|queue| queue.number_of_messages()).sum();
+    let queued: usize = self.queues.all().iter().map(|(_, queue)| queue.number_of_messages()).sum();
     let overflow: usize = self.overflow.with(|map| map.values().map(VecDeque::len).sum());
     queued + overflow
   }
 
   fn drain(&self) -> Vec<Envelope> {
     let mut drained = Vec::new();
-    for queue in self.all_queues() {
+    for (_, queue) in self.queues.all() {
       drained.extend(queue.drain());
     }
     self.overflow.with(|map| {
@@ -270,6 +284,7 @@ impl MessageQueue for CallingThreadQueue {
         drained.extend(queue.into_iter().map(ClassifiedEnvelope::into_envelope));
       }
     });
+    self.reclaim_departed();
     drained
   }
 

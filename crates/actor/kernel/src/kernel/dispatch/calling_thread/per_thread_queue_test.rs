@@ -20,9 +20,10 @@
 mod calling_thread_start_order_mbt_test;
 mod per_thread_queue_mbt_test;
 mod per_thread_queue_overflow_mbt_test;
+mod per_thread_queue_reclaim_mbt_test;
 mod start_mbt_test;
 
-use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeSet, string::String, sync::Arc as AllocArc, vec::Vec};
 use core::{
   iter,
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -35,6 +36,7 @@ use std::{
   time::Instant,
 };
 
+use fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits;
 use fraktor_actor_port::sync::LockFactory;
 
 use super::CallingThreadQueue;
@@ -263,6 +265,7 @@ fn gather_other_threads_preserves_messages_when_bounded_own_queue_is_full() {
     make_bounded(),
     Box::new(make_bounded),
     Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &locks,
   );
 
@@ -504,6 +507,7 @@ fn gather_overflow_preserves_fifo_order_across_intervening_self_send() {
     make_cap1(),
     Box::new(make_cap1),
     Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &locks,
   );
   current_key.store(1, Ordering::Relaxed);
@@ -533,6 +537,7 @@ fn gather_overflow_preserves_fifo_order_across_intervening_self_send() {
     make_cap2(),
     Box::new(make_cap2),
     Arc::from(Box::new(move || key_fn_ref2.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &locks,
   );
   current_key.store(1, Ordering::Relaxed);
@@ -569,6 +574,7 @@ fn gather_other_threads_preserves_existing_overflow_order_across_re_gather() {
     make_cap1(),
     Box::new(make_cap1),
     Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &locks,
   );
 
@@ -683,6 +689,7 @@ fn gather_overflow_spill_classifies_each_gathered_envelope_only_once() {
     initial,
     Box::new(make_other),
     Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &locks,
   );
 
@@ -717,6 +724,273 @@ fn gather_overflow_spill_classifies_each_gathered_envelope_only_once() {
   assert!(!queue.has_messages());
 }
 
+/// The contexts of a queue under test: the calling one, and those that have ended.
+#[derive(Default)]
+struct Contexts {
+  current: AtomicUsize,
+  departed: StdMutex<BTreeSet<usize>>,
+}
+
+impl Contexts {
+  fn switch_to(&self, context: usize) {
+    self.current.store(context, Ordering::SeqCst);
+  }
+
+  fn end(&self, context: usize) {
+    self.departed.lock().unwrap().insert(context);
+  }
+}
+
+/// A calling-thread queue over `make`, made by context 0, with its contexts.
+fn queue_of_contexts(
+  make: impl Fn() -> Arc<dyn MessageQueue> + Send + Sync + 'static,
+) -> (CallingThreadQueue, AllocArc<Contexts>) {
+  let contexts = AllocArc::new(Contexts::default());
+  let (calling, asked) = (AllocArc::clone(&contexts), AllocArc::clone(&contexts));
+  let queue = CallingThreadQueue::with_initial(
+    make(),
+    Box::new(make),
+    Arc::from(Box::new(move || calling.current.load(Ordering::SeqCst)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(move |context| Some(!asked.departed.lock().unwrap().contains(&context))),
+    &SpinLockFactory,
+  );
+  (queue, contexts)
+}
+
+fn unbounded_queue() -> Arc<dyn MessageQueue> {
+  Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>)
+}
+
+fn registered_contexts(queue: &CallingThreadQueue) -> Vec<usize> {
+  queue.queues.all().into_iter().map(|(context, _)| context).collect()
+}
+
+fn send_number(queue: &CallingThreadQueue, sender: &ActorRef, number: usize) {
+  assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new(number), sender.clone())).is_ok());
+}
+
+fn take_numbers(queue: &CallingThreadQueue) -> Vec<usize> {
+  iter::from_fn(|| queue.dequeue())
+    .map(|envelope| *envelope.message().downcast_ref::<usize>().expect("message number"))
+    .collect()
+}
+
+/// Many sending contexts that come, have their message handled and go leave no
+/// more than a fixed number of queues behind
+/// (`CallingThreadDispatcher.scala:83-106`, #2882).
+#[test]
+fn drained_queues_of_departed_contexts_do_not_pile_up() {
+  let sender = calling_system("CallingPerThreadReclaimDrained").dead_letters();
+  let (queue, contexts) = queue_of_contexts(unbounded_queue);
+
+  let mut most = 0;
+  for context in 1..=1_000 {
+    contexts.switch_to(context);
+    send_number(&queue, &sender, context);
+    assert_eq!(take_numbers(&queue), alloc::vec![context]);
+    contexts.end(context);
+    most = most.max(registered_contexts(&queue).len());
+  }
+
+  assert!(most < CallingThreadQueueVisits::SWEEP_FROM, "{most} queues registered for one live sender at a time");
+  assert!(!queue.has_messages());
+  assert!(queue.drain().is_empty());
+  assert_eq!(registered_contexts(&queue), [0], "only the queue of the live context stays");
+}
+
+/// A live context keeps its queue through a gather, a drain and the sweeps of new
+/// contexts, as a live thread keeps its `ThreadLocal`, and its queue is made once
+/// (`CallingThreadDispatcher.scala:80-92`, `:356-368`). Those of departed contexts
+/// go at the same moment.
+#[test]
+fn a_live_context_keeps_its_queue_while_departed_ones_go() {
+  let sender = calling_system("CallingPerThreadReclaimLive").dead_letters();
+  let made = AllocArc::new(AtomicUsize::new(0));
+  let made_by_factory = AllocArc::clone(&made);
+  let (queue, contexts) = queue_of_contexts(move || {
+    made_by_factory.fetch_add(1, Ordering::SeqCst);
+    unbounded_queue()
+  });
+  let send_from = |context| {
+    contexts.switch_to(context);
+    send_number(&queue, &sender, context);
+  };
+  for context in 1..=4 {
+    send_from(context);
+  }
+  let queue_of = |context| queue.queues.get(context).map(|own| Arc::as_ptr(&own).cast::<()>());
+  let live = [0, 1, 2].map(queue_of);
+  contexts.end(3);
+  contexts.end(4);
+
+  contexts.switch_to(0);
+  queue.gather_other_threads();
+  assert_eq!(registered_contexts(&queue), [0, 1, 2], "a resume takes the departed contexts away, no other");
+  assert_eq!(take_numbers(&queue), [1, 2, 3, 4]);
+
+  assert!(queue.drain().is_empty());
+  for context in 5..100 {
+    send_from(context);
+    contexts.end(context);
+  }
+  assert_eq!([0, 1, 2].map(queue_of), live);
+  assert_eq!(made.load(Ordering::SeqCst), 5 + 95, "no live context got a second queue");
+}
+
+/// A host that cannot tell which contexts have departed keeps every queue: its
+/// contexts are a fixed set.
+#[test]
+fn a_host_that_tracks_no_departure_keeps_every_queue() {
+  let sender = calling_system("CallingPerThreadReclaimUnknown").dead_letters();
+  let current = AllocArc::new(AtomicUsize::new(0));
+  let calling = AllocArc::clone(&current);
+  let queue = CallingThreadQueue::with_initial(
+    unbounded_queue(),
+    Box::new(unbounded_queue),
+    Arc::from(Box::new(move || calling.load(Ordering::SeqCst)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
+    &SpinLockFactory,
+  );
+  for context in 1..40 {
+    current.store(context, Ordering::SeqCst);
+    send_number(&queue, &sender, context);
+  }
+
+  queue.gather_other_threads();
+  assert_eq!(queue.drain().len(), 39);
+
+  assert_eq!(registered_contexts(&queue), (0..40).collect::<Vec<_>>());
+}
+
+/// Two holders of one context's queue are two visits: the first to leave does not
+/// give the queue up for the other. A gather holds its queue while `classify` may
+/// send again from the same context.
+#[test]
+fn a_queue_stays_until_its_last_visitor_has_left() {
+  let sender = calling_system("CallingPerThreadReclaimVisitors").dead_letters();
+  let (queue, contexts) = queue_of_contexts(unbounded_queue);
+  contexts.switch_to(1);
+  let outer = queue.own_queue();
+  let inner = queue.own_queue();
+  contexts.end(1);
+
+  drop(inner);
+  queue.reclaim_departed();
+  assert_eq!(registered_contexts(&queue), [0, 1], "the outer visitor still holds the queue");
+  assert!(outer.enqueue(Envelope::new(sender.clone(), Message::new(7_usize), sender)).is_ok());
+  drop(outer);
+
+  contexts.switch_to(0);
+  queue.gather_other_threads();
+  assert_eq!(take_numbers(&queue), [7]);
+  assert_eq!(registered_contexts(&queue), [0]);
+}
+
+/// Departed contexts whose messages still wait keep their queues through every
+/// sweep. A gather then delivers the messages in the order of each context, and
+/// takes the emptied queues away (`CallingThreadDispatcher.scala:117-133`).
+#[test]
+fn pending_messages_of_departed_contexts_survive_until_a_gather() {
+  let sender = calling_system("CallingPerThreadReclaimPending").dead_letters();
+  let (queue, contexts) = queue_of_contexts(unbounded_queue);
+
+  for context in 1..=100 {
+    contexts.switch_to(context);
+    send_number(&queue, &sender, 2 * context);
+    send_number(&queue, &sender, 2 * context + 1);
+    contexts.end(context);
+  }
+  assert_eq!(queue.number_of_messages(), 200);
+
+  contexts.switch_to(0);
+  queue.gather_other_threads();
+
+  assert_eq!(registered_contexts(&queue), [0], "only the gathering context keeps a queue");
+  assert_eq!(take_numbers(&queue), (2..202).collect::<Vec<usize>>());
+  assert!(!queue.has_messages());
+}
+
+/// A close hands back what departed contexts left (`CallingThreadDispatcher.scala:381-394`).
+#[test]
+fn a_close_drains_departed_contexts_and_forgets_their_queues() {
+  let sender = calling_system("CallingPerThreadReclaimClose").dead_letters();
+  let (queue, contexts) = queue_of_contexts(unbounded_queue);
+  for context in 1..=40 {
+    contexts.switch_to(context);
+    send_number(&queue, &sender, context);
+    contexts.end(context);
+  }
+
+  assert_eq!(queue.drain().len(), 40);
+  assert_eq!(registered_contexts(&queue), [0]);
+
+  // A sender that was late for the close still finds a queue, and its message
+  // reaches the next drain.
+  send_number(&queue, &sender, 41);
+  assert_eq!(queue.drain().len(), 1);
+  assert_eq!(registered_contexts(&queue), [0]);
+}
+
+/// Overflow has no queue of its own, so an emptied queue stays registered while
+/// overflow of its context waits: a gather finds overflow by the queues.
+#[test]
+fn an_empty_queue_with_waiting_overflow_stays_registered() {
+  let sender = calling_system("CallingPerThreadReclaimOverflow").dead_letters();
+  let (queue, contexts) =
+    queue_of_contexts(|| Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>));
+  for context in [1, 2] {
+    contexts.switch_to(context);
+    send_number(&queue, &sender, context);
+  }
+  queue.gather_other_threads();
+  assert_eq!(queue.dequeue().map(|envelope| *envelope.message().downcast_ref::<usize>().unwrap()), Some(2));
+  contexts.end(2);
+
+  queue.reclaim_departed();
+  contexts.switch_to(0);
+  queue.gather_other_threads();
+
+  assert_eq!(take_numbers(&queue), [1]);
+}
+
+/// Messages of many threads that ended while the actor was suspended arrive when
+/// it resumes, on the resuming thread (`CallingThreadDispatcher.scala:209-221`).
+#[test]
+fn resume_delivers_the_messages_of_many_departed_threads() {
+  struct Recorder {
+    handled: AllocArc<StdMutex<Vec<(usize, ThreadId)>>>,
+  }
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      let number = *message.downcast_ref::<usize>().expect("message number");
+      self.handled.lock().unwrap().push((number, thread::current().id()));
+      Ok(())
+    }
+  }
+
+  let mut system = calling_system("CallingPerThreadReclaimResume");
+  let handled = AllocArc::new(StdMutex::new(Vec::new()));
+  let handled_actor = AllocArc::clone(&handled);
+  let actor = system
+    .actor_of(Props::new(move || Recorder { handled: AllocArc::clone(&handled_actor) }).with_dispatcher(CALLING_ID));
+  system.run_until_idle();
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  assert!(mailbox.suspend(), "suspend actor");
+
+  for number in 0..40_usize {
+    let (actor, no_sender) = (actor.clone(), system.dead_letters());
+    thread::spawn(move || actor.tell(number, no_sender)).join().unwrap();
+  }
+  assert_eq!(mailbox.number_of_messages(), 40);
+  assert!(mailbox.resume(), "resume actor");
+  assert!(Mailbox::schedule(mailbox));
+
+  let resumed_on = thread::current().id();
+  let mut handled = handled.lock().unwrap().clone();
+  handled.sort_by_key(|&(number, _)| number);
+  assert_eq!(handled, (0..40).map(|number| (number, resumed_on)).collect::<Vec<_>>());
+}
+
 /// A queue whose destination context orders by `priority` while every sending
 /// context has a capacity-1 FIFO queue. Context 2 holds `fill` in its queue and
 /// `low`, `high` in its overflow, and context 1 is the calling one.
@@ -736,6 +1010,7 @@ fn queue_with_foreign_overflow(
     initial,
     Box::new(make_sender_queue),
     Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| Some(true)),
     &SpinLockFactory,
   );
   for (context, label) in [(2, "fill"), (3, "low"), (4, "high")] {
@@ -803,7 +1078,8 @@ fn gather_takes_the_queue_and_the_overflow_of_a_context_as_one_line() {
   let sender = system.dead_letters();
   assert!(queue
     .queues
-    .with(|map| Arc::clone(map.get(&3).expect("queue of context 3")))
+    .get(3)
+    .expect("queue of context 3")
     .enqueue(Envelope::new(sender.clone(), Message::new("other-context"), sender))
     .is_ok());
 
@@ -814,7 +1090,7 @@ fn gather_takes_the_queue_and_the_overflow_of_a_context_as_one_line() {
 
 /// If a custom queue factory reenters the same actor while creating a sending
 /// thread's first queue, the superseded queue must be dropped outside the
-/// `CallingThreadQueue::queues` lock so its `Drop` can query or send to the
+/// `ContextQueues` lock so its `Drop` can query or send to the
 /// mailbox without deadlocking.
 #[test]
 fn reentrant_queue_factory_drops_superseded_queue_outside_registry_lock() {
@@ -1559,6 +1835,7 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
     make_unbounded(),
     Box::new(make_unbounded),
     Arc::from(Box::new(move || (ctx_key)()) as Box<dyn Fn() -> usize + Send + Sync>),
+    Box::new(|_| None),
     &SpinLockFactory,
   );
   let queue: Arc<dyn MessageQueue> = Arc::new(HoldAfterGatherQueue {

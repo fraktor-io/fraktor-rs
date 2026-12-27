@@ -220,6 +220,7 @@ impl RealStart {
       make_unbounded(),
       Box::new(make_unbounded),
       Arc::from(Box::new(move || (ctx_key)()) as Box<dyn Fn() -> usize + Send + Sync>),
+      Box::new(|_| None),
       &SpinLockFactory,
     );
     let queue: Arc<dyn MessageQueue> = Arc::new(GateQueue {
