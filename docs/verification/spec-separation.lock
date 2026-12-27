@@ -174,7 +174,6 @@ crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt 
 crates/actor/kernel/specs/interface/selection_incarnation_contract.qnt  # moved from crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt
 crates/actor/kernel/specs/interface/send_failure_contract.qnt  # moved from crates/actor/bundle/specs/interface/send_failure_contract.qnt
 crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt  # moved from crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt
-crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt  # moved from crates/actor/bundle/specs/interface/serialized_suspendable_execution_context_contract.qnt
 crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt  # moved from crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt
 crates/actor/kernel/specs/interface/stdout_logger_contract.qnt  # moved from crates/actor/bundle/specs/interface/stdout_logger_contract.qnt
 crates/actor/kernel/specs/interface/supervisor_failure_suspend_contract.qnt  # moved from crates/actor/bundle/specs/interface/supervisor_failure_suspend_contract.qnt
