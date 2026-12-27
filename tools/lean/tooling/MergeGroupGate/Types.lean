@@ -107,4 +107,20 @@ inductive merge_group_gate.IssueAction where
 | Comment : merge_group_gate.IssueAction
 | Open : merge_group_gate.IssueAction
 
+/-- [check_domain::merge_group_gate::RunOrder]
+    Source: 'check-domain/src/merge_group_gate.rs', lines 296:0-303:1
+    Visibility: public -/
+structure merge_group_gate.RunOrder where
+  created : Std.U64
+  started : Std.U64
+  id : Std.U64
+  attempt : Std.U32
+
+/-- [check_domain::merge_group_gate::JobPart]
+    Source: 'check-domain/src/merge_group_gate.rs', lines 335:0-338:1
+    Visibility: public -/
+structure merge_group_gate.JobPart where
+  same_cause : Bool
+  outcome : merge_group_gate.JobOutcome
+
 end check_domain

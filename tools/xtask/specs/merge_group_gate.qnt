@@ -360,7 +360,7 @@ module merge_group_gate {
     lastDownstreamRecord' = ev.downstreamRecord,
     lastDownstreamNet' = ev.downstreamNet,
     lastDownstreamReadiness' = ev.downstreamReadiness,
-    net' = publish(net, if (ev.downstreamNet and main and Set("failure", "cancelled").contains(result)) causes(result, failed)
+    net' = publish(net, if (ev.downstreamNet and main and result == "failure") causes(result, failed)
       else Set()),
     lastFailed' = failed,
   }
@@ -496,11 +496,12 @@ module merge_group_gate {
     lastEvent == "schedule" implies (lastScheduleFull and lastCiQuintRuns and lastDownstreamNet),
     // Every failed run of main is reported.
     (lastDownstreamNet and lastMain and lastConclusion == "failure") implies net.last != Set(),
-    // Every failed job of a failed or cancelled run of main is reported; check may be left to check-tests.
-    (lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)) implies
+    // Every failed job of a failed run of main is reported; check may be left to check-tests.
+    (lastDownstreamNet and lastMain and lastConclusion == "failure") implies
       lastFailed.forall(job => net.last.contains(job) or (job == "check" and net.last.contains("check-tests"))),
-    // Only a failed or cancelled run of main is reported.
-    net.last != Set() implies (lastDownstreamNet and lastMain and Set("failure", "cancelled").contains(lastConclusion)),
+    // Only a failed run of main is reported. A cancelled one tells nothing, whatever its jobs did (#2235).
+    // Timeouts and recovered issues are in boundary/quint_net_recovery_boundary.qnt.
+    net.last != Set() implies (lastDownstreamNet and lastMain and lastConclusion == "failure"),
     // The run itself is reported only when it failed and no job explains the failure.
     net.last.contains("run") implies (lastConclusion == "failure" and lastFailed == Set()),
     // A failure that check only repeats is one cause.

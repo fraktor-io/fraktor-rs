@@ -24,6 +24,8 @@ use workflow_verify::xtask_cli;
 mod delivery;
 #[path = "merge_group_gate/net.rs"]
 mod net;
+#[path = "merge_group_gate/recovery.rs"]
+mod recovery;
 
 use delivery::{Delivery, DeliveryView, GH_ECHO, GH_FAILS};
 use net::{FinishedRun, Net, NetView};
@@ -590,7 +592,7 @@ fn merge_group_gate_replays() {
 }
 
 /// A failed run of `main` that ends without a report, one post too many, or a second issue for a
-/// cause whose issue is open must each stop the replay, and so must a report of a superseded run (#2219).
+/// cause whose issue is open must each stop the replay, and so must a report of a cancelled run (#2219, #2235).
 #[test]
 fn rejects_lost_and_repeated_main_failure_reports() {
   assert_divergences(&[
@@ -599,7 +601,7 @@ fn rejects_lost_and_repeated_main_failure_reports() {
     ((20, "each_job_a_cause"), "/net/last", json!(["check", "check-tests"])),
     ((21, "lost_issues"), "/net/issues/check-tests", json!(2)),
     ((23, "superseded_as_failure"), "/net/last", json!(["run"])),
-    ((25, "cancelled_ignored"), "/net/last", json!([])),
+    ((25, "superseded_as_failure"), "/net/last", json!(["check-tests"])),
     ((26, "deploy_not_listed"), "/net/last", json!([])),
     ((9, "second_receipt"), "/net/last", json!(["quint (specs) posted 2 times"])),
   ]);

@@ -103,6 +103,7 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
     "github.event.workflow_run.event == 'push'",
     "github.event.workflow_run.event == 'workflow_dispatch'",
     "quint-net watch",
+    "quint-net sweep",
   ])?;
   check_wf(root, "pr-readiness.yml", &["workflows: [PR Review Signal]"])
 }

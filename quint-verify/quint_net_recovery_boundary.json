@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/boundary/quint_net_recovery_boundary.qnt",
+  "main": "quint_net_recovery_boundary",
+  "invariant": "invariant",
+  "max_steps": 3,
+  "timeout_sec": 60,
+  "full_max_steps": 4,
+  "full_timeout_sec": 180
+}

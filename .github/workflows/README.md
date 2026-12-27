@@ -52,7 +52,7 @@ flowchart TD
         Hourly["3-hour schedule on main (17 0,6,9,12,15,18,21 * * *)"]
         CI_Main["ci.yml (full Rust and Quint safety net on its hourly schedule; saves rust-cache on main only)"]
         Docs_Main["docs-ci.yml, line-count.yml, and scorecard.yml"]
-        Quint_Net["quint-net.yml (workflow_run, workflow_dispatch)"]
+        Quint_Net["quint-net.yml (workflow_run, workflow_dispatch, hourly sweep)"]
         Sched["Scheduled audits: quint-verify (weekly), lean-verify (hourly, full), lean-clean-check (weekly, 6 parallel clean-cache shards + leanchecker/con-leche/con-ron), ignored-tests (daily), bench-actor-compare (daily), bench-stream-compare (daily), fuzz (daily), security (daily), codeql (weekly and daily), codspeed (daily), requirements-trace-daily (daily), line-count (daily), linux-coverage (daily), scorecard (weekly), spec-port-gaps (weekly)"]
 
         MG_Gates --> Push_Main
@@ -105,7 +105,7 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 | [`codeql.yml`](codeql.yml) (`CodeQL`) | `pull_request` to `main` (`opened`, `synchronize`, `reopened`, `ready_for_review`), weekly and daily `schedule` (`29 5 * * 1`, `11 6 * * *`; a push to `main` starts no analysis, #1217), `workflow_dispatch` | `ubuntu-latest` | PRs with no matching paths start neither the workflow nor the selector. Drafts run no jobs. On matching ready PRs, `dorny/paths-filter` selects affected languages. CodeQL configuration changes and non-PR runs scan all four languages (Rust, Python, Actions, JavaScript/TypeScript). | None (security scan) |
 | [`heavy-dispatch.yml`](heavy-dispatch.yml) (`Heavy Dispatch`) | `workflow_run` (`Main Smoke`, `completed`, `main`), `schedule` (`11 */3 * * *`, backup) | `ubuntu-latest` | Starts the hourly heavy runs of `main` (#1349, #1558). GitHub delivers this repository's cron late and rarely, so each completed Main Smoke run of a push asks `xtask heavy-due` (decision in `workflows-domain`'s `heavy.rs`) for an independent verdict on each of `ci.yml`, `lean-verify.yml` and `quint-verify.yml` from that workflow's own last hourly run on `main`: due when no hourly run exists yet, or when 175 minutes have passed (#2173) and PR/MQ CI is not waiting since the last one started, nothing is still running, and `main` has moved or the last run failed. Each workflow is dispatched on `main` only when its own verdict is due (`lean-verify.yml`, `quint-verify.yml` without a `spec` for the seven hourly shards, `ci.yml` with `hourly=true`), so dispatch order and a failure in one workflow do not re-dispatch the others. The routing table sends a dispatched `ci.yml` run to the `fraktor-pr` pool only when `inputs.hourly` is set, the ref is `main` and GitHub Actions itself started it, so a manual or branch dispatch stays on GitHub's runners. All runs share one concurrency group with `queue: max`, so a round (decide, dispatch, settle) waits for the round before it; `settle` holds the group until `heavy-due settle` reads every run this round dispatched (also after another workflow's dispatch failed), because GitHub accepts a dispatch before it lists the run. Two rounds started seconds apart therefore start at most one run per workflow. `check-workflows` pins its triggers, group, permissions and per-workflow gating | None |
 | [`main-smoke.yml`](main-smoke.yml) (`Main Smoke`) | `push` (`main`) | `[self-hosted, linux, fraktor, fraktor-pr]` (`SMOKE_RUNNER`) | The light test of each push to `main` (#1217): `build` runs `cargo test --locked --workspace --no-run`, the test build of PR CI's check-inventory (`cargo build --all-targets` would also build libraries with `test = false` as benches and fail to link, #1344), and `fast-gates` runs the same steps as `ci.yml`'s `fast-gates`. Each push takes the `main-smoke-<sha>` group and is never cancelled. `check-workflows` keeps exactly these two jobs on the `fraktor-pr` pool, never on GitHub's runners | None |
-| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run` (`CI`, `Main Smoke`, `Quint Verify`, `Docs deploy` on `main`), `workflow_dispatch` from Heavy Dispatch | `ubuntu-latest` | Reports every failed job and confirmed timeout of these runs of `main` in one issue per job and reason (#2219). Heavy Dispatch passes each run URL directly because the bot runs can finish without a `workflow_run` delivery. A read-only job waits up to 180 minutes and checks attempt 1 with `xtask quint-net`. Both paths use the same publication queue and receipt per attempt, job and reason. A manual run still uses `workflow_run`. The issue of a failed `Docs deploy` run has its own text: the cause can need the repository owner, and the recovery is a new run (#2241). | None |
+| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run` (the 17 workflows of [section 8](#8-failures-on-main-that-open-an-issue) on `main`), `schedule` (`29 * * * *`, hourly), `workflow_dispatch` from Heavy Dispatch | `ubuntu-latest` | Reports every failed job and confirmed timeout of these runs of `main` in one issue per job and reason (#2219). Heavy Dispatch passes each run URL directly because the bot runs can finish without a `workflow_run` delivery. A read-only job waits up to 180 minutes and checks attempt 1 with `xtask quint-net`. Both paths use the same publication queue and receipt per attempt, job and reason. A manual run still uses `workflow_run`. The issue of a failed `Docs deploy` run has its own text: the cause can need the repository owner, and the recovery is a new run (#2241). The `sweep` job closes an issue after a newer green run and reports the failed `Lean Verify` runs that no `workflow_run` event announced (#2235). | None |
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule` (`0 1 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | Full-repository traceability check against the pinned Apache Pekko baseline (`tools/requirements-trace/trace_daily.py`), maintaining one tracking issue, uploading full per-domain Markdown tables as the `requirements-trace-tables` artifact (14-day retention), and writing a bounded per-domain summary table to `$GITHUB_STEP_SUMMARY` | None (daily audit) |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request` (Ready only, including `ready_for_review`, path-filtered to `tools/ledger-domain/**`, `ledger/tools/**`, and itself), `workflow_dispatch` | `ubuntu-24.04` | Differential testing of the Rust ledger domain model against the Python ledger tools across 3 seeds (20,000 random nodes per seed) | None (path-filtered check) |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule` (`0 0 * * 1`, weekly), `workflow_dispatch` | `ubuntu-latest` | Regenerates `docs/baseline/v2.0.0-spec-port-gaps.md` in a read-only `render` job and pushes a fresh `chore/spec-port-gaps-refresh-<run-id>-<attempt>` branch in an isolated `publish` job | None (scheduled refresh) |
@@ -226,6 +226,52 @@ The merge line counts only required checks that started after the PR most recent
   3. Start a new `Docs deploy` run on `main`, and check that it succeeds. With a wrong production branch, it fails with `went to preview, not production`.
   4. Connect the custom domain `docs.fraktor.io` to the project.
   5. Check that <https://docs.fraktor.io/deployed-commit.txt> shows the commit of that run.
+
+### 8. Failures on `main` that open an issue
+
+Quint Net opens one issue for each failed job and reason, and later failures with the same cause become comments on the open issue (#2219, #2235).
+
+- **Only a failure or a timeout opens an issue.** A superseded run, a run that a person cancelled, and a skipped run open nothing, even when a job failed before the cancellation. GitHub ends a run whose job exceeded `timeout-minutes` as `cancelled`. Quint Net therefore reads the annotations of the cancelled jobs and reports only a job that GitHub marks as timed out.
+- **A green run closes the issue.** The `sweep` job compares each open issue with the latest successful runs of `main`. The green run must have run the failed job. It must be created after each failed attempt in the issue started, or be a later attempt of the same run. A rerun of an older run does not count, because it repeats the older commit. Each workflow that reported to the issue needs such a run. The closing comment names the run and its commit. A job that reads only changed files can pass although the cause remains, so reopen the issue in that case. The sweep then waits for a green attempt that starts after the reopening.
+- **`Lean Verify` needs no new write permission.** Heavy Dispatch starts it with `GITHUB_TOKEN`, and GitHub often sends no `workflow_run` event for such a run. The `sweep` job reads its latest 20 completed runs with `actions: read` and reports the failed ones. A receipt for each attempt prevents a second report.
+- **The sweep can be late.** It runs hourly and after each green scheduled or dispatched run. GitHub can start a schedule hours late. A green push starts no sweep.
+- **A manual run only rehearses.** `gh workflow run quint-net.yml --ref <branch>` runs the code of that branch against the real runs and issues. Its job has read permissions only and prints each issue that the net would open, comment on or close. Use it before you merge a change of the net.
+
+| Workflow | Decision | Reason |
+|---|---|---|
+| `CI` | Reported | The full Rust and Quint checks of `main` (#2219). |
+| `Main Smoke` | Reported | The first check of each push (#2219). |
+| `Quint Verify` | Reported | Every registered specification is verified only here (#2219). |
+| `Docs deploy` | Reported | The public documentation goes stale without a notice (#2241). |
+| `Ignored tests` | Reported | No pull request runs these tests. |
+| `Fuzz` | Reported | A crash found by a target is a defect of the product. |
+| `Linux line coverage` | Reported | A failed run leaves an old coverage badge. |
+| `Lean Verify` | Reported | `main` is proved in full only here. The sweep reads the runs of Heavy Dispatch. |
+| `Requirements trace daily` | Reported | It opens an issue for its findings, but not when the run fails earlier. |
+| `Spec port gaps` | Reported | A failed weekly refresh leaves an old gap report. |
+| `SonarQube Cloud` | Reported | The quality scan of `main` stops without a notice. |
+| `Actor Compare Benchmarks` | Reported | It detects benchmarks that no longer build or run. |
+| `Stream Compare Benchmarks` | Reported | It detects benchmarks that no longer build or run. |
+| `Security` | Reported | New advisories appear without a change of the code. |
+| `CodeQL` | Reported | Only the daily run analyzes the whole of `main`. |
+| `Scorecard` | Reported | The published supply-chain score goes stale. |
+| `Line count` | Reported | A failed run leaves old size badges. |
+| `Docs CI` | Not reported | The merge group already ran the same checks on the tree that lands on `main`. |
+| `PR readiness tests` | Not reported | The merge group already ran the same tests on the tree that lands on `main`. |
+| `Lib Bump Version` | Not reported | Release helper. Its tag push is disabled, and a person who starts a release sees the result. |
+| `PR Readiness` | Not reported | Queue helper. It runs every few minutes, and the next run repeats the work. |
+| `Merge Line` | Not reported | Queue helper. It runs every few minutes, and the next run repeats the work. |
+| `Merge Queue Concurrency` | Not reported | Queue helper. It runs every few minutes, and the next run repeats the work. |
+| `Draft Ready` | Not reported | Queue helper. It runs every few minutes, and the next run repeats the work. |
+| `Labeler` | Not reported | Label helper. The next hourly run adds a missing label. |
+| `Issue Labeler` | Not reported | Label helper. The next hourly run adds a missing label. |
+| `CodSpeed` | Not reported | It records a baseline for pull requests. A missing baseline shows up on the next benchmarked pull request. |
+| `Heavy Dispatch` | Not reported | It only starts other workflows. The backup schedules of those workflows still run. |
+| `Lean Clean Kernel Check` | Not reported | Weekly audit from a clean cache. `Lean Verify` reports a broken proof first. Left out of the approved scope of #2235. |
+| `Per-crate isolated check` | Not reported | Nightly audit of feature unification. Left out of the approved scope of #2235, so look at the Actions page. |
+| `Quint Net` | Not reported | It cannot report its own failure. Every sweep reads the runs and issues again. |
+
+Every other workflow runs only for pull requests, for a release tag, or when a person or another workflow starts it, and its result appears there. `quint_net_test.rs` fails when a workflow that starts by itself on `main` is neither reported nor in this table.
 
 ## Related references
 

@@ -8,14 +8,15 @@ use std::{
   time::{Duration, Instant},
 };
 
+use check_domain::merge_group_gate::RunOrder;
 use serde_json::{json, Value};
 
 use super::{
-  client::{run_command_with_timeout, NewIssueRequest, QuintNetClient},
+  client::{run_command_with_timeout, NewIssueRequest, QuintNetClient, RUNS_PER_PAGE},
   format::{commit_range, issue_body, title, IssueBodyInput},
   model::{
-    CheckAnnotation, IssueComment, JobResult, Outcome, PublishConfig, RunAttempt, TrackedIssue, WorkflowJob,
-    ANNOTATION_TIMEOUT_SECONDS, DEPLOY_BUILD_JOB, DEPLOY_JOBS, GITHUB_ACTIONS_USER_ID, MILESTONE, RUN_CAUSE_SUFFIX,
+    CheckAnnotation, IssueComment, JobResult, Outcome, PublishConfig, TrackedIssue, WorkflowJob,
+    WorkflowRun, ANNOTATION_TIMEOUT_SECONDS, DEPLOY_BUILD_JOB, DEPLOY_JOBS, GITHUB_ACTIONS_USER_ID, MILESTONE, RUN_CAUSE_SUFFIX,
     SWITCH_FILE,
   },
   parse::{
@@ -23,6 +24,7 @@ use super::{
     switch_line, validate_repo, validate_sha,
   },
   publish::{commits_between, last_green_sha, publish_with_client, timed_out, OutputSinks},
+  sweep::{rehearse_with_client, sweep_with_client, SweepConfig},
 };
 
 #[derive(Clone)]
@@ -36,6 +38,7 @@ struct StoredIssue {
   comments: Vec<String>,
   other_comments: Vec<IssueComment>,
   comments_error: bool,
+  reopened: Option<u64>,
 }
 
 impl StoredIssue {
@@ -50,13 +53,17 @@ impl StoredIssue {
       comments: Vec::new(),
       other_comments: Vec::new(),
       comments_error: false,
+      reopened: None,
     }
   }
 }
 
 struct FakeClient {
   jobs: Vec<WorkflowJob>,
-  run_conclusion: &'static str,
+  /// Without one, a failed job makes the run a failure and any other run ends as cancelled.
+  run_conclusion: Option<&'static str>,
+  runs: Vec<WorkflowRun>,
+  run_jobs: BTreeMap<u64, Vec<WorkflowJob>>,
   annotations: BTreeMap<u64, Result<Vec<CheckAnnotation>, String>>,
   issues: BTreeMap<u64, StoredIssue>,
   created_bodies: Vec<String>,
@@ -72,7 +79,9 @@ impl FakeClient {
   fn new(jobs: Vec<WorkflowJob>) -> Self {
     Self {
       jobs,
-      run_conclusion: "cancelled",
+      run_conclusion: None,
+      runs: Vec::new(),
+      run_jobs: BTreeMap::new(),
       annotations: BTreeMap::new(),
       issues: BTreeMap::new(),
       created_bodies: Vec::new(),
@@ -99,12 +108,37 @@ impl FakeClient {
 }
 
 impl QuintNetClient for FakeClient {
-  fn run_attempt_jobs(&mut self, _repo: &str, _run_id: u64, _attempt: u32) -> Result<Vec<WorkflowJob>, String> {
-    Ok(self.jobs.clone())
+  fn run_attempt_jobs(&mut self, _repo: &str, run_id: u64, _attempt: u32) -> Result<Vec<WorkflowJob>, String> {
+    Ok(self.run_jobs.get(&run_id).unwrap_or(&self.jobs).clone())
   }
 
-  fn run_attempt(&mut self, _repo: &str, _run_id: u64, _attempt: u32) -> Result<RunAttempt, String> {
-    Ok(RunAttempt { name: "Main Smoke".to_string(), conclusion: self.run_conclusion.to_string() })
+  fn run_attempt(&mut self, _repo: &str, run_id: u64, attempt: u32) -> Result<WorkflowRun, String> {
+    if let Some(run) = self.runs.iter().find(|run| (run.order.id, run.order.attempt) == (run_id, attempt)) {
+      // GitHub shows the creation time of the attempt here, not the one of the run.
+      return Ok(WorkflowRun { order: RunOrder { created: run.order.started, ..run.order }, ..run.clone() });
+    }
+    if !self.runs.is_empty() {
+      return Err(format!("no run {run_id}"));
+    }
+    let failed = self.jobs.iter().any(|job| job.conclusion.as_deref() == Some("failure"));
+    let conclusion = self.run_conclusion.unwrap_or(if failed { "failure" } else { "cancelled" });
+    Ok(WorkflowRun { name: "Main Smoke".to_string(), ..ended_run(run_id, "main-smoke.yml", conclusion) })
+  }
+
+  fn runs_page(&mut self, _repo: &str, file: &str, status: &str, page: u32) -> Result<Vec<WorkflowRun>, String> {
+    let listed = |run: &&WorkflowRun| {
+      let is_latest = |other: &WorkflowRun| other.order.id != run.order.id || other.order.attempt <= run.order.attempt;
+      run.path.ends_with(&format!("/{file}"))
+        && (status == "completed" || run.conclusion == status)
+        && self.runs.iter().all(is_latest)
+    };
+    let mut runs: Vec<WorkflowRun> = self.runs.iter().filter(listed).cloned().collect();
+    runs.sort_by_key(|run| std::cmp::Reverse((run.order.created, run.order.id)));
+    Ok(runs.into_iter().skip((page as usize - 1) * RUNS_PER_PAGE).take(RUNS_PER_PAGE).collect())
+  }
+
+  fn last_reopening(&mut self, _repo: &str, issue_number: u64) -> Result<Option<u64>, String> {
+    Ok(self.issues[&issue_number].reopened)
   }
 
   fn check_run_annotations(
@@ -195,11 +229,62 @@ impl QuintNetClient for FakeClient {
         comments: Vec::new(),
         other_comments: Vec::new(),
         comments_error: false,
+        reopened: None,
       },
     );
     self.created_bodies.push(request.body.to_string());
     Ok(format!("https://github.com/{}/issues/{number}", request.repo))
   }
+
+  fn close_issue(&mut self, _repo: &str, issue_number: u64, body: &str) -> Result<(), String> {
+    let issue = self.issues.get_mut(&issue_number).ok_or_else(|| format!("missing issue #{issue_number}"))?;
+    issue.state = "closed".to_string();
+    issue.comments.push(body.to_string());
+    Ok(())
+  }
+}
+
+/// Runs are created in the order of their numbers.
+fn ended_run(id: u64, file: &str, conclusion: &str) -> WorkflowRun {
+  WorkflowRun {
+    order: RunOrder { created: 1_000 + id, started: 1_000 + id, id, attempt: 1 },
+    name: format!("Workflow {file}"),
+    path: format!(".github/workflows/{file}"),
+    conclusion: conclusion.to_string(),
+    url: format!("https://github.com/fraktor-io/fraktor-rs/actions/runs/{id}"),
+    head_sha: format!("{id:040x}"),
+    on_main: true,
+  }
+}
+
+/// Adds a run that ended with one job.
+fn add_run(client: &mut FakeClient, id: u64, file: &str, conclusion: &str, job: WorkflowJob) {
+  client.runs.push(ended_run(id, file, conclusion));
+  client.run_jobs.insert(id, vec![job]);
+}
+
+fn ended_job(name: &str, conclusion: &str) -> WorkflowJob {
+  WorkflowJob { conclusion: Some(conclusion.to_string()), ..failed_job(name) }
+}
+
+fn sweep_config() -> SweepConfig {
+  SweepConfig { repo: "fraktor-io/fraktor-rs".to_string(), root: repo_root(), step_summary_path: None }
+}
+
+fn run_sweep(client: &mut FakeClient) -> (bool, String, String) {
+  let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+  let mut sinks = OutputSinks { stdout: &mut stdout, stderr: &mut stderr };
+  let complete = sweep_with_client(client, &sweep_config(), &mut sinks).expect("sweep_with_client");
+  (complete, String::from_utf8(stdout).unwrap(), String::from_utf8(stderr).unwrap())
+}
+
+/// A client whose issue #1 reports that the job `scan` failed in run 10 of `fuzz.yml`.
+fn failed_scan() -> FakeClient {
+  let mut client = FakeClient::new(vec![]);
+  add_run(&mut client, 10, "fuzz.yml", "failure", failed_job("scan"));
+  assert!(run_publish(&mut client, &config_for(10, 1, &"a".repeat(40))).0);
+  assert_eq!(client.issues[&1].state, "open");
+  client
 }
 
 fn repo_root() -> PathBuf {
@@ -743,12 +828,286 @@ fn a_superseded_job_outside_quint_is_not_reported() {
 fn reports_a_failed_run_without_a_failed_job() {
   let sha = "d".repeat(40);
   let mut client = FakeClient::new(vec![]);
-  client.run_conclusion = "failure";
+  client.run_conclusion = Some("failure");
   for run in [1, 2] {
     assert!(run_publish(&mut client, &config_for(run, 1, &sha)).0);
   }
   assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1));
   assert!(client.issues[&1].title.starts_with("ci: Main Smoke workflow run failed on main"));
+}
+
+/// A person or a newer run cancelled this run after its job had failed (#2235).
+#[test]
+fn a_failed_job_of_a_cancelled_run_is_not_reported() {
+  let mut client = FakeClient::new(vec![failed_job("check"), ended_job("fast-gates", "cancelled")]);
+  client.run_conclusion = Some("cancelled");
+  let (complete, stdout, _) = run_publish(&mut client, &config_for(3, 1, &"d".repeat(40)));
+  assert!(complete && stdout.contains("No failure or timeout to report."), "{stdout}");
+  assert!(client.issues.is_empty());
+}
+
+/// Run 51307736430 of #2653: its only bad job exceeded the limit, and GitHub ended it as cancelled.
+#[test]
+fn a_cancelled_run_reports_only_its_timed_out_job() {
+  let slow = cancelled_job("quint (mbt 2/3)", 7, 1, "2026-12-23T10:20:00Z", "2026-12-23T10:50:05Z");
+  let mut client = FakeClient::new(vec![slow, failed_job("quint (specs)")]);
+  client.run_conclusion = Some("cancelled");
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 30m0s"]);
+  assert!(run_publish(&mut client, &config_for(51_307_736_430, 1, &"d".repeat(40))).0);
+  assert_eq!(client.issues.len(), 1);
+  assert!(client.issues[&1].title.contains("quint (mbt) timed out"), "{}", client.issues[&1].title);
+}
+
+#[test]
+fn only_a_failure_or_a_timeout_opens_an_issue_whatever_the_conclusion_is() {
+  for (conclusion, issues) in [("failure", 1), ("timed_out", 1), ("cancelled", 0), ("skipped", 0), ("neutral", 0),
+    ("action_required", 0), ("stale", 0), ("success", 0)]
+  {
+    let mut client = FakeClient::new(vec![]);
+    client.run_conclusion = Some(conclusion);
+    assert!(run_publish(&mut client, &config_for(3, 1, &"d".repeat(40))).0);
+    assert_eq!(client.issues.len(), issues, "{conclusion}");
+  }
+  let mut client = FakeClient::new(vec![ended_job("scan", "timed_out")]);
+  client.run_conclusion = Some("timed_out");
+  assert!(run_publish(&mut client, &config_for(3, 1, &"d".repeat(40))).0);
+  assert!(client.issues[&1].title.contains("scan timed out"), "{}", client.issues[&1].title);
+}
+
+#[test]
+fn a_newer_green_run_closes_the_issue_once_and_names_itself() {
+  let mut client = failed_scan();
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open", "nothing is green yet");
+
+  add_run(&mut client, 11, "fuzz.yml", "success", ended_job("scan", "success"));
+  for _ in 0..2 {
+    let (complete, _, stderr) = run_sweep(&mut client);
+    assert!(complete, "{stderr}");
+    assert_eq!((client.issues[&1].state.as_str(), client.issues[&1].comments.len()), ("closed", 1));
+  }
+  let comment = &client.issues[&1].comments[0];
+  assert!(comment.contains("https://github.com/fraktor-io/fraktor-rs/actions/runs/11"), "{comment}");
+  assert!(comment.contains(&format!("{:040x}", 11)), "{comment}");
+  assert_ascii_english(comment);
+
+  // The same cause fails again: a new issue, because the old one is settled.
+  add_run(&mut client, 12, "fuzz.yml", "failure", failed_job("scan"));
+  assert!(run_publish(&mut client, &config_for(12, 1, &"b".repeat(40))).0);
+  assert_eq!((client.issues.len(), client.issues[&2].state.as_str()), (2, "open"));
+}
+
+#[test]
+fn a_stale_skipped_or_foreign_green_run_closes_nothing() {
+  let green = || ended_job("scan", "success");
+  let cases: [(&str, u64, &str, WorkflowJob, bool); 5] = [
+    ("an older run that ended late", 9, "fuzz.yml", green(), true),
+    ("a run that skipped the job", 11, "fuzz.yml", ended_job("scan", "skipped"), true),
+    ("a run without the job", 11, "fuzz.yml", ended_job("other", "success"), true),
+    ("a run of another workflow", 11, "scorecard.yml", green(), true),
+    ("a pull request from the main branch of a fork", 11, "fuzz.yml", green(), false),
+  ];
+  for (case, id, file, job, on_main) in cases {
+    let mut client = failed_scan();
+    add_run(&mut client, id, file, "success", job);
+    client.runs.last_mut().unwrap().on_main = on_main;
+    assert!(run_sweep(&mut client).0, "{case}");
+    assert_eq!(client.issues[&1].state, "open", "{case}");
+  }
+}
+
+#[test]
+fn a_green_part_of_a_matrix_does_not_hide_a_part_that_did_not_pass() {
+  let mut client = failed_scan();
+  add_run(&mut client, 11, "fuzz.yml", "success", ended_job("scan (a)", "success"));
+  client.run_jobs.get_mut(&11).unwrap().push(ended_job("scan (b)", "cancelled"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open");
+  client.run_jobs.get_mut(&11).unwrap()[1] = ended_job("scan (b)", "skipped");
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+}
+
+#[test]
+fn a_successful_rerun_recovers_the_attempt_that_failed() {
+  let mut client = failed_scan();
+  add_rerun(&mut client, 10, 1_020, "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+}
+
+/// Adds the second attempt of a run of `fuzz.yml`.
+fn add_rerun(client: &mut FakeClient, id: u64, started: u64, conclusion: &str, job: WorkflowJob) {
+  let mut run = ended_run(id, "fuzz.yml", conclusion);
+  run.order = RunOrder { started, attempt: 2, ..run.order };
+  client.runs.push(run);
+  client.run_jobs.insert(id, vec![job]);
+}
+
+/// A rerun keeps the creation time of its run in the list of GitHub.
+#[test]
+fn a_green_run_created_before_a_failed_rerun_closes_nothing() {
+  let mut client = failed_scan();
+  add_rerun(&mut client, 10, 1_020, "failure", failed_job("scan"));
+  assert!(run_publish(&mut client, &config_for(10, 2, &"a".repeat(40))).0);
+  assert_eq!((client.issues.len(), client.issues[&1].comments.len()), (1, 1));
+  add_run(&mut client, 15, "fuzz.yml", "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open", "run 15 started between the two failed attempts");
+  add_run(&mut client, 21, "fuzz.yml", "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+}
+
+/// A rerun checks out the commit of its run, which can be older than the change that broke `main`.
+#[test]
+fn a_green_rerun_of_an_older_run_closes_nothing() {
+  let mut client = failed_scan();
+  add_rerun(&mut client, 9, 1_020, "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open");
+}
+
+#[test]
+fn a_reopened_issue_waits_for_a_run_after_the_reopening() {
+  let mut client = failed_scan();
+  add_run(&mut client, 11, "fuzz.yml", "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+  let comments = client.issues[&1].comments.len();
+  let issue = client.issues.get_mut(&1).unwrap();
+  (issue.state, issue.reopened) = ("open".to_string(), Some(1_012));
+  for (green, state) in [(0, "open"), (12, "open"), (13, "closed")] {
+    if green > 0 {
+      add_run(&mut client, green, "fuzz.yml", "success", ended_job("scan", "success"));
+    }
+    assert!(run_sweep(&mut client).0);
+    assert_eq!(client.issues[&1].state, state, "after run {green}");
+  }
+  let last = client.issues[&1].comments.last().unwrap();
+  assert!(client.issues[&1].comments.len() == comments + 1 && last.contains("/runs/13"), "{last}");
+}
+
+/// GitHub finds runs by the name of the branch alone, and the branch of a fork can be named `main`.
+#[test]
+fn runs_of_forks_do_not_hide_a_run_of_main() {
+  for foreign in [25, 2 * RUNS_PER_PAGE as u64] {
+    let mut client = failed_scan();
+    add_run(&mut client, 11, "fuzz.yml", "success", ended_job("scan", "success"));
+    for id in 12..12 + foreign {
+      client.runs.push(WorkflowRun { on_main: false, ..ended_run(id, "fuzz.yml", "success") });
+    }
+    let listed = client.latest_runs("fraktor-io/fraktor-rs", "fuzz.yml", "completed", 20).unwrap();
+    assert_eq!(listed.iter().map(|run| run.order.id).collect::<Vec<_>>(), [11, 10], "{foreign} runs of forks");
+    assert!(run_sweep(&mut client).0);
+    assert_eq!(client.issues[&1].state, "closed", "{foreign} runs of forks");
+  }
+  let mut client = FakeClient::new(vec![]);
+  client.runs = (1..=130).map(|id| ended_run(id, "fuzz.yml", "success")).collect();
+  let listed = client.latest_runs("fraktor-io/fraktor-rs", "fuzz.yml", "success", 20).unwrap();
+  assert_eq!(listed.iter().map(|run| run.order.id).collect::<Vec<_>>(), (111..=130).rev().collect::<Vec<_>>());
+}
+
+#[test]
+fn a_rehearsal_shows_the_latest_run_to_report_with_its_timeouts() {
+  let mut client = FakeClient::new(vec![]);
+  add_run(&mut client, 1, "fuzz.yml", "failure", failed_job("older failure"));
+  let slow = cancelled_job("cargo fuzz", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:30:05Z");
+  add_run(&mut client, 2, "fuzz.yml", "cancelled", slow);
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 30m0s"]);
+  add_run(&mut client, 3, "fuzz.yml", "cancelled", ended_job("cargo fuzz", "cancelled"));
+  add_run(&mut client, 4, "fuzz.yml", "success", ended_job("cargo fuzz", "skipped"));
+  client.runs.push(WorkflowRun { on_main: false, ..ended_run(5, "codeql.yml", "failure") });
+  add_run(&mut client, 6, "scorecard.yml", "timed_out", ended_job("changes", "success"));
+  let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+  let mut sinks = OutputSinks { stdout: &mut stdout, stderr: &mut stderr };
+  assert!(rehearse_with_client(&mut client, &sweep_config(), &mut sinks).unwrap());
+  let stdout = String::from_utf8(stdout).unwrap();
+  for header in ["fuzz.yml: 1 failed", "codeql.yml: 0 failed", "scorecard.yml: 1 failed", "ci.yml: 0 failed"] {
+    assert!(stdout.contains(&format!("=== {header} or timed-out run to report")), "{header}:\n{stdout}");
+  }
+  let titles: Vec<&str> = client.issues.values().map(|issue| issue.title.as_str()).collect();
+  assert!(titles.len() == 2 && titles[0].contains("cargo fuzz timed out"), "{titles:?}");
+  assert!(titles[1].contains("Workflow scorecard.yml workflow run failed"), "{titles:?}");
+}
+
+/// Main Smoke and CI share a job name, and one of them can stay broken.
+#[test]
+fn an_issue_waits_for_every_workflow_that_reported_to_it() {
+  let mut client = failed_scan();
+  add_run(&mut client, 11, "ci.yml", "failure", failed_job("scan"));
+  assert!(run_publish(&mut client, &config_for(11, 1, &"b".repeat(40))).0);
+  assert_eq!(client.issues.len(), 1);
+  add_run(&mut client, 12, "fuzz.yml", "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open", "ci.yml is still broken");
+  add_run(&mut client, 13, "ci.yml", "success", ended_job("scan", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+  let comment = client.issues[&1].comments.last().unwrap();
+  assert!(comment.contains("/runs/12") && comment.contains("/runs/13"), "{comment}");
+}
+
+#[test]
+fn a_green_run_recovers_a_failure_that_no_job_explained() {
+  let mut client = FakeClient::new(vec![]);
+  add_run(&mut client, 10, "fuzz.yml", "failure", ended_job("list", "skipped"));
+  assert!(run_publish(&mut client, &config_for(10, 1, &"a".repeat(40))).0);
+  assert!(client.issues[&1].title.contains("Workflow fuzz.yml workflow run failed"), "{}", client.issues[&1].title);
+  add_run(&mut client, 11, "fuzz.yml", "success", ended_job("list", "skipped"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "open", "every job was skipped");
+  add_run(&mut client, 12, "fuzz.yml", "success", ended_job("list", "success"));
+  assert!(run_sweep(&mut client).0);
+  assert_eq!(client.issues[&1].state, "closed");
+}
+
+/// Heavy Dispatch starts Lean Verify, and GitHub often announces its end to nobody (#2235).
+#[test]
+fn the_sweep_reports_each_failed_lean_verify_run_once() {
+  let mut client = FakeClient::new(vec![]);
+  add_run(&mut client, 1, "lean-verify.yml", "failure", failed_job("Lean proofs"));
+  add_run(&mut client, 2, "lean-verify.yml", "cancelled", failed_job("Lean proofs"));
+  add_run(&mut client, 3, "fuzz.yml", "failure", failed_job("not polled"));
+  let slow = cancelled_job("Veil spec checks", 7, 1, "2026-12-20T00:00:00Z", "2026-12-20T00:30:05Z");
+  add_run(&mut client, 4, "lean-verify.yml", "cancelled", slow);
+  client.set_annotations(7, &["The job has exceeded the maximum execution time of 30m0s"]);
+  add_run(&mut client, 5, "lean-verify.yml", "failure", failed_job("Lean proofs"));
+  client.runs.last_mut().unwrap().on_main = false;
+  // An event announced run 1 after all, and the reporter was first.
+  assert!(run_publish(&mut client, &config_for(1, 1, &"a".repeat(40))).0);
+  for _ in 0..2 {
+    assert!(run_sweep(&mut client).0);
+    let titles: Vec<&str> = client.issues.values().map(|issue| issue.title.as_str()).collect();
+    assert_eq!(titles.len(), 2, "{titles:?}");
+    assert!(titles[0].contains("Lean proofs failed") && titles[1].contains("Veil spec checks timed out"));
+    assert!(client.issues.values().all(|issue| issue.comments.is_empty() && issue.state == "open"));
+  }
+}
+
+/// Between two sweeps a run can fail and the next one pass. The failure still leaves a record.
+#[test]
+fn a_lean_failure_repaired_before_the_sweep_leaves_a_closed_issue() {
+  let mut client = FakeClient::new(vec![]);
+  add_run(&mut client, 1, "lean-verify.yml", "failure", failed_job("Lean proofs"));
+  add_run(&mut client, 2, "lean-verify.yml", "success", ended_job("Lean proofs", "success"));
+  for _ in 0..2 {
+    assert!(run_sweep(&mut client).0);
+    assert_eq!((client.issues.len(), client.issues[&1].state.as_str()), (1, "closed"));
+  }
+}
+
+#[test]
+fn an_unreadable_run_keeps_its_issue_open_and_does_not_stop_the_others() {
+  let mut client = failed_scan();
+  let lost = client.issues[&1].body.replace("/runs/10/", "/runs/99/");
+  client.issues.insert(2, StoredIssue::open_actions(lost));
+  client.issues.insert(3, StoredIssue::open_actions("no receipt"));
+  add_run(&mut client, 11, "fuzz.yml", "success", ended_job("scan", "success"));
+  let (complete, _, stderr) = run_sweep(&mut client);
+  assert!(!complete && stderr.contains("Cannot check issue #2 for a recovery: no run 99"), "{stderr}");
+  let states: Vec<&str> = client.issues.values().map(|issue| issue.state.as_str()).collect();
+  assert_eq!(states, ["closed", "open", "open"]);
 }
 
 const BUILD_CAUSE: &str = "The cause is in the repository, such as a rustdoc warning or a broken page or link,";
@@ -871,4 +1230,39 @@ fn a_renamed_or_added_job_of_docs_deploy_is_detected() {
   let mut workflow = docs_deploy_workflow();
   workflow["jobs"]["notify"] = json!({"name": "Notify"});
   assert_eq!(unmatched_deploy_names(&workflow), ["Notify"]);
+}
+
+/// Whether the workflow runs on `main` without anybody starting it.
+fn runs_by_itself_on_main(workflow: &Value) -> bool {
+  let on = &workflow["on"];
+  on.get("schedule").is_some() || on["push"]["branches"].as_array().is_some_and(|names| names.contains(&json!("main")))
+}
+
+/// A workflow is either reported or left out with a reason in the README of the workflows (#2235).
+#[test]
+fn every_workflow_of_main_is_reported_or_left_out_with_a_reason() {
+  let dir = repo_root().join(".github/workflows");
+  let quint_net = workflow_file("quint-net.yml");
+  let mut names = BTreeSet::new();
+  let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+  let (english, japanese) = (read("README.md"), read("README.ja.md"));
+  for entry in fs::read_dir(&dir).unwrap() {
+    let file = entry.unwrap().file_name().into_string().unwrap();
+    if !file.ends_with(".yml") {
+      continue;
+    }
+    let workflow = workflow_file(&file);
+    let name = workflow["name"].as_str().unwrap().to_string();
+    let left_out = format!("\n| `{name}` | Not reported | ");
+    let reported = starts_quint_net(&workflow, &quint_net);
+    for readme in [&english, &japanese] {
+      let documented = readme.contains(&left_out);
+      assert!(!(reported && documented), "{file} is reported, but the README leaves it out");
+      assert!(reported || documented || !runs_by_itself_on_main(&workflow), "{file}: neither reported nor left out");
+    }
+    names.insert(name);
+  }
+  for listed in quint_net["on"]["workflow_run"]["workflows"].as_array().unwrap() {
+    assert!(names.contains(listed.as_str().unwrap()), "no workflow has the name {listed}");
+  }
 }

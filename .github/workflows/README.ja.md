@@ -52,7 +52,7 @@ flowchart TD
         Hourly["main の毎時スケジュール (17 * * * *)"]
         CI_Main["ci.yml (毎時スケジュールで動く Rust と Quint の安全網; main でのみ rust-cache を保存)"]
         Docs_Main["docs-ci.yml, line-count.yml, scorecard.yml"]
-        Quint_Net["quint-net.yml (workflow_run, workflow_dispatch)"]
+        Quint_Net["quint-net.yml (workflow_run, workflow_dispatch, hourly sweep)"]
         Sched["定期監査: quint-verify (週次), lean-verify (毎時、全ターゲット), lean-clean-check (週次、6 シャード並列クリーンキャッシュ + leanchecker/con-leche/con-ron), ignored-tests (日次), bench-actor-compare (日次), bench-stream-compare (日次), fuzz (日次), security (日次), codeql (週次と日次), codspeed (日次), requirements-trace-daily (日次), line-count (日次), linux-coverage (日次), scorecard (週次), spec-port-gaps (週次)"]
 
         MG_Gates --> Push_Main
@@ -105,7 +105,7 @@ flowchart TD
 | [`codeql.yml`](codeql.yml) (`CodeQL`) | `main` への `pull_request`（`opened`、`synchronize`、`reopened`、`ready_for_review`）、週次と日次の `schedule`（`29 5 * * 1`、`11 6 * * *`。`main` への push では解析しない、#1217）、`workflow_dispatch` | `ubuntu-latest` | 対象パスに変更がない PR ではワークフローも言語選択ジョブも起動しない。Draft PR では全ジョブをスキップし、対象パスを変更したレビュー可能な PR では `dorny/paths-filter` で変更対象の言語を選ぶ。CodeQL 設定変更時と PR 以外では Rust、Python、Actions、JavaScript/TypeScript の全 4 言語を解析する。 | なし（セキュリティ検査） |
 | [`heavy-dispatch.yml`](heavy-dispatch.yml) (`Heavy Dispatch`) | `workflow_run`（`Main Smoke`、`completed`、`main`）、`schedule`（`11 */3 * * *`、予備） | `ubuntu-latest` | `main` の毎時の重い実行を起動する（#1349、#1558）。GitHub はこのリポジトリの cron を遅れて、まれにしか届けないため、push の Main Smoke が完了するたびに `xtask heavy-due`（判定は `workflows-domain` の `heavy.rs`）が `ci.yml`・`lean-verify.yml`・`quint-verify.yml` それぞれの `main` 上の直近の毎時実行から独立に判定する。毎時の実行がまだない場合、または前回の開始から 175 分が経ち（#2173）、PR/MQ CI が待機しておらず、実行中のものがなく、`main` が進んだか前回が失敗した場合に起動する。各ワークフローは自身の判定が due のときだけ `main` で dispatch する（`lean-verify.yml`、`spec` なしの `quint-verify.yml`、および `hourly=true` の `ci.yml`）ため、dispatch 順や他ワークフローの失敗で残りが再 dispatch されない。ルーティング表は、`inputs.hourly` が立ち、ref が `main` で、GitHub Actions 自身が起動した `ci.yml` dispatch だけを `fraktor-pr` プールへ送るため、人や branch からの dispatch は GitHub のランナーに残る。すべての実行は `queue: max` の付いた 1 つの concurrency グループを共有し、1 ラウンド（decide、dispatch、settle）は前のラウンドの終了を待つ。GitHub は dispatch を受け付けてから実行を一覧に出すため、`settle` は他ワークフローの dispatch が失敗した場合も含め、そのラウンドで dispatch した全ワークフローを `heavy-due settle` が読めるまでグループを保持する。数秒差で始まった 2 つのラウンドが起動する実行は各ワークフロー最大 1 つになる。`check-workflows` がトリガー、グループ、権限、ワークフロー別ゲートを固定する | なし |
 | [`main-smoke.yml`](main-smoke.yml) (`Main Smoke`) | `push`（`main`） | `[self-hosted, linux, fraktor, fraktor-pr]`（`SMOKE_RUNNER`） | `main` への push ごとの軽い検査（#1217）。`build` は PR CI の check-inventory と同じテストのビルド `cargo test --locked --workspace --no-run` を（`cargo build --all-targets` は `test = false` のライブラリもベンチとしてビルドしてリンクに失敗する、#1344）、`fast-gates` は `ci.yml` の `fast-gates` と同じ手順を実行する。push ごとに `main-smoke-<sha>` のグループに入り、キャンセルされない。`check-workflows` がこの 2 ジョブと `fraktor-pr` プールを固定し、ホステッドランナーを許さない | なし |
-| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run`（`main` の `CI`、`Main Smoke`、`Quint Verify`、`Docs deploy`）、Heavy Dispatch からの `workflow_dispatch` | `ubuntu-latest` | `main` のこれらの実行で失敗したジョブと確認済みのタイムアウトを、ジョブと理由ごとに 1 件の Issue で報告する（#2219）。Bot の実行が終わっても `workflow_run` が届かないことがあるため、Heavy Dispatch が各実行の URL を直接渡す。読み取り専用ジョブが最長 180 分待ち、`xtask quint-net` で初回の実行結果を確認する。両経路で起票キューを共有し、同じ試行・ジョブ・理由の重複報告を防ぐ。手動実行には引き続き `workflow_run` を使う。`Docs deploy` の失敗には専用の文面を使う。原因によってはリポジトリのオーナーの作業が要ることと、新しい実行で直すことを書く（#2241）。 | なし |
+| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run`（`main` の、8 節の表にある 17 のワークフロー）、`schedule`（`29 * * * *`、毎時）、Heavy Dispatch からの `workflow_dispatch` | `ubuntu-latest` | `main` のこれらの実行で失敗したジョブと確認済みのタイムアウトを、ジョブと理由ごとに 1 件の Issue で報告する（#2219）。Bot の実行が終わっても `workflow_run` が届かないことがあるため、Heavy Dispatch が各実行の URL を直接渡す。読み取り専用ジョブが最長 180 分待ち、`xtask quint-net` で初回の実行結果を確認する。両経路で起票キューを共有し、同じ試行・ジョブ・理由の重複報告を防ぐ。手動実行には引き続き `workflow_run` を使う。`Docs deploy` の失敗には専用の文面を使う。原因によってはリポジトリのオーナーの作業が要ることと、新しい実行で直すことを書く（#2241）。`sweep` ジョブは、より新しい成功した実行の後に Issue を閉じ、`workflow_run` が届かなかった `Lean Verify` の失敗を報告する（#2235）。 | なし |
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule`（`0 1 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest` | 固定した Apache Pekko 原典ベースラインに対してリポジトリ全体の要件トレーサビリティを日次検査し（`tools/requirements-trace/trace_daily.py`）、単一の追跡 Issue を更新しつつ、各領域の詳細 Markdown 表を `requirements-trace-tables` アーティファクト（保持期間 14 日）としてアップロードし、サイズ上限つきの概況表だけを `$GITHUB_STEP_SUMMARY` へ書き出す | なし（日次監査） |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request`（Ready のみ、`ready_for_review` を含む、`tools/ledger-domain/**`、`ledger/tools/**`、本ファイルにパス限定）、`workflow_dispatch` | `ubuntu-24.04` | Rust 版台帳ドメインモデルと Python 版台帳ツールの出力を 3 シード（各 20,000 ノード）で差分テストし、乖離を防ぐ | なし（パス限定検査） |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule`（`0 0 * * 1`、週次）、`workflow_dispatch` | `ubuntu-latest` | 読み取り専用の `render` ジョブで `docs/baseline/v2.0.0-spec-port-gaps.md` を再生成し、`contents: write` を分離した `publish` ジョブで `chore/spec-port-gaps-refresh-<run-id>-<attempt>` ブランチを push する | なし（週次更新ブランチ生成） |
@@ -223,6 +223,52 @@ Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr-readine
   3. `main` で `Docs deploy` を新しく実行し、成功することを確かめます。本番ブランチを間違えると、`went to preview, not production` という文で失敗します。
   4. 独自ドメイン `docs.fraktor.io` をプロジェクトにつなぎます。
   5. <https://docs.fraktor.io/deployed-commit.txt> に、その実行の commit が出ることを確かめます。
+
+### 8. Issue を作る `main` の失敗
+
+Quint Net は、失敗したジョブと理由ごとに 1 件の Issue を作り、同じ原因の次の失敗は、開いている Issue へのコメントにします（#2219、#2235）。
+
+- **Issue を作るのは、失敗と時間切れだけ。** 新しい実行に置き換えられた実行、人が取り消した実行、スキップされた実行は、取り消しの前にジョブが失敗していても何も作りません。GitHub は、ジョブが `timeout-minutes` を超えた実行も `cancelled` で終えます。そこで Quint Net は、取り消されたジョブの注釈を読み、GitHub が時間切れと記したジョブだけを報告します。
+- **成功した実行が Issue を閉じる。** `sweep` ジョブは、開いている Issue を `main` の最近の成功した実行と比べます。成功した実行は、失敗したジョブを実際に流している必要があります。さらに、Issue にあるどの失敗の試行よりも、その開始より後に作られているか、同じ実行の後の試行でなければなりません。古い実行の再実行は、古いコミットを繰り返すだけなので数えません。Issue に報告したワークフローのそれぞれに、そうした実行が要ります。閉じるときのコメントには、その実行とコミットを書きます。変更のあったファイルだけを読むジョブは、原因が残っていても成功することがあります。その場合は Issue を開き直してください。`sweep` は、開き直した後に始まった成功を待ちます。
+- **`Lean Verify` に新しい書き込み権限は要らない。** Heavy Dispatch は `GITHUB_TOKEN` でこれを起動し、GitHub はそうした実行の `workflow_run` をしばしば届けません。`sweep` ジョブは、完了した最近の 20 件を `actions: read` で読み、失敗したものを報告します。試行ごとの記録があるので、二重には報告しません。
+- **`sweep` は遅れることがある。** 毎時と、スケジュールまたは手動の実行が成功するたびに動きます。GitHub はスケジュールを数時間遅らせることがあります。push の成功では動きません。
+- **手動の実行は予行だけ。** `gh workflow run quint-net.yml --ref <branch>` は、そのブランチのコードを本物の実行と Issue に対して動かします。ジョブの権限は読み取りだけで、Quint Net が作る、コメントする、閉じるはずの Issue を表示します。Quint Net を変更したときは、マージの前に使ってください。
+
+| ワークフロー | 判断 | 理由 |
+|---|---|---|
+| `CI` | Reported | `main` の Rust と Quint の全検査（#2219）。 |
+| `Main Smoke` | Reported | push ごとの最初の検査（#2219）。 |
+| `Quint Verify` | Reported | 登録済みの全仕様を検証するのはここだけ（#2219）。 |
+| `Docs deploy` | Reported | 公開文書が気づかれずに古くなる（#2241）。 |
+| `Ignored tests` | Reported | これらのテストを流す Pull Request はない。 |
+| `Fuzz` | Reported | ターゲットが見つけたクラッシュは製品の欠陥である。 |
+| `Linux line coverage` | Reported | 失敗するとカバレッジのバッジが古いまま残る。 |
+| `Lean Verify` | Reported | `main` の全証明はここだけで行う。Heavy Dispatch が起動した実行は `sweep` が読む。 |
+| `Requirements trace daily` | Reported | 検出結果の Issue は作るが、その前に実行が失敗すると何も残らない。 |
+| `Spec port gaps` | Reported | 週次の更新が失敗すると、差分の報告が古いまま残る。 |
+| `SonarQube Cloud` | Reported | `main` の品質スキャンが気づかれずに止まる。 |
+| `Actor Compare Benchmarks` | Reported | ビルドや実行ができなくなったベンチマークを見つける。 |
+| `Stream Compare Benchmarks` | Reported | ビルドや実行ができなくなったベンチマークを見つける。 |
+| `Security` | Reported | コードを変えなくても新しい脆弱性情報は現れる。 |
+| `CodeQL` | Reported | `main` 全体を解析するのは日次の実行だけである。 |
+| `Scorecard` | Reported | 公開しているサプライチェーンの評価が古くなる。 |
+| `Line count` | Reported | 失敗すると行数のバッジが古いまま残る。 |
+| `Docs CI` | Not reported | `main` に入る内容は、merge group が同じ検査で確認済みである。 |
+| `PR readiness tests` | Not reported | `main` に入る内容は、merge group が同じテストで確認済みである。 |
+| `Lib Bump Version` | Not reported | リリースの補助。タグの push は無効で、リリースを始めた人が結果を見る。 |
+| `PR Readiness` | Not reported | キューの補助。数分ごとに動き、次の実行が同じ作業をやり直す。 |
+| `Merge Line` | Not reported | キューの補助。数分ごとに動き、次の実行が同じ作業をやり直す。 |
+| `Merge Queue Concurrency` | Not reported | キューの補助。数分ごとに動き、次の実行が同じ作業をやり直す。 |
+| `Draft Ready` | Not reported | キューの補助。数分ごとに動き、次の実行が同じ作業をやり直す。 |
+| `Labeler` | Not reported | ラベル付けの補助。次の毎時の実行が足りないラベルを付ける。 |
+| `Issue Labeler` | Not reported | ラベル付けの補助。次の毎時の実行が足りないラベルを付ける。 |
+| `CodSpeed` | Not reported | Pull Request 用の基準値を記録する。基準値が無ければ、次に計測する Pull Request で分かる。 |
+| `Heavy Dispatch` | Not reported | 他のワークフローを起動するだけである。起動先の予備のスケジュールは動き続ける。 |
+| `Lean Clean Kernel Check` | Not reported | キャッシュなしの週次監査。壊れた証明は `Lean Verify` が先に知らせる。#2235 で承認された範囲に入っていない。 |
+| `Per-crate isolated check` | Not reported | フィーチャー統合の夜間監査。#2235 で承認された範囲に入っていないので、Actions の画面で確認する。 |
+| `Quint Net` | Not reported | 自分の失敗は報告できない。`sweep` は毎回、実行と Issue を読み直す。 |
+
+ほかのワークフローは、Pull Request かリリースのタグのため、または人や別のワークフローが起動したときだけ動き、結果はその場所に出ます。`main` で自動的に動くワークフローが、報告の対象にもこの表にも無ければ、`quint_net_test.rs` が失敗します。
 
 ## 関連ドキュメント
 

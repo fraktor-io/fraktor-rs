@@ -279,3 +279,84 @@ pub fn issue_action(attempt_reported: bool, issue_open: bool) -> IssueAction {
     IssueAction::Open
   }
 }
+
+/// Only a failed run and a job that exceeded its time limit are reported (#2235). GitHub ends a run
+/// whose job exceeded the limit as cancelled, so the job, not the run, tells a timeout from a run
+/// that a person or a newer run cancelled.
+pub fn reports_cause(run: JobOutcome, timed_out: bool) -> bool {
+  match run {
+    | JobOutcome::Failure => true,
+    | JobOutcome::Cancelled => timed_out,
+    | JobOutcome::Success | JobOutcome::Skipped => false,
+  }
+}
+
+/// One attempt of a run of `main`. Times are seconds since the Unix epoch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RunOrder {
+  /// When the run was created, which decides its commit. A rerun checks out the same commit.
+  pub created: u64,
+  /// When this attempt started.
+  pub started: u64,
+  pub id:      u64,
+  pub attempt: u32,
+}
+
+/// A later attempt of the failed run comes after the failure. Another run does so only when it was
+/// created after the failed attempt started (#2235). When a run ended says nothing, and neither does
+/// the start of a rerun: it can repeat a commit from before the failure.
+pub fn runs_after(green: RunOrder, failed: RunOrder) -> bool {
+  if green.id == failed.id { green.attempt > failed.attempt } else { green.created > failed.started }
+}
+
+/// Whether the green run comes after each of the failures.
+pub fn runs_after_all(green: RunOrder, failed: &[RunOrder]) -> bool {
+  let mut i = 0;
+  while i < failed.len() {
+    if !runs_after(green, failed[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// Whoever reopens an issue rejects the green runs so far, so only a later attempt can close it
+/// again (#2235).
+pub fn starts_after_reopening(green: RunOrder, reopened: Option<u64>) -> bool {
+  match reopened {
+    | Some(at) => green.started > at,
+    | None => true,
+  }
+}
+
+/// A job of a finished run. A matrix gives the parts of one job the same cause.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JobPart {
+  pub same_cause: bool,
+  pub outcome:    JobOutcome,
+}
+
+/// Whether every part of the job that ran passed, and at least one ran. With `whole_run`, the cause is
+/// a failed run that no job explained, and every job of the run counts (#2235).
+pub fn job_passed(whole_run: bool, parts: &[JobPart]) -> bool {
+  let mut ran = false;
+  let mut i = 0;
+  while i < parts.len() {
+    if whole_run || parts[i].same_cause {
+      match parts[i].outcome {
+        | JobOutcome::Success => ran = true,
+        | JobOutcome::Skipped => {},
+        | JobOutcome::Failure | JobOutcome::Cancelled => return false,
+      }
+    }
+    i += 1;
+  }
+  ran
+}
+
+/// A run recovers the failures of its own workflow when it succeeded, ran the failed job instead of
+/// skipping it, and comes after the failures and after the last reopening of the issue (#2235).
+pub fn recovers(run: JobOutcome, job_passed: bool, same_workflow: bool, after: bool, after_reopening: bool) -> bool {
+  matches!(run, JobOutcome::Success) && job_passed && same_workflow && after && after_reopening
+}

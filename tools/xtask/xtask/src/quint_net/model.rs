@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use check_domain::merge_group_gate::RunOrder;
+
 pub(super) const SWITCH_FILE: &str = "scripts/ci_quint_parts.py";
 pub(super) const NET_PARTS: [&str; 8] = [
   "quint (specs)",
@@ -75,10 +77,20 @@ pub(super) struct WorkflowJob {
   pub(super) completed_at: Option<String>,
 }
 
+/// One attempt of a run. The run list of GitHub shows the latest attempt, with the creation time of the
+/// run. GitHub gives an attempt that is read by its number the creation time of that attempt instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct RunAttempt {
+pub(super) struct WorkflowRun {
+  pub(super) order: RunOrder,
   pub(super) name: String,
+  /// The file of the workflow, such as `.github/workflows/fuzz.yml`.
+  pub(super) path: String,
   pub(super) conclusion: String,
+  pub(super) url: String,
+  pub(super) head_sha: String,
+  /// Started by a push, a schedule or by hand on `main` of this repository. The branch of a pull
+  /// request from a fork can be named `main`, too.
+  pub(super) on_main: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

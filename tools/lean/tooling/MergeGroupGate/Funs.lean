@@ -696,4 +696,149 @@ def merge_group_gate.issue_action
     then ok merge_group_gate.IssueAction.Comment
     else ok merge_group_gate.IssueAction.Open
 
+/-- [check_domain::merge_group_gate::reports_cause]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 286:0-292:1
+    Visibility: public -/
+def merge_group_gate.reports_cause
+  (run : merge_group_gate.JobOutcome) (timed_out : Bool) : Result Bool := do
+  match run with
+  | merge_group_gate.JobOutcome.Success => ok false
+  | merge_group_gate.JobOutcome.Failure => ok true
+  | merge_group_gate.JobOutcome.Cancelled => ok timed_out
+  | merge_group_gate.JobOutcome.Skipped => ok false
+
+/-- [check_domain::merge_group_gate::runs_after]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 308:0-310:1
+    Visibility: public -/
+def merge_group_gate.runs_after
+  (green : merge_group_gate.RunOrder) (failed : merge_group_gate.RunOrder) :
+  Result Bool
+  := do
+  if green.id = failed.id
+  then ok (green.attempt > failed.attempt)
+  else ok (green.created > failed.started)
+
+/-- [check_domain::merge_group_gate::runs_after_all]: loop 0:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 315:2-322:1
+    Visibility: public -/
+@[rust_loop]
+def merge_group_gate.runs_after_all_loop
+  (green : merge_group_gate.RunOrder)
+  (failed : Slice merge_group_gate.RunOrder) (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len failed
+  if i < i1
+  then
+    let ro ← Slice.index_usize failed i
+    let b ← merge_group_gate.runs_after green ro
+    if b
+    then
+      let i2 ← i + 1#usize
+      merge_group_gate.runs_after_all_loop green failed i2
+    else ok false
+  else ok true
+partial_fixpoint
+
+/-- [check_domain::merge_group_gate::runs_after_all]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 313:0-322:1
+    Visibility: public -/
+@[reducible]
+def merge_group_gate.runs_after_all
+  (green : merge_group_gate.RunOrder)
+  (failed : Slice merge_group_gate.RunOrder) :
+  Result Bool
+  := do
+  merge_group_gate.runs_after_all_loop green failed 0#usize
+
+/-- [check_domain::merge_group_gate::starts_after_reopening]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 326:0-331:1
+    Visibility: public -/
+def merge_group_gate.starts_after_reopening
+  (green : merge_group_gate.RunOrder) (reopened : Option Std.U64) :
+  Result Bool
+  := do
+  match reopened with
+  | none => ok true
+  | some «at» => ok (green.started > «at»)
+
+/-- [check_domain::merge_group_gate::job_passed]: loop 0:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 345:2-356:1
+    Visibility: public -/
+@[rust_loop]
+def merge_group_gate.job_passed_loop
+  (whole_run : Bool) (parts : Slice merge_group_gate.JobPart) (ran : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len parts
+  if i < i1
+  then
+    if whole_run
+    then
+      let jp ← Slice.index_usize parts i
+      match jp.outcome with
+      | merge_group_gate.JobOutcome.Success =>
+        let i2 ← i + 1#usize
+        merge_group_gate.job_passed_loop whole_run parts true i2
+      | merge_group_gate.JobOutcome.Failure => ok false
+      | merge_group_gate.JobOutcome.Cancelled => ok false
+      | merge_group_gate.JobOutcome.Skipped =>
+        let i2 ← i + 1#usize
+        merge_group_gate.job_passed_loop whole_run parts ran i2
+    else
+      let jp ← Slice.index_usize parts i
+      if jp.same_cause
+      then
+        match jp.outcome with
+        | merge_group_gate.JobOutcome.Success =>
+          let i2 ← i + 1#usize
+          merge_group_gate.job_passed_loop whole_run parts true i2
+        | merge_group_gate.JobOutcome.Failure => ok false
+        | merge_group_gate.JobOutcome.Cancelled => ok false
+        | merge_group_gate.JobOutcome.Skipped =>
+          let i2 ← i + 1#usize
+          merge_group_gate.job_passed_loop whole_run parts ran i2
+      else
+        let i2 ← i + 1#usize
+        merge_group_gate.job_passed_loop whole_run parts ran i2
+  else ok ran
+partial_fixpoint
+
+/-- [check_domain::merge_group_gate::job_passed]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 342:0-356:1
+    Visibility: public -/
+@[reducible]
+def merge_group_gate.job_passed
+  (whole_run : Bool) (parts : Slice merge_group_gate.JobPart) :
+  Result Bool
+  := do
+  merge_group_gate.job_passed_loop whole_run parts false 0#usize
+
+/-- [check_domain::merge_group_gate::recovers]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 360:0-362:1
+    Visibility: public -/
+def merge_group_gate.recovers
+  (run : merge_group_gate.JobOutcome) (job_passed : Bool)
+  (same_workflow : Bool) (after : Bool) (after_reopening : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match run with
+    | merge_group_gate.JobOutcome.Success => ok true
+    | merge_group_gate.JobOutcome.Failure => ok false
+    | merge_group_gate.JobOutcome.Cancelled => ok false
+    | merge_group_gate.JobOutcome.Skipped => ok false
+  if b
+  then
+    if job_passed
+    then
+      if same_workflow
+      then if after
+           then ok after_reopening
+           else ok false
+      else ok false
+    else ok false
+  else ok false
+
 end check_domain
