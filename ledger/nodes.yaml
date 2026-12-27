@@ -23090,6 +23090,33 @@ nodes:
     crate: null
     test_file: null
   goal: null
+- id: persistence-testkit/src/test/scala/org/apache/pekko/persistence/testkit/scaladsl/DurableStateBehaviorTestKitSpec.scala
+  name: persistence-testkit:DurableStateBehaviorTestKitSpec
+  kind: test
+  pekko:
+    module: persistence-testkit
+    class: DurableStateBehaviorTestKitSpec
+    test_cases_approx: 15
+  status: green
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: ['actor-test-kit', 'log-capturing']
+    premise_flags: []
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: 15
+    ported: 15
+    passing: 15
+    excluded: []
+  rust:
+    crate: fraktor-persistence-testkit
+    test_file: crates/persistence/testkit/tests/durable_state_behavior_test_kit_spec.rs
+  goal: null
+  verified_against: v2.0.0
 - id: persistence-testkit/src/test/scala/org/apache/pekko/persistence/testkit/scaladsl/EventSourcedBehaviorTestKitSpec.scala
   name: persistence-testkit:EventSourcedBehaviorTestKitSpec
   kind: test
@@ -24175,7 +24202,7 @@ nodes:
     module: persistence-typed-tests
     class: DurableStateBehaviorInterceptorSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -24186,14 +24213,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/interceptor_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorReplySpec.scala
   name: persistence-typed-tests:DurableStateBehaviorReplySpec
   kind: test
@@ -24219,6 +24247,33 @@ nodes:
   rust:
     crate: fraktor-persistence-typed-kernel
     test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/reply_spec.rs
+  goal: null
+  verified_against: v2.0.0
+- id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorSpec.scala
+  name: persistence-typed-tests:DurableStateBehaviorSpec
+  kind: test
+  pekko:
+    module: persistence-typed-tests
+    class: DurableStateBehaviorSpec
+    test_cases_approx: 3
+  status: green
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
+    premise_flags: []
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: 3
+    ported: 3
+    passing: 3
+    excluded: []
+  rust:
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/behavior_spec.rs
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorStashOverflowSpec.scala
@@ -24268,7 +24323,7 @@ nodes:
     module: persistence-typed-tests
     class: DurableStateBehaviorTimersSpec
     test_cases_approx: 3
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -24279,14 +24334,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 3
+    ported: 3
+    passing: 3
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/timers_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateRevisionSpec.scala
   name: persistence-typed-tests:DurableStateRevisionSpec
   kind: test
@@ -24924,7 +24980,7 @@ nodes:
     module: persistence-typed-tests
     class: NullEmptyStateSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -24935,14 +24991,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/null_empty_state_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/crdt/ORSetSpec.scala
   name: persistence-typed-tests:ORSetSpec
   kind: test
@@ -25054,7 +25111,7 @@ nodes:
     module: persistence-typed-tests
     class: PrimitiveStateSpec
     test_cases_approx: 1
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -25065,14 +25122,42 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 1
+    ported: 1
+    passing: 1
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/primitive_state_spec.rs
   goal: null
+  verified_against: v2.0.0
+- id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/RuntimeDurableStateStoreSpec.scala
+  name: persistence-typed-tests:RuntimeDurableStateStoreSpec
+  kind: test
+  pekko:
+    module: persistence-typed-tests
+    class: RuntimeDurableStateStoreSpec
+    test_cases_approx: 1
+  status: green
+  triage:
+    kind: pending
+    reason: null
+  needs:
+    testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
+    premise_flags: []
+  depends_on_impl:
+    modules: []
+    coverage: approx
+  cases:
+    total: 1
+    ported: 1
+    passing: 1
+    excluded: []
+  rust:
+    crate: fraktor-persistence-typed-kernel
+    test_file: crates/persistence-typed/kernel/tests/durable_state_behavior/runtime_store_spec.rs
+  goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/docs/org/apache/pekko/persistence/typed/ReplicatedAuctionExampleSpec.scala
   name: persistence-typed-tests:ReplicatedAuctionExampleSpec
   kind: test

@@ -997,6 +997,15 @@ pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::poll_
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::with_assert_timeout(mut self, timeout: Duration) -> Self	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::with_poll_interval(mut self, interval: Duration) -> Self	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::kit::SnapshotMeta::new(sequence_nr: u64, timestamp_millis: u64) -> Self	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::state_kit::CommandResult::command(&self) -> &M	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::CommandResult::state(&self) -> &S	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::CommandResultWithReply::has_no_reply(&self) -> bool	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::CommandResultWithReply::reply(&self) -> &R	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::RestartResult::state(&self) -> &S	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_enabled(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_commands(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_equality(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
+pub const fn fraktor_persistence_testkit::state_kit::SerializationSettings::with_verify_state(mut self, value: bool) -> Self	persistence-durable-state-behavior-test-kit
 pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_erased(self) -> bool	persistence-testkit
@@ -2420,6 +2429,8 @@ pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
+pub const fraktor_persistence_testkit::state_kit::SerializationSettings::DISABLED: Self	persistence-durable-state-behavior-test-kit
+pub const fraktor_persistence_testkit::state_kit::SerializationSettings::ENABLED: Self	persistence-durable-state-behavior-test-kit
 pub const fraktor_persistence_typed_domain::StateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_typed_domain::durable_state::SideEffectOutcome::NONE: Self	persistence-durable-state-behavior
 pub const fraktor_persistence_typed_kernel::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
@@ -2889,6 +2900,7 @@ pub enum fraktor_persistence_typed_kernel::signal::EffectorSignal	persistence-ty
 pub enum fraktor_persistence_typed_kernel::signal::EventSourcedSignal	persistence-typed-effector
 pub enum fraktor_persistence_typed_kernel::state::DurableStateSignal	persistence-state-sourced-effector
 pub enum fraktor_persistence_typed_kernel::state::StateEffectorSignal	persistence-state-sourced-effector
+pub enum fraktor_persistence_typed_kernel::state::StateQuery<S>	persistence-durable-state-behavior-test-kit
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::tcp::TcpBindConfigError	remote-bind-config-refusal
 pub enum fraktor_remote_adaptor_std::tcp::TcpTransportError	remote-adaptor-std-tcp
@@ -6290,6 +6302,15 @@ pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::new() -> Self
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::set_pending_polls(&self, polls: usize)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::snapshot_count(&self, persistence_id: &str) -> usize	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemorySnapshotStore::with_pending_polls(self, polls: usize) -> Self	persistence-testkit
+pub fn fraktor_persistence_testkit::state_kit::CommandResult::state_matching<R>(&self, matcher: impl FnOnce(&S) -> Option<R>) -> R where S: Debug	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::CommandResultWithReply::reply_matching<T>(&self, matcher: impl FnOnce(&R) -> Option<T>) -> T where R: Debug	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::clear(&mut self)	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::new(actors: &'a ActorTestKit<T>, store: Arc<InMemoryDurableStateStore>, behavior: Behavior<M>) -> Self	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::restart(&mut self) -> RestartResult<S>	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::run_command(&mut self, command: M) -> CommandResult<M, S>	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::run_command_with_reply<R>(&mut self, make: impl FnOnce(ActorRef<R>) -> M) -> CommandResultWithReply<M, S, R> where R: Clone + Debug + PartialEq + Send + Sync + 'static	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::state(&self) -> S	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit::with_settings(actors: &'a ActorTestKit<T>, store: Arc<InMemoryDurableStateStore>, behavior: Behavior<M>, settings: SerializationSettings) -> Self	persistence-durable-state-behavior-test-kit
 pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run<S: DurableStateStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::DurableStateStoreTck::run_mode<S: DurableStateStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::JournalTck::run<J: JournalPort>(mut factory: impl FnMut() -> J)	persistence-testkit
@@ -6402,6 +6423,8 @@ pub fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::message(
 pub fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::persist(persistence_id: &str, revision: u64, is_revision_conflict: bool, cause: ActorError) -> Self	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::persistence_id(&self) -> &str	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::DurableStateStoreError::recovery(persistence_id: &str, cause: ActorError) -> Self	persistence-state-sourced-effector
+pub fn fraktor_persistence_typed_kernel::state::StateQuery::ask<M: 'static>(self, aggregate: &ActorRef<M>) -> bool	persistence-durable-state-behavior-test-kit
+pub fn fraktor_persistence_typed_kernel::state::StateQuery::state(reply_to: ActorRef<S>) -> Self where S: Clone	persistence-durable-state-behavior-test-kit
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::behavior<F>(config: StateSourcedEffectorConfig<S>, on_recovered: F) -> Behavior<M> where F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::delete_state<F>(&self, ctx: &mut dyn ActorContext<M>, on_deleted: F) -> Result<Behavior<M>, ActorError> where F: FnOnce(&mut dyn ActorContext<M>) -> Result<Behavior<M>, ActorError> + Send + 'static	persistence-state-sourced-effector
 pub fn fraktor_persistence_typed_kernel::state::StateSourcedEffector::last_revision(&self) -> u64	persistence-state-sourced-effector
@@ -10480,6 +10503,8 @@ pub fraktor_persistence_typed_kernel::state::DurableStateSignal::RecoveryComplet
 pub fraktor_persistence_typed_kernel::state::DurableStateSignal::RecoveryFailed(ActorError)	persistence-state-sourced-effector
 pub fraktor_persistence_typed_kernel::state::StateEffectorSignal::Actor(Signal)	persistence-state-sourced-effector
 pub fraktor_persistence_typed_kernel::state::StateEffectorSignal::DurableState(DurableStateSignal)	persistence-state-sourced-effector
+pub fraktor_persistence_typed_kernel::state::StateQuery::PersistenceId(ActorRef<String>)	persistence-durable-state-behavior-test-kit
+pub fraktor_persistence_typed_kernel::state::StateQuery::State(Arc<dyn Fn(&S) + Send + Sync>)	persistence-durable-state-behavior-test-kit
 pub fraktor_remote_adaptor_std::TransportKind::ArteryAeronUdp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
@@ -12019,6 +12044,7 @@ pub mod fraktor_persistence_port::snapshot	namespace
 pub mod fraktor_persistence_testkit::fault	namespace
 pub mod fraktor_persistence_testkit::kit	persistence-actor-testkit
 pub mod fraktor_persistence_testkit::memory	namespace
+pub mod fraktor_persistence_testkit::state_kit	persistence-durable-state-behavior-test-kit
 pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_persistence_typed_domain::durable_state	persistence-durable-state-behavior
 pub mod fraktor_persistence_typed_domain::effector	namespace
@@ -12921,6 +12947,11 @@ pub struct fraktor_persistence_testkit::memory::InMemoryDurableStateStore	persis
 pub struct fraktor_persistence_testkit::memory::InMemoryJournal	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::InMemorySnapshotStore	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::PendingPortFuture<'a, T>	persistence-testkit
+pub struct fraktor_persistence_testkit::state_kit::CommandResult<M, S>	persistence-durable-state-behavior-test-kit
+pub struct fraktor_persistence_testkit::state_kit::CommandResultWithReply<M, S, R>	persistence-durable-state-behavior-test-kit
+pub struct fraktor_persistence_testkit::state_kit::DurableStateBehaviorTestKit<'a, M: Send + 'static, S: Send + Debug + 'static, T: Send + 'static>	persistence-durable-state-behavior-test-kit
+pub struct fraktor_persistence_testkit::state_kit::RestartResult<S>	persistence-durable-state-behavior-test-kit
+pub struct fraktor_persistence_testkit::state_kit::SerializationSettings	persistence-durable-state-behavior-test-kit
 pub struct fraktor_persistence_testkit::tck::DurableStateStoreTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::JournalTck	persistence-testkit
 pub struct fraktor_persistence_testkit::tck::SnapshotStoreTck	persistence-testkit

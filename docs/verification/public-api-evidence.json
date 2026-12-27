@@ -8885,5 +8885,18 @@
       "crates/stream/adaptor-tokio/specs/boundary/tokio_tcp_connection_boundary.qnt#invariant"
     ],
     "scope": "TCP connections of streams over tokio::net. The replay drives a real loopback connection through reads on demand, one write in flight, half-close, close, abort, and the end or reset of the peer. Tests cover the round trip of an outgoing and an accepted connection, addresses, failed bind and connect, and the end of the connection task."
+  },
+  "persistence-durable-state-behavior-test-kit": {
+    "mbt": [
+      "persistence-durable-state-behavior-test-kit"
+    ],
+    "pbt": [
+      "crates/persistence-typed/kernel/tests/durable_state_behavior/query_spec.rs#a_question_waits_for_the_recovery_and_for_the_write_before_it",
+      "crates/persistence-typed/kernel/tests/durable_state_behavior/query_spec.rs#a_question_after_a_poison_pill_is_answered_before_the_aggregate_stops"
+    ],
+    "quint": [
+      "crates/persistence/testkit/specs/interface/durable_state_behavior_test_kit_contract.qnt#invariant"
+    ],
+    "scope": "Replay commands, replies, restarts and cleared stores of the durable state test kit against its real actor and store. The ported spec covers the serialization checks and the failures. The questions to the aggregate wait for the recovery and for an open write, also after a poison pill."
   }
 }
