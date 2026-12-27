@@ -116,7 +116,7 @@ impl SharedTables {
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
-    self.assert_running();
+    self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
     self.try_add_function_ref(parent, name_suffix, handler).unwrap_or_else(|refused| panic!("{refused}"))
   }
 

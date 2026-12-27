@@ -440,17 +440,12 @@ impl SharedTables {
   ///
   /// # Errors
   ///
-  /// Returns the configuration or dispatch error that refuses the routee. The
-  /// head fails with it.
+  /// Returns the error that refuses the routee: its configuration, its dispatcher,
+  /// or a `head` or system that stops (`dungeon/Children.scala:313-314`). The head
+  /// fails with it.
   pub(crate) fn spawn_pool_routee(&self, head: &ActorRef, props: Props) -> Result<ActorRef, ActorCreationError> {
-    let drafted = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()));
-    let created =
-      drafted.and_then(|(draft, strategy)| self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false));
-    match created {
-      | Ok(routee) => Ok(routee),
-      | Err(error @ (ActorCreationError::Configuration(_) | ActorCreationError::RejectedExecution(_))) => Err(error),
-      | Err(error) => panic!("spawn cannot conflict on child name: {error:?}"),
-    }
+    let (draft, strategy) = self.draft_unnamed_child(head, props, Some(SupervisorStrategy::default_strategy()))?;
+    self.spawn_child_at(head, draft, strategy, SpawnOrigin::Inherited, false)
   }
 
   /// Starts the actor `draft` describes: a router with its routees, or a plain
@@ -871,7 +866,7 @@ impl SharedTables {
             if let Some(record) = prior_record {
               pool.restore_exploring_record(record);
             }
-            return Err(failure);
+            return Err(failure.thrown_by_resize());
           },
         }
       }

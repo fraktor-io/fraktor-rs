@@ -5275,9 +5275,17 @@ impl SharedTables {
     self.manual.key()
   }
 
-  /// Refuses to start an actor once the system has been terminated.
-  pub(super) fn assert_running(&self) {
-    assert!(!self.is_terminated(), "{TERMINATED_MESSAGE}");
+  /// Checks that the system still starts actors.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorSpawnError::Terminating`] once the system has been
+  /// terminated (`dungeon/Children.scala:313-314`).
+  pub(super) fn ensure_running(&self) -> Result<(), ActorSpawnError> {
+    if self.is_terminated() {
+      return Err(ActorSpawnError::Terminating);
+    }
+    Ok(())
   }
 
   /// Routes `message`, whose selection named no actor at `path`, through the

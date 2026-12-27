@@ -151,7 +151,7 @@ impl SharedTables {
     });
     let path = self.root.with_child("system").with_child("deadLetterListener");
     let parent = self.system_guardian.clone();
-    self.assert_running();
+    self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
     let capacities = (CapacityLimit::Unlimited, CapacityLimit::Unlimited);
     let place = self.default_place();
     let mailbox = match self.build_mailbox_for(capacities, MailboxKind::Unbounded, false, false, place, false) {

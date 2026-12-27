@@ -613,7 +613,8 @@ impl<'a> ActorContext<'a> {
   ///
   /// # Errors
   ///
-  /// Returns the configuration or dispatch error that refuses the routee.
+  /// Returns the error that refuses the routee: its configuration, its dispatcher,
+  /// or a head or system that stops.
   pub(crate) fn spawn_pool_routee(&mut self, props: Props) -> Result<ActorRef, ActorCreationError> {
     let head = self.self_ref();
     self.shared.spawn_pool_routee(&head, props)
