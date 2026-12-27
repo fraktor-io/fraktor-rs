@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/logger_startup_wait_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/event/logger_startup_wait_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "logger-startup-wait-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::event::event_stream::tests::logger_startup_wait_mbt_test::logger_startup_wait_mbt"
+}
