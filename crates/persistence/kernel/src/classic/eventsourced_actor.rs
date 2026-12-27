@@ -159,18 +159,17 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     context: &mut ActorContext<'_>,
     snapshot: Option<SelectedSnapshot>,
     to_sequence_nr: u64,
-  ) {
+  ) -> Result<(), ActorError> {
     self.state.cancel_recovery_timer();
     if let Some(selected) = snapshot {
       self.state.update_last_sequence_nr(selected.metadata.sequence_nr);
       self.state.sequence_nr = self.state.last_sequence_nr;
       let res = {
         let mut rctx = RecoveryContext::new(context, &mut self.state);
-        self.behavior.receive_recover(&mut rctx, RecoveryEvent::SnapshotOffer(selected))
+        catch_panic(|| self.behavior.receive_recover(&mut rctx, RecoveryEvent::SnapshotOffer(selected)))
       };
       if let Err(err) = res {
-        self.fail_recovery(context, &err, None);
-        return;
+        return self.fail_recovery(context, &err, None);
       }
     }
     let recovery = self.behavior.recovery();
@@ -192,15 +191,27 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         self_ref,
       );
     }
+    Ok(())
   }
 
-  fn fail_recovery(&mut self, context: &mut ActorContext<'_>, cause: &ActorError, event: Option<&Message>) {
+  /// Stops the actor after `on_recovery_failure`, and then fails with its panic, if there is one
+  /// (`Eventsourced.scala:780-783,825-829`).
+  fn fail_recovery(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    cause: &ActorError,
+    event: Option<&Message>,
+  ) -> Result<(), ActorError> {
     self.state.cancel_all_timers();
     self.state.mode = EventsourcedMode::Stopped;
-    self.behavior.on_recovery_failure(cause, event);
+    let called = catch_panic(|| {
+      self.behavior.on_recovery_failure(cause, event);
+      Ok(())
+    });
     let self_ref = context.self_ref();
     context.stop(&self_ref);
     self.state.return_recovery_permit(context);
+    called
   }
 
   fn handle_replay_response(
@@ -215,12 +226,9 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         let payload = repr.payload.clone();
         let res = {
           let mut rctx = RecoveryContext::new(context, &mut self.state);
-          self.behavior.receive_recover(&mut rctx, RecoveryEvent::Event(repr))
+          catch_panic(|| self.behavior.receive_recover(&mut rctx, RecoveryEvent::Event(repr)))
         };
-        if let Err(err) = res {
-          self.fail_recovery(context, &err, Some(&payload));
-        }
-        Ok(())
+        res.or_else(|err| self.fail_recovery(context, &err, Some(&payload)))
       },
       | ReplayResponse::ReplayBatchReady { replay_id } => {
         self.state.event_seen_in_interval = true;
@@ -232,14 +240,22 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       | ReplayResponse::RecoverySuccess { highest_sequence_nr } => {
         self.state.cancel_recovery_timer();
         self.state.complete_delivery_recovery(context);
-        self.behavior.on_replay_success(&mut CommandContext::new(context, &mut self.state));
+        let called = catch_panic(|| {
+          self.behavior.on_replay_success(&mut CommandContext::new(context, &mut self.state));
+          Ok(())
+        });
+        if called.is_err() {
+          // `Eventsourced.scala:825-829`
+          self.state.return_recovery_permit(context);
+          return called;
+        }
         let highest = highest_sequence_nr.max(self.state.last_sequence_nr);
         self.state.sequence_nr = highest;
         self.state.last_sequence_nr = highest;
         self.state.mode = EventsourcedMode::ProcessingCommands;
         let res = {
           let mut rctx = RecoveryContext::new(context, &mut self.state);
-          self.behavior.receive_recover(&mut rctx, RecoveryEvent::RecoveryCompleted)
+          catch_panic(|| self.behavior.receive_recover(&mut rctx, RecoveryEvent::RecoveryCompleted))
         };
         self.transit_to_processing_state(context);
         self.state.return_recovery_permit(context);
@@ -251,10 +267,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
           .with_cause(cause)
         })
       },
-      | ReplayResponse::ReplayMessagesFailure { cause } => {
-        self.fail_recovery(context, &cause, None);
-        Ok(())
-      },
+      | ReplayResponse::ReplayMessagesFailure { cause } => self.fail_recovery(context, &cause, None),
     }
   }
 
@@ -297,12 +310,16 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
           return Ok(());
         }
         self.on_write_message_complete(context, false);
-        self.behavior.on_persist_failure(&cause, &message.payload, message.sequence_nr);
+        // The actor stops after a panic too (`Eventsourced.scala:906-907`).
+        let called = catch_panic(|| {
+          self.behavior.on_persist_failure(&cause, &message.payload, message.sequence_nr);
+          Ok(())
+        });
         self.state.cancel_all_timers();
         self.state.mode = EventsourcedMode::Stopped;
         let self_ref = context.self_ref();
         context.stop(&self_ref);
-        Ok(())
+        called
       },
       | WriteResponse::LoopMessageSuccess { message, actor_instance_id } => {
         if actor_instance_id != self.state.instance_id {
@@ -432,22 +449,19 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
         if let Some(res) = message.downcast_ref::<LoadSnapshotResult>() {
           let snapshot = res.snapshot.clone();
           let to_seq = res.to_sequence_nr;
-          self.handle_load_snapshot_result(context, snapshot, to_seq);
-          Ok(())
+          self.handle_load_snapshot_result(context, snapshot, to_seq)
         } else if let Some(failed) = message.downcast_ref::<LoadSnapshotFailed>() {
           if self.state.snapshot_is_optional {
             let to_seq = self.behavior.recovery().to_sequence_nr();
-            self.handle_load_snapshot_result(context, None, to_seq);
-            Ok(())
+            self.handle_load_snapshot_result(context, None, to_seq)
           } else {
             let cause = failed.cause.clone();
-            self.fail_recovery(context, &cause, None);
-            Ok(())
+            self.fail_recovery(context, &cause, None)
           }
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if tick.snapshot {
             let cause = RecoveryTimedOutError::Snapshot { timeout: self.state.recovery_event_timeout }.into();
-            self.fail_recovery(context, &cause, None);
+            return self.fail_recovery(context, &cause, None);
           }
           Ok(())
         } else {
@@ -466,10 +480,9 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
                 highest_sequence_nr: self.state.last_sequence_nr,
               }
               .into();
-              self.fail_recovery(context, &cause, None);
-            } else {
-              self.state.event_seen_in_interval = false;
+              return self.fail_recovery(context, &cause, None);
             }
+            self.state.event_seen_in_interval = false;
           }
           Ok(())
         } else {

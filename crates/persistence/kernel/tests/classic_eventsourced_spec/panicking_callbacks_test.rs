@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::{
   supervision::{Directive, FailureCause, SupervisorStrategy},
 };
 
-use super::*;
+use super::{context_operations_test::BreakingJournal, *};
 
 type Log = Arc<Mutex<Vec<String>>>;
 
@@ -92,16 +92,14 @@ impl PersistentActorBehavior for PanickingActor {
 
 /// Decides `directive` for a failure that is a [`Boom`], and stops the child for any other.
 struct Supervisor {
-  log: Log,
+  props: Props,
   child: Arc<Mutex<Option<ActorRef>>>,
   directive: Directive,
 }
 
 impl Actor for Supervisor {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    let log = Arc::clone(&self.log);
-    let props = EventsourcedActor::props(move || PanickingActor(Arc::clone(&log)));
-    *self.child.lock().expect("child") = Some(ctx.actor_of(props, "persistent").expect("child"));
+    *self.child.lock().expect("child") = Some(ctx.actor_of(self.props.clone(), "persistent").expect("child"));
     Ok(())
   }
 
@@ -123,15 +121,24 @@ impl Actor for Supervisor {
   }
 }
 
-/// Sends `commands` at once to a persistent actor under `directive`, and returns the handlers that
+/// Starts a persistent actor of `props` under `directive`.
+fn supervised(system: &mut ActorSystem, directive: Directive, props: Props) -> ActorRef {
+  let child = Arc::default();
+  let child_c = Arc::clone(&child);
+  system.actor_of(Props::new(move || Supervisor { props: props.clone(), child: Arc::clone(&child_c), directive }));
+  system.run_until_idle();
+  let started: Option<ActorRef> = child.lock().expect("child").clone();
+  started.expect("a started child")
+}
+
+/// Sends `commands` at once to a [`PanickingActor`] under `directive`, and returns the handlers that
 /// ran, each with the event that it got.
 fn handled(directive: Directive, commands: &[&[Step]]) -> Vec<String> {
   let mut system = build_system(MemJournal::default());
-  let (log, child) = (Log::default(), Arc::default());
-  let (log_c, child_c) = (Arc::clone(&log), Arc::clone(&child));
-  system.actor_of(Props::new(move || Supervisor { log: Arc::clone(&log_c), child: Arc::clone(&child_c), directive }));
-  system.run_until_idle();
-  let actor = child.lock().expect("child").clone().expect("a started child");
+  let log = Log::default();
+  let log_c = Arc::clone(&log);
+  let props = EventsourcedActor::props(move || PanickingActor(Arc::clone(&log_c)));
+  let actor = supervised(&mut system, directive, props);
   for command in commands {
     actor.tell(command.to_vec(), actor.no_sender());
   }
@@ -190,4 +197,98 @@ fn a_resumed_actor_writes_what_the_panicking_command_persisted() {
 fn a_restarted_actor_handles_the_commands_after_a_panicking_handler() {
   let commands: [&[Step]; 3] = [&[Step::Persist("boom")], &[Step::Persist("second")], &[Step::Persist("third")]];
   assert_eq!(handled(Directive::Restart, &commands), ["boom<-boom", "second<-second", "third<-third"]);
+}
+
+/// A callback of recovery, or of a failed write, in which [`FailingActor`] panics.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Callback {
+  ReplayedEvent,
+  RecoveryFailure,
+  PersistFailure,
+}
+
+struct FailingActor {
+  log: Log,
+  panics_in: Callback,
+}
+
+impl FailingActor {
+  fn called(&self, callback: Callback, entry: &str) {
+    self.log.lock().expect("log").push(entry.to_string());
+    if self.panics_in == callback {
+      panic_any(Boom);
+    }
+  }
+}
+
+impl PersistentActorBehavior for FailingActor {
+  fn persistence_id(&self) -> &str {
+    "failing"
+  }
+
+  fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError> {
+    if matches!(event, RecoveryEvent::Event(_)) {
+      self.called(Callback::ReplayedEvent, "replayed event");
+      return Err(IllegalStateException::new("not replayed".into()).into());
+    }
+    Ok(())
+  }
+
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+    ctx.persist(message, |_, _, _| Ok(()))
+  }
+
+  fn on_recovery_failure(&mut self, _: &ActorError, _: Option<&Message>) {
+    self.called(Callback::RecoveryFailure, "recovery failure");
+  }
+
+  fn on_persist_failure(&mut self, _: &ActorError, _: &Message, _: u64) {
+    self.called(Callback::PersistFailure, "persist failure");
+  }
+
+  fn post_stop(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.log.lock().expect("log").push("stopped".to_string());
+    Ok(())
+  }
+}
+
+/// Stores one event, and then runs a [`FailingActor`] that panics in `callback` under a supervisor
+/// that resumes it. Returns the callbacks that ran.
+fn failed(callback: Callback) -> Vec<String> {
+  let journal = BreakingJournal::default();
+  let mut system = build_system(journal.clone());
+  let log = Log::default();
+  let props = || {
+    let log = Arc::clone(&log);
+    EventsourcedActor::props(move || FailingActor { log: Arc::clone(&log), panics_in: callback })
+  };
+  let writer = supervised(&mut system, Directive::Resume, props());
+  if callback == Callback::PersistFailure {
+    journal.broken.store(true, Ordering::SeqCst);
+  }
+  writer.tell("event".to_string(), writer.no_sender());
+  system.run_until_idle();
+  if callback != Callback::PersistFailure {
+    supervised(&mut system, Directive::Resume, props());
+  }
+  let called = log.lock().expect("log").clone();
+  called
+}
+
+/// `Eventsourced.scala:776-784`
+#[test]
+fn a_panic_in_the_replay_of_an_event_fails_the_recovery() {
+  assert_eq!(failed(Callback::ReplayedEvent), ["replayed event", "recovery failure", "stopped"]);
+}
+
+/// `Eventsourced.scala:781-782`
+#[test]
+fn an_actor_stops_when_its_recovery_failure_hook_panics() {
+  assert_eq!(failed(Callback::RecoveryFailure), ["replayed event", "recovery failure", "stopped"]);
+}
+
+/// `Eventsourced.scala:905-907`
+#[test]
+fn an_actor_stops_when_its_persist_failure_hook_panics() {
+  assert_eq!(failed(Callback::PersistFailure), ["persist failure", "stopped"]);
 }
