@@ -1,0 +1,50 @@
+{
+  "rust_paths": [
+    "crates/cluster-sharding/domain/*",
+    "crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs",
+    "crates/cluster-sharding/domain/src/allocation/host_status.rs",
+    "crates/cluster-sharding/domain/src/allocation/insertion.rs",
+    "crates/cluster-sharding/domain/src/allocation/least_shard_allocation_strategy.rs",
+    "crates/cluster-sharding/domain/src/allocation/rebalance_member.rs",
+    "crates/cluster-sharding/domain/src/allocation/rebalance_round.rs",
+    "crates/cluster-sharding/domain/src/allocation/region_entry.rs",
+    "crates/cluster-sharding/domain/src/allocation/suitability.rs",
+    "crates/cluster-sharding/domain/src/allocation/version_order.rs",
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_domain_event.rs",
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_state.rs",
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_state_error.rs",
+    "crates/cluster-sharding/domain/src/coordinator/region_shards.rs",
+    "crates/cluster-sharding/domain/src/entity/ack_targets.rs",
+    "crates/cluster-sharding/domain/src/entity/entity_state.rs",
+    "crates/cluster-sharding/domain/src/entity/invalid_entity_transition_error.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ClusterShardingDomain.lean",
+    "tools/lean/product/ClusterShardingDomain/*"
+  ],
+  "axioms_file": "product/ClusterShardingDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/cluster-sharding/domain",
+    "start_from": "crate::allocation::host_status::HostStatus::is_joining,crate::allocation::host_status::HostStatus::is_leaving,crate::allocation::rebalance_member::RebalanceMember::blocks_rebalance,crate::allocation::suitability::Suitability::compare,crate::allocation::region_entry::RegionEntry::compare_suitability,crate::allocation::region_entry::RegionEntry::most_suitable,crate::allocation::region_entry::RegionEntry::sorted,crate::allocation::region_entry::RegionEntry::is_good_time_to_rebalance,crate::allocation::region_entry::RegionEntry::count_shards,crate::allocation::rebalance_round::RebalanceRound::limit,crate::allocation::rebalance_round::RebalanceRound::select,crate::allocation::deprecated_least_shard_allocation_strategy::DeprecatedLeastShardAllocationStrategy::rebalance,crate::entity::ack_targets::AckTargets::of,crate::entity::entity_state::EntityState::transition,crate::coordinator::coordinator_state::CoordinatorState::new,crate::coordinator::coordinator_state::CoordinatorState::with_remember_entities,crate::coordinator::coordinator_state::CoordinatorState::is_empty,crate::coordinator::coordinator_state::CoordinatorState::shard_home,crate::coordinator::coordinator_state::CoordinatorState::updated",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ClusterShardingDomain.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/ClusterShardingDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/ClusterShardingDomain/Funs.lean"
+      }
+    ]
+  }
+}
