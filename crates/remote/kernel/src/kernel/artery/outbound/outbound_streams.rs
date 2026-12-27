@@ -132,7 +132,8 @@ impl<T: Send + 'static> OutboundStreams<T> {
   }
 
   /// Starts the streams, the control stream first (`associate`, `Association.scala:766-781`). A stream that
-  /// another caller starts, or that has run before, is left alone.
+  /// another caller starts, or that has run before, is left alone. While the control stream has never run, the one
+  /// caller that starts it starts the others, too, and nobody waits for that caller.
   ///
   /// # Errors
   ///
@@ -143,10 +144,15 @@ impl<T: Send + 'static> OutboundStreams<T> {
     if lanes > 1 {
       return Err(StreamError::from_message(format!("outbound-lanes = {lanes} is not supported, only 1 is")));
     }
-    // All claims come before the first start, so that no other caller overtakes the control stream.
-    let claims = self.lanes.iter().map(|lane| LaneClaim::waiting(lane, &self.transport_switch));
-    let claims: Vec<_> = claims.collect::<Result<_, _>>().map_err(StreamError::from_error)?;
-    claims.into_iter().flatten().try_for_each(|mut claim| self.start(&mut claim))
+    let claim = |lane| LaneClaim::waiting(lane, &self.transport_switch).map_err(StreamError::from_error);
+    let [control, others @ ..] = &self.lanes;
+    let control_claim = claim(control)?;
+    if control_claim.is_none() && !control.has_run() {
+      return Ok(());
+    }
+    // All claims come before the first start, so another caller finds nothing to start in between.
+    let others: Vec<_> = others.iter().map(claim).collect::<Result<_, _>>()?;
+    control_claim.into_iter().chain(others.into_iter().flatten()).try_for_each(|mut claim| self.start(&mut claim))
   }
 
   /// Adds `message` to the queue of `stream`. It starts a stream that has ended.

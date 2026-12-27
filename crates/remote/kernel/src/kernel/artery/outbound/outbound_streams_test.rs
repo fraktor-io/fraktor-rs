@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
   materializer::StreamMaterializer,
 };
 
-use super::{super::*, ending};
+use super::{super::*, ending, LaneClaim, OutboundLane};
 use crate::kernel::artery::{
   artery_settings::{AdvancedSettings, AdvancedValues, ArterySettings, ArteryValues},
   tcp::ConnectionFlows,
@@ -131,6 +131,18 @@ fn no_stream_starts_after_the_shutdown_has_begun() {
   assert!(switch.begin_shutdown());
   let refusal = streams.associate().expect_err("the transport shuts down");
   assert!(refusal.downcast_ref::<TransportShutdownError>().is_some(), "{refusal}");
+}
+
+/// One caller has the claim of the control stream and nothing else yet when another caller comes.
+#[test]
+fn no_stream_overtakes_the_first_start_of_the_control_stream() {
+  let (streams, _, switch) = streams(true);
+  let claim = LaneClaim::waiting(&streams.lanes[0], &switch).expect("no shutdown").expect("the control stream waits");
+  assert!(streams.associate().is_ok(), "the first caller starts all streams");
+  let has_run = || streams.lanes.each_ref().map(OutboundLane::has_run);
+  assert_eq!(has_run(), [false; 3], "a stream runs before the control stream");
+  drop(claim);
+  assert!(streams.lanes.iter().all(|lane| matches!(LaneClaim::waiting(lane, &switch), Ok(Some(_)))));
 }
 
 #[test]
