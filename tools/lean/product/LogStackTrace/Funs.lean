@@ -21,8 +21,73 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel_domain
 
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::of_failure]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 47:2-60:3
+    Visibility: public -/
+def event.cause_class.CauseClass.of_failure
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (payload : event.cause_payload.CausePayload) :
+  Result (Option event.cause_class.CauseClass)
+  := do
+  match kind with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok (some event.cause_class.CauseClass.ActorInitialization)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok (some event.cause_class.CauseClass.ActorKilled)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok (some event.cause_class.CauseClass.DeathPact)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    match payload with
+    | event.cause_payload.CausePayload.ActorKilled =>
+      ok (some event.cause_class.CauseClass.ActorKilled)
+    | event.cause_payload.CausePayload.DeathPact =>
+      ok (some event.cause_class.CauseClass.DeathPact)
+    | event.cause_payload.CausePayload.AskTimeout =>
+      ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.Other => ok none
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok (some event.cause_class.CauseClass.PostRestart)
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    match payload with
+    | event.cause_payload.CausePayload.ActorKilled =>
+      ok (some event.cause_class.CauseClass.ActorKilled)
+    | event.cause_payload.CausePayload.DeathPact =>
+      ok (some event.cause_class.CauseClass.DeathPact)
+    | event.cause_payload.CausePayload.AskTimeout =>
+      ok (some event.cause_class.CauseClass.AskTimeout)
+    | event.cause_payload.CausePayload.Other => ok none
+
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::name]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 63:2-71:3
+    Visibility: public -/
+def event.cause_class.CauseClass.name
+  (self : event.cause_class.CauseClass) : Result Str := do
+  match self with
+  | event.cause_class.CauseClass.ActorInitialization =>
+    ok (toStr "ActorInitializationException")
+  | event.cause_class.CauseClass.PostRestart =>
+    ok (toStr "PostRestartException")
+  | event.cause_class.CauseClass.ActorKilled =>
+    ok (toStr "ActorKilledException")
+  | event.cause_class.CauseClass.DeathPact => ok (toStr "DeathPactException")
+  | event.cause_class.CauseClass.AskTimeout => ok (toStr "AskTimeoutException")
+
+/-- [fraktor_actor_kernel_domain::event::cause_class::{fraktor_actor_kernel_domain::event::cause_class::CauseClass}::is_no_stack_trace]:
+    Source: 'crates/actor/kernel-domain/src/event/cause_class.rs', lines 74:2-79:3
+    Visibility: public -/
+def event.cause_class.CauseClass.is_no_stack_trace
+  (self : event.cause_class.CauseClass) : Result Bool := do
+  match self with
+  | event.cause_class.CauseClass.ActorInitialization => ok false
+  | event.cause_class.CauseClass.PostRestart => ok false
+  | event.cause_class.CauseClass.ActorKilled => ok true
+  | event.cause_class.CauseClass.DeathPact => ok true
+  | event.cause_class.CauseClass.AskTimeout => ok true
+
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 93:4-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.names_loop.body
   (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
@@ -42,7 +107,7 @@ def event.stack_trace_decision.StackTraceDecision.names_loop.body
   else ok (done true)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 93:4-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 113:4-120:3 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.names_loop
   (cause : Slice Std.U8) (start : Std.Usize) («name» : Slice Std.U8)
@@ -56,7 +121,7 @@ def event.stack_trace_decision.StackTraceDecision.names_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::names]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 88:2-100:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 108:2-120:3 -/
 def event.stack_trace_decision.StackTraceDecision.names
   (cause : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   («name» : Slice Std.U8) :
@@ -71,7 +136,7 @@ def event.stack_trace_decision.StackTraceDecision.names
       «name» 0#usize
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:4-83:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.class_start_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -87,7 +152,7 @@ def event.stack_trace_decision.StackTraceDecision.class_start_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:4-83:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 101:4-103:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.class_start_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -98,14 +163,14 @@ def event.stack_trace_decision.StackTraceDecision.class_start_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::class_start]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 79:2-85:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 99:2-105:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.class_start
   (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
   event.stack_trace_decision.StackTraceDecision.class_start_loop cause «end»
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:4-74:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -121,7 +186,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:4-74:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 92:4-94:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.without_colons_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -132,7 +197,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::without_colons]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 70:2-76:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 90:2-96:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.without_colons
   (cause : Slice Std.U8) («end» : Std.Usize) : Result Std.Usize := do
@@ -140,7 +205,7 @@ def event.stack_trace_decision.StackTraceDecision.without_colons
     «end»
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_path_byte]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 52:2-58:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 72:2-78:3 -/
 def event.stack_trace_decision.StackTraceDecision.is_path_byte
   (byte : Std.U8) : Result Bool := do
   if byte >= 97#u8
@@ -203,7 +268,7 @@ def event.stack_trace_decision.StackTraceDecision.is_path_byte
            else ok (byte >= 128#u8)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop body 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 63:4-65:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
 @[rust_loop_body]
 def event.stack_trace_decision.StackTraceDecision.path_end_loop.body
   (cause : Slice Std.U8) (index : Std.Usize) :
@@ -221,7 +286,7 @@ def event.stack_trace_decision.StackTraceDecision.path_end_loop.body
   else ok (done index)
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]: loop 0:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 63:4-65:5 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 83:4-85:5 -/
 @[rust_loop]
 def event.stack_trace_decision.StackTraceDecision.path_end_loop
   (cause : Slice Std.U8) (index : Std.Usize) : Result Std.Usize := do
@@ -232,14 +297,14 @@ def event.stack_trace_decision.StackTraceDecision.path_end_loop
     index
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::path_end]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 61:2-67:3 -/
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 81:2-87:3 -/
 @[reducible]
 def event.stack_trace_decision.StackTraceDecision.path_end
   (cause : Slice Std.U8) : Result Std.Usize := do
   event.stack_trace_decision.StackTraceDecision.path_end_loop cause 0#usize
 
 /-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::is_no_stack_trace]:
-    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 39:2-47:3
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 59:2-67:3
     Visibility: public -/
 def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
   (cause : Slice Std.U8) : Result Bool := do
@@ -305,5 +370,24 @@ def event.stack_trace_decision.StackTraceDecision.is_no_stack_trace
                 ]))
           event.stack_trace_decision.StackTraceDecision.names cause start
             «end» s4
+
+/-- [fraktor_actor_kernel_domain::event::stack_trace_decision::{fraktor_actor_kernel_domain::event::stack_trace_decision::StackTraceDecision}::leaves_out]:
+    Source: 'crates/actor/kernel-domain/src/event/stack_trace_decision.rs', lines 40:2-48:3
+    Visibility: public -/
+def event.stack_trace_decision.StackTraceDecision.leaves_out
+  (type_name : Option (Slice Std.U8))
+  (kind : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (payload : event.cause_payload.CausePayload) :
+  Result Bool
+  := do
+  match type_name with
+  | none =>
+    let o ← event.cause_class.CauseClass.of_failure kind payload
+    match o with
+    | none => ok false
+    | some «class» =>
+      event.cause_class.CauseClass.is_no_stack_trace «class»
+  | some «name» =>
+    event.stack_trace_decision.StackTraceDecision.is_no_stack_trace «name»
 
 end fraktor_actor_kernel_domain

@@ -196,10 +196,7 @@ impl Error {
   pub fn with_failure_cause(cause: &FailureCause, log_source: String, log_class: i32, message: &str) -> Self {
     let cause_name = cause.cause_type().or_else(|| cause.message()).map(ToString::to_string);
     let cause_message = cause.message().map(ToString::to_string);
-    let cause_stack_trace = match cause.class_name() {
-      | Some(class) => stack_trace_of(class),
-      | None => capture_stack_trace(),
-    };
+    let cause_stack_trace = if cause.leaves_out_stack_trace() { None } else { capture_stack_trace() };
     Self {
       origin: EventOrigin::now(),
       cause: cause_name,

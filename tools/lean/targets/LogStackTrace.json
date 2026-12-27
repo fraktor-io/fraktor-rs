@@ -1,6 +1,9 @@
 {
   "rust_paths": [
-    "crates/actor/kernel-domain/src/event/stack_trace_decision.rs"
+    "crates/actor/kernel-domain/src/event/cause_class.rs",
+    "crates/actor/kernel-domain/src/event/cause_payload.rs",
+    "crates/actor/kernel-domain/src/event/stack_trace_decision.rs",
+    "crates/actor/kernel-domain/src/supervision/supervision_failure_kind.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +13,7 @@
   "axioms_file": "product/LogStackTrace/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
-    "start_from": "crate::event::stack_trace_decision::StackTraceDecision::is_no_stack_trace",
+    "start_from": "crate::event::stack_trace_decision::StackTraceDecision::leaves_out,crate::event::cause_class::CauseClass::name",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

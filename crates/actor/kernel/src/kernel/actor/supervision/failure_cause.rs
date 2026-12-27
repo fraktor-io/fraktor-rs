@@ -20,10 +20,12 @@ use alloc::{string::String, vec::Vec};
 use core::any::{Any, TypeId};
 use core::fmt;
 
+use fraktor_actor_kernel_domain::event::{CauseClass, CausePayload, StackTraceDecision};
+
 use crate::kernel::{
   actor::actor_path::ActorPath,
   actor::error::ActorKilledError,
-  actor::supervision::{ActorError, CauseReadBusy, ErrorCause, FailureKind},
+  actor::supervision::{ActorError, CauseReadBusy, DeathPactException, ErrorCause, FailureKind},
   routing::AskTimeoutException,
   sync::Arc,
 };
@@ -200,24 +202,31 @@ impl FailureCause {
   }
 
   /// Returns the class of this cause: the type name recorded on it, or else the
-  /// class that Pekko raises for its [`kind`](Self::kind), or else the class of
-  /// its value where that is one of the kernel's own.
+  /// class that [`CauseClass::of_failure`] tells from its [`kind`](Self::kind)
+  /// and its value.
   ///
   /// The message is no class, so a value whose type is not known answers `None`.
   pub(crate) fn class_name(&self) -> Option<&'static str> {
-    self.cause_type().or_else(|| match self.kind() {
-      | FailureKind::Initialization => Some("ActorInitializationException"),
-      | FailureKind::PostRestart => Some("PostRestartException"),
-      | FailureKind::Killed => Some("ActorKilledException"),
-      | FailureKind::DeathPact => Some("DeathPactException"),
-      | FailureKind::MessageHandling | FailureKind::NonException if self.is::<ActorKilledError>() => {
-        Some("ActorKilledException")
-      },
-      | FailureKind::MessageHandling | FailureKind::NonException if self.is::<AskTimeoutException>() => {
-        Some("AskTimeoutException")
-      },
-      | FailureKind::MessageHandling | FailureKind::NonException => None,
-    })
+    self.cause_type().or_else(|| CauseClass::of_failure(self.kind().to_domain(), self.payload()).map(CauseClass::name))
+  }
+
+  /// Returns whether a log event leaves out the stack trace of this cause, as
+  /// `Logging.stackTraceFor` does for a `NoStackTrace` (Logging.scala:1165-1174).
+  pub(crate) fn leaves_out_stack_trace(&self) -> bool {
+    StackTraceDecision::leaves_out(self.cause_type().map(str::as_bytes), self.kind().to_domain(), self.payload())
+  }
+
+  /// Returns which of the kernel's own exceptions the value of this cause is.
+  fn payload(&self) -> CausePayload {
+    if self.is::<ActorKilledError>() {
+      CausePayload::ActorKilled
+    } else if self.is::<DeathPactException>() {
+      CausePayload::DeathPact
+    } else if self.is::<AskTimeoutException>() {
+      CausePayload::AskTimeout
+    } else {
+      CausePayload::Other
+    }
   }
 
   /// Returns the runtime [`TypeId`] of the underlying concrete cause value,

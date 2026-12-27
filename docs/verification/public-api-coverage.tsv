@@ -357,6 +357,9 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::lef
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u32	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::event::CauseClass::is_no_stack_trace(self) -> bool	stack-trace-decision
+pub const fn fraktor_actor_kernel_domain::event::CauseClass::name(self) -> &'static str	stack-trace-decision
+pub const fn fraktor_actor_kernel_domain::event::CauseClass::of_failure(kind: SupervisionFailureKind, payload: CausePayload) -> Option<Self>	stack-trace-decision
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
@@ -2353,6 +2356,8 @@ pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute	emp
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage	empty-reference-routing
+pub enum fraktor_actor_kernel_domain::event::CauseClass	stack-trace-decision
+pub enum fraktor_actor_kernel_domain::event::CausePayload	stack-trace-decision
 pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
@@ -4392,6 +4397,7 @@ pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::shutdown_time
 pub fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::terminate(&mut self) -> LifecycleStep	dispatcher-lifecycle
 pub fn fraktor_actor_kernel_domain::dispatch::ModuleDispatcherPolicy::first_given<T: Copy>(own: Option<T>, module: Option<T>) -> Option<T>	setup-default-dispatchers
 pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::is_no_stack_trace(cause: &[u8]) -> bool	stack-trace-decision
+pub fn fraktor_actor_kernel_domain::event::StackTraceDecision::leaves_out(type_name: Option<&[u8]>, kind: SupervisionFailureKind, payload: CausePayload) -> bool	stack-trace-decision
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::new(extension_id: K, step: S) -> Self	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepares(&self, extension_id: K) -> bool	extension-preparation-order
 pub fn fraktor_actor_kernel_domain::extension::PreparationOrder::prepend_to(self, selected: Option<&Self>) -> Self	extension-preparation-order
@@ -8486,6 +8492,15 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapI
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Direct	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::FannedOut	empty-reference-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::SelectionCarriage::Selected	empty-reference-routing
+pub fraktor_actor_kernel_domain::event::CauseClass::ActorInitialization	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CauseClass::ActorKilled	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CauseClass::AskTimeout	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CauseClass::DeathPact	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CauseClass::PostRestart	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CausePayload::ActorKilled	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CausePayload::AskTimeout	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CausePayload::DeathPact	stack-trace-decision
+pub fraktor_actor_kernel_domain::event::CausePayload::Other	stack-trace-decision
 pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain

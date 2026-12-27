@@ -16,6 +16,9 @@
 
 //! The causes whose stack trace a log event leaves out (`event/Logging.scala:1165-1174`).
 
+use super::{CauseClass, CausePayload};
+use crate::supervision::SupervisionFailureKind;
+
 #[cfg(test)]
 #[path = "stack_trace_decision_test.rs"]
 mod tests;
@@ -27,6 +30,23 @@ mod tests;
 pub struct StackTraceDecision;
 
 impl StackTraceDecision {
+  /// Returns whether a log event leaves out the stack trace of a failure of
+  /// `kind` whose value is `payload` and whose recorded type name is
+  /// `type_name`.
+  ///
+  /// A recorded name decides alone, by [`is_no_stack_trace`](Self::is_no_stack_trace).
+  /// Without one the [`CauseClass`] decides, and a failure whose class is not
+  /// known has a stack trace.
+  pub fn leaves_out(type_name: Option<&[u8]>, kind: SupervisionFailureKind, payload: CausePayload) -> bool {
+    match type_name {
+      | Some(name) => Self::is_no_stack_trace(name),
+      | None => match CauseClass::of_failure(kind, payload) {
+        | Some(class) => class.is_no_stack_trace(),
+        | None => false,
+      },
+    }
+  }
+
   /// Returns whether `cause`, the type name of a cause or its `Debug` text,
   /// names a `NoStackTrace`: `Error.NoCause` (`event/Logging.scala:869`),
   /// `ActorKilledException` (`actor/Actor.scala:177`), `DeathPactException`

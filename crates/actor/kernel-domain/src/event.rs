@@ -16,6 +16,8 @@
 
 //! Event stream and actor event bus decisions.
 
+mod cause_class;
+mod cause_payload;
 mod event_filter_decision;
 mod event_filter_source;
 mod logger_init_reply;
@@ -24,6 +26,8 @@ mod notification_sequence;
 mod stack_trace_decision;
 mod utc_time_of_day;
 
+pub use cause_class::CauseClass;
+pub use cause_payload::CausePayload;
 pub use event_filter_decision::EventFilterDecision;
 pub use event_filter_source::EventFilterSource;
 pub use logger_init_reply::LoggerInitReply;
