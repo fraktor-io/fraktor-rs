@@ -2,14 +2,14 @@
 
 [English](cluster-port-plan.md) | 日本語
 
-- 状態：設計は承認済み。オーナーが 2026-12-23 に、設計と段階の順番を承認した。製品のコードの予定は無く、実装を始めるには改めてオーナーの承認が要る。
-- 出典：#884 の本文。1〜9 節の番号は #884 と同じである。2026-12-24 に設計を改め、実行モデルも Pekko に合わせた。3.1 節、3.2 節、9 節の段階の設計の条件が新しく、それに合わせて 2 節、4 節、5.1 節、6.4〜6.6 節を直した。同じ日に、オーナーが Pekko HTTP を参考資料にすること（D7）と、LMDB を依存に入れること（D8）を承認し、レビューを受けて 2 節、3.1 節、3.2 節、4 節、6.4 節、9 節を直した。
+- 状態：設計は 2026-12-23 に承認済み。オーナーは 2026-12-27 に、remote の層を必要としない部分（9 節のレーン A）について、実装の開始を承認した。kernel のスライスは、#2804 と、9.3〜9.8 節の設計の承認を待つ。
+- 出典：#884 の本文。1〜9 節の番号は #884 と同じである。2026-12-24 に設計を改め、実行モデルも Pekko に合わせた。3.1 節、3.2 節、9 節の段階の設計の条件が新しく、それに合わせて 2 節、4 節、5.1 節、6.4〜6.6 節を直した。同じ日に、オーナーが Pekko HTTP を参考資料にすること（D7）と、LMDB を依存に入れること（D8）を承認し、レビューを受けて 2 節、3.1 節、3.2 節、4 節、6.4 節、9 節を直した。2026-12-27 に、9 節を 3 つのマイルストーンの形に書き直し、最初のマイルストーンの設計の表を加えた。同じ日にオーナーが 3 つの決定（Q1〜Q3）を行い、2 節、3 節、4 節、6.1 節、8 節、10 節をいまの状態に合わせた。
 - 関連：#886（永続化）。Pekko の `cluster-sharding` モジュールは `persistence` に依存する。
 - 根拠：Pekko と Pekko Management の動きについての記述は、コードを読んだ結果である。どれも実行はしていない。
 
 版とパス：
 
-- fraktor-rs のパスと行は、`main` の `bd6ceba03` のものである。
+- fraktor-rs のパスと行は、`main` の `bd6ceba03` のものである。9 節と、そう断っている箇所では、`5c40a3f9aa`（2026-12-27）のものである。
 - Pekko のパスと行は、v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）のものである。
 - Pekko のパスは短く書く。`cluster/X.scala` や、ただの `X.scala` は、その箇所で説明しているモジュールの、その名前の本体のソースファイルを指す。`cluster-sharding.md` と `cluster-sharding-concepts.md` は `docs/src/main/paradox/typed/` に、`rolling-updates.md` は `docs/src/main/paradox/additional/` にある。
 - Apache Pekko Management のパスと行は、その v2.0.0（`6835c9e7f3ca43d4929e13ab80f098fdf8ebdb4a`）のものである。Pekko とは別のリポジトリである。`mgmt:` で始め、ファイル名だけを書く。`mgmt:<module>/reference.conf` は `<module>/src/main/resources/reference.conf` である。同じ名前のファイルが 2 つあるときは、`scaladsl` か `rolling-update-kubernetes` にある方を指す。
@@ -17,11 +17,11 @@
 ## 要約
 
 1. **範囲。** Pekko v2.0.0 のクラスタのモジュールを、メンバー管理からシャーディングまで移植する。Pekko Management v2.0.0 に従うクラスタの管理機能も加える（1 節）。仮想アクターは先送りする（D1）。Pekko のノードも入るクラスタには対応しない（D4）。
-2. **crate。** Pekko のモジュールと依存の向きに従う。どのモジュールも classic を先に移植し、typed の API はその上の crate にする（2 節）。
+2. **crate。** Pekko のモジュールと依存の向きに従う。`fraktor-cluster-port` は、最初は作らない。クラスタの kernel は、config の構文解析器を使ってよい（Q3）。どのモジュールも classic を先に移植し、typed の API はその上の crate にする（2 節）。
 3. **状態と実行。** Pekko と同じく、どの状態も 1 つの actor が持つ（3 節）。actor が始まる場所と、動くディスパッチャーとスケジューラーも、Pekko と同じにする（3.1 節）。Pekko のとおりに作れないものには、先に承認が要る（3.2 節）。
 4. **シャーディング。** 最初のリリースに、coordinator を専用のノードで動かす選択肢（5 節）と、ローリングアップデートへの対応（6.4 節）を入れる。シャーディングが何を保証し、どこまでかは 7 節に書く。
-5. **検証。** 8 節で、それぞれの主張を Lean、Quint、本物の経路での再生、複数ノードの試験のどれで確かめるかを決める。
-6. **順番。** クラスタ、クラスタツールと分散データ、cluster typed、シャーディングの順に進める。先にそろえる必要があるものは 9 節に挙げる。
+5. **検証。** 8 節で、それぞれの主張を Lean、Quint、本物の経路での再生、複数ノードの試験のどれで確かめるかを決める。契約と内部の手順は、別のモデルにする。
+6. **順番。** 複数のノードのクラスタ（M1）、classic のシャーディング（M2）、typed のシャーディング（M3）の順に進める。ほかのモジュールは、それぞれに要る部分だけを作る。エンティティの記憶は M3 のすぐ後にする（Q2）。先にそろえる必要があるもの、スライス、M1 の設計の表のすべては、9 節に挙げる。
 
 ## 1. 目的と範囲
 
@@ -52,9 +52,9 @@ Apache Pekko v2.0.0 のクラスタのモジュールを移植し、Pekko の本
 |---|---|---|---|
 | `coordination` | actor（622-623） | `fraktor-coordination` | `Lease`。リースを使うダウン判定の戦略、シングルトン、シャーディングが使う |
 | `discovery` | actor（615-616） | `fraktor-discovery` | `ServiceDiscovery` と、その config、aggregate、DNS の方式 |
-| `cluster` | remote、coordination（160-163） | `fraktor-cluster-domain`、`-port`、`-kernel` と、バンドルの `fraktor-cluster` | メンバー管理、ゴシップ、到達可能性、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、`JoinConfigCompatChecker`、複数のデータセンター |
+| `cluster` | remote、coordination（160-163） | `fraktor-cluster-domain`、`-kernel` と、バンドルの `fraktor-cluster` | メンバー管理、ゴシップ、到達可能性、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、`JoinConfigCompatChecker`、複数のデータセンター |
 | `cluster-tools` | cluster、coordination（205-208） | `fraktor-cluster-tools` | シングルトン、分散 publish-subscribe、クラスタクライアント |
-| `distributed-data` | cluster（216-217） | `fraktor-distributed-data-domain`、`-kernel`、永続の保存先の adaptor と、バンドル | `Replicator`、CRDT、永続の保存先 |
+| `distributed-data` | cluster（216-217） | `fraktor-distributed-data-domain`、`-port`、`-kernel`、永続の保存先の adaptor と、バンドル | `Replicator`、CRDT、永続の保存先 |
 | `cluster-typed` | actor-typed、cluster、cluster-tools、distributed-data（548-553） | `fraktor-cluster-typed` | typed の `Cluster`、typed のシングルトン、`ClusterReceptionist`、typed の分散データ |
 | `cluster-sharding` | cluster、distributed-data、persistence、cluster-tools（188-197） | `fraktor-cluster-sharding-domain`、`-kernel` と、バンドル | coordinator、region、シャード、割り当て、passivation、記憶するエンティティ、coordinator の配置（5 節）、ローリングアップデートへの対応（6.4 節） |
 | `cluster-sharding-typed` | cluster-typed、cluster-sharding、任意で persistence-typed（567-573） | `fraktor-cluster-sharding-typed` | `ClusterSharding`、`EntityRef`、`ShardedDaemonProcess`、シャーディング越しの信頼できる配達 |
@@ -71,6 +71,8 @@ Apache Pekko v2.0.0 のクラスタのモジュールを移植し、Pekko の本
 
 分散データの LMDB の保存先は、独立した crate にする。仮の名前は `fraktor-distributed-data-adaptor-lmdb` である。LMDB に直接依存するのは、この crate だけである（D8）。バンドルの `fraktor-distributed-data` は、ほかの adaptor と同じようにこの crate をつなぐ。そのため、バンドルを使うプログラムには LMDB も入る。Pekko も同じで、`distributed-data` のモジュールは `lmdbjava` に依存し（`project/Dependencies.scala:297`）、LMDB の保存先が既定である（`distributed-data/src/main/resources/reference.conf:115`）。既定では、保存先の actor は動かない。`durable.keys` が空で（`:98`）、`Replicator` は永続にするキーがあるときだけ保存先の actor を始めるからである（`Replicator.scala:1334-1347`）。シャーディングは、自分の `Replicator` に `shard-*` を設定するが（`cluster-sharding/src/main/resources/reference.conf:406`）、使うのはエンティティを記憶するときだけである（`ClusterSharding.scala:745-748`）。
 
+**`fraktor-cluster-port` は、最初は作らない。** クラスタがホストから得るものは、乱数と壁時計である。どちらも `ExecutionHost` にある（`random_u64` と `wall_clock_millis`、`crates/actor/port/src/execution_host.rs:134`、`:139`）。単調な時刻は `Clock` から得る（`crates/actor/port/src/clock.rs:33`）。`DowningProvider` は port の crate に置けない。`Props` を返すが（`DowningProvider.scala:55-77`）、port の crate は依存を持たないからである。既存の port に無い OS の機能が要ると分かったときにだけ、この crate を作る。`fraktor-distributed-data-port` は、永続の保存先と一緒に足す。扱うのは `Arc<str>` のキーとバイト列だけなので、これも依存を持たない。
+
 Pekko Management のほかのモジュールは予定に無い。Kubernetes のリース、ログのレベル、Consul と AWS による discovery である。
 
 ### 依存の向き
@@ -82,15 +84,18 @@ flowchart TD
   AK["fraktor-actor-kernel"]
   AT["fraktor-actor-typed"]
   RK["fraktor-remote-kernel"]
-  PK["fraktor-persistence-kernel"]
+  CFG["fraktor-config-kernel"]
   CO["fraktor-coordination"]
   DI["fraktor-discovery"]
   CK["fraktor-cluster-kernel"]
   CD["fraktor-cluster-domain"]
   CT["fraktor-cluster-tools"]
   DD["fraktor-distributed-data-kernel"]
+  DDD["fraktor-distributed-data-domain"]
+  DDP["fraktor-distributed-data-port"]
   CTY["fraktor-cluster-typed"]
   SK["fraktor-cluster-sharding-kernel"]
+  SD["fraktor-cluster-sharding-domain"]
   STY["fraktor-cluster-sharding-typed"]
   ST["fraktor-stream-kernel"]
   HC["fraktor-http-core"]
@@ -109,9 +114,12 @@ flowchart TD
   CK --> CD
   CK --> RK
   CK --> CO
+  CK --> CFG
   CT --> CK
   CT --> CO
   DD --> CK
+  DD --> DDD
+  DD --> DDP
   CTY --> AT
   CTY --> CK
   CTY --> CT
@@ -119,7 +127,7 @@ flowchart TD
   SK --> CK
   SK --> DD
   SK --> CT
-  SK --> PK
+  SK --> SD
   STY --> CTY
   STY --> SK
   ST --> AK
@@ -146,7 +154,12 @@ flowchart TD
   DK --> HT
 ```
 
-新しい層は、`scripts/check_crate_dependencies.py` に決まりを足すのではなく、`xtask` の検査で守る。このスクリプトには、いま永続化の crate の決まりも無い。同じ作業でそれも扱う。`tools/xtask/xtask/src/crate_boundary.rs:8` は、すでにバンドルの crate を挙げている。
+`fraktor-cluster-sharding-kernel` は、Pekko のモジュールと違い、まだ永続化に依存しない。それが要るのは、`state-store-mode = persistence` と、記憶するエンティティのイベントソースの保存先だけである。どちらかを足す変更が、依存も足す（9.2 節）。
+
+次の 2 つの検査で守る。検査は、crate ができる前からその名前を知っている。そのため、最初の crate を足す pull request から検査が効く。
+
+- **config との境界。** `xtask crate-boundary`（`tools/xtask/xtask/src/crate_boundary.rs`）が、クラスタ、分散データ、シャーディングのバンドルを挙げている。バンドルは、`config` feature の後ろで config の crate を使ってよい。クラスタの系の kernel のうち、config の crate に依存してよいのは `fraktor-cluster-kernel` だけで、相手は `fraktor-config-kernel`、種類は normal だけである（Q3）。この規則は Lean で証明し、`tools/xtask/specs/crate_boundary.qnt` で再生する。
+- **依存の向き。** `scripts/check_crate_dependencies.py` の `CLUSTER_ALLOWED` が、各 crate が依存してよい相手を挙げている。名前がこの系のものなのに一覧に無い crate は、失敗になる。たとえば `fraktor-cluster-port` である。管理と discovery の crate は、足すときに登録する。
 
 ## 3. 状態の持ち主
 
@@ -210,12 +223,12 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 - **メールボックス。** クラスタの監督者、core daemon、publisher、読み取り用の写しの listener は、上限の無いメールボックスを要求する（`ClusterDaemon.scala:222`、`:290`、`:343`、`ClusterEvent.scala:656`、`ClusterReadView.scala:71`）。
 - **クラスタのスケジューラー。** システムのスケジューラーの刻みが `pekko.cluster.scheduler.tick-duration` より長いと、`Cluster` の拡張は専用のスケジューラーを始め、終了のときに閉じる（`Cluster.scala:168-205`、`:498-519`）。初期値は 10 ミリ秒と 33 ミリ秒なので、初期設定ではシステムのスケジューラーを使う（`actor/src/main/resources/reference.conf:948`、`cluster/src/main/resources/reference.conf:277-284`）。このスケジューラーを使うのは、core daemon（`ClusterDaemon.scala:429-451`、`:1319-1320`）、ハートビートの送り手（`ClusterHeartbeat.scala:141-146`、`:227`、`CrossDcClusterHeartbeat.scala:87`、`:184`）、最初の seed node の処理（`SeedNodeProcess.scala:216`）だけである。
 - **ほかのタイマーはどれも**システムのスケジューラーを使う。actor のタイマーは、いつもそうである（`actor/.../actor/dungeon/TimerSchedulerImpl.scala:100-104`）。split brain resolver と遠隔の監視者もこれに入る。
-- **止まって待つ所。** `Cluster` の拡張は、作られるときに自分の core daemon を待つ（`Cluster.scala:217-230`）。シャーディングの `start` と `startProxy` は、region を待つ（`ClusterSharding.scala:304-313`、`:563`）。これらの待つ上限は `pekko.actor.creation-timeout` である。Pekko Management の join の判定は、自分のノードの接触点が分かるのを待つ。待つのは多くて 1 度、上限は 30 秒である（`mgmt:SelfAwareJoinDecider.scala:55`、`:79-94`、`mgmt:ClusterBootstrap.scala:159`）。これは `BootstrapCoordinator` の中から呼ばれるので（`mgmt:BootstrapCoordinator.scala:433`）、待つ間は「既定」のスレッドを 1 本使う。ふつうの順番では待たない。coordinator は、その接触点が分かった後に初めて仕事を始めるからである（`mgmt:ClusterBootstrap.scala:112-116`）。既定の実行器のスレッドが待つとき、Pekko はそれをプールに知らせ、プールは別のスレッドを始められる（`actor/.../dispatch/ThreadPoolBuilder.scala:224-231`）。fraktor の実行器には、これがまだ無い（4 節）。
+- **止まって待つ所。** `Cluster` の拡張は、作られるときに自分の core daemon を待つ（`Cluster.scala:217-230`）。シャーディングの `start` と `startProxy` は、region を待つ（`ClusterSharding.scala:304-313`、`:563`）。これらの待つ上限は `pekko.actor.creation-timeout` である。Pekko Management の join の判定は、自分のノードの接触点が分かるのを待つ。待つのは多くて 1 度、上限は 30 秒である（`mgmt:SelfAwareJoinDecider.scala:55`、`:79-94`、`mgmt:ClusterBootstrap.scala:159`）。これは `BootstrapCoordinator` の中から呼ばれるので（`mgmt:BootstrapCoordinator.scala:433`）、待つ間は「既定」のスレッドを 1 本使う。ふつうの順番では待たない。coordinator は、その接触点が分かった後に初めて仕事を始めるからである（`mgmt:ClusterBootstrap.scala:112-116`）。既定の実行器のスレッドが待つとき、Pekko はそれをプールに知らせ、プールは別のスレッドを始められる（`actor/.../dispatch/ThreadPoolBuilder.scala:224-231`）。fraktor の fork-join の実行器も、#2715 から同じことができる。ただし、kernel からはまだ使えない（4 節）。
 - **管理。** 経路とヘルスチェックは、Pekko Management の actor ではない。ヘルスチェックは、「既定」の上の future として走る（`mgmt:HealthChecksImpl.scala:47`、`:204-231`）。シャーディングの検査は、region の答えを「内部用」で扱う（`ClusterShardingHealthCheck.scala:79`、`:101-131`）。Kubernetes のモジュールは、トークンと証明書のファイルを `pekko.actor.default-blocking-io-dispatcher` で読む（`mgmt:KubernetesApiImpl.scala:441-456`、`mgmt:KubernetesApiServiceDiscovery.scala:178-193`）。経路は Pekko HTTP の中で走る。何の上で走るかは、#2694 が書く（6.6 節）。
 
 ### 3.2 まず Pekko のとおりに
 
-この順番は、どの段階にも、この設計のどの部分にも当てはまる。D1、D2、D4、D6、D7、D8 の決定は承認済みで、そのままである。
+この順番は、どの段階にも、この設計のどの部分にも当てはまる。D1、D2、D4、D6、D7、D8 と Q1〜Q3 の決定は承認済みで、そのままである。
 
 1. **Pekko のとおりに作る。** 動きだけでなく、実行モデルと作りも含む。システムアクター、状態の持ち主、ディスパッチャー、スケジューラー、プラグイン、時間の上限、非同期の結果の戻り方である。手間がかかることや、変更が大きいことは、違えてよい理由にならない。
 2. **JVM か Scala だけにある仕組みに限り、Rust での相当物にする。** 設計には、Pekko の行、それが JVM か Scala に固有である理由、相当物を書く。
@@ -226,8 +239,8 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 | Pekko の仕組み | JVM に固有である理由 | Rust での相当物 |
 |---|---|---|
 | 設定に書いたクラス名からプラグインを作る：ダウン判定の provider（`DowningProvider.scala:32-40`）、join の検査（`JoinConfigCompatChecker.scala:150-157`）、リース（`coordination/.../scaladsl/LeaseProvider.scala:104-117`）、discovery の方式（`Discovery.scala:77-91`）、永続の保存先（`Replicator.scala:1342`）、記憶するエンティティの独自の保存先（`CustomStateStoreModeProvider.scala:41-46`）、クラスタの typed の receptionist（`internal/receptionist/ReceptionistImpl.scala:31-42`）、スケジューラー（`Cluster.scala:183-187`）、障害検知（`Cluster.scala:129-144`、`remote/.../FailureDetectorRegistry.scala:78-90`）、DNS の provider（`actor/.../io/Dns.scala:103`、`:152`）、Pekko Management の join の判定（`mgmt:ClusterBootstrap.scala:167-179`）、経路の提供元（`mgmt:PekkoManagement.scala:249-282`）、ヘルスチェック（`mgmt:HealthChecksImpl.scala:109-130`） | リフレクションである。Rust は、実行時に名前から型を見つけられない | プラグインも、その設定のキーも残す。プログラムが実装を名前で登録し、キーがそれを選ぶ。Pekko がクラスを読み込めずに失敗する所では、知らない名前をエラーにする |
-| JMX（`Cluster.scala:236-241`、`ClusterJmx.scala:148-150`） | JMX は JVM の管理の口である | MBean は作らない。段階 1 の設計で、MBean の属性と操作を挙げ、fraktor がそれぞれをどこで出すかを書く |
-| `ForkJoinPool.managedBlock`。プールのスレッドが待っていることを、プールに知らせる（`actor/.../dispatch/ThreadPoolBuilder.scala:224-231`） | Java の標準のクラスライブラリの一部である。Rust の標準ライブラリに、このようなプールは無い | スレッドが待つことを fraktor の実行器に知らせ、別のスレッドを始められるようにする（4 節） |
+| JMX（`Cluster.scala:236-241`、`ClusterJmx.scala:148-150`） | JMX は JVM の管理の口である | MBean は作らない。MBean の属性と操作と、fraktor がそれぞれをどこで出すかは、9.7 節に挙げる |
+| `ForkJoinPool.managedBlock`。プールのスレッドが待っていることを、プールに知らせる（`actor/.../dispatch/ThreadPoolBuilder.scala:224-231`） | Java の標準のクラスライブラリの一部である。Rust の標準ライブラリに、このようなプールは無い | `blocking()` が、スレッドが待つことを fraktor の実行器に知らせ、実行器は別のスレッドを始められる（4 節） |
 | `javax.net.ssl` による TLS（`mgmt:PemManagersProvider.scala:30`、`:165-202`）と、`java.security` の鍵の型（`pki/.../DERPrivateKeyLoader.scala:47`） | どちらも Java の標準のクラスライブラリの一部である。Rust の標準ライブラリには、どちらも無い | #2694 と同じく、同じ設定の裏で `rustls` を使う。`fraktor-pki` が PEM のデータと鍵を読み、`fraktor-cluster-management-pki` がそこから TLS の設定を作る（ライセンスは 9 節） |
 
 ## 4. いまある層への影響
@@ -239,14 +252,16 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 | `CoordinatedShutdown` の段階 | ある | 無し |
 | 拡張、障害検知の登録簿、直列化 | ある | 無し |
 | ディスパッチャーとシステムアクター | ある。「内部用」、「既定」、ブロッキング I/O 用のディスパッチャー（`crates/actor/kernel/src/kernel/dispatch/dispatchers.rs:51-59`）、actor ごとにスレッドを持つディスパッチャー、`system_actor_of`（`crates/actor/kernel/src/kernel/actor/actor_system/guardians.rs:118`） | 無し |
-| 2 つ目のスケジューラー（3.1 節） | スケジューラーは自分の刻みの速さを答える（`crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:129`）。しかし、そのスレッドを始められるのは、システムの開始の処理だけである（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:762`） | 段階 1：`Cluster` の拡張が、専用のものを始めて閉じられるようにする。まだ Issue が無い |
-| 待っているプールのスレッド（3.1 節） | fork-join の実行器のスレッドの数は決まっている（`crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs:44`）。スレッドが待っていることを、実行器に知らせる手段が無い | 段階 1：実行器に知らせ、別のスレッドを始められるようにする。これは、3.2 節の `ForkJoinPool.managedBlock` の相当物である。まだ Issue が無い |
-| actor が自分に送る、future の結果 | typed の `pipe_to_self` は、1 つのシステムアクターが future を poll する（`crates/actor/typed/src/internal/adapter/pipe/to_self_poller.rs:93`）。classic の `pipe_to` は、各 future を、呼んだ側が指定したディスパッチャーで走らせる（`crates/actor/kernel/src/kernel/pattern/pipe.rs:43-54`） | #2684：各 future を、頼んだ actor のディスパッチャーで poll する。クラスタの classic の actor にも、段階 1 から要る。core daemon は自分のディスパッチャーを使う（`ClusterDaemon.scala:426`、`:814`）。split brain resolver は「既定」で動くが、ここでは「内部用」を指定する（`sbr/SplitBrainResolver.scala:379-388`、`:640-644`）。そのため、actor がディスパッチャーを指定することもできなければならない |
+| 2 つ目のスケジューラー（3.1 節） | スケジューラーは自分の刻みの速さを答える（`crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs:129`）。しかし、そのスレッドを始められるのは、システムの開始の処理だけである（`crates/actor/kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:762`） | C5（9 節）：`Cluster` の拡張が、専用のものを始めて閉じられるようにする。まだ Issue が無い |
+| 待っているプールのスレッド（3.1 節） | std には #2715 からある。`blocking()` が fork-join の実行器に知らせ、実行器は別のスレッドを始められる（`5c40a3f9aa` の `crates/actor/adaptor-std/src/thread_pool/managed_blocking.rs:41`）。kernel は adaptor を呼べない。使えるのは `ExecutionHost` の合図だけで、その待ちには期限が無く、プールにも知らせない | C5 の前：9.8 節の 6。まだ Issue が無い |
+| actor が自分に送る、future の結果 | #2684 からある。future は、呼んだ側が指定したディスパッチャーで poll する。ふつうは、その actor のディスパッチャーである（`5c40a3f9aa` の `crates/actor/kernel/src/kernel/pattern/pipe.rs`）。core daemon は自分のディスパッチャーを使う（`ClusterDaemon.scala:426`、`:814`）。split brain resolver は「既定」で動くが、ここでは「内部用」を指定する（`sbr/SplitBrainResolver.scala:379-388`、`:640-644`） | 無し |
 | provider の選択 | `ProviderSelection` は、製品のコードがどこも読まない値である（`crates/actor/kernel/src/kernel/actor/provider_selection.rs:53`） | #453 の Sub-issue の #2500：actor の作り方を差し替えられるようにする |
+| TCP と TLS の上の Artery | stream の一部はある。しかし、バンドルは transport を始めない。handshake、encoder と decoder、システムメッセージの配送、control junction は、まだ stream の段になっていない。2 つのノードは通信できない | #2802。その後に #2804 |
+| remote のシリアライザ | ほとんどがある | 残りは #2803 と #445 |
 | 配置の scope | `Scope` の種類は `Local` の 1 つだけ（`crates/actor/kernel/src/kernel/actor/deploy/scope.rs:27-31`） | #445 の Sub-issue の #2501：scope を開き、直列化する。#455：それに従って動く |
-| typed の receptionist | typed のシステムは、`ReceptionistSetup` で差し替えない限り、ローカルのものを始める（`Receptionist::create`） | #2502：`ReceptionistSetup`。Pekko が試験用と書いている差し替えである。provider に応じて `ClusterReceptionist` を選ぶこと（`internal/receptionist/ReceptionistImpl.scala:27-51`）と、receptionist のメッセージを使えるようにすることは、段階 3 で行う |
+| typed の receptionist | typed のシステムは、`ReceptionistSetup` で差し替えない限り、ローカルのものを始める（`Receptionist::create`） | #2502：`ReceptionistSetup`。Pekko が試験用と書いている差し替えである。provider に応じて `ClusterReceptionist` を選ぶこと（`internal/receptionist/ReceptionistImpl.scala:27-51`）と、receptionist のメッセージを使えるようにすることは、T3（9 節）で行う |
 | `AddressTerminated` | actor の kernel には `Terminated` の印はあるが、メッセージ、トピック、購読が無い | #2503 |
-| 遠隔の監視者 | 判定と配り分けはあるが（`crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs:142-196`）、それを動かす actor が無い | #453 |
+| 遠隔の監視者 | 判定と配り分けはあるが（`crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs:142-196`）、それを動かす actor が無い | #2804。Draft の #3267 が、この actor を足す |
 | 隔離のイベント | `ThisActorSystemQuarantinedEvent` は、戻り値かクロージャへの引数として渡るだけで（`crates/remote/kernel/src/kernel/quarantine/inbound_quarantined_handler.rs:51-70`）、event stream には誰も出さない。このシステムが相手を隔離したときの、Pekko の `QuarantinedEvent` は無い | #453 が 1 つ目のイベントを出す（[コメント](https://github.com/fraktor-io/fraktor-rs/issues/453#issuecomment-7978025006)）。2 つ目も #453 が出す（[コメント](https://github.com/fraktor-io/fraktor-rs/issues/453#issuecomment-7985566060)）。split brain resolver が 1 つ目を、cluster daemon が 2 つ目を購読する |
 | 遠隔のノードの識別 | `UniqueAddress` の uid は `u64` で、順序が無い（`crates/remote/kernel/src/kernel/control/unique_address.rs:28-31`） | クラスタはこの型を使い、順序を足す（6.1 節） |
 | 複数ノードの試験 | 土台がまだ無い | #459 |
@@ -355,6 +370,10 @@ Pekko のメンバーの順序は、host と port だけを比べ、protocol と
 
 `uid` は、fraktor の remote の層では `u64`、Pekko では符号付きの `Long` である。remote の層の型は変えない。クラスタのノードのキーは、uid を符号付き 64 ビットの値として比べる。これで順序は Pekko と同じになり（`Member.scala:352-356`）、移植する `MemberOrderingSpec.scala:93-101` は変えずに通る。同じ順序が、2 つのタイムスタンプが等しいときに `LWWRegister` がどちらの値を残すかも決める（`ddata/LWWRegister.scala:174-178`）。
 
+**値の変え方。** Pekko の `Gossip`、`Reachability`、`VectorClock`、CRDT は不変である。操作は新しい値を返し、何も変わらなければ同じ値を返す。fraktor では、ワークスペースのほかの部分と同じく、操作は `&mut self` を取り、その場で値を変える（#3162）。外から見えることは変えない。配ったり送ったりしたゴシップは独立した値で、後の変更の影響を受けない。Pekko が同じインスタンスを返す操作は、「変わらなかった」と答える。core daemon は、それで配るかどうかを決めるからである。マージの Lean の法則は値についての命題なので、この選択に左右されない。
+
+**名前。** role、データセンター、エンティティの id、シャードの id は、ほぼすべてのメッセージで複製される。ほかの層と同じく、これらは `Arc<str>` にし、シリアライザの manifest は借用にする（`Cow<'static, str>`）（#3172）。`alloc` を使わない domain の crate では、型引数を通して扱う。
+
 ### 6.2 ほかのモジュールが読むクラスタの状態
 
 トポロジーのスナップショットの型（`ClusterTopologySnapshot`）も、そのハッシュ（`topology_hash`）も置かない。モジュールは、Pekko と同じく `CurrentClusterState` と `ClusterDomainEvent` を読む。`u64` のハッシュが 2 つ等しくても、メンバーの集合が等しい証明にはならない。ハッシュに、一意であることの保証は負わせられない。
@@ -418,7 +437,7 @@ pub type StrategyFuture<T> = Pin<Box<dyn Future<Output = Result<T, AllocationErr
 - ロックを持つのは、自分の計算の間だけである。`await` をまたぐ間、ログを書く間、利用者のコードを呼ぶ間は持たない。
 - coordinator が 1 つなら、ロックは競合しない。coordinator は、メッセージを 1 つずつ処理する中で戦略を呼ぶからである。
 
-細部は、段階 4 の設計で決める。
+細部は、M2 の設計で決める。
 
 typed の API は `cluster-sharding-typed/.../scaladsl/ClusterSharding.scala` に従う。`init`（`:189`）と `entity_ref_for`（`:204`、`:219`）である。
 
@@ -480,7 +499,10 @@ Kubernetes の方式は Pekko Management から来る。ラベルに合う Pod �
 
 ## 8. 検証の計画
 
-Lean の命題は、名前の付いた Quint の不変条件から作る。公開の契約のモデルと、内部の手順のモデルは、別のファイルにする。Quint のモデルは、本物の経路の上で `"mode": "quint-connect"` で再生し、負の対照を付ける。ファイル名は仮のものである。
+Lean の命題は、名前の付いた Quint の不変条件から作る。どのスライスも、モデル、再生、証明を、同じ pull request に入れる。
+
+- **モデルは 2 種類。** 表には対象ごとに 1 つの名前を書く。名前は仮のものである。`x.qnt` という名前は、その動きを持つ crate の、多くて 2 つのファイルを指す。1 つは公開の契約 `specs/interface/x_contract.qnt` で、Pekko の Spec だけから書く。もう 1 つは内部の手順の `specs/impl/x_impl.qnt` か `specs/boundary/x_boundary.qnt` で、その契約に結び付ける（[Spec の種類](spec-kind.ja.md)）。最初から分けて書き、`spec-version: 0.2.0` を使う。
+- **再生。** 新しい再生は、`"mode": "quint-connect"` でだけ登録する。本物の経路で動かし、どこで食い違うかを名指しする負の対照を付ける。
 
 | 対象 | 主張 | 場所 | Quint のモデル |
 |---|---|---|---|
@@ -530,52 +552,404 @@ Lean の命題は、名前の付いた Quint の不変条件から作る。公�
 
 ## 9. 順番
 
-Pekko のモジュールの依存に沿って進める。
+Pekko のモジュールの依存に沿って進めるが、次のマイルストーンに要るものだけを取る。最初の目標は、複数のノードで動く typed のシャーディングである。この節の fraktor のパスは、`main` の `5c40a3f9aa` のものである。
 
-### 前提
+実装は 2 つのレーンで始める（Q1）。
+
+- **レーン A** は、remote の層を必要としない。`fraktor-coordination` と、クラスタ、分散データ、シャーディングの domain の crate である（C0〜C3、S2、S4）。いま始める。
+- **レーン B** は、kernel に入るものすべて、つまり C4 以降である。#2804 と、9.3〜9.8 節についての project owner の承認を待つ。
+
+### 9.1 前提
 
 | 必要な部分 | 追跡先 | 何に要るか |
 |---|---|---|
-| 遠隔の provider、`RemoteActorRef`、監視者の actor | #453。先に #2500 | 段階 1 |
-| 遠隔の配置と `RemoteScope` | #2501、#455 | 段階 1 の、クラスタ対応のルーター |
-| actor の側の `AddressTerminated` | #2503 | 段階 1 |
-| event stream に出る `ThisActorSystemQuarantinedEvent` | #453 | 段階 1（ダウン判定） |
-| event stream に出る `QuarantinedEvent` | #453 | 段階 1（cluster daemon） |
-| 頼んだ actor のディスパッチャーか、その actor が指定したディスパッチャーで、future を poll すること（4 節） | #2684 | 段階 1（クラスタのデーモン、split brain resolver） |
-| 複数ノードの試験の土台 | #459 | 段階 1 の試験 |
-| `ReceptionistSetup`（typed の receptionist の差し替え） | #2502 | 段階 3 の試験。クラスタの receptionist そのものは、段階 3 で provider に応じて選ぶ |
-| 永続化の kernel | #886 | 段階 4 |
+| actor の作り方の差し替え（provider の選択） | #2500 | #2804 |
+| Artery の TCP/TLS の stream の残り：handshake、encoder と decoder、システムメッセージの配送、control junction を stream の段にすることと、バンドルの配線 | #2802 | #2804。これが無いと、2 つのノードは通信できない |
+| remote のシリアライザ | #2803、#445。ほぼ終わっている | #2804 |
+| actor の側の `AddressTerminated` | #2503 | #2804、`ClusterRemoteWatcher`（C5） |
+| 遠隔の provider、`RemoteActorRef`、監視者の actor | #2804 と #453 の残り | C4 と、それより後の kernel のスライスすべて |
+| event stream に出る `ThisActorSystemQuarantinedEvent` と `QuarantinedEvent` | #453 | ダウン判定（C9）と core daemon（C6） |
+| 複数ノードの試験の土台 | #459。#2804 の後 | M1 の完了（C10） |
+| 拡張が始めて閉じられるスケジューラー（4 節） | まだ Issue が無い。題名の案は "Let an extension start and close its own scheduler" | C5 |
+| kernel での、期限があり、プールにも知らせる待ち（9.8 節の 6） | まだ Issue が無い | C5 |
+| `ReceptionistSetup`（typed の receptionist の差し替え） | #2502 | M3 の試験。クラスタの receptionist そのものは、T3 で provider に応じて選ぶ |
+| 遠隔の配置と `RemoteScope` | #2501, #455 | クラスタ対応のルーター。M1 より後 |
+| actor として動く永続化 | #886, #2587 | `state-store-mode = persistence` と、記憶するエンティティのイベントソースの保存先だけ。M3 より後 |
 | Kubernetes の公開の API 文書を参考資料として認める決まり | まだ Issue が無い | `fraktor-discovery-adaptor-kubernetes` と、管理の Kubernetes の部分 |
 | HTTP の crate（6.6 節、D7） | #2694 の段階 1〜3 | 管理の crate と `fraktor-discovery-adaptor-kubernetes` |
-| Apache Pekko HTTP v2.0.1 を参考資料として認める決まり。`docs/guides/porting-and-design.md` の 9 節に入れる。オーナーは承認したが（D7）、決まりはまだ入っていない | #2694 | #2694 の作業 |
-| Pekko の `pki` を移植する `fraktor-pki` | まだ Issue が無い | `fraktor-cluster-management-pki` と、それに依存するすべての crate |
-| `deny.toml` への ISC の追加。`rustls` は Apache-2.0 で使えるが、必ず `rustls-webpki` に依存し、これは ISC だけである。オーナーが 2026-12-23 に、`rustls` と ISC ライセンスを承認した。暗号の crate などで、`deny.toml` に無い別のライセンスが出たら、project owner の承認を得るまで足さない | `rustls` を使う TLS を最初に実装する pull request | #2694 と `fraktor-cluster-management-pki` の TLS |
-| `deny.toml` への LMDB の追加と、LMDB を含む crate に入れるライセンスの文（D8） | その crate を足す pull request | 段階 2 の、永続の保存先 |
-| ファイルの由来を確かめる道具（`tools/license-headers/`）が、Pekko Management を知っていること。いまは Pekko しか知らない | まだ Issue が無い | Pekko Management から作る最初のファイル |
 
-### 段階
+管理の crate には、さらに次の 3 つが要る。
 
-0. **準備。** この文書、マイルストーン、`xtask` の層の検査。設計は承認済みで、D1、D2、D4、D6、D7、D8 は決まっている。次からの段階は、オーナーが実装の開始を承認した後にだけ始める。
-1. **クラスタ（classic）。** この段階の設計では、まずメッセージの形式の細部を決める。Pekko のノードが読めない形式でなければならない（D4）。その後、`coordination`、メンバー管理、ゴシップ、障害検知、ダウン判定、`ClusterActorRefProvider`、`ClusterRemoteWatcher`、クラスタ対応のルーター、複数ノードの試験。
-2. **クラスタツールと分散データ。** シングルトンが先である。最初の CRDT は、ほかのモジュールが使う `LWWRegister`、`GSet`、`ORSet`、`ORMultiMap` である。永続の保存先もこの段階に入れる。シャーディングは、記憶するエンティティを、既定ではここに保存するからである（`cluster-sharding/src/main/resources/reference.conf:31`、`:406`）。
-3. **cluster typed。** typed のクラスタとシングルトン、`ClusterReceptionist`。`ClusterReceptionist` は登録簿を `ORMultiMap` に保存する（`cluster-typed/.../ClusterReceptionist.scala:57-59`）。
-4. **クラスタシャーディング。** classic、typed の順に進める。coordinator 専用の role（5.1 節）、`app-version` による配置、再配置の停止、穏やかな引き渡し、準備の検査を、最初のリリースに入れる。ローリングアップデートの比較も一緒に行う。
+- Pekko の `pki` を移植する `fraktor-pki`。まだ Issue が無い。
+- `deny.toml` への ISC の追加。`rustls` は Apache-2.0 で使えるが、必ず `rustls-webpki` に依存し、これは ISC だけである。オーナーが 2026-12-23 に、`rustls` と ISC ライセンスを承認した。`rustls` を使う TLS を最初に実装する pull request が足す。暗号の crate などで、`deny.toml` に無い別のライセンスが出たら、project owner の承認を得るまで足さない。
+- ファイルの由来を確かめる道具（`tools/license-headers/`）が、Pekko Management を知っていること。いまは Pekko しか知らない。まだ Issue が無い。
 
-`fraktor-discovery` と `fraktor-pki` は、いつ始めてもよい。discovery の Kubernetes の方式と、管理の全体には、先に #2694 の段階 1〜3 が要る。TLS を使う部分には `fraktor-pki` も要る。管理は、この計画の段階 1 の後に始められ、`fraktor-discovery` を必要とする。その部分は互いに独立している。ブートストラップ、クラスタの検査を含むエンドポイント、Kubernetes から取る `app-version`、Pod の削除コストである。シャーディングの検査は、段階 4 の後になる。シャードのエンドポイントと、それに伴う `fraktor-cluster-management-http` からシャーディングへの依存も同じである。
+Apache Pekko HTTP v2.0.1 を参考資料として認める決まり（D7）は、#2694 で `docs/guides/porting-and-design.md` の 9 節に入れる。`deny.toml` への LMDB の追加と、そのライセンスの文（D8）は、M3 の後に、そのための crate を足す pull request で入れる。
 
-段階の設計が完成したと言えるのは、次のすべてが、Pekko の行とともにそろったときである。
+次の Issue は、最初の段階の前提として挙がっていたが、そうではない。
 
-- **各 actor。** 始まる場所（システムアクターか、どの actor の子か）、ディスパッチャーとメールボックス、監督者、失敗したときに何が起きるか。たとえば Pekko では、core daemon が失敗すると、そのノードのクラスタの拡張全体が止まる（`ClusterDaemon.scala:308-316`）。
+| Issue | 何に要るか | 根拠 |
+|---|---|---|
+| #948〜#952（typed の永続化、query） | どのマイルストーンにも要らない | coordinator の既定の保存先は分散データである（`cluster-sharding/src/main/resources/reference.conf:263-267`）。永続化を使うものは classic である（`ShardCoordinator.scala:1426`）。typed のシャーディングから persistence-typed への依存は、省略できる（`build.sbt`、567-573） |
+| #455, #2501 | クラスタ対応のルーターだけ | `ClusterDeployer` が扱うのは、ルーターと `ClusterScope` である（`ClusterActorRefProvider.scala:95-156`）。シャーディングの actor は `Deploy.local` で始まる（`ShardRegion.scala:75`、`:99`、`Shard.scala:126`、`ShardCoordinator.scala:90`、`ClusterSharding.scala:829`） |
+| #2502 | M3 の試験 | 試験で receptionist を差し替えるためのものである |
+| #886, #2587 | 永続化を使う保存先 | 1 行目と同じ |
+
+#2684（頼んだ actor のディスパッチャーで future を poll すること）は閉じた。もう妨げにならない。
+
+```mermaid
+flowchart TD
+  I2500["#2500 provider"]
+  I2503["#2503 AddressTerminated"]
+  I2802["#2802 Artery stream"]
+  I2803["#2803 / #445 serializers"]
+  I2804["#2804 / #453 remote provider, watcher, quarantine events"]
+  I459["#459 multi-node harness"]
+  I2502["#2502 ReceptionistSetup"]
+  I2501["#2501 deploy scope"]
+  I455["#455 remote deployment"]
+  A["Lane A: C0 to C3, S2, S4"]
+  OK["Owner approves 9.3 to 9.8"]
+  B["Lane B: C4 to C9"]
+  M1["M1 cluster"]
+  M2["M2 classic sharding"]
+  M3["M3 typed sharding"]
+  RE["Remembered entities, LMDB"]
+  R["Cluster-aware routers"]
+
+  I2500 --> I2804
+  I2503 --> I2804
+  I2802 --> I2804
+  I2803 --> I2804
+  I2804 --> I459
+  I2804 --> B
+  A --> OK
+  OK --> B
+  B --> M1
+  I459 --> M1
+  M1 --> M2
+  M2 --> M3
+  I2502 --> M3
+  M3 --> RE
+  I2501 --> I455
+  I455 --> R
+  M1 --> R
+```
+
+最も長い経路は、#2500 と #2802 の残り、#2804、#459、M1、M2、M3 の順である。
+
+### 9.2 マイルストーン
+
+2〜8 節は「段階」と書いている。マイルストーンとの対応は次のとおりである。段階 1 は M1、段階 2 と、段階 4 の classic の部分は M2、段階 3 と、段階 4 の typed の部分は M3 である。
+
+どのスライスも、Pekko の Spec を移植し、それが失敗するのを見てから始める。契約は Pekko の Spec だけから書く。再生は本物の経路で動かし、負の対照を付ける（8 節）。どの actor も 9.3 節のとおりに動かす。ロックや共有の状態を actor の代わりにしない。スライスは、8 ポイント以下の Issue に分ける。
+
+**M1：複数のノードのクラスタ**
+
+| スライス | 中身 | crate | Pekko v2.0.0 | レーン |
+|---|---|---|---|---|
+| C0 | この文書、9.3〜9.8 節の表、依存の検査 | `tools/xtask`, `scripts` | 9.3〜9.7 節に挙げたソース | A |
+| C1 | `Lease`, `LeaseProvider` | `fraktor-coordination` | `coordination/.../scaladsl/Lease.scala:21-63`, `coordination/.../scaladsl/LeaseProvider.scala:43-120` | A |
+| C2 | `Member`、`VectorClock`、`Reachability`、`Gossip`、収束、リーダー | `fraktor-cluster-domain` | `Member.scala:83-92`, `:205-251`, `:301-311`, `:352-356`, `VectorClock.scala:126-202`, `Reachability.scala:132-219`, `Gossip.scala:179-281`, `MembershipState.scala:67-96`, `:179-195` | A |
+| C3 | ダウン判定の戦略の判断 | `fraktor-cluster-domain` | `sbr/DowningStrategy.scala:34-65`, `:225-265`, `:371-392` | A |
+| C4 | 設定、メッセージ、シリアライザ、join のときの設定の照合 | `fraktor-cluster-kernel` | `JoinConfigCompatChecker.scala:30-171`, `JoinConfigCompatCheckCluster.scala:35-56`, `protobuf/ClusterMessageSerializer.scala:103-104`, `:267-288` | B |
+| C5 | `Cluster` の拡張、provider、遠隔の監視者 | `fraktor-cluster-kernel` | `Cluster.scala:93-99`, `:129-144`, `:168-232`, `ClusterActorRefProvider.scala:52-87`, `ClusterRemoteWatcher.scala:40-222` | B |
+| C6 | seed node、join、welcome、ゴシップ、リーダー、leave、down | `fraktor-cluster-kernel` | `SeedNodeProcess.scala:95-337`, `ClusterDaemon.scala:308-316`, `:499-635`, `:661-1089`, `:1144-1409` | B |
+| C7 | ハートビートと障害検知 | domain と kernel | `ClusterHeartbeat.scala:42-59`, `:107-260` | B |
+| C8 | イベント、read view、協調した終了のときの leave | `fraktor-cluster-kernel` | `ClusterEvent.scala:654-751`, `ClusterReadView.scala:51-162`, `CoordinatedShutdownLeave.scala:36-79` | B |
+| C9 | ダウン判定の actor と `DowningProvider` | kernel とバンドル | `sbr/SplitBrainResolver.scala:107-200`, `:302-400`, `DowningProvider.scala:55-85` | B |
+| C10 | 複数ノードの試験：`JoinSeedNodeSpec`、`ConvergenceSpec`、`LeaderElectionSpec`、`NodeLeavingAndExitingSpec`、`ClusterDeathWatchSpec`、`RestartNodeSpec`、split brain resolver の Spec | バンドル | `cluster/src/multi-jvm` | B |
+
+3 つ以上のノードが seed node を通して `Up` になり、leave、クラッシュ、分断のそれぞれの後で、メンバーの見方が Pekko の Spec のとおりにそろえば、M1 は完了である。
+
+**M2：classic のシャーディング**
+
+| スライス | 中身 | crate | Pekko v2.0.0 | レーン |
+|---|---|---|---|---|
+| S1 | シングルトンの manager | `fraktor-cluster-tools` | `cluster-tools/.../ClusterSingletonManager.scala:180-1254` | B |
+| S2 | `LWWRegister`、`VersionVector`、刈り込みの状態、過半数の計算 | `fraktor-distributed-data-domain` | `ddata/LWWRegister.scala:95-208`, `ddata/VersionVector.scala`, `ddata/PruningState.scala`, `ddata/Replicator.scala:2618-2626` | A |
+| S3 | `Replicator`：読み、書き、ゴシップ、購読、刈り込み | `fraktor-distributed-data-kernel` | `ddata/Replicator.scala:1282-1480` | B |
+| S4 | 配置、エンティティの状態の表、coordinator の状態 | `fraktor-cluster-sharding-domain` | `internal/ClusterShardAllocationMixin.scala:35-114`, `internal/LeastShardAllocationStrategy.scala:53-136`, `ShardCoordinator.scala:335-363`, `Shard.scala:141-287` | A |
+| S5 | `Shard`、`ShardRegion`、使われないエンティティの passivation | `fraktor-cluster-sharding-kernel` | `Shard.scala:425-620`, `ShardRegion.scala:731-957`, `:1044-1379`, `internal/EntityPassivationStrategy.scala:156-177` | B |
+| S6 | 分散データを使う coordinator、再配置、引き渡し | `fraktor-cluster-sharding-kernel` | `ShardCoordinator.scala:609-698`, `:778-950`, `:1099-1352`, `:1571-2012` | B |
+| S7 | `ClusterSharding`、設定、シリアライザ、統計、準備の検査、coordinator の role（5.1 節）。`remember-entities` を有効にすると、ここで失敗する | kernel とバンドル | `ClusterSharding.scala:180-345`, `:550-569`, `:739-840`, `ClusterShardingHealthCheck.scala:64-134` | B |
+| S8 | 複数ノードの試験：`ClusterShardingSpec`、`ClusterShardingFailureSpec`、`ClusterShardingLeavingSpec`、`ClusterShardingGracefulShutdownSpec`、`ClusterShardingCoordinatorRoleSpec`、`RollingUpdateShardAllocationSpec` と、8 節の比較 | バンドル | `cluster-sharding/src/multi-jvm` | B |
+
+3 つ以上のノードでエンティティにメッセージが届き、ノードの追加、leave、クラッシュの後にシャードが移り、同じエンティティが 2 か所で動かなければ、M2 は完了である。最後の点は、Pekko と同じく、ダウン判定の設定が正しいことが条件である（7 節）。
+
+**M3：typed のシャーディング**
+
+| スライス | 中身 | crate | Pekko v2.0.0 | レーン |
+|---|---|---|---|---|
+| T1 | typed の `Cluster` と、シャーディングが使うシングルトンの設定 | `fraktor-cluster-typed` | `cluster-typed/.../internal/AdaptedClusterImpl.scala:125-187` | B |
+| T2 | `ORSet`、`ORMap`、`ORMultiMap`、差分の配送 | 分散データの domain と kernel | `ddata/ORSet.scala`, `ddata/ORMap.scala`, `ddata/ORMultiMap.scala`, `ddata/Replicator.scala:1349-1382` | B |
+| T3 | `ClusterReceptionist`。typed のシステムは必ず receptionist を始め、クラスタではこれになる | `fraktor-cluster-typed` | `cluster-typed/.../ClusterReceptionist.scala:48-75`, `:190-240`, `internal/receptionist/ReceptionistImpl.scala:27-51` | B |
+| T4 | typed の `ClusterSharding`、`EntityTypeKey`、`EntityRef` | `fraktor-cluster-sharding-typed` | `cluster-sharding-typed/.../internal/ClusterShardingImpl.scala:14-330` | B |
+| T5 | typed の API の、複数ノードの試験 | バンドル | `cluster-sharding-typed/src/multi-jvm` | B |
+
+`init` と `entity_ref_for` を通して、複数のノードの typed のエンティティに `tell` と `ask` が届けば、M3 は完了である。
+
+**入れるものと、待つもの。** Pekko の既定で有効な機能は入れる。既定で無効なものの多くは後にする。待っている機能を有効にすると、始めるときに失敗する。黙って無視することはない。失敗させる crate を足す pull request が、それを一時的な差分として、開いた Issue とともに `docs/pekko-differences/` に記録する。
+
+| 機能 | Pekko の既定 | マイルストーン |
+|---|---|---|
+| split brain resolver の 5 つの戦略すべて | 無効。`downing-provider-class` が空である（`cluster/src/main/resources/reference.conf:58`） | M1 |
+| 分散データに置く coordinator の状態 | 有効（`cluster-sharding/src/main/resources/reference.conf:267`） | M2 |
+| 使われないエンティティの passivation、least-shard の配置（新旧の両方） | 有効（同じファイルの `:44-57`、`:291-321`） | M2 |
+| 穏やかな引き渡し、`app-version` による配置、更新中の再配置の停止、coordinator の role、準備の検査 | 5.1 節と 6.4 節 | M2 |
+| 分散データの差分 | 有効（`distributed-data/src/main/resources/reference.conf:75-77`）。M2 で使う型は `LWWRegister` だけで、差分を持たない | M3 |
+| `remember-entities`、そのための `GSet`、LMDB の永続の保存先 | 無効（`cluster-sharding/src/main/resources/reference.conf:26`） | M3 の次（Q2） |
+| 上限のある passivation、`state-store-mode = persistence`、シャードのリース | 無効（同じファイルの `:44`、`:267`、`:426`） | 後 |
+| 外部と consistent hashing の配置、シングルトンのプロキシ、typed のシングルトン、`ShardedDaemonProcess`、シャーディングの上の確実な配送、複製のシャーディング | 利用者が使うときだけ | 後。配置のトレイトは M2 から公開する |
+| 複数のデータセンター | `default` の 1 つ | 後（9.8 節の 3）。データセンターの role は、C2 から `Member` に入れる |
+| クラスタ対応のルーター | 利用者が使うときだけ | M1 より後。#2501 と #455 が要る（9.8 節の 7） |
+| publish-subscribe、クラスタクライアント、ほかの CRDT、管理、discovery | シャーディングは使わない | 後 |
+
+`fraktor-discovery` と `fraktor-pki` は、いつ始めてもよい。discovery の Kubernetes の方式と、管理の全体には、先に #2694 の段階 1〜3 が要る。TLS を使う部分には `fraktor-pki` も要る。管理は M1 の後に始められ、`fraktor-discovery` を必要とする。その部分は互いに独立している。ブートストラップ、クラスタの検査を含むエンドポイント、Kubernetes から取る `app-version`、Pod の削除コストである。シャーディングの検査は、M2 の後になる。シャードのエンドポイントと、それに伴う `fraktor-cluster-management-http` からシャーディングへの依存も同じである。
+
+**レーン B と、後のマイルストーンすべての条件。** マイルストーンの設計が完成したと言えるのは、次のすべてが、Pekko の行とともにそろったときである。
+
+- **各 actor。** 始まる場所、ディスパッチャーとメールボックス、監督者、失敗したときに何が起きるか。
 - **各タイマー**と、それが使うスケジューラー。待ち合わせと非同期の結果については、その時間の上限。
-- **すべての設定。** その段階のモジュールの `reference.conf` にあるもの全部について、初期値と、何が変わるか。
+- **すべての設定。** そのモジュールの `reference.conf` にあるもの全部について、初期値と、何が変わるか。
 - **JVM か Scala だけにある各仕組み**と、Rust での相当物、その理由（3.2 節の 2）。
 - **それ以外で Pekko のとおりに作れないものの一覧**（3.2 節の 3）。無ければ、無いと書く。実装を始める前に、この一覧について project owner の承認を得る。
 
-どの段階も、始める前に、8 ポイント以下の Issue に分ける。
+9.3〜9.8 節が、M1 のこの設計である。M2 と M3 の設計は、S1 と T1 を始める前に作る。
+
+### 9.3 M1：actor
+
+「クラスタ」は、`pekko.cluster.use-dispatcher` が指すディスパッチャーで、初期設定では「内部用」である。「内部用」と「既定」は 3.1 節と同じ意味である。「親と同じ」は、親が渡したディスパッチャーで動くことを指す。行だけの番号は `ClusterDaemon.scala` のものである。同じ欄で先に別のファイルを挙げていれば、そのファイルのものである。
+
+| actor とパス | 親と、始まるとき | ディスパッチャーとメールボックス | 失敗したとき | 始まりから終わりまで |
+|---|---|---|---|---|
+| `ClusterDaemon`<br>`/system/cluster` | システムの guardian。`Cluster` の拡張が始める（`Cluster.scala:208-212`） | 「クラスタ」。上限なし（`ClusterDaemon.scala:222`） | guardian の方針は既定なので（`actor/.../actor/ActorRefProvider.scala:539`）、`Exception` なら再起動する。再起動は `postStop` を呼び、そこで `CoordinatedShutdown` が始まる | `cluster-leave` と `cluster-shutdown` の仕事を登録する（`:232-244`）。core daemon を尋ねられたときに、監督者とハートビートの受け手を作る（`:254-268`）。`run-coordinated-shutdown-when-down` が有効なら、`postStop` が `CoordinatedShutdown` を走らせる（`:246-252`） |
+| `ClusterCoreSupervisor`<br>`/system/cluster/core` | `ClusterDaemon`（`:254-262`） | 親と同じ。上限なし（`:290`） | `ClusterDaemon` の既定の方針 | publisher と core daemon を作り、core daemon を見張る（`:298-306`）。`Terminated` を処理しないので、core daemon が終わると `DeathPactException` で終わる。`postStop` が `Cluster.shutdown` を呼ぶ（`:316`） |
+| `ClusterDomainEventPublisher`<br>`.../core/publisher` | 監督者（`:301`） | 親と同じ。上限なし（`ClusterEvent.scala:656`） | 止める。再起動はしない。監督者はログを書き、自分に `PoisonPill` を送り、子を止める（`ClusterDaemon.scala:308-314`）。拡張の全体が終わる | `postStop` が、`ClusterShuttingDown` と、空の状態への変化を配る（`ClusterEvent.scala:673-677`）。`preRestart` を上書きしているが（`:669-671`）、再起動は起きない |
+| `ClusterCoreDaemon`<br>`.../core/daemon` | 監督者（`ClusterDaemon.scala:304-305`） | 親と同じ。上限なし（`:343`） | publisher と同じ | 状態は、初期化の前、join の途中、初期化の後の 3 つ（`:499-635`）。`cluster-exiting` と `cluster-exiting-done` の仕事を登録する（`:400-415`）。`QuarantinedEvent` を購読する（`:481-485`）。`postStop` がタイマーを取り消す（`:490-497`） |
+| ダウン判定の actor、`SplitBrainResolver`<br>`.../daemon/downingProvider` | core daemon。provider が `Props` を返せば、`preStart` で作る（`:456-467`） | `Props` が指定しなければ「既定」（3.1 節） | 再起動する（core daemon の既定の方針）。購読し直し、いまの状態をイベントとして受け取る（`sbr/SplitBrainResolver.scala:122-133`） | core daemon と同じだけ生きる |
+| `ClusterHeartbeatSender`<br>`.../daemon/heartbeatSender` | core daemon。初期化したときに作る（`ClusterDaemon.scala:592-593`） | 「クラスタ」。コードで指定する | 再起動する | 自分のノードが外れると、自分で止まる（`ClusterHeartbeat.scala:203-206`） |
+| `CrossDcHeartbeatSender`<br>`.../daemon/crossDcHeartbeatSender` | 同じ（`ClusterDaemon.scala:595-598`） | 「クラスタ」。コードで指定する | 再起動する | データセンターが 1 つなら何もしない。自分のノードが外れると止まる（`CrossDcClusterHeartbeat.scala:167-169`）。9.8 節の 3 を参照 |
+| `FirstSeedNodeProcess`<br>`.../daemon/firstSeedNodeProcess-N` | core daemon。このノードが最初の seed のときに作る（`ClusterDaemon.scala:743-767`） | 「クラスタ」。コードで指定する | 再起動する | ほかの seed に尋ねる。期限が来るか、全員がメンバーでないと答えれば、自分に join する（`SeedNodeProcess.scala:198-268`）。その後に止まる |
+| `JoinSeedNodeProcess`<br>`.../daemon/joinSeedNodeProcess-N` | core daemon。ほかのノードで作る（同じ行） | 「クラスタ」。コードで指定する | 再起動する | seed が答えるまで繰り返す（`SeedNodeProcess.scala:289-337`）。その後に止まる |
+| `ClusterHeartbeatReceiver`<br>`/system/cluster/heartbeatReceiver` | `ClusterDaemon`（`ClusterDaemon.scala:259-261`） | 「クラスタ」 | 再起動する（`ClusterDaemon` の既定の方針） | ハートビートに答える（`ClusterHeartbeat.scala:42-71`）。持つのは拡張だけなので、再起動で失うものは無い |
+| `OnMemberStatusChangedListener`<br>`/system/cluster/$x` | `ClusterDaemon`。コールバックごとに 1 つ（`ClusterDaemon.scala:269-272`） | 「既定」 | コールバックの失敗は受け止めてログに書き、actor は止まる（`:1801-1808`） | コールバックを 1 回だけ呼ぶ。「外れたとき」のものは、`postStop` でも呼ぶ（`:1782-1786`） |
+| `CoordinatedShutdownLeave`<br>`/system/cluster/$x` | `ClusterDaemon`。`cluster-leave` の段階で作る（`:273-276`） | 「クラスタ」。コードで指定する | 再起動する。その段階は、時間の上限で終わる | leave し、ノードが `Leaving`、`Exiting`、`Down` になるか外れるのを待ち（まだ join していなければ待たず）、答えて止まる（`CoordinatedShutdownLeave.scala:36-79`） |
+| read view の聞き手<br>`/system/clusterEventBusListener` | システムの guardian（`ClusterReadView.scala:69-162`） | 「クラスタ」。上限なし（`ClusterReadView.scala:71`） | 再起動する。購読し直し、いまの状態を受け取る | イベントごとに、写しを置き換える |
+| `ClusterRemoteWatcher`<br>`/system/remote-watcher` | システムの guardian。provider が始める（`ClusterActorRefProvider.scala:68-74`） | 「内部用」に固定（`ClusterRemoteWatcher.scala:51`）。上限なし（`remote/.../RemoteWatcher.scala:110`） | 再起動する。Pekko と同じく、持っていた監視は失われる | メンバーになったノードを引き受ける（`ClusterRemoteWatcher.scala:70-222`） |
+
+- **既定の方針**では、子は `Exception` の後に再起動し、初期化の失敗、`ActorKilledException`、`DeathPactException` の後に止まる（`actor/.../actor/FaultHandling.scala:218-223`）。
+- **パスはプロトコルの一部である。** ノードは、相手の actor をパスで見つける。ハートビートの受け手（`ClusterHeartbeat.scala:69-70`）と、core daemon（`ClusterDaemon.scala:423-424`、`SeedNodeProcess.scala:81`）である。fraktor も同じパスを使う。
+- **M1 に入れないもの：** クラスタ対応の pool と group の actor（`routing/ClusterRouterConfig.scala:404-551`）。
+
+### 9.4 M1：タイマーと期限
+
+「クラスタ」は、拡張のスケジューラーである。初期設定では、システムのスケジューラーと同じである（3.1 節）。この節と次の節では、行だけの番号は、その前に最後に挙げたファイルのものである。
+
+| タイマー | 持ち主 | 間隔（設定） | 最初に動くとき | スケジューラー |
+|---|---|---|---|---|
+| `GossipTick` (`ClusterDaemon.scala:429-430`) | core daemon | 1 s (`gossip-interval`) | `periodic-tasks-initial-delay`（1 s）と間隔の、長い方 | クラスタ、固定の遅れ |
+| `GossipSpeedupTick` (`:1316-1322`) | core daemon | 1 回ずつ、1 周に 2 つ | `gossip-interval` の 1/3 と 2/3 の後。`Down` のメンバーがいるか、ゴシップを見たノードが半分より少ないとき | クラスタ、1 回 |
+| `ReapUnreachableTick` (`:433-437`) | core daemon | 1 s (`unreachable-nodes-reaper-interval`) | `GossipTick` と同じ | クラスタ、固定の遅れ |
+| `LeaderActionsTick` (`:440-444`) | core daemon | 1 s (`leader-actions-interval`) | `GossipTick` と同じ | クラスタ、固定の遅れ |
+| `PublishStatsTick` (`:447-451`) | core daemon | `off` (`publish-stats-interval`) | `GossipTick` と同じ | クラスタ、固定の遅れ。`off` と `0s` では無い |
+| `HeartbeatTick` (`ClusterHeartbeat.scala:141-146`) | ハートビートの送り手 | 1 s (`failure-detector.heartbeat-interval`) | `GossipTick` と同じ。間隔はこの設定 | クラスタ、固定の遅れ |
+| `ExpectedFirstHeartbeat` (`:227`) | ハートビートの送り手 | 新しい相手ごとに 1 回 | `failure-detector.expected-response-after`（1 s）の後 | クラスタ、1 回 |
+| データセンターの間の `HeartbeatTick` と、最初のハートビート（`CrossDcClusterHeartbeat.scala:87-91`、`:184-187`） | データセンターの間の送り手 | 3 s, 1 s (`multi-data-center.failure-detector.*`) | 上の 2 行と同じ | クラスタ。9.8 節の 3 |
+| 最初の seed の再試行（`SeedNodeProcess.scala:216`） | `FirstSeedNodeProcess` | 1 s。コードの固定値。`seed-node-timeout`（5 s、`:210`）で終わる | 1 s | クラスタ、固定の遅れ |
+| 受信の時間切れ（`:291`） | `JoinSeedNodeProcess` | 5 s (`seed-node-timeout`) | 同じ時間の後 | システム。actor の受信の時間切れ |
+| ハートビートと見回り（`remote/.../RemoteWatcher.scala:142`、`:144`） | `ClusterRemoteWatcher` | 1 s (`pekko.remote.watch-failure-detector.heartbeat-interval`, `unreachable-nodes-reaper-interval`) | 間隔の後 | システム、固定の遅れ |
+| 最初のハートビートの期待（`:314`） | `ClusterRemoteWatcher` | ノードごとに 1 回 | `expected-response-after`（1 s）の後 | システム、1 回 |
+| `DelayedQuarantine` (`ClusterRemoteWatcher.scala:151-152`) | `ClusterRemoteWatcher` | 外れたノードごとに 1 回 | `quarantine-removed-node-after`（5 s）の後 | システム、1 回 |
+| `Tick` (`sbr/SplitBrainResolver.scala:181-183`) | `SplitBrainResolver` | 1 s。コードの固定値 | 1 s | システム。actor のタイマー |
+| `AcquireLease` (`:346`) | `SplitBrainResolver` | 1 回 | 判断の中の遅れの後（`acquire-lease-delay-for-minority` の 2 s、または無し） | システム。actor のタイマー |
+
+次の期限には、専用のタイマーが無い。周期のメッセージが来たときに確かめる。
+
+| 期限 | 設定 | どこで見るか |
+|---|---|---|
+| 1 回の join | `retry-unsuccessful-join-after` (10 s) | join の途中の、刻みのたび（`ClusterDaemon.scala:544`。決めるのは `:824-828`） |
+| seed を通した join | `shutdown-after-unsuccessful-join-seed-nodes` (`off`) | メンバーになる前の、刻みのたび（`:518`、`:542`。決めるのは `:552-557`） |
+| 収束しないときに `WeaklyUp` にするまで | `allow-weakly-up-members` (7 s) | `LeaderActionsTick` (`:1386`) |
+| 自分のノードが `Down` | 4 回。コードの固定値（`:333`） | `LeaderActionsTick` (`:1427`) |
+| 墓標の古さ | `prune-gossip-tombstones-after` (24 h) | 壁時計（`:1574`） |
+| 受け取ったゴシップの古さ | `gossip-time-to-live` (2 s) | core daemon が読むとき（`Gossip.scala:338-346`） |
+| ダウン判定の前に、変化が無い時間 | `split-brain-resolver.stable-after` (20 s) | resolver の `Tick`（`sbr/SplitBrainResolver.scala:192`、`:330`） |
+| 安定しない時間の上限 | `split-brain-resolver.down-all-when-unstable` (15 s) | 同じ（`:316-327`） |
+| リースを返すまで | `lease-majority.release-after` (40 s) | 同じ（`:360`、`:628`） |
+
+### 9.5 M1：待ちと非同期の結果
+
+| 待ち、または結果 | 上限 | 結果を扱う場所 |
+|---|---|---|
+| `Cluster` の構築が、core daemon ができるまで止まる（`Cluster.scala:217-230`） | `pekko.actor.creation-timeout` (20 s) | 呼んだスレッド。時間切れや失敗では、ログを書き、拡張を終わらせ、core daemon の代わりに dead letters を使う。例外は投げない |
+| 協調した終了のときの leave（`ClusterDaemon.scala:238-239`） | `cluster-leave` の段階の上限（5 s） | `CoordinatedShutdown` |
+| 終了の確認（`:400-415`） | `cluster-exiting`（10 s）と `cluster-exiting-done`（5 s）の上限 | `CoordinatedShutdown` |
+| 後から渡すバージョン（`Cluster.scala:383-393`、`ClusterDaemon.scala:809-815`） | 無し。ノードは、それが決まってから join する | core daemon に、そのディスパッチャーで送る |
+| リースの取得（`sbr/SplitBrainResolver.scala:377-389`） | `lease-operation-timeout` (5 s) | 「内部用」から resolver にメッセージで送る。resolver はそれまで、ほかのメッセージを取り置く。失敗は、取れなかったものとして扱う |
+| リースの返却（`:639-647`） | `lease-operation-timeout` (5 s) | 同じ |
+
+### 9.6 M1：設定
+
+`cluster/src/main/resources/reference.conf` のすべてのキーと、`coordination` のうち M1 に要るもの。fraktor は名前と初期値を保ち、根だけを `pekko` から `fraktor` に変える。
+
+- *対応*：Pekko のとおりに働く。
+- *登録した名前で対応*：働くが、値はクラス名ではなく、登録した名前である（9.8 節の 5）。
+- *後回し、使うと失敗*：初期値でない値は、設定の名前を示すエラーで、開始を失敗させる。黙って無視しない。
+- *読んで検査するが、効果は無い*：正しくない値は失敗にし、正しい値は何も変えない。
+- *対象外（JVM）*：JVM だけにあるものを制御する設定である。
+
+**`pekko.cluster`（`cluster/src/main/resources/reference.conf`）**
+
+| 設定 | 行 | 初期値 | M1 | 読む場所 | 説明 |
+|---|---|---|---|---|---|
+| `seed-nodes` | 18 | `[]` | 対応 | `ClusterSettings.scala:89-93` | 始めるときに join する相手 |
+| `seed-node-timeout` | 25 | `5s` | 対応 | `ClusterSettings.scala:94` | 最初の seed は、自分に join するまでの時間。ほかは、試す間隔 |
+| `retry-unsuccessful-join-after` | 29 | `10s` | 対応 | `ClusterSettings.scala:95-101` | 1 回の join の期限。`off` もある |
+| `shutdown-after-unsuccessful-join-seed-nodes` | 38 | `off` | 対応 | `ClusterSettings.scala:102-108` | これより長くかかると `CoordinatedShutdown` を始める |
+| `down-removal-margin` | 51 | `off` | 対応 | `ClusterSettings.scala:132-138` | シングルトンとシャーディングが待つ余裕（M2） |
+| `downing-provider-class` | 58 | `""` | 登録した名前で対応 | `ClusterSettings.scala:140-144` | 空なら `NoDowning` |
+| `quarantine-removed-node-after` | 63 | `5s` | 対応 | `ClusterSettings.scala:146-148` | 穏やかに抜けたノードを隔離するまでの時間 |
+| `allow-weakly-up-members` | 70 | `7s` | 対応 | `ClusterSettings.scala:150-159` | 収束しないときに `WeaklyUp` にするまでの時間。`on` と `off` もある |
+| `roles` | 79 | `[]` | 対応 | `ClusterSettings.scala:163-169` | `dc-` で始まる role は失敗にする |
+| `run-coordinated-shutdown-when-down` | 84 | `on` | 対応 | `ClusterSettings.scala:187` | 拡張が止まるときに `CoordinatedShutdown` を走らせる |
+| `role.<name>.min-nr-of-members` | 94 | — | 対応 | `ClusterSettings.scala:177-186` | リーダーが `Joining` を `Up` にするのに要る、この role のメンバーの数 |
+| `app-version` | 112 | `"0.0.0"` | 対応 | `ClusterSettings.scala:171-172` | `Member` の一部 |
+| `min-nr-of-members` | 118 | `1` | 対応 | `ClusterSettings.scala:174-176` | リーダーが `Joining` を `Up` にするのに要るメンバーの数 |
+| `log-info` | 122 | `on` | 対応 | `ClusterSettings.scala:52` | クラスタのイベントのログ |
+| `log-info-verbose` | 127 | `off` | 対応 | `ClusterSettings.scala:51` | 個々の domain event もログに出す |
+| `jmx.enabled` | 130 | `on` | 対象外（JVM） | `ClusterSettings.scala:188` | 9.7 節と、9.8 節の 4 |
+| `jmx.multi-mbeans-in-same-jvm` | 135 | `off` | 対象外（JVM） | `ClusterSettings.scala:189` | 同じ |
+| `periodic-tasks-initial-delay` | 139 | `1s` | 対応 | `ClusterSettings.scala:109` | 周期の仕事の、最初の遅れの下限 |
+| `gossip-interval` | 142 | `1s` | 対応 | `ClusterSettings.scala:110` | ゴシップの周期 |
+| `gossip-time-to-live` | 145 | `2s` | 対応 | `ClusterSettings.scala:111-113` | これより長く待ったゴシップは復元しない（`Gossip.scala:338-346`） |
+| `leader-actions-interval` | 148 | `1s` | 対応 | `ClusterSettings.scala:114` | リーダーの仕事の周期 |
+| `unreachable-nodes-reaper-interval` | 152 | `1s` | 対応 | `ClusterSettings.scala:115` | 障害検知を見る周期 |
+| `publish-stats-interval` | 157 | `off` | 対応 | `ClusterSettings.scala:116-122` | `0s` は、変わるたびに出す（`ClusterDaemon.scala:1750`） |
+| `use-dispatcher` | 161 | `"pekko.actor.internal-dispatcher"` | 対応 | `ClusterSettings.scala:190` | クラスタの actor のディスパッチャー（9.3 節） |
+| `gossip-different-view-probability` | 166 | `0.8` | 対応 | `ClusterSettings.scala:191` | 違う見方を持つノードを優先する確率 |
+| `reduce-gossip-different-view-probability` | 170 | `400` | 対応 | `ClusterSettings.scala:192` | この数から、上の確率を下げる（`MembershipState.scala:371-390`） |
+| `prune-gossip-tombstones-after` | 175 | `24h` | 対応 | `ClusterSettings.scala:127-130` | 壁時計と比べる（`ClusterDaemon.scala:1574`） |
+| `failure-detector.implementation-class` | 189 | `"org.apache.pekko.remote.PhiAccrualFailureDetector"` | 登録した名前で対応 | `ClusterSettings.scala:54` | 1 つのデータセンターの障害検知 |
+| `failure-detector.heartbeat-interval` | 192 | `1 s` | 対応 | `ClusterSettings.scala:55-57` | ハートビートの周期 |
+| `failure-detector.threshold` | 199 | `8.0` | 対応 | `Cluster.scala:129-134` | 検知器に渡す |
+| `failure-detector.max-sample-size` | 203 | `1000` | 対応 | `Cluster.scala:129-134` | 同じ |
+| `failure-detector.min-std-deviation` | 209 | `100 ms` | 対応 | `Cluster.scala:129-134` | 同じ |
+| `failure-detector.acceptable-heartbeat-pause` | 216 | `3 s` | 対応 | `Cluster.scala:129-134` | 同じ |
+| `failure-detector.monitored-by-nr-of-members` | 220 | `9` | 対応 | `ClusterSettings.scala:61-63` | 1 つのノードを見張るノードの数 |
+| `failure-detector.expected-response-after` | 225 | `1 s` | 対応 | `ClusterSettings.scala:58-60` | 最初の返事を待つ時間 |
+| `multi-data-center.self-data-center` | 239 | `"default"` | 先送り。使うと失敗 | `ClusterSettings.scala:161` | ほかの値なら開始に失敗する。`dc-default` の role は必ず付く |
+| `multi-data-center.cross-data-center-connections` | 245 | `5` | 読んで確かめる。効果は無い | `ClusterSettings.scala:77-79` | データセンターが 1 つなら、Pekko と同じく効果が無い |
+| `multi-data-center.cross-data-center-gossip-probability` | 251 | `0.2` | 読んで確かめる。効果は無い | `ClusterSettings.scala:81-83` | 同じ |
+| `multi-data-center.failure-detector.implementation-class` | 258 | `"org.apache.pekko.remote.DeadlineFailureDetector"` | 読んで確かめる。効果は無い | `Cluster.scala:136-144` | Pekko は最初のハートビートで検知器を作る。データセンターが 1 つなら、それは来ない |
+| `multi-data-center.failure-detector.acceptable-heartbeat-pause` | 265 | `10 s` | 読んで確かめる。効果は無い | `Cluster.scala:136-144` | データセンターが 1 つなら効果が無い |
+| `multi-data-center.failure-detector.heartbeat-interval` | 268 | `3 s` | 読んで確かめる。効果は無い | `ClusterSettings.scala:67-69` | 同じ |
+| `multi-data-center.failure-detector.expected-response-after` | 273 | `1 s` | 読んで確かめる。効果は無い | `ClusterSettings.scala:70-72` | 同じ |
+| `scheduler.tick-duration` | 282 | `33ms` | 対応 | `ClusterSettings.scala:193` | 専用のスケジューラーを始めるかを決める（9.4 節） |
+| `scheduler.ticks-per-wheel` | 283 | `512` | 読んで確かめる。効果は無い | `ClusterSettings.scala:194` | Pekko は読むだけで使わない。専用のスケジューラーに渡すのは刻みだけである（`Cluster.scala:176-178`） |
+| `debug.verbose-heartbeat-logging` | 289 | `off` | 対応 | `ClusterSettings.scala:226` | ログ |
+| `debug.verbose-gossip-logging` | 292 | `off` | 対応 | `ClusterSettings.scala:227` | ログ |
+| `configuration-compatibility-check.enforce-on-join` | 305 | `on` | 対応 | `ClusterSettings.scala:196` | `off` なら、違いがあっても join する |
+| `configuration-compatibility-check.checkers.pekko-cluster` | 312 | `"org.apache.pekko.cluster.JoinConfigCompatCheckCluster"` | 登録した名前で対応 | `ClusterSettings.scala:197-209` | 空の値は、この検査を外す |
+| `configuration-compatibility-check.sensitive-config-paths.pekko` | 323 | 10 個のパス | 対応 | `ClusterSettings.scala:211-223` | 決して送らないキー。`pekko.` の下のパスは `fraktor.` にする。JVM のシステムプロパティの `user.*` と `*ProxyHosts` も残す。害が無く、利用者が同じ名前のキーを持つこともある |
+
+**`pekko.cluster.split-brain-resolver`（同じファイル）**
+
+| 設定 | 行 | 初期値 | M1 | 読む場所 | 説明 |
+|---|---|---|---|---|---|
+| `active-strategy` | 398 | `keep-majority` | 対応 | `sbr/SplitBrainResolverSettings.scala:55-61` | 5 つの戦略のすべて。知らない名前は失敗 |
+| `stable-after` | 409 | `20s` | 対応 | `sbr/SplitBrainResolverSettings.scala:50-53` | 変化が無いまま、判定まで待つ時間 |
+| `down-all-when-unstable` | 424 | `on` | 対応 | `sbr/SplitBrainResolverSettings.scala:63-76` | `on` は `stable-after` の 3/4 で、4 秒以上 |
+| `static-quorum.quorum-size` | 444 | `undefined` | 対応 | `sbr/SplitBrainResolverSettings.scala:82-88` | この戦略では必須で、1 以上 |
+| `static-quorum.role` | 447 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:87` | 数えるメンバー |
+| `keep-majority.role` | 459 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:80` | 同じ |
+| `keep-oldest.down-if-alone` | 476 | `on` | 対応 | `sbr/SplitBrainResolverSettings.scala:92` | ひとりになった最年長のノードをダウンにする |
+| `keep-oldest.role` | 480 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:93` | 数えるメンバー |
+| `lease-majority.lease-implementation` | 490 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:99-102` | この戦略では必須。クラスではなく、リースの節のパス |
+| `lease-majority.lease-name` | 494 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:107-110` | 既定は `<system>-pekko-sbr`（`:147`）。fraktor では `<system>-fraktor-sbr` |
+| `lease-majority.acquire-lease-delay-for-minority` | 498 | `2s` | 対応 | `sbr/SplitBrainResolverSettings.scala:104-105` | 少ない側の遅れ |
+| `lease-majority.release-after` | 501 | `40s` | 対応 | `sbr/SplitBrainResolverSettings.scala:112-113` | リースを返すまでの時間 |
+| `lease-majority.role` | 504 | `""` | 対応 | `sbr/SplitBrainResolverSettings.scala:115` | 数えるメンバー |
+
+**`pekko.actor`（同じファイル）**
+
+| 設定 | 行 | 初期値 | M1 | 読む場所 | 説明 |
+|---|---|---|---|---|---|
+| `deployment.default.cluster.enabled` | 339 | `off` | 先送り。使うと失敗 | `ClusterActorRefProvider.scala:98-137` | クラスタ対応のルーター。`on` なら開始に失敗する |
+| `deployment.default.cluster.max-nr-of-instances-per-node` | 348 | `1` | 先送り。使うと失敗 | `routing/ClusterRouterConfig.scala:176,271` | ルーターと一緒に入れる |
+| `deployment.default.cluster.max-total-nr-of-instances` | 356 | `10000` | 先送り。使うと失敗 | `ClusterActorRefProvider.scala:105` | 同じ |
+| `deployment.default.cluster.allow-local-routees` | 361 | `on` | 先送り。使うと失敗 | `routing/ClusterRouterConfig.scala:62,177` | 同じ |
+| `deployment.default.cluster.use-roles` | 364 | `[]` | 先送り。使うと失敗 | `routing/ClusterRouterConfig.scala:63,178` | 同じ |
+| `deployment.default.cluster.use-role` | 368 | `""` | 先送り。使うと失敗 | `routing/ClusterRouterConfig.scala:64,179` | 同じ。Pekko では非推奨 |
+| `serializers.pekko-cluster` | 374 | `"org.apache.pekko.cluster.protobuf.ClusterMessageSerializer"` | 登録した名前で対応 | `protobuf/ClusterMessageSerializer.scala` | プログラムがシリアライザを登録する |
+| `serialization-bindings."org.apache.pekko.cluster.ClusterMessage"` | 378 | `pekko-cluster` | 対象外（JVM） | `ClusterDaemon.scala:44` | JVM の型での対応付けである。Rust では、メッセージの型をシリアライザと一緒に登録する |
+| `serialization-bindings."org.apache.pekko.cluster.routing.ClusterRouterPool"` | 379 | `pekko-cluster` | 先送り。使うと失敗 | `protobuf/ClusterMessageSerializer.scala:107,125` | ルーターと一緒に入れる |
+| `serialization-identifiers."org.apache.pekko.cluster.protobuf.ClusterMessageSerializer"` | 383 | `5` | 対応 | `protobuf/ClusterMessageSerializer.scala` | 別の値にする。40 より大きい値（D4） |
+
+**`pekko.coordination.lease`（`coordination/src/main/resources/reference.conf`。C1 と `lease-majority` に要る）**
+
+| 設定 | 行 | 初期値 | M1 | 読む場所 | 説明 |
+|---|---|---|---|---|---|
+| `lease-class` | 9 | `""` | 登録した名前で対応 | `coordination/.../scaladsl/LeaseProvider.scala:104-117` | 登録したリースの名前 |
+| `heartbeat-timeout` | 13 | `120s` | 対応 | `coordination/.../TimeoutSettings.scala:23` | リースに渡す |
+| `heartbeat-interval` | 16 | `12s` | 対応 | `coordination/.../TimeoutSettings.scala:24-29` | `heartbeat-timeout` の半分より短いこと。空の文字列なら 10 分の 1 で、5 秒以上 |
+| `lease-operation-timeout` | 20 | `5s` | 対応 | `coordination/.../TimeoutSettings.scala:30` | 同じ |
+
+M1 は、ほかのモジュールの設定も読む。
+
+- `pekko.actor.creation-timeout`：構築での待ちの上限（9.5 節）。
+- `pekko.remote.watch-failure-detector.*`：遠隔の監視者（9.4 節）。
+- remote の層が受け入れるプロトコルの名前。join するノードの検査に使う（`ClusterDaemon.scala:381-387`）。
+- `pekko.cluster.auto-down-unreachable-after`：もう無い。残っていると Pekko は警告し（`Cluster.scala:152-159`）、fraktor も警告する。
+- `pekko.management.cluster.bootstrap`：ログの文を選ぶためだけに読む（`ClusterDaemon.scala:487-488`）。
+
+Akka からの移行のためのキー（`ConfigUtil.scala:64-81`）は入れない（D4）。join のときの照合は、`pekko.cluster.downing-provider-class` と `pekko.cluster.split-brain-resolver.active-strategy` を必須にする（`JoinConfigCompatCheckCluster.scala:27-28`、`:38`）。fraktor は、自分のキーを比べる。
+
+### 9.7 M1：JVM と Scala の仕組み
+
+| Pekko の仕組み | JVM か Scala だけのものである理由 | fraktor での相当物 |
+|---|---|---|
+| `DynamicAccess`：ダウン判定の provider（`DowningProvider.scala:32-40`）、join の検査（`JoinConfigCompatChecker.scala:150-157`）、スケジューラー（`Cluster.scala:183-187`）、障害検知（`:129-144`）、リース（`coordination/.../scaladsl/LeaseProvider.scala:104-117`） | リフレクション | システムの setup に、名前を付けて登録する factory。設定がその名前を指す。知らない名前は、Pekko がクラスの読み込みに失敗する所で失敗にする（3.2 節、9.8 節の 5） |
+| `Props(classOf[...], args)`（`ClusterDaemon.scala:270`、`sbr/SplitBrainResolver.scala:50-51`） | コンストラクタのリフレクション | actor を作るクロージャを持つ `Props` |
+| `Class` による購読。子のクラスも含む（`Cluster.scala:290-297`、`ClusterEvent.scala:717-735`） | 実行時のクラスのオブジェクトと継承 | event stream の `EventClass`（`crates/actor/kernel/src/kernel/event/event_class.rs:51`）。各イベントが、自分の属するクラスを挙げる |
+| JMX の MBean（`ClusterJmx.scala:29-143`、`:148-262`） | JMX は JVM の管理の口である | MBean は作らない。その属性と操作の一覧は下に置く |
+| `Serializable`、`@SerialVersionUID`、`@transient` | Java の直列化。クラスタのメッセージは protobuf のシリアライザを使うので（`cluster/src/main/resources/reference.conf:373-380`）、これらは印でしかない | 無し。シリアライザの無いメッセージは失敗する。Java の直列化を切った Pekko と同じである |
+| 遅延の値と、バイト列を持つクロージャを使う `GossipEnvelope`（`Gossip.scala:325-347`） | 変わらないメッセージの中に、変わる状態が隠れている | enum：復元したゴシップか、期限の付いたバイト列。復元するのは core daemon である。同じ actor の上で、同じ古さの検査の後に行う点は、Pekko と同じである |
+| `ThreadLocalRandom`（`MembershipState.scala:408-419`） | Java のクラスライブラリ | `ExecutionHost::random_u64` (`crates/actor/port/src/execution_host.rs:134`) |
+| `System.nanoTime`, `System.currentTimeMillis`, `Deadline` | Java のクラスライブラリ | `Clock::monotonic` (`crates/actor/port/src/clock.rs:33`), `ExecutionHost::wall_clock_millis` (`crates/actor/port/src/execution_host.rs:139`) |
+| SHA-1 の `MessageDigest`（`Gossip.scala:299-302`）、`GZIPOutputStream`（`protobuf/ClusterMessageSerializer.scala:129-138`） | Java のクラスライブラリ。Rust の標準ライブラリには、どちらも無い | 9.8 節の 1 と 2 |
+| `Cluster` の構築での、`managedBlock` を伴う `Await`（`Cluster.scala:217-230`） | `ForkJoinPool` | 9.8 節の 6 |
+| `Runnable` のコールバック（`ClusterDaemon.scala:1768-1813`） | `NonFatal` が受け止める例外 | 箱に入れた `FnOnce`。panic は `ExecutionHost::catch` で受け止めてログに書く。Pekko と同じく、actor の上で、ロックを持たずに走る |
+| `MonitorableThreadFactory` を使う専用のスケジューラー（`Cluster.scala:168-205`） | JVM のスレッドの factory | fraktor の `ThreadFactory` の port。スレッドには同じ名前を付ける。4 節の作業が要る |
+
+MBean が出しているもの：
+
+| MBean の属性か操作 | fraktor が出す場所 |
+|---|---|
+| `getMemberStatus`, `getMembers`, `getUnreachable`, `getLeader` | M1 から `Cluster::state` と `Cluster::self_member`。`fraktor-cluster-management-http` ができれば HTTP でも出す |
+| `getClusterStatus`（JSON） | `fraktor-cluster-management-http` の HTTP のエンドポイントだけ。kernel に JSON は入れない |
+| `isSingleton`, `isAvailable` | Pekko では、read view の内部のものである。fraktor では、どちらも `Cluster::state` から分かる。公開の API は足さない |
+| `join`, `leave`, `down` | M1 から、`Cluster` の同じ名前のメソッド。HTTP は上と同じ |
+
+### 9.8 M1：project owner が決めること
+
+次のものは、Pekko とまったく同じには作れないか、一時的に違う。**どれも、まだ承認されていない。** レーン B は、project owner がそれぞれを決めた後にだけ始める。3 列目は理由で、最後の列は推奨であり、決定ではない。
+
+| # | Pekko の動き | 同じにできない理由 | 推奨 |
+|---|---|---|---|
+| 1 | ゴシップの「見た」の要約は SHA-1 である（`Gossip.scala:299-302`） | kernel に SHA-1 が無く、標準ライブラリにも無い。D4 が自由にしたのは値で、代わりの方法は決めていない | `fraktor-cluster-domain` に書く 128 ビットのハッシュ。要約はゴシップの全文を省くためだけのもので、衝突しても、`seen` が次に変わるまで収束が遅れるだけである |
+| 2 | `Welcome` とゴシップを gzip で圧縮する（`protobuf/ClusterMessageSerializer.scala:100`、`:129-138`） | kernel に gzip が無い。`fraktor-stream-adaptor-deflate` にはあるが、adaptor なので kernel は依存できない | M1 では圧縮せずに送る。形式は自由である（D4）。C10 で大きさを測り、要るなら port の後ろに圧縮を足す |
+| 3 | 複数のデータセンター。データセンターの間の送り手は、いつも始まる（`ClusterDaemon.scala:595-598`） | 作ることはできる。シャーディングに早く届くように、M1 から外す | `default` 以外の `self-data-center` は、始めるときに失敗にする。この actor は始めない。Issue を付けた一時的な差分にする |
+| 4 | `jmx.enabled` の初期値は `on` である（`cluster/src/main/resources/reference.conf:130`） | JMX が無い（3.2 節） | 2 つのキーを、fraktor の `reference.conf` に入れない。`off` は受け入れ、`on` は、HTTP のエンドポイントを案内して失敗にする |
+| 5 | M1 の設定には、値がクラス名のものがある（9.6 節の「登録した名前で対応」） | リフレクション（3.2 節） | 初期値は、登録した短い名前にする。たとえば `phi-accrual`。Pekko のクラス名は、知らない名前として失敗にし、読み替えない |
+| 6 | `Cluster` の構築は、最大 20 s 止まり、プールにも知らせる（`Cluster.scala:217-230`） | `blocking()` は `fraktor-actor-adaptor-std` にあり（`crates/actor/adaptor-std/src/thread_pool/managed_blocking.rs:41`）、kernel からは使えない。kernel が得る合図には期限が無く、プールにも知らせない（`crates/actor/adaptor-std/src/condvar/completion_signal.rs:35-38`）。Embassy や Wasm のように文脈が 1 つのホストは、そもそも止まって待てない | C5 より前に、既存の port の合図に期限のある待ちを足し、std の adaptor がそれを `blocking()` の中で行う。そのような合図が無いホストでは、`Cluster` がエラーを返す。M1 が対応するのは、std と Tokio のホストである |
+| 7 | クラスタ対応のルーター（`ClusterActorRefProvider.scala:95-156`、`routing/ClusterRouterConfig.scala:404-551`） | #2501 と #455 が要る。シャーディングは使わない | 配置の設定の `cluster.enabled = on` は失敗にする。Issue を付けた一時的な差分にする |
+
+M1 について、ほかに違うと分かっているものは無い。拡張のスケジューラー（4 節）は、この一覧に入れない。Pekko のとおりに作れるもので、まだ無いだけである。
 
 ## 10. 決定
 
-D1、D2、D4、D6、D7、D8 は決まっている。D3 と D5 は、仮想アクターとともに先送りしている。オーナーは、設計の全体を 2026-12-23 に、D7 と D8 を 2026-12-24 に承認した。
+D1、D2、D4、D6、D7、D8 は決まっている。D3 と D5 は、この作業には当てはまらない。オーナーは、設計の全体を 2026-12-23 に、D7 と D8 を 2026-12-24 に、Q1〜Q3 を 2026-12-27 に承認した。
 
 ### D1. 仮想アクターとシャーディングの関係（決定）
 
@@ -591,7 +965,7 @@ D1、D2、D4、D6、D7、D8 は決まっている。D3 と D5 は、仮想アク
 
 **決定**：Pekko に従う。
 
-- `distributed-data` は、独立した crate のまとまりにする。シャーディングと cluster typed より先に作り、段階 2 の 4 つの CRDT から始める。
+- `distributed-data` は、独立した crate のまとまりにする。シャーディングと cluster typed より先に作り、次のマイルストーンに要る CRDT から始める。M2 で `LWWRegister`、M3 で `ORSet`、`ORMap`、`ORMultiMap`、エンティティの記憶（Q2）で `GSet` である。
 - シャーディングは、Pekko と同じく、既定で `state-store-mode = ddata` を使う（`cluster-sharding/src/main/resources/reference.conf:267`）。
 - `StateStorePort` は置かない。
 
@@ -599,9 +973,9 @@ D1、D2、D4、D6、D7、D8 は決まっている。D3 と D5 は、仮想アク
 
 **選ばなかった案。** 分散データをすべて段階 1 に入れると、それを必要としないメンバー管理が遅れる。先に `StateStorePort` を置くと Pekko と違ってしまう。それに、`ClusterReceptionist` にはいずれにせよ `ORMultiMap` が要る。
 
-### D3. grain の実行の契約（先送り）
+### D3. grain の実行の契約（対象外）
 
-仮想アクターとともに先送りしている（D1）。
+この作業には当てはまらない。grain は仮想アクターのことで、仮想アクターは先送りしている（D1）。どのマイルストーンも止めない。
 
 ### D4. Pekko のノードと一緒の 1 つのクラスタ（決定）
 
@@ -636,9 +1010,9 @@ remote の層は変わらない。Pekko とワイヤ互換のままなので（[
 
 **追加の検査は無い。** Pekko に無い検査を、fraktor がこのために足すことはしない。メッセージの形式があるので、要らない。
 
-### D5. 1 つの grain の二重の起動をどこまで強く防ぐか（先送り）
+### D5. 1 つの grain の二重の起動をどこまで強く防ぐか（対象外）
 
-仮想アクターとともに先送りしている（D1）。シャーディングが保証することは 7 節に書いた。
+この作業には当てはまらない。grain は仮想アクターのことで、仮想アクターは先送りしている（D1）。どのマイルストーンも止めない。シャーディングが保証することは 7 節に書いた。
 
 ### D6. Apache Pekko Management の参照（決定）
 
@@ -667,6 +1041,31 @@ Proto.Actor についての同じ問いは、仮想アクターとともに先�
 - 直接依存するのは、データをディスクに保存する crate だけにする。これは独立した crate にし、分散データのバンドルがそれをつなぐ（2 節）。
 - ライセンスの文を同梱する。
 - `deny.toml` への追加は、その crate を実装する pull request で行う。Rust の包みの crate は、自分のライセンスだけを名乗り、中にある LMDB のコードのライセンスを名乗らないことがある。そのため、`cargo deny` は OpenLDAP のライセンスを自分では見つけないかもしれない。
+
+時期は Q2 に従う。永続の保存先は、エンティティの記憶と一緒に、M3 のすぐ後に作る。
+
+### Q1. 実装の開始（決定）
+
+**決定**：remote の層を必要としない部分を、いま始める。オーナーが 2026-12-27 に承認した。
+
+- **いま始めるもの（レーン A）。** C0〜C3、S2、S4。`fraktor-coordination`、`fraktor-cluster-domain`、`fraktor-distributed-data-domain`、`fraktor-cluster-sharding-domain` である。
+- **待つもの（レーン B）。** C4 以降の、kernel のスライスすべて。#2804 と、9.3〜9.8 節についてのオーナーの改めての承認を待つ。
+- **理由。** 始める部分は純粋な判断で、証明が最も要る所である。remote の層が変わっても、ほとんど影響を受けない。
+
+### Q2. エンティティの記憶（決定）
+
+**決定**：`remember-entities` と LMDB の永続の保存先は、M3 のすぐ後のマイルストーンにする。オーナーが 2026-12-27 に承認した。
+
+- **それまでは、** `remember-entities = on` は、設定の名前を示すエラーで、開始を失敗させる。この設定を足すスライス（S7）が、これを一時的な差分として、開いた Issue とともに `docs/pekko-differences/` に記録する。
+- **既定の動きは変わらない。** Pekko の初期値は `off` である（`cluster-sharding/src/main/resources/reference.conf:26`）。そのとき、シャーディングの `Replicator` に永続のキーは無い（`ClusterSharding.scala:739-748`）。
+- **D2 と D8 はそのままである。** ここで決めたのは時期だけである。
+
+### Q3. クラスタの kernel での config の構文解析器（決定）
+
+**決定**：`fraktor-cluster-kernel` は `fraktor-config-kernel` に依存してよい。どの kernel も config の crate に依存しないという規則への、#3101 に続く 2 つ目の例外である。オーナーが 2026-12-27 に承認した。
+
+- **範囲。** この 1 本の依存だけで、種類は normal である。dev や build の依存、ほかの config の crate、ほかの kernel、すべての domain と port の crate は、これまでどおり拒む（[config-hocon-architecture.ja.md](config-hocon-architecture.ja.md) の 2.2 節）。
+- **理由。** ノードは join のときに、照合する部分の `Config` を送り合う（`protobuf/ClusterMessageSerializer.scala:267-281`）。利用者が書く検査は、2 つの `Config` を受け取る（`JoinConfigCompatChecker.scala:40`）。値は、構文解析器が読んだとおりに比べる（`:84`）。
 
 ## 11. 範囲の外
 
