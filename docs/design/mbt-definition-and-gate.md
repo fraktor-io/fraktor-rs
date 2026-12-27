@@ -144,6 +144,8 @@ A 1-step induction that is too large for one `quint verify` run can be split int
 
 If any rule fails, the gate reports its code (21 to 29 in Section 5), and `UNREGISTERED_QNT` as well, because the part is no longer exempt. Both modes apply the same rules. `--io-adaptor` reports the parts under the two adaptor crates only. The gate does not check that the parts together cover every action and every arrangement of the parent. Review does.
 
+The script reads the registry and the files and prints the diagnostics. The rules are `check_domain::proof_part`, which the script calls through `xtask mbt-proof-part` when a registration has `proof_part_of`. `tools/lean/tooling/ProofPart.lean` proves that a part is exempt exactly when the four conditions hold, and that each finding is given exactly when its rule is broken.
+
 `mbt_registry.py quint-manifest` passes `proof_part_of` through, as it does `veil`. The verify action reads only the keys it knows.
 
 ## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
@@ -181,6 +183,7 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 27 | `PROOF_PART_PARENT_WITHOUT_REPLAY` | The parent has no `role: "positive"`, `mode: "quint-connect"` registration that passes the schema, layer, file, and `negative_controls` rules |
 | 28 | `PROOF_PART_DECLARES_STATE` | The part declares a `var`, or imports a `.qnt` with a `var` that its parent does not import, directly or through others |
 | 29 | `PROOF_PART_DECLARES_RUN` | The part declares a `run` |
+| 30 | `PROOF_PART_VERDICT_FAILED` | `xtask mbt-proof-part` gave no verdict. No part is exempt then |
 
 The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. For a `quint-connect` registration it also follows the replay helper `mbt_support_test.rs` beside the source: a call of `run_test` reaches the driver's `step`, `from_driver` and `eq`, through which the library drives the code and compares, and a `Mutant` passed to `assert_rejects_mutants` asserts the divergence that its `diverges` names, provided that the helper asserts that the function calling `run_test` returns `Err` with it. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
 

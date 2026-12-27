@@ -8,14 +8,17 @@ import contextlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_mbt_gate as gate  # noqa: E402
+import check_mbt_gate_proof_parts as gate_proof_parts  # noqa: E402
 import check_mbt_gate_scan as gate_scan  # noqa: E402
 
 
@@ -1521,6 +1524,8 @@ class ProofPartTests(unittest.TestCase):
             ({"max_steps": 2}, "`max_steps` must be 1, got 2"),
             ({"max_steps": 0}, "`max_steps` must be 1, got 0"),
             ({"max_steps": True}, "`max_steps` must be 1, got True"),
+            ({"max_steps": 1.0}, "`max_steps` must be 1, got 1.0"),
+            ({"max_steps": 2**64 + 1}, "`max_steps` must be 1, got 18446744073709551617"),
             ({"max_steps": "1"}, "`max_steps` must be 1, got '1'"),
             ({"max_steps": None}, "`max_steps` must be 1, got None"),
             ({"full_max_steps": 2}, "`full_max_steps` must be 1, got 2"),
@@ -1574,6 +1579,20 @@ class ProofPartTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn(f"[PROOF_PART_CHAINED] {PART_ENTRY}: parent `{PARENT_SPEC}` declares `proof_part_of` itself", err)
         self.assertIn(f"[UNREGISTERED_QNT] {PART_SPEC}: ", err)
+
+    def test_no_verdict_exempts_no_part(self) -> None:
+        silent = subprocess.CompletedProcess([], 0, stdout="[]", stderr="")
+        broken = subprocess.CompletedProcess([], 1, stdout="", stderr="no verdict")
+        for completed, detail in ((silent, "xtask must print 1 verdicts"), (broken, "no verdict")):
+            with (
+                self.subTest(detail=detail),
+                unittest.mock.patch.object(gate_proof_parts.subprocess, "run", return_value=completed),
+            ):
+                found: list[gate_scan.Violation] = []
+                entries = [(PART_ENTRY, json.loads((self.root / PART_ENTRY).read_text(encoding="utf-8")))]
+                exempt = gate_proof_parts.replay_exempt_proof_parts(self.root, entries, [], found)
+                self.assertEqual(exempt, set())
+                self.assertEqual(found, [gate_scan.Violation("PROOF_PART_VERDICT_FAILED", "tools/xtask", detail)])
 
     def test_a_part_cannot_be_its_own_parent(self) -> None:
         self.edit(PART_ENTRY, proof_part_of=PART_SPEC)
