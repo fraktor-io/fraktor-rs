@@ -31,7 +31,7 @@ use portable_atomic::Ordering;
 
 use super::{
   cell::CellActivity,
-  children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
+  children::{ActorNode, ChildRecord, ChildrenHub, ChildrenState, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
   routing::PoolPlan,
@@ -113,6 +113,13 @@ pub(super) struct AttachedActor {
   parent: Option<ActorRef>,
   pub(super) mailbox: Arc<Mailbox<ActorCell>>,
   node: Arc<ActorNode>,
+}
+
+impl AttachedActor {
+  /// Returns the children of the parent, where the name of this actor is reserved.
+  pub(super) fn parent_hub(&self) -> &Arc<ChildrenHub> {
+    self.name.hub()
+  }
 }
 
 impl NewActor {
@@ -616,6 +623,8 @@ impl SharedTables {
   /// The order is the one of Pekko's `makeChild` once the name is reserved
   /// (`dungeon/Children.scala:319-350`): `Create`, or the request to the parent;
   /// one suspend for each of the parent's; the place under the name; the start.
+  /// The head of a router starts before the suspends and the place, as
+  /// `provider.actorOf` starts its cell (`RepointableActorRef.scala:130-131`, #3141).
   /// Only the parent's own [`ChildrenHub`] lock is taken; no system-wide actor
   /// lock is touched.
   ///
@@ -640,13 +649,22 @@ impl SharedTables {
       self.queue_create(&actor.mailbox, actor.parent.as_ref(), &actor.self_ref);
     }
     let (self_ref, mailbox) = (actor.self_ref.clone(), Arc::clone(&actor.mailbox));
-    let node = self.publish_actor(actor, &strategy, origin, recheck_parent)?;
+    let filed_after_start = (!deferred && actor.kind == ActorRefKind::RouterHead)
+      .then(|| (actor.parent.clone(), Arc::clone(actor.parent_hub())));
+    let node = if filed_after_start.is_some() {
+      self.note_actor(actor, &strategy, origin, recheck_parent, false)?
+    } else {
+      self.publish_actor(actor, &strategy, origin, recheck_parent)?
+    };
     if !deferred {
       let started = catch_unwind(|| Self::start_installed_actor(&mailbox));
       if !matches!(started, Ok(Ok(()))) {
         node.mark_start_refused();
       }
       started.unwrap_or_else(|payload| resume_panic(payload))?;
+    }
+    if let Some((parent, hub)) = filed_after_start {
+      Self::file_noted_child(parent.as_ref(), &hub, &self_ref, &mailbox);
     }
     Ok(self_ref)
   }
@@ -716,21 +734,66 @@ impl SharedTables {
 
   /// Puts `actor` under its name below its parent, where others find it from now on
   /// (`initChild`, `dungeon/Children.scala:348`), and returns its node.
-  pub(super) fn publish_actor(
+  fn publish_actor(
     &self,
     actor: AttachedActor,
     strategy: &SupervisorStrategy,
     origin: SpawnOrigin,
     recheck_parent: bool,
   ) -> Result<Arc<ActorNode>, ActorCreationError> {
-    let AttachedActor { name, self_ref, kind, parent, mailbox, node } = actor;
-    let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
-    let parent_ref = parent.as_ref();
+    let (parent, self_ref) = (actor.parent.clone(), actor.self_ref.clone());
+    let (parent_hub, mailbox) = (Arc::clone(actor.parent_hub()), Arc::clone(&actor.mailbox));
     let deferred = origin.is_deferred();
-    let suspend_count = || parent_ref.and_then(ActorRef::mailbox_endpoint).map_or(0, |parent| parent.suspend_count());
-    let is_ready = !deferred && suspend_count() == 0;
+    let is_ready = !deferred && Self::suspend_count_of(parent.as_ref()) == 0;
+    let node = self.note_actor(actor, strategy, origin, recheck_parent, is_ready)?;
+    if deferred {
+      self.ask_to_supervise(parent.as_ref().or(Some(self.user_guardian())), &self_ref);
+    }
+    if !is_ready {
+      Self::file_noted_child(parent.as_ref(), &parent_hub, &self_ref, &mailbox);
+    }
+    Ok(node)
+  }
+
+  fn suspend_count_of(parent: Option<&ActorRef>) -> usize {
+    parent.and_then(ActorRef::mailbox_endpoint).map_or(0, |parent| parent.suspend_count())
+  }
+
+  /// Gives `child`, which [`note_actor`](Self::note_actor) has noted, one suspend for each of
+  /// its parent's (`dungeon/Children.scala:339-347`), and lets others find it from now on
+  /// (`initChild`, `dungeon/Children.scala:348`). A child that has ended since is not filed.
+  pub(super) fn file_noted_child(
+    parent: Option<&ActorRef>,
+    parent_hub: &ChildrenHub,
+    child: &ActorRef,
+    mailbox: &Arc<Mailbox<ActorCell>>,
+  ) {
+    for _ in 0..Self::suspend_count_of(parent) {
+      Self::suspend_new_child(mailbox, child);
+    }
+    parent_hub.init_child(child);
+  }
+
+  /// Notes `actor` in the reservation of its name, and returns its node. Its parent holds it
+  /// from now on and stops it with its other children. Others find it at once if `is_ready`,
+  /// and otherwise only behind [`file_noted_child`](Self::file_noted_child).
+  ///
+  /// # Errors
+  ///
+  /// Returns the refusal of a parent that takes no child any more. The mailbox of `actor` is
+  /// closed then.
+  pub(super) fn note_actor(
+    &self,
+    actor: AttachedActor,
+    strategy: &SupervisorStrategy,
+    origin: SpawnOrigin,
+    recheck_parent: bool,
+    is_ready: bool,
+  ) -> Result<Arc<ActorNode>, ActorCreationError> {
+    let AttachedActor { name, self_ref, kind, parent, mailbox, node } = actor;
+    let parent_ref = parent.as_ref();
     let spawn_strategy = origin.has_spawn_strategy().then(|| strategy.clone());
-    let record = ChildRecord { child: self_ref.clone(), history: RestartHistory::new(), spawn_strategy };
+    let record = ChildRecord { child: self_ref, history: RestartHistory::new(), spawn_strategy };
     let parent_hub = Arc::clone(name.hub());
     let name_str = name.path().name();
     let refused = parent_hub.state.with(|state| {
@@ -758,15 +821,6 @@ impl SharedTables {
         drop(name);
         return Err(error.into());
       },
-    }
-    if deferred {
-      self.ask_to_supervise(parent_ref.or(Some(creator)), &self_ref);
-    }
-    if !is_ready {
-      for _ in 0..suspend_count() {
-        Self::suspend_new_child(&mailbox, &self_ref);
-      }
-      parent_hub.init_child(&self_ref);
     }
     Ok(node)
   }
@@ -831,7 +885,7 @@ impl SharedTables {
   fn check_parent_takes(
     &self,
     state: &ChildrenState,
-    parent_hub: &super::children::ChildrenHub,
+    parent_hub: &ChildrenHub,
     parent: Option<&ActorRef>,
     kind: ActorRefKind,
     origin: SpawnOrigin,

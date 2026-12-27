@@ -609,15 +609,15 @@ impl SharedTables {
   }
 
   /// Starts a pool that nobody can find yet: its routees are made and watched on the cell
-  /// of the head (`RoutedActorCell.scala:114-130`), others can find the head, the head
-  /// starts, and what the pool was sent meanwhile is routed (#3052). Returns the head with
-  /// the failure of a pool that does not start.
+  /// of the head (`RoutedActorCell.scala:114-130`), the head starts, what the pool was sent
+  /// meanwhile is routed, and only then can others find the head (#3052, #3141). Returns the
+  /// head with the failure of a pool that does not start.
   ///
-  /// Pekko starts the head and routes what it kept before others can find it: both are in
-  /// `provider.actorOf` (`RepointableActorRef.scala:130-131`, `dungeon/Children.scala:321`),
-  /// `initChild` follows (`dungeon/Children.scala:348`), and `start()` is empty
-  /// (`RepointableActorRef.scala:144`). Here others may find the head for a moment before it
-  /// has started. What they send then waits for the start, behind what came before.
+  /// The start and the routing are in `provider.actorOf` (`RepointableActorRef.scala:130-131`,
+  /// `dungeon/Children.scala:321`), `initChild` follows (`dungeon/Children.scala:348`), and
+  /// `start()` is empty (`RepointableActorRef.scala:144`). The parent notes the head in the
+  /// reservation of its name before the start, so that an end of either one meanwhile finds
+  /// the other. No lookup shows a noted head.
   fn start_new_pool(
     &self,
     head: NewActor,
@@ -655,7 +655,8 @@ impl SharedTables {
     }
     // The parent has ended meanwhile, or the whole system by force (#102). So nobody but this
     // call ends the routees that still run.
-    if let Err(error) = self.publish_actor(head, strategy, origin, false) {
+    let parent_hub = Arc::clone(head.parent_hub());
+    if let Err(error) = self.note_actor(head, strategy, origin, false, false) {
       endpoint.abandon_holding();
       let routees = head_ref.children();
       self.abort_rejected_router_head(&head_ref, parent_ref);
@@ -685,6 +686,7 @@ impl SharedTables {
       self.leave_started_router_head(&head_ref, parent_ref);
       return Err((head_ref, RouterPartFailure::Thrown(payload)));
     }
+    Self::file_noted_child(parent_ref, &parent_hub, &head_ref, &mailbox);
     Ok(head_ref)
   }
 

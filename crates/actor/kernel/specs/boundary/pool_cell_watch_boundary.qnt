@@ -17,7 +17,7 @@
 // This file has been modified from the Apache Pekko original.
 //
 // What a cell that watches on the thread of its caller promises: the watch is in place when the call
-// returns. So nobody finds a pool whose first routees are not watched, a pool that does not start leaves no
+// returns. So nobody finds a pool whose first routees are not watched or whose start is not over, a pool that does not start leaves no
 // notices behind, whenever its routees end, and a watch that conflicts with `watchWith` fails the caller
 // and not the actor.
 //
@@ -29,7 +29,7 @@ module pool_cell_watch_rules {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-50
   // What has gone wrong so far.
   type Contract = {
-    // Others found a pool whose routees were not watched.
+    // Others found a pool whose routees were not watched, or whose start was not over.
     foundUnready: bool,
     // An actor ended before the watch that was asked for had reached it.
     missedEnd: bool,
@@ -55,9 +55,10 @@ module pool_cell_watch_rules {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:321-348
-  // The pool can be found or not, and its routees are watched or not.
-  pure def poolSeen(c: Contract, found: bool, watched: bool): Contract =
-    { ...c, foundUnready: c.foundUnready or (found and not(watched)) }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:130-131
+  // The pool can be found or not. `ready`: its routees are watched, its head has started and what it kept is routed.
+  pure def poolSeen(c: Contract, found: bool, ready: bool): Contract =
+    { ...c, foundUnready: c.foundUnready or (found and not(ready)) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-143
   // An actor ended that its watcher asked to watch. `reached`: the watch had reached it.
