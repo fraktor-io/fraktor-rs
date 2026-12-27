@@ -387,7 +387,8 @@ impl Dispatchers {
   /// as the default dispatcher, whose own default is
   /// [`DEFAULT_SHUTDOWN_TIMEOUT`], as every dispatcher's configuration falls
   /// back to `pekko.actor.default-dispatcher`.
-  /// At startup, the system rejects a timeout outside its scheduler's range.
+  /// At startup, the system rejects a timeout outside the range of the default
+  /// scheduler. A scheduler from a `SchedulerSetup` judges the timeout itself.
   #[must_use]
   pub fn with_shutdown_timeout(mut self, id: &str, timeout: Duration) -> Self {
     self.shutdown_timeouts.retain(|(existing, _)| existing != id);
