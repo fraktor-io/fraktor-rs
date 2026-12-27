@@ -110,8 +110,22 @@ impl<'a> ThrowableSupport<'a> {
     error: &(dyn Error + 'static),
     type_name: Option<&str>,
   ) -> Result<Vec<u8>, SerializationError> {
+    if let Some(caused) = ActorError::from_source(error) {
+      return self.enclose_actor_error(&caused);
+    }
     let known = self.registry.find(|class| class.of_error(error));
     self.enclose_known(known, &error.to_string(), type_name.unwrap_or(Self::ANY_CLASS))
+  }
+
+  /// Writes the payload of a failure with every cause below it.
+  pub(in crate::kernel::serialization) fn enclose_actor_error(
+    &self,
+    error: &ActorError,
+  ) -> Result<Vec<u8>, SerializationError> {
+    let Some(known) = self.registry.find(|class| class.of_actor_error(error)) else {
+      return self.enclose_restart(Some(&RestartCause::new(error.clone())));
+    };
+    self.enclose_known(Some(known), &error.to_string(), error.cause_type())
   }
 
   /// Writes the payload of the cause of a restart, a resume or another failure. One that is missing is

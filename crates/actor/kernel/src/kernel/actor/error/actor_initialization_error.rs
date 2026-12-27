@@ -55,6 +55,12 @@ impl ActorInitializationError {
     Self { actor: actor.filter(|actor| !actor.is_no_sender()), message, cause }
   }
 
+  /// Returns this error raised for `cause` in place of its own.
+  #[must_use]
+  pub fn with_cause(self, cause: ActorError) -> Self {
+    Self { cause: Some(cause), ..self }
+  }
+
   /// Returns the actor that could not finish its initialization (Pekko's
   /// `getActor`).
   #[must_use]
@@ -80,6 +86,6 @@ impl fmt::Display for ActorInitializationError {
 
 impl error::Error for ActorInitializationError {
   fn source(&self) -> Option<&(dyn error::Error + 'static)> {
-    self.cause.as_ref()?.as_error().map(|cause| cause as &(dyn error::Error + 'static))
+    self.cause.as_ref()?.as_source()
   }
 }

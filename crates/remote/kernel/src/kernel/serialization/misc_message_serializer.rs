@@ -31,7 +31,6 @@ use fraktor_actor_kernel::kernel::{
     error::ActorInitializationError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
-  dispatch::RestartCause,
   message::Message,
   pattern::{ErrorMessage, StatusReply, StatusReplyAck},
   routing::router_config::{FromConfig, PoolKind, RouterConfig},
@@ -310,8 +309,11 @@ impl MiscMessageSerializer {
       writer.bytes::<1>(&self.actor_refs().encode(actor));
     }
     writer.bytes::<2>(exception.to_string().as_bytes());
-    let cause = exception.cause().cloned().map(RestartCause::new);
-    writer.bytes::<3>(&self.throwables().enclose_restart(cause.as_ref())?);
+    let cause = match exception.cause() {
+      | Some(cause) => self.throwables().enclose_actor_error(cause),
+      | None => self.throwables().enclose_restart(None),
+    };
+    writer.bytes::<3>(&cause?);
     Ok(writer.finish())
   }
 

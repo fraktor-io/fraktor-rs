@@ -49,6 +49,9 @@ pub(super) trait ThrowableClass: Send + Sync {
 
   fn of_error(&self, error: &(dyn Error + 'static)) -> Option<Message>;
 
+  /// Returns the failure with every cause below it, also one that it was given.
+  fn of_actor_error(&self, error: &ActorError) -> Option<Message>;
+
   fn of_restart(&self, cause: &RestartCause) -> Option<Message>;
 
   fn of_failure(&self, failure: &Failure) -> Option<Message>;

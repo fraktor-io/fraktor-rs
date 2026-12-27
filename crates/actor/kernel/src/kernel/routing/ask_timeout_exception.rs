@@ -105,7 +105,7 @@ impl fmt::Display for AskTimeoutException {
 
 impl Error for AskTimeoutException {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
-    self.cause.as_ref()?.as_error().map(|cause| cause as &(dyn Error + 'static))
+    self.cause.as_ref()?.as_source()
   }
 }
 

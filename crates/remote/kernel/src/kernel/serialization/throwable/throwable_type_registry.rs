@@ -127,6 +127,7 @@ impl ThrowableTypeRegistry {
       parents: Self::owned(parents),
       from_text: Some(from_text),
       from_text_and_cause: None,
+      with_cause: None,
       stack_trace: T::stack_trace,
       set_stack_trace: T::set_stack_trace,
     })
@@ -147,18 +148,25 @@ impl ThrowableTypeRegistry {
       parents: Self::owned(parents),
       from_text: Some(from_text),
       from_text_and_cause: Some(from_text_and_cause),
+      with_cause: None,
       stack_trace: T::stack_trace,
       set_stack_trace: T::set_stack_trace,
     })
   }
 
   /// Registers a class that has a manifest of its own on the wire, without constructors and frames.
-  fn with_own_manifest<T: Error + Clone + Send + Sync + 'static>(self, name: &str) -> Self {
+  /// `with_cause` replaces the cause of a value, if it can have one.
+  fn with_own_manifest<T: Error + Clone + Send + Sync + 'static>(
+    self,
+    name: &str,
+    with_cause: Option<fn(T, ActorError) -> T>,
+  ) -> Self {
     self.with_class(ThrowableType::<T> {
       name: name.to_string(),
       parents: Vec::new(),
       from_text: None,
       from_text_and_cause: None,
+      with_cause,
       stack_trace: |_| &[],
       set_stack_trace: |_, _| {},
     })
@@ -209,8 +217,11 @@ impl Default for ThrowableTypeRegistry {
     // Neither of the first two has a constructor for a text (`Actor.scala:195`,
     // `ThrowableNotSerializableException.scala:22-29`): their own manifests bring them back.
     Self { classes: Vec::new() }
-      .with_own_manifest::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE)
-      .with_own_manifest::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException")
+      .with_own_manifest::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE, None)
+      .with_own_manifest(
+        "org.apache.pekko.actor.ActorInitializationException",
+        Some(ActorInitializationError::with_cause),
+      )
       .with_type("org.apache.pekko.actor.ActorKilledException", &[], ActorKilledError::new)
       .with_type("org.apache.pekko.actor.InvalidActorNameException", &[], InvalidActorNameError::invalid_name)
       .with_type("org.apache.pekko.actor.InvalidMessageException", &[], InvalidMessageError::new)

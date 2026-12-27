@@ -114,9 +114,9 @@ impl fmt::Display for UnstashException {
 }
 
 impl Error for UnstashException {
-  /// Returns the failure below when it is an [`Error`]; a
-  /// panic payload is not one.
+  /// Returns the failure below when it is an [`Error`] or has a cause; a bare
+  /// panic payload is neither.
   fn source(&self) -> Option<&(dyn Error + 'static)> {
-    self.cause.as_error().map(|cause| cause as &(dyn Error + 'static))
+    self.cause.as_source()
   }
 }

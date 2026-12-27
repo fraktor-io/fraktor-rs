@@ -3237,6 +3237,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::semantics(&self) -> MailboxSemantics	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorCreationError::is<T: Any>(&self) -> bool	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::from_parts(actor: Option<ActorRef>, message: String, cause: Option<ActorError>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::with_cause(self, cause: ActorError) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::new(message: String) -> Self	data-value
@@ -3491,11 +3492,13 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factor
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::default_dispatchers(&self) -> Option<Dispatchers>	setup-default-dispatchers
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_source(&self) -> Option<&(dyn Error + 'static)>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause_type(&self) -> &'static str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::custom<T: Any + Send + Sync + fmt::Display + fmt::Debug + 'static>(value: T) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::downcast_ref<T: Any>(&self) -> Option<&T>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::from_panic_payload(payload: Box<dyn Any + Send>) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::from_source(source: &(dyn Error + 'static)) -> Option<Self>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::into_boxed_error(self) -> Box<dyn Error + Send + Sync>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::is<T: Any>(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::message(message: impl Into<String>) -> Self	gap-actor-executor

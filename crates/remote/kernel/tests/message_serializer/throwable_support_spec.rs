@@ -21,7 +21,7 @@ use std::error::Error;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::{ActorKilledError, InvalidActorNameError, InvalidMessageError},
+    error::{ActorInitializationError, ActorKilledError, InvalidActorNameError, InvalidMessageError},
     supervision::{ActorError, StackTraceElement, Throwable},
     Kill, Status,
   },
@@ -138,6 +138,36 @@ fn timeout_exceptions() {
   let read = round_trip(AskTimeoutException::caused("err", TimeoutException::new("cause").into()));
   let cause = read.cause().and_then(ActorError::downcast_ref::<TimeoutException>);
   assert_eq!((read.message(), cause), ("err", Some(&TimeoutException::new("cause"))));
+}
+
+/// `ThrowableSupport.scala:45-46`: `getCause` of every link is written, also when the
+/// link got its cause after it was made.
+#[test]
+fn a_cause_that_was_given_to_a_cause_is_written_too() {
+  let given = |middle: ActorError| middle.with_cause(TimeoutException::new("leaf").into());
+  let below = |read: &ActorError| {
+    let leaf = read.cause().and_then(ActorError::downcast_ref::<TimeoutException>);
+    (read.to_string(), leaf.map(ToString::to_string))
+  };
+  let expected = ("middle".to_owned(), Some("leaf".to_owned()));
+
+  let read = round_trip(AskTimeoutException::caused("top", given(AskTimeoutException::new("middle").into())));
+  let middle = read.cause().expect("a cause");
+  assert!(middle.is::<AskTimeoutException>());
+  assert_eq!(below(middle), expected);
+
+  let cause = given(ActorInitializationError::new("middle".to_owned()).into());
+  let read = round_trip(AskTimeoutException::caused("top", cause));
+  let middle = read.cause().expect("a cause");
+  assert!(middle.is::<ActorInitializationError>());
+  assert_eq!(below(middle), expected);
+
+  let fixture = fixture();
+  let cause = given(AskTimeoutException::new("middle").into());
+  let sent = ActorInitializationError::from_parts(None, "top".to_owned(), Some(cause));
+  let read = fixture.round_trip(NAME, &Message::new(sent));
+  let read = read.downcast_ref::<ActorInitializationError>().expect("the type is kept");
+  assert_eq!(below(read.cause().expect("a cause")), expected);
 }
 
 /// `reference.conf:67-69`, and the causes of a `Status.Failure` and a `Recreate`.
