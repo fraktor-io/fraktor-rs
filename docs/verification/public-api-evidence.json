@@ -36,19 +36,25 @@
     "scope": "\u5354\u8abf\u7d42\u4e86\u30bf\u30b9\u30af\u3001\u76e3\u8996\u901a\u77e5\u3001\u5883\u754c\u306e\u505c\u6b62\u304c\u305d\u308d\u3046\u307e\u3067\u99c6\u52d5\u3059\u308b\u3002\u5f85\u3061\u6642\u9593\u5207\u308c\u306e\u7d4c\u8def\u3082\u518d\u751f\u3059\u308b\u3002"
   },
   "actor-context-function-ref-removal": {
-    "quint": [
-      "crates/actor/kernel/specs/interface/function_ref_contract.qnt#invariant"
+    "mbt": [
+      "run-failure-types"
     ],
-    "scope": "ActorContext::remove_function_ref delegates to the call of the executor that the replays function-ref-end and function-ref-wrong-parent drive: the reference ends once, its watchers hear of it, and another actor cannot remove it. run_failure_types_test matches the type of that refusal in a decider of a real actor."
+    "quint": [
+      "crates/actor/kernel/specs/interface/function_ref_contract.qnt#invariant",
+      "crates/actor/kernel/specs/interface/run_failure_types_contract.qnt#invariant"
+    ],
+    "scope": "ActorContext::remove_function_ref delegates to the call of the executor that the replays function-ref-end and function-ref-wrong-parent drive: the reference ends once, its watchers hear of it, and another actor cannot remove it. The replay run-failure-types and run_failure_types_test match the type of that refusal in a decider of a real actor."
   },
   "actor-context-watch-registration": {
     "mbt": [
+      "run-failure-types",
       "watch-with-registration"
     ],
     "quint": [
+      "crates/actor/kernel/specs/interface/run_failure_types_contract.qnt#invariant",
       "crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt#invariant"
     ],
-    "scope": "ActorContext::watch and watch_with inside receive: an equal registration is accepted again, a different one returns WatchMessageMismatchError and keeps the first, and unwatch allows another. The replay compares the watch, the number of failures and the notice received."
+    "scope": "ActorContext::watch and watch_with inside receive: an equal registration is accepted again, a different one returns WatchMessageMismatchError and keeps the first, and unwatch allows another. The replay compares the watch, the number of failures and the notice received. A second replay shows that the type of the refusal reaches a decider on a host without a failure catcher (#3040)."
   },
   "actor-drive-async": {
     "mbt": [

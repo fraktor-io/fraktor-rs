@@ -22,7 +22,9 @@
 
 mod support {
   mod replay_trail;
-  pub(super) use replay_trail::{differences_after, walks, Compared, Differences, Fields, Trail};
+  mod replay_walks;
+  pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+  pub(super) use replay_walks::walks;
 }
 
 use std::cell::RefCell;

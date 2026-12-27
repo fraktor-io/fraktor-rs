@@ -25,8 +25,10 @@
 mod support {
   mod no_catcher_boundary;
   mod replay_trail;
+  mod replay_walks;
   pub(super) use no_catcher_boundary::NoCatcherBoundary;
-  pub(super) use replay_trail::{differences_after, walks, Compared, Differences, Fields, Trail};
+  pub(super) use replay_trail::{differences_after, Compared, Differences, Fields, Trail};
+  pub(super) use replay_walks::walks;
 }
 
 use std::cell::RefCell;
