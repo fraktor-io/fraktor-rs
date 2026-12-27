@@ -1443,7 +1443,7 @@
     "quint": [
       "crates/actor/kernel/specs/boundary/empty_ref_system_message_boundary.qnt#invariant"
     ],
-    "scope": "What a reference that names no actor does with a system message (#2572): it answers a Watch of itself by somebody else, publishes a Terminate and a DeathWatchNotification as suppressed dead letters, and ignores the rest. Lean proves the decision for every kind and every watch, and the empty-ref-system-message MBT replays it on a real executor."
+    "scope": "What a reference that names no actor (#2572) and the dead letters reference (#3241) do with a system message: the first answers a Watch of itself by somebody else and the second a Watch that names it on neither side, and both publish a Terminate and a DeathWatchNotification as suppressed dead letters and ignore the rest. Lean proves the decision for every kind and every watch, and the empty-ref-system-message MBT replays it on a real executor."
   },
   "erased-actor-context-effects": {
     "mbt": [

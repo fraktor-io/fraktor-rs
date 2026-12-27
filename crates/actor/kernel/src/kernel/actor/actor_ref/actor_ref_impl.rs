@@ -601,8 +601,8 @@ impl ActorRef {
   ///
   /// Returns `Ok(true)` when the message was enqueued into an open mailbox,
   /// `Ok(false)` when handled immediately (closed mailbox refused route,
-  /// boundary system route, a reference that names no actor, or DeathWatch
-  /// reply on an unrouted boundary), and
+  /// boundary system route, a reference that names no actor, dead letters, or
+  /// DeathWatch reply on an unrouted boundary), and
   /// `Err(message)` when an unrouted boundary leaves a non-DeathWatch system
   /// message to the caller's dead-letter route.
   pub(crate) fn send_system_message(&self, message: SystemMessage) -> Result<bool, SystemMessage> {
@@ -614,16 +614,21 @@ impl ActorRef {
         Ok(false)
       },
       | Endpoint::GatedBoundary(gated) => {
-        gated.gate.send_system_to_nobody(self, message);
+        SharedTables::send_system_to_nobody(gated.gate.system_tables().as_deref(), self, message);
         Ok(false)
       },
-      | Endpoint::Boundary(_) | Endpoint::DeadLetters(_) => {
+      | Endpoint::DeadLetters(dead_letters) => {
+        let tables = dead_letters.owner.get().and_then(Weak::upgrade);
+        SharedTables::send_system_to_nobody(tables.as_deref(), self, message);
+        Ok(false)
+      },
+      | Endpoint::Boundary(_) => {
         if self.is_detached() {
           return Ok(false);
         }
         match message {
           | SystemMessage::Watch { watchee, watcher } => {
-            if !self.is_dead_letters() && !watchee.is_dead_letters() && !watcher.is_dead_letters() {
+            if !watchee.is_dead_letters() && !watcher.is_dead_letters() {
               drop(watcher.send_system_message(SystemMessage::DeathWatchNotification {
                 actor: watchee,
                 existence_confirmed: false,

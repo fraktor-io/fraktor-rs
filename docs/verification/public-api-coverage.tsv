@@ -335,6 +335,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessage
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceRoute::decide(in_dead_letter: bool, carriage: SelectionCarriage, payload: EnvelopePayloadClass) -> Self	empty-reference-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::EmptyReferenceSystemRoute::decide_at_dead_letters(kind: ClosedSystemMessageKind, is_watchee: bool, is_watcher: bool) -> Self	empty-reference-system-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing

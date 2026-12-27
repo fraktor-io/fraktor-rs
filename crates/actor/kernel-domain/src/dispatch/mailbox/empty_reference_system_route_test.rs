@@ -34,3 +34,22 @@ fn an_empty_reference_answers_publishes_or_ignores_a_system_message() {
     assert_eq!(ignored.map(decide), [Route::Ignore; 7], "{case:?}");
   }
 }
+
+/// `DeadLetterActorRef.specialHandle` (`ActorRef.scala:717-724`).
+#[test]
+fn dead_letters_answer_a_watch_of_others_and_treat_the_rest_as_an_empty_reference() {
+  for (is_watchee, is_watcher) in [(false, false), (false, true), (true, false), (true, true)] {
+    let decide = |kind| Route::decide_at_dead_letters(kind, is_watchee, is_watcher);
+    let case = (is_watchee, is_watcher);
+
+    let answer = if case == (false, false) { Route::ReplyDeathWatchNotification } else { Route::Ignore };
+    assert_eq!(decide(Kind::Watch), answer, "{case:?}");
+
+    let suppressed = [Kind::Terminate, Kind::DeathWatchNotification];
+    assert_eq!(suppressed.map(decide), [Route::PublishSuppressedDeadLetter; 2], "{case:?}");
+
+    let ignored =
+      [Kind::Unwatch, Kind::Create, Kind::Suspend, Kind::Resume, Kind::Recreate, Kind::Failed, Kind::Supervise];
+    assert_eq!(ignored.map(decide), [Route::Ignore; 7], "{case:?}");
+  }
+}

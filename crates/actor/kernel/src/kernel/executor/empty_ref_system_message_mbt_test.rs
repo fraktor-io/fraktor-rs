@@ -16,9 +16,10 @@
 
 //! Replays `specs/boundary/empty_ref_system_message_boundary.qnt` on a real
 //! [`Executor`](crate::kernel::executor::Executor): what a reference that names
-//! no actor does with a system message (#2572).
+//! no actor (#2572) and dead letters (#3241) do with a system message.
 //!
-//! `send` sends the message to the reference that `/user/nobody` resolves to.
+//! `send` sends the message to `target`: the reference that `/user/nobody`
+//! resolves to, or dead letters.
 //! The notices are read from the function reference that watches, and the letters
 //! from the event stream.
 
@@ -88,6 +89,7 @@ const NO_LETTER: Letter = Letter { form: Form::NoLetter, sender: Party::Nobody, 
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 struct Received {
+  target: Party,
   kind: Kind,
   watchee: Party,
   watcher: Party,
@@ -100,8 +102,14 @@ struct Observed {
   state: Received,
 }
 
-const NOT_SENT: Received =
-  Received { kind: Kind::NotSent, watchee: Party::Nobody, watcher: Party::Nobody, notices: 0, letter: NO_LETTER };
+const NOT_SENT: Received = Received {
+  target: Party::Nobody,
+  kind: Kind::NotSent,
+  watchee: Party::Nobody,
+  watcher: Party::Nobody,
+  notices: 0,
+  letter: NO_LETTER,
+};
 
 struct EmptyReferenceDriver {
   fixture: Fixture,
@@ -123,8 +131,9 @@ impl EmptyReferenceDriver {
   fn handle(&self, party: Party) -> Result<ActorRef> {
     match party {
       | Party::EmptyRef => Ok(self.nobody.clone()),
+      | Party::DeadLetters => Ok(self.fixture.executor.dead_letters()),
       | Party::OtherRef => Ok(self.other.clone()),
-      | Party::Nobody | Party::DeadLetters => Err(io::Error::other(format!("no watch names {party:?}")).into()),
+      | Party::Nobody => Err(io::Error::other("nobody takes part").into()),
     }
   }
 
@@ -167,7 +176,9 @@ impl EmptyReferenceDriver {
       },
       | more => panic!("one message led to {more:?}"),
     };
-    assert_eq!(payload, format!("{kind:?}"), "the letter carries the message that was sent");
+    // The answer to a `Watch` by one of the two references is itself a message to nobody.
+    let sent = if kind == Kind::Watch { Kind::DeathWatchNotification } else { kind };
+    assert_eq!(payload, format!("{sent:?}"), "the letter carries the message that was sent");
     Letter { form, sender, recipient }
   }
 }
@@ -180,13 +191,14 @@ impl ReplayDriver for EmptyReferenceDriver {
       *self = Self::default();
       return Ok(());
     }
-    let (kind, watchee, watcher) =
-      (pick_value(step, "kind")?, pick_value(step, "watchee")?, pick_value(step, "watcher")?);
-    let message = self.message(kind, self.handle(watchee)?, self.handle(watcher)?)?;
-    self.fixture.executor.send_system_message(&self.nobody, message);
+    let (target, kind) = (pick_value(step, "target")?, pick_value(step, "kind")?);
+    let (watchee, watcher) = (pick_value(step, "watchee")?, pick_value(step, "watcher")?);
+    let ended = self.handle(watchee)?;
+    let message = self.message(kind, ended.clone(), self.handle(watcher)?)?;
+    self.fixture.executor.send_system_message(&self.handle(target)?, message);
     let notices = self.fixture.take_notices();
-    assert!(notices.iter().all(|ended| *ended == self.nobody || *ended == self.other), "{notices:?}");
-    self.received = Received { kind, watchee, watcher, notices: notices.len(), letter: self.letter(kind) };
+    assert!(notices.iter().all(|notice| *notice == ended), "{notices:?} do not name {ended:?}");
+    self.received = Received { target, kind, watchee, watcher, notices: notices.len(), letter: self.letter(kind) };
     Ok(())
   }
 
@@ -243,21 +255,37 @@ fn assert_matches_the_model(mode: ReplayMode) {
 /// it, and only on what became of the message.
 fn assert_rejects_each_mutant(mode: ReplayMode) {
   type Differs = fn(&Observed, &Observed) -> bool;
-  const SUPPRESSED: Letter = Letter { form: Form::Suppressed, sender: Party::DeadLetters, recipient: Party::EmptyRef };
-  let controls: [(&str, &str, Differs); 4] = [
+  const fn suppressed(recipient: Party) -> Letter {
+    Letter { form: Form::Suppressed, sender: Party::DeadLetters, recipient }
+  }
+  const fn watch(target: Party, watchee: Party) -> (Party, Kind, Party) {
+    (target, Kind::Watch, watchee)
+  }
+  let controls: [(&str, &str, Differs); 6] = [
     ("mutantStepSwapsTheEnds", "mutantSwapsTheEnds", |model, rust| {
-      let swapped = Letter { sender: Party::EmptyRef, recipient: Party::DeadLetters, ..SUPPRESSED };
-      (model.state.kind, model.state.letter, rust.state.letter) == (Kind::Terminate, swapped, SUPPRESSED)
+      let right = suppressed(Party::EmptyRef);
+      let swapped = Letter { sender: right.recipient, recipient: right.sender, ..right };
+      (model.state.kind, model.state.letter, rust.state.letter) == (Kind::Terminate, swapped, right)
     }),
     ("mutantStepDropsTheNotification", "mutantDropsTheNotification", |model, rust| {
-      (model.state.kind, model.state.letter, rust.state.letter) == (Kind::DeathWatchNotification, NO_LETTER, SUPPRESSED)
+      let right = suppressed(model.state.target);
+      (model.state.kind, model.state.letter, rust.state.letter) == (Kind::DeathWatchNotification, NO_LETTER, right)
     }),
     ("mutantStepPublishesTheRest", "mutantPublishesTheRest", |model, rust| {
-      let plain = Letter { form: Form::Plain, sender: Party::EmptyRef, recipient: Party::EmptyRef };
+      let plain = Letter { form: Form::Plain, sender: model.state.target, recipient: model.state.target };
       (model.state.letter, rust.state.letter) == (plain, NO_LETTER)
     }),
     ("mutantStepAnswersForAnother", "mutantAnswersForAnother", |model, rust| {
-      (model.state.kind, model.state.notices, rust.state.notices) == (Kind::Watch, 1, 0)
+      let sent = (model.state.target, model.state.kind, model.state.watchee);
+      (sent, model.state.notices, rust.state.notices) == (watch(Party::EmptyRef, Party::OtherRef), 1, 0)
+    }),
+    ("mutantStepInheritsTheAnswer", "mutantInheritsTheAnswer", |model, rust| {
+      let sent = (model.state.target, model.state.kind, model.state.watchee);
+      (sent, model.state.notices, rust.state.notices) == (watch(Party::DeadLetters, Party::OtherRef), 0, 1)
+    }),
+    ("mutantStepAnswersForItself", "mutantAnswersForItself", |model, rust| {
+      let sent = (model.state.target, model.state.kind, model.state.watchee);
+      (sent, model.state.notices, rust.state.notices) == (watch(Party::DeadLetters, Party::DeadLetters), 1, 0)
     }),
   ];
   assert_all_rejected(controls.into_iter().map(|(walk, at, differs)| {

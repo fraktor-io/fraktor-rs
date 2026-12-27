@@ -30,7 +30,7 @@ What is translated:
 | `empty_ref_system_message_boundary.qnt` | `Kind` of what is sent | `SystemKind` |
 | `empty_ref_system_message_boundary.qnt` | `State` | `EmptyRefSystem.Received` |
 | `empty_ref_system_message_boundary.qnt` | `received` (`send`) | `EmptyRefSystem.received` |
-| `empty_ref_system_message_boundary.qnt` | `contractHolds` (`invariant`) and its three parts | `EmptyRefSystem.ContractHolds` and its three parts |
+| `empty_ref_system_message_boundary.qnt` | `contractHolds` (`invariant`) with `isAnswered` and its four parts | `EmptyRefSystem.ContractHolds` with `EmptyRefSystem.IsAnswered` and its four parts |
 | `mailbox_scheduling.qnt` | `closed`, `scheduled`, `suspendCount` | `Status` |
 | `mailbox_scheduling.qnt` | `initWith` | `Status.start` |
 | `mailbox_scheduling.qnt` | `canBeScheduled` | `Status.canBeScheduled` |
@@ -258,8 +258,9 @@ structure Letter where
   recipient : Party
   deriving DecidableEq, Repr
 
-/-- `State`: one message, the notices that its watcher got, and the letter that was published. -/
+/-- `State`: one message and its target, the notices that its watcher got, and the letter that was published. -/
 structure Received where
+  target : Party
   kind : SystemKind
   watchee : Party
   watcher : Party
@@ -267,32 +268,58 @@ structure Received where
   letter : Option Letter
   deriving DecidableEq, Repr
 
+/-- `suppressed`. -/
+def suppressedTo (recipient : Party) : Letter := { suppressed := true, sender := .deadLetters, recipient }
+
+/-- `answered`. -/
+def answered (sent : Received) : Received :=
+  if sent.watcher = .otherRef then { sent with notices := 1 }
+  else { sent with letter := some (suppressedTo sent.watcher) }
+
 /-- `received`. -/
-def received (kind : SystemKind) (watchee watcher : Party) : Received :=
-  let ignored : Received := { kind, watchee, watcher, notices := 0, letter := none }
+def received (target : Party) (kind : SystemKind) (watchee watcher : Party) : Received :=
+  let ignored : Received := { target, kind, watchee, watcher, notices := 0, letter := none }
   match kind with
   | .watch =>
-    if watchee = .emptyRef ∧ watcher ≠ .emptyRef then { ignored with notices := 1 } else ignored
-  | .terminate | .deathWatchNotification =>
-    { ignored with letter := some { suppressed := true, sender := .deadLetters, recipient := .emptyRef } }
+    if watcher ≠ target ∧ (if target = .deadLetters then watchee ≠ target else watchee = target) then
+      answered ignored
+    else ignored
+  | .terminate | .deathWatchNotification => { ignored with letter := some (suppressedTo target) }
   | _ => ignored
 
-/-- `onlyAWatchBySomebodyElseIsAnswered`. -/
-def OnlyAWatchBySomebodyElseIsAnswered (r : Received) : Prop :=
-  r.notices = if r.kind = .watch ∧ r.watchee = .emptyRef ∧ r.watcher ≠ .emptyRef then 1 else 0
+/-- `isAnswered`, with `emptyRefAnswers` first and `deadLettersAnswer` second. -/
+def IsAnswered (r : Received) : Prop :=
+  (r.target = .emptyRef ∧ r.kind = .watch ∧ r.watchee = .emptyRef ∧ r.watcher ≠ .emptyRef) ∨
+    (r.target = .deadLetters ∧ r.kind = .watch ∧ r.watchee ≠ .deadLetters ∧ r.watcher ≠ .deadLetters)
 
-/-- `suppressedMessagesNameTheReference`. -/
-def SuppressedMessagesNameTheReference (r : Received) : Prop :=
-  r.kind = .terminate ∨ r.kind = .deathWatchNotification →
-    r.letter = some { suppressed := true, sender := .deadLetters, recipient := .emptyRef }
+instance (r : Received) : Decidable (IsAnswered r) := by unfold IsAnswered; infer_instance
+
+/-- `onlyAnAnsweredWatchIsNoticed`. -/
+def OnlyAnAnsweredWatchIsNoticed (r : Received) : Prop :=
+  r.notices = if IsAnswered r ∧ r.watcher = .otherRef then 1 else 0
+
+/-- `anAnswerToNobodyIsPublished`. -/
+def AnAnswerToNobodyIsPublished (r : Received) : Prop :=
+  IsAnswered r ∧ r.watcher ≠ .otherRef → r.letter = some (suppressedTo r.watcher)
+
+/-- `suppressedMessagesNameTheTarget`. -/
+def SuppressedMessagesNameTheTarget (r : Received) : Prop :=
+  r.kind = .terminate ∨ r.kind = .deathWatchNotification → r.letter = some (suppressedTo r.target)
 
 /-- `othersPublishNothing`. -/
 def OthersPublishNothing (r : Received) : Prop :=
-  ¬ (r.kind = .terminate ∨ r.kind = .deathWatchNotification) → r.letter = none
+  ¬ ((r.kind = .terminate ∨ r.kind = .deathWatchNotification) ∨ (IsAnswered r ∧ r.watcher ≠ .otherRef)) →
+    r.letter = none
 
 /-- `contractHolds`. -/
 def ContractHolds (r : Received) : Prop :=
-  OnlyAWatchBySomebodyElseIsAnswered r ∧ SuppressedMessagesNameTheReference r ∧ OthersPublishNothing r
+  OnlyAnAnsweredWatchIsNoticed r ∧ AnAnswerToNobodyIsPublished r ∧ SuppressedMessagesNameTheTarget r ∧
+    OthersPublishNothing r
+
+instance (r : Received) : Decidable (ContractHolds r) := by
+  unfold ContractHolds OnlyAnAnsweredWatchIsNoticed AnAnswerToNobodyIsPublished SuppressedMessagesNameTheTarget
+    OthersPublishNothing
+  infer_instance
 
 end EmptyRefSystem
 
