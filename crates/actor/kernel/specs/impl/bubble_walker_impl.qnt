@@ -44,12 +44,9 @@
 // comes to the end of `/` is in `guardian_stop.qnt`, and who drives the end when two
 // threads come to it is in `termination_drive_handoff.qnt`.
 module bubble_walker {
+  import system_message_types.* from "./mailbox_scheduling_impl"
   import bubble_walker_rules as contract from "../interface/system_termination_contract"
 
-  // The system messages. `/` sends its parent `Failed` and `DeathWatchNotification`.
-  type Kind =
-    | Create | Suspend | Resume | Recreate | Terminate | Supervise | Watch | Unwatch
-    | Failed | DeathWatchNotification
   // `causeOfTermination`: open, kept, or broken.
   type Walker = Walking | RootEnded | RootFailed
   type Action = Ignore | CompleteTermination | StopRoot | ReportUnexpected
@@ -99,14 +96,21 @@ module bubble_walker {
       s.callback == Dropped,
     )
 
-  // What the walker does about a system message.
-  pure def receive(walker: Walker, kind: Kind): { walker: Walker, does: Action } =
+  // What the walker does about a system message. `/` sends it `Failed` and
+  // `DeathWatchNotification`.
+  pure def receive(walker: Walker, kind: SysMsg): { walker: Walker, does: Action } =
     if (walker != Walking) { walker: walker, does: Ignore }
     else match kind {
       | Failed => { walker: RootFailed, does: StopRoot }
       | DeathWatchNotification => { walker: RootEnded, does: CompleteTermination }
       | Supervise => { walker: walker, does: Ignore }
-      | _ => { walker: walker, does: ReportUnexpected }
+      | Create => { walker: walker, does: ReportUnexpected }
+      | Suspend => { walker: walker, does: ReportUnexpected }
+      | Resume => { walker: walker, does: ReportUnexpected }
+      | Recreate => { walker: walker, does: ReportUnexpected }
+      | Terminate => { walker: walker, does: ReportUnexpected }
+      | Watch => { walker: walker, does: ReportUnexpected }
+      | Unwatch => { walker: walker, does: ReportUnexpected }
     }
 
   // The system closes, and drops its callbacks or runs them. The termination completes
@@ -205,7 +209,7 @@ module bubble_walker {
     all { now' = after, seen' = track(seen, after) }
   }
 
-  action sendToTheWalker(kind: Kind): bool = {
+  action sendToTheWalker(kind: SysMsg): bool = {
     val answer = receive(now.walker, kind)
     val isLogged = answer.does == ReportUnexpected
     all {
