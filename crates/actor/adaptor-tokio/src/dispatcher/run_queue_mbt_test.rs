@@ -20,6 +20,8 @@
 //! when the replay says so, and each task it runs stays on its thread until the replay ends it. So
 //! the replay decides what happens between two steps, and everything inside a step, a submission
 //! and a ring is the code of the executor and of Tokio.
+//!
+//! `run_queue_free_mbt_test.rs` replays the same walks on workers that nobody leads.
 
 use std::{
   cell::RefCell,
@@ -33,7 +35,6 @@ use std::{
     mpsc::{channel, Receiver, Sender},
     Arc,
   },
-  thread,
   time::Duration,
 };
 
@@ -62,15 +63,15 @@ use crate::{
 const SPEC: &str = "specs/impl/tokio_dispatcher_impl.qnt";
 const SEED: &str = "0x2298";
 /// `RUNS_PER_YIELD` of the model.
-const RUNS_PER_YIELD: u32 = 2;
+pub(super) const RUNS_PER_YIELD: u32 = 2;
 /// How long an answer may take that has to come.
-const WAIT: Duration = Duration::from_secs(10);
+pub(super) const WAIT: Duration = Duration::from_secs(10);
 /// How long a rung worker may take to get to a thread before it counts as stuck.
-const WAKE: Duration = Duration::from_secs(1);
+pub(super) const WAKE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
-enum Phase {
+pub(super) enum Phase {
   Looking,
   Idle,
   Resting,
@@ -96,23 +97,23 @@ struct Observed {
 }
 
 #[derive(Deserialize)]
-struct Model {
-  workers: BTreeMap<i64, ModelWorker>,
-  waiting: usize,
-  closed: bool,
-  seen: Seen,
+pub(super) struct Model {
+  pub(super) workers: BTreeMap<i64, ModelWorker>,
+  pub(super) waiting: usize,
+  pub(super) closed: bool,
+  pub(super) seen: Seen,
 }
 
 #[derive(Deserialize)]
-struct ModelWorker {
-  phase: Phase,
+pub(super) struct ModelWorker {
+  pub(super) phase: Phase,
   counted: bool,
 }
 
 #[derive(Deserialize)]
-struct Seen {
-  started: usize,
-  refused: usize,
+pub(super) struct Seen {
+  pub(super) started: usize,
+  pub(super) refused: usize,
   dropped: usize,
 }
 
@@ -133,9 +134,17 @@ impl From<Model> for Observed {
 
 /// The action of the replay, and how the executor first left the model.
 #[derive(Debug, Default)]
-struct Watch {
-  action: String,
+pub(super) struct Watch {
+  pub(super) action: String,
   divergence: Option<String>,
+}
+
+impl Watch {
+  /// Keeps the first divergence, with the action that led to it.
+  pub(super) fn note(&mut self, divergence: &str) {
+    let named = format!("{}: {divergence}", self.action);
+    self.divergence.get_or_insert(named);
+  }
 }
 
 impl Observed {
@@ -165,9 +174,7 @@ impl PartialEq for Observed {
       return true;
     };
     if let Some(watch) = &real.watch {
-      let mut watch = watch.borrow_mut();
-      let named = format!("{}: {divergence}", watch.action);
-      watch.divergence.get_or_insert(named);
+      watch.borrow_mut().note(&divergence);
     }
     false
   }
@@ -258,7 +265,8 @@ thread_local! {
 
 /// Takes the steps of `worker` that the replay orders.
 async fn follow(id: i64, mut worker: Worker, mut orders: UnboundedReceiver<Order>, events: Sender<Event>) {
-  while let Some(order) = orders.recv().await {
+  // A worker that rests waits for its ring right away.
+  while let Some(order) = if worker.phase == Next::Resting { Some(Order::Step) } else { orders.recv().await } {
     let next = match order {
       | Order::Step => {
         CURRENT.with(|current| *current.borrow_mut() = id);
@@ -281,6 +289,16 @@ async fn follow(id: i64, mut worker: Worker, mut orders: UnboundedReceiver<Order
     }
     events.send(Event::Stepped(id, next)).ok();
   }
+}
+
+/// Returns once a worker that rests is suspended, while a task holds the other one
+/// of the two threads of `runtime`. A worker that is still in its step would not be
+/// put into the slot of the thread that rings.
+///
+/// The thread that the worker rests on is the only one that can run the empty task,
+/// and it does so after the step.
+pub(super) fn suspend_resting(runtime: &Runtime) {
+  runtime.block_on(runtime.spawn(async {})).expect("the empty task ends");
 }
 
 struct Seat {
@@ -354,14 +372,6 @@ impl Scene {
       | (_, Next::Yielding) => Phase::Yielding,
       | (_, Next::Done) => Phase::Left,
     };
-    if next == Next::Resting {
-      // The step that ends with the ring.
-      seat.orders.send(Order::Step).expect("the worker follows");
-      if self.flaw == Flaw::RingsIntoSlot {
-        // A worker that is not suspended yet is not put into a slot.
-        thread::sleep(dilated(Duration::from_millis(20)));
-      }
-    }
   }
 
   fn await_event(&mut self) {
@@ -424,7 +434,13 @@ impl Scene {
     match action {
       | "init" => *self = Self::new(self.flaw, Rc::clone(&self.watch)),
       | "submit" | "mutantSubmitSilently" | "mutantTakeAfterClose" => self.ring(Self::submit),
-      | "submitInside" | "mutantRingIntoSlot" => self.ring(|scene| scene.command(id, Command::Submit)),
+      | "submitInside" | "mutantRingIntoSlot" => {
+        if self.resting() > 0 {
+          let runtime = self.runtime.as_ref().expect("the runtime has not ended");
+          suspend_resting(runtime);
+        }
+        self.ring(|scene| scene.command(id, Command::Submit));
+      },
       | "look" => self.order(id, Order::Step),
       | "settle" | "mutantSettleBlindly" => self.settle(id),
       // The thread took the worker up when it was rung.
@@ -501,17 +517,14 @@ impl State<Scene> for Observed {
 }
 
 /// The walks of the positive replay: the cached ones, unless the environment asks for new ones.
-fn walks() -> ReplayMode {
+pub(super) fn walks() -> ReplayMode {
   env::var_os(ReplayMode::ENV_VAR)
     .map_or(ReplayMode::Cache, |_| ReplayMode::from_env().expect("a valid FRAKTOR_MBT_MODE"))
 }
 
-/// Replays walks of `step`, and names how the executor with `flaw` first leaves them.
-///
-/// The controls play cached walks only, because quint-connect plays new ones in any order.
-fn replay(mode: ReplayMode, step: &str, flaw: Flaw) -> Result<(), String> {
-  let watch = Rc::new(RefCell::new(Watch::default()));
-  let config = Config {
+/// Where the walks of `step` come from.
+pub(super) fn config_of(step: &str) -> Config<RunConfig> {
+  Config {
     test_name: step.to_owned(),
     gen_config: RunConfig {
       spec: SPEC.to_owned(),
@@ -522,14 +535,25 @@ fn replay(mode: ReplayMode, step: &str, flaw: Flaw) -> Result<(), String> {
       max_steps: Some(30),
       seed: SEED.to_owned(),
     },
-  };
-  let scene = Scene::new(flaw, Rc::clone(&watch));
+  }
+}
+
+/// Replays walks of `step`, and names how the executor with `flaw` first leaves them.
+///
+/// The controls play cached walks only, because quint-connect plays new ones in any order.
+fn replay(mode: ReplayMode, step: &str, flaw: Flaw) -> Result<(), String> {
+  let watch = Rc::new(RefCell::new(Watch::default()));
+  let (config, scene) = (config_of(step), Scene::new(flaw, Rc::clone(&watch)));
   let verdict = match mode {
     | ReplayMode::Cache => ItfRunner::replay_config(Path::new(env!("CARGO_MANIFEST_DIR")), &config, scene),
     | ReplayMode::Live => run_test(scene, config),
   };
-  let divergence = watch.borrow_mut().divergence.take();
-  match (verdict, divergence) {
+  outcome(step, verdict, &watch)
+}
+
+/// The first divergence of a replay that ended with `verdict`.
+pub(super) fn outcome(step: &str, verdict: QuintResult, watch: &RefCell<Watch>) -> Result<(), String> {
+  match (verdict, watch.borrow_mut().divergence.take()) {
     | (Ok(()), None) => Ok(()),
     | (Err(_), Some(divergence)) => Err(divergence),
     | (verdict, _) => panic!("{step}: the replay stopped without a divergence: {verdict:?}"),
