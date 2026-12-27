@@ -24,7 +24,7 @@ use std::{
     mpsc::{channel, Receiver, Sender},
     Arc,
   },
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::std_dispatcher_prerequisites;
@@ -44,6 +44,7 @@ use fraktor_persistence_kernel::{
   replay::ReplayFilterMode,
   snapshot::protocol::SaveSnapshotFailure,
 };
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -263,6 +264,20 @@ impl Shutdown {
     }
   }
 
+  /// Waits for the end while the factory dispatcher still runs turns on its own thread.
+  ///
+  /// A completed save sends its result to the store, and that message can arrive behind the shutdown
+  /// marker. The marker is then sent again by a timer, which only this driver's clock can fire.
+  fn await_end(&self) {
+    let turn = Duration::from_millis(10);
+    let limit = Instant::now() + wait();
+    let ended = self.system.when_terminated();
+    while ended.try_await_result(TestTimeFactor::from_env().dilated(turn)).is_err() {
+      assert!(Instant::now() < limit, "the system still runs after {:?}", wait());
+      self.clock.pass(turn);
+    }
+  }
+
   fn observe_entry(&mut self) {
     loop {
       if let Ok(id) = self.entries.try_recv() {
@@ -378,7 +393,7 @@ impl ReplayDriver for Shutdown {
       },
       | "FinishSystemTerminate" => {
         if self.factory.is_some() {
-          self.system.when_terminated().await_result(wait());
+          self.await_end();
         } else {
           self.system.run_until_idle();
         }
@@ -786,6 +801,25 @@ impl Driver for ReplayInBatches {
 impl State<ReplayInBatches> for Observed {
   fn from_driver(driver: &ReplayInBatches) -> QuintResult<Self> {
     driver.observe_state()
+  }
+}
+
+/// The marker finds a later request in the mailbox and has to be sent again after a delay.
+#[test]
+fn an_overtaken_marker_waits_for_the_clock_of_the_system() {
+  for snapshot in [false, true] {
+    let mut world = Shutdown::build(snapshot, Startup::InFactory);
+    world.queue_during_startup();
+    world.stop_during_startup();
+    // The constructor still blocks the plugin, so this request is behind the marker for certain.
+    submit(&world.plugin, 2, snapshot);
+    world.resume_factory(FactoryResult::Start);
+    assert_eq!(world.entries.recv_timeout(wait()), Ok(2), "the request behind the marker is served");
+    world.complete(1);
+    world.complete(2);
+    let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(100));
+    assert!(world.system.when_terminated().try_await_result(pause).is_err(), "the retry waits for the clock");
+    world.await_end();
   }
 }
 
