@@ -16,16 +16,21 @@
 
 //! A bound listener (`Tcp.ServerBinding`).
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, string::String};
 use core::{future::Future, pin::Pin};
 
 use super::ConnectionAcceptor;
 
 /// A listener that is bound to its address.
 pub trait RemoteTcpListenerPort: Send + Sync {
-  /// Hands every connection to `acceptor`, the ones that wait first. Only the first call counts.
-  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>);
+  /// Hands every connection to `acceptor`, the ones that wait first. A call while it listens changes nothing.
+  ///
+  /// # Errors
+  ///
+  /// Returns why no connection will come. The listener has freed its address then.
+  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String>;
 
-  /// Frees the address (`ServerBinding.unbind`). Ready once no connection comes any more.
+  /// Frees the address (`ServerBinding.unbind`). Ready once no connection comes any more. The call itself ends the
+  /// listener, also when nobody polls the future.
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 }

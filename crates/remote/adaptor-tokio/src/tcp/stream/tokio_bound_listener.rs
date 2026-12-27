@@ -19,6 +19,7 @@
 use std::{
   future::Future,
   mem::replace,
+  net::SocketAddr,
   pin::Pin,
   sync::{Arc, Mutex, PoisonError},
   time::Duration,
@@ -31,6 +32,10 @@ use fraktor_remote_port::{
 use tokio::{runtime::Handle, task::JoinHandle, time::sleep};
 
 use crate::tcp::TokioTcpListener;
+
+#[cfg(test)]
+#[path = "tokio_bound_listener_test.rs"]
+mod tests;
 
 /// How long the listener rests after a failed `accept`, for example without a free file descriptor.
 const REST: Duration = Duration::from_millis(100);
@@ -46,6 +51,7 @@ enum State {
 /// A bound listener whose connections go to a transport, from a task on the runtime of a [`Handle`].
 pub struct TokioBoundListener {
   state: Mutex<State>,
+  address: SocketAddr,
   recorder: Recorder,
   handle: Handle,
 }
@@ -54,11 +60,21 @@ impl TokioBoundListener {
   /// Prepares `listener` for a transport. `recorder` hears of its end and of connections that fail.
   #[must_use]
   pub fn new(listener: TokioTcpListener, recorder: Recorder, handle: Handle) -> Self {
-    Self { state: Mutex::new(State::Bound(Box::new(listener))), recorder, handle }
+    let address = listener.local_addr();
+    Self { state: Mutex::new(State::Bound(Box::new(listener))), address, recorder, handle }
   }
 
   fn take(&self) -> State {
     replace(&mut *self.state.lock().unwrap_or_else(PoisonError::into_inner), State::Unbound)
+  }
+}
+
+impl Drop for TokioBoundListener {
+  /// A task goes on without its handle, so it is aborted.
+  fn drop(&mut self) {
+    if let State::Listening(task) = self.take() {
+      task.abort();
+    }
   }
 }
 
@@ -76,28 +92,51 @@ async fn serve(listener: TokioTcpListener, acceptor: Box<dyn ConnectionAcceptor>
 }
 
 impl RemoteTcpListenerPort for TokioBoundListener {
-  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) {
+  fn listen(&self, acceptor: Box<dyn ConnectionAcceptor>) -> Result<(), String> {
     let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-    *state = match replace(&mut *state, State::Unbound) {
-      | State::Bound(listener) => {
-        State::Listening(self.handle.spawn(serve(*listener, acceptor, Arc::clone(&self.recorder))))
+    let listener = match replace(&mut *state, State::Unbound) {
+      | State::Bound(listener) => listener,
+      | State::Listening(task) => {
+        *state = State::Listening(task);
+        return Ok(());
       },
-      | other => other,
+      | State::Unbound => return Err("the listener is unbound".to_owned()),
     };
+    let task = self.handle.spawn(serve(*listener, acceptor, Arc::clone(&self.recorder)));
+    // A runtime that has shut down drops the task at once, and the listener with it.
+    if task.is_finished() {
+      drop(state);
+      let reason = "the runtime of the listener has shut down";
+      self.recorder.transport_error(&self.address.to_string(), reason);
+      return Err(reason.to_owned());
+    }
+    *state = State::Listening(task);
+    Ok(())
   }
 
   fn unbind(&self) -> Pin<Box<dyn Future<Output = ()> + Send>> {
-    let (state, recorder) = (self.take(), Arc::clone(&self.recorder));
+    let task = match self.take() {
+      | State::Bound(listener) => {
+        listener.close(&*self.recorder);
+        None
+      },
+      | State::Listening(task) => {
+        // Nobody has to poll the future for it.
+        task.abort();
+        Some(task)
+      },
+      | State::Unbound => None,
+    };
+    let (address, recorder) = (self.address, Arc::clone(&self.recorder));
     Box::pin(async move {
-      match state {
-        | State::Bound(listener) => listener.close(&*recorder),
-        | State::Listening(task) => {
-          task.abort();
-          // It ends as cancelled, and has dropped its listener by then.
-          drop(task.await);
-          recorder.transport_lifecycle("transport_stopped", "closed");
-        },
-        | State::Unbound => {},
+      if let Some(task) = task {
+        // It ends as cancelled, and has dropped its listener by then.
+        if let Err(error) = task.await {
+          if error.is_panic() {
+            recorder.transport_error(&address.to_string(), &error.to_string());
+          }
+        }
+        recorder.transport_lifecycle("transport_stopped", "closed");
       }
     })
   }

@@ -155,15 +155,22 @@ impl Link {
   }
 }
 
-impl OutboundListener<Vec<u8>> for Link {
+/// What the streams tell their association. It is weak, because the association owns the streams.
+struct Heard(Weak<Link>);
+
+impl OutboundListener<Vec<u8>> for Heard {
   fn dropped(&self, _: StreamId, _: Vec<Vec<u8>>) {}
 
   fn restarts(&self, stream: StreamId, _: Option<&StreamError>) {
-    self.restarts.lock().expect("link").push(stream);
+    if let Some(link) = self.0.upgrade() {
+      link.restarts.lock().expect("link").push(stream);
+    }
   }
 
   fn quarantine(&self, reason: String) {
-    TimedAssociation::quarantine(self, reason);
+    if let Some(link) = self.0.upgrade() {
+      link.quarantine(reason);
+    }
   }
 
   fn terminate(&self, stream: StreamId, cause: &StreamError) {
@@ -247,6 +254,19 @@ impl Site {
   }
 
   pub(crate) fn start(node: &Node, settings: ArterySettings, engines: Option<Engines>, has_large: bool) -> Self {
+    let site = Self::new(node, settings, engines, has_large);
+    site.transport.start().expect("a running transport");
+    site
+  }
+
+  /// A transport that does not start with `settings`, and the port of its listener.
+  pub(crate) fn fail_to_start(node: &Node, settings: &ArterySettings) -> (Arc<TcpTransport<Received>>, u16) {
+    let site = Self::new(node, settings.clone(), None, true);
+    assert!(site.transport.start().is_err(), "the transport starts");
+    (site.transport, site.port)
+  }
+
+  fn new(node: &Node, settings: ArterySettings, engines: Option<Engines>, has_large: bool) -> Self {
     let recorder = Arc::new(RecordingFlightRecorder::new());
     let (listener, port) = node.bind(&recorder);
     let (told, switch, clock) =
@@ -288,7 +308,6 @@ impl Site {
       executor,
       clock,
     );
-    transport.start().expect("a running transport");
     Self { transport, told, recorder, port, settings, engines, switch, clock, link }
   }
 
@@ -309,7 +328,7 @@ impl Site {
       OutboundTransport::new(node.flows(&self.settings, self.engines.clone()), self.settings.clone(), HOST, port),
       self.switch.clone(),
       |_| Flow::from_function(|message: Vec<u8>| ByteString::from_array(&message, 0, message.len())),
-      Arc::clone(&link) as Arc<dyn OutboundListener<Vec<u8>>>,
+      Arc::new(Heard(Arc::downgrade(&link))) as Arc<dyn OutboundListener<Vec<u8>>>,
       (node.materializer().clone(), node.system().execution_context()),
       self.clock,
       true,

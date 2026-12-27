@@ -120,10 +120,18 @@ impl<M: Send + 'static> TcpTransport<M> {
   ///
   /// # Errors
   ///
-  /// Returns what keeps a stream from starting. No connection is accepted then.
+  /// Returns what keeps a stream, the removal or the listener from starting. The address is free then, unless a
+  /// shutdown has begun, which frees it.
   pub fn start(&self) -> Result<(), StreamError> {
-    self.inbound.run()?;
-    self.listener.listen(Box::new(Acceptor(Weak::clone(&self.own))));
+    let started = self.inbound.run().and_then(|()| self.book_removal()).and_then(|()| {
+      // It comes last, so that no connection has to go when something else fails.
+      self.listener.listen(Box::new(Acceptor(Weak::clone(&self.own)))).map_err(StreamError::from_message)
+    });
+    started.inspect_err(|_| self.abandon_start())
+  }
+
+  /// Books the removal of unused associations (`startRemoveQuarantinedAssociationTask`).
+  fn book_removal(&self) -> Result<(), StreamError> {
     let own = Weak::clone(&self.own);
     let task = FnSchedulerTask::new(move || {
       if let Some(transport) = own.upgrade().filter(|transport| !transport.switch.is_shutdown()) {
@@ -133,9 +141,27 @@ impl<M: Send + 'static> TcpTransport<M> {
     let after = self.settings.advanced().values().remove_quarantined_association_after;
     let task = self.scheduler.schedule_with_fixed_delay(after, after / 2, Arc::new(task), Arc::clone(&self.executor));
     let task = task.map_err(StreamError::from_error)?;
-    let previous = self.removal.with(|removal| removal.replace(task));
-    drop(previous);
+    if let Some(previous) = self.removal.with(|removal| removal.replace(task)) {
+      previous.cancel();
+    }
     Ok(())
+  }
+
+  fn cancel_removal(&self) {
+    if let Some(removal) = self.removal.with(Option::take) {
+      removal.cancel();
+    }
+  }
+
+  /// Takes back what a failed start has begun. A shutdown ends the streams and the listener itself, because its flush
+  /// still needs them.
+  fn abandon_start(&self) {
+    self.cancel_removal();
+    if !self.switch.is_shutdown() {
+      self.inbound.shut_down();
+      // The call gives the address up, and nobody has to wait for a listener that has not listened.
+      drop(self.listener.unbind());
+    }
   }
 
   /// Adds an association, so that the shutdown flushes it and waits for it (`ArteryTransport.scala:575-583`).
@@ -194,9 +220,7 @@ impl<M: Send + 'static> TcpTransport<M> {
     deadline.limit(self.streams_completed()).await;
     self.inbound.shut_down();
     self.listener.unbind().await;
-    if let Some(removal) = self.removal.with(Option::take) {
-      removal.cancel();
-    }
+    self.cancel_removal();
   }
 
   /// `streamsCompleted` (`ArteryTransport.scala:735-744`).
@@ -213,12 +237,10 @@ impl<M: Send + 'static> TcpTransport<M> {
 
   /// `removeUnusedQuarantined` (`Association.scala:1210-1262`).
   fn remove_unused(&self) {
-    let after = self.settings.advanced().values().remove_quarantined_association_after;
-    let after = u64::try_from(after.as_nanos()).unwrap_or(u64::MAX);
-    let now = self.clock.now_nanos();
-    for association in self.all_associations() {
-      let idle = IdleAssociation::at(now, association.last_used_nanos(), association.uid_state());
-      if !idle.is_removable(after) {
+    let unused = self.all_associations().into_iter().filter(|association| self.is_unused(&**association));
+    for association in unused.collect::<Associations>() {
+      // It may be in use again, for example while the streams of the ones before it stopped.
+      if !self.is_unused(&*association) {
         continue;
       }
       let removed = self.associations.with(|associations| {
@@ -229,5 +251,12 @@ impl<M: Send + 'static> TcpTransport<M> {
         association.removed_after_quarantined();
       }
     }
+  }
+
+  fn is_unused(&self, association: &dyn TransportAssociation) -> bool {
+    let after = self.settings.advanced().values().remove_quarantined_association_after;
+    let after = u64::try_from(after.as_nanos()).unwrap_or(u64::MAX);
+    IdleAssociation::at(self.clock.now_nanos(), association.last_used_nanos(), association.uid_state())
+      .is_removable(after)
   }
 }
