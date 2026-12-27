@@ -193,10 +193,22 @@ Criterion は `0.5.1`、Tokio は `1.54.1`。使用した依存の全バージ�
 
 ```sh
 sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+sudo mount -o "remount,mode=0750,gid=$(id -g)" /sys/kernel/tracing
 scripts/profile_actor_compare.sh both 15 /tmp/actor-compare-profile
 ```
 
-スクリプトは、ベンチマークのコードを変えずに、フレームポインターを付けてビルドしたバイナリを実行する。そのため、1 操作あたりの時間は日次の表とわずかに違うことがある。1 操作あたりの CPU 時間とコンテキストスイッチの回数、CPU 時間を使う関数（`cpu-clock` のサンプル）、スレッドが待ちに入る関数（全コンテキストスイッチの記録）を報告する。出力ディレクトリには、フレームグラフのツールで読める折り畳んだスタック（`cpu.folded`、`blocked-count.folded`、`blocked-ns.folded`）も残る。仮想マシンにはハードウェアカウンターが無いことが多いので、使うのはソフトウェアイベントだけ。カーネルが割り込みを止めている間に時刻が来た `cpu-clock` のサンプルは、割り込みを再開した場所に数えられる。カーネル関数の値は目安として読む。
+スクリプトは、ベンチマークのコードを変えずに、フレームポインターを付けてビルドしたバイナリを実行する。そのため、1 操作あたりの時間は日次の表とわずかに違うことがある。1 操作あたりの CPU 時間・コンテキストスイッチの回数・`perf stat` のカウンタ、CPU 時間を使う関数（`cpu-clock` のサンプル）、スレッドが待ちに入る関数（全コンテキストスイッチの記録）を報告する。出力ディレクトリには、フレームグラフのツールで読める折り畳んだスタック（`cpu.folded`、`blocked-count.folded`、`blocked-ns.folded`、`tracepoints.folded`）も残る。カーネルが割り込みを止めている間に時刻が来た `cpu-clock` のサンプルは、割り込みを再開した場所に数えられる。カーネル関数の値は目安として読む。
+
+レポートのうち次の 2 つは、マシンによって出ないことがある。出なくても実行は失敗しない。
+
+| 内容 | 必要なもの | 無いとき |
+| --- | --- | --- |
+| 1 操作あたりの `cycles`、`instructions`、`cache-misses`、`LLC-load-misses`、`branch-misses`（[読み方](#ハードウェアカウンタperf-stat)） | ハードウェアカウンタ。仮想マシンには無いことが多い | その行に `not supported` と出る。 |
+| 種類別・関数別の futex 呼び出しとコンテキストスイッチ（`syscalls:sys_enter_futex`、`sched:sched_switch`） | `/sys/kernel/tracing` の読み取り権限。上の 2 つ目のコマンドで付く | 2 つの表の代わりに 1 文が出る。待ち時間の表は `context-switches` ソフトウェアイベントを使うので、そのまま残る。 |
+
+futex の表には両側が出る。`WAIT` は眠ろうとするスレッド、`WAKE` は他のスレッドを起こすスレッドの呼び出し。`WAIT` が `switched out, asleep` よりずっと多ければ、眠る前に終わった待ちが多い。
+
+ワークフローは続けて、同じシナリオで全 8 実装の [`dhat_compare`](#割り当ての呼び出しスタックdhat_compare) を実行し、割り当ての多い場所を実行ページに加える。`actor-compare-profile-results` アーティファクトには、スクリプトの出力ディレクトリと、`dhat/` に `dhat-heap-*.json`・`summary.md`・`results.json` が入り、30 日間残る。2 つの部分は互いに依存しない。片方が失敗しても、もう片方は結果を出し、実行は失敗になる。
 
 ## 追加計測で見た制限要因
 
