@@ -135,6 +135,8 @@ pub(super) const SUITES: &[Suite] = &[
       "fraktor-remote-kernel",
       "--lib",
       "--test",
+      "artery_codec_lanes_mbt_test",
+      "--test",
       "artery_control_stages_mbt_test",
       "--test",
       "artery_handshake_stages_mbt_test",
