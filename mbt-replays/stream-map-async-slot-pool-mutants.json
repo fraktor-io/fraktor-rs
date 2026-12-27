@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/impl/map_async_slot_pool_impl.qnt",
+  "source": "crates/stream/kernel/tests/map_async_slot_pool_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "map_async_slot_pool_mbt_test",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "map_async_slot_pool_rejects_each_mutant"
+}
