@@ -34,5 +34,6 @@ use effector as aggregate_fixture;
 use effector as threadless_boundary;
 
 mod event_sourced_behavior {
+  mod drain;
   mod replay;
 }

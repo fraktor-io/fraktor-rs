@@ -22,9 +22,11 @@ mod event_sourced_behavior;
 mod identity_adapter;
 mod reply_effect;
 mod reply_effect_with_stop;
+mod user_stash;
 
 pub use effect::Effect;
 pub use effect_builder::EffectBuilder;
 pub use event_sourced_behavior::EventSourcedBehavior;
 pub use reply_effect::ReplyEffect;
 pub use reply_effect_with_stop::ReplyEffectWithStop;
+pub(crate) use user_stash::UserStash;

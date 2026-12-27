@@ -40,4 +40,13 @@ theorem read_only_does_not_dispose_command (stop drain : Bool) :
       p.stops_after_side_effects = stop ∧ p.unstashes_after_side_effects = drain ⦄ := by
   cases stop <;> simp [classify_effect_dispatch]
 
+/- Running.scala:1009-1041 and StashManagement.scala:77-88. Stop selects the final
+   behavior independently of whether a user-stash turn was requested. -/
+theorem stop_preserves_drain_request (kind : EffectKind) (drain : Bool) :
+    classify_effect_dispatch kind true drain ⦃ p =>
+      p.unstashes_after_side_effects = drain ∧
+      (p.valid = true ↔ p.stops_after_side_effects = true) ∧
+      (p.stops_after_side_effects = true ↔ kind ≠ .Stash) ⦄ := by
+  cases kind <;> simp [classify_effect_dispatch]
+
 end EventSourcedEffectBridge.Proofs

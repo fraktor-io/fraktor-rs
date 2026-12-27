@@ -4,3 +4,4 @@ import EventSourcedEffectBridge
 #print axioms EventSourcedEffectBridge.Proofs.stash_never_writes_and_never_stops
 #print axioms EventSourcedEffectBridge.Proofs.unhandled_publishes_and_never_writes
 #print axioms EventSourcedEffectBridge.Proofs.read_only_does_not_dispose_command
+#print axioms EventSourcedEffectBridge.Proofs.stop_preserves_drain_request

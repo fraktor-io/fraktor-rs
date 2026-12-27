@@ -28,7 +28,8 @@ impl<E, S> ReplyEffectWithStop<E, S> {
     self.0.steps.push(SideEffectKind::UnstashAll);
     self
   }
-  /// Stop after running the continuations.
+  /// Stop after running the continuations. A pending unstash sends its oldest
+  /// command to dead letters. The remaining commands are discarded on stop.
   pub fn then_stop(mut self) -> Self {
     self.0.steps.push(SideEffectKind::Stop);
     self
