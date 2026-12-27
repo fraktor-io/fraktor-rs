@@ -72,4 +72,106 @@ def cause
          then ok (some Cause.ZstdSys)
          else ok none
 
+/-- [wasm32_check_domain::classify_role]:
+    Source: 'wasm32-check-domain/src/lib.rs', lines 168:0-178:1
+    Visibility: public -/
+def classify_role (shape : NameShape) : Result (Option Role) := do
+  match shape with
+  | NameShape.Unprefixed => ok none
+  | NameShape.Testkit => ok (some Role.Testkit)
+  | NameShape.Family => ok (some Role.Bundle)
+  | NameShape.Two w =>
+    match w with
+    | Word.Kernel => ok (some Role.Layer)
+    | Word.Port => ok (some Role.Layer)
+    | Word.Domain => ok (some Role.Layer)
+    | Word.Typed => ok (some Role.Layer)
+    | Word.Query => ok (some Role.Layer)
+    | Word.Adaptor => ok none
+    | Word.HostRuntime => ok none
+    | Word.Other => ok none
+  | NameShape.Three w w1 =>
+    match w1 with
+    | Word.Kernel =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Port =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Domain =>
+      match w with
+      | Word.Kernel => ok (some Role.Layer)
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok (some Role.Layer)
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Typed =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Query =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Adaptor =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.HostRuntime =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.HostAdaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+    | Word.Other =>
+      match w with
+      | Word.Kernel => ok none
+      | Word.Port => ok none
+      | Word.Domain => ok none
+      | Word.Typed => ok none
+      | Word.Query => ok none
+      | Word.Adaptor => ok (some Role.Adaptor)
+      | Word.HostRuntime => ok none
+      | Word.Other => ok none
+  | NameShape.Longer => ok none
+
 end wasm32_check_domain

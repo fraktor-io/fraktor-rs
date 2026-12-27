@@ -102,4 +102,74 @@ theorem cause_zstd_sys (zstd_sys : Bool) :
     cause false false zstd_sys = ok (if zstd_sys then some Cause.ZstdSys else none) := by
   cases zstd_sys <;> rfl
 
+/-- The words that name a layer on their own after the family. -/
+def layerWords : List Word := [.Kernel, .Port, .Domain, .Typed, .Query]
+
+/-- Every shape of a name gets exactly one answer: `classify_role` is a function and never fails. -/
+theorem classify_total (s : NameShape) : ∃ r, classify_role s = ok r := by
+  cases s with
+  | Two a => cases a <;> exact ⟨_, rfl⟩
+  | Three a b => cases a <;> cases b <;> exact ⟨_, rfl⟩
+  | _ => exact ⟨_, rfl⟩
+
+/-- A layer is `<family>-kernel`, `-port`, `-domain`, `-typed` or `-query`, or the domain of a
+kernel or typed layer, and nothing else is. -/
+theorem classify_layer_iff (s : NameShape) :
+    classify_role s = ok (some Role.Layer) ↔
+      (∃ w ∈ layerWords, s = .Two w) ∨ s = .Three .Kernel .Domain ∨ s = .Three .Typed .Domain := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role, layerWords]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- A host adaptor is `<family>-adaptor-std` or `<family>-adaptor-tokio`, and nothing else is. -/
+theorem classify_host_adaptor_iff (s : NameShape) :
+    classify_role s = ok (some Role.HostAdaptor) ↔ s = .Three .Adaptor .HostRuntime := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- Any other `<family>-adaptor-<name>` is an adaptor that no host runtime backs. -/
+theorem classify_adaptor_iff (s : NameShape) :
+    classify_role s = ok (some Role.Adaptor) ↔ ∃ w, w ≠ .HostRuntime ∧ s = .Three .Adaptor w := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- A testkit is any name with the word `testkit`, and nothing else is. -/
+theorem classify_testkit_iff (s : NameShape) :
+    classify_role s = ok (some Role.Testkit) ↔ s = .Testkit := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- A bundle is a family without a further word, and nothing else is. -/
+theorem classify_bundle_iff (s : NameShape) :
+    classify_role s = ok (some Role.Bundle) ↔ s = .Family := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- A name has no role exactly when it has no `fraktor-` prefix, has more than three words, has a
+second word that is no layer, or has three words that are neither an adaptor nor the domain of a
+kernel or typed layer. -/
+theorem classify_none_iff (s : NameShape) :
+    classify_role s = ok none ↔
+      s = .Unprefixed ∨ s = .Longer ∨ (∃ w, w ∉ layerWords ∧ s = .Two w) ∨
+        (∃ a b, a ≠ .Adaptor ∧ ¬((a = .Kernel ∨ a = .Typed) ∧ b = .Domain) ∧ s = .Three a b) := by
+  cases s with
+  | Two a => cases a <;> simp [classify_role, layerWords]
+  | Three a b => cases a <;> cases b <;> simp [classify_role]
+  | _ => simp [classify_role]
+
+/-- `<family>-query` must compile for wasm32 in both modes, whatever its dependencies reach. -/
+theorem query_checks (m : Mode) (h c : Bool) :
+    (do let r ← classify_role (.Two .Query)
+        verdict ⟨r, m, h, c⟩) = ok Verdict.Check := by
+  simp [classify_role, verdict]
+
 end wasm32_check_domain

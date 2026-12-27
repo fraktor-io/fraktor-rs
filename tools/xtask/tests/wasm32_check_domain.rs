@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use wasm32_check_domain::{cause, role, verdict, Cause, Mode, Package, Reason, Role, Verdict};
+use wasm32_check_domain::{
+  cause, classify_role, name_shape, role, verdict, Cause, Mode, NameShape, Package, Reason, Role, Verdict, Word,
+};
 
 const ROLES: [Option<Role>; 6] =
   [None, Some(Role::Layer), Some(Role::Adaptor), Some(Role::HostAdaptor), Some(Role::Testkit), Some(Role::Bundle)];
@@ -75,6 +77,58 @@ fn reads_the_role_of_every_workspace_name_shape() {
   ];
   for (name, expected) in cases {
     assert_eq!(role(name), expected, "{name}");
+  }
+}
+
+const WORDS: [(&str, Word); 10] = [
+  ("kernel", Word::Kernel),
+  ("port", Word::Port),
+  ("domain", Word::Domain),
+  ("typed", Word::Typed),
+  ("query", Word::Query),
+  ("adaptor", Word::Adaptor),
+  ("std", Word::HostRuntime),
+  ("tokio", Word::HostRuntime),
+  ("bench", Word::Other),
+  ("", Word::Other),
+];
+
+#[test]
+fn classifies_every_two_and_three_word_name() {
+  const TWO: [&str; 5] = ["kernel", "port", "domain", "typed", "query"];
+  for (second, second_word) in WORDS {
+    let name = format!("fraktor-actor-{second}");
+    let shape = NameShape::Two(second_word);
+    let expected = TWO.contains(&second).then_some(Role::Layer);
+    assert_eq!((name_shape(&name), classify_role(shape), role(&name)), (shape, expected, expected), "{name}");
+    for (third, third_word) in WORDS {
+      let name = format!("{name}-{third}");
+      let shape = NameShape::Three(second_word, third_word);
+      let expected = match (second, third) {
+        | ("kernel" | "typed", "domain") => Some(Role::Layer),
+        | ("adaptor", "std" | "tokio") => Some(Role::HostAdaptor),
+        | ("adaptor", _) => Some(Role::Adaptor),
+        | _ => None,
+      };
+      assert_eq!((name_shape(&name), classify_role(shape), role(&name)), (shape, expected, expected), "{name}");
+      assert_eq!(name_shape(&format!("{name}-domain")), NameShape::Longer, "{name}");
+      assert_eq!(role(&format!("{name}-testkit")), Some(Role::Testkit), "{name}");
+    }
+  }
+}
+
+#[test]
+fn classifies_the_shapes_without_words() {
+  for (name, shape, expected) in [
+    ("fraktor-actor", NameShape::Family, Some(Role::Bundle)),
+    ("fraktor-testkit", NameShape::Testkit, Some(Role::Testkit)),
+    ("fraktor-a-b-c-testkit-d", NameShape::Testkit, Some(Role::Testkit)),
+    ("fraktor-a-b-c-d", NameShape::Longer, None),
+    ("fraktor", NameShape::Unprefixed, None),
+    ("persistence-query", NameShape::Unprefixed, None),
+    ("other-testkit", NameShape::Unprefixed, None),
+  ] {
+    assert_eq!((name_shape(name), classify_role(shape)), (shape, expected), "{name}");
   }
 }
 

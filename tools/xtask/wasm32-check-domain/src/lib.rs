@@ -130,25 +130,86 @@ pub fn cause(reaches_getrandom: bool, reaches_mio: bool, reaches_zstd_sys: bool)
   None
 }
 
+/// A word of a package name after its family.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Word {
+  Kernel,
+  Port,
+  Domain,
+  Typed,
+  Query,
+  Adaptor,
+  /// `std` or `tokio`.
+  HostRuntime,
+  /// Any other word.
+  Other,
+}
+
+/// The words of a package name. The family, which is the first word after `fraktor-`, has no
+/// influence on the role and is left out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameShape {
+  /// The name does not start with `fraktor-`.
+  Unprefixed,
+  /// The word `testkit` is in the name, at any place and among any number of words.
+  Testkit,
+  /// `<family>`
+  Family,
+  /// `<family>-<word>`
+  Two(Word),
+  /// `<family>-<word>-<word>`
+  Three(Word, Word),
+  /// More than three words.
+  Longer,
+}
+
+/// The role that the words of a name give a package, or `None` when they have none of the shapes
+/// of [`Role`].
+pub fn classify_role(shape: NameShape) -> Option<Role> {
+  match shape {
+    | NameShape::Testkit => Some(Role::Testkit),
+    | NameShape::Family => Some(Role::Bundle),
+    | NameShape::Two(Word::Kernel | Word::Port | Word::Domain | Word::Typed | Word::Query) => Some(Role::Layer),
+    | NameShape::Three(Word::Kernel | Word::Typed, Word::Domain) => Some(Role::Layer),
+    | NameShape::Three(Word::Adaptor, Word::HostRuntime) => Some(Role::HostAdaptor),
+    | NameShape::Three(Word::Adaptor, _) => Some(Role::Adaptor),
+    | NameShape::Unprefixed | NameShape::Two(_) | NameShape::Three(..) | NameShape::Longer => None,
+  }
+}
+
+fn word(text: &str) -> Word {
+  match text {
+    | "kernel" => Word::Kernel,
+    | "port" => Word::Port,
+    | "domain" => Word::Domain,
+    | "typed" => Word::Typed,
+    | "query" => Word::Query,
+    | "adaptor" => Word::Adaptor,
+    | "std" | "tokio" => Word::HostRuntime,
+    | _ => Word::Other,
+  }
+}
+
+/// Splits a package name into the words that [`classify_role`] judges.
+pub fn name_shape(name: &str) -> NameShape {
+  let Some(rest) = name.strip_prefix("fraktor-") else {
+    return NameShape::Unprefixed;
+  };
+  if rest.split('-').any(|word| word == "testkit") {
+    return NameShape::Testkit;
+  }
+  let mut words = rest.split('-').skip(1).map(word);
+  match (words.next(), words.next(), words.next()) {
+    | (None, ..) => NameShape::Family,
+    | (Some(second), None, _) => NameShape::Two(second),
+    | (Some(second), Some(third), None) => NameShape::Three(second, third),
+    | _ => NameShape::Longer,
+  }
+}
+
 /// The role of a package name, or `None` when it has none of the shapes of [`Role`].
 pub fn role(name: &str) -> Option<Role> {
-  let rest = name.strip_prefix("fraktor-")?;
-  if rest.split('-').any(|word| word == "testkit") {
-    return Some(Role::Testkit);
-  }
-  let mut words = [""; 3];
-  let mut count = 0;
-  for word in rest.split('-') {
-    *words.get_mut(count)? = word;
-    count += 1;
-  }
-  match &words[..count] {
-    | [_, "adaptor", "std" | "tokio"] => Some(Role::HostAdaptor),
-    | [_, "adaptor", _] => Some(Role::Adaptor),
-    | [_, "kernel" | "port" | "domain" | "typed" | "query"] | [_, "kernel" | "typed", "domain"] => Some(Role::Layer),
-    | [_] => Some(Role::Bundle),
-    | _ => None,
-  }
+  classify_role(name_shape(name))
 }
 
 impl Mode {

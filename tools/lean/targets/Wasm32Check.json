@@ -12,7 +12,7 @@
   "axioms_file": "tooling/Wasm32Check/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/wasm32-check-domain",
-    "start_from": "crate::verdict,crate::cause",
+    "start_from": "crate::verdict,crate::cause,crate::classify_role",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "Wasm32Check.llbc",
