@@ -6856,6 +6856,52 @@
     ],
     "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, the lanes of the ordinary stream over one connection, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system. Its messages reach a peer without sockets: a connection opens with the first message, ends with an idle stop, a reset, or its stream, and opens again with the next message until the transport ends. Each rule has a negative control."
   },
+  "remote-outbound-timers": {
+    "mbt": [
+      "remote-outbound-timers"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#contractSeesTheAssociation",
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#idleTimerRunsWithTheControlStream",
+      "crates/remote/kernel/specs/boundary/outbound_timers_boundary.qnt#stopTimerWaitsForAQuarantinedPeer"
+    ],
+    "pbt": [
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#quarantine_a_peer_that_nobody_uses",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#stop_idle_streams_until_the_next_message"
+    ],
+    "scope": "Idle and quarantine timers of the outbound streams: when they are booked, what a tick stops or quarantines, and what cancels them, on a real actor system with a scheduler that the walk drives, and over loopback sockets with the scheduler of the system. Each rule has a negative control."
+  },
+  "remote-idle-association": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_at",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_is_removable_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_quarantine_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_stop_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_on_tick_total",
+      "tools/lean/product/RemoteDomain/Proofs.lean#idle_association_stops_without_uid_iff"
+    ],
+    "scope": "What a tick of the idle timer does after each idle time and in each state of the UID, and which association the transport removes."
+  },
+  "remote-inbound-transport": {
+    "mbt": [
+      "remote-inbound-streams"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#connectionsEndWithTheStreams",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#contractSeesTheTransport",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#freesTheAddressLast",
+      "crates/remote/kernel/specs/boundary/inbound_streams_boundary.qnt#terminatesAfterTheLimit"
+    ],
+    "pbt": [
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#a_broken_connection_leaves_the_others_alone",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#deliver_from_one_transport_to_another",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#remove_an_unused_association_unless_its_peer_is_known",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#restart_all_streams_after_a_failure_up_to_the_limit",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_after_the_peer_has_acknowledged",
+      "crates/remote/bundle/tests/remote_stream/inbound.rs#shut_down_without_an_answer_after_the_flush_timeout"
+    ],
+    "scope": "Transport over TCP and TLS on loopback sockets, with both adaptors: delivery of each stream, connections that break the framing, restarts of the inbound streams with their limit, the removal of unused associations, and the shutdown with its flush, its timeouts and the release of the address. A walk of the model connects, fails streams and shuts down a real transport. Each rule has a negative control."
+  },
   "remote-compression-sampling": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_boundaries",
