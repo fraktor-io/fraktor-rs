@@ -65,7 +65,7 @@ use crate::kernel::{
     logging::{Debug, Error, Info, InitializeLogger, LogLevel, LoggerInitialized, Warning},
     UnhandledMessage,
   },
-  event::EventClass,
+  event::{EventClass, EventLogLevel},
   message::Message,
   sync::{Arc, Entered, ReentrantCell},
   tests::{assert_all_rejected, pick_i64, rejected_as_named_with_start, run_mbt, ChannelBoundary},
@@ -182,7 +182,7 @@ struct Call {
   _entered: Entered<'static, ()>,
   target: LogLevel,
   loggers: Vec<ActorRef>,
-  changes: VecDeque<(LogLevel, bool)>,
+  changes: VecDeque<(EventLogLevel, bool)>,
 }
 
 #[derive(Default)]

@@ -246,6 +246,7 @@ mod logging_adapter_test;
 mod logging_filter_property_test;
 mod logging_filter_test;
 mod logging_receive_mdc_test;
+mod logging_receive_property_test;
 mod logging_receive_spec;
 mod logging_variant_actors_test;
 mod mailbox_order_property_test;

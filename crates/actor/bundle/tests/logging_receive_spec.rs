@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::actor::Receive;
 use fraktor_actor_kernel::kernel::actor::UnhandledMessage;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::event::EventLogLevel;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
 use fraktor_testkit::test_kit::TestProbe;
@@ -422,7 +423,7 @@ fn logging_receive_must_support_various_log_level() {
   let actor = TestActorRef::from_props(
     &mut system,
     Props::with_context(|context| {
-      LoggedActor(LoggingReceive::apply_with_level(context, LogLevel::Info, Box::new(Reply)))
+      LoggedActor(LoggingReceive::apply_with_level(context, EventLogLevel::Info, Box::new(Reply)))
     }),
   );
   actor.tell("buh", probe.ref_handle());

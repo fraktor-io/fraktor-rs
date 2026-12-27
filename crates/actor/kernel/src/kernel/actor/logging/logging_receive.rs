@@ -22,6 +22,7 @@ use core::any::Any;
 
 use crate::kernel::actor::logging::{empty_mdc, Debug, Error, Info, LogLevel, Warning};
 use crate::kernel::actor::{ActorContext, Receive};
+use crate::kernel::event::EventLogLevel;
 use crate::kernel::executor::ACTOR_LOG_CLASS;
 use crate::kernel::message::Message;
 
@@ -50,7 +51,7 @@ pub struct LoggingReceive {
   source: Option<String>,
   receive: Box<dyn Receive>,
   label: Option<String>,
-  log_level: LogLevel,
+  log_level: EventLogLevel,
 }
 
 impl LoggingReceive {
@@ -60,7 +61,7 @@ impl LoggingReceive {
   /// Mirrors `new LoggingReceive(source, r)`, which decorates whatever the
   /// settings say.
   pub fn new(source: Option<String>, receive: Box<dyn Receive>) -> Self {
-    Self { source, receive, label: None, log_level: LogLevel::Debug }
+    Self { source, receive, label: None, log_level: EventLogLevel::Debug }
   }
 
   /// Decorates `receive` at the debug level when `pekko.actor.debug.receive`
@@ -68,7 +69,7 @@ impl LoggingReceive {
   ///
   /// Mirrors `LoggingReceive.apply(r)`.
   pub fn apply(context: &ActorContext<'_>, receive: Box<dyn Receive>) -> Box<dyn Receive> {
-    Self::with_label(context, None, LogLevel::Debug, receive)
+    Self::with_label(context, None, EventLogLevel::Debug, receive)
   }
 
   /// Decorates `receive` at `log_level` when `pekko.actor.debug.receive` is
@@ -77,7 +78,7 @@ impl LoggingReceive {
   /// Mirrors `LoggingReceive.apply(logLevel)(r)`.
   pub fn apply_with_level(
     context: &ActorContext<'_>,
-    log_level: LogLevel,
+    log_level: EventLogLevel,
     receive: Box<dyn Receive>,
   ) -> Box<dyn Receive> {
     Self::with_label(context, None, log_level, receive)
@@ -92,7 +93,7 @@ impl LoggingReceive {
   pub fn with_label(
     context: &ActorContext<'_>,
     label: Option<&str>,
-    log_level: LogLevel,
+    log_level: EventLogLevel,
     receive: Box<dyn Receive>,
   ) -> Box<dyn Receive> {
     let any: &dyn Any = &*receive;
@@ -107,7 +108,7 @@ impl LoggingReceive {
     let Some(stream) = context.event_stream() else {
       return;
     };
-    if stream.log_level().is_none_or(|level| level < self.log_level) {
+    if stream.log_level().is_none_or(|level| level < LogLevel::from(self.log_level)) {
       return;
     }
     let text = format!(
@@ -127,13 +128,18 @@ impl LoggingReceive {
       ),
     };
     match self.log_level {
-      | LogLevel::Off => panic!("Unsupported log level [{:?}]", self.log_level),
-      | LogLevel::Error => stream.publish(Error::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class)),
-      | LogLevel::Warning => {
+      | EventLogLevel::Error => {
+        stream.publish(Error::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class));
+      },
+      | EventLogLevel::Warning => {
         stream.publish(Warning::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class));
       },
-      | LogLevel::Info => stream.publish(Info::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class)),
-      | LogLevel::Debug => stream.publish(Debug::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class)),
+      | EventLogLevel::Info => {
+        stream.publish(Info::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class));
+      },
+      | EventLogLevel::Debug => {
+        stream.publish(Debug::new(source, log_class, &text).with_diagnostics(mdc, actor_log_class));
+      },
     }
   }
 }

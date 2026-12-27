@@ -27,13 +27,13 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::LoggingSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::logging::{Debug, Info, LogEvent, LogLevel, LoggingReceive};
+use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error, Info, LogEvent, LogLevel, LoggingReceive, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Receive;
-use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::event::EventLogLevel;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::test_kit::TestProbe;
 
@@ -52,7 +52,7 @@ impl Receive for Accept {
 }
 
 struct Logged {
-  level: LogLevel,
+  level: EventLogLevel,
   receive: Option<Box<dyn Receive>>,
 }
 
@@ -68,22 +68,26 @@ impl Actor for Logged {
   }
 }
 
+/// Returns the log event `message` carries.
+fn log_event(message: &Message) -> Option<&dyn LogEvent> {
+  let error = message.downcast_ref::<Error>().map(|event| event as &dyn LogEvent);
+  let warning = message.downcast_ref::<Warning>().map(|event| event as &dyn LogEvent);
+  let info = message.downcast_ref::<Info>().map(|event| event as &dyn LogEvent);
+  let debug = message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent);
+  error.or(warning).or(info).or(debug)
+}
+
 /// Starts a system with `setup`, sends a message to an actor whose receive
 /// logs at `level`, and returns a probe that sees only that line.
-fn line_probe(setup: ActorSystemSetup, level: LogLevel) -> (ActorSystem, TestProbe) {
+fn line_probe(setup: ActorSystemSetup, level: EventLogLevel) -> (ActorSystem, TestProbe) {
   let setup = setup.and(DebugSettings::defaults().with_receive(true));
   let mut system = ActorSystem::with_setup("defaultLogLevel", Arc::new(ChannelBoundary::new()), setup);
   let probe = TestProbe::new(&mut system);
-  let class = if level == LogLevel::Info { EventClass::of::<Info>() } else { EventClass::of::<Debug>() };
-  assert!(system.event_stream().subscribe(Some(probe.ref_handle()), class));
+  assert!(system.event_stream().subscribe(Some(probe.ref_handle()), level.event_class()));
   let actor = system.actor_of(Props::new(move || Logged { level, receive: None }));
   let source = actor.path().to_string();
   probe.ignore_msg(move |message| {
-    let event: Option<&dyn LogEvent> = match message.downcast_ref::<Info>() {
-      | Some(event) => Some(event),
-      | None => message.downcast_ref::<Debug>().map(|event| event as &dyn LogEvent),
-    };
-    !event.is_some_and(|event| {
+    !log_event(message).is_some_and(|event| {
       event.log_source() == source && event.message().is_some_and(|text| text.starts_with("received handled message"))
     })
   });
@@ -91,30 +95,49 @@ fn line_probe(setup: ActorSystemSetup, level: LogLevel) -> (ActorSystem, TestPro
   (system, probe)
 }
 
-fn assert_logged(setup: ActorSystemSetup, level: LogLevel) {
+fn assert_logged(setup: ActorSystemSetup, level: EventLogLevel) {
   let (_system, mut probe) = line_probe(setup, level);
   probe.fish_for_message(TIMEOUT, |_| true);
 }
 
-fn assert_not_logged(setup: ActorSystemSetup, level: LogLevel) {
+fn assert_not_logged(setup: ActorSystemSetup, level: EventLogLevel) {
   let (_system, mut probe) = line_probe(setup, level);
   probe.expect_no_message(TestTimeFactor::from_env().dilated(QUIET));
 }
 
 #[test]
 fn a_system_starts_its_event_stream_at_the_default_log_level() {
-  assert_logged(ActorSystemSetup::empty(), LogLevel::Info);
-  assert_not_logged(ActorSystemSetup::empty(), LogLevel::Debug);
+  assert_logged(ActorSystemSetup::empty(), EventLogLevel::Info);
+  assert_not_logged(ActorSystemSetup::empty(), EventLogLevel::Debug);
 }
 
 #[test]
 fn a_system_starts_its_event_stream_at_the_configured_log_level() {
   assert_logged(
     ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Debug)),
-    LogLevel::Debug,
+    EventLogLevel::Debug,
   );
   assert_not_logged(
     ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Error)),
-    LogLevel::Info,
+    EventLogLevel::Info,
+  );
+}
+
+/// A receive logs at every level an event can have, and the actor handles the
+/// message (`event/LoggingReceive.scala:87-106`).
+#[test]
+fn a_receive_logs_at_every_level_of_an_event() {
+  for level in [EventLogLevel::Error, EventLogLevel::Warning, EventLogLevel::Info, EventLogLevel::Debug] {
+    assert_logged(ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Debug)), level);
+  }
+}
+
+/// `OFF` is a setting of the stream, and it admits no event
+/// (`event/LoggingReceive.scala:89`).
+#[test]
+fn a_stream_at_off_admits_no_line_of_a_receive() {
+  assert_not_logged(
+    ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off)),
+    EventLogLevel::Error,
   );
 }
