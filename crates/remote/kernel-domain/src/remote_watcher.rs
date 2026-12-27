@@ -18,6 +18,7 @@
 //! (`RemoteWatcher.scala:60-61,152-288`).
 
 mod node_reachability;
+mod remote_watch_eligibility;
 mod unreachable_decision;
 mod watched_node_state;
 
@@ -26,5 +27,6 @@ mod watched_node_state;
 mod tests;
 
 pub use node_reachability::NodeReachability;
+pub use remote_watch_eligibility::RemoteWatchEligibility;
 pub use unreachable_decision::UnreachableDecision;
 pub use watched_node_state::WatchedNodeState;

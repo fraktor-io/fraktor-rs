@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt",
+  "source": "crates/remote/kernel/tests/support/watcher_lifecycle.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-watcher-actor-lifecycle-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_watcher_mbt_test",
+  "test": "support::watcher_lifecycle::remote_watcher_actor_lifecycle_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
+use fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility;
 
 use super::{
   ExpectedFirstHeartbeat, HeartbeatTick, ReapUnreachableTick, RemoteWatcher, RemoteWatcherSettings, UnwatchRemote,
@@ -101,13 +102,16 @@ where
     if watcher == &context.self_ref() {
       return Err(ActorError::message("RemoteWatcher cannot register itself as a watcher"));
     }
-    match self.settings {
-      | RemoteWatcherSettings { has_cluster: false, use_unsafe_remote_features_outside_cluster: false, .. } => {
+    match RemoteWatchEligibility::decide(
+      self.settings.has_cluster,
+      self.settings.use_unsafe_remote_features_outside_cluster,
+    ) {
+      | RemoteWatchEligibility::DeniedOutsideCluster => {
         self.sink.warn_disabled(watchee, watcher, watching);
         Ok(Vec::new())
       },
-      | _ if watching => Ok(self.watcher.watch_remote(watchee.into(), watcher.into())),
-      | _ => Ok(self.watcher.unwatch_remote(&watchee.into(), &watcher.into()).1),
+      | RemoteWatchEligibility::Allowed if watching => Ok(self.watcher.watch_remote(watchee.into(), watcher.into())),
+      | RemoteWatchEligibility::Allowed => Ok(self.watcher.unwatch_remote(&watchee.into(), &watcher.into()).1),
     }
   }
 

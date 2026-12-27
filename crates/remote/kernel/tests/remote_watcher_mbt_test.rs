@@ -22,6 +22,11 @@ mod support {
   mod deployment_watcher_replay;
   mod quint_replay;
   mod serializing_system;
+  mod test_host;
+  mod test_node;
+  mod test_time;
+  mod watcher_lifecycle;
+  mod watcher_scheduler;
 
   pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 }

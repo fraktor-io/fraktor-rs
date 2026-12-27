@@ -2053,6 +2053,24 @@ open remote_watcher.node_reachability
 open remote_watcher.unreachable_decision
 open remote_watcher.watched_node_state
 
+open remote_watcher.remote_watch_eligibility
+
+/- Apache Pekko v2.0.0 RemoteActorRefProvider.scala:255-268 sets up the daemon and transport.
+The eligibility rule is at RemoteActorRefProvider.scala:176-177,315-316. RemoteWatcher.scala:221-288
+uses the same permission for adding and removing watches. The contract is
+remote_watcher_actor_lifecycle_contract.qnt, `allowed` and `watchRemote`. -/
+theorem remote_watch_allowed_iff (cluster permission : Bool) :
+    RemoteWatchEligibility.decide cluster permission ⦃ result =>
+      result = RemoteWatchEligibility.Allowed ↔ cluster = true ∨ permission = true ⦄ := by
+  cases cluster <;> cases permission <;> simp [RemoteWatchEligibility.decide, WP.spec_ok]
+
+/- RemoteWatcher.scala:227-237,249-265 and RemoteActorRefProvider.scala:401-407.
+Only a provider outside a cluster without explicit permission must warn and drop the command. -/
+theorem remote_watch_denied_iff (cluster permission : Bool) :
+    RemoteWatchEligibility.decide cluster permission ⦃ result =>
+      result = RemoteWatchEligibility.DeniedOutsideCluster ↔ cluster = false ∧ permission = false ⦄ := by
+  cases cluster <;> cases permission <;> simp [RemoteWatchEligibility.decide, WP.spec_ok]
+
 /- Informal: `should_send_heartbeat` returns `false` whenever `watched_count = 0`, and returns
 `true` iff the node watches at least one actor and is `Reachable` (`remote_watcher.qnt`:
 `monitorsOnlyLiveNodes`). -/

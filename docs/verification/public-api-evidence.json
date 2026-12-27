@@ -3964,10 +3964,32 @@
     ],
     "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and the termination hint of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
   },
+  "remote-watch-eligibility": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#remote_watch_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#remote_watch_denied_iff"
+    ],
+    "mbt": [
+      "remote-watcher-actor-lifecycle"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#allowed",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#watchRemote"
+    ],
+    "scope": "Every combination of cluster membership and explicit permission determines whether the provider accepts or rejects a watch. The actor replay checks the resulting watch count and warning."
+  },
   "remote-watcher-actor": {
+    "mbt": [
+      "remote-watcher-actor-lifecycle"
+    ],
     "pbt": [
       "crates/remote/kernel/tests/remote_watcher_actor_test.rs#watch_and_unwatch_follow_provider_settings",
       "crates/remote/kernel/tests/remote_watcher_actor_test.rs#cluster_watch_records_uid_and_forwards_only_individual_terminations"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#watchRemote",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#receiveHeartbeatRsp",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#stop"
     ],
     "scope": "Exercise the system actor with all four provider configurations. Observe warnings, watch counts, scheduled probes, final unwatch and the effects of both individual and address termination."
   },
@@ -4002,10 +4024,19 @@
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, and stop replayed against remote_watcher.qnt through the runtime, with negative controls naming the action and the fields that differ."
   },
   "remote-watcher-timers": {
+    "mbt": [
+      "remote-watcher-actor-lifecycle"
+    ],
     "pbt": [
       "crates/remote/kernel/tests/remote_watcher_actor_test.rs#first_response_grace_delays_detection_until_the_configured_deadline"
     ],
-    "scope": "Vary the first response deadline and reaper interval on a real actor system scheduler. Only a first probe whose grace period has elapsed starts detection."
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#start",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#advancePeriodicTick",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#firstHeartbeatTimeout",
+      "crates/remote/kernel/specs/interface/remote_watcher_actor_lifecycle_contract.qnt#stop"
+    ],
+    "scope": "Observe periodic reservations, first-response scheduling, expiry, reaping and cancellation on the actor system scheduler. A timely reply prevents a second detector sample."
   },
   "resizable-pool": {
     "quint": [

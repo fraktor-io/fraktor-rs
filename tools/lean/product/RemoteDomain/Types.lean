@@ -479,6 +479,15 @@ inductive remote_watcher.node_reachability.NodeReachability where
 | Reachable : remote_watcher.node_reachability.NodeReachability
 | Unreachable : remote_watcher.node_reachability.NodeReachability
 
+/-- [fraktor_remote_kernel_domain::remote_watcher::remote_watch_eligibility::RemoteWatchEligibility]
+    Source: 'crates/remote/kernel-domain/src/remote_watcher/remote_watch_eligibility.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.remote_watch_eligibility.RemoteWatchEligibility where
+| Allowed : remote_watcher.remote_watch_eligibility.RemoteWatchEligibility
+| DeniedOutsideCluster :
+  remote_watcher.remote_watch_eligibility.RemoteWatchEligibility
+
 /-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
     Source: 'crates/remote/kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-33:1
     Visibility: public -/

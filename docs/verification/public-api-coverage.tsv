@@ -1383,6 +1383,7 @@ pub const fn fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::of
 pub const fn fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::decide(has_cluster: bool, allow_unsafe_outside_cluster: bool) -> Self	remote-watch-eligibility
 pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
@@ -2655,6 +2656,7 @@ pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	dat
 pub enum fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
 pub enum fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility	remote-watch-eligibility
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
@@ -9959,6 +9961,8 @@ pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotAll
 pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotRegistered	remote-daemon-msg-create
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::Allowed	remote-watch-eligibility
+pub fraktor_remote_kernel_domain::remote_watcher::RemoteWatchEligibility::DeniedOutsideCluster	remote-watch-eligibility
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
