@@ -21,6 +21,427 @@ set_option maxRecDepth 2048
 
 namespace fraktor_cluster_domain
 
+/-- [fraktor_cluster_domain::app_version::version_parser::DOT]
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 21:0-21:22 -/
+@[global_simps, irreducible]
+def app_version.version_parser.DOT : Std.U16 := 46#u16
+
+/-- [fraktor_cluster_domain::app_version::version_parser::PLUS]
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 22:0-22:23 -/
+@[global_simps, irreducible]
+def app_version.version_parser.PLUS : Std.U16 := 43#u16
+
+/-- [fraktor_cluster_domain::app_version::version_parser::MINUS]
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 23:0-23:24 -/
+@[global_simps, irreducible]
+def app_version.version_parser.MINUS : Std.U16 := 45#u16
+
+/-- [fraktor_cluster_domain::app_version::version_parser::ZEROS]
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 27:0-31:2 -/
+@[global_simps, irreducible]
+def app_version.version_parser.ZEROS : Array Std.U16 37#usize :=
+  Array.make 37#usize [
+    48#u16, 1632#u16, 1776#u16, 1984#u16, 2406#u16, 2534#u16, 2662#u16,
+    2790#u16, 2918#u16, 3046#u16, 3174#u16, 3302#u16, 3430#u16, 3558#u16,
+    3664#u16, 3792#u16, 3872#u16, 4160#u16, 4240#u16, 6112#u16, 6160#u16,
+    6470#u16, 6608#u16, 6784#u16, 6800#u16, 6992#u16, 7088#u16, 7232#u16,
+    7248#u16, 42528#u16, 43216#u16, 43264#u16, 43472#u16, 43504#u16, 43600#u16,
+    44016#u16, 65296#u16
+    ]
+
+/-- [fraktor_cluster_domain::app_version::version_parser::length_without_last_dots]: loop 0:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 204:2-211:1 -/
+@[rust_loop]
+def app_version.version_parser.length_without_last_dots_loop
+  (text : Slice Std.U16) (length : Std.Usize) : Result Std.Usize := do
+  if length > 0#usize
+  then
+    let i ← length - 1#usize
+    let i1 ← Slice.index_usize text i
+    if i1 != app_version.version_parser.DOT
+    then ok length
+    else app_version.version_parser.length_without_last_dots_loop text i
+  else ok 0#usize
+partial_fixpoint
+
+/-- [fraktor_cluster_domain::app_version::version_parser::length_without_last_dots]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 202:0-211:1 -/
+def app_version.version_parser.length_without_last_dots
+  (text : Slice Std.U16) : Result Std.Usize := do
+  let length := Slice.len text
+  app_version.version_parser.length_without_last_dots_loop text length
+
+/-- [fraktor_cluster_domain::app_version::version_parser::cut]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 192:0-200:1 -/
+def app_version.version_parser.cut
+  (text : Slice Std.U16) (index : Std.Usize) :
+  Result (Option ((Slice Std.U16) × (Slice Std.U16)))
+  := do
+  let i := Slice.len text
+  if index < i
+  then
+    let (before, others) ← core.slice.Slice.split_at text index
+    let (_, after) ← core.slice.Slice.split_at others 1#usize
+    ok (some (before, after))
+  else ok none
+
+/-- [fraktor_cluster_domain::app_version::version_parser::index_of]: loop 0:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 182:2-189:1 -/
+@[rust_loop]
+def app_version.version_parser.index_of_loop
+  (text : Slice Std.U16) (unit : Std.U16) (index : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len text
+  if index < i
+  then
+    let i1 ← Slice.index_usize text index
+    if i1 = unit
+    then ok index
+    else
+      let index1 ← index + 1#usize
+      app_version.version_parser.index_of_loop text unit index1
+  else ok index
+partial_fixpoint
+
+/-- [fraktor_cluster_domain::app_version::version_parser::index_of]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 180:0-189:1 -/
+@[reducible]
+def app_version.version_parser.index_of
+  (text : Slice Std.U16) (unit : Std.U16) : Result Std.Usize := do
+  app_version.version_parser.index_of_loop text unit 0#usize
+
+/-- [fraktor_cluster_domain::app_version::version_parser::decimal_digit]: loop 0:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 169:2-177:1 -/
+@[rust_loop]
+def app_version.version_parser.decimal_digit_loop
+  (unit : Std.U16) (index : Std.Usize) : Result (Option Std.U16) := do
+  let s ← lift (Array.to_slice app_version.version_parser.ZEROS)
+  let i := Slice.len s
+  if index < i
+  then
+    let zero ← Array.index_usize app_version.version_parser.ZEROS index
+    if zero <= unit
+    then
+      let i1 ← unit - zero
+      if i1 < 10#u16
+      then ok (some i1)
+      else
+        let index1 ← index + 1#usize
+        app_version.version_parser.decimal_digit_loop unit index1
+    else
+      let index1 ← index + 1#usize
+      app_version.version_parser.decimal_digit_loop unit index1
+  else ok none
+partial_fixpoint
+
+/-- [fraktor_cluster_domain::app_version::version_parser::decimal_digit]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 167:0-177:1 -/
+@[reducible]
+def app_version.version_parser.decimal_digit
+  (unit : Std.U16) : Result (Option Std.U16) := do
+  app_version.version_parser.decimal_digit_loop unit 0#usize
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_magnitude]: loop 0:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 150:2-161:1 -/
+@[rust_loop]
+def app_version.version_parser.parse_magnitude_loop
+  (text : Slice Std.U16) (limit : Std.I64) (number : Std.I64)
+  (index : Std.Usize) :
+  Result (core.result.Result Std.I64
+    app_version.app_version_error.AppVersionError)
+  := do
+  let i := Slice.len text
+  if index < i
+  then
+    let i1 ← Slice.index_usize text index
+    let o ← app_version.version_parser.decimal_digit i1
+    match o with
+    | none =>
+      ok (core.result.Result.Err
+        app_version.app_version_error.AppVersionError.InvalidNumber)
+    | some digit =>
+      let i2 ← number * 10#i64
+      let i3 ← lift (UScalar.hcast .I64 digit)
+      let number1 ← i2 + i3
+      if number1 > limit
+      then
+        ok (core.result.Result.Err
+          app_version.app_version_error.AppVersionError.InvalidNumber)
+      else
+        let index1 ← index + 1#usize
+        app_version.version_parser.parse_magnitude_loop text limit number1
+          index1
+  else ok (core.result.Result.Ok number)
+partial_fixpoint
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_magnitude]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 147:0-161:1 -/
+@[reducible]
+def app_version.version_parser.parse_magnitude
+  (text : Slice Std.U16) (limit : Std.I64) :
+  Result (core.result.Result Std.I64
+    app_version.app_version_error.AppVersionError)
+  := do
+  app_version.version_parser.parse_magnitude_loop text limit 0#i64 0#usize
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_digits]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 135:0-144:1 -/
+def app_version.version_parser.parse_digits
+  (text : Slice Std.U16) (negative : Bool) :
+  Result (core.result.Result Std.I32
+    app_version.app_version_error.AppVersionError)
+  := do
+  let b ← core.slice.Slice.is_empty text
+  if b
+  then
+    ok (core.result.Result.Err
+      app_version.app_version_error.AppVersionError.InvalidNumber)
+  else
+    let limit ← if negative
+                  then ok 2147483648#i64
+                  else ok 2147483647#i64
+    let r ← app_version.version_parser.parse_magnitude text limit
+    match r with
+    | core.result.Result.Ok magnitude =>
+      let magnitude1 ← if negative
+                         then -. magnitude
+                         else ok magnitude
+      let i ← lift (IScalar.cast .I32 magnitude1)
+      ok (core.result.Result.Ok i)
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_int]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 122:0-133:1 -/
+def app_version.version_parser.parse_int
+  (text : Slice Std.U16) :
+  Result (core.result.Result Std.I32
+    app_version.app_version_error.AppVersionError)
+  := do
+  let b ← core.slice.Slice.is_empty text
+  if b
+  then
+    ok (core.result.Result.Err
+      app_version.app_version_error.AppVersionError.InvalidNumber)
+  else
+    let i ← Slice.index_usize text 0#usize
+    if i = app_version.version_parser.MINUS
+    then
+      let (_, s) ← core.slice.Slice.split_at text 1#usize
+      app_version.version_parser.parse_digits s true
+    else
+      if i = app_version.version_parser.PLUS
+      then
+        let (_, s) ← core.slice.Slice.split_at text 1#usize
+        app_version.version_parser.parse_digits s false
+      else app_version.version_parser.parse_digits text false
+
+/-- [fraktor_cluster_domain::app_version::version_parser::starts_with_digit]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 163:0-165:1 -/
+def app_version.version_parser.starts_with_digit
+  (text : Slice Std.U16) : Result Bool := do
+  let b ← core.slice.Slice.is_empty text
+  if b
+  then ok false
+  else
+    let i ← Slice.index_usize text 0#usize
+    let o ← app_version.version_parser.decimal_digit i
+    ok (core.option.Option.is_some o)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_commits]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 110:0-119:1 -/
+def app_version.version_parser.parse_commits
+  (text : Slice Std.U16) : Result (Std.I32 × (Slice Std.U16)) := do
+  let b ← app_version.version_parser.starts_with_digit text
+  if b
+  then
+    let i ←
+      app_version.version_parser.index_of text app_version.version_parser.MINUS
+    let o ← app_version.version_parser.cut text i
+    match o with
+    | none => ok (0#i32, text)
+    | some p =>
+      let (commits, rest) := p
+      let r ← app_version.version_parser.parse_int commits
+      match r with
+      | core.result.Result.Ok commits1 => ok (commits1, rest)
+      | core.result.Result.Err _ => ok (0#i32, text)
+  else ok (0#i32, text)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_last]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 92:0-107:1 -/
+def app_version.version_parser.parse_last
+  (text : Slice Std.U16) :
+  Result (core.result.Result (Std.I32 × Std.I32 × (Slice Std.U16))
+    app_version.app_version_error.AppVersionError)
+  := do
+  let minus ←
+    app_version.version_parser.index_of text app_version.version_parser.MINUS
+  let plus ←
+    app_version.version_parser.index_of text app_version.version_parser.PLUS
+  let minus1 ← if minus < plus
+                 then ok minus
+                 else ok plus
+  let o ← app_version.version_parser.cut text minus1
+  match o with
+  | none =>
+    let r ← app_version.version_parser.parse_int text
+    match r with
+    | core.result.Result.Ok number =>
+      let s ← lift (Array.to_slice (Std.Array.empty Std.U16))
+      ok (core.result.Result.Ok (number, 0#i32, s))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+  | some p =>
+    let (number, rest) := p
+    let r ← app_version.version_parser.parse_int number
+    match r with
+    | core.result.Result.Ok number1 =>
+      let (commits, rest1) ← app_version.version_parser.parse_commits rest
+      ok (core.result.Result.Ok (number1, commits, rest1))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_three]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 82:0-89:1 -/
+def app_version.version_parser.parse_three
+  (first : Slice Std.U16) (second : Slice Std.U16) (last : Slice Std.U16) :
+  Result (core.result.Result app_version.version_parts.VersionParts
+    app_version.app_version_error.AppVersionError)
+  := do
+  let r ← app_version.version_parser.parse_int first
+  let r1 ← app_version.version_parser.parse_int second
+  let r2 ← app_version.version_parser.parse_last last
+  match r with
+  | core.result.Result.Ok first1 =>
+    match r1 with
+    | core.result.Result.Ok second1 =>
+      match r2 with
+      | core.result.Result.Ok t =>
+        let (third, fourth, rest) := t
+        let v ← alloc.slice.Slice.to_vec core.clone.CloneU16 rest
+        ok (core.result.Result.Ok
+          { first := first1, second := second1, third, fourth, rest := v })
+      | core.result.Result.Err _ =>
+        ok (core.result.Result.Err
+          app_version.app_version_error.AppVersionError.InvalidNumber)
+    | core.result.Result.Err _ =>
+      ok (core.result.Result.Err
+        app_version.app_version_error.AppVersionError.InvalidNumber)
+  | core.result.Result.Err _ =>
+    ok (core.result.Result.Err
+      app_version.app_version_error.AppVersionError.InvalidNumber)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_two]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 72:0-79:1 -/
+def app_version.version_parser.parse_two
+  (first : Slice Std.U16) (last : Slice Std.U16) :
+  Result (core.result.Result app_version.version_parts.VersionParts
+    app_version.app_version_error.AppVersionError)
+  := do
+  let r ← app_version.version_parser.parse_int first
+  let r1 ← app_version.version_parser.parse_last last
+  match r with
+  | core.result.Result.Ok first1 =>
+    match r1 with
+    | core.result.Result.Ok t =>
+      let (second, third, rest) := t
+      let v ← alloc.slice.Slice.to_vec core.clone.CloneU16 rest
+      ok (core.result.Result.Ok
+        { first := first1, second, third, fourth := 0#i32, rest := v })
+    | core.result.Result.Err _ =>
+      ok (core.result.Result.Err
+        app_version.app_version_error.AppVersionError.InvalidNumber)
+  | core.result.Result.Err _ =>
+    ok (core.result.Result.Err
+      app_version.app_version_error.AppVersionError.InvalidNumber)
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_only]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 62:0-69:1 -/
+def app_version.version_parser.parse_only
+  (text : Slice Std.U16) : Result app_version.version_parts.VersionParts := do
+  let b ← app_version.version_parser.starts_with_digit text
+  if b
+  then
+    let r ← app_version.version_parser.parse_int text
+    match r with
+    | core.result.Result.Ok first =>
+      ok
+        {
+          first,
+          second := 0#i32,
+          third := 0#i32,
+          fourth := 0#i32,
+          rest := (alloc.vec.Vec.new Std.U16)
+        }
+    | core.result.Result.Err _ =>
+      let v ← alloc.slice.Slice.to_vec core.clone.CloneU16 text
+      ok
+        {
+          first := 0#i32,
+          second := 0#i32,
+          third := 0#i32,
+          fourth := 0#i32,
+          rest := v
+        }
+  else
+    let v ← alloc.slice.Slice.to_vec core.clone.CloneU16 text
+    ok
+      {
+        first := 0#i32,
+        second := 0#i32,
+        third := 0#i32,
+        fourth := 0#i32,
+        rest := v
+      }
+
+/-- [fraktor_cluster_domain::app_version::version_parser::parse_units]:
+    Source: 'crates/cluster/domain/src/app_version/version_parser.rs', lines 40:0-59:1 -/
+def app_version.version_parser.parse_units
+  (text : Slice Std.U16) :
+  Result (core.result.Result app_version.version_parts.VersionParts
+    app_version.app_version_error.AppVersionError)
+  := do
+  let b ← core.slice.Slice.is_empty text
+  if b
+  then
+    ok (core.result.Result.Err
+      app_version.app_version_error.AppVersionError.Empty)
+  else
+    let i ← app_version.version_parser.length_without_last_dots text
+    let (text1, _) ← core.slice.Slice.split_at text i
+    let b1 ← core.slice.Slice.is_empty text1
+    if b1
+    then
+      ok (core.result.Result.Err
+        app_version.app_version_error.AppVersionError.UnsupportedParts)
+    else
+      let i1 ←
+        app_version.version_parser.index_of text1
+          app_version.version_parser.DOT
+      let o ← app_version.version_parser.cut text1 i1
+      match o with
+      | none =>
+        let vp ← app_version.version_parser.parse_only text1
+        ok (core.result.Result.Ok vp)
+      | some p =>
+        let (first, others) := p
+        let i2 ←
+          app_version.version_parser.index_of others
+            app_version.version_parser.DOT
+        let o1 ← app_version.version_parser.cut others i2
+        match o1 with
+        | none => app_version.version_parser.parse_two first others
+        | some p1 =>
+          let (second, last) := p1
+          let i3 ←
+            app_version.version_parser.index_of last
+              app_version.version_parser.DOT
+          let i4 := Slice.len last
+          if i3 < i4
+          then
+            ok (core.result.Result.Err
+              app_version.app_version_error.AppVersionError.UnsupportedParts)
+          else app_version.version_parser.parse_three first second last
+
 /-- [fraktor_cluster_domain::app_version::version_parts::compare_units]: loop 0:
     Source: 'crates/cluster/domain/src/app_version/version_parts.rs', lines 82:2-98:1 -/
 @[rust_loop]
