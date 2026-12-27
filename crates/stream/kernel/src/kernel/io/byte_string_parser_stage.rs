@@ -17,7 +17,7 @@
 //! `ByteStringParser.ParsingLogic` (`ByteStringParser.scala:37-133`).
 
 use alloc::{boxed::Box, format, vec};
-use core::marker::PhantomData;
+use core::{error::Error, marker::PhantomData};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::byte_string_parser::ParseRecursionBudget;
@@ -36,7 +36,8 @@ use crate::kernel::{
 const DEFAULT_RECURSION_LIMIT: u32 = 1000;
 const COMPACTION_THRESHOLD: u32 = 16;
 
-type ParseStepFactory<T> = Arc<dyn Fn() -> Box<dyn ParseStep<T>> + Send + Sync>;
+type InitialStep<T> = Result<Box<dyn ParseStep<T>>, StreamError>;
+type ParseStepFactory<T> = Arc<dyn Fn() -> InitialStep<T> + Send + Sync>;
 
 /// Parses a byte stream into elements with a chain of [`ParseStep`]s.
 pub struct ByteStringParserStage<T> {
@@ -62,7 +63,25 @@ impl<T: Send + 'static> ByteStringParserStage<T> {
   /// (`startWith`).
   #[must_use]
   pub fn new<P: ParseStep<T> + 'static>(initial: impl Fn() -> P + Send + Sync + 'static) -> Self {
-    let boxed: Box<dyn Fn() -> Box<dyn ParseStep<T>> + Send + Sync> = Box::new(move || Box::new(initial()));
+    Self::with_factory(move || Ok(Box::new(initial())))
+  }
+
+  /// Creates a reusable parser whose initial [`ParseStep`] can be refused. An `Err` of `initial`
+  /// fails that materialization, like an exception from `createLogic`.
+  #[must_use]
+  pub fn try_new<P, E>(initial: impl Fn() -> Result<P, E> + Send + Sync + 'static) -> Self
+  where
+    P: ParseStep<T> + 'static,
+    E: Error + Send + Sync + 'static,
+  {
+    Self::with_factory(move || match initial() {
+      | Ok(step) => Ok(Box::new(step)),
+      | Err(error) => Err(StreamError::from_error(error)),
+    })
+  }
+
+  fn with_factory(initial: impl Fn() -> InitialStep<T> + Send + Sync + 'static) -> Self {
+    let boxed: Box<dyn Fn() -> InitialStep<T> + Send + Sync> = Box::new(initial);
     Self {
       initial: Arc::from(boxed),
       recursion_limit: DEFAULT_RECURSION_LIMIT,
@@ -228,7 +247,7 @@ impl<T: Send + 'static> FlowStage for ByteStringParserStage<T> {
     let state = SharedCore::new(
       ParsingState {
         buffer: ByteString::empty(),
-        current: (self.initial)(),
+        current: (self.initial)()?,
         accept_upstream_finish: true,
         until_compact: COMPACTION_THRESHOLD,
         recursion_limit: self.recursion_limit,

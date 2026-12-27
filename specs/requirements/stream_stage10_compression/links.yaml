@@ -124,7 +124,7 @@ scenarios:
     - crates/stream/bundle/tests/deflate_spec.rs::zero_deflate_chunk_limit_completes_without_output
     - crates/stream/bundle/tests/deflate_spec.rs::zero_deflate_chunk_limit_defers_checksum_until_output_is_drained
     - crates/stream/bundle/tests/gzip_spec.rs::zero_gzip_chunk_limit_completes_empty_members_and_fails_for_data
-    - crates/stream/bundle/tests/compression_spec.rs::negative_decoder_chunk_limits_panic_at_materialization
+    - crates/stream/bundle/tests/compression_spec.rs::negative_decoder_chunk_limits_fail_at_materialization
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/GzipDecompressor.scala:44-72
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressorBase.scala:42-58

@@ -16,9 +16,11 @@
 
 //! `ZstdCompressionSettings` (`ZstdCompressionSettings.scala:27-121`).
 
+use alloc::format;
+
 use fraktor_stream_kernel_domain::compression::ZstdParameterBounds;
 
-use crate::kernel::compression::zstd::ZstdDictionary;
+use crate::kernel::{compression::zstd::ZstdDictionary, error::StreamError, io::IllegalArgumentError};
 
 /// Settings of the zstd compression operator; every `with_*` validates and returns a new value.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,17 +64,17 @@ impl ZstdCompressionSettings {
 
   /// Sets the level (`withLevel`).
   ///
-  /// # Panics
-  /// Panics for a level outside the zstd range.
-  #[must_use]
-  pub fn with_level(&self, level: i32) -> Self {
-    assert!(
-      ZstdParameterBounds::level_valid(level),
-      "requirement failed: level must be between {} and {}, was {level}",
-      ZstdParameterBounds::MIN_LEVEL,
-      ZstdParameterBounds::MAX_LEVEL
-    );
-    Self { level, ..self.clone() }
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a level outside the zstd range.
+  pub fn with_level(&self, level: i32) -> Result<Self, StreamError> {
+    if !ZstdParameterBounds::level_valid(level) {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
+        "level must be between {} and {}, was {level}",
+        ZstdParameterBounds::MIN_LEVEL,
+        ZstdParameterBounds::MAX_LEVEL
+      ))));
+    }
+    Ok(Self { level, ..self.clone() })
   }
 
   /// Sets whether each element is flushed (`withAutoFlush`).
@@ -83,17 +85,17 @@ impl ZstdCompressionSettings {
 
   /// Sets the window log (`withWindowLog`).
   ///
-  /// # Panics
-  /// Panics for a value other than 0 outside the zstd range.
-  #[must_use]
-  pub fn with_window_log(&self, window_log: i32) -> Self {
-    assert!(
-      ZstdParameterBounds::window_log_valid(window_log),
-      "requirement failed: windowLog must be 0 or between {} and {}, was {window_log}",
-      ZstdParameterBounds::MIN_WINDOW_LOG,
-      ZstdParameterBounds::MAX_WINDOW_LOG
-    );
-    Self { window_log, ..self.clone() }
+  /// # Errors
+  /// Returns [`IllegalArgumentError`] for a value other than 0 outside the zstd range.
+  pub fn with_window_log(&self, window_log: i32) -> Result<Self, StreamError> {
+    if !ZstdParameterBounds::window_log_valid(window_log) {
+      return Err(StreamError::from_error(IllegalArgumentError::requirement_failed(&format!(
+        "windowLog must be 0 or between {} and {}, was {window_log}",
+        ZstdParameterBounds::MIN_WINDOW_LOG,
+        ZstdParameterBounds::MAX_WINDOW_LOG
+      ))));
+    }
+    Ok(Self { window_log, ..self.clone() })
   }
 
   /// Sets the dictionary (`withDictionary`).

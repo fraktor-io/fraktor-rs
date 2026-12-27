@@ -19,10 +19,7 @@
 
 extern crate fraktor_actor;
 
-use std::{
-  panic::{catch_unwind, AssertUnwindSafe},
-  sync::Arc,
-};
+use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
@@ -30,9 +27,11 @@ use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor;
 use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
   compression::{Compressor, DeflateCompressor, GzipCompressor, BEST_COMPRESSION},
   io::IllegalArgumentError,
   operators::{FlowStage, MapStage},
+  stage::{CreateContext, MaterializationEnv},
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
@@ -77,18 +76,26 @@ fn deflate_decompression_be_able_to_decompress_a_deflated_stream() {
 
 #[test]
 fn zstd_decompression_be_able_to_decompress_a_zstd_stream() {
-  let decoder = Compression::zstd_decompress(Compression::ZSTD_DECOMPRESS_MAX_BLOCK_SIZE);
+  let decoder = Compression::zstd_decompress(Compression::ZSTD_DECOMPRESS_MAX_BLOCK_SIZE).unwrap();
   assert_eq!(decompress_to_string(zstd(DATA), decoder), DATA);
 }
 
 #[test]
-fn negative_decoder_chunk_limits_panic_at_materialization() {
-  for flow in [Compression::inflate(-1), Compression::gzip_decompress(-1)] {
-    let result = catch_unwind(AssertUnwindSafe(|| {
-      LinearStreamProbe::<ByteString, ByteString>::from_elements(vec![ByteString::empty()], vec![flow])
-    }));
-    let Err(payload) = result else { panic!("a negative chunk limit must panic at materialization") };
-    assert_eq!(payload.downcast_ref::<String>().map(String::as_str), Some("negative max_bytes_per_chunk: -1"));
+fn negative_decoder_chunk_limits_fail_at_materialization() {
+  // DeflateDecompressorBase.scala:40 allocates the buffer while the logic is created, so the flow
+  // itself can be built and every materialization fails.
+  let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
+  let cx = CreateContext::new(&attributes, &env);
+  for flow in [Compression::inflate(-1), Compression::inflate_with_nowrap(-1, true), Compression::gzip_decompress(-1)] {
+    for _ in 1..=2 {
+      let Err(error) = flow.create_logic_and_materialized_value(0, 1, &cx) else {
+        panic!("a negative chunk limit must fail the materialization")
+      };
+      assert_eq!(
+        error.downcast_ref::<IllegalArgumentError>(),
+        Some(&IllegalArgumentError::new("negative max_bytes_per_chunk: -1"))
+      );
+    }
   }
 }
 
