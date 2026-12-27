@@ -25,6 +25,7 @@
 extern crate alloc;
 
 pub mod behavior;
+pub mod durable_state;
 mod effector_error;
 mod event_adapter;
 mod event_rejected_error;

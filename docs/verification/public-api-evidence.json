@@ -2332,6 +2332,25 @@
     ],
     "scope": "Issue consecutive delivery ids under the unconfirmed cap, restore delivery snapshots even above a lowered cap, never deliver over the cap, and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
+  "persistence-durable-state-behavior": {
+    "lean": [
+      "tools/lean/product/DurableStateEffect/Proofs.lean#a_plan_makes_the_store_call_and_disposes_of_the_command",
+      "tools/lean/product/DurableStateEffect/Proofs.lean#side_effects_wait_only_for_persist_and_delete",
+      "tools/lean/product/DurableStateEffect/Proofs.lean#the_outcome_is_the_behavior_after_all_side_effects",
+      "tools/lean/product/DurableStateEffect/Proofs.lean#a_stop_outlives_later_side_effects"
+    ],
+    "mbt": [
+      "persistence-durable-state-behavior",
+      "persistence-durable-state-behavior-pool"
+    ],
+    "pbt": [
+      "crates/persistence/typed/tests/durable_state_behavior/bridge_spec.rs#the_behavior_does_what_its_effector_does"
+    ],
+    "quint": [
+      "crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt#invariant"
+    ],
+    "scope": "Replay writes, deletions, stops, failed writes, restarts, poison pills and stashed commands of a durable state behavior against its real actor and store. Prove for every effect and every list of side effects which store call it makes and whether the aggregate stops. The tests compare the behavior with its effector over all sequences of three inputs, and cover the settings and the replies."
+  },
   "persistence-durable-state-error": {
     "mbt": [
       "persistence-state-error"

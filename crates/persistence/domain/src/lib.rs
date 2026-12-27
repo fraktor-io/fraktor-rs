@@ -22,6 +22,7 @@
 #![no_std]
 
 pub mod at_least_once_delivery;
+pub mod durable_state;
 mod durable_state_revision;
 pub mod effector;
 pub mod event_sourcing;

@@ -33,7 +33,7 @@ use super::{
   internal::{begin_write, request_recovery_permit, PendingWrite, StateCell, StateHost},
   DurableStateStoreError, StateSourcedEffectorConfig,
 };
-use crate::{internal::SharedStash, EffectorError};
+use crate::{behavior::UserStash, internal::SharedStash, EffectorError};
 
 /// Stores the state of an aggregate that runs Apache Pekko v2.0.0's durable state behaviors
 /// (`RequestingRecoveryPermit` -> `Recovering` -> `Running`).
@@ -77,10 +77,23 @@ where
   where
     F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
   {
-    let config = Arc::new(config);
+    Self::behavior_with_user_stash(Arc::new(config), None, on_recovered)
+  }
+
+  /// The same with a stash that the behavior fills and drains by itself. The effector waits with a
+  /// stop until its drain has ended, and clears it when the actor stops.
+  pub(crate) fn behavior_with_user_stash<F>(
+    config: Arc<StateSourcedEffectorConfig<S>>,
+    user_stash: Option<Arc<UserStash<M>>>,
+    on_recovered: F,
+  ) -> Behavior<M>
+  where
+    F: Fn(&mut dyn ActorContext<M>, &S, Self) -> Result<Behavior<M>, ActorError> + Send + Sync + 'static,
+  {
     let on_recovered = Arc::new(on_recovered);
     Behaviors::setup(move |_: &mut dyn ActorContext<M>| {
-      let stash = Arc::new(SharedStash::new(config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get)));
+      let capacity = config.persistence.stash_capacity.map_or(u64::MAX, NonZeroU64::get);
+      let stash = Arc::new(SharedStash::new(capacity).with_user_stash(user_stash.clone()));
       let inner_config = Arc::clone(&config);
       let inner_on_recovered = Arc::clone(&on_recovered);
       let inner = Behaviors::try_setup(move |ctx: &mut dyn ActorContext<M>| {

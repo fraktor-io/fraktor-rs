@@ -24126,10 +24126,10 @@ nodes:
     module: persistence-typed-tests
     class: DurableStateBehaviorReplySpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'DurableStateBehaviorReplySpec.scala:104-226 has twelve cases. The two stop capability tests also have compile-fail examples in durable_state/effect.rs and durable_state/reply_effect.rs.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-message', 'log-capturing']
     premise_flags: []
@@ -24137,14 +24137,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 12
+    ported: 12
+    passing: 12
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/durable_state_behavior/reply_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorStashOverflowSpec.scala
   name: persistence-typed-tests:DurableStateBehaviorStashOverflowSpec
   kind: test
@@ -24173,16 +24174,16 @@ nodes:
     tests_not_counted:
     - test: revision_is_accessible_in_the_handlers
       kind: auxiliary
-      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+      reason: 'Runs a case of DurableStateRevisionSpec on the effector itself (#948).'
     - test: revision_is_available_while_unstashing
       kind: auxiliary
-      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+      reason: 'Runs a case of DurableStateRevisionSpec on the effector itself (#948).'
     - test: revision_counts_a_write_without_a_callback
       kind: auxiliary
-      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+      reason: 'Runs a case of DurableStateRevisionSpec on the effector itself (#948).'
     - test: a_large_read_only_batch_is_unstashed_in_order
       kind: auxiliary
-      reason: 'Covers a case of DurableStateRevisionSpec, whose bounded user stash needs the Effect DSL (#948).'
+      reason: 'Runs a case of DurableStateRevisionSpec on the effector itself (#948).'
   goal: null
   verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/state/scaladsl/DurableStateBehaviorTimersSpec.scala
@@ -24218,10 +24219,10 @@ nodes:
     module: persistence-typed-tests
     class: DurableStateRevisionSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
-    reason: null
+    reason: 'DurableStateRevisionSpec.scala:97-234 has five cases.'
   needs:
     testkit: ['actor-test-kit', 'test-probe', 'expect-terminated', 'expect-message', 'logging-test-kit', 'log-capturing']
     premise_flags: []
@@ -24229,14 +24230,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 5
+    ported: 5
+    passing: 5
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/durable_state_behavior/revision_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed-tests/src/test/scala/org/apache/pekko/persistence/typed/EventPublishingSpec.scala
   name: persistence-typed-tests:EventPublishingSpec
   kind: test

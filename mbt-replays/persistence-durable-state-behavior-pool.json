@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/typed/specs/interface/durable_state_behavior_contract.qnt",
+  "source": "crates/persistence/typed/tests/durable_state_behavior/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-durable-state-behavior-mutants"
+  ],
+  "package": "fraktor-persistence-typed",
+  "target": "durable_state_behavior_mbt_test",
+  "job": "quint",
+  "step": "Persistence typed durable state behavior MBT",
+  "test": "durable_state_behavior::replay::the_behavior_on_threads_follows_the_contract"
+}

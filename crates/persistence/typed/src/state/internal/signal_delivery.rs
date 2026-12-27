@@ -39,7 +39,7 @@ pub(super) fn deliver_signal<S, M: 'static>(
   };
   let mut handled = Ok(false);
   let caught = execution_host().catch(&mut || {
-    handled = cell.lend(|state| handler(state, signal)).unwrap_or(Ok(false));
+    handled = cell.lend(|state| handler(state, signal, cell.last_revision())).unwrap_or(Ok(false));
   });
   match caught.map_err(ActorError::from_panic_payload).and(handled) {
     | Err(error) if catch_and_log => {

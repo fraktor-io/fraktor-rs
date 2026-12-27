@@ -1,0 +1,6 @@
+import DurableStateEffect
+#print axioms DurableStateEffect.Proofs.a_plan_makes_the_store_call_and_disposes_of_the_command
+#print axioms DurableStateEffect.Proofs.side_effects_wait_only_for_persist_and_delete
+#print axioms DurableStateEffect.Proofs.fold_after
+#print axioms DurableStateEffect.Proofs.the_outcome_is_the_behavior_after_all_side_effects
+#print axioms DurableStateEffect.Proofs.a_stop_outlives_later_side_effects

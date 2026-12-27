@@ -324,4 +324,9 @@ impl<S, M: 'static> StateCell<S, M> {
   pub(super) fn take_waiting(&self) -> VecDeque<Input<M>> {
     self.stash.take_all()
   }
+
+  /// Drops what waits in either stash (`DurableStateBehaviorImpl.scala:164-168`).
+  pub(super) fn clear_stashes(&self) {
+    self.stash.clear();
+  }
 }
