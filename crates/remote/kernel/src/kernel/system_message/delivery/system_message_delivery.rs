@@ -242,7 +242,7 @@ impl<T> SystemMessageDelivery<T> {
     }
     self.demand = true;
     Some(match self.control_queue.pop_front()? {
-      | QueuedControl::System(payload) => self.push_system(payload),
+      | QueuedControl::System(payload) => self.push_system(payload, !self.idle),
       | QueuedControl::Clear(incarnation) => {
         let cleared = DeliveryWindow::should_clear_for_incarnation(self.incarnation, incarnation);
         if cleared {
@@ -253,7 +253,9 @@ impl<T> SystemMessageDelivery<T> {
     })
   }
 
-  fn push_system(&mut self, payload: T) -> TakeOutcome<T>
+  /// Admits a message already pulled by the stream. A retry may have taken the outlet
+  /// since the pull (SystemMessageDelivery.scala:259-267).
+  pub(crate) fn push_system(&mut self, payload: T, outlet_available: bool) -> TakeOutcome<T>
   where
     T: Clone,
   {
@@ -270,7 +272,7 @@ impl<T> SystemMessageDelivery<T> {
       return TakeOutcome::Expired;
     }
     let was_empty = self.window.is_empty();
-    let send_now = !self.idle && self.resend_queue.is_empty();
+    let send_now = outlet_available && self.resend_queue.is_empty();
     let Some((next_window, seq)) = self.window.try_allocate() else {
       return self.overflow(payload);
     };

@@ -17,6 +17,7 @@
 //! Artery settings and core utilities (`org.apache.pekko.remote.artery`).
 
 pub mod artery_settings;
+pub mod control_stages;
 pub mod handshake_stages;
 mod immutable_long_map;
 pub mod inbound;
