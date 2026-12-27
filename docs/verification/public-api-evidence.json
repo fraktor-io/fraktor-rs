@@ -2517,6 +2517,18 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
+  "remote-frame-body-part": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_takes_what_is_missing",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_capacity_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_holds_the_received_bytes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_never_exceeds_the_frame",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_grows_geometrically",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_allocates_nothing_without_bytes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#frame_body_part_accessors"
+    ],
+    "scope": "How much of a frame body is read from the bytes at hand and how large its buffer becomes, for every input: no byte behind the frame is taken, the buffer holds what was received, never grows beyond the frame, and at most doubles unless the bytes at hand need more."
+  },
   "remote-tls-record-boundary": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_spec",

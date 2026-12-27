@@ -16,6 +16,7 @@
 
 //! TCP connection header and frame length judgments (`TcpFraming.scala:34-131`).
 
+mod frame_body_part;
 mod frame_length;
 mod frame_length_error;
 mod frame_limits;
@@ -27,6 +28,7 @@ mod tls_record_part;
 #[path = "framing_test.rs"]
 mod tests;
 
+pub use frame_body_part::FrameBodyPart;
 pub use frame_length::FrameLength;
 pub use frame_length_error::FrameLengthError;
 pub use frame_limits::FrameLimits;

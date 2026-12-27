@@ -19,7 +19,9 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
+use fraktor_remote_kernel_domain::framing::{
+  FrameBodyPart, FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic,
+};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort};
 
 use super::{ChunkOutcome, FrameProgress, FramingError, FramingPhase, InboundFrame};
@@ -337,16 +339,12 @@ impl TcpFramingDecoder {
       return input.len();
     };
     let declared = frame.declared as usize;
-    let read = input.len().min(declared - body.len());
-    let received = body.len() + read;
-    if received > body.capacity() {
-      // The buffer at most doubles, and never grows beyond the frame.
-      let capacity = received.max(body.capacity().saturating_mul(2)).min(declared);
-      body.reserve_exact(capacity - body.len());
-    }
+    let part = FrameBodyPart::next(declared, body.len(), body.capacity(), input.len());
+    let read = part.taken();
+    body.reserve_exact(part.capacity() - body.len());
     body.extend_from_slice(&input[..read]);
     frame.received += read as u32;
-    if received == declared {
+    if body.len() == declared {
       self.phase = FramingPhase::Ready;
     }
     read

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic, TlsRecordPart};
+use super::{FrameBodyPart, FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic, TlsRecordPart};
 
 #[test]
 fn connection_header_is_magic_then_stream() {
@@ -117,4 +117,27 @@ fn a_tls_record_ends_where_its_header_says() {
   assert_eq!(next(163, None, 3), Some((3, 160)));
   assert_eq!(next(160, Some([9, 9]), 200), Some((160, 0)));
   assert_eq!(next(0, Some([255, 255]), usize::MAX), Some((65_540, 0)));
+}
+
+#[test]
+fn the_buffer_of_a_body_doubles_up_to_the_frame() {
+  let next = |declared, buffered, capacity, available| {
+    let part = FrameBodyPart::next(declared, buffered, capacity, available);
+    (part.taken(), part.capacity())
+  };
+  assert_eq!(next(0, 0, 0, 9), (0, 0));
+  assert_eq!(next(1000, 0, 0, 0), (0, 0), "a declared length alone allocates nothing");
+  assert_eq!(next(1000, 0, 0, 300), (300, 300));
+  assert_eq!(next(1000, 300, 300, 1), (1, 600));
+  assert_eq!(next(1000, 300, 300, 500), (500, 800));
+  assert_eq!(next(1000, 600, 600, 1), (1, 1000));
+  assert_eq!(next(1000, 900, 1000, 300), (100, 1000));
+  assert_eq!(next(7, 3, 3, 1), (1, 6), "half of an odd length");
+  assert_eq!(next(7, 4, 4, 1), (1, 7));
+  assert_eq!(next(3, 0, 64, 9), (3, 64), "a larger buffer is kept");
+  assert_eq!(next(3, 5, 4, 9), (0, 5));
+  let half = usize::MAX / 2;
+  assert_eq!(next(usize::MAX, half, half, 1), (1, usize::MAX - 1));
+  assert_eq!(next(usize::MAX, half + 1, half + 1, 1), (1, usize::MAX));
+  assert_eq!(next(usize::MAX, 0, 0, usize::MAX), (usize::MAX, usize::MAX));
 }

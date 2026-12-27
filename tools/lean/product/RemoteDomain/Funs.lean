@@ -1988,6 +1988,44 @@ def flush.owed_acks.OwedAcks.after_ack
   else let i ← self - 1#u32
        ok (some i)
 
+/-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::next]:
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 19:2-29:3
+    Visibility: public -/
+def framing.frame_body_part.FrameBodyPart.next
+  (declared : Std.Usize) (buffered : Std.Usize) (capacity : Std.Usize)
+  (available : Std.Usize) :
+  Result framing.frame_body_part.FrameBodyPart
+  := do
+  let missing ← lift (core.num.Usize.saturating_sub declared buffered)
+  let taken ← if available < missing
+                then ok available
+                else ok missing
+  let received ← buffered + taken
+  if received <= capacity
+  then ok { taken, capacity }
+  else
+    let i ← declared / 2#usize
+    let doubled ← if capacity > i
+                    then ok declared
+                    else capacity * 2#usize
+    if received > doubled
+    then ok { taken, capacity := received }
+    else ok { taken, capacity := doubled }
+
+/-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::taken]:
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 33:2-35:3
+    Visibility: public -/
+def framing.frame_body_part.FrameBodyPart.impl.taken
+  (self : framing.frame_body_part.FrameBodyPart) : Result Std.Usize := do
+  ok self.taken
+
+/-- [fraktor_remote_kernel_domain::framing::frame_body_part::{fraktor_remote_kernel_domain::framing::frame_body_part::FrameBodyPart}::capacity]:
+    Source: 'crates/remote/kernel-domain/src/framing/frame_body_part.rs', lines 39:2-41:3
+    Visibility: public -/
+def framing.frame_body_part.FrameBodyPart.impl.capacity
+  (self : framing.frame_body_part.FrameBodyPart) : Result Std.Usize := do
+  ok self.capacity
+
 /-- [fraktor_remote_kernel_domain::framing::frame_length::{fraktor_remote_kernel_domain::framing::frame_length::FrameLength}::decode]:
     Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 38:2-47:3
     Visibility: public -/
