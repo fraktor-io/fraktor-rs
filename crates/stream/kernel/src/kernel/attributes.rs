@@ -39,6 +39,7 @@ mod subscription_timeout_attribute;
 mod subscription_timeout_mode;
 mod supervision_strategy_attribute;
 mod sync_processing_limit_attribute;
+mod unbatched_input_attribute;
 
 #[cfg(test)]
 #[path = "attributes_test.rs"]
@@ -59,6 +60,7 @@ pub use subscription_timeout_attribute::SubscriptionTimeoutAttribute;
 pub use subscription_timeout_mode::SubscriptionTimeoutMode;
 pub use supervision_strategy_attribute::SupervisionStrategyAttribute;
 pub use sync_processing_limit_attribute::SyncProcessingLimitAttribute;
+pub use unbatched_input_attribute::UnbatchedInputAttribute;
 
 /// Ordered collection of stream attributes, most-specific first (`Attributes.scala:54-383`).
 #[derive(Debug, Clone)]
@@ -110,6 +112,18 @@ impl Attributes {
   #[must_use]
   pub fn async_boundary() -> Self {
     Self::from_attribute(AsyncBoundaryAttribute)
+  }
+
+  /// Disables sender-side batching for asynchronous inputs of the receiving stage.
+  #[must_use]
+  pub fn unbatched_input() -> Self {
+    Self::from_attribute(UnbatchedInputAttribute)
+  }
+
+  /// Returns whether this input carries [`UnbatchedInputAttribute`].
+  #[must_use]
+  pub fn is_unbatched_input(&self) -> bool {
+    self.get::<UnbatchedInputAttribute>().is_some()
   }
 
   /// Creates an `Attributes` with a single [`DispatcherAttribute`].

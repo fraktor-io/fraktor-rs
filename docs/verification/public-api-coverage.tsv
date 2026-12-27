@@ -1807,6 +1807,8 @@ pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::request_
 pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::flush_kind(buffered_len: u32) -> OutputBatchFlushKind	stream-output-batch-policy
 pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::needs_flush_before_enqueue(buffered_len: u32) -> bool	stream-output-batch-policy
 pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::next_len_after_enqueue(buffered_len: u32) -> u32	stream-output-batch-policy
+pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::sends_immediately(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
+pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::should_batch(unbatched_input: bool) -> bool	stream-unbatched-input-boundary
 pub const fn fraktor_stream_kernel_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
 pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
@@ -6573,6 +6575,7 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attributes::get_first<A: Attri
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::input_buffer(initial: u32, max: u32) -> Result<Self, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::io_dispatcher() -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::is_async(&self) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attributes::is_unbatched_input(&self) -> bool	stream-unbatched-input-boundary
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::log_levels(on_element: LogLevel, on_finish: LogLevel, on_failure: LogLevel) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::mandatory_attribute<A: Attribute>(&self) -> Result<&A, StreamError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::name(name: impl Into<String>) -> Self	gap-stream-runtime
@@ -6580,6 +6583,7 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attributes::name_lifted(&self)
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::supervision_decider(&self) -> SupervisionDecider	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::supervision_strategy(decider: SupervisionDecider) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::to_stream_attributes(&self) -> StreamAttributes	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attributes::unbatched_input() -> Self	stream-unbatched-input-boundary
 pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::blocking_io_or_override(overrides: &Attributes) -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::dispatcher(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::io_dispatcher() -> Self	stream-blocking-io-dispatcher
@@ -11780,6 +11784,7 @@ pub struct fraktor_stream_kernel::kernel::attributes::StreamAttributes	gap-strea
 pub struct fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::SupervisionStrategyAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::SyncProcessingLimitAttribute	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::attributes::UnbatchedInputAttribute	stream-unbatched-input-boundary
 pub struct fraktor_stream_kernel::kernel::boundary::ActorOutputBoundary<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::BatchingActorInputBoundary<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::boundary::CancellingSubscriber<T>	gap-stream-runtime

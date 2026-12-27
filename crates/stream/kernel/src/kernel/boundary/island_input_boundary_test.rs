@@ -137,3 +137,51 @@ fn the_next_island_fails_with_the_reason_of_an_aborted_one() {
   assert_eq!(taken(&down_log), ["failed the actor stopped"]);
   assert!(down.is_completed());
 }
+
+struct PushThenSignal(usize, AsyncCallback<DownstreamBoundaryEvent>);
+
+impl OutHandler for PushThenSignal {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.0 += 1;
+    if self.0 <= 2 {
+      cx.push(OutletId::new(0), self.0).expect("requested");
+    } else {
+      self.1.invoke_boundary(DownstreamBoundaryEvent::Complete);
+    }
+    Ok(())
+  }
+}
+
+#[test]
+fn unbatched_singles_precede_the_next_pull_signal_before_the_turn_flushes() {
+  let events = Log::default();
+  let seen = events.clone();
+  let mut observer = StageLogic::new(vec![], vec![]);
+  observer.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  let wire = observer.async_callback(move |_, event| {
+    let message = match event {
+      | DownstreamBoundaryEvent::Next(elem) => format!("next {}", elem.downcast::<usize>().unwrap()),
+      | DownstreamBoundaryEvent::NextBatch(_) => "batch".into(),
+      | DownstreamBoundaryEvent::Complete => "signal".into(),
+      | DownstreamBoundaryEvent::Subscribed => "subscribed".into(),
+      | DownstreamBoundaryEvent::Error(error) => format!("failed {error}"),
+    };
+    seen.lock().unwrap().push(message);
+    Ok(())
+  });
+  let mut receiver = GraphInterpreter::new(vec![observer], vec![]);
+  receiver.init();
+  let mut source = StageLogic::new(vec![], vec![0]);
+  source.set_out_handler(0, Box::new(PushThenSignal(0, wire.clone())));
+  let (output, logic, request) = IslandOutputBoundary::build_with_batching(0, true);
+  output.connect_downstream(wire);
+  let mut sender = GraphInterpreter::new(vec![source, logic], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  sender.init();
+  request.invoke_boundary(UpstreamBoundaryEvent::RequestMore(3));
+  run(&mut sender);
+  run(&mut receiver);
+  assert_eq!(taken(&events), ["next 1", "next 2", "signal"]);
+}

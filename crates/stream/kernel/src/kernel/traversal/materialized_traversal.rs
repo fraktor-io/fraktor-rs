@@ -60,6 +60,7 @@ struct Visit {
   logics: Vec<Vec<StageLogic>>,
   /// The input buffer of each atomic module.
   input_buffers: Vec<u32>,
+  unbatched_inputs: Vec<bool>,
   /// The publisher of each source module and the consumer of each sink module, by atomic module.
   sources: BTreeMap<usize, ErasedSource>,
   sinks: BTreeMap<usize, TakePublisherFn>,
@@ -93,6 +94,7 @@ impl MaterializedTraversal {
       entered: vec![defaults.and(root_attributes).and(attributes)],
       logics: wiring.islands.iter().map(|_| Vec::new()).collect(),
       input_buffers: Vec::with_capacity(wiring.atomics.len()),
+      unbatched_inputs: Vec::with_capacity(wiring.atomics.len()),
       sources: BTreeMap::new(),
       sinks: BTreeMap::new(),
       values: MatValueStack::default(),
@@ -234,8 +236,11 @@ impl Visit {
   }
 
   fn push_input_buffer(&mut self) {
-    let attribute = self.effective_attributes().get::<InputBufferAttribute>();
+    let effective = self.effective_attributes();
+    let unbatched = effective.is_unbatched_input();
+    let attribute = effective.get::<InputBufferAttribute>();
     self.input_buffers.push(attribute.map_or(DEFAULT_INPUT_BUFFER_MAX, InputBufferAttribute::max));
+    self.unbatched_inputs.push(unbatched);
   }
 
   /// Bridges each wire that leaves an island (`createPublisher`, `takePublisher`): by an output and an
@@ -255,7 +260,11 @@ impl Visit {
     for wire in &wiring.boundary_wires {
       match (wire.from, wire.to) {
         | (WireEnd::Stage { island: from, connection: out }, WireEnd::Stage { island: to, connection }) => {
-          let (output, output_logic, to_upstream) = IslandOutputBoundary::build(out);
+          let (output, output_logic, to_upstream) = if self.unbatched_inputs[wire.to_atomic] {
+            IslandOutputBoundary::build_with_batching(out, true)
+          } else {
+            IslandOutputBoundary::build(out)
+          };
           let (input, input_logic, to_downstream) =
             IslandInputBoundary::build(connection, self.input_buffers[wire.to_atomic]);
           output.connect_downstream(to_downstream);

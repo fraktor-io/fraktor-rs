@@ -29,6 +29,19 @@ impl OutputBatchPolicy {
   /// Maximum elements accumulated before an eager mid-turn flush (`ActorGraphInterpreter.scala:460`).
   pub const MAX_BATCH_SIZE: u32 = 1024;
 
+  /// Whether a boundary subscriber accepts batches (`ActorGraphInterpreter.scala:561-570`).
+  #[must_use]
+  pub const fn should_batch(unbatched_input: bool) -> bool {
+    !unbatched_input
+  }
+
+  /// Whether the sender must publish the element before the next signal on another port
+  /// (`ActorGraphInterpreter.scala:60-61,457-461`).
+  #[must_use]
+  pub const fn sends_immediately(unbatched_input: bool) -> bool {
+    unbatched_input
+  }
+
   /// Returns `true` when `buffered_len` has reached [`MAX_BATCH_SIZE`](Self::MAX_BATCH_SIZE)
   /// and the existing batch must be flushed before enqueuing the next element
   /// (`ActorGraphInterpreter.scala:470`).

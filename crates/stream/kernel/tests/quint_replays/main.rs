@@ -73,4 +73,5 @@ mod test_time;
 mod timer_numbers_mbt_test;
 mod traversal_phase_island_mbt_test;
 mod traversal_subscription_rollback_mbt_test;
+mod unbatched_input_boundary_mbt_test;
 mod unfold_resource_detached_cleanup_mbt_test;

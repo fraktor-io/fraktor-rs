@@ -16,7 +16,7 @@
   "axioms_file": "product/StreamWave2/Axioms.lean",
   "extract": {
     "crate_dir": "crates/stream/kernel-domain",
-    "start_from": "crate::interpreter::shell_event_budget::ShellEventBudget::shell_event_limit,crate::interpreter::shell_event_budget::ShellEventBudget::interpreter_limit,crate::interpreter::shell_event_budget::ShellEventBudget::remaining_actor_quota,crate::interpreter::shell_event_budget::ShellEventBudget::should_yield_turn,crate::boundary::output_batch_policy::OutputBatchPolicy::needs_flush_before_enqueue,crate::boundary::output_batch_policy::OutputBatchPolicy::flush_kind,crate::boundary::output_batch_policy::OutputBatchPolicy::next_len_after_enqueue",
+    "start_from": "crate::interpreter::shell_event_budget::ShellEventBudget::shell_event_limit,crate::interpreter::shell_event_budget::ShellEventBudget::interpreter_limit,crate::interpreter::shell_event_budget::ShellEventBudget::remaining_actor_quota,crate::interpreter::shell_event_budget::ShellEventBudget::should_yield_turn,crate::boundary::output_batch_policy::OutputBatchPolicy::needs_flush_before_enqueue,crate::boundary::output_batch_policy::OutputBatchPolicy::flush_kind,crate::boundary::output_batch_policy::OutputBatchPolicy::next_len_after_enqueue,crate::boundary::output_batch_policy::OutputBatchPolicy::should_batch,crate::boundary::output_batch_policy::OutputBatchPolicy::sends_immediately",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

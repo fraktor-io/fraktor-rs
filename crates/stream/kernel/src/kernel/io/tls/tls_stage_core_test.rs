@@ -25,9 +25,11 @@ use fraktor_stream_port::{IoErrorKind, PortIoError};
 
 use super::{TlsStageCore, CIPHER_IN, CIPHER_OUT, PLAIN_IN, PLAIN_OUT};
 use crate::kernel::{
+  attributes::{AsyncBoundaryAttribute, InputBufferAttribute},
   error::StreamError,
+  graph_ops::GraphStage,
   interpreter::{Connection, GraphInterpreter},
-  io::tls::{TlsClosing, TlsInbound},
+  io::tls::{TlsClosing, TlsInbound, TlsStage},
   shape::{InletId, OutletId},
   stage::{InHandler, OutHandler, StageContext, StageLogic},
   sync::Arc,
@@ -332,4 +334,15 @@ fn a_partial_wrap_leaves_the_rest_of_the_plaintext_in_place() {
       assert_reads_in_place(&calls.wraps, 3);
     });
   }
+}
+
+#[test]
+fn tls_initial_attributes_isolate_both_inputs_and_disable_sender_batching() {
+  let stage = TlsStage::new(TlsClosing::EagerClose, || Err(PortIoError::new(IoErrorKind::Other, "unused factory")));
+  let attrs = stage.initial_attributes();
+  assert_eq!(attrs.name_lifted().as_deref(), Some("tlsGraphStage"));
+  assert!(attrs.get::<AsyncBoundaryAttribute>().is_some());
+  let buffer = attrs.get::<InputBufferAttribute>().unwrap();
+  assert_eq!((buffer.initial(), buffer.max()), (16, 64));
+  assert!(attrs.is_unbatched_input());
 }

@@ -5421,6 +5421,20 @@
     ],
     "scope": "Typed topic subscription, delivery, overflow, cancellation and publishing after topic stop (#260)."
   },
+  "stream-unbatched-input-boundary": {
+    "lean": [
+      "tools/lean/product/StreamWave2/Proofs.lean#unbatched_input_disables_batching",
+      "tools/lean/product/StreamWave2/Proofs.lean#unbatched_input_sends_immediately",
+      "tools/lean/product/StreamWave2/Proofs.lean#batching_and_immediate_are_mutually_exclusive"
+    ],
+    "mbt": [
+      "stream-unbatched-input-boundary"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/unbatched_input_boundary_contract.qnt#invariant"
+    ],
+    "scope": "An asynchronous input can require individual notifications before a cancellation on another port. Both TLS inputs request this ordering."
+  },
   "stream-virtual-publisher": {
     "mbt": [
       "stream-virtual-publisher"

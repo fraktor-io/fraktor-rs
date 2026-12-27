@@ -32,6 +32,7 @@ use crate::kernel::{
 
 struct OutputState {
   demand: u64,
+  unbatched: bool,
   downstream_cancelled: bool,
   upstream_finished: bool,
   batch: Vec<Box<dyn Any + Send>>,
@@ -46,11 +47,14 @@ impl InHandler for OutputInHandler {
       return Ok(());
     };
     let mut elem_slot = Some(elem);
-    let (flushed, cb, pull) = self.0.with(|st| {
+    let (immediate, flushed, cb, pull) = self.0.with(|st| {
       if st.downstream_cancelled || st.upstream_finished {
-        return (None, None, false);
+        return (None, None, None, false);
       }
       st.demand = st.demand.saturating_sub(1);
+      if OutputBatchPolicy::sends_immediately(st.unbatched) {
+        return (elem_slot.take(), None, st.to_downstream.clone(), st.demand > 0);
+      }
       let flushed = if OutputBatchPolicy::needs_flush_before_enqueue(st.batch.len() as u32) {
         Some(mem::take(&mut st.batch))
       } else {
@@ -62,10 +66,12 @@ impl InHandler for OutputInHandler {
         }
         st.batch.push(element);
       }
-      (flushed, st.to_downstream.clone(), st.demand > 0)
+      (None, flushed, st.to_downstream.clone(), st.demand > 0)
     });
     drop(elem_slot);
-    if let (Some(batch), Some(cb)) = (flushed, cb) {
+    if let (Some(element), Some(cb)) = (immediate, cb.as_ref()) {
+      cb.invoke_boundary(DownstreamBoundaryEvent::Next(element));
+    } else if let (Some(batch), Some(cb)) = (flushed, cb) {
       dispatch_batch(&cb, batch);
     }
     pull_if_needed(cx, pull)
@@ -91,7 +97,15 @@ pub(crate) struct IslandOutputBoundary {
 
 impl IslandOutputBoundary {
   pub(crate) fn build(in_connection: usize) -> (Self, StageLogic, AsyncCallback<UpstreamBoundaryEvent>) {
+    Self::build_with_batching(in_connection, false)
+  }
+
+  pub(crate) fn build_with_batching(
+    in_connection: usize,
+    unbatched: bool,
+  ) -> (Self, StageLogic, AsyncCallback<UpstreamBoundaryEvent>) {
     let state = Arc::new(LockCell::new(OutputState {
+      unbatched,
       demand: 0,
       downstream_cancelled: false,
       upstream_finished: false,
@@ -110,7 +124,9 @@ impl IslandOutputBoundary {
       finish_upstream(&abort_st, DownstreamBoundaryEvent::Error(reason));
       Ok(())
     });
-    logic.set_boundary_flush(move || flush_batch(&flush_st));
+    if OutputBatchPolicy::should_batch(unbatched) {
+      logic.set_boundary_flush(move || flush_batch(&flush_st));
+    }
     (Self { state }, logic, to_up)
   }
 
