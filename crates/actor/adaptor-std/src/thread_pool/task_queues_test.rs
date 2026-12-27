@@ -15,7 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::{
-  sync::mpsc::{channel, Sender},
+  iter, ptr,
+  sync::{
+    atomic::Ordering,
+    mpsc::{channel, Sender},
+  },
   thread,
   time::Duration,
 };
@@ -23,8 +27,12 @@ use std::{
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
 use super::{
-  super::{fork_join_decision::PoolView, pool_gate::PoolGate},
-  TaskQueues, NO_TASK,
+  super::{
+    fork_join_decision::{turn_of, PoolView},
+    pool_gate::PoolGate,
+    task_queue::TaskQueue,
+  },
+  Lane, TaskQueues, NO_TASK,
 };
 use crate::tests::dilated;
 
@@ -154,4 +162,81 @@ fn a_worker_whose_choice_was_taken_does_not_run_a_younger_task_before_an_older_o
 
   assert_eq!(received.try_iter().collect::<Vec<_>>(), ["taken by another", "outside"]);
   assert_eq!(claims(&queues, 0, received.try_iter()), ["younger"]);
+}
+
+fn every_lane(queues: &TaskQueues) -> impl Iterator<Item = &Lane> {
+  iter::successors(Some(&queues.lanes), |lanes| lanes.more.get().map(Box::as_ref)).flat_map(|lanes| lanes.first.iter())
+}
+
+/// What `oldest_foreign` has to answer, stated as one minimum over all queues:
+/// the smallest stamp, then the outside queue, then the lane whose turn it is.
+fn minimum_of_all_queues(queues: &TaskQueues, slot: usize, served: usize) -> Option<(u64, Option<usize>, &TaskQueue)> {
+  let peers = every_lane(queues).enumerate().filter(|(peer, _)| *peer != slot);
+  let peers = peers.map(|(peer, lane)| (lane.queue.oldest(), Some(peer), &lane.queue));
+  let outside = (queues.outside.queue.oldest(), None, &queues.outside.queue);
+  let (stamp, peer, queue) =
+    iter::once(outside).chain(peers).min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| turn_of(peer, served))))?;
+  (stamp != NO_TASK).then_some((stamp, peer, queue))
+}
+
+fn start_with(queue: &TaskQueue, stamp: u64) {
+  let mut queue = queue.lock();
+  while queue.pop_oldest(NO_TASK).is_some() {}
+  if stamp != NO_TASK {
+    queue.push(stamp, Runnable::new(|| {}));
+  }
+}
+
+/// Compares the choice of every worker, whatever slot it served last, and
+/// returns the number of comparisons.
+fn compare_every_choice(queues: &TaskQueues, parallelism: usize) -> usize {
+  let stamps: Vec<_> = every_lane(queues).map(|lane| lane.queue.oldest()).collect();
+  let outside = queues.outside.queue.oldest();
+  for slot in 0..stamps.len() {
+    for served in (0..stamps.len()).chain([usize::MAX]) {
+      queues.lanes.lane(slot).served.store(served, Ordering::Relaxed);
+      let choice = |(stamp, peer, queue)| (stamp, peer, ptr::from_ref::<TaskQueue>(queue));
+      assert_eq!(
+        queues.oldest_foreign(slot).map(choice),
+        minimum_of_all_queues(queues, slot, served).map(choice),
+        "parallelism {parallelism}, lanes {stamps:?}, outside {outside}, slot {slot}, served {served}"
+      );
+    }
+  }
+  stamps.len() * (stamps.len() + 1)
+}
+
+/// `filled` are the lanes that take every stamp. The other lanes stay empty.
+/// Lanes past `parallelism` are in later segments. The pool never gives the
+/// outside queue the stamp of a lane, but the choice is defined for that too.
+#[test]
+fn the_oldest_foreign_task_is_the_minimum_for_every_arrangement() {
+  const LANE_STAMPS: [u64; 3] = [NO_TASK, 1, 3];
+  const OUTSIDE_STAMPS: [u64; 5] = [NO_TASK, 1, 2, 3, 4];
+  let pools: [(usize, &[usize], usize); 7] = [
+    (1, &[0], 1),
+    (3, &[0, 1, 2], 3),
+    (4, &[0, 1, 2, 3], 4),
+    (1, &[0, 1, 2], 3),
+    (1, &[0, 1, 2, 3, 6], 7),
+    (3, &[0, 2, 3, 8], 9),
+    (4, &[0, 3, 4, 11], 12),
+  ];
+  for (parallelism, filled, lanes) in pools {
+    let queues = TaskQueues::new(parallelism, TaskPeekingMode::Fifo);
+    let mut compared = 0;
+    for arrangement in 0..LANE_STAMPS.len().pow(filled.len() as u32) {
+      let mut rest = arrangement;
+      for slot in filled {
+        start_with(queues.queue(Some(*slot)), LANE_STAMPS[rest % LANE_STAMPS.len()]);
+        rest /= LANE_STAMPS.len();
+      }
+      for stamp in OUTSIDE_STAMPS {
+        start_with(queues.queue(OUTSIDE), stamp);
+        compared += compare_every_choice(&queues, parallelism);
+      }
+    }
+    let arrangements = LANE_STAMPS.len().pow(filled.len() as u32) * OUTSIDE_STAMPS.len();
+    assert_eq!(compared, arrangements * lanes * (lanes + 1), "parallelism {parallelism}, filled lanes {filled:?}");
+  }
 }
