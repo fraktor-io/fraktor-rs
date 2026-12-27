@@ -200,10 +200,14 @@ fn actor_context_ask_must_deal_with_timeouts_in_ask() {
 }
 
 // The Scala DSL ActorContext must "must timeout if recipient doesn't reply in time"
-// (ActorContextAskSpec.scala:148-170).
+// (ActorContextAskSpec.scala:148-170). Upstream asks with 10 ms. The timer starts
+// before the question is made and named (AskPattern.scala:161, 178-183), so an
+// asker that loses its processor for that long gets the type `unknown` (#3284).
+// The longer timeout leaves it time to name the question.
 #[test]
 fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
   let kit = ActorTestKit::new("ActorContextAskSpec");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_millis(200));
   let target = kit.spawn(Behaviors::ignore::<String>());
   let target_path = target.path().to_string();
   let probe = kit.create_test_probe::<String>();
@@ -212,7 +216,7 @@ fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
   let snitch = Behaviors::setup(move |context: &mut dyn ActorContext<String>| {
     context.ask(
       &target,
-      Duration::from_millis(10),
+      timeout,
       |_reply_to: ActorRef<String>| "bar".to_owned(),
       |res: Result<String, Arc<dyn Error + Send + Sync>>| match res {
         | Ok(m) => m,
@@ -233,7 +237,8 @@ fn actor_context_ask_must_timeout_if_recipient_does_not_reply_in_time() {
   assert!(msg.starts_with("Ask timed out on"), "unexpected timeout message: {msg}");
   assert!(msg.contains(&target_path), "timeout message must include target path {target_path}: {msg}");
   assert!(msg.contains("[alloc::string::String]") || msg.contains("String"), "must include message type: {msg}");
-  assert!(msg.contains("[10 ms]"), "timeout message must include [10 ms]: {msg}");
+  let millis = format!("[{} ms]", timeout.as_millis());
+  assert!(msg.contains(&millis), "timeout message must include {millis}: {msg}");
 }
 
 // The Scala DSL ActorContext must "receive replies in same order as sent"
