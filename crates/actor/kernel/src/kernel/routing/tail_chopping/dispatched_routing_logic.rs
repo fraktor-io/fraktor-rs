@@ -46,7 +46,7 @@ impl RoutingLogic for DispatchedTailChoppingRoutingLogic {
       return Routee::NoRoutee;
     }
     let (within, interval) = (self.logic.within(), self.logic.interval());
-    let routees = TailChoppingRoutees::new(routees.to_vec(), within, interval, Some(Arc::clone(&self.context)));
+    let routees = TailChoppingRoutees::new(routees, within, interval, Some(Arc::clone(&self.context)));
     Routee::Custom(Arc::from(Box::new(routees) as Box<dyn CustomRoutee>))
   }
 }

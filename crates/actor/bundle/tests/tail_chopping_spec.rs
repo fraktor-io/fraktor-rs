@@ -223,6 +223,47 @@ fn tail_chopping_pool_delivers_and_replies_immediately_when_first_routee_respond
   assert!(replies.lock().unwrap().is_empty());
 }
 
+// Every delivery asks each routee once, an interval apart, in an order of its
+// own (`TailChopping.scala:544-575`).
+#[test]
+fn tail_chopping_group_asks_every_routee_once_in_an_order_of_the_delivery() {
+  const ROUTEES: usize = 5;
+  let interval = Duration::from_millis(50);
+  let (mut system, clock, probe, _replies) = new_world("TailChoppingOrderSpec");
+  let hits: Vec<Arc<AtomicUsize>> = (0..ROUTEES).map(|_| Arc::default()).collect();
+  let paths = hits
+    .iter()
+    .map(|hits| {
+      let hits = hits.clone();
+      let silent = move || CountingResponder { hits: hits.clone(), reply_on_receive: false, reply_text: "never" };
+      system.actor_of(Props::new(silent)).path().to_string()
+    })
+    .collect();
+  let kind = GroupKind::TailChopping { within: Duration::from_secs(1), interval };
+  let group = system.actor_of(Props::empty().with_group_router(GroupRouterConfig::new(kind, paths)));
+  system.run_until_idle();
+
+  let mut orders = Vec::new();
+  for delivery in 1..=10 {
+    group.tell("work", probe.clone());
+    system.run_until_idle();
+    let mut order: Vec<usize> = Vec::new();
+    for asked in 1..=ROUTEES {
+      let new = (0..ROUTEES).filter(|&at| hits[at].load(Ordering::SeqCst) == delivery && !order.contains(&at));
+      let new: Vec<usize> = new.collect();
+      order.extend(new);
+      assert_eq!(order.len(), asked, "one more routee after each interval");
+      clock.advance(interval);
+      system.run_until_idle();
+    }
+    clock.advance(Duration::from_secs(1));
+    system.run_until_idle();
+    assert!(hits.iter().all(|hits| hits.load(Ordering::SeqCst) == delivery), "nobody is asked twice");
+    orders.push(order);
+  }
+  assert!(orders.iter().any(|order| order != &orders[0]), "the deliveries shuffle on their own");
+}
+
 #[test]
 fn tail_chopping_rejects_zero_interval_without_asking_routees() {
   let (mut system, _clock, probe, replies) = new_world("TailChoppingZeroIntervalSpec");

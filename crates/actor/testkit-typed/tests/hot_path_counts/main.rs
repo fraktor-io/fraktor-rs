@@ -23,4 +23,6 @@
 mod harness;
 mod lifecycle_test;
 mod message_test;
+mod repeating_task_test;
+mod routing_test;
 mod typed_message_test;

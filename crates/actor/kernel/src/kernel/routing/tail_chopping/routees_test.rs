@@ -16,7 +16,7 @@
 
 //! Unit tests for tail-chopping deliveries without a running actor system.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 use core::time::Duration;
 use std::sync::Mutex;
 
@@ -49,7 +49,7 @@ fn failure(answers: &Answers) -> Option<RouterDeliveryError> {
 }
 
 fn deliver(asker: &ActorRef, dead_letters: &ActorRef) {
-  let routees = TailChoppingRoutees::new(vec![Routee::NoRoutee], WITHIN, Duration::from_millis(100), None);
+  let routees = TailChoppingRoutees::new(&[Routee::NoRoutee], WITHIN, Duration::from_millis(100), None);
   routees.deliver(Message::new("question"), asker.clone(), dead_letters);
 }
 

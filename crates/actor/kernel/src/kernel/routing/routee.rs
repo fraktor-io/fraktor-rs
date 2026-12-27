@@ -70,13 +70,17 @@ impl Routee {
     match self {
       | Self::ActorRef(actor_ref) => actor_ref.send_message(message, sender),
       | Self::ActorSelection(selection) => selection.send_message(message, sender),
-      | Self::Several(routees) => {
-        for routee in routees {
-          routee.send_with_dead_letters(message.clone(), sender.clone(), dead_letters);
-        }
-      },
+      | Self::Several(routees) => Self::send_to_all(routees, &message, &sender, dead_letters),
       | Self::Custom(routee) => routee.send_with_dead_letters(message, sender, dead_letters),
       | Self::NoRoutee => {},
+    }
+  }
+
+  /// Delivers a clone of `message` to each of `routees` in order, as
+  /// `SeveralRoutees.send` does.
+  pub(crate) fn send_to_all(routees: &[Self], message: &Message, sender: &ActorRef, dead_letters: &ActorRef) {
+    for routee in routees {
+      routee.send_with_dead_letters(message.clone(), sender.clone(), dead_letters);
     }
   }
 }
