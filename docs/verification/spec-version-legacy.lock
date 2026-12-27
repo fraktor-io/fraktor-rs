@@ -411,7 +411,6 @@ crates/persistence/port/specs/interface/persistence_snapshot_port_contract.qnt
 crates/persistence/port/specs/interface/persistence_state_error_contract.qnt
 crates/persistence/port/specs/interface/persistence_state_port_contract.qnt
 crates/persistence/typed/specs/interface/persistence_typed_effector_contract.qnt
-crates/persistence/typed/specs/interface/persistence_typed_effector_signals_contract.qnt
 crates/persistence/typed/specs/interface/persistence_typed_effector_stash_contract.qnt
 crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt
 crates/remote/kernel/specs/boundary/actor_ref_resolve_caches_boundary.qnt

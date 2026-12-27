@@ -1,6 +1,6 @@
 {
   "spec": "crates/persistence/typed/specs/interface/persistence_typed_effector_signals_contract.qnt",
-  "main": "persistence_typed_effector_signals_steps",
+  "main": "persistence_typed_effector_signals_contract",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 60,
