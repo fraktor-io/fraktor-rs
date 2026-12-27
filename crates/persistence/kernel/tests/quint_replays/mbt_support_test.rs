@@ -280,6 +280,23 @@ where
   }
 }
 
+/// Checks the first divergence of each broken run declared directly in the spec.
+pub(crate) fn assert_rejects_run_mutants<D>(spec: &str, cases: &[(&str, &str)], driver: impl Fn() -> D)
+where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+  <D as Driver>::State: Serialize + DeserializeOwned,
+{
+  assert!(!cases.is_empty(), "no negative control run to reject");
+  let mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE");
+  for (run, difference) in cases {
+    let result = match mode {
+      | ReplayMode::Cache => replay_cached_entry(cache_prefix_for(spec), run, driver()),
+      | ReplayMode::Live => replay(spec, run, driver()),
+    };
+    assert_eq!(result, Err(format!("{run} {difference}")), "{run}");
+  }
+}
+
 /// Asserts that each mutant breaks its invariant term and that the production code rejects its run,
 /// using `FRAKTOR_MBT_MODE` (`cache` or `live`).
 pub(crate) fn assert_rejects_mutants<D>(spec: &str, mutants: &[Mutant<'_>], driver: impl Fn() -> D)

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/domain/specs/interface/persistence_domain_judgments_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/persistence_domain_judgments_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-persistence-domain",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "test": "persistence_domain_judgments_mbt_test::persistence_domain_judgments_rejects_broken_runs",
+  "job": "quint",
+  "step": "Persistence kernel MBT"
+}
