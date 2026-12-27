@@ -194,7 +194,7 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     step:   "Tokio adaptor MBT",
-    args:   &["-p", "fraktor-actor-adaptor-tokio", "--test", "tokio_tick_driver_mbt_test"],
+    args:   &["-p", "fraktor-actor-adaptor-tokio", "--lib", "--test", "tokio_tick_driver_mbt_test"],
     filter: None,
   },
   Suite {

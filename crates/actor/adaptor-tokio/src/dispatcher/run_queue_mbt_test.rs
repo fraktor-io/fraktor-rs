@@ -537,6 +537,7 @@ fn replay(mode: ReplayMode, step: &str, flaw: Flaw) -> Result<(), String> {
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
 fn tokio_dispatcher_follows_its_model() {
   for step in ["step", "openStep"] {
     if let Err(divergence) = replay(walks(), step, Flaw::None) {
@@ -546,6 +547,7 @@ fn tokio_dispatcher_follows_its_model() {
 }
 
 #[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn a_broken_tokio_dispatcher_leaves_the_model() {
   for (flaw, divergence) in [
     (Flaw::SettlesBlindly, "settle: worker 1: expected Looking, got Resting"),
@@ -557,6 +559,7 @@ fn a_broken_tokio_dispatcher_leaves_the_model() {
 }
 
 #[test]
+#[ignore = "cached quint-connect MBT negative control (runs via xtask replay-pool)"]
 fn tokio_dispatcher_leaves_broken_models() {
   for (step, divergence) in [
     ("settleBlindlyStep", "mutantSettleBlindly: worker 1: expected Resting, got Looking"),

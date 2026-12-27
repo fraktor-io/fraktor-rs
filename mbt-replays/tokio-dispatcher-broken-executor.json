@@ -12,7 +12,7 @@
   "mode": "quint-connect",
   "package": "fraktor-actor-adaptor-tokio",
   "target": "fraktor_actor_adaptor_tokio",
-  "job": "check",
-  "step": "cargo test",
+  "job": "quint",
+  "step": "Tokio adaptor MBT",
   "test": "dispatcher::run_queue::tests::run_queue_mbt_test::a_broken_tokio_dispatcher_leaves_the_model"
 }
