@@ -24,6 +24,8 @@ mod support {
 
 use std::{
   cell::RefCell,
+  io::{Read, Write},
+  net::{TcpListener, TcpStream},
   rc::Rc,
   sync::{mpsc, Arc, Mutex},
   thread,
@@ -76,22 +78,24 @@ struct Record {
 
 struct RecordingTcpPort {
   record: Arc<Mutex<Record>>,
-  notify: Option<mpsc::Sender<thread::ThreadId>>,
+  writes: mpsc::Sender<Vec<u8>>,
+  closed: Option<mpsc::Sender<thread::ThreadId>>,
 }
 
 impl TcpConnectionPort for RecordingTcpPort {
   fn write(&mut self, bytes: Vec<u8>) -> Result<(), PortIoError> {
     let mut record = self.record.lock().unwrap();
     assert_eq!(record.writes.len(), record.acknowledged, "one write at a time");
-    record.writes.push(bytes);
-    if let Some(sender) = &self.notify {
-      sender.send(thread::current().id()).unwrap();
-    }
+    record.writes.push(bytes.clone());
+    self.writes.send(bytes).unwrap();
     Ok(())
   }
 
   fn close(&mut self, command: TcpCloseCommand) {
     self.record.lock().unwrap().closes.push(command);
+    if let Some(notify) = self.closed.take() {
+      notify.send(thread::current().id()).unwrap();
+    }
   }
 
   fn resume_reading(&mut self) {}
@@ -104,6 +108,26 @@ impl TcpConnectionPort for RecordingTcpPort {
     }
     Some(event)
   }
+}
+
+// The connection owns the socket. Only its thread may acknowledge a write, including an empty one.
+fn transport(ack: impl Fn(TcpConnectionEvent) + Send + 'static) -> mpsc::Sender<Vec<u8>> {
+  let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+  let mut socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+  let (mut peer, _) = listener.accept().unwrap();
+  socket.set_write_timeout(Some(TestTime::dilated(Duration::from_secs(5)))).unwrap();
+  peer.set_read_timeout(Some(TestTime::dilated(Duration::from_secs(5)))).unwrap();
+  let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+  thread::spawn(move || {
+    for bytes in receiver {
+      socket.write_all(&bytes).unwrap();
+      let mut received = vec![0; bytes.len()];
+      peer.read_exact(&mut received).unwrap();
+      assert_eq!(received, bytes);
+      ack(TcpConnectionEvent::WriteAck);
+    }
+  });
+  sender
 }
 
 struct Endpoint;
@@ -145,6 +169,8 @@ struct Observation {
   bytes_pushed: usize,
   close_phase: ClosePhase,
   phase: WritePhase,
+  demand: bool,
+  probes: usize,
 }
 
 struct Harness {
@@ -153,6 +179,8 @@ struct Harness {
   record: Arc<Mutex<Record>>,
   sent: Vec<u8>,
   finished: bool,
+  acknowledgements: mpsc::Receiver<TcpConnectionEvent>,
+  demand: bool,
 }
 
 impl Harness {
@@ -171,20 +199,37 @@ impl Harness {
     graph.init();
     graph.execute(100);
     let record = Arc::new(Mutex::new(Record::default()));
-    handle.connect(Box::new(RecordingTcpPort { record: record.clone(), notify: None }));
+    let (sender, acknowledgements) = mpsc::channel();
+    let writes = transport(move |event| drop(sender.send(event)));
+    handle.connect(Box::new(RecordingTcpPort { record: record.clone(), writes, closed: None }));
     assert_eq!(graph.run_async_inputs(1, 100), 1);
-    Self { graph, handle, record, sent: Vec::new(), finished: false }
+    let demand = graph.with_stage_context(0, |cx| cx.is_available_out(OUT)).unwrap();
+    Self { graph, handle, record, sent: Vec::new(), finished: false, acknowledgements, demand }
   }
 
   fn push(&mut self) {
-    let byte = u8::try_from(self.sent.len()).unwrap();
-    self.sent.push(byte);
-    self.graph.with_stage_context(0, |cx| cx.push(OUT, ByteString::from(vec![byte])).unwrap()).unwrap();
+    self.push_bytes(1);
+  }
+
+  fn push_bytes(&mut self, count: usize) {
+    let bytes: Vec<_> = (self.sent.len()..self.sent.len() + count).map(|i| u8::try_from(i).unwrap()).collect();
+    self.sent.extend_from_slice(&bytes);
+    self.graph.with_stage_context(0, |cx| cx.push(OUT, ByteString::from(bytes)).unwrap()).unwrap();
     self.graph.execute(100);
+    self.refresh_demand();
+  }
+
+  fn refresh_demand(&mut self) {
+    self.demand = !self.finished && self.graph.with_stage_context(0, |cx| cx.is_available_out(OUT)).unwrap();
   }
 
   fn deliver(&mut self) {
+    assert!(self.graph.async_inputs().is_empty(), "a probe cannot acknowledge itself");
+    let event = self.acknowledgements.recv_timeout(TestTime::dilated(Duration::from_secs(5))).unwrap();
+    self.record.lock().unwrap().event = Some(event);
+    self.handle.poll_events();
     assert_eq!(self.graph.run_async_inputs(1, 100), 1);
+    self.refresh_demand();
   }
 
   fn observe(&self) -> Observation {
@@ -193,11 +238,10 @@ impl Harness {
     assert!(self.sent.starts_with(&wire));
     let bytes_written: usize = record.writes[..record.acknowledged].iter().map(Vec::len).sum();
     let in_flight = wire.len() - bytes_written;
-    let phase = match (self.graph.async_inputs().len(), in_flight) {
-      | (0, 0) => WritePhase::Idle,
-      | (1, 0) => WritePhase::Delaying,
-      | (0, _) => WritePhase::Writing,
-      | other => panic!("unexpected probes and unacknowledged bytes: {other:?}"),
+    let phase = match record.writes.get(record.acknowledged) {
+      | None => WritePhase::Idle,
+      | Some(bytes) if bytes.is_empty() => WritePhase::Delaying,
+      | Some(_) => WritePhase::Writing,
     };
     let close_phase = match record.closes.as_slice() {
       | [] if self.finished => ClosePhase::ClosePending,
@@ -212,6 +256,8 @@ impl Harness {
       bytes_pushed: self.sent.len(),
       close_phase,
       phase,
+      demand: self.demand,
+      probes: record.writes.iter().filter(|v| v.is_empty()).count(),
     }
   }
 }
@@ -272,14 +318,11 @@ impl ReplayDriver for TcpDriver {
     let h = self.harness.as_mut().unwrap();
     match step.action_taken() {
       | "PushByte" => h.push(),
-      | "WriteDelayAck" => h.deliver(),
-      | "WriteAck" => {
-        h.record.lock().unwrap().event = Some(TcpConnectionEvent::WriteAck);
-        h.handle.poll_events();
-        h.deliver();
-      },
+      | "PushFull" => h.push_bytes(3),
+      | "WriteDelayAck" | "WriteAck" => h.deliver(),
       | "UpstreamFinish" => {
         h.finished = true;
+        h.demand = false;
         h.graph.with_stage_context(0, |cx| cx.complete(OUT)).unwrap();
         h.graph.execute(100);
       },
@@ -347,6 +390,8 @@ fn tcp_coalesce_writes_replays_all_runs() {
     ("disabledFlushesImmediatelyTest", 5),
     ("upstreamFinishDuringDelayDrainsBeforeCloseTest", 5),
     ("writeAckRearmsDelayTest", 7),
+    ("fullFirstWriteWaitsTest", 4),
+    ("queuedFullWriteSkipsProbeTest", 6),
   ] {
     assert_eq!(replay(run), Ok(states), "{run}");
   }
@@ -356,6 +401,8 @@ fn tcp_coalesce_writes_replays_all_runs() {
 #[ignore = "MBT negative controls: requires Quint or the trace cache"]
 fn tcp_coalesce_writes_rejects_mutants() {
   for (run, difference) in [
+    ("mutantBypassFullProbeTest", "step 1 PushFull.buffered: expected 0, got 3"),
+    ("mutantLocalProbeTest", "step 1 PushByte.probes: expected 0, got 1"),
     ("mutantSkipIdleFlushTest", "step 2 WriteDelayAck.buffered: expected 1, got 0"),
     ("mutantIgnoreCountdownLimitTest", "step 3 WriteDelayAck.buffered: expected 2, got 0"),
     (
@@ -368,17 +415,32 @@ fn tcp_coalesce_writes_rejects_mutants() {
 }
 
 #[test]
+fn first_full_or_oversized_write_holds_demand_through_both_transport_writes() {
+  for count in [3, 4] {
+    let mut h = Harness::new(TcpConnectionStage::outbound().with_write_buffer_size(3));
+    h.push_bytes(count);
+    assert!(!h.demand);
+    assert_eq!(h.record.lock().unwrap().writes, [Vec::<u8>::new()]);
+    h.deliver();
+    assert!(!h.demand);
+    assert_eq!(h.record.lock().unwrap().writes, [Vec::new(), h.sent.clone()]);
+    h.deliver();
+    assert!(h.demand);
+  }
+}
+
+#[test]
 fn default_coalesces_consecutive_pushes() {
   let stage = TcpConnectionStage::outbound();
   assert_eq!(stage.coalesce_writes(), 10);
   let mut h = Harness::new(stage);
   h.push();
   h.push();
-  assert!(h.record.lock().unwrap().writes.is_empty());
+  assert_eq!(h.record.lock().unwrap().writes, [Vec::<u8>::new()]);
   h.deliver();
-  assert!(h.record.lock().unwrap().writes.is_empty());
+  assert_eq!(h.record.lock().unwrap().writes, [Vec::<u8>::new(), Vec::new()]);
   h.deliver();
-  assert_eq!(h.record.lock().unwrap().writes, [vec![0, 1]]);
+  assert_eq!(h.record.lock().unwrap().writes, [vec![], vec![], vec![0, 1]]);
 }
 
 #[test]
@@ -402,10 +464,20 @@ fn dispatcher_flushes_a_finished_source_without_manual_turns() {
     .unwrap();
   let record = Arc::new(Mutex::new(Record::default()));
   let (sender, receiver) = mpsc::channel();
-  handle.connect(Box::new(RecordingTcpPort { record: record.clone(), notify: Some(sender) }));
+  let stage = handle.clone();
+  let events = record.clone();
+  let writes = transport(move |event| {
+    events.lock().unwrap().event = Some(event);
+    stage.poll_events();
+  });
+  handle.connect(Box::new(RecordingTcpPort { record: record.clone(), writes, closed: Some(sender) }));
   let writer = receiver.recv_timeout(TestTime::dilated(Duration::from_secs(5))).unwrap();
   assert_ne!(writer, thread::current().id());
-  assert_eq!(record.lock().unwrap().writes, [vec![1, 2]]);
+  let completed = record.lock().unwrap();
+  assert_eq!(completed.writes, [vec![], vec![], vec![1, 2]]);
+  assert_eq!(completed.acknowledged, 3);
+  assert_eq!(completed.closes, [TcpCloseCommand::ConfirmedClose]);
+  drop(completed);
   system.terminate();
 }
 
@@ -418,7 +490,7 @@ fn two_round_budget_expires_while_bytes_keep_arriving_below_capacity() {
   h.push();
   assert_eq!(h.observe().phase, WritePhase::Delaying);
   h.deliver();
-  assert_eq!(h.record.lock().unwrap().writes, [vec![0, 1, 2]]);
+  assert_eq!(h.record.lock().unwrap().writes, [vec![], vec![], vec![0, 1, 2]]);
   assert_eq!(h.observe().phase, WritePhase::Writing);
 }
 
@@ -432,7 +504,7 @@ fn upstream_failure_discards_a_queued_probe_and_aborts_once() {
   assert_eq!(h.graph.run_async_inputs(1, 100), 0);
   h.graph.finish();
   let record = h.record.lock().unwrap();
-  assert!(record.writes.is_empty());
+  assert_eq!(record.writes, [Vec::<u8>::new()]);
   assert_eq!(record.closes, [TcpCloseCommand::Abort]);
 }
 
@@ -443,12 +515,12 @@ fn terminal_transport_events_discard_a_queued_probe() {
     h.record.lock().unwrap().event = Some(event);
     h.handle.poll_events();
     h.push();
-    assert_eq!(h.graph.async_inputs().len(), 2);
-    h.deliver();
+    assert_eq!(h.graph.async_inputs().len(), 1);
+    assert_eq!(h.graph.run_async_inputs(1, 100), 1);
     assert_eq!(h.graph.run_async_inputs(1, 100), 0);
     h.graph.finish();
     let record = h.record.lock().unwrap();
-    assert!(record.writes.is_empty());
+    assert_eq!(record.writes, [Vec::<u8>::new()]);
     assert!(record.closes.is_empty());
   }
 }

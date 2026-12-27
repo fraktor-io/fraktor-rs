@@ -7453,7 +7453,7 @@ pub fn fraktor_stream_kernel_domain::port::PortState::push_out(self) -> Result<P
 pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::book(&mut self, booked: Option<u32>) -> Option<u32>	stream-timer-numbers
 pub fn fraktor_stream_kernel_domain::substream::TimerNumbers::release(&mut self, number: u32)	stream-timer-numbers
 pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::clear(&mut self)	stream-tcp-coalesce-writes
-pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_push(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
+pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_push(&mut self, before: usize, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy::on_write_delay_ack(&mut self, buffered_len: usize) -> TcpWriteAction	stream-tcp-coalesce-writes
 pub fn fraktor_stream_port::BlockingByteSinkPort::close(&mut self) -> Result<(), PortIoError>	stream-converter-sink

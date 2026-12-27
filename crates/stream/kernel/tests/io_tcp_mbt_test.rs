@@ -209,7 +209,9 @@ struct Harness {
 
 impl Harness {
   fn new(half_close: bool) -> Self {
-    let stage = TcpConnectionStage::outbound().with_half_close(half_close).with_write_buffer_size(2);
+    // The close and read-demand contracts drive payload acknowledgements only.
+    let stage =
+      TcpConnectionStage::outbound().with_half_close(half_close).with_write_buffer_size(2).with_coalesce_writes(0);
     let attrs = Attributes::none();
     let env = MaterializationEnv::empty();
     let create_cx = CreateContext::new(&attrs, &env);
@@ -236,8 +238,6 @@ impl Harness {
   }
 
   fn drain(&mut self) {
-    // Deliver pending upstream pushes before draining the probes they schedule.
-    self.graph.execute(100);
     self.graph.run_async_inputs(32, 100);
     self.graph.execute(100);
     assert!(!self.graph.is_suspended());

@@ -496,7 +496,8 @@ impl TcpConnectionPort for Socket {
 
 fn connected(socket: Socket) -> Line<ByteString> {
   let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
-  let stage = TcpConnectionStage::outbound().with_write_buffer_size(4);
+  // Measure the allocation of the payload handoff alone.
+  let stage = TcpConnectionStage::outbound().with_write_buffer_size(4).with_coalesce_writes(0);
   let (logic, handle) =
     stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attributes, &env)).expect("a stage");
   let mut line = Line::new(logic);

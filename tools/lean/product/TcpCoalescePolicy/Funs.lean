@@ -39,7 +39,7 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.new
     }
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::flush]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 136:2-142:3 -/
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 137:2-143:3 -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.flush
   (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) :
   Result (tcp.tcp_write_action.TcpWriteAction ×
@@ -56,17 +56,17 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.flush
     })
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::start_batch]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 125:2-134:3 -/
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 126:2-135:3 -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.start_batch
-  (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (buffered_len : Std.Usize)
-  :
+  (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (before : Std.Usize)
+  (buffered_len : Std.Usize) :
   Result (tcp.tcp_write_action.TcpWriteAction ×
     tcp.tcp_coalesce_policy.TcpCoalescePolicy)
   := do
   if self.coalesce_writes = 0#u32
   then tcp.tcp_coalesce_policy.TcpCoalescePolicy.flush self
   else
-    if buffered_len >= self.write_buffer_size
+    if before >= self.write_buffer_size
     then tcp.tcp_coalesce_policy.TcpCoalescePolicy.flush self
     else
       ok (tcp.tcp_write_action.TcpWriteAction.ScheduleDelay,
@@ -80,20 +80,22 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.start_batch
         })
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::on_push]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 86:2-91:3
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 87:2-92:3
     Visibility: public -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.on_push
-  (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (buffered_len : Std.Usize)
-  :
+  (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (before : Std.Usize)
+  (buffered_len : Std.Usize) :
   Result (tcp.tcp_write_action.TcpWriteAction ×
     tcp.tcp_coalesce_policy.TcpCoalescePolicy)
   := do
   if self.write_in_progress
   then ok (tcp.tcp_write_action.TcpWriteAction.BufferOnly, self)
-  else tcp.tcp_coalesce_policy.TcpCoalescePolicy.start_batch self buffered_len
+  else
+    tcp.tcp_coalesce_policy.TcpCoalescePolicy.start_batch self before
+      buffered_len
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::on_write_delay_ack]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 95:2-105:3
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 96:2-106:3
     Visibility: public -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.on_write_delay_ack
   (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (buffered_len : Std.Usize)
@@ -123,7 +125,7 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.on_write_delay_ack
   else ok (tcp.tcp_write_action.TcpWriteAction.BufferOnly, self)
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::clear]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 121:2-123:3
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 122:2-124:3
     Visibility: public -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.clear
   (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) :
@@ -133,7 +135,7 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.clear
     self.write_buffer_size
 
 /-- [fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::{fraktor_stream_kernel_domain::tcp::tcp_coalesce_policy::TcpCoalescePolicy}::on_write_ack]:
-    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 109:2-118:3
+    Source: 'crates/stream/kernel-domain/src/tcp/tcp_coalesce_policy.rs', lines 110:2-119:3
     Visibility: public -/
 def tcp.tcp_coalesce_policy.TcpCoalescePolicy.on_write_ack
   (self : tcp.tcp_coalesce_policy.TcpCoalescePolicy) (buffered_len : Std.Usize)
@@ -152,6 +154,7 @@ def tcp.tcp_coalesce_policy.TcpCoalescePolicy.on_write_ack
         ok (tcp.tcp_write_action.TcpWriteAction.MarkIdle, self1)
       else
         tcp.tcp_coalesce_policy.TcpCoalescePolicy.start_batch self buffered_len
+          buffered_len
   else ok (tcp.tcp_write_action.TcpWriteAction.BufferOnly, self)
 
 end fraktor_stream_kernel_domain

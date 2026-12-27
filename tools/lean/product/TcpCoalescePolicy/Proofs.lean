@@ -24,28 +24,28 @@ theorem starts_idle (rounds : U32) (limit : Usize) :
   rfl
 
 /-- TcpStages.scala:474-475. A push cannot replace an outstanding operation. -/
-theorem on_push_in_progress_buffers_only (p : Policy) (n : Usize) (busy : p.write_in_progress = true) :
-    p.on_push n = ok (.BufferOnly, p) := by
+theorem on_push_in_progress_buffers_only (p : Policy) (before n : Usize) (busy : p.write_in_progress = true) :
+    p.on_push before n = ok (.BufferOnly, p) := by
   simp [TcpCoalescePolicy.on_push, busy]
 
 /-- TcpStages.scala:476-478 and reference.conf:143-144. -/
-theorem on_push_disabled_flushes_immediately (p : Policy) (n : Usize)
+theorem on_push_disabled_flushes_immediately (p : Policy) (before n : Usize)
     (idle : p.write_in_progress = false) (off : p.coalesce_writes = 0#u32) :
-    Sent (p.on_push n) := by
+    Sent (p.on_push before n) := by
   simp [TcpCoalescePolicy.on_push, idle, TcpCoalescePolicy.start_batch, off, Sent, TcpCoalescePolicy.flush]
 
-/-- reference.conf:127-130. A full batch needs no further input. -/
-theorem on_push_at_capacity_flushes_immediately (p : Policy) (n : Usize)
-    (idle : p.write_in_progress = false) (full : n ≥ p.write_buffer_size) :
-    Sent (p.on_push n) := by
+/-- TcpStages.scala:476-478. Capacity is tested before appending the new element. -/
+theorem already_full_before_push_flushes (p : Policy) (before n : Usize)
+    (idle : p.write_in_progress = false) (full : before ≥ p.write_buffer_size) :
+    Sent (p.on_push before n) := by
   unfold TcpCoalescePolicy.on_push TcpCoalescePolicy.start_batch
   split_ifs <;> simp_all [Sent, TcpCoalescePolicy.flush]
 
-/-- TcpStages.scala:479-483. A small first write probes with the full budget. -/
-theorem small_push_starts_probe (p : Policy) (n : Usize)
+/-- TcpStages.scala:474-485. Even a first element larger than the threshold starts with an empty write. -/
+theorem push_with_room_before_append_probes (p : Policy) (before n : Usize)
     (idle : p.write_in_progress = false) (enabled : p.coalesce_writes ≠ 0#u32)
-    (room : n < p.write_buffer_size) :
-    ∃ q, p.on_push n = ok (.ScheduleDelay, q) ∧ q.delay_pending = true ∧
+    (room : before < p.write_buffer_size) :
+    ∃ q, p.on_push before n = ok (.ScheduleDelay, q) ∧ q.delay_pending = true ∧
       q.write_in_progress = true ∧ q.previous_buffer_len = n ∧ q.delay_countdown = p.coalesce_writes := by
   simp [TcpCoalescePolicy.on_push, idle, TcpCoalescePolicy.start_batch, enabled, not_le.mpr room]
 
@@ -56,6 +56,18 @@ theorem on_write_delay_ack_flushes_on_idle_or_exhausted_or_full (p : Policy) (n 
     Sent (p.on_write_delay_ack n) := by
   unfold TcpCoalescePolicy.on_write_delay_ack
   split_ifs <;> simp_all [Sent, TcpCoalescePolicy.flush]
+
+/-- TcpStages.scala:347-350,362-371,479-485. For every first element the probe precedes
+the payload, even if the element fills or exceeds the threshold. An unchanged batch flushes
+on the first transport acknowledgement. -/
+theorem first_write_waits_for_transport (p : Policy) (n : Usize) (idle : p.write_in_progress = false)
+    (enabled : p.coalesce_writes ≠ 0#u32) (limit : 0#usize < p.write_buffer_size) :
+    ∃ q, p.on_push 0#usize n = ok (.ScheduleDelay, q) ∧ q.write_in_progress = true ∧
+      q.delay_pending = true ∧ Sent (q.on_write_delay_ack n) := by
+  obtain ⟨q, probe, pending, busy, length, _⟩ :=
+    push_with_room_before_append_probes p 0#usize n idle enabled limit
+  exact ⟨q, probe, busy, pending, on_write_delay_ack_flushes_on_idle_or_exhausted_or_full
+    q n pending (.inr (.inl length.symm))⟩
 
 /-- TcpStages.scala:362-371. A probe only applies to a waiting batch. -/
 theorem stale_delay_ack_ignored (p : Policy) (n : Usize) (inactive : p.delay_pending = false) :

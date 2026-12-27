@@ -36,7 +36,7 @@ use crate::kernel::{
   io::port_call,
   operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
-  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
 };
 
@@ -116,7 +116,6 @@ struct TcpConnectionCore {
   coalesce: TcpCoalescePolicy,
   connection: Option<Box<dyn TcpConnectionPort>>,
   write_buffer: Vec<u8>,
-  delay_callback: Option<AsyncCallback<TcpStageSignal>>,
   close_pending: bool,
   terminal: bool,
   outcome: ConnectOutcomeSlot,
@@ -140,11 +139,6 @@ impl TcpConnectionCore {
         if self.connection.is_none() {
           self.fail_stage(cx, StreamError::from_error(error.clone()));
         }
-        Ok(())
-      },
-      | TcpStageSignal::WriteDelayAck => {
-        let action = self.coalesce.on_write_delay_ack(self.write_buffer.len());
-        self.apply_write_action(cx, action);
         Ok(())
       },
       | TcpStageSignal::PollEvents => self.poll_connection_events(cx),
@@ -225,10 +219,11 @@ impl TcpConnectionCore {
     if self.terminal || self.connection.is_none() {
       return Ok(());
     }
+    let before = self.write_buffer.len();
     for fragment in elem.as_non_empty_byte_slices() {
       self.write_buffer.extend_from_slice(fragment);
     }
-    let action = self.coalesce.on_push(self.write_buffer.len());
+    let action = self.coalesce.on_push(before, self.write_buffer.len());
     self.apply_write_action(cx, action);
     if !self.terminal
       && self.write_buffer.len() < self.coalesce.write_buffer_size()
@@ -241,6 +236,13 @@ impl TcpConnectionCore {
   }
 
   fn on_write_ack(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    // The port acknowledges one outstanding command at a time. Only a payload
+    // acknowledgement restores demand and permits a deferred close (TcpStages.scala:362-388).
+    if self.coalesce.is_delay_pending() {
+      let action = self.coalesce.on_write_delay_ack(self.write_buffer.len());
+      self.apply_write_action(cx, action);
+      return Ok(());
+    }
     let action = self.coalesce.on_write_ack(self.write_buffer.len());
     if action == TcpWriteAction::BufferOnly {
       return Ok(());
@@ -257,19 +259,11 @@ impl TcpConnectionCore {
   }
 
   fn apply_write_action(&mut self, cx: &mut StageContext<'_>, action: TcpWriteAction) {
-    match action {
-      | TcpWriteAction::BufferOnly | TcpWriteAction::MarkIdle => {},
-      | TcpWriteAction::FlushNow => self.send_write_buffer(cx),
-      | TcpWriteAction::ScheduleDelay => {
-        if let Some(callback) = &self.delay_callback {
-          callback.invoke(TcpStageSignal::WriteDelayAck);
-        }
-      },
-    }
-  }
-
-  fn send_write_buffer(&mut self, cx: &mut StageContext<'_>) {
-    let bytes = take(&mut self.write_buffer);
+    let bytes = match action {
+      | TcpWriteAction::BufferOnly | TcpWriteAction::MarkIdle => return,
+      | TcpWriteAction::FlushNow => take(&mut self.write_buffer),
+      | TcpWriteAction::ScheduleDelay => Vec::new(),
+    };
     let outcome = match self.connection.as_mut() {
       | Some(conn) => port_call(|| conn.write(bytes)),
       | None => return,
@@ -326,7 +320,6 @@ impl TcpConnectionCore {
 
   fn clear_write_state(&mut self) {
     self.coalesce.clear();
-    self.delay_callback = None;
     self.write_buffer.clear();
     self.close_pending = false;
   }
@@ -431,7 +424,6 @@ impl FlowStage for TcpConnectionStage {
         coalesce: TcpCoalescePolicy::new(self.coalesce_writes, self.write_buffer_size),
         connection: None,
         write_buffer: Vec::new(),
-        delay_callback: None,
         close_pending: false,
         terminal: false,
         outcome: outcome.clone(),
@@ -441,10 +433,6 @@ impl FlowStage for TcpConnectionStage {
     let dispatch = core.clone();
     let callback =
       logic.async_callback(move |cx, signal: TcpStageSignal| dispatch.run(|state| state.handle_signal(cx, signal)));
-    core.run(|state| {
-      state.delay_callback = Some(callback.clone());
-      Ok(())
-    })?;
     let handle = TcpConnectionHandle::new(callback, outcome.clone());
     logic.set_pre_start(|cx| {
       cx.set_keep_going(true);
