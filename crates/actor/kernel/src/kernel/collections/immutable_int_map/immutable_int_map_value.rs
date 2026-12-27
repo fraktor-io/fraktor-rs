@@ -35,29 +35,30 @@ use core::fmt;
 /// cannot be told apart from an absent key; use
 /// [`contains`](Self::contains) when the difference matters.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct ImmutableIntMap {
+pub(crate) struct ImmutableIntMap {
   entries: Vec<[i32; 2]>,
 }
 
 impl ImmutableIntMap {
   /// Creates an empty map.
-  pub fn empty() -> Self {
+  pub(crate) fn empty() -> Self {
     Self { entries: Vec::new() }
   }
 
   /// Returns the number of entries in the map.
-  pub fn size(&self) -> usize {
+  pub(crate) fn size(&self) -> usize {
     self.entries.len()
   }
 
   /// Returns `true` when the map has no entries.
-  pub fn is_empty(&self) -> bool {
+  #[expect(dead_code, reason = "nothing in the kernel or its tests asks this yet (#1203)")]
+  pub(crate) fn is_empty(&self) -> bool {
     self.entries.is_empty()
   }
 
   /// Returns the value stored for `key`, or `i32::MIN` when the key is not
   /// present. Worst case `O(log n)`, allocation free.
-  pub fn get(&self, key: i32) -> i32 {
+  pub(crate) fn get(&self, key: i32) -> i32 {
     match self.entries.binary_search_by_key(&key, |entry| entry[0]) {
       | Ok(index) => self.entries[index][1],
       | Err(_) => i32::MIN,
@@ -65,13 +66,13 @@ impl ImmutableIntMap {
   }
 
   /// Returns `true` when `key` is present. Worst case `O(log n)`.
-  pub fn contains(&self, key: i32) -> bool {
+  pub(crate) fn contains(&self, key: i32) -> bool {
     self.entries.binary_search_by_key(&key, |entry| entry[0]).is_ok()
   }
 
   /// Returns a new map with `key` associated to `value`, replacing the old
   /// value when the key was already present. Worst case `O(n)`.
-  pub fn updated(&self, key: i32, value: i32) -> Self {
+  pub(crate) fn updated(&self, key: i32, value: i32) -> Self {
     match self.entries.binary_search_by_key(&key, |entry| entry[0]) {
       | Ok(index) => {
         let mut entries = self.entries.clone();
@@ -92,7 +93,7 @@ impl ImmutableIntMap {
   /// The original takes the value by name, so it is not evaluated when the
   /// key is present. This port takes it by value; the difference is only
   /// observable through side effects of computing the value.
-  pub fn update_if_absent(&self, key: i32, value: i32) -> Self {
+  pub(crate) fn update_if_absent(&self, key: i32, value: i32) -> Self {
     match self.entries.binary_search_by_key(&key, |entry| entry[0]) {
       | Ok(_) => self.clone(),
       | Err(index) => {
@@ -105,7 +106,7 @@ impl ImmutableIntMap {
 
   /// Returns a new map without `key`, and a map equal to this one when the
   /// key was not present. Worst case `O(n)`.
-  pub fn remove(&self, key: i32) -> Self {
+  pub(crate) fn remove(&self, key: i32) -> Self {
     match self.entries.binary_search_by_key(&key, |entry| entry[0]) {
       | Ok(index) => {
         let mut entries = self.entries.clone();
@@ -117,12 +118,12 @@ impl ImmutableIntMap {
   }
 
   /// Returns the keys of the map, in ascending order.
-  pub fn keys(&self) -> impl Iterator<Item = i32> + '_ {
+  pub(crate) fn keys(&self) -> impl Iterator<Item = i32> + '_ {
     self.entries.iter().map(|entry| entry[0])
   }
 
   /// Returns the `(key, value)` pairs of the map, in ascending key order.
-  pub fn iter(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
+  pub(crate) fn iter(&self) -> impl Iterator<Item = (i32, i32)> + '_ {
     self.entries.iter().map(|entry| (entry[0], entry[1]))
   }
 }

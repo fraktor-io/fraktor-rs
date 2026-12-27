@@ -154,9 +154,6 @@ pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::
 pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::PriorityBackingQueue::stable() -> Self	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::element(&self) -> &E	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::is_same_as(&self, other: &Self) -> bool	gap-collections
-pub const fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_first(&self) -> Option<NodeId>	gap-collections
-pub const fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_last(&self) -> Option<NodeId>	gap-collections
-pub const fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::is_empty(&self) -> bool	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::size(&self) -> i32	sketch-fastgeneral
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::size(&self) -> i32	sketch-general
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::new(seed: i32) -> Self	gap-collections
@@ -2573,7 +2570,6 @@ pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Boun
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError<E>	data-value
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError<E>	data-value
-pub enum fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedListError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyListError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyListError	data-value
@@ -4213,24 +4209,6 @@ pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainT
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::into_element(self) -> E	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::into_element(self) -> E	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::new(element: E) -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::append(&mut self, value: A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::backward_iter(&self) -> impl Iterator<Item = NodeId> + '_	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_next_or_else_insert(&mut self, node: NodeId, is_before: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_previous_or_else_insert(&mut self, node: NodeId, is_after: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::forward_iter(&self) -> impl Iterator<Item = NodeId> + '_	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get(&self, node: NodeId) -> Option<&A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_first_or_else_prepend(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_last_or_else_append(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_mut(&mut self, node: NodeId) -> Option<&mut A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_back(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_front(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::new() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::prepend(&mut self, value: A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::remove(&mut self, node: NodeId) -> Result<A, DoubleLinkedListError>	double-linked-list
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::contains(&self, value: &A) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::empty(dynamic_aging: bool) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::is_empty(&self) -> bool	gap-collections
@@ -4259,16 +4237,6 @@ pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySke
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::new(capacity: i32, settings: FrequencySketchSettings) -> Result<Self, FrequencySketchError>	sketch-general
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::with_hasher(capacity: i32, settings: FrequencySketchSettings, hasher: H) -> Result<Self, FrequencySketchError>	sketch-general
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher::hash(&self, value: &A) -> i32	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::contains(&self, key: i32) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::empty() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::get(&self, key: i32) -> i32	immutable-int-map
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::iter(&self) -> impl Iterator<Item = (i32, i32)> + '_	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::keys(&self) -> impl Iterator<Item = i32> + '_	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::remove(&self, key: i32) -> Self	immutable-int-map
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::size(&self) -> usize	immutable-int-map
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::update_if_absent(&self, key: i32, value: i32) -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::updated(&self, key: i32, value: i32) -> Self	immutable-int-map
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::clear(&self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::find_value<F>(&self, key: &K, mut f: F) -> Option<V> where F: FnMut(&V) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::for_each<F>(&self, mut f: F) where F: FnMut(&K, &V)	gap-collections
@@ -9057,7 +9025,6 @@ pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrai
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError::NothingToRemove	data-value
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::Full(E)	data-value
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::Refused(E)	data-value
-pub fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedListError::NodeNotInList	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyListError::OverallRecencyNotEnabled	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::reset_multiplier: f64	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::width_multiplier: i32	gap-collections
@@ -11743,10 +11710,8 @@ pub mod fraktor_actor_kernel::kernel::bytes::byte_iterator	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_string	namespace
 pub mod fraktor_actor_kernel::kernel::collections	namespace
 pub mod fraktor_actor_kernel::kernel::collections::bounded_blocking_queue	namespace
-pub mod fraktor_actor_kernel::kernel::collections::double_linked_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::frequency_list	namespace
 pub mod fraktor_actor_kernel::kernel::collections::frequency_sketch	namespace
-pub mod fraktor_actor_kernel::kernel::collections::immutable_int_map	namespace
 pub mod fraktor_actor_kernel::kernel::collections::index	namespace
 pub mod fraktor_actor_kernel::kernel::collections::message_buffer	namespace
 pub mod fraktor_actor_kernel::kernel::collections::recency_list	namespace
@@ -12326,8 +12291,6 @@ pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Bo
 pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator<'a, E, B>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::PriorityBackingQueue<E>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged<E>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList<A>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::double_linked_list::NodeId	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList<A>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch<A: ?Sized, H = StringHashCode>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings	gap-collections
@@ -12335,7 +12298,6 @@ pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::Frequenc
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHashCode	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	message-buffer
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer

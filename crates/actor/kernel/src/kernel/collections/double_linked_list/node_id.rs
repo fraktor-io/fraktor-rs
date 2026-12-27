@@ -27,7 +27,7 @@
 /// that made it, so an id from one list never names a node of another list, and
 /// a list never reuses the id of a removed node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct NodeId {
+pub(crate) struct NodeId {
   list: u64,
   node: u64,
   slot: usize,

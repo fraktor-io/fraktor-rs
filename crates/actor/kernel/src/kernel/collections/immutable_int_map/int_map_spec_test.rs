@@ -33,9 +33,10 @@
 // operation mix is the original's `nextInt(3)`: 0 and 1 update, 2 removes.
 // The values are the codes of printable characters, as in the original.
 
+use alloc::{string::ToString, vec, vec::Vec};
 use std::collections::BTreeMap;
 
-use fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap;
+use super::ImmutableIntMap;
 
 use std::collections::hash_map::DefaultHasher;
 struct SplitMix64 {

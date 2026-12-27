@@ -20,7 +20,7 @@ use core::{error::Error, fmt};
 
 /// Why a [`DoubleLinkedList`](super::DoubleLinkedList) refused a call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DoubleLinkedListError {
+pub(crate) enum DoubleLinkedListError {
   /// The id names no node of this list: the node was removed, or the id came
   /// from another list. Pekko's list would follow the stale links of the node
   /// (`DoubleLinkedList.scala`).

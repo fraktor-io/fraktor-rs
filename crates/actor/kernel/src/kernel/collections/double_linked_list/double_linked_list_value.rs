@@ -70,7 +70,7 @@ static NEXT_LIST: IdAllocator = IdAllocator::new(0);
 /// A list numbers its nodes from zero and never reuses a number. An insertion
 /// that would need a 2^64th number panics instead of wrapping around and
 /// overwriting a live node.
-pub struct DoubleLinkedList<A> {
+pub(crate) struct DoubleLinkedList<A> {
   arena: NodeArena<A>,
   first: Option<NodeId>,
   last: Option<NodeId>,
@@ -191,7 +191,7 @@ impl<A> DoubleLinkedList<A> {
   /// Panics when 2^64 - 1 lists have already been created, so that two lists
   /// never share a number.
   #[must_use]
-  pub fn new() -> Self {
+  pub(crate) fn new() -> Self {
     #[cfg(target_has_atomic = "64")]
     let Ok(list) = NEXT_LIST.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |list| list.checked_add(1)) else {
       panic!("fewer than 2^64 lists are created: {}", u64::MAX);
@@ -203,31 +203,31 @@ impl<A> DoubleLinkedList<A> {
 
   /// Returns whether the list has no nodes.
   #[must_use]
-  pub const fn is_empty(&self) -> bool {
+  pub(crate) const fn is_empty(&self) -> bool {
     self.first.is_none()
   }
 
   /// Returns the first node, if any.
   #[must_use]
-  pub const fn get_first(&self) -> Option<NodeId> {
+  pub(crate) const fn get_first(&self) -> Option<NodeId> {
     self.first
   }
 
   /// Returns the last node, if any.
   #[must_use]
-  pub const fn get_last(&self) -> Option<NodeId> {
+  pub(crate) const fn get_last(&self) -> Option<NodeId> {
     self.last
   }
 
   /// Returns the value of `node`, or `None` when `node` is not in this list.
   #[must_use]
-  pub fn get(&self, node: NodeId) -> Option<&A> {
+  pub(crate) fn get(&self, node: NodeId) -> Option<&A> {
     self.arena.get(node).map(|entry| &entry.value)
   }
 
   /// Returns the value of `node` mutably, or `None` when `node` is not in this
   /// list.
-  pub fn get_mut(&mut self, node: NodeId) -> Option<&mut A> {
+  pub(crate) fn get_mut(&mut self, node: NodeId) -> Option<&mut A> {
     self.arena.get_mut(node).map(|entry| &mut entry.value)
   }
 
@@ -237,7 +237,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn get_previous(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
+  pub(crate) fn get_previous(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
     let entry = self.arena.get(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
     Ok(entry.previous.and_then(|slot| self.arena.slot_id(slot)))
   }
@@ -248,13 +248,13 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn get_next(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
+  pub(crate) fn get_next(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
     let entry = self.arena.get(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
     Ok(entry.next.and_then(|slot| self.arena.slot_id(slot)))
   }
 
   /// Inserts `value` at the front and returns its node.
-  pub fn prepend(&mut self, value: A) -> NodeId {
+  pub(crate) fn prepend(&mut self, value: A) -> NodeId {
     let (slot, id) = self.arena.allocate(value);
     let next = self.first.and_then(|first| self.arena.locate(first));
     self.insert_before(slot, next);
@@ -262,7 +262,7 @@ impl<A> DoubleLinkedList<A> {
   }
 
   /// Inserts `value` at the back and returns its node.
-  pub fn append(&mut self, value: A) -> NodeId {
+  pub(crate) fn append(&mut self, value: A) -> NodeId {
     let (slot, id) = self.arena.allocate(value);
     let previous = self.last.and_then(|last| self.arena.locate(last));
     self.insert_after(previous, slot);
@@ -275,7 +275,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn remove(&mut self, node: NodeId) -> Result<A, DoubleLinkedListError> {
+  pub(crate) fn remove(&mut self, node: NodeId) -> Result<A, DoubleLinkedListError> {
     let removed = self.arena.take(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
     self.detach_neighbors(removed.previous, removed.next);
     if self.is_empty() {
@@ -291,7 +291,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn move_to_front(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
+  pub(crate) fn move_to_front(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
     if self.first != Some(node) {
       let slot = self.require_slot(node)?;
       self.unlink(slot);
@@ -308,7 +308,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn move_to_back(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
+  pub(crate) fn move_to_back(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
     if self.last != Some(node) {
       let slot = self.require_slot(node)?;
       self.unlink(slot);
@@ -320,7 +320,11 @@ impl<A> DoubleLinkedList<A> {
 
   /// Returns the first node when its value passes `check`, and otherwise
   /// inserts the value `new_value` makes at the front and returns its node.
-  pub fn get_first_or_else_prepend(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId {
+  pub(crate) fn get_first_or_else_prepend(
+    &mut self,
+    check: impl FnOnce(&A) -> bool,
+    new_value: impl FnOnce() -> A,
+  ) -> NodeId {
     match self.first {
       | Some(first) if self.arena.get(first).is_some_and(|entry| check(&entry.value)) => first,
       | _ => self.prepend(new_value()),
@@ -329,7 +333,11 @@ impl<A> DoubleLinkedList<A> {
 
   /// Returns the last node when its value passes `check`, and otherwise inserts
   /// the value `new_value` makes at the back and returns its node.
-  pub fn get_last_or_else_append(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId {
+  pub(crate) fn get_last_or_else_append(
+    &mut self,
+    check: impl FnOnce(&A) -> bool,
+    new_value: impl FnOnce() -> A,
+  ) -> NodeId {
     match self.last {
       | Some(last) if self.arena.get(last).is_some_and(|entry| check(&entry.value)) => last,
       | _ => self.append(new_value()),
@@ -344,7 +352,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn get_next_or_else_insert(
+  pub(crate) fn get_next_or_else_insert(
     &mut self,
     node: NodeId,
     check: impl FnOnce(&A) -> bool,
@@ -362,7 +370,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn get_previous_or_else_insert(
+  pub(crate) fn get_previous_or_else_insert(
     &mut self,
     node: NodeId,
     check: impl FnOnce(&A) -> bool,
@@ -380,7 +388,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn find_next_or_else_insert(
+  pub(crate) fn find_next_or_else_insert(
     &mut self,
     node: NodeId,
     is_before: impl FnMut(&A) -> bool,
@@ -399,7 +407,7 @@ impl<A> DoubleLinkedList<A> {
   ///
   /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
   /// this list.
-  pub fn find_previous_or_else_insert(
+  pub(crate) fn find_previous_or_else_insert(
     &mut self,
     node: NodeId,
     is_after: impl FnMut(&A) -> bool,
@@ -411,7 +419,7 @@ impl<A> DoubleLinkedList<A> {
   }
 
   /// Iterates the nodes from the first to the last.
-  pub fn forward_iter(&self) -> impl Iterator<Item = NodeId> + '_ {
+  pub(crate) fn forward_iter(&self) -> impl Iterator<Item = NodeId> + '_ {
     iter::successors(self.first.and_then(|first| self.arena.locate(first)), |slot| {
       self.arena.slot(*slot).and_then(|entry| entry.next)
     })
@@ -419,7 +427,7 @@ impl<A> DoubleLinkedList<A> {
   }
 
   /// Iterates the nodes from the last to the first.
-  pub fn backward_iter(&self) -> impl Iterator<Item = NodeId> + '_ {
+  pub(crate) fn backward_iter(&self) -> impl Iterator<Item = NodeId> + '_ {
     iter::successors(self.last.and_then(|last| self.arena.locate(last)), |slot| {
       self.arena.slot(*slot).and_then(|entry| entry.previous)
     })

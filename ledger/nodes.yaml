@@ -3505,8 +3505,8 @@ nodes:
     passing: 12
     excluded: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/double_linked_list_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/double_linked_list/list_spec_test.rs
   goal: G0issue176
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/DurationSpec.scala
@@ -4337,8 +4337,8 @@ nodes:
     excluded: []
     not_built: []
   rust:
-    crate: fraktor-actor
-    test_file: crates/actor/bundle/tests/immutable_int_map_spec.rs
+    crate: fraktor-actor-kernel
+    test_file: crates/actor/kernel/src/kernel/collections/immutable_int_map/int_map_spec_test.rs
   goal: G0issue188
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/util/IndexSpec.scala

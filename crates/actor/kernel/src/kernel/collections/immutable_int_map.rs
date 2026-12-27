@@ -17,5 +17,9 @@
 //! An immutable map from `i32` keys to `i32` values.
 
 mod immutable_int_map_value;
+#[cfg(test)]
+mod int_map_property_test;
+#[cfg(test)]
+mod int_map_spec_test;
 
-pub use immutable_int_map_value::ImmutableIntMap;
+pub(crate) use immutable_int_map_value::ImmutableIntMap;

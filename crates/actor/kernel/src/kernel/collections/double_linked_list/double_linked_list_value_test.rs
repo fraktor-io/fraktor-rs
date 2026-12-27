@@ -19,6 +19,8 @@ use alloc::vec::Vec;
 use super::{DoubleLinkedList, DoubleLinkedListError, NodeId};
 
 mod double_linked_list_mbt_test;
+mod list_model_test;
+mod list_spec_test;
 
 fn values(list: &DoubleLinkedList<&'static str>) -> Vec<&'static str> {
   list.forward_iter().filter_map(|node| list.get(node).copied()).collect()

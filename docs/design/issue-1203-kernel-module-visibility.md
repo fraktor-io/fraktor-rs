@@ -1,0 +1,66 @@
+# Visibility of the Kernel Modules (#1203)
+
+English | [日本語](issue-1203-kernel-module-visibility.ja.md)
+
+[#1203](https://github.com/fraktor-io/fraktor-rs/issues/1203) lists 29 `pub` kernel modules that no production source of another crate named at that time, and asks for one decision for each. This page records the decisions. The users were counted again at `c38fcf2ff4`, because several modules have gained users since the issue was written.
+
+A module is public when one of these holds. Otherwise it is internal.
+
+- Another crate uses it in production, or an example, the fuzz workspace, or the CodSpeed workspace does.
+- A public signature of another module names one of its types.
+- It corresponds to a public API of Apache Pekko v2.0.0. Making such a type internal is a difference in the public API and needs the approval of the owner.
+
+## Decisions
+
+| Module | Decision | Reason |
+| --- | --- | --- |
+| `fraktor_actor_kernel::kernel::collections` | public | `fraktor-remote-kernel` uses `frequency_sketch` and `wildcard_index` in production. The submodules are decided below. |
+| `fraktor_actor_kernel::kernel::io` | public | DNS record and settings types that an async DNS extension exchanges with its users (`DnsProtocol.scala:39`, a public object). |
+| `fraktor_actor_kernel::kernel::execution_context` | public | `fraktor-persistence-adaptor-std` serializes file work with it. |
+| `fraktor_stream_kernel::kernel::flow_control` | public | Kill switches and the other operators that control a running stream. The remote kernel uses them. |
+| `fraktor_stream_kernel::kernel::substream` | public | `SubSink` and `SubSource` are in the public aliases `FlattenSubSource` and `EagerInnerSink`. |
+| `fraktor_stream_kernel::kernel::stream_ref` | internal | Stage state and protocol of stream references. No public signature or other crate names it, and Pekko marks these types `@InternalApi` (`SourceRefImpl.scala:31-47`, `StreamRefsProtocol.scala:21-46`). |
+| `fraktor_stream_kernel::kernel::hub` | public | `BroadcastHub`, `MergeHub`, and `PartitionHub` operators. The remote kernel uses them. |
+| `fraktor_stream_kernel::kernel::buffer` | internal | Ring buffers that operators use inside. No public signature names them, and Pekko marks them `@InternalApi` (`Buffers.scala:23-25,54-56,153-155`). |
+| `fraktor_stream_kernel::kernel::stage_actor` | public | The stage actor that a user's own stage obtains. `fraktor-stream-typed` and two examples use the module. |
+| `fraktor_stream_kernel::kernel::fusing` | public | Two user examples build a custom stage and an island from it. |
+| `fraktor_stream_kernel::kernel::supervision` | public | The supervision decider that a user passes to a stream. |
+| `fraktor_remote_kernel::kernel::quarantine` | public | Two examples show quarantine handling with it. |
+| `fraktor_remote_kernel::kernel::handshake` | public | `HandshakeSettings` is an input of the remote bundle. Five examples use the module. |
+| `fraktor_remote_kernel::kernel::reliable_delivery` | not applicable | The module no longer exists (removed in `92269ae30e`). |
+| `fraktor_remote_kernel::kernel::system_message` | public | Its types are in public signatures of `ControlConnection`, `InboundMessage`, and `RemoteAssociation`. |
+| `fraktor_remote_kernel::kernel::association` | public | The remote bundle builds and returns `AssociationRegistry`. |
+| `fraktor_remote_kernel::kernel::envelope` | public | The fuzz and CodSpeed workspaces and five examples use it. Its contracts stay `interface`. |
+| `fraktor_remote_kernel::kernel::failure_detector` | public | Users choose and configure a failure detector. Two examples do so. |
+| `fraktor_remote_kernel::kernel::compression` | public | `InboundSampling` is an input of a hand-wired connection in five examples. |
+| `fraktor_remote_kernel::kernel::connection` | public | The connection that a user wires to a transport without a bundle. Five examples do so. |
+| `fraktor_remote_kernel::kernel::control` | public | `UniqueAddress` and the control codec. The bundle, the fuzz workspace, and five examples use it. Its contracts stay `interface`. |
+| `fraktor_remote_kernel::kernel::framing` | public | The bundle and the fuzz and CodSpeed workspaces use the frame decoder. Its contracts stay `interface`. |
+| `fraktor_remote_kernel::kernel::compress` | internal | The count-min sketch and the heavy hitters behind `compression`. No public signature names them, and Pekko documents them as internal (`TopHeavyHitters.scala:22`, `CountMinSketch.java:21`). |
+| `fraktor_remote_kernel::kernel::control_junction` | public | `RemoteAssociation` returns its types from public methods. |
+| `fraktor_remote_kernel::kernel::shutdown` | public | An example shuts a transport down with `ArteryTransportShutdown`. |
+| `fraktor_remote_kernel::kernel::flush` | public | `FlushedAssociation` is a supertrait of the public trait `TransportAssociation`. |
+| `fraktor_remote_kernel::kernel::large_message` | public | `RemoteAssociation::set_router` takes `LargeMessageRouter`, and `send_routed` returns `LargeMessageError`. |
+| `fraktor_remote_kernel::kernel::queue_distribution` | public | An example routes an actor selection with it. |
+| `fraktor_remote_kernel::kernel::event_log` | public | The diagnostics example reads `RollingEventLog`. |
+
+## Submodules of `collections`
+
+The paths of the Pekko files are under `actor/src/main/scala/org/apache/pekko/util/`.
+
+| Submodule | Decision | Reason |
+| --- | --- | --- |
+| `frequency_sketch` | public | `fraktor-remote-kernel` uses it (`compress/hit_counter.rs:22`). |
+| `wildcard_index` | public | `fraktor-remote-kernel` uses it (`large_message/large_message_router.rs:29`), and `WildcardIndexError` is in `DeployError::Index` and `LargeMessageError::InvalidDestination`. |
+| `double_linked_list` | internal, narrowed | `@InternalApi private[pekko]` (`DoubleLinkedList.scala:22-27`). |
+| `immutable_int_map` | internal, narrowed | `@InternalApi private[pekko]` (`ImmutableIntMap.scala:24-36`). |
+| `recency_list` | internal, not narrowed yet | `@InternalApi` (`RecencyList.scala:40-46`). |
+| `frequency_list` | internal, not narrowed yet | Internal API (`FrequencyList.scala:54`). |
+| `segmented_recency_list` | internal, not narrowed yet | Internal API (`SegmentedRecencyList.scala:44`). |
+| `index` | public | A public class in Pekko (`Index.scala:27,205`). |
+| `message_buffer` | public | A public class in Pekko (`MessageBuffer.scala:24`). |
+| `bounded_blocking_queue` | public | A public class in Pekko (`BoundedBlockingQueue.scala:27`). |
+
+`recency_list`, `frequency_list`, and `segmented_recency_list` are not narrowed yet. Their replays are frozen `fixture` registrations. Moving a replay into the crate changes its `test`, so `xtask mbt-replay-policy` asks for `quint-connect` in the same change. Their `interface` specs become `boundary` specs in that change too, written in the `0.2.x` form.
+
+The narrowed modules have no production caller in the kernel. They stay as ports of Pekko utilities, with `#[expect(dead_code, reason = "...")]`, which fails the build as soon as it is no longer needed.

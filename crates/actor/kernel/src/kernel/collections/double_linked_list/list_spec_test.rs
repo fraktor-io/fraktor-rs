@@ -42,7 +42,8 @@
 // The test calls the production `DoubleLinkedList`. Until it exists the file
 // does not compile: that compile error is the intended red for this node.
 
-use fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList;
+use crate::kernel::collections::double_linked_list::DoubleLinkedList;
+use alloc::vec::Vec;
 
 type List = DoubleLinkedList<&'static str>;
 
