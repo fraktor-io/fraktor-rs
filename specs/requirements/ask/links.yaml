@@ -244,7 +244,7 @@ scenarios:
     quint_invariants: [temporary_reply_contract::noticeInvariant, temporary_reply_contract::transitionInvariant]
     quint_actions: [temporary_reply_contract::watch, temporary_reply_contract::reply, temporary_reply_contract::stopFromContext, temporary_reply_contract::stopFromSystem]
     mbt_replays: [mbt-replays/temporary-reply-ask-stop.json]
-    # Normal ask MBT replay (AskFixture / askStopAfterReplyTest) fixes deadline and timer_key at 0
+    # Normal ask MBT replay (AskFixture / askStopAfterReplyTest) fixes the deadline at 0
     # and directly observes watcher notices transitioning 0 -> 1 on Reply (rejected by
     # ask-reply-skips-watcher-notice when dropped). The Rust test below exercises a timed ask and
     # directly observes 1 watcher notice even past the original deadline and the preserved first reply,
@@ -449,7 +449,7 @@ scenarios:
     mbt_replays: [mbt-replays/temporary-reply-termination.json]
     # RemoteDeadline fixture は routee 側の予約表を読み、監視者と結果の受取先を集約側に残す。
     # Rust の deadline-system-keeps-deadline は deadlineSystemEndsPendingTest の
-    # TerminateDeadlineSystem で、正常の timer_key 0 に対する変異の1を退ける独立した対照。
+    # Advance で、正常の Pending に対する変異の TimedOut を退ける独立した対照。
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/routing/ScatterGatherFirstCompleted.scala:65-75
       - actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:379-380

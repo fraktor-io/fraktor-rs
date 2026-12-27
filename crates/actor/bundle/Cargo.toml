@@ -469,6 +469,11 @@ name = "tail_chopping_router_mbt_test"
 path = "tests/tail_chopping_router_mbt_test.rs"
 
 [[test]]
+name = "temporary_reply_mbt_test"
+path = "tests/temporary_reply_mbt_test.rs"
+required-features = ["std"]
+
+[[test]]
 name = "terminate_from_receive_replay_test"
 path = "tests/terminate_from_receive_replay_test.rs"
 
