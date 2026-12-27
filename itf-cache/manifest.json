@@ -17103,8 +17103,18 @@
       "test": "asyncAndDeferTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "925d0f589f4f169d9d9e0cdc278a7517ba08f0987c3a116220731bfbf4df2ef7"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "5192e96f97de81d8dc2b54067ec5406ca943154575a3fb4eda8b45078527953b"
+    },
+    "persistence_classic_eventsourced_contract/batchPendingIsReachedTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/batchPendingIsReachedTest.itf.json",
+      "kind": "test",
+      "test": "batchPendingIsReachedTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "34fb7e46c3df39bb7886c7a317b6af18b31941e2658a973b204cbde394babd41"
     },
     "persistence_classic_eventsourced_contract/bothStashesIsReachedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17113,8 +17123,8 @@
       "test": "bothStashesIsReachedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "fcd68b0c935bfaab2101f2f54a1f725fb77d0ce773980621910271c70f1cd2dd"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "01f6747e73463d74934ab7829763f45ec0b096d324d53a219778feab5e0153f5"
     },
     "persistence_classic_eventsourced_contract/deferBehindWriteIsReachedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17123,8 +17133,8 @@
       "test": "deferBehindWriteIsReachedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "0f5151ba844cf3b26afbdc991f8c90ce480efe4ec8bf12e05fdf70495bd6ceb9"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "3eeee681e1f80d5e6f43d081fcb112cda52551d0f066494c90c68955e5c0e172"
     },
     "persistence_classic_eventsourced_contract/deleteMessagesTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17133,8 +17143,8 @@
       "test": "deleteMessagesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "b27b82e8516692c4e397b4cd9b31034b40c67f4a800cd7e5e86a83f7aea43b8d"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "43cc5ed7044d55400abc5285a1078ac047fc021a794539d6cabe01074244c9c8"
     },
     "persistence_classic_eventsourced_contract/deleteWaitsForPersistTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17143,8 +17153,8 @@
       "test": "deleteWaitsForPersistTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "f062bfc7bed69352e86ff73e209c1e4b062a9a0bc350f226153599e55cdcf8d5"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "4f7452ac100bb9feef4e6423ebb61214c0f8b8e5545fdbc70109a9da9d96d66c"
     },
     "persistence_classic_eventsourced_contract/deliverUntilConfirmedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17153,8 +17163,8 @@
       "test": "deliverUntilConfirmedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "f7a6d8662ccbb7853051365d66e61ae563fd5fdb7a382363bac0efdd801fd5fb"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "6e9d2e62b52af6164d6c717576fc32099998728e98535f2a03d4dfcce44a32e3"
     },
     "persistence_classic_eventsourced_contract/failingHandlerRestartsTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17163,8 +17173,8 @@
       "test": "failingHandlerRestartsTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "5188b76566fec4337aea54b687e930898e6f3773138b27dd3bb561c53f772d19"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "e33b944b8f937714fa8df7bd7e3a23f4536b09f84ada08be36fad2973d8b23f5"
     },
     "persistence_classic_eventsourced_contract/fullStashIsReachedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17173,8 +17183,8 @@
       "test": "fullStashIsReachedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "14dc13fec2a36392f831b92c45370c0e68fc0d57b47842c165d3064aefb99a79"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "0c7dbf0ca992c856fc920547371efc3d7b5be687704d99a2eaf6985217a00e07"
     },
     "persistence_classic_eventsourced_contract/internalStashKeepsOrderTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17183,8 +17193,8 @@
       "test": "internalStashKeepsOrderTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "57af9d04a1877110514cf44952da26be5e7ea0d1bbd2845147f6a8cb01820562"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "4ef60b315f5d7067e1799c3310cf6199024ded158242468b20ed4fd17e357c7b"
     },
     "persistence_classic_eventsourced_contract/mutant/BugConfirmKeepsTheDelivery": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17193,8 +17203,8 @@
       "test": "deliverUntilConfirmedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "39cc1b96680d8f6d60368bbbd8d8d1e2ac331585e00974b7a1283d029e290f0d"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "f4e3c038a4eac4435b8d1f3c4676c8476e1b2affe6cc1483067a7ab300cb8558"
     },
     "persistence_classic_eventsourced_contract/mutant/BugDeletesBeyondTheLastNumber": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17203,8 +17213,8 @@
       "test": "deleteMessagesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "c8e79f24ff2bd910b9c4b265d2355ef1ded4942ae11c50e0fc731bcb12d5cf7f"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "adda7fda2eed1dbb171fdcebaee557dcb8d62420430515f32d33faf373781e59"
     },
     "persistence_classic_eventsourced_contract/mutant/BugHandlerStashesTheJournalResponse": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17213,8 +17223,8 @@
       "test": "stashInHandlerIsRefusedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "485fa1c53261ae5eee20d92532b4e2d6a97404949cfb2813cf213db78553ccae"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "e7a6f0751b92d93ddf2ab64da3279fc18ac4d8ae94aa8a11474335fea19e228a"
     },
     "persistence_classic_eventsourced_contract/mutant/BugInternalStashIgnoresItsCapacity": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17223,8 +17233,8 @@
       "test": "overflowTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "2a7d7815eb5bc889c8dfac3009da2b5305894dea9909def2e5dfe7e7b48235a7"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "4548171f9d96fb648c523f64f0c5d2c7fb0e210320f59bc7d2d2ff9b122f1a5a"
     },
     "persistence_classic_eventsourced_contract/mutant/BugInternalStashIsReversed": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17233,8 +17243,8 @@
       "test": "internalStashKeepsOrderTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "24264ade837474f0a7c89ecb741fde7dc5d4ba836e9b2a7ae9d1e10f100c95cc"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "2ce324ff29b595e87bdfff0e064c2bcb6b10628ea061aa064429a6218cf42cda"
     },
     "persistence_classic_eventsourced_contract/mutant/BugLastConfirmKeepsTheTimer": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17243,8 +17253,8 @@
       "test": "restoreWaitsForATimerTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "ed634af2426a0e439fdbdd1397f5b3e8e7a844c0f30d8fcc309d61262eba30af"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "1ec913d4075b20d4129fb8561656aef604778dc04544735dbde27e05262cc7bc"
     },
     "persistence_classic_eventsourced_contract/mutant/BugPanickedAsyncHandlerKeepsItsInvocation": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17253,8 +17263,8 @@
       "test": "panickingAsyncHandlerIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "b0b5243ba25e42aaf459459c53614f5b40438b713271367e14dcbbb1973fc758"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "f4b0abc051a75f83eb28a171ab96b0725ab9b99aa1c9893097f09a8fd50efebf"
     },
     "persistence_classic_eventsourced_contract/mutant/BugPanickedCommandKeepsTheStash": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17263,8 +17273,8 @@
       "test": "panickingCommandIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "ea45e7edde7ecdeff97003ce30e09c6aa34771b6060ff1693644fa6a423fb24e"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "61a974a16042afaf08face66250e0bab960cebed709f6af74d2c0fb4c3f5e7c4"
     },
     "persistence_classic_eventsourced_contract/mutant/BugPanickedDeferHandlerKeepsItsInvocation": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17273,8 +17283,38 @@
       "test": "panickingDeferHandlerIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "efeba1911682782d16f9a11a9cf53ec23bda337becd26746c296633116011bff"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "c3e9a5bde1f93f6068ede6faa1993fa2c2c515021426763a841cfe2dfbfa0c3e"
+    },
+    "persistence_classic_eventsourced_contract/mutant/BugPersistAllClonesHandler": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/mutant/BugPersistAllClonesHandler.itf.json",
+      "kind": "test",
+      "test": "persistAllSharedHandlerOrderAndStashingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "14ccbc27104a2db66ca6687ed061f5b96936e17ba38ed46466ce9bc310c89b40"
+    },
+    "persistence_classic_eventsourced_contract/mutant/BugPersistAllCountsOneStashing": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/mutant/BugPersistAllCountsOneStashing.itf.json",
+      "kind": "test",
+      "test": "persistAllSharedHandlerOrderAndStashingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "e95758db1a2a23d7942d0acca8b4da0df1e5f8e6baa9501357a1f0d7a6d8c9c8"
+    },
+    "persistence_classic_eventsourced_contract/mutant/BugPersistAllEmptyRunsHandler": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/mutant/BugPersistAllEmptyRunsHandler.itf.json",
+      "kind": "test",
+      "test": "persistAllEmptyNoOpTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "7910bf5c39f4968b99517ee7ef488218d30d44ac2d859365c6c2cc801021754b"
     },
     "persistence_classic_eventsourced_contract/mutant/BugRefusesToDeleteAll": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17283,8 +17323,8 @@
       "test": "deleteMessagesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "4661127c9828b0e07c2e7f7c5417bbe3270df92ab28eed8131545ef76dd8e64c"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "d660fbfc316a19d3e1849a5619a173fb450427ac1061f0a85ba0afe0b2417643"
     },
     "persistence_classic_eventsourced_contract/mutant/BugRejectedWriteRunsItsHandler": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17293,8 +17333,8 @@
       "test": "rejectedWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "fa272186717f9ac953c044dbbece707f40dbc9a5ce73019bad202c261bf136eb"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "cad0f7b047bae4cee9bef665377ee4befe01bf91e0584e6cba22e12035e15e90"
     },
     "persistence_classic_eventsourced_contract/mutant/BugUserStashBehindInternalStash": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17303,8 +17343,8 @@
       "test": "userStashBeforeInternalStashTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "3f9d1d804787ebbcf0673444d878ff82af3d63898849807653051f798f3cc61b"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "efa73b69bbe8c2a7a467deeba5e4fa6f0a982f6df4b07559d2bddf8ec7fd4ac0"
     },
     "persistence_classic_eventsourced_contract/nestedPersistKeepsStashingTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17313,8 +17353,8 @@
       "test": "nestedPersistKeepsStashingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "63780fda88b7fa5c08246700196fadde341f72c17b7a21cdc1aa82600bb258f8"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "8ff404867115ed113fb261594efefb3260091cabe1e5716146c85b3f9bc09355"
     },
     "persistence_classic_eventsourced_contract/oneMessageAtATimeTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17323,8 +17363,8 @@
       "test": "oneMessageAtATimeTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "b72714b2cb43dd7a4833541c4e8eadbf527a3d8c9e7aa5a8bf95574a7053415b"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "d357a741ddcb8834eb6470fe7544674f7a9e2e1de819b67047677004a9deb3f2"
     },
     "persistence_classic_eventsourced_contract/overflowTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17333,8 +17373,8 @@
       "test": "overflowTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "94591fd6756e10bef336ae600740b2ccbf60c3a2519ec04ca669ced8637e28fa"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "1b0bb21eccee892023c4a985721e1c9478b516c4e149c0dbb67511a6ee5d47fa"
     },
     "persistence_classic_eventsourced_contract/panickingAsyncHandlerIsResumedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17343,8 +17383,8 @@
       "test": "panickingAsyncHandlerIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "0528f3a3928b36bd5e95d01a6d614a11a76a343c192a9131158dfd7ccc7e18c2"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "b6f18506c63f9f247e55d8e0fd97285071de5b1f83576ae875ffcac9feebe88f"
     },
     "persistence_classic_eventsourced_contract/panickingCommandIsResumedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17353,8 +17393,8 @@
       "test": "panickingCommandIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "97da424510616efa72375332d9973a604a22cb83dd3f0a00331cf6e5a9249b04"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "6d1e63175ac21a7671ed09c19da03654f67567b874a1a37e3385d03f3c6acf5a"
     },
     "persistence_classic_eventsourced_contract/panickingDeferHandlerIsResumedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17363,8 +17403,68 @@
       "test": "panickingDeferHandlerIsResumedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "5d691105b1646094fc5ddc80a72311abb58f3db36fb4f1a98e54dfd3e4fcd2fe"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "fa2665ea1f5dc83057566612dd85f10e9f9bc51b88d0230d9144a952f63de5cd"
+    },
+    "persistence_classic_eventsourced_contract/persistAllAsyncInterleavesAndSharesHandlerTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/persistAllAsyncInterleavesAndSharesHandlerTest.itf.json",
+      "kind": "test",
+      "test": "persistAllAsyncInterleavesAndSharesHandlerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "0f4acc87eae8738d53ef900942d7ed87bdeaabb52feae0a48a00126fd7cb890e"
+    },
+    "persistence_classic_eventsourced_contract/persistAllEmptyNoOpTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/persistAllEmptyNoOpTest.itf.json",
+      "kind": "test",
+      "test": "persistAllEmptyNoOpTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "998c4dd012070a9eae556de6020cf9698f3de7684c2ff9fd313dcb5e41cc3fde"
+    },
+    "persistence_classic_eventsourced_contract/persistAllNestedPersistTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/persistAllNestedPersistTest.itf.json",
+      "kind": "test",
+      "test": "persistAllNestedPersistTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "e9273bad36eceee57ce60f425a1434090c214a5ce9ab910476bcff7dd858598d"
+    },
+    "persistence_classic_eventsourced_contract/persistAllRejectedSkipsHandlerAndUnstashesTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/persistAllRejectedSkipsHandlerAndUnstashesTest.itf.json",
+      "kind": "test",
+      "test": "persistAllRejectedSkipsHandlerAndUnstashesTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "69cb104755c4d9ef8bb80e750b9144b81c942aaf6f31f04182c71378924633ec"
+    },
+    "persistence_classic_eventsourced_contract/persistAllSharedHandlerOrderAndStashingTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/persistAllSharedHandlerOrderAndStashingTest.itf.json",
+      "kind": "test",
+      "test": "persistAllSharedHandlerOrderAndStashingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "5cb5c37e524b285a0c7236904d86f5cc6a2e3913e9a56d334e96ac3be0fe19a3"
+    },
+    "persistence_classic_eventsourced_contract/rejectedNestedPersistTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
+      "trace": "itf-cache/traces/persistence_classic_eventsourced_contract/rejectedNestedPersistTest.itf.json",
+      "kind": "test",
+      "test": "rejectedNestedPersistTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "bdbdbc9a561a63fbd2111b21c027d9d54b87c8cc98bffad7aa46fd4047831ea5"
     },
     "persistence_classic_eventsourced_contract/rejectedWriteTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17373,8 +17473,8 @@
       "test": "rejectedWriteTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "a1297613b874a52a8c549b5e7f4d570c285f054d882671101f153a7993a2120e"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "c41af71dfcc46f8e6a2a834d8c85970aa2976c7353bc5f9873148541b8b6749b"
     },
     "persistence_classic_eventsourced_contract/restartForgetsDeliveriesTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17383,8 +17483,8 @@
       "test": "restartForgetsDeliveriesTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "76aef1218e7c49814c24c82b686e40fde78ab8d77694a26a203402247283a213"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "854a12f413cc501175bf01466709e082f018559833a75e2ac92184dac00db9b2"
     },
     "persistence_classic_eventsourced_contract/restoreWaitsForATimerTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17393,8 +17493,8 @@
       "test": "restoreWaitsForATimerTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "3b6492fcf8ef7dfb26d613be4a50aee6068416dea4b63d81e7b04c1c478e3877"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "7c1b23cce39bf79cc492c0b988d915ba6f438ec3641f55893138658e49d0eb40"
     },
     "persistence_classic_eventsourced_contract/restoreWithRunningTimerTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17403,8 +17503,8 @@
       "test": "restoreWithRunningTimerTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "52619669efad520a4ab339dcfbdfa4896f4c0ed4ecebf1ac7eaa1ff4a0509564"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "1fe7547702ba0e316a8f39f30d6f7421ab77484f859365300fad8b46307bbc88"
     },
     "persistence_classic_eventsourced_contract/stashInHandlerIsRefusedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17413,8 +17513,8 @@
       "test": "stashInHandlerIsRefusedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "8c0ea5d1e98b5c2eb3a43a3dbce33d9bec262edf529ded61609cbb353c71e510"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "3c5101460016484411f6464b40356d41674373a58fc68b608f2e820a705cdc69"
     },
     "persistence_classic_eventsourced_contract/tickWhilePersistingTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17423,8 +17523,8 @@
       "test": "tickWhilePersistingTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "89f399d27f9abe9c017f73eb8ad8128e11a0f32eff65e7946ba6910d7396c191"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "792e74e0560606036261f847e593f564315cf17c239900b9c8fc88b1acd6d3dd"
     },
     "persistence_classic_eventsourced_contract/userStashBeforeInternalStashTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17433,8 +17533,8 @@
       "test": "userStashBeforeInternalStashTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "15ffafce393bc36c02a636504e290012d69eea41f2b2abb5eac37754cf92acfe"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "5df822cec619ec7574f4ab2f80e267709fdfc3d40cf5163d07a7b25d5e398f76"
     },
     "persistence_classic_eventsourced_contract/writeBehindFailureIsReachedTest": {
       "spec": "crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt",
@@ -17443,8 +17543,8 @@
       "test": "writeBehindFailureIsReachedTest",
       "seed": "0x739",
       "max_samples": 1,
-      "qnt_closure_hash": "ab32f26d8eab090438c9e2010f8f82ecc7b66295aacb25af042221e9d7a6f9ee",
-      "itf_json_hash": "1cff28675e32396bc62ef4f7a88d0015afb33620a455cbcbd4f617e396e3e7b7"
+      "qnt_closure_hash": "04c7ab6c1bc4febbff1a1c1a33fac47815e505059e2afa2ea542d216957194d3",
+      "itf_json_hash": "78a9ac13cd4edaecc01217c0af606c0fb94c1a7121a03d2bdfc4bab15627ab63"
     },
     "persistence_effector_contract/fullStashOverflowsTest": {
       "spec": "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt",
