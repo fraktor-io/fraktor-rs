@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/impl/pending_islands_timer_pruning_impl.qnt",
+  "source": "crates/stream/kernel/tests/pending_islands_timer_pruning_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "pending_islands_timer_pruning_mbt_test",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "pending_islands_timer_pruning_rejects_mutants"
+}
