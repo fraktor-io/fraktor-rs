@@ -108,6 +108,24 @@ inductive effector.eventsourced_mode.EventsourcedMode where
 | PersistingEvents : effector.eventsourced_mode.EventsourcedMode
 | Stopped : effector.eventsourced_mode.EventsourcedMode
 
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_outcome::TypedStashOverflowOutcome]
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_outcome.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome where
+| DropAndPublish :
+  effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome
+| FailActor : effector.typed_stash_overflow_outcome.TypedStashOverflowOutcome
+
+/-- [fraktor_persistence_domain::effector::typed_stash_overflow_strategy::TypedStashOverflowStrategy]
+    Source: 'crates/persistence/domain/src/effector/typed_stash_overflow_strategy.rs', lines 27:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
+  where
+| Drop : effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
+| Fail : effector.typed_stash_overflow_strategy.TypedStashOverflowStrategy
+
 /-- [fraktor_persistence_domain::event_sourcing::snapshot_selection_criteria::SnapshotSelectionCriteria]
     Source: 'crates/persistence/domain/src/event_sourcing/snapshot_selection_criteria.rs', lines 24:0-29:1
     Visibility: public -/

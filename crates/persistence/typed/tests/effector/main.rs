@@ -37,3 +37,4 @@ mod recovery_permitter_spec;
 mod recovery_state_mbt_test;
 mod signals_driver;
 mod threadless_boundary;
+mod typed_stash_overflow_mbt_test;

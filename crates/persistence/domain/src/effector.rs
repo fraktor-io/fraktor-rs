@@ -23,6 +23,9 @@ mod effector_lifecycle;
 mod effector_phase;
 mod eventsourced_mode;
 mod stash_overflow_strategy;
+mod typed_stash_overflow_outcome;
+mod typed_stash_overflow_strategy;
+mod unknown_typed_stash_strategy;
 
 #[cfg(test)]
 #[path = "effector_test.rs"]
@@ -34,3 +37,6 @@ pub use effector_lifecycle::EffectorLifecycle;
 pub use effector_phase::EffectorPhase;
 pub use eventsourced_mode::EventsourcedMode;
 pub use stash_overflow_strategy::StashOverflowStrategy;
+pub use typed_stash_overflow_outcome::{decide_typed_stash_overflow, TypedStashOverflowOutcome};
+pub use typed_stash_overflow_strategy::TypedStashOverflowStrategy;
+pub use unknown_typed_stash_strategy::UnknownTypedStashStrategy;

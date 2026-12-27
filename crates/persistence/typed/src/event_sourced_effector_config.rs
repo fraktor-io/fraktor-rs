@@ -21,6 +21,7 @@ use core::num::NonZeroU64;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::behavior::BackoffSupervisorStrategy;
+use fraktor_persistence_domain::effector::TypedStashOverflowStrategy;
 use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
 use fraktor_persistence_kernel::lifecycle::PersistenceConfig;
 use fraktor_persistence_port::PersistencePluginId;
@@ -110,6 +111,14 @@ where
   #[must_use]
   pub const fn with_stash_capacity(mut self, capacity: NonZeroU64) -> Self {
     self.persistence.stash_capacity = Some(capacity);
+    self
+  }
+
+  /// Sets the response to a full command stash. By default a warning names the command
+  /// and a dropped event is published. The fail policy raises a stash overflow error.
+  #[must_use]
+  pub const fn with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self {
+    self.persistence.stash_overflow_strategy = strategy.into_general_strategy();
     self
   }
 

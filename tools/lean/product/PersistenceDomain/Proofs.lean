@@ -550,6 +550,37 @@ theorem command_with_backlog_unbounded_never_overflows (p : EffectorPhase) (n : 
     EffectorPhase.on_command_with_backlog p n none ⦃ d => d ≠ CommandDecision.Overflow ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command_with_backlog] <;> (try split_ifs) <;> simp
 
+open effector.typed_stash_overflow_strategy effector.typed_stash_overflow_outcome
+
+/- Apache Pekko v2.0.0, persistence-typed/src/main/resources/reference.conf:31-39 and
+   persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/StashManagement.scala:54-72.
+   The dropReportsEveryOverflow and failStopsOnOverflow obligations of typed_stash_overflow_contract.qnt
+   require distinct host actions. Only the default also owes the event stream a report. -/
+theorem drop_strategy_never_fails_actor :
+    decide_typed_stash_overflow .Drop = ok .DropAndPublish ∧
+    TypedStashOverflowStrategy.stops_actor .Drop = ok false := by
+  simp [decide_typed_stash_overflow, TypedStashOverflowStrategy.stops_actor, bind_ok]
+
+theorem fail_strategy_always_fails_actor :
+    decide_typed_stash_overflow .Fail = ok .FailActor ∧
+    TypedStashOverflowStrategy.stops_actor .Fail = ok true := by
+  simp [decide_typed_stash_overflow, TypedStashOverflowStrategy.stops_actor, bind_ok]
+
+/- The shared settings must preserve the two choices of reference.conf:31-39 across storage.
+   A shared reply policy has no typed equivalent and still preserves liveness. -/
+theorem consistent_with_general_strategy (s : StashOverflowStrategy) :
+    (do let typed ← TypedStashOverflowStrategy.from_general_strategy s
+        decide_typed_stash_overflow typed) = ok .FailActor ↔
+      s.stops_actor = ok true := by
+  cases s <;> simp [TypedStashOverflowStrategy.from_general_strategy, StashOverflowStrategy.stops_actor,
+    decide_typed_stash_overflow, TypedStashOverflowStrategy.stops_actor, bind_ok]
+
+theorem typed_stash_setting_round_trip (s : TypedStashOverflowStrategy) :
+    (do let encoded ← s.into_general_strategy
+        TypedStashOverflowStrategy.from_general_strategy encoded) = ok s := by
+  cases s <;> simp [TypedStashOverflowStrategy.into_general_strategy,
+    TypedStashOverflowStrategy.from_general_strategy, bind_ok]
+
 /- Only `StashOverflowStrategy::Fail` stops the actor on overflow; `Discard` and `Reply` preserve
 the current phase (`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`). -/
 theorem stash_overflow_strategy_spec (p : EffectorPhase) (s : StashOverflowStrategy) :

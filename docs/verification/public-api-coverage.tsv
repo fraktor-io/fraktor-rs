@@ -744,6 +744,10 @@ pub const fn fraktor_persistence_domain::effector::EventsourcedMode::next_proces
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::on_stashing_complete(pending_stashing: u64) -> u64	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::EventsourcedMode::recovery_running(self) -> bool	persistence-eventsourced-mode
 pub const fn fraktor_persistence_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::from_general_strategy(strategy: StashOverflowStrategy) -> Self	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::into_general_strategy(self) -> StashOverflowStrategy	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::stops_actor(self) -> bool	persistence-typed-stash-overflow
+pub const fn fraktor_persistence_domain::effector::decide_typed_stash_overflow(strategy: TypedStashOverflowStrategy) -> TypedStashOverflowOutcome	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
@@ -889,6 +893,7 @@ pub const fn fraktor_persistence_typed::EventRejectedError::sequence_nr(&self) -
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_recovery(mut self, recovery: Recovery) -> Self	persistence-typed-effector-config
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_retention(mut self, retention: RetentionCriteria) -> Self	persistence-typed-effector-config
 pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_capacity(mut self, capacity: NonZeroU64) -> Self	persistence-typed-effector
+pub const fn fraktor_persistence_typed::EventSourcedEffectorConfig::with_stash_overflow_strategy(mut self, strategy: TypedStashOverflowStrategy) -> Self	persistence-typed-stash-overflow
 pub const fn fraktor_persistence_typed::JournalFailureError::cause(&self) -> &ActorError	persistence-typed-effector
 pub const fn fraktor_persistence_typed::RecoveryTimedOutError::new(message: String) -> Self	persistence-typed-effector
 pub const fn fraktor_persistence_typed::signal::SnapshotMetadata::new(persistence_id: String, sequence_nr: u64, timestamp_millis: u64) -> Self	persistence-typed-effector
@@ -2523,6 +2528,8 @@ pub enum fraktor_persistence_domain::effector::EffectorLifecycle	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
 pub enum fraktor_persistence_domain::effector::EventsourcedMode	data-value
 pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
+pub enum fraktor_persistence_domain::effector::TypedStashOverflowOutcome	persistence-typed-stash-overflow
+pub enum fraktor_persistence_domain::effector::TypedStashOverflowStrategy	persistence-typed-stash-overflow
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
@@ -5457,6 +5464,7 @@ pub fn fraktor_persistence_adaptor_tokio::TokioPortFuture::new(handle: Handle, f
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned(inner: S, owner: &TokioPluginExecutor) -> Self	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::owned_plugin_settings(owner: &TokioPluginExecutor, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-executor
 pub fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::plugin_settings(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-plugin
+pub fn fraktor_persistence_domain::effector::TypedStashOverflowStrategy::parse_config_str(value: &str) -> Result<Self, UnknownTypedStashStrategy<'_>>	persistence-typed-stash-overflow
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::identity() -> Self	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapter::manifest(&self, event: &Message) -> Result<String, ActorError>	persistence-event-adapters
@@ -9206,6 +9214,10 @@ pub fraktor_persistence_domain::effector::EventsourcedMode::WaitingRecoveryPermi
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
 pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
+pub fraktor_persistence_domain::effector::TypedStashOverflowOutcome::DropAndPublish	persistence-typed-stash-overflow
+pub fraktor_persistence_domain::effector::TypedStashOverflowOutcome::FailActor	persistence-typed-stash-overflow
+pub fraktor_persistence_domain::effector::TypedStashOverflowStrategy::Drop	persistence-typed-stash-overflow
+pub fraktor_persistence_domain::effector::TypedStashOverflowStrategy::Fail	persistence-typed-stash-overflow
 pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
@@ -11506,6 +11518,7 @@ pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
+pub struct fraktor_persistence_domain::effector::UnknownTypedStashStrategy<'a>	persistence-typed-stash-overflow
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_persistence_domain::journal::ReplayFilterBounds	persistence-replay-filter
