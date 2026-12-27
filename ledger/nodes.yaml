@@ -36477,14 +36477,29 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 8
-    ported: 7
-    passing: 7
+    total: 3
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/resizable_multi_reader_ring_buffer_spec.rs
     tests_not_counted:
+    - test: initially_be_empty_1
+      kind: auxiliary
+      reason: "Pekko 原典の `in new Test(...)` 形式のケース（:28-30、#1888）。fanout_ring_buffer のスナップショットが数える `in {` 3 件には含まれない。"
+    - test: initially_be_empty_2
+      kind: auxiliary
+      reason: "Pekko 原典の `in new Test(...)` 形式のケース（:32-34、#1888）。fanout_ring_buffer のスナップショットが数える `in {` 3 件には含まれない。"
+    - test: fail_reads_if_nothing_can_be_read
+      kind: auxiliary
+      reason: "Pekko 原典の `in new Test(...)` 形式のケース（:36-56、#1888）。fanout_ring_buffer のスナップショットが数える `in {` 3 件には含まれない。"
+    - test: fail_writes_if_there_is_no_more_space
+      kind: auxiliary
+      reason: "Pekko 原典の `in new Test(...)` 形式のケース（:58-96、#1888）。fanout_ring_buffer のスナップショットが数える `in {` 3 件には含まれない。"
+    - test: automatically_grow_if_possible
+      kind: auxiliary
+      reason: "Pekko 原典の `in new Test(...)` 形式のケース（:98-130、#1888）。fanout_ring_buffer のスナップショットが数える `in {` 3 件には含まれない。"
     - test: validates_power_of_two_bounds_and_rejects_empty_reads_or_full_writes
       kind: auxiliary
       reason: "#1888 で追加した、サイズの検査（ResizableMultiReaderRingBuffer.scala:34-39）を確かめる補助試験。原典のケースではない。"
