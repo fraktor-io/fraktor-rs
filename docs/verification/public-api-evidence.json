@@ -2093,7 +2093,7 @@
     "quint": [
       "crates/actor/kernel/specs/interface/malformed_selection_contract.qnt#invariant"
     ],
-    "scope": "An element of a received selection whose uid is no number or whose name has a path separator fails the receiving actor with InvalidSelectionElementError, which its supervisor reads. The replay compares each outcome, the number of failures, and that the actor goes on."
+    "scope": "When a malformed element of a received selection fails the receiving actor with InvalidSelectionElementError. The lookup of a name fails on a uid that is no number, also after a fan-out. When a lookup finds nobody and no pattern has fanned out before, the path of the empty reference reads every element from the first to the last, so a bad uid behind the unresolved element and a name with a path separator fail the actor too. After a fan-out there is no empty reference: an unresolved name with a separator is dropped, and a bad uid behind an unresolved element is not read, both without a failure. The supervisor decides what follows a failure. The replay compares each outcome and the number of failures under a supervisor that chooses Resume, and only under that choice does the same actor go on. The Lean proofs cover the verdict on one element and the order of its checks for every input. A selection that the program tells itself is outside the contract."
   },
   "message-adaption-failure": {
     "mbt": [
