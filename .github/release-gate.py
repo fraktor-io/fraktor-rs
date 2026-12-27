@@ -20,13 +20,21 @@ from release_gate_manifest import (
     GateError,
     Located,
     MissingVersionError,
+    StandaloneLock,
+    allowed_bump_files,
+    bump_lockfile,
+    bump_standalone_lock,
     locate_version,
     parse,
+    require_bump_files,
     set_version,
+    standalone_locks,
     verify_lockfile_delta,
     verify_lockfile_versions,
+    verify_standalone_lock,
     verify_workspace_metadata,
 )
+from release_workspace import Revision, worktree_changes, worktree_file
 
 __all__ = [
     "LOCK_FILE",
@@ -62,6 +70,7 @@ class Candidate:
     allow_lockfile: bool = False
     parent_lock: str | None = None
     current_lock: str | None = None
+    standalone_loader: Callable[[set[str]], list[StandaloneLock]] = lambda _libraries: []
 
 
 def stable_tags(names: list[str] | tuple[str, ...]) -> dict[str, tuple]:
@@ -102,19 +111,12 @@ def merged_from(pull: dict, candidate: Candidate, branch: str) -> bool:
     )
 
 
-def _allowed_files(files: list[str] | tuple[str, ...], allow_lockfile: bool) -> bool:
-    file_list = list(files)
-    if file_list == [VERSION_FILE]:
-        return True
-    return bool(allow_lockfile and sorted(file_list) == [LOCK_FILE, VERSION_FILE])
-
-
-def whole_pull_is_the_version(pull: dict, after: str, libraries: set[str], allow_lockfile: bool = False) -> bool:
+def whole_pull_is_the_version(pull: dict, after: str, libraries: set[str], locks: tuple[str, ...] = ()) -> bool:
     diff = pull.get("whole_diff")
     if not isinstance(diff, dict):
         return False
     files = diff.get("files")
-    if not isinstance(files, list) or not _allowed_files(files, allow_lockfile):
+    if not isinstance(files, list) or not allowed_bump_files(files, locks):
         return False
     before_txt, after_txt = diff.get("before"), diff.get("after")
     if not isinstance(before_txt, str) or not isinstance(after_txt, str):
@@ -141,13 +143,16 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
         raise GateError(f"{candidate.sha} is not reachable from main")
     if candidate.parents != 1:
         raise GateError(f"{candidate.sha} has {candidate.parents} parents; squash only")
-    if not _allowed_files(candidate.changed_files, candidate.allow_lockfile):
-        raise GateError(f"commit must change only {VERSION_FILE}")
     if candidate.parent is None or set_version(candidate.parent, after) != candidate.current:
         raise GateError(f"commit must change only the version in {VERSION_FILE}")
     if candidate.metadata is None:
         raise GateError("workspace metadata is required to approve a release")
     libraries = set(verify_workspace_metadata(candidate.metadata, after))
+    standalone = candidate.standalone_loader(libraries)
+    locks = (LOCK_FILE, *(lock.path for lock in standalone)) if candidate.allow_lockfile else ()
+    require_bump_files(candidate.changed_files, locks)
+    for lock in standalone:
+        verify_standalone_lock(lock, before, after, libraries)
     if LOCK_FILE in candidate.changed_files:
         verify_lockfile_delta(candidate.parent_lock, candidate.current_lock, before, after, libraries)
     if candidate.current_lock is not None:
@@ -161,7 +166,8 @@ def approved_release(candidate: Candidate, before: str, after: str) -> str:
     merged = [p for p in candidate.pulls if merged_from(p, candidate, branch)]
     if len(merged) != 1:
         raise GateError(f"{candidate.sha} is not a squash merge of {branch} into main")
-    if not whole_pull_is_the_version(merged[0], after, libraries, candidate.allow_lockfile):
+    # merged_from() ties the pull request to this commit, whose own standalone locks are verified above.
+    if not whole_pull_is_the_version(merged[0], after, libraries, locks):
         raise GateError(f"PR #{merged[0].get('number')} diff must change only version")
     tag = f"v{after}"
     newest = latest_tag([n for n in candidate.tags if n != tag])
@@ -247,13 +253,54 @@ def load_cargo_metadata(metadata_path: str | None, manifest_path: str = VERSION_
         raise GateError(f"cargo metadata is not valid JSON: {err}") from err
 
 
+def committed_standalone_locks(sha: str, libraries: set[str], root: str | None = None) -> list[StandaloneLock]:
+    """Read both sides from the commit, in the repository that `--metadata` names or in the current one."""
+    parent = Revision(f"{sha}^1", GateError, root)
+    return standalone_locks(parent.files, parent.read, Revision(sha, GateError, root).read, libraries)
+
+
+def _worktree_bump(head: Revision, version: str) -> tuple[str, set[str], list[StandaloneLock]]:
+    """Compare the bump in the worktree with HEAD: the version before, the libraries, and the standalone locks."""
+    libraries = set(verify_workspace_metadata(load_cargo_metadata(None), version))
+    before = locate_version(head.require(VERSION_FILE)).version
+    return before, libraries, standalone_locks(head.files, head.read, worktree_file, libraries)
+
+
+def _cmd_update_lockfiles(args: argparse.Namespace) -> None:
+    head = Revision("HEAD", GateError)
+    before, libraries, standalone = _worktree_bump(head, args.version)
+    updated = {LOCK_FILE: bump_lockfile(head.require(LOCK_FILE), before, args.version, libraries)}
+    updated |= {lock.path: bump_standalone_lock(lock, before, args.version, libraries) for lock in standalone}
+    for path, text in updated.items():
+        _replace_file(Path(path), text)
+        print(path)
+
+
+def _cmd_verify_bump(args: argparse.Namespace) -> None:
+    head = Revision("HEAD", GateError)
+    changed = worktree_changes(GateError)
+    before, libraries, standalone = _worktree_bump(head, args.version)
+    locks = (LOCK_FILE, *(lock.path for lock in standalone))
+    require_bump_files(changed, locks)
+    if set_version(head.require(VERSION_FILE), args.version) != read_file(VERSION_FILE):
+        raise GateError(f"the bump must change only the version in {VERSION_FILE}")
+    root = read_file(LOCK_FILE)
+    verify_lockfile_delta(head.require(LOCK_FILE), root, before, args.version, libraries)
+    verify_lockfile_versions(root, args.version, libraries)
+    for lock in standalone:
+        verify_standalone_lock(lock, before, args.version, libraries)
+    print("\n".join(["verified lockfiles:", *locks]))
+
+
 def _cmd_set_version(args: argparse.Namespace) -> None:
-    target = Path(args.file)
-    data = set_version(read_file(args.file), args.version).encode("utf-8")
-    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".cargo-toml-")
+    _replace_file(Path(args.file), set_version(read_file(args.file), args.version))
+
+
+def _replace_file(target: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=".cargo-")
     try:
         with os.fdopen(fd, "wb") as handle:
-            handle.write(data)
+            handle.write(text.encode("utf-8"))
         os.replace(tmp, target)
     except Exception:
         if os.path.exists(tmp):
@@ -301,6 +348,7 @@ def _cmd_check(args: argparse.Namespace) -> None:
     def opt(path: str | None) -> str | None:
         return read_file(path) if path and os.path.exists(path) else None
 
+    metadata = load_cargo_metadata(args.metadata) if args.metadata else None
     cand = Candidate(
         repository=args.repository,
         sha=args.sha,
@@ -311,10 +359,13 @@ def _cmd_check(args: argparse.Namespace) -> None:
         tags=remote_tags(read_file(args.remote_tags)),
         on_main=args.on_main == "true",
         parents=int(read_file(args.parents)),
-        metadata=load_cargo_metadata(args.metadata) if args.metadata else None,
+        metadata=metadata,
         allow_lockfile=args.allow_cargo_lock,
         parent_lock=opt(args.parent_lock),
         current_lock=opt(args.lock_file),
+        standalone_loader=lambda libs: committed_standalone_locks(
+            args.sha, libs, metadata and metadata["workspace_root"]
+        ),
     )
     tag = check_candidate(args.mode, cand, args.tag, lambda: load_verified_checkout_metadata(args.sha))
     if tag:
@@ -330,6 +381,8 @@ COMMANDS = {
         f"verified {len(verify_workspace_metadata(load_cargo_metadata(a.metadata, a.manifest_path), a.version))} "
         f"library crates at version {a.version}"
     ),
+    "update-lockfiles": _cmd_update_lockfiles,
+    "verify-bump": _cmd_verify_bump,
     "check": _cmd_check,
 }
 
@@ -347,6 +400,8 @@ def build_parser() -> argparse.ArgumentParser:
     vw.add_argument("--version", required=True)
     vw.add_argument("--metadata")
     vw.add_argument("--manifest-path", default=VERSION_FILE)
+    for name in ("update-lockfiles", "verify-bump"):
+        sub.add_parser(name).add_argument("--version", required=True)
     gate = sub.add_parser("check")
     gate.add_argument("--mode", choices=("tag", "release", "publish"), required=True)
     gate.add_argument("--tag")

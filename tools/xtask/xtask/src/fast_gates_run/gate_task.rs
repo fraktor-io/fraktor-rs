@@ -35,6 +35,7 @@ const CARGO_TASKS: &[&str] = &[
   "ledger/tools/cargo_test_target_test.py",
   "scripts/actor_internal_hook_test.py",
   ".github/tests/test_release_gate.py",
+  ".github/tests/test_release_standalone_locks.py",
   ".github/tests/test_release_workflow_shape.py",
   "scripts/check_crate_packaging.py",
   "scripts/check_crate_packaging_test.py",

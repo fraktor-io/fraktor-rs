@@ -6,7 +6,9 @@ from __future__ import annotations
 import posixpath
 import re
 import tomllib
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 
 from release_workspace import library_packages
 
@@ -17,6 +19,9 @@ VERSION_FILE = "Cargo.toml"
 LOCK_FILE = "Cargo.lock"
 WORKSPACE_PACKAGE_HEADER = "[workspace.package]"
 WORKSPACE_DEPS_HEADER = "[workspace.dependencies]"
+
+Reader = Callable[[str], str | None]
+Stubs = frozenset[tuple[str, str]]
 
 VERSION_LINE = re.compile(r'version = "([^"\\]*)"')
 VERSION_KEY = re.compile(r'[ \t]*(?:version(?=[ \t=.])|"version"|\'version\')')
@@ -36,6 +41,19 @@ class Located:
     version: str
     start: int
     end: int
+
+
+@dataclass(frozen=True)
+class StandaloneLock:
+    """A tracked lockfile outside the root workspace that records released crates.
+
+    `stubs` are packages of its own that share a name with a released crate and keep their own version.
+    """
+
+    path: str
+    stubs: Stubs
+    before: str
+    after: str | None
 
 
 def parse(version: str | None, release_only: bool = True) -> tuple | None:
@@ -166,21 +184,39 @@ def _load_lock(text: str) -> dict:
     return doc
 
 
-def verify_lockfile_versions(lock_text: str, version: str, libraries: set[str]) -> None:
-    """Require every local workspace package in the lockfile to be locked at the release version."""
-    pkgs = _load_lock(lock_text).get("package")
-    if not isinstance(pkgs, list):
+def _packages(doc: dict) -> list[dict]:
+    pkgs = doc.get("package")
+    if not isinstance(pkgs, list) or not all(isinstance(p, dict) for p in pkgs):
         raise GateError(f"{LOCK_FILE} has no package list")
-    local = [p for p in pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") in libraries]
-    if {p["name"] for p in local} != libraries:
-        raise GateError(f"{LOCK_FILE} is missing workspace libraries")
+    return pkgs
+
+
+def _is_lockstep(pkg: dict, libraries: set[str], stubs: Stubs) -> bool:
+    name = pkg.get("name")
+    return pkg.get("source") is None and name in libraries and (name, pkg.get("version")) not in stubs
+
+
+def _refuse_stale(local: list[dict], version: str) -> None:
     stale = sorted(f"{p.get('name')}={p.get('version')!r}" for p in local if p.get("version") != version)
     if stale:
         raise GateError(f"{LOCK_FILE} is stale for release {version}: {', '.join(stale)}")
 
 
+def verify_lockfile_versions(lock_text: str, version: str, libraries: set[str]) -> None:
+    """Require every local workspace package in the lockfile to be locked at the release version."""
+    local = [p for p in _packages(_load_lock(lock_text)) if _is_lockstep(p, libraries, frozenset())]
+    if {p["name"] for p in local} != libraries:
+        raise GateError(f"{LOCK_FILE} is missing workspace libraries")
+    _refuse_stale(local, version)
+
+
 def verify_lockfile_delta(
-    before_lock: str | None, after_lock: str | None, before_ver: str, after_ver: str, libraries: set[str]
+    before_lock: str | None,
+    after_lock: str | None,
+    before_ver: str,
+    after_ver: str,
+    libraries: set[str],
+    stubs: Stubs = frozenset(),
 ) -> None:
     """Permit only lockstep version updates on local workspace packages (no source)."""
     if before_lock is None or after_lock is None:
@@ -188,21 +224,19 @@ def verify_lockfile_delta(
     b_doc, a_doc = _load_lock(before_lock), _load_lock(after_lock)
     if b_doc["version"] != a_doc["version"]:
         raise GateError(f"{LOCK_FILE} format version changed")
-    b_pkgs, a_pkgs = b_doc.get("package"), a_doc.get("package")
-    if not isinstance(b_pkgs, list) or not isinstance(a_pkgs, list) or len(b_pkgs) != len(a_pkgs):
+    b_pkgs = _packages(b_doc)
+    if len(b_pkgs) != len(_packages(a_doc)):
         raise GateError(f"{LOCK_FILE} package set changed")
-    local_names = {
-        p.get("name") for p in b_pkgs if isinstance(p, dict) and p.get("source") is None and p.get("name") in libraries
-    }
+    moving = {p["name"] for p in b_pkgs if _is_lockstep(p, libraries, stubs) and p.get("version") == before_ver}
 
     def _norm(pkg: dict) -> dict:
         out = dict(pkg)
-        if out.get("source") is None and out.get("name") in local_names and out.get("version") == before_ver:
+        if _is_lockstep(out, libraries, stubs) and out.get("version") == before_ver:
             out["version"] = after_ver
         if isinstance(out.get("dependencies"), list):
             out["dependencies"] = [
                 f"{parts[0]} {after_ver}"
-                if len(parts := d.split(" ")) == 2 and parts[0] in local_names and parts[1] == before_ver
+                if len(parts := d.split(" ")) == 2 and parts[0] in moving and parts[1] == before_ver
                 else d
                 for d in out["dependencies"]
             ]
@@ -212,6 +246,120 @@ def verify_lockfile_delta(
     expected_doc["package"] = [_norm(p) for p in b_pkgs]
     if expected_doc != a_doc:
         raise GateError(f"{LOCK_FILE} contains non-lockstep dependency or checksum changes")
+
+
+def bump_lockfile(text: str, before_ver: str, after_ver: str, libraries: set[str], stubs: Stubs = frozenset()) -> str:
+    """Write the lockstep version without Cargo, which needs every registry crate in its cache to do so offline."""
+    header = "[[package]]\n"
+    head, *blocks = text.split(header)
+    pkgs = _packages(_load_lock(text))
+    if len(blocks) != len(pkgs):
+        raise GateError(f"{LOCK_FILE} is not in the form that Cargo writes")
+    moving = {p["name"] for p in pkgs if _is_lockstep(p, libraries, stubs) and p.get("version") == before_ver}
+    for idx, pkg in enumerate(pkgs):
+        if pkg.get("name") in moving and pkg.get("version") == before_ver and pkg.get("source") is None:
+            blocks[idx] = blocks[idx].replace(f'\nversion = "{before_ver}"\n', f'\nversion = "{after_ver}"\n', 1)
+        for name in moving.intersection(d.split(" ")[0] for d in pkg.get("dependencies", ())):
+            blocks[idx] = blocks[idx].replace(f'"{name} {before_ver}"', f'"{name} {after_ver}"')
+    updated = header.join([head, *blocks])
+    verify_lockfile_delta(text, updated, before_ver, after_ver, libraries, stubs)
+    return updated
+
+
+def _path_dependencies(table: dict) -> list[str]:
+    found: list[str] = []
+    for key, value in table.items():
+        if key.endswith("dependencies") and isinstance(value, dict):
+            found += [spec["path"] for spec in value.values() if isinstance(spec, dict) and "path" in spec]
+        elif key == "workspace":
+            found += _path_dependencies(value)
+        elif key == "target":
+            for platform in value.values():
+                found += _path_dependencies(platform)
+    return found
+
+
+def _stub_packages(manifest: str, read: Reader, libraries: set[str]) -> Stubs:
+    """Follow members and path dependencies, up to the released crates, to packages that borrow a released name."""
+    stubs: set[tuple[str, str]] = set()
+    seen: set[str] = set()
+    pending = [manifest]
+    while pending:
+        path = pending.pop()
+        if path in seen or _is_internal_crate_path(path):
+            continue
+        seen.add(path)
+        text = read(path)
+        if text is None:
+            raise GateError(f"{path} is needed to read a standalone {LOCK_FILE} but is missing")
+        try:
+            doc = tomllib.loads(text)
+        except tomllib.TOMLDecodeError as err:
+            raise GateError(f"{path} invalid TOML: {err}") from err
+        pkg = doc.get("package", {})
+        if pkg.get("name") in libraries:
+            if not isinstance(pkg.get("version"), str):
+                raise GateError(f"{path} borrows the name {pkg['name']!r} and must state its own version")
+            stubs.add((pkg["name"], pkg["version"]))
+        workspace = doc.get("workspace", {})
+        near = [*workspace.get("members", ()), *_path_dependencies(doc)]
+        pending += [posixpath.normpath(posixpath.join(posixpath.dirname(path), d, VERSION_FILE)) for d in near]
+    return frozenset(stubs)
+
+
+def standalone_locks(paths: Iterable[str], before: Reader, after: Reader, libraries: set[str]) -> list[StandaloneLock]:
+    """Select the lockfiles outside the root workspace that record at least one released crate."""
+    found = []
+    for path in sorted(paths):
+        if path == LOCK_FILE or posixpath.basename(path) != LOCK_FILE:
+            continue
+        text = before(path)
+        if text is None:
+            raise GateError(f"{path} could not be read")
+        with _named(path):
+            pkgs = _packages(_load_lock(text))
+        if not any(_is_lockstep(p, libraries, frozenset()) for p in pkgs):
+            continue
+        stubs = _stub_packages(posixpath.join(posixpath.dirname(path), VERSION_FILE), before, libraries)
+        if any(_is_lockstep(p, libraries, stubs) for p in pkgs):
+            found.append(StandaloneLock(path, stubs, text, after(path)))
+    return found
+
+
+@contextmanager
+def _named(path: str) -> Iterator[None]:
+    try:
+        yield
+    except GateError as err:
+        raise GateError(f"{path}: {err}") from err
+
+
+def bump_standalone_lock(lock: StandaloneLock, before_ver: str, after_ver: str, libraries: set[str]) -> str:
+    with _named(lock.path):
+        updated = bump_lockfile(lock.before, before_ver, after_ver, libraries, lock.stubs)
+    verify_standalone_lock(replace(lock, after=updated), before_ver, after_ver, libraries)
+    return updated
+
+
+def verify_standalone_lock(lock: StandaloneLock, before_ver: str, after_ver: str, libraries: set[str]) -> None:
+    """Refuse a lock left behind by the bump as well as one that changes anything else."""
+    with _named(lock.path):
+        verify_lockfile_delta(lock.before, lock.after, before_ver, after_ver, libraries, lock.stubs)
+        _refuse_stale(
+            [p for p in _packages(_load_lock(lock.after)) if _is_lockstep(p, libraries, lock.stubs)], after_ver
+        )
+
+
+def allowed_bump_files(files: Iterable[str], locks: Iterable[str]) -> bool:
+    """A bump changes the root manifest and, at most once each, the given lockfiles."""
+    changed = sorted(files)
+    return VERSION_FILE in changed and len(set(changed)) == len(changed) and {VERSION_FILE, *locks}.issuperset(changed)
+
+
+def require_bump_files(files: tuple[str, ...], locks: tuple[str, ...]) -> None:
+    if not allowed_bump_files(files, locks):
+        extra = sorted(set(files) - {VERSION_FILE, *locks})
+        raise GateError(f"a version bump must change {VERSION_FILE} and only released-crate lockfiles; got {extra}")
 
 
 def verify_workspace_metadata(metadata: dict, expected_version: str) -> list[str]:

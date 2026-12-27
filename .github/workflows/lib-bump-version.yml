@@ -58,31 +58,15 @@ jobs:
           python3 scripts/check_crate_packaging.py
           python3 -m unittest discover -s .github/tests
 
-      - name: Update lockstep version in Cargo.toml and Cargo.lock
+      - name: Update lockstep version in Cargo.toml and every Cargo.lock that records it
         shell: bash
         env:
           TARGET_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           python3 .github/release-gate.py set-version "$TARGET_VERSION"
-          cargo update --workspace --offline
-          python3 .github/release-gate.py verify-workspace --version "$TARGET_VERSION"
-
-          changed=$(git status --porcelain)
-          if [ -z "$changed" ]; then
-            echo "::error::Version bump produced no changes" >&2
-            exit 1
-          fi
-          while IFS= read -r line; do
-            path="${line:3}"
-            case "$path" in
-              Cargo.toml|Cargo.lock) ;;
-              *)
-                echo "::error::Unexpected modified path during version bump: $path" >&2
-                exit 1
-                ;;
-            esac
-          done <<< "$changed"
+          python3 .github/release-gate.py update-lockfiles --version "$TARGET_VERSION"
+          python3 .github/release-gate.py verify-bump --version "$TARGET_VERSION"
 
       - name: Create GitHub App token for release PR
         id: app
@@ -118,7 +102,7 @@ jobs:
           remote="https://github.com/${GITHUB_REPOSITORY}.git"
 
           git checkout -B "$branch"
-          git add Cargo.toml Cargo.lock
+          git add --update
           git \
             -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
@@ -138,7 +122,7 @@ jobs:
             printf -- "- Branch: \`%s\`\n" "$branch"
             printf -- "- PR mode: %s\n" "$mode_label"
             printf -- "- \`PUSH_RELEASE_TAG\` switch: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
-            printf "\nVerify \`Cargo.toml\` and \`Cargo.lock\` contain only lockstep version updates before squash-merging.\n"
+            printf "\nVerify \`Cargo.toml\` and the \`Cargo.lock\` files contain only lockstep version updates before squash-merging.\n"
           } > "$body_file"
 
           existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
