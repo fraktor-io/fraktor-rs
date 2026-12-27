@@ -17,6 +17,7 @@
 //! A path-based address whose target is resolved when the message is
 //! delivered.
 
+use super::selection_walk::SelectionWalk;
 use super::ActorSelection;
 use super::ActorSelectionMessage;
 use super::InvalidSelectionElementError;
@@ -41,7 +42,7 @@ use crate::kernel::executor::BoundaryGate;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
-use fraktor_actor_kernel_domain::actor::ActorPathUid;
+use fraktor_actor_kernel_domain::actor::{ActorPathUid, SelectionElementVerdict};
 
 #[cfg(test)]
 #[path = "actor_selection_impl_test.rs"]
@@ -56,22 +57,35 @@ fn parse_elements(path: &ActorPath) -> Vec<SelectionPathElement> {
 }
 
 /// Splits a `name#uid` element into the name and the uid it asks for, an
-/// element without `#` asking for any incarnation.
+/// element without `#` asking for any incarnation. The uid is `None` when the
+/// text after the first `#` is not an `i32`.
 ///
 /// Mirrors `ActorCell.splitNameAndUid` (`ActorCell.scala:399-403`).
+fn split_name_and_uid(element: &str) -> (&str, Option<UidSelector>) {
+  match element.split_once('#') {
+    | None => (element, Some(UidSelector::ANY)),
+    | Some((name, uid)) => (name, ActorPathUid::parse(uid).map(|uid| UidSelector::from_raw(uid.get()))),
+  }
+}
+
+/// Reads the element that selects one child.
 ///
 /// # Errors
 ///
-/// Returns [`InvalidSelectionElementError::InvalidUid`] when the text after
-/// the first `#` is not an `i32`, where the original's `Integer.valueOf`
-/// throws a `NumberFormatException`.
-fn split_name_and_uid(element: &str) -> Result<(&str, UidSelector), InvalidSelectionElementError> {
-  let Some((name, uid)) = element.split_once('#') else {
-    return Ok((element, UidSelector::ANY));
-  };
-  match ActorPathUid::parse(uid) {
-    | Some(uid) => Ok((name, UidSelector::from_raw(uid.get()))),
-    | None => Err(InvalidSelectionElementError::InvalidUid(element.to_string())),
+/// Returns [`InvalidSelectionElementError::InvalidUid`] when the uid is not an
+/// `i32`, where the original's `Integer.valueOf` throws a
+/// `NumberFormatException` (`ActorCell.scala:399-403`).
+fn read_child_name(element: &str) -> Result<(&str, UidSelector), InvalidSelectionElementError> {
+  let (name, uid) = split_name_and_uid(element);
+  judged(SelectionElementVerdict::for_lookup(uid.is_some()), element, name)?;
+  Ok((name, uid.unwrap_or(UidSelector::ANY)))
+}
+
+fn judged(verdict: SelectionElementVerdict, element: &str, name: &str) -> Result<(), InvalidSelectionElementError> {
+  match verdict {
+    | SelectionElementVerdict::Name => Ok(()),
+    | SelectionElementVerdict::InvalidUid => Err(InvalidSelectionElementError::InvalidUid(element.to_string())),
+    | SelectionElementVerdict::PathSeparator => Err(InvalidSelectionElementError::PathSeparator(name.to_string())),
   }
 }
 
@@ -85,20 +99,24 @@ fn split_name_and_uid(element: &str) -> Result<(&str, UidSelector), InvalidSelec
 ///
 /// # Errors
 ///
-/// Returns the error of the first element whose uid is not an `i32`
-/// (`ActorCell.scala:399-403`) or whose name holds a `/`
-/// (`ActorPath.scala:359-360`).
+/// Returns the error of the first element whose name holds a `/`
+/// (`ActorPath.scala:359-360`) or, in a selection that was `received`, whose
+/// uid is not an `i32` (`ActorCell.scala:399-403`).
 fn build_empty_path(
   anchor_path: &ActorPath,
   elements: &[SelectionPathElement],
+  received: bool,
 ) -> Result<ActorPath, InvalidSelectionElementError> {
   elements.iter().map(SelectionPathElement::as_str).filter(|element| !element.is_empty()).try_fold(
     anchor_path.clone(),
     |path, element| {
-      let (name, _) = split_name_and_uid(element)?;
-      if name.contains('/') {
-        return Err(InvalidSelectionElementError::PathSeparator(name.to_string()));
-      }
+      let (name, uid) = split_name_and_uid(element);
+      let verdict = if received {
+        SelectionElementVerdict::for_received_path(uid.is_some(), name.contains('/'))
+      } else {
+        SelectionElementVerdict::for_told_path(name.contains('/'))
+      };
+      judged(verdict, element, name)?;
       Ok(path.child(name.to_string()))
     },
   )
@@ -177,12 +195,18 @@ impl ActorSelection {
   ///
   /// # Panics
   ///
-  /// Panics when the delivery reads an element that is no name, where the
-  /// original throws out of `tell`: one whose text after `#` is not an `i32`
-  /// (`ActorCell.scala:399-403`), or a name with a `/` that selects no actor
-  /// (`ActorPath.scala:359-360`). Only elements that this program gave the
-  /// selection itself can do so. A selection that arrives as a message fails
-  /// the actor that receives it instead.
+  /// Panics where the original throws out of `tell` for an element that is no
+  /// name: when the lookup of a child reads a uid that is not an `i32`
+  /// (`ActorCell.scala:399-403`), or when the message becomes a dead letter
+  /// whose path holds a name with a `/` (`ActorPath.scala:359-360`). Only
+  /// elements that this program gave the selection itself can do so. A
+  /// selection that arrives as a message fails the actor that receives it
+  /// instead.
+  ///
+  /// A uid that is not an `i32` in an element that no lookup reads, such as one
+  /// behind a missing actor, does not panic: the message is a dead letter for
+  /// the path without the uid. The original throws here too, which `tell`
+  /// cannot report until it returns a `Result` (#3040).
   pub fn tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef) {
     self.send_message(Message::new(message), sender);
   }
@@ -240,7 +264,7 @@ impl ActorSelection {
       return Ok(());
     }
     if self.anchor().is_empty_local() && !self.anchor().is_dead_letters() {
-      return self.post_unresolved(&self.anchor().path(), &[], message, sender);
+      return self.post_unresolved(&self.anchor().path(), &[], message, sender, SelectionWalk::TOLD);
     }
     if !self.anchor().has_cell() {
       Self::hand_over(self.anchor(), &self.inner.elements, message, sender, false);
@@ -248,9 +272,9 @@ impl ActorSelection {
     }
     let Some(actors) = self.inner.actors.upgrade() else {
       let root_path = ActorPath::from_root(self.inner.path.root().clone());
-      return self.post_unresolved(&root_path, &self.inner.elements, message, sender);
+      return self.post_unresolved(&root_path, &self.inner.elements, message, sender, SelectionWalk::TOLD);
     };
-    self.deliver_selection(&actors, self.anchor().clone(), &self.inner.elements, message, sender, false)
+    self.deliver_selection(&actors, self.anchor().clone(), &self.inner.elements, message, sender, SelectionWalk::TOLD)
   }
 
   /// Goes on from this selection's anchor with a selection that arrived there
@@ -270,7 +294,8 @@ impl ActorSelection {
     sender: ActorRef,
   ) -> Result<(), InvalidSelectionElementError> {
     let (elements, message) = (selection.elements(), selection.message().clone());
-    self.deliver_selection(actors, self.anchor().clone(), elements, message, sender, selection.wildcard_fan_out())
+    let walk = SelectionWalk::received(selection.wildcard_fan_out());
+    self.deliver_selection(actors, self.anchor().clone(), elements, message, sender, walk)
   }
 
   fn deliver_selection(
@@ -280,7 +305,7 @@ impl ActorSelection {
     elements: &[SelectionPathElement],
     message: Message,
     sender: ActorRef,
-    wildcard_fan_out: bool,
+    walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
     if elements.is_empty() {
       anchor.send_message(message, sender);
@@ -290,15 +315,15 @@ impl ActorSelection {
     let mut current = anchor.clone();
     for (index, element) in elements.iter().enumerate() {
       if !current.has_cell() && !current.is_empty_local() {
-        Self::hand_over(&current, &elements[index..], message, sender, wildcard_fan_out);
+        Self::hand_over(&current, &elements[index..], message, sender, walk.fanned_out);
         return Ok(());
       }
       let is_last = index + 1 == elements.len();
       match element {
         | SelectionPathElement::Parent => {
           let Some(parent) = current.parent_if_live() else {
-            if !wildcard_fan_out {
-              self.post_unresolved(&anchor.path(), elements, message, sender)?;
+            if !walk.fanned_out {
+              self.post_unresolved(&anchor.path(), elements, message, sender, walk)?;
             }
             return Ok(());
           };
@@ -310,13 +335,13 @@ impl ActorSelection {
         },
         | SelectionPathElement::ChildName(element) if element == TEMP_CONTAINER && current.path().is_root() => {
           let below = &elements[index + 1..];
-          return self.deliver_to_temp(actors, &current, below, message, sender, wildcard_fan_out);
+          return self.deliver_to_temp(actors, &current, below, message, sender, walk);
         },
         | SelectionPathElement::ChildName(element) => {
-          let (name, uid) = split_name_and_uid(element)?;
+          let (name, uid) = read_child_name(element)?;
           let Some(child) = current.get_single_child(name, uid) else {
-            if !wildcard_fan_out {
-              self.post_unresolved(&anchor.path(), elements, message, sender)?;
+            if !walk.fanned_out {
+              self.post_unresolved(&anchor.path(), elements, message, sender, walk)?;
             }
             return Ok(());
           };
@@ -330,8 +355,8 @@ impl ActorSelection {
           let matching: Vec<ActorRef> =
             current.current_children().into_iter().filter(|child| pattern.matches(child.path().name())).collect();
           if matching.is_empty() {
-            if !wildcard_fan_out {
-              self.post_unresolved(&anchor.path(), elements, message, sender)?;
+            if !walk.fanned_out {
+              self.post_unresolved(&anchor.path(), elements, message, sender, walk)?;
             }
             return Ok(());
           }
@@ -342,9 +367,9 @@ impl ActorSelection {
             return Ok(());
           }
           let remaining = &elements[index + 1..];
-          let next_fan_out = wildcard_fan_out || matching.len() > 1;
+          let next_walk = walk.after_pattern(matching.len());
           for child in matching {
-            self.deliver_selection(actors, child, remaining, message.clone(), sender.clone(), next_fan_out)?;
+            self.deliver_selection(actors, child, remaining, message.clone(), sender.clone(), next_walk)?;
           }
           return Ok(());
         },
@@ -368,7 +393,7 @@ impl ActorSelection {
     elements: &[SelectionPathElement],
     message: Message,
     sender: ActorRef,
-    wildcard_fan_out: bool,
+    walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
     let Some(head) = elements.first() else {
       return Ok(());
@@ -379,12 +404,12 @@ impl ActorSelection {
     };
     match child {
       | Some(child) if elements.len() == 1 => child.send_message(message, sender),
-      | _ if wildcard_fan_out => {},
+      | _ if walk.fanned_out => {},
       | _ => {
         // The container tells the empty reference the message itself and not
         // the selection (`ActorRef.scala:761-769`).
         if let Some(tables) = self.inner.gate.system_tables() {
-          let path = build_empty_path(&root.path().with_child(TEMP_CONTAINER), elements)?;
+          let path = build_empty_path(&root.path().with_child(TEMP_CONTAINER), elements, walk.received)?;
           tables.empty_ref(path).send_message(message, sender);
         }
       },
@@ -421,19 +446,24 @@ impl ActorSelection {
   /// `ActorRef.scala:650-692`). Posting it to the boundary instead left it
   /// waiting on a thread-pool system that nothing drives (#1748, #2395).
   /// The path comes first, as Pekko makes the empty reference before it tells
-  /// it anything, so a malformed element fails an `Identify` too.
+  /// it anything, so a malformed element fails the receiver of an `Identify`
+  /// too. An `Identify` that this program told is answered all the same (#3040).
   fn post_unresolved(
     &self,
     anchor_path: &ActorPath,
     elements: &[SelectionPathElement],
     message: Message,
     sender: ActorRef,
+    walk: SelectionWalk,
   ) -> Result<(), InvalidSelectionElementError> {
-    let path = build_empty_path(anchor_path, elements)?;
+    let path = build_empty_path(anchor_path, elements, walk.received);
+    if let (true, Err(error)) = (walk.received, &path) {
+      return Err(error.clone());
+    }
     if let Some(identify) = message.downcast_ref::<Identify>() {
       DeadLettersShared::reply_identity(identify, &sender, &self.inner.carrier);
     } else if let Some(tables) = self.inner.gate.system_tables() {
-      tables.route_unresolved_selection(path, message, sender);
+      tables.route_unresolved_selection(path?, message, sender);
     }
     Ok(())
   }
