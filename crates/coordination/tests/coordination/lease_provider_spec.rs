@@ -250,6 +250,29 @@ fn a_recursive_lookup_fails_and_another_key_does_not() {
 
 // Rust-specific: a panic of an implementation leaves the key free.
 #[test]
+fn a_handled_recursive_lookup_keeps_the_lease_that_is_being_made() {
+  let made = Arc::new(AtomicUsize::new(0));
+  let count = Arc::clone(&made);
+  let setup = setup(&Arc::default()).with_lease_config("lease-loop", section("Loop", 100)).with_implementation(
+    "Loop",
+    move |settings, system| {
+      count.fetch_add(1, Ordering::SeqCst);
+      let provider = LeaseProvider::get(system).expect("the provider");
+      let again = provider.get_lease(settings.lease_name(), "lease-loop", settings.owner_name());
+      assert!(matches!(again, Err(LeaseProviderError::RecursiveLookup)));
+      Ok(lease_of(settings))
+    },
+  );
+  let mut system = TestSystem::new(setup);
+  let provider = provider(&system);
+  let first = provider.get_lease("a", "lease-loop", "owner1").expect("the implementation handles the failure");
+  let second = provider.get_lease("a", "lease-loop", "owner1").expect("the lease");
+  assert!(Arc::ptr_eq(&first, &second), "the provider keeps the lease");
+  assert_eq!(made.load(Ordering::SeqCst), 1);
+  assert_eq!(system.errors(), Vec::<String>::new());
+}
+
+#[test]
 fn a_lookup_after_a_panic_tries_again() {
   let calls = AtomicUsize::new(0);
   let setup = setup(&Arc::default()).with_lease_config("lease-panics", section("Panics", 100)).with_implementation(
