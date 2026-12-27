@@ -20041,6 +20041,56 @@
       "qnt_closure_hash": "71322b6a97e5af38051d3994e68968aa915ae036623b737e2af4db87a2485a42",
       "itf_json_hash": "ba93a16cdce6a3a7cfb033ec85000a86560cbefea3ead8de290b8c5ffa801896"
     },
+    "persistence_plugin_termination_contract/closedAdmissionTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_termination_contract/closedAdmissionTest.itf.json",
+      "kind": "test",
+      "test": "closedAdmissionTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b7ae3fab1321e234a2e30f523f10c6ad2b8df0d8dd78feb000020fbad1fa39c1",
+      "itf_json_hash": "4a49eff9b69ea3717bc82a9a51d3f50812d041e8bc32e49fa36a29afb9425308"
+    },
+    "persistence_plugin_termination_contract/drainTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_termination_contract/drainTest.itf.json",
+      "kind": "test",
+      "test": "drainTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b7ae3fab1321e234a2e30f523f10c6ad2b8df0d8dd78feb000020fbad1fa39c1",
+      "itf_json_hash": "7a95a06908031ea66d85ac9a69199852e5ec2a23b6ede141c0755bb6bb7b7d2e"
+    },
+    "persistence_plugin_termination_contract/earlyShutdownTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_termination_contract/earlyShutdownTest.itf.json",
+      "kind": "test",
+      "test": "earlyShutdownTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b7ae3fab1321e234a2e30f523f10c6ad2b8df0d8dd78feb000020fbad1fa39c1",
+      "itf_json_hash": "42dd5ff9f0892794d870113f0cd457cfe763103d66e43fff2d7b9859e017f853"
+    },
+    "persistence_plugin_termination_contract/oneOpenTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_termination_contract/oneOpenTest.itf.json",
+      "kind": "test",
+      "test": "oneOpenTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b7ae3fab1321e234a2e30f523f10c6ad2b8df0d8dd78feb000020fbad1fa39c1",
+      "itf_json_hash": "c0603dfa33dc081ff7691520b1be4a2e7360e700e3c724d9baa6aed1d2c24dd3"
+    },
+    "persistence_plugin_termination_contract/reversedStartTest": {
+      "spec": "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt",
+      "trace": "itf-cache/traces/persistence_plugin_termination_contract/reversedStartTest.itf.json",
+      "kind": "test",
+      "test": "reversedStartTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "b7ae3fab1321e234a2e30f523f10c6ad2b8df0d8dd78feb000020fbad1fa39c1",
+      "itf_json_hash": "9c7707df20afd7c00454ad6cd6b1d84d1c8a5b6e4d7702062f61466b83c6aa68"
+    },
     "persistence_plugins_impl/adaptersStartNoActorTest": {
       "spec": "crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt",
       "trace": "itf-cache/traces/persistence_plugins_impl/adaptersStartNoActorTest.itf.json",

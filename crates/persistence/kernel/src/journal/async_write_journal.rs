@@ -19,6 +19,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::future::ready;
 
+use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -62,6 +63,7 @@ pub struct AsyncWriteJournal {
   adapters: Arc<EventAdapters>,
   serialization: Arc<Serialization>,
   settings: JournalSettings,
+  drain: CallDrainTracker,
   breaker: CircuitBreaker,
   resequencer: ActorRef,
   /// The place of the next response among all responses to writes.
@@ -144,7 +146,8 @@ impl AsyncWriteJournal {
     let (journal, receive_plugin_internal) = create(context)?;
     let adapters = plugin.adapters();
     let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
-    let replays = Replays::new(reader, breaker.clone(), settings.clone(), published_commands.clone());
+    let drain = persistence.track_plugin(context.self_ref())?;
+    let replays = Replays::new(drain.clone(), reader, breaker.clone(), settings.clone(), published_commands.clone());
     Ok(Self {
       journal,
       receive_plugin_internal,
@@ -154,6 +157,7 @@ impl AsyncWriteJournal {
       breaker,
       resequencer,
       next_response: 1,
+      drain,
       replays,
       published_commands,
     })
@@ -166,6 +170,7 @@ impl AsyncWriteJournal {
     let Some(write) = request.downcast_ref::<WriteMessages>() else {
       return;
     };
+    let Some(guard) = self.drain.accept() else { return };
     let responses = Responses {
       journal: context.self_ref(),
       resequencer: self.settings.write_response_global_order().then(|| self.resequencer.clone()),
@@ -187,7 +192,7 @@ impl AsyncWriteJournal {
       }
     };
     if let Some(results) = decided {
-      return complete_on(dispatcher, ready(Ok(results)), respond);
+      return complete_on(guard, dispatcher, ready(Ok(results)), respond);
     }
     let writes = prepared.unwrap_or_default();
     let call = store(Arc::clone(&self.journal), Arc::clone(&self.serialization), writes);
@@ -195,21 +200,22 @@ impl AsyncWriteJournal {
     if bypass {
       let limit = self.settings.circuit_breaker().call_timeout();
       let call = unprotected(limit, context.scheduler(), Arc::clone(&dispatcher), call);
-      complete_on(dispatcher, call, respond);
+      complete_on(guard, dispatcher, call, respond);
     } else {
-      complete_on(Arc::clone(&dispatcher), protected(&self.breaker, dispatcher, call), respond);
+      complete_on(guard, Arc::clone(&dispatcher), protected(&self.breaker, dispatcher, call), respond);
     }
   }
 
   /// Deletes events and answers on the dispatcher (`AsyncWriteJournal.scala:424-441`).
   fn delete(&self, context: &ActorContext<'_>, request: &DeleteMessagesTo) {
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher: Arc<dyn TaskExecutor> = context.dispatcher();
     let (journal, persistence_id) = (Arc::clone(&self.journal), request.persistence_id.clone());
     let to_sequence_nr = request.to_sequence_nr;
     let call = async move { Ok(journal.delete_messages_to_erased(&persistence_id, to_sequence_nr).await?) };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
     let (request, sender, stream) = (request.clone(), context.self_ref(), self.published_commands.clone());
-    complete_on(dispatcher, call, move |deleted| {
+    complete_on(guard, dispatcher, call, move |deleted| {
       match deleted {
         | Ok(()) => request.persistent_actor.tell(DeleteMessagesSuccess { to_sequence_nr }, sender),
         | Err(cause) => request.persistent_actor.tell(DeleteMessagesFailure { cause, to_sequence_nr }, sender),
@@ -221,6 +227,9 @@ impl AsyncWriteJournal {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if self.drain.handle_marker(&message) {
+      return Ok(());
+    }
     if message.is::<WriteMessages>() {
       self.write(context, message);
     } else if let Some(request) = message.downcast_ref::<DeleteMessagesTo>() {

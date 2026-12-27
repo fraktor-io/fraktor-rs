@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::{
 
 use fraktor_persistence_port::PortFuture;
 
+use crate::extension::termination_drain::AcceptedCallGuard;
 use call_timer::CallTimer;
 use plugin_call::PluginCall;
 
@@ -111,6 +112,7 @@ pub(super) fn unprotected<T: Send + 'static>(
 /// `complete` with its outcome, also when it is there at once. In Pekko
 /// `onComplete` hands its callback to `context.dispatcher` in the same way.
 pub(crate) fn complete_on<T: Send + 'static>(
+  guard: AcceptedCallGuard,
   dispatcher: Arc<dyn TaskExecutor>,
   call: impl Future<Output = Outcome<T>> + Send + 'static,
   complete: impl FnOnce(Outcome<T>) + Send + 'static,
@@ -123,6 +125,7 @@ pub(crate) fn complete_on<T: Send + 'static>(
       | Poll::Ready(outcome) => outcome,
       | Poll::Pending => call.await,
     });
+    drop(guard);
   };
   drop(DetachedFuture::start(completion, dispatcher));
 }

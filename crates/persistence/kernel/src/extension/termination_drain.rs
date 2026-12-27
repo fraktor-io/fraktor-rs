@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Put a shutdown marker behind the last user request in each plugin mailbox.
+
+mod accepted_call_guard;
+mod call_drain_tracker;
+mod drain_accepted_calls;
+mod drain_accepted_calls_done;
+mod drain_coordinator;
+mod plugin_registry;
+
+pub(crate) use accepted_call_guard::AcceptedCallGuard;
+pub(crate) use call_drain_tracker::CallDrainTracker;
+use drain_accepted_calls::DrainAcceptedCalls;
+use drain_accepted_calls_done::DrainAcceptedCallsDone;
+use drain_coordinator::DrainCoordinator;
+pub(super) use plugin_registry::PluginRegistry;

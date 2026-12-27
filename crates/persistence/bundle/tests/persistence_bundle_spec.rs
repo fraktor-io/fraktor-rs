@@ -38,6 +38,8 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_persistence::PersistenceBundle;
+#[cfg(feature = "tokio")]
+use fraktor_persistence_adaptor_tokio::TokioPluginExecutor;
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
   extension::{Persistence, PersistenceSetup},
@@ -94,50 +96,7 @@ fn file_persistence_setup_persists_replays_and_snapshots_across_restart() {
   {
     let setup = PersistenceBundle::file_persistence_setup(root.path(), "bundle.journal", "bundle.snapshot");
     let mut system = system_with_persistence("BundleWrite", setup);
-    let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
-    let journal = persistence.journal_for("").expect("default journal");
-    let snapshot_store = persistence.snapshot_store_for("").expect("default snapshot store");
-    let mut probe = TestProbe::new(&mut system);
-
-    for (idx, entity_id) in entities.into_iter().enumerate() {
-      let seq = (idx + 1) as u64;
-      let repr = PersistentRepr {
-        persistence_id: entity_id.into(),
-        sequence_nr: seq,
-        writer_uuid: "w1".into(),
-        timestamp_millis: 0,
-        manifest: Default::default(),
-        tags: Vec::new(),
-        deleted: false,
-        payload: Message::new(format!("evt-{seq}")),
-        sender: None,
-      };
-      let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("batch");
-      journal.tell(
-        WriteMessages {
-          messages: vec![PersistentEnvelope::Atomic(batch)],
-          persistent_actor: probe.ref_handle(),
-          actor_instance_id: seq as i32,
-          bypass_circuit_breaker: false,
-        },
-        probe.ref_handle(),
-      );
-      assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
-      assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
-
-      snapshot_store.tell(
-        SaveSnapshot {
-          metadata: SnapshotMetadata {
-            persistence_id: String::from(entity_id),
-            sequence_nr: seq,
-            timestamp_millis: 100,
-          },
-          snapshot: Message::new(format!("snap-{seq}")),
-        },
-        probe.ref_handle(),
-      );
-      assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, seq);
-    }
+    persist_entities(&mut system, &entities);
     system.terminate();
   }
 
@@ -202,4 +161,62 @@ fn tokio_plugin_builders_wire_into_persistence_setup() {
   }
   system.terminate();
   runtime.shutdown_timeout(dilated(Duration::from_secs(5)));
+}
+
+fn persist_entities(system: &mut ActorSystem, entities: &[&str]) {
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal = persistence.journal_for("").expect("default journal");
+  let snapshot_store = persistence.snapshot_store_for("").expect("default snapshot store");
+  let mut probe = TestProbe::new(system);
+
+  for (idx, entity_id) in entities.iter().copied().enumerate() {
+    let seq = (idx + 1) as u64;
+    let repr = PersistentRepr {
+      persistence_id: entity_id.into(),
+      sequence_nr: seq,
+      writer_uuid: "w1".into(),
+      timestamp_millis: 0,
+      manifest: Default::default(),
+      tags: Vec::new(),
+      deleted: false,
+      payload: Message::new(format!("evt-{seq}")),
+      sender: None,
+    };
+    let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("batch");
+    journal.tell(
+      WriteMessages {
+        messages: vec![PersistentEnvelope::Atomic(batch)],
+        persistent_actor: probe.ref_handle(),
+        actor_instance_id: seq as i32,
+        bypass_circuit_breaker: false,
+      },
+      probe.ref_handle(),
+    );
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
+
+    snapshot_store.tell(
+      SaveSnapshot {
+        metadata: SnapshotMetadata { persistence_id: String::from(entity_id), sequence_nr: seq, timestamp_millis: 100 },
+        snapshot: Message::new(format!("snap-{seq}")),
+      },
+      probe.ref_handle(),
+    );
+    assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, seq);
+  }
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn tokio_owned_bundle_plugins_persist_and_drain_on_system_termination() {
+  let executor = TokioPluginExecutor::new(NonZeroUsize::MIN).expect("worker");
+  let setup = PersistenceSetup::new()
+    .with_plugin("owned.j", PersistenceBundle::tokio_owned_journal_plugin(&executor, InMemoryJournal::new))
+    .with_default_journal("owned.j")
+    .with_plugin("owned.s", PersistenceBundle::tokio_owned_snapshot_store_plugin(&executor, InMemorySnapshotStore::new))
+    .with_default_snapshot_store("owned.s");
+  let mut system = system_with_persistence("OwnedPlugins", setup);
+  persist_entities(&mut system, &["owned"]);
+  system.terminate().await_result(dilated(Duration::from_secs(5)));
+  executor.shutdown_and_wait().expect("workers stopped");
 }
