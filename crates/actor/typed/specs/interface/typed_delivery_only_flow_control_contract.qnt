@@ -17,9 +17,10 @@
 // controller sends it again until the first request tells it not to
 // (`typed_delivery_retry_contract.qnt`).
 module typed_delivery_only_flow_control {
+  import typed_delivery_chunked_rules.* from "./typed_delivery_chunked_contract"
+
   pure val WINDOW: int = 4
 
-  type Asked = { confirmed: int, through: int, viaTimeout: bool }
   // Producer controller: last sequence sent, highest one allowed, and whether the producer was asked.
   type Demand = { sent: int, limit: int, open: bool }
 

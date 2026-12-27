@@ -181,16 +181,29 @@ pub(super) struct MutantCopy {
 }
 
 impl MutantCopy {
-  /// Writes `source` under the file name of `spec`.
+  /// Writes `source` under the file name of `spec`, beside the specs that it imports.
   pub(super) fn write(spec: &str, source: &str) -> Self {
     let dir = tempfile::tempdir().expect("isolate the mutant");
     let path = dir.path().join(Path::new(spec).file_name().expect("a spec file"));
     fs::write(&path, source).expect("write the mutant");
+    copy_imports(source, Path::new(spec).parent().expect("a spec directory"), dir.path());
     Self { _dir: dir, path }
   }
 
   pub(super) fn path(&self) -> &Path {
     &self.path
+  }
+}
+
+/// Copies the specs that `source` imports from its own directory `from` into `to`, where quint
+/// looks for them.
+fn copy_imports(source: &str, from: &Path, to: &Path) {
+  let imports = source.lines().filter(|line| line.trim_start().starts_with("import "));
+  for name in imports.filter_map(|line| line.split_once(" from \"./")?.1.split('"').next()) {
+    let file = format!("{name}.qnt");
+    let imported = fs::read_to_string(from.join(&file)).expect("read an imported spec");
+    copy_imports(&imported, from, to);
+    fs::write(to.join(&file), imported).expect("write an imported spec");
   }
 }
 
@@ -216,4 +229,12 @@ fn a_mutant_copy_keeps_the_file_name_of_its_spec() {
   assert_eq!(copy.path().file_name(), Path::new(spec).file_name(), "the evidence check finds the spec by this name");
   let written = fs::read_to_string(copy.path()).expect("read the mutant");
   assert!(written.contains("module typed_delivery_mutant "), "the copy holds the mutation");
+}
+
+#[test]
+fn a_mutant_copy_stands_beside_the_specs_it_imports() {
+  let spec = "../typed/specs/interface/typed_delivery_only_flow_control_contract.qnt";
+  let copy = mutant_copy(spec, "pure val WINDOW: int = 4", "pure val WINDOW: int = 5");
+  let imported = copy.path().with_file_name("typed_delivery_chunked_contract.qnt");
+  assert!(fs::read_to_string(imported).expect("read the import").contains("module typed_delivery_chunked_rules "));
 }
