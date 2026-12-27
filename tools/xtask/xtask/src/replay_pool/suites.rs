@@ -210,6 +210,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Persistence typed behavior MBT",
+    args:   &["-p", "fraktor-persistence-typed", "--test", "event_sourced_behavior_mbt_test"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(2),
     step:   "Edge TCP gateway MBT",
     args:   &["-p", "fraktor-edge-adaptor-tokio", "--test", "tcp_gateway"],
