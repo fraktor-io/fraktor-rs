@@ -249,14 +249,13 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
   let config: Value = serde_json::from_str(include_str!("../rules.json")).expect("rules.json");
-  let mut expected_warning_rules: BTreeSet<&str> = config
+  let expected_warning_rules: BTreeSet<&str> = config
     .as_object()
     .expect("object")
     .iter()
     .filter(|(_, policy)| has_warn_severity(policy))
     .map(|(rule, _)| rule.as_str())
     .collect();
-  expected_warning_rules.insert("exception-type-name");
   let observed_warning_rules: BTreeSet<&str> = report.warnings.iter().map(|v| v.rule.as_str()).collect();
   assert_eq!(observed_warning_rules, expected_warning_rules);
   assert_eq!(report.warnings.iter().filter(|v| v.rule == "function-complexity").count(), 1);

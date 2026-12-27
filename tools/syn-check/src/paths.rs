@@ -116,6 +116,12 @@ fn is_crate_source(path: &Path) -> bool {
   components.any(|name| name == "crates") && components.any(|name| name == "src")
 }
 
+/// Whether the directory `inner` directly below `outer` is on the path.
+pub(crate) fn has_dirs(path: &Path, [outer, inner]: [&str; 2]) -> bool {
+  let names = path.components().map(|component| component.as_os_str());
+  names.clone().zip(names.skip(1)).any(|(first, second)| first == outer && second == inner)
+}
+
 /// Whether a `tests` directory is on the path. Unlike `is_under_tests_dir`, `tests/ui` counts:
 /// its fixtures are not production debt.
 fn has_tests_dir(path: &Path) -> bool {

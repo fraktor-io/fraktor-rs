@@ -17,12 +17,18 @@ pub(crate) const ID: &str = "generic-exception-usage";
 /// The names of the generic exceptions that §3.3 of the porting guide replaces by domain errors.
 const GENERIC: [&str; 2] = ["IllegalArgumentException", "IllegalStateException"];
 
+/// The Rust name of the generic state error in `fraktor-actor-kernel` (#3038).
+const GENERIC_ERROR: &str = "IllegalStateError";
+
+/// The crate group with an `IllegalStateError` of its own, the typed error of the IO stages.
+const GENERIC_ERROR_EXEMPT: [&str; 2] = ["crates", "stream"];
+
 /// The table of the upstream exception classes. Its strings are the data of the event filter, not errors.
 /// Constructor calls in this file still count.
 const STRING_TAG_EXEMPT: &str = "crates/actor/testkit/src/event_filter/cause_hierarchy.rs";
 
-/// Rejects each string tag and constructor of `IllegalArgumentException` and `IllegalStateException` in the
-/// production code under `crates/` (#3040).
+/// Rejects each string tag of `IllegalArgumentException` and `IllegalStateException`, and each constructor of these
+/// types and of `IllegalStateError`, in the production code under `crates/` (#3040).
 pub(crate) struct GenericExceptionUsage;
 
 impl Rule for GenericExceptionUsage {
@@ -42,7 +48,8 @@ impl Rule for GenericExceptionUsage {
       && !ast.attrs.iter().any(ast::is_literal_cfg_test)
     {
       let string_tags = !file.path().ends_with(Path::new(STRING_TAG_EXEMPT));
-      Checker { sink, string_tags }.visit_file(ast);
+      let generic_error = !paths::has_dirs(file.path(), GENERIC_ERROR_EXEMPT);
+      Checker { sink, string_tags, generic_error }.visit_file(ast);
     }
   }
 }
@@ -50,9 +57,16 @@ impl Rule for GenericExceptionUsage {
 struct Checker<'a> {
   sink: &'a mut Sink,
   string_tags: bool,
+  generic_error: bool,
 }
 
 impl Checker<'_> {
+  fn generic_name(&self, ident: &Ident) -> Option<&'static str> {
+    let ident = ident.unraw();
+    let error = self.generic_error.then_some(GENERIC_ERROR);
+    GENERIC.into_iter().chain(error).find(|name| ident == name)
+  }
+
   fn string_tag(&mut self, literal: &LitStr) {
     let value = literal.value();
     if self.string_tags
@@ -82,7 +96,7 @@ impl Checker<'_> {
         },
         | TokenTree::Ident(ident) => {
           if let (Some(name), Some([TokenTree::Punct(first), TokenTree::Punct(second), TokenTree::Ident(function)])) =
-            (generic_name(ident), tokens.get(index + 1..index + 4))
+            (self.generic_name(ident), tokens.get(index + 1..index + 4))
             && first.as_char() == ':'
             && second.as_char() == ':'
           {
@@ -117,29 +131,24 @@ impl<'ast> Visit<'ast> for Checker<'_> {
   fn visit_expr_path(&mut self, path: &'ast ExprPath) {
     let idents: Vec<_> = path.path.segments.iter().map(|segment| &segment.ident).collect();
     if let Some(Type::Path(owner)) = path.qself.as_ref().map(|qself| &*qself.ty)
-      && let Some(name) = owner.path.segments.last().and_then(|segment| generic_name(&segment.ident))
+      && let Some(name) = owner.path.segments.last().and_then(|segment| self.generic_name(&segment.ident))
       && let Some(function) = idents.last()
     {
       self.constructor(ast::start(path), &format!("{name}::{function}"));
     } else if let [.., owner, function] = idents.as_slice()
-      && let Some(name) = generic_name(owner)
+      && let Some(name) = self.generic_name(owner)
     {
       self.constructor(ast::start(path), &format!("{name}::{function}"));
-    } else if let Some(name) = idents.last().and_then(|ident| generic_name(ident)) {
+    } else if let Some(name) = idents.last().and_then(|ident| self.generic_name(ident)) {
       self.constructor(ast::start(path), name);
     }
     visit::visit_expr_path(self, path);
   }
 
   fn visit_expr_struct(&mut self, expr: &'ast ExprStruct) {
-    if let Some(name) = expr.path.segments.last().and_then(|segment| generic_name(&segment.ident)) {
+    if let Some(name) = expr.path.segments.last().and_then(|segment| self.generic_name(&segment.ident)) {
       self.constructor(ast::start(&expr.path), &format!("{name} {{ .. }}"));
     }
     visit::visit_expr_struct(self, expr);
   }
-}
-
-fn generic_name(ident: &Ident) -> Option<&'static str> {
-  let ident = ident.unraw();
-  GENERIC.into_iter().find(|name| ident == name)
 }
