@@ -151,7 +151,13 @@ impl Walk {
         swallow(move || told.hear(|heard| heard.delivered[lane] += 1))
       }
     };
-    let streams = streams(node, &switch, Arc::clone(&told) as Arc<dyn OutboundListener<Message>>, encoder);
+    let streams = streams(
+      node,
+      node.system().execution_context(),
+      &switch,
+      Arc::clone(&told) as Arc<dyn OutboundListener<Message>>,
+      encoder,
+    );
     Self { streams, switch, told, gate, refused: [0; 2], starting: array::from_fn(|_| None) }
   }
 

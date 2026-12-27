@@ -25,7 +25,7 @@ use std::{
   thread,
 };
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_actor_kernel::kernel::{actor::scheduler::TaskExecutor, bytes::byte_string::ByteString};
 use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_kernel::kernel::artery::outbound::{
   OutboundListener, OutboundOfferError, OutboundStreams, OutboundTransport, TransportKillSwitch, TransportShutdownError,
@@ -50,9 +50,10 @@ pub(crate) enum Message {
 
 pub(crate) type Streams = Arc<OutboundStreams<Message>>;
 
-/// The streams of an association that may restart once.
+/// The streams of an association that may restart once. `executor` hears their ends.
 pub(crate) fn streams(
   node: &Node,
+  executor: Arc<dyn TaskExecutor>,
   switch: &TransportKillSwitch,
   listener: Arc<dyn OutboundListener<Message>>,
   encoder: impl Fn(StreamId) -> Flow<Message, ByteString, NotUsed> + Send + Sync + 'static,
@@ -62,7 +63,7 @@ pub(crate) fn streams(
     values.outbound_restart_timeout = patience() * 100;
   });
   let transport = OutboundTransport::new(node.flows(&settings, None), settings, "127.0.0.1", 1);
-  let runs_on = (node.materializer().clone(), node.system().execution_context());
+  let runs_on = (node.materializer().clone(), executor);
   OutboundStreams::new(transport, switch.clone(), encoder, listener, runs_on, StdRemoteBundle::clock(), false)
 }
 
@@ -87,6 +88,7 @@ pub(crate) fn swallow(delivered: impl Fn() + Send + Sync + 'static) -> Flow<Mess
 struct Told {
   dropped: Mutex<usize>,
   restarts: Mutex<Vec<StreamId>>,
+  terminations: Mutex<Vec<StreamId>>,
 }
 
 impl OutboundListener<Message> for Told {
@@ -102,8 +104,37 @@ impl OutboundListener<Message> for Told {
     panic!("{reason}");
   }
 
-  fn terminate(&self, _: StreamId, cause: &StreamError) {
-    panic!("{cause}");
+  fn terminate(&self, stream: StreamId, _: &StreamError) {
+    self.terminations.lock().expect("told").push(stream);
+  }
+}
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// Holds the news of the ends of the streams back, until the test releases them.
+struct Held {
+  executor: Arc<dyn TaskExecutor>,
+  /// `None` when nothing is held any more.
+  tasks: Mutex<Option<Vec<Task>>>,
+}
+
+impl Held {
+  fn count(&self) -> usize {
+    self.tasks.lock().expect("tasks").as_ref().map_or(0, Vec::len)
+  }
+
+  fn release(&self) {
+    let tasks = self.tasks.lock().expect("tasks").take();
+    tasks.into_iter().flatten().for_each(|task| self.executor.execute(task));
+  }
+}
+
+impl TaskExecutor for Held {
+  fn execute(&self, task: Task) {
+    if let Some(tasks) = self.tasks.lock().expect("tasks").as_mut() {
+      return tasks.push(task);
+    }
+    self.executor.execute(task);
   }
 }
 
@@ -126,6 +157,10 @@ struct Starts {
 
 impl Starts {
   fn new(node: &Node) -> Self {
+    Self::heard_by(node, node.system().execution_context())
+  }
+
+  fn heard_by(node: &Node, executor: Arc<dyn TaskExecutor>) -> Self {
     let (told, switch) = (Arc::new(Told::default()), TransportKillSwitch::new());
     let (begun, delivered) = (Arc::<Mutex<Vec<_>>>::default(), Arc::<Mutex<Vec<_>>>::default());
     let (between, own) = (Arc::<Mutex<Option<Between>>>::default(), Arc::new(Mutex::new(Weak::new())));
@@ -152,7 +187,7 @@ impl Starts {
         })
       }
     };
-    let streams = streams(node, &switch, Arc::clone(&told) as Arc<dyn OutboundListener<Message>>, encoder);
+    let streams = streams(node, executor, &switch, Arc::clone(&told) as Arc<dyn OutboundListener<Message>>, encoder);
     *own.lock().expect("own") = Arc::downgrade(&streams);
     Self { streams, told, switch, begun, delivered, between, materializing }
   }
@@ -243,6 +278,28 @@ fn keep_the_messages_of_streams_that_could_not_start() {
   assert_eq!((starts.begun(), starts.dropped()), (vec![StreamId::Control], 0));
   starts.streams.remove();
   assert_eq!(starts.dropped(), 2);
+}
+
+/// The stream may restart once. The first failure counts, although the stream becomes idle before the association
+/// hears of the failure.
+#[test]
+fn count_a_failure_that_comes_before_an_idle_stop() {
+  let node = Node::start(Adaptor::Std);
+  let held = Arc::new(Held { executor: node.system().execution_context(), tasks: Mutex::new(Some(Vec::new())) });
+  let starts = Starts::heard_by(&node, Arc::clone(&held) as Arc<dyn TaskExecutor>);
+  starts.streams.associate().expect("running streams");
+  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Poison), Ok(()));
+  eventually("the stream does not fail", || held.count() > 0);
+  let is_stopped = starts.streams.stop_idle(StreamId::Ordinary);
+  held.release();
+  let restarts = || starts.told.restarts.lock().expect("told").len();
+  let terminations = || starts.told.terminations.lock().expect("told").clone();
+  eventually("the stream does not end", || restarts() == 1);
+
+  assert_eq!(starts.streams.offer(StreamId::Ordinary, Message::Poison), Ok(()), "it starts the stream");
+  eventually("the stream does not end again", || restarts() == 2 || !terminations().is_empty());
+  assert_eq!(terminations(), [StreamId::Ordinary], "the first failure does not count");
+  assert!(!is_stopped, "there is nothing to stop");
 }
 
 /// Holds the start that `call` makes and shuts the transport down meanwhile. The end of the streams has to wait for

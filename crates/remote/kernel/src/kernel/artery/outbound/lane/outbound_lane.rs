@@ -135,9 +135,11 @@ impl<T> OutboundLane<T> {
   }
 
   /// Aborts the run through its kill switch. Returns whether there was one to abort.
+  ///
+  /// A run that has ended keeps its own reason, although the association may not have heard of the end yet.
   pub(crate) fn stop(&self, reason: OutboundStopError) -> bool {
     let kill_switch: Option<SharedKillSwitch> = self.run.with(|run| {
-      let run = run.as_mut()?;
+      let run = run.as_mut().filter(|run| !run.completed.is_completed())?;
       let kill_switch = run.kill_switch.take()?;
       run.stopping = Some(reason);
       Some(kill_switch)
