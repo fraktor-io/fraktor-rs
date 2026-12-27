@@ -74,6 +74,23 @@ fn receipt(post: &str, url: &str) -> String {
   cause
 }
 
+/// The reporting jobs of `quint-net.yml` that the end of a run starts.
+pub(super) fn reports_started(quint_net: &Value, name: &str, event: &str, branch: &str, conclusion: &str) -> usize {
+  let trigger = &quint_net["on"]["workflow_run"];
+  let lists = |field: &str, value: &str| trigger[field].as_array().unwrap().iter().any(|item| item == value);
+  if !lists("workflows", name) || !lists("branches", branch) || !lists("types", "completed") {
+    return 0;
+  }
+  let fields = [("event", event), ("head_branch", branch), ("conclusion", conclusion)];
+  let mut context = Expr::Object(fields.map(|(key, value)| (key.to_owned(), Expr::Str(value.to_owned()))).into());
+  for key in ["workflow_run", "event"] {
+    context = Expr::Object(BTreeMap::from([(key.to_owned(), context)]));
+  }
+  let context = BTreeMap::from([("github".to_owned(), context)]);
+  let conditions = ["report", "report-dispatched"].map(|job| quint_net["jobs"][job]["if"].as_str().unwrap());
+  conditions.iter().filter(|condition| eval_bool(condition, &context).unwrap()).count()
+}
+
 impl Net {
   pub(crate) fn new(fault: Fault) -> Self {
     let dir = tempfile::tempdir().unwrap();
@@ -104,7 +121,6 @@ impl Net {
     let failed: Vec<&str> = run.failed.iter().map(String::as_str).collect();
     let failed: Vec<&[&str]> = match self.broken() {
       | "quint_only" if !failed.iter().all(|job| job.starts_with("quint")) => vec![&[]],
-      | "cancelled_ignored" if run.conclusion == "cancelled" => vec![&[]],
       | "each_job_a_cause" => failed.chunks(1).collect(),
       | _ => vec![&failed],
     };
@@ -133,20 +149,8 @@ impl Net {
 
   fn jobs_that_start(&self, run: &FinishedRun<'_>) -> usize {
     let branch = if run.main { "main" } else { "topic" };
-    let trigger = &self.workflow["on"]["workflow_run"];
-    let lists = |field: &str, value: &str| trigger[field].as_array().unwrap().iter().any(|item| item == value);
-    if !lists("workflows", Self::workflow_name(run)) || !lists("branches", branch) || !lists("types", "completed") {
-      return 0;
-    }
     let event = if run.event == "push_main" { "push" } else { run.event };
-    let fields = [("event", event), ("head_branch", branch), ("conclusion", run.conclusion)];
-    let mut context = Expr::Object(fields.map(|(key, value)| (key.to_owned(), Expr::Str(value.to_owned()))).into());
-    for key in ["workflow_run", "event"] {
-      context = Expr::Object(BTreeMap::from([(key.to_owned(), context)]));
-    }
-    let context = BTreeMap::from([("github".to_owned(), context)]);
-    let conditions = ["report", "report-dispatched"].map(|job| self.workflow["jobs"][job]["if"].as_str().unwrap());
-    conditions.iter().filter(|condition| eval_bool(condition, &context).unwrap()).count()
+    reports_started(&self.workflow, Self::workflow_name(run), event, branch, run.conclusion)
   }
 
   fn write(&self, name: &str, value: &Value) {
@@ -158,7 +162,11 @@ impl Net {
     jobs.extend(failed.iter().map(|name| json!({"id": 2, "name": name, "conclusion": "failure"})));
     self.write("jobs.json", &json!([{"total_count": jobs.len(), "jobs": jobs}]));
     let conclusion = if self.broken() == "superseded_as_failure" { "failure" } else { run.conclusion };
-    self.write("run.json", &json!({"name": Self::workflow_name(run), "conclusion": conclusion}));
+    self.write("run.json", &json!({
+      "id": self.runs, "run_attempt": 1, "name": Self::workflow_name(run), "path": ".github/workflows/any.yml",
+      "event": run.event, "conclusion": conclusion, "created_at": "2026-02-01T00:00:00Z", "head_branch": "main",
+      "head_sha": "a".repeat(40), "html_url": "https://github.com/o/r/actions/runs/1",
+    }));
     let user = json!({"id": GITHUB_ACTIONS_USER_ID});
     let mut issues = Vec::new();
     for (number, posts) in (1..).zip(&self.issues) {

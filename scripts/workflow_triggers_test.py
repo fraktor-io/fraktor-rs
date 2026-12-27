@@ -1883,7 +1883,25 @@ class QuintNetReport(unittest.TestCase):
         self.assertEqual(
             workflow["on"]["workflow_run"],
             {
-                "workflows": ["CI", "Main Smoke", "Quint Verify", "Docs deploy"],
+                "workflows": [
+                    "CI",
+                    "Main Smoke",
+                    "Quint Verify",
+                    "Docs deploy",
+                    "Ignored tests",
+                    "Fuzz",
+                    "Linux line coverage",
+                    "Lean Verify",
+                    "Requirements trace daily",
+                    "Spec port gaps",
+                    "SonarQube Cloud",
+                    "Actor Compare Benchmarks",
+                    "Stream Compare Benchmarks",
+                    "Security",
+                    "CodeQL",
+                    "Scorecard",
+                    "Line count",
+                ],
                 "types": ["completed"],
                 "branches": ["main"],
             },
@@ -1892,7 +1910,9 @@ class QuintNetReport(unittest.TestCase):
         cases = (
             ("schedule", "main", "failure", True),
             ("schedule", "main", "cancelled", True),
+            ("schedule", "main", "timed_out", True),
             ("schedule", "main", "success", False),
+            ("schedule", "main", "skipped", False),
             ("schedule", "other", "cancelled", False),
             ("push", "main", "failure", True),
             ("push", "main", "cancelled", True),
@@ -1924,6 +1944,45 @@ class QuintNetReport(unittest.TestCase):
         self.assertNotIn(
             "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
         )
+
+    def test_the_sweep_follows_the_schedule_and_green_runs_that_no_push_started(self):
+        workflow = load("quint-net.yml")
+        report, sweep = workflow["jobs"]["report"], workflow["jobs"]["sweep"]
+        self.assertTrue(evaluate(sweep["if"], {"github": {"event_name": "schedule", "event": {}}}))
+        cases = (
+            ("schedule", "main", "success", True),
+            ("workflow_dispatch", "main", "success", True),
+            ("push", "main", "success", False),
+            ("pull_request", "main", "success", False),
+            ("schedule", "topic", "success", False),
+            ("schedule", "main", "failure", False),
+            ("schedule", "main", "cancelled", False),
+            ("schedule", "main", "skipped", False),
+        )
+        for event, branch, conclusion, runs in cases:
+            with self.subTest(event=event, branch=branch, conclusion=conclusion):
+                run = {"event": event, "head_branch": branch, "conclusion": conclusion}
+                context = {"github": {"event_name": "workflow_run", "event": {"workflow_run": run}}}
+                self.assertEqual(evaluate(sweep["if"], context), runs)
+        for key in ("permissions", "concurrency", "runs-on"):
+            self.assertEqual(sweep[key], report[key])
+        self.assertTrue(sweep["steps"][-1]["run"].endswith("quint-net sweep"))
+        for name, job in workflow["jobs"].items():
+            self.assertEqual(job["permissions"]["actions"], "read", name)
+
+    def test_a_person_can_only_rehearse_on_any_branch(self):
+        workflow = load("quint-net.yml")
+        self.assertFalse(workflow["on"]["workflow_dispatch"]["inputs"]["run_url"]["required"])
+        jobs = workflow["jobs"]
+        for ref in ("refs/heads/main", "refs/heads/topic"):
+            for actor, started in (("someone", {"rehearse"}), ("github-actions[bot]", {"watch"})):
+                if ref != "refs/heads/main" and actor != "someone":
+                    started = set()
+                github = {"event_name": "workflow_dispatch", "ref": ref, "actor": actor, "event": {}}
+                with self.subTest(ref=ref, actor=actor):
+                    runs = {name for name, job in jobs.items() if "needs" not in job}
+                    self.assertEqual({name for name in runs if evaluate(jobs[name]["if"], {"github": github})}, started)
+        self.assertEqual(set(jobs["rehearse"]["permissions"].values()), {"read"})
 
     def test_the_net_also_reports_a_manual_run_on_main(self):
         # Until the schedules on main fire again (#1349), Marshal starts the runs by workflow_dispatch.

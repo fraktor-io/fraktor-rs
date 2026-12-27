@@ -16,7 +16,11 @@ fn repo_root() -> PathBuf {
   PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// The answer of GitHub for one failed attempt.
+const FAILED_RUN: &str = r#"{"id":1,"run_attempt":1,"name":"CI","path":".github/workflows/ci.yml","event":"schedule","conclusion":"failure","created_at":"2026-12-27T01:00:00Z","run_started_at":"2026-12-27T01:00:00Z","head_branch":"main","head_sha":"0","html_url":"https://github.com/fraktor-io/fraktor-rs/actions/runs/1"}"#;
+
 fn install_gh(dir: &Path, script: &str) {
+  let script = script.replace("FAILED_RUN", FAILED_RUN);
   let gh = dir.join("gh");
   let status = Command::new("/bin/sh")
     .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\""])
@@ -51,6 +55,9 @@ printf '%s\n' "$*" >> "{log}"
 case "$*" in
   *"/attempts/1/jobs?per_page=100"*)
     printf '%s\n' '[{{"total_count":1,"jobs":[{{"id":42,"name":"quint (specs 1/2)","conclusion":"failure"}}]}}]'
+    ;;
+  *"/actions/runs/"*"/attempts/1")
+    printf '%s\n' 'FAILED_RUN'
     ;;
   *"repos/fraktor-io/fraktor-rs/issues?"*)
     printf '%s\n' '[[]]'
@@ -169,6 +176,9 @@ case "$*" in
   *"/attempts/1/jobs?per_page=100"*)
     printf '%s\n' '[{"total_count":1,"jobs":[{"id":1,"name":"quint (specs)","conclusion":"failure"}]}]'
     ;;
+  *"/actions/runs/"*"/attempts/1")
+    printf '%s\n' 'FAILED_RUN'
+    ;;
   *"/issues?"*)
     printf '%s\n' '[[]]'
     ;;
@@ -196,6 +206,9 @@ fn flushes_stdout_urls_before_exiting_on_partial_failure() {
 case "$*" in
   *"/attempts/1/jobs?per_page=100"*)
     printf '%s\n' '[{"total_count":2,"jobs":[{"id":41,"name":"quint (fixtures)","conclusion":"failure"},{"id":42,"name":"quint (specs)","conclusion":"failure"}]}]'
+    ;;
+  *"/actions/runs/"*"/attempts/1")
+    printf '%s\n' 'FAILED_RUN'
     ;;
   *"repos/fraktor-io/fraktor-rs/issues?"*)
     printf '%s\n' '[[]]'
@@ -242,4 +255,82 @@ esac
     "buffered stdout URL was lost on partial failure; stdout:\n{stdout}\nstderr:\n{stderr}"
   );
   assert!(stderr.contains("quint-net publish completed with errors"), "stderr:\n{stderr}");
+}
+
+/// The sweep reads the real shape of GitHub's answers and writes with `issues: write` only (#2235).
+#[test]
+fn sweep_reports_a_lean_failure_and_closes_a_recovered_issue_through_cli() {
+  let tmp = tempdir().unwrap();
+  let log_path = tmp.path().join("gh.log");
+  let events_path = tmp.path().join("events.json");
+  let sha = "c".repeat(40);
+  let run = |id: u64, file: &str, conclusion: &str, created: &str| {
+    format!(
+      r#"{{"id":{id},"run_attempt":1,"name":"{file}","path":".github/workflows/{file}","event":"schedule","conclusion":"{conclusion}","created_at":"{created}","head_branch":"main","head_sha":"{sha}","head_repository":{{"full_name":"fraktor-io/fraktor-rs"}},"html_url":"https://github.com/fraktor-io/fraktor-rs/actions/runs/{id}"}}"#
+    )
+  };
+  let lean = run(30, "lean-verify.yml", "failure", "2026-12-27T03:00:00Z");
+  let failed = run(10, "fuzz.yml", "failure", "2026-12-27T01:00:00Z");
+  let green = run(20, "fuzz.yml", "success", "2026-12-27T02:00:00Z");
+  let body = "<!-- quint-net https://github.com/fraktor-io/fraktor-rs/actions/runs/10/attempts/1 failure cargo%20fuzz -->";
+  let script = format!(
+    r#"#!/bin/sh
+printf '%s\n' "$*" >> "{log}"
+case "$*" in
+  *"/lean-verify.yml/runs?branch=main&status=completed"*) echo '{{"workflow_runs":[{lean}]}}' ;;
+  *"/fuzz.yml/runs?branch=main&status=success"*) echo '{{"workflow_runs":[{green}]}}' ;;
+  *".yml/runs?"*) echo '{{"workflow_runs":[]}}' ;;
+  *"/runs/30/attempts/1/jobs?"*) echo '[{{"jobs":[{{"id":1,"name":"Lean proofs","conclusion":"failure"}}]}}]' ;;
+  *"/runs/20/attempts/1/jobs?"*) echo '[{{"jobs":[{{"id":2,"name":"cargo fuzz (a)","conclusion":"success"}}]}}]' ;;
+  *"/runs/30/attempts/1") echo '{lean}' ;;
+  *"/runs/10/attempts/1") echo '{failed}' ;;
+  *"/issues/7/events?"*) cat "{events}" ;;
+  *"/issues?state=all"*) echo '[[{{"number":7,"state":"open","body":"{body}","comments":0,"user":{{"id":41898282}}}}]]' ;;
+  *"/commits/"*) echo 'fix: x (#1)' ;;
+  "issue create "*) echo 'https://github.com/fraktor-io/fraktor-rs/issues/8' ;;
+  "issue close "*) ;;
+  *) echo "unexpected gh call: $*" >&2; exit 1 ;;
+esac
+"#,
+    log = log_path.display(),
+    events = events_path.display()
+  );
+  install_gh(tmp.path(), &script);
+  let reopen = |time: &str| {
+    let events = format!(r#"[[{{"event":"closed"}},{{"event":"reopened","created_at":"{time}"}}],[{{"event":"labeled"}}]]"#);
+    fs::write(&events_path, events).unwrap();
+  };
+  reopen("2026-12-27T01:30:00Z");
+  let root = repo_root();
+  let quint_net = |action: &str| {
+    let mut cmd = xtask_cli();
+    cmd.args(["quint-net", action, "--root", root.to_str().unwrap()]).env_clear();
+    cmd.env("PATH", format!("{}:/usr/bin:/bin", tmp.path().display())).env("GITHUB_REPOSITORY", "fraktor-io/fraktor-rs");
+    let out = cmd.output().expect("run xtask quint-net");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "stdout:\n{stdout}\nstderr:\n{}", String::from_utf8_lossy(&out.stderr));
+    stdout
+  };
+
+  // The rehearsal of a branch reads the same runs and shows the same writes, but sends none of them.
+  let shown = quint_net("rehearse");
+  let log = fs::read_to_string(&log_path).unwrap();
+  assert!(!log.contains("issue "), "the rehearsal wrote to GitHub:\n{log}");
+  assert_eq!(shown.matches(" run to report").count(), 17, "{shown}");
+  assert!(shown.contains("not sent: gh issue create --repo fraktor-io/fraktor-rs --title ci: Lean proofs failed"), "{shown}");
+  assert!(shown.contains("not sent: gh issue close 7 "), "{shown}");
+
+  // Nobody reopened the issue after a green run to have the same run close it again.
+  reopen("2026-12-27T02:30:00Z");
+  quint_net("sweep");
+  assert!(!fs::read_to_string(&log_path).unwrap().contains("issue close"), "the green run is older than the reopening");
+
+  reopen("2026-12-27T01:30:00Z");
+  quint_net("sweep");
+  let log = fs::read_to_string(&log_path).unwrap();
+  assert!(log.contains("issue create --repo fraktor-io/fraktor-rs --title ci: Lean proofs failed on main"), "{log}");
+  let close = "issue close 7 --repo fraktor-io/fraktor-rs --reason completed --comment `cargo fuzz` passed again";
+  assert!(log.contains(close), "{log}");
+  assert!(log.contains(&format!("https://github.com/fraktor-io/fraktor-rs/actions/runs/20 on commit `{sha}`")), "{log}");
+  assert!(!log.contains("workflow run"), "the sweep starts no workflow:\n{log}");
 }

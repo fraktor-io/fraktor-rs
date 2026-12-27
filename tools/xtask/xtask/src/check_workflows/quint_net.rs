@@ -9,6 +9,31 @@ const QUINT_NET_CONTRACT: &str = "quint-net.yml: the dispatch handoff or publica
 const QUINT_NET_WATCH_CMD: &str = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net watch "$RUN_URL" >> "$GITHUB_OUTPUT""#;
 const QUINT_NET_PUBLISH_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net publish";
+const QUINT_NET_SWEEP_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net sweep";
+const QUINT_NET_REHEARSE_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net rehearse";
+/// The workflows whose failures on `main` open an issue (#2219, #2235, #2241). README.md of the
+/// workflows gives the reason for each workflow left out.
+const REPORTED_WORKFLOWS: [&str; 17] = [
+  "CI",
+  "Main Smoke",
+  "Quint Verify",
+  "Docs deploy",
+  "Ignored tests",
+  "Fuzz",
+  "Linux line coverage",
+  "Lean Verify",
+  "Requirements trace daily",
+  "Spec port gaps",
+  "SonarQube Cloud",
+  "Actor Compare Benchmarks",
+  "Stream Compare Benchmarks",
+  "Security",
+  "CodeQL",
+  "Scorecard",
+  "Line count",
+];
 
 fn normalize_ws(value: &Value) -> String {
   value.as_str().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ")
@@ -23,12 +48,12 @@ fn has_checkout_and_rust(steps: &[Value]) -> bool {
   checkout_ok && rust_ok && no_continue
 }
 
-fn publisher_ok(job: &Value, expected_if: &str, expected_env: &Value) -> bool {
+fn publisher_ok(job: &Value, expected_if: &str, expected_env: &Value, command: &str) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   let last_ok = steps.len() == 3
     && steps
       .last()
-      .is_some_and(|s| s["run"] == QUINT_NET_PUBLISH_CMD && &s["env"] == expected_env && s.get("if").is_none());
+      .is_some_and(|s| s["run"] == command && &s["env"] == expected_env && s.get("if").is_none());
   normalize_ws(&job["if"]) == expected_if
     && job["concurrency"] == json!({"group": "quint-net", "queue": "max"})
     && job["permissions"] == json!({"actions": "read", "checks": "read", "contents": "read", "issues": "write"})
@@ -37,6 +62,22 @@ fn publisher_ok(job: &Value, expected_if: &str, expected_env: &Value) -> bool {
     && job.get("continue-on-error").is_none()
     && has_checkout_and_rust(steps)
     && last_ok
+}
+
+/// A person can start the rehearsal on any branch, so it must hold no write permission.
+fn rehearse_ok(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  normalize_ws(&job["if"])
+    == "${{ github.event_name == 'workflow_dispatch' && github.actor != 'github-actions[bot]' }}"
+    && job["permissions"] == json!({"actions": "read", "checks": "read", "contents": "read", "issues": "read"})
+    && job["runs-on"] == "ubuntu-latest"
+    && job["timeout-minutes"] == 15
+    && job.get("continue-on-error").is_none()
+    && steps.len() == 3
+    && has_checkout_and_rust(steps)
+    && steps[2].get("if").is_none()
+    && steps[2]["run"] == QUINT_NET_REHEARSE_CMD
+    && steps[2]["env"] == json!({"GH_TOKEN": "${{ github.token }}"})
 }
 
 fn watch_ok(watch: &Value) -> bool {
@@ -66,21 +107,22 @@ pub(super) fn check(doc: &Value) -> Result<(), String> {
     "workflow_dispatch": {
       "inputs": {
         "run_url": {
-          "description": "Run returned by Heavy Dispatch",
+          "description": "Run returned by Heavy Dispatch. Leave it empty for a rehearsal",
           "type": "string",
-          "required": true
+          "required": false
         }
       }
     },
+    "schedule": [{"cron": "29 * * * *"}],
     "workflow_run": {
-      "workflows": ["CI", "Main Smoke", "Quint Verify", "Docs deploy"],
+      "workflows": REPORTED_WORKFLOWS,
       "types": ["completed"],
       "branches": ["main"]
     }
   });
   let jobs = doc["jobs"].as_object().ok_or(QUINT_NET_CONTRACT)?;
   let names: BTreeSet<&str> = jobs.keys().map(String::as_str).collect();
-  let expected_names: BTreeSet<&str> = ["report", "report-dispatched", "watch", "report-hourly"].into_iter().collect();
+  let expected_names: BTreeSet<&str> = ["report", "report-dispatched", "watch", "report-hourly", "sweep", "rehearse"].into_iter().collect();
   if doc["on"] != expected_on || doc["permissions"] != json!({}) || names != expected_names {
     return Err(QUINT_NET_CONTRACT.into());
   }
@@ -100,17 +142,25 @@ pub(super) fn check(doc: &Value) -> Result<(), String> {
   });
   let report_ok = publisher_ok(
     &jobs["report"],
-    "${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}",
+    "${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push') && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled') }}",
     &wf_run_env,
+    QUINT_NET_PUBLISH_CMD,
   );
   let dispatched_ok = publisher_ok(
     &jobs["report-dispatched"],
-    "${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}",
+    "${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'cancelled') }}",
     &wf_run_env,
+    QUINT_NET_PUBLISH_CMD,
   );
   let hourly_ok = jobs["report-hourly"]["needs"] == "watch"
-    && publisher_ok(&jobs["report-hourly"], "${{ needs.watch.outputs.report == 'true' }}", &hourly_env);
-  if !(watch_ok(&jobs["watch"]) && report_ok && dispatched_ok && hourly_ok) {
+    && publisher_ok(&jobs["report-hourly"], "${{ needs.watch.outputs.report == 'true' }}", &hourly_env, QUINT_NET_PUBLISH_CMD);
+  let sweep_ok = publisher_ok(
+    &jobs["sweep"],
+    "${{ github.event_name == 'schedule' || (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch') && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.conclusion == 'success' }}",
+    &json!({"GH_TOKEN": "${{ github.token }}"}),
+    QUINT_NET_SWEEP_CMD,
+  );
+  if !(watch_ok(&jobs["watch"]) && report_ok && dispatched_ok && hourly_ok && sweep_ok && rehearse_ok(&jobs["rehearse"])) {
     return Err(QUINT_NET_CONTRACT.into());
   }
   Ok(())

@@ -7,7 +7,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use check_domain::merge_group_gate::{hourly_source, report_hourly_quint, wait_for_first};
+use check_domain::merge_group_gate::{hourly_source, report_hourly_quint, wait_for_first, JobOutcome};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 
@@ -18,6 +18,7 @@ mod format;
 mod model;
 mod parse;
 mod publish;
+mod sweep;
 #[cfg(test)]
 #[path = "quint_net_test.rs"]
 mod tests;
@@ -60,7 +61,10 @@ fn report(repo: &str, id: u64, run: &Value) -> Result<String, String> {
     run["triggering_actor"]["login"] == "github-actions[bot]",
   );
   let event = parse_event(run["event"].as_str().unwrap_or_default())?;
-  let outcome = parse_outcome(run["conclusion"].as_str().unwrap_or_default())?;
+  let outcome = match run["conclusion"].as_str().unwrap_or_default() {
+    | "timed_out" => JobOutcome::Failure,
+    | other => parse_outcome(other)?,
+  };
   let publish = report_hourly_quint(event, run["head_branch"] == "main", trusted, outcome);
   Ok(format!("report={publish}\nsha={sha}"))
 }
@@ -107,10 +111,13 @@ pub(super) fn execute(args: &[String]) -> Result<(), String> {
     if first == "publish" {
       return publish::execute(&args[1..]);
     }
+    if first == "sweep" || first == "rehearse" {
+      return sweep::execute(&args[1..], first == "rehearse");
+    }
   }
   let repo = env::var("GITHUB_REPOSITORY").map_err(|err| err.to_string())?;
   let [action, url] = args else {
-    return Err("expected quint-net <identify|watch|report> <run-url> or quint-net publish [--root <dir>]".into());
+    return Err("expected quint-net <identify|watch|report> <run-url> or quint-net <publish|sweep|rehearse> [--root <dir>]".into());
   };
   let id = run_id(&repo, url)?;
   match action.as_str() {

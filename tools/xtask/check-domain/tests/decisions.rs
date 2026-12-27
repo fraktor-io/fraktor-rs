@@ -3,9 +3,10 @@ use check_domain::{
   bench_report::{judge_resource, ResourceEntry, ResourceVerdict, FIGURES},
   bind, cache_write_allowed, inventory_parity,
   merge_group_gate::{
-    ci_itf_mbt_runs, ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, issue_action,
-    merge_group_tests_run, nextest_shards_complete, reports_job, reports_run, DownstreamWorkflow, FraktorGateInput,
-    GateVerdict, IssueAction, JobOutcome, TriggerEvent,
+    ci_itf_mbt_runs, ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, issue_action, job_passed,
+    merge_group_tests_run, nextest_shards_complete, recovers, reports_cause, reports_job, reports_run, runs_after,
+    runs_after_all, starts_after_reopening, DownstreamWorkflow, FraktorGateInput, GateVerdict, IssueAction, JobOutcome,
+    JobPart, RunOrder, TriggerEvent,
   },
   release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison, LaneAssignment, Platform, Presence, Run,
   Status,
@@ -210,6 +211,52 @@ fn a_failed_run_of_main_is_reported_once_per_cause() {
   assert_eq!(issue_action(false, false), IssueAction::Open);
   assert_eq!(issue_action(false, true), IssueAction::Comment);
   assert_eq!([issue_action(true, false), issue_action(true, true)], [IssueAction::Skip; 2]);
+}
+
+/// A cancelled run is no failure, but GitHub ends a run whose job exceeded its limit the same way (#2235).
+#[test]
+fn only_a_failure_or_a_timeout_is_reported() {
+  use JobOutcome::{Cancelled, Failure, Skipped, Success};
+  assert_eq!([Failure, Cancelled, Success, Skipped].map(|run| reports_cause(run, false)), [true, false, false, false]);
+  assert_eq!([Failure, Cancelled, Success, Skipped].map(|run| reports_cause(run, true)), [true, true, false, false]);
+}
+
+#[test]
+fn only_a_newer_green_run_of_the_job_recovers_it() {
+  let order = |created, started, id, attempt| RunOrder { created, started, id, attempt };
+  let failed = order(100, 200, 7, 2);
+  assert!(runs_after(order(201, 201, 1, 1), failed), "a new run");
+  assert!(runs_after(order(100, 300, 7, 3), failed), "a later attempt of the failed run");
+  assert!(!runs_after(order(150, 150, 8, 1), failed), "created between the first attempt and the failed rerun");
+  assert!(!runs_after(order(150, 300, 8, 2), failed), "a rerun of a run from before the failure");
+  assert!(!runs_after(order(200, 200, 8, 1), failed), "in the same second");
+  assert!(!runs_after(order(100, 100, 7, 1), failed) && !runs_after(failed, failed));
+  assert!(runs_after_all(order(201, 201, 8, 1), &[failed, order(1, 1, 1, 1)]));
+  assert!(!runs_after_all(order(201, 201, 8, 1), &[order(1, 1, 1, 1), order(1, 300, 2, 2)]));
+  let green = order(100, 300, 7, 3);
+  assert!(starts_after_reopening(green, None) && starts_after_reopening(green, Some(299)));
+  assert!(!starts_after_reopening(green, Some(300)));
+  assert!(recovers(JobOutcome::Success, true, true, true, true));
+  assert!(!recovers(JobOutcome::Failure, true, true, true, true));
+  assert!(!recovers(JobOutcome::Success, false, true, true, true), "the job was skipped");
+  assert!(!recovers(JobOutcome::Success, true, false, true, true), "another workflow");
+  assert!(!recovers(JobOutcome::Success, true, true, false, true), "an older run");
+  assert!(!recovers(JobOutcome::Success, true, true, true, false), "a run from before the reopening");
+}
+
+#[test]
+fn a_job_passed_when_every_part_that_ran_passed() {
+  use JobOutcome::{Cancelled, Failure, Skipped, Success};
+  let part = |same_cause, outcome| JobPart { same_cause, outcome };
+  let own = |outcome| part(true, outcome);
+  assert!(job_passed(false, &[own(Success), own(Skipped), part(false, Failure)]));
+  assert!(!job_passed(false, &[]) && !job_passed(false, &[own(Skipped)]), "nothing ran");
+  assert!(!job_passed(false, &[part(false, Success)]), "only another job ran");
+  for broken in [Failure, Cancelled] {
+    assert!(!job_passed(false, &[own(Success), own(broken)]) && !job_passed(false, &[own(broken), own(Success)]));
+  }
+  assert!(job_passed(true, &[part(false, Success), part(false, Skipped)]));
+  assert!(!job_passed(true, &[own(Success), part(false, Failure)]) && !job_passed(true, &[part(false, Skipped)]));
 }
 
 /// An entry of the memory and CPU results is accepted only when all of it agrees (#3174).

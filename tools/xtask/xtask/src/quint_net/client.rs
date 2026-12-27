@@ -8,11 +8,12 @@ use std::{
   time::{Duration, Instant},
 };
 
+use check_domain::merge_group_gate::RunOrder;
 use serde_json::Value;
 
 use super::{
-  model::{CheckAnnotation, IssueComment, RunAttempt, TrackedIssue, WorkflowJob},
-  parse::percent_encode,
+  model::{CheckAnnotation, IssueComment, TrackedIssue, WorkflowJob, WorkflowRun},
+  parse::{parse_iso8601_nanos, percent_encode},
 };
 
 pub(super) struct NewIssueRequest<'a> {
@@ -23,9 +24,33 @@ pub(super) struct NewIssueRequest<'a> {
   pub(super) labels: &'a [&'a str],
 }
 
+/// The most that GitHub puts on one page.
+pub(super) const RUNS_PER_PAGE: usize = 100;
+/// GitHub lists at most 1,000 runs for a search by branch and status.
+const RUN_PAGES: u32 = 10;
+
 pub(super) trait QuintNetClient {
   fn run_attempt_jobs(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<Vec<WorkflowJob>, String>;
-  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<RunAttempt, String>;
+  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<WorkflowRun, String>;
+  /// A page of the runs of a workflow with this status or conclusion on any branch named `main`, newest
+  /// first. It can hold runs of pull requests from forks.
+  fn runs_page(&mut self, repo: &str, file: &str, status: &str, page: u32) -> Result<Vec<WorkflowRun>, String>;
+  /// The latest `count` runs on `main` of this repository, newest first. Runs of forks take no place.
+  fn latest_runs(&mut self, repo: &str, file: &str, status: &str, count: usize) -> Result<Vec<WorkflowRun>, String> {
+    let mut runs = Vec::new();
+    for page in 1..=RUN_PAGES {
+      let listed = self.runs_page(repo, file, status, page)?;
+      let is_last = listed.len() < RUNS_PER_PAGE;
+      runs.extend(listed.into_iter().filter(|run| run.on_main));
+      if is_last || runs.len() >= count {
+        break;
+      }
+    }
+    runs.truncate(count);
+    Ok(runs)
+  }
+  /// When the issue was last reopened, in seconds since the Unix epoch.
+  fn last_reopening(&mut self, repo: &str, issue_number: u64) -> Result<Option<u64>, String>;
   fn check_run_annotations(
     &mut self,
     repo: &str,
@@ -46,9 +71,13 @@ pub(super) trait QuintNetClient {
   ) -> Result<Vec<(String, String)>, String>;
   fn comment_issue(&mut self, repo: &str, issue_number: u64, body: &str) -> Result<String, String>;
   fn create_issue(&mut self, request: &NewIssueRequest<'_>) -> Result<String, String>;
+  fn close_issue(&mut self, repo: &str, issue_number: u64, body: &str) -> Result<(), String>;
 }
 
-pub(super) struct GhClient;
+pub(super) struct GhClient {
+  /// Prints every write instead of sending it.
+  pub(super) dry_run: bool,
+}
 
 /// Runs `program` with `args`, enforcing an optional wall-clock deadline while draining pipes.
 pub(super) fn run_command_with_timeout(
@@ -116,6 +145,15 @@ impl GhClient {
     run_command_with_timeout("gh", args, timeout)
   }
 
+  /// Every write to GitHub goes through here.
+  fn write(&self, args: &[&str]) -> Result<String, String> {
+    if self.dry_run {
+      println!("--- dry run, not sent: gh {}", args.join(" "));
+      return Ok("(dry run)".to_string());
+    }
+    Ok(self.gh(args, None)?.trim().to_string())
+  }
+
   fn api_json(&self, args: &[&str], timeout: Option<Duration>) -> Result<Value, String> {
     let raw = self.gh(args, timeout)?;
     serde_json::from_str(&raw).map_err(|err| format!("invalid JSON from gh: {err}"))
@@ -130,6 +168,35 @@ fn parse_workflow_job(value: &Value) -> Result<WorkflowJob, String> {
   let started_at = value.get("started_at").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
   let completed_at = value.get("completed_at").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
   Ok(WorkflowJob { id, name, conclusion, runner_id, started_at, completed_at })
+}
+
+fn parse_seconds(time: &str) -> Result<u64, String> {
+  u64::try_from(parse_iso8601_nanos(time)? / 1_000_000_000).map_err(|_| format!("{time} is before 1970"))
+}
+
+fn parse_workflow_run(repo: &str, value: &Value) -> Result<WorkflowRun, String> {
+  let text = |field: &str| {
+    value.get(field).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("run JSON missing `{field}`"))
+  };
+  let number =
+    |field: &str| value.get(field).and_then(Value::as_u64).ok_or_else(|| format!("run JSON missing `{field}`"));
+  let created = parse_seconds(&text("created_at")?)?;
+  let order = RunOrder {
+    created,
+    started: value.get("run_started_at").and_then(Value::as_str).map_or(Ok(created), parse_seconds)?,
+    id: number("id")?,
+    attempt: u32::try_from(number("run_attempt")?).map_err(|_| "run attempt out of range".to_string())?,
+  };
+  let started_on_main = matches!(text("event")?.as_str(), "push" | "schedule" | "workflow_dispatch");
+  Ok(WorkflowRun {
+    order,
+    name: text("name")?,
+    path: text("path")?,
+    conclusion: text("conclusion")?,
+    url: text("html_url")?,
+    head_sha: text("head_sha")?,
+    on_main: started_on_main && value["head_branch"] == "main" && value["head_repository"]["full_name"] == repo,
+  })
 }
 
 fn parse_annotation(value: &Value) -> Result<CheckAnnotation, String> {
@@ -174,12 +241,18 @@ impl QuintNetClient for GhClient {
     Ok(jobs)
   }
 
-  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<RunAttempt, String> {
-    let value = self.api_json(&["api", &format!("repos/{repo}/actions/runs/{run_id}/attempts/{attempt}")], None)?;
-    let field = |name: &str| {
-      value.get(name).and_then(Value::as_str).map(str::to_string).ok_or_else(|| format!("run JSON missing `{name}`"))
-    };
-    Ok(RunAttempt { name: field("name")?, conclusion: field("conclusion")? })
+  fn run_attempt(&mut self, repo: &str, run_id: u64, attempt: u32) -> Result<WorkflowRun, String> {
+    let endpoint = format!("repos/{repo}/actions/runs/{run_id}/attempts/{attempt}");
+    parse_workflow_run(repo, &self.api_json(&["api", &endpoint], None)?)
+  }
+
+  fn runs_page(&mut self, repo: &str, file: &str, status: &str, page: u32) -> Result<Vec<WorkflowRun>, String> {
+    let endpoint = format!(
+      "repos/{repo}/actions/workflows/{file}/runs?branch=main&status={status}&per_page={RUNS_PER_PAGE}&page={page}"
+    );
+    let value = self.api_json(&["api", &endpoint], None)?;
+    let runs = value.get("workflow_runs").and_then(Value::as_array).ok_or("missing `workflow_runs` array")?;
+    runs.iter().map(|run| parse_workflow_run(repo, run)).collect()
   }
 
   fn check_run_annotations(
@@ -228,6 +301,21 @@ impl QuintNetClient for GhClient {
       }
     }
     Ok(comments)
+  }
+
+  fn last_reopening(&mut self, repo: &str, issue_number: u64) -> Result<Option<u64>, String> {
+    let endpoint = format!("repos/{repo}/issues/{issue_number}/events?per_page=100");
+    let pages = self.api_json(&["api", "--paginate", "--slurp", &endpoint], None)?;
+    let mut last = None;
+    for page in pages.as_array().ok_or("expected paginated array of event pages")? {
+      for event in page.as_array().ok_or("event page is not an array")? {
+        if event["event"] == "reopened" {
+          let time = event["created_at"].as_str().ok_or("event JSON missing `created_at`")?;
+          last = last.max(Some(parse_seconds(time)?));
+        }
+      }
+    }
+    Ok(last)
   }
 
   fn commit_message(&mut self, repo: &str, sha: &str) -> Result<String, String> {
@@ -279,7 +367,7 @@ impl QuintNetClient for GhClient {
 
   fn comment_issue(&mut self, repo: &str, issue_number: u64, body: &str) -> Result<String, String> {
     let num = issue_number.to_string();
-    Ok(self.gh(&["issue", "comment", &num, "--repo", repo, "--body", body], None)?.trim().to_string())
+    self.write(&["issue", "comment", &num, "--repo", repo, "--body", body])
   }
 
   fn create_issue(&mut self, request: &NewIssueRequest<'_>) -> Result<String, String> {
@@ -299,6 +387,11 @@ impl QuintNetClient for GhClient {
       args.push("--label");
       args.push(label);
     }
-    Ok(self.gh(&args, None)?.trim().to_string())
+    self.write(&args)
+  }
+
+  fn close_issue(&mut self, repo: &str, issue_number: u64, body: &str) -> Result<(), String> {
+    let num = issue_number.to_string();
+    self.write(&["issue", "close", &num, "--repo", repo, "--reason", "completed", "--comment", body]).map(drop)
   }
 }

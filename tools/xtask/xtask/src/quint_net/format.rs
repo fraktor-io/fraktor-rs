@@ -3,7 +3,8 @@
 
 use super::{
   model::{
-    JobResult, Outcome, SummaryEntry, SummaryStatus, DEPLOY_BUILD_JOB, DEPLOY_JOBS, SWITCHED_PARTS, SWITCH_FILE,
+    JobResult, Outcome, SummaryEntry, SummaryStatus, WorkflowRun, DEPLOY_BUILD_JOB, DEPLOY_JOBS, SWITCHED_PARTS,
+    SWITCH_FILE,
   },
   parse::{is_net_part, quint_part, receipt},
 };
@@ -212,6 +213,18 @@ pub(super) fn comment_body(input: &CommentInput<'_>) -> String {
     run_id = input.run_id,
     attempt = input.attempt,
     run_url = input.run_url,
+  )
+}
+
+/// `greens` holds one recovering run for each workflow that reported to the issue.
+pub(super) fn recovery_comment(cause: &str, greens: &[&WorkflowRun]) -> String {
+  let lines: Vec<String> =
+    greens.iter().map(|run| format!("- `{}`: {} on commit `{}`", run.name, run.url, run.head_sha)).collect();
+  format!(
+    "`{cause}` passed again on `main`, in a run created after every failure reported here:\n\n{}\n\nClosing this \
+     issue automatically (#2235). Reopen it if that run did not repeat the check that failed, for example because the \
+     job reads only changed files.",
+    lines.join("\n")
   )
 }
 

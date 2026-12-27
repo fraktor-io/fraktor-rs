@@ -39,3 +39,12 @@ import MergeGroupGate
 #print axioms MergeGroupGate.hourly_report_exact
 #print axioms MergeGroupGate.wait_only_for_first
 #print axioms MergeGroupGate.hourly_source_exact
+#print axioms MergeGroupGate.cause_reported_iff
+#print axioms MergeGroupGate.runs_after_iff
+#print axioms MergeGroupGate.no_run_after_itself
+#print axioms MergeGroupGate.stale_run_not_after
+#print axioms MergeGroupGate.runs_after_all_spec
+#print axioms MergeGroupGate.starts_after_reopening_iff
+#print axioms MergeGroupGate.reopened_issue_not_closed_again
+#print axioms MergeGroupGate.job_passed_spec
+#print axioms MergeGroupGate.recovers_iff

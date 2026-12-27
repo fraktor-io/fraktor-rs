@@ -198,4 +198,279 @@ theorem hourly_source_exact (ci ciTitle quint quintTitle shard actor trigger : B
   cases actor <;> cases trigger <;> cases ci <;> cases ciTitle <;> cases quint <;>
     cases quintTitle <;> cases shard <;> simp [hourly_source]
 
+/-- A run that was cancelled without a job past its time limit opens no issue, and neither does a
+green or a skipped one (#2235). -/
+theorem cause_reported_iff (run : JobOutcome) (timedOut : Bool) :
+    reports_cause run timedOut = ok true ↔
+      run = .Failure ∨ (run = .Cancelled ∧ timedOut = true) := by
+  cases run <;> cases timedOut <;> simp [reports_cause]
+
+/-- The green attempt `green` proves something about the commit that failed in `failed`: it is a later
+attempt of the same run, or a run that was created after the failure started. This is `runsAfter` of
+`tools/xtask/specs/boundary/quint_net_recovery_boundary.qnt` (#2235). -/
+def ComesAfter (green failed : RunOrder) : Prop :=
+  (green.id = failed.id ∧ failed.attempt.val < green.attempt.val) ∨
+    (green.id ≠ failed.id ∧ failed.started.val < green.created.val)
+
+theorem runs_after_iff (green failed : RunOrder) :
+    runs_after green failed = ok true ↔ ComesAfter green failed := by
+  unfold runs_after ComesAfter
+  by_cases same : green.id = failed.id <;> simp [same]
+
+/-- A failed run never recovers itself. -/
+theorem no_run_after_itself (run : RunOrder) : runs_after run run = ok false := by
+  simp [runs_after]
+
+/-- A green run from before the failure started proves nothing, whenever it ended and even when it
+was started again since. -/
+theorem stale_run_not_after (green failed : RunOrder) (other : green.id ≠ failed.id)
+    (older : green.created.val ≤ failed.started.val) : runs_after green failed = ok false := by
+  simp [runs_after, other, older]
+
+private theorem runs_after_spec (green failed : RunOrder) :
+    runs_after green failed ⦃ b => (b = true ↔ ComesAfter green failed) ⦄ := by
+  unfold runs_after ComesAfter
+  by_cases same : green.id = failed.id <;> simp [same]
+
+private theorem runs_after_all_loop_spec (green : RunOrder) (failed : Slice RunOrder) :
+    ∀ (n : Nat) (i : Usize), failed.length - i.val = n → i.val ≤ failed.length →
+      runs_after_all_loop green failed i ⦃ b =>
+        (b = true ↔ ∀ k, i.val ≤ k → ∀ f, failed.val[k]? = some f → ComesAfter green f) ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro i hn hi
+    rw [runs_after_all_loop]
+    have hnot : ¬ (i < Slice.len failed) := by scalar_tac
+    simp only [hnot, ↓reduceIte, WP.spec_ok, true_iff]
+    intro k hk f hf
+    rw [List.getElem?_eq_none (by scalar_tac)] at hf
+    cases hf
+  | succ n ih =>
+    intro i hn hi
+    rw [runs_after_all_loop]
+    have hlt : i < Slice.len failed := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    step as ⟨ f, hf ⟩
+    have hget : failed.val[i.val]? = some f := by
+      rw [List.getElem?_eq_getElem (by scalar_tac)]; simp [hf]
+    step with runs_after_spec green f as ⟨ b, hb ⟩
+    cases b
+    case true =>
+      simp only [↓reduceIte]
+      step as ⟨ i1, hi1 ⟩
+      refine WP.spec_mono (ih i1 (by scalar_tac) (by scalar_tac)) ?_
+      intro r hr
+      rw [hr]
+      constructor
+      · intro h k hk f' hf'
+        rcases Nat.eq_or_lt_of_le hk with heq | hgt
+        · subst heq
+          rw [hget] at hf'
+          cases hf'
+          exact hb.mp rfl
+        · exact h k (by scalar_tac) f' hf'
+      · intro h k hk f' hf'
+        exact h k (by scalar_tac) f' hf'
+    case false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+      intro h
+      have := hb.mpr (h i.val (Nat.le_refl _) f hget)
+      cases this
+
+/-- A green run settles a workflow only when it comes after every failure of that workflow. -/
+theorem runs_after_all_spec (green : RunOrder) (failed : Slice RunOrder) :
+    runs_after_all green failed ⦃ b => (b = true ↔ ∀ f ∈ failed.val, ComesAfter green f) ⦄ := by
+  unfold runs_after_all
+  refine WP.spec_mono (runs_after_all_loop_spec green failed _ 0#usize rfl (by scalar_tac)) ?_
+  intro b hb
+  rw [hb]
+  constructor
+  · intro h f hf
+    obtain ⟨ k, hk ⟩ := List.mem_iff_getElem?.mp hf
+    exact h k (by simp) f hk
+  · intro h k _ f hf
+    exact h f (List.mem_of_getElem? hf)
+
+/-- After a reopening, only an attempt that starts later counts. -/
+theorem starts_after_reopening_iff (green : RunOrder) (reopened : Option U64) :
+    starts_after_reopening green reopened = ok true ↔
+      ∀ time, reopened = some time → time.val < green.started.val := by
+  cases reopened <;> simp [starts_after_reopening]
+
+/-- The green run that closed an issue started before the issue was reopened, so it never closes the
+issue again. -/
+theorem reopened_issue_not_closed_again (green : RunOrder) (time : U64)
+    (earlier : green.started.val ≤ time.val) :
+    starts_after_reopening green (some time) = ok false := by
+  simp [starts_after_reopening, earlier]
+
+/-- The job counts: it is a part of the failed one, or the run as a whole had failed. -/
+def Counts (whole : Bool) (part : JobPart) : Prop := whole = true ∨ part.same_cause = true
+
+private theorem job_passed_loop_spec (whole : Bool) (parts : Slice JobPart) :
+    ∀ (n : Nat) (ran : Bool) (i : Usize), parts.length - i.val = n → i.val ≤ parts.length →
+      job_passed_loop whole parts ran i ⦃ b => (b = true ↔
+        (ran = true ∨ ∃ k p, i.val ≤ k ∧ parts.val[k]? = some p ∧ Counts whole p ∧ p.outcome = .Success) ∧
+        ∀ k, i.val ≤ k → ∀ p, parts.val[k]? = some p → Counts whole p →
+          p.outcome = .Success ∨ p.outcome = .Skipped) ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro ran i hn hi
+    rw [job_passed_loop]
+    have hnot : ¬ (i < Slice.len parts) := by scalar_tac
+    have none : ∀ k, i.val ≤ k → parts.val[k]? = none := by
+      intro k hk
+      exact List.getElem?_eq_none (by scalar_tac)
+    simp only [hnot, ↓reduceIte, WP.spec_ok]
+    constructor
+    · intro h
+      refine ⟨ Or.inl h, ?_ ⟩
+      intro k hk p hp
+      rw [none k hk] at hp
+      cases hp
+    · rintro ⟨ h | ⟨ k, p, hk, hp, _ ⟩, _ ⟩
+      · exact h
+      · rw [none k hk] at hp
+        cases hp
+  | succ n ih =>
+    intro ran i hn hi
+    rw [job_passed_loop]
+    have hlt : i < Slice.len parts := by scalar_tac
+    have hbound : i.val < parts.val.length := by scalar_tac
+    have hget : parts.val[i.val]? = some parts.val[i.val] := List.getElem?_eq_getElem hbound
+    -- What the rest of the parts says about all of them, once this part neither fails nor is missed.
+    have next : ∀ (ran' : Bool) (i1 : Usize), i1.val = i.val + 1 →
+        (Counts whole parts.val[i.val] →
+          (parts.val[i.val].outcome = .Success ∧ ran' = true) ∨
+          (parts.val[i.val].outcome = .Skipped ∧ ran' = ran)) →
+        (¬ Counts whole parts.val[i.val] → ran' = ran) →
+        job_passed_loop whole parts ran' i1 ⦃ b => (b = true ↔
+          (ran = true ∨ ∃ k p, i.val ≤ k ∧ parts.val[k]? = some p ∧ Counts whole p ∧ p.outcome = .Success) ∧
+          ∀ k, i.val ≤ k → ∀ p, parts.val[k]? = some p → Counts whole p →
+            p.outcome = .Success ∨ p.outcome = .Skipped) ⦄ := by
+      intro ran' i1 hi1 counted missed
+      refine WP.spec_mono (ih ran' i1 (by scalar_tac) (by scalar_tac)) ?_
+      intro b hb
+      rw [hb]
+      constructor
+      · rintro ⟨ some_ran, all ⟩
+        constructor
+        · rcases some_ran with h | ⟨ k, p, hk, hp ⟩
+          · by_cases c : Counts whole parts.val[i.val]
+            · rcases counted c with ⟨ hs, _ ⟩ | ⟨ _, same ⟩
+              · exact Or.inr ⟨ i.val, _, Nat.le_refl _, hget, c, hs ⟩
+              · exact Or.inl (same ▸ h)
+            · exact Or.inl (missed c ▸ h)
+          · exact Or.inr ⟨ k, p, by scalar_tac, hp ⟩
+        · intro k hk p hp c
+          rcases Nat.eq_or_lt_of_le hk with heq | hgt
+          · subst heq
+            rw [hget] at hp
+            cases hp
+            rcases counted c with ⟨ hs, _ ⟩ | ⟨ hs, _ ⟩
+            · exact Or.inl hs
+            · exact Or.inr hs
+          · exact all k (by scalar_tac) p hp c
+      · rintro ⟨ some_ran, all ⟩
+        refine ⟨ ?_, fun k hk p hp c => all k (by scalar_tac) p hp c ⟩
+        have here : ran = true → ran' = true := by
+          intro h
+          by_cases c : Counts whole parts.val[i.val]
+          · rcases counted c with ⟨ _, h' ⟩ | ⟨ _, same ⟩
+            · exact h'
+            · exact same ▸ h
+          · exact missed c ▸ h
+        rcases some_ran with h | ⟨ k, p, hk, hp, c, hs ⟩
+        · exact Or.inl (here h)
+        · rcases Nat.eq_or_lt_of_le hk with heq | hgt
+          · subst heq
+            rw [hget] at hp
+            cases hp
+            rcases counted c with ⟨ _, h' ⟩ | ⟨ hk', _ ⟩
+            · exact Or.inl h'
+            · rw [hs] at hk'
+              cases hk'
+          · exact Or.inr ⟨ k, p, by scalar_tac, hp, c, hs ⟩
+    -- A part that counts and neither passed nor was skipped decides the answer.
+    have stop : Counts whole parts.val[i.val] → parts.val[i.val].outcome ≠ .Success →
+        parts.val[i.val].outcome ≠ .Skipped →
+        ¬ ((ran = true ∨ ∃ k p, i.val ≤ k ∧ parts.val[k]? = some p ∧ Counts whole p ∧ p.outcome = .Success) ∧
+          ∀ k, i.val ≤ k → ∀ p, parts.val[k]? = some p → Counts whole p →
+            p.outcome = .Success ∨ p.outcome = .Skipped) := by
+      rintro c not_passed not_skipped ⟨ _, all ⟩
+      rcases all i.val (Nat.le_refl _) _ hget c with h | h
+      · exact not_passed h
+      · exact not_skipped h
+    simp only [hlt, ↓reduceIte]
+    cases whole
+    case true =>
+      have c : Counts true parts.val[i.val] := Or.inl rfl
+      simp only [↓reduceIte]
+      step as ⟨ jp, hjp ⟩
+      have hjp' : jp = parts.val[i.val] := by simp [hjp]
+      cases ho : jp.outcome
+      case Success =>
+        step as ⟨ i1, hi1 ⟩
+        exact next true i1 hi1 (fun _ => Or.inl ⟨ hjp' ▸ ho, rfl ⟩) (fun h => absurd c h)
+      case Skipped =>
+        step as ⟨ i1, hi1 ⟩
+        exact next ran i1 hi1 (fun _ => Or.inr ⟨ hjp' ▸ ho, rfl ⟩) (fun _ => rfl)
+      all_goals
+        simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+        exact stop c (by rw [← hjp', ho]; simp) (by rw [← hjp', ho]; simp)
+    case false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      step as ⟨ jp, hjp ⟩
+      have hjp' : jp = parts.val[i.val] := by simp [hjp]
+      cases hc : jp.same_cause
+      case false =>
+        have c : ¬ Counts false parts.val[i.val] := by
+          rw [← hjp']
+          simp [Counts, hc]
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i1, hi1 ⟩
+        exact next ran i1 hi1 (fun h => absurd h c) (fun _ => rfl)
+      case true =>
+        have c : Counts false parts.val[i.val] := Or.inr (hjp' ▸ hc)
+        simp only [↓reduceIte]
+        cases ho : jp.outcome
+        case Success =>
+          step as ⟨ i1, hi1 ⟩
+          exact next true i1 hi1 (fun _ => Or.inl ⟨ hjp' ▸ ho, rfl ⟩) (fun h => absurd c h)
+        case Skipped =>
+          step as ⟨ i1, hi1 ⟩
+          exact next ran i1 hi1 (fun _ => Or.inr ⟨ hjp' ▸ ho, rfl ⟩) (fun _ => rfl)
+        all_goals
+          simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+          exact stop c (by rw [← hjp', ho]; simp) (by rw [← hjp', ho]; simp)
+
+/-- A job passed exactly when one of its parts passed and every other part passed or was skipped, for
+any number of jobs and parts. -/
+theorem job_passed_spec (whole : Bool) (parts : Slice JobPart) :
+    job_passed whole parts ⦃ b => (b = true ↔
+      (∃ p ∈ parts.val, Counts whole p ∧ p.outcome = .Success) ∧
+      ∀ p ∈ parts.val, Counts whole p → p.outcome = .Success ∨ p.outcome = .Skipped) ⦄ := by
+  unfold job_passed
+  refine WP.spec_mono (job_passed_loop_spec whole parts _ false 0#usize rfl (by scalar_tac)) ?_
+  intro b hb
+  rw [hb]
+  constructor
+  · rintro ⟨ h | ⟨ k, p, _, hp, passed ⟩, all ⟩
+    · cases h
+    · refine ⟨ ⟨ p, List.mem_of_getElem? hp, passed ⟩, ?_ ⟩
+      intro q hq
+      obtain ⟨ j, hj ⟩ := List.mem_iff_getElem?.mp hq
+      exact all j (by simp) q hj
+  · rintro ⟨ ⟨ p, hp, passed ⟩, all ⟩
+    obtain ⟨ k, hk ⟩ := List.mem_iff_getElem?.mp hp
+    exact ⟨ Or.inr ⟨ k, p, by simp, hk, passed ⟩, fun j _ q hj => all q (List.mem_of_getElem? hj) ⟩
+
+theorem recovers_iff (run : JobOutcome) (jobPassed sameWorkflow after afterReopening : Bool) :
+    recovers run jobPassed sameWorkflow after afterReopening = ok true ↔
+      run = .Success ∧ jobPassed = true ∧ sameWorkflow = true ∧ after = true ∧ afterReopening = true := by
+  cases run <;> cases jobPassed <;> cases sameWorkflow <;> cases after <;> cases afterReopening <;>
+    simp [recovers]
+
 end MergeGroupGate

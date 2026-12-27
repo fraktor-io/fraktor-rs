@@ -10,7 +10,7 @@ use std::{
   time::Duration,
 };
 
-use check_domain::merge_group_gate::{issue_action, reports_run, IssueAction};
+use check_domain::merge_group_gate::{issue_action, reports_cause, reports_run, IssueAction, JobOutcome};
 
 use super::{
   client::{GhClient, NewIssueRequest, QuintNetClient},
@@ -46,7 +46,7 @@ pub(super) fn execute(args: &[String]) -> Result<(), String> {
   let config = load_config_from_env(root)?;
   let mut stdout = io::stdout().lock();
   let mut stderr = io::stderr().lock();
-  let mut client = GhClient;
+  let mut client = GhClient { dry_run: false };
   let mut sinks = OutputSinks { stdout: &mut stdout, stderr: &mut stderr };
   let complete = publish_with_client(&mut client, &config, &mut sinks)?;
   drop(sinks.stdout.flush());
@@ -58,15 +58,15 @@ pub(super) fn execute(args: &[String]) -> Result<(), String> {
   }
 }
 
-fn parse_root_arg(args: &[String]) -> Result<PathBuf, String> {
+pub(super) fn parse_root_arg(args: &[String]) -> Result<PathBuf, String> {
   match args {
     | [] => Ok(PathBuf::from(".")),
     | [flag, dir] if flag == "--root" && !dir.is_empty() => Ok(PathBuf::from(dir)),
-    | _ => Err("usage: xtask quint-net publish [--root <dir>]".into()),
+    | _ => Err("usage: xtask quint-net <publish|sweep|rehearse> [--root <dir>]".into()),
   }
 }
 
-fn require_env(name: &str) -> Result<String, String> {
+pub(super) fn require_env(name: &str) -> Result<String, String> {
   let val = env::var(name).map_err(|_| format!("missing required environment variable `{name}`"))?;
   if val.trim().is_empty() {
     return Err(format!("environment variable `{name}` must not be empty"));
@@ -182,7 +182,7 @@ pub(super) fn commits_between(
   }
 }
 
-fn tracked_quint_issues(
+pub(super) fn tracked_quint_issues(
   client: &mut impl QuintNetClient,
   repo: &str,
 ) -> Result<Vec<(TrackedIssue, BTreeSet<JobResult>)>, String> {
@@ -401,23 +401,51 @@ fn publish_results<WOut: Write, WErr: Write>(
   Ok((complete, summary_entries))
 }
 
+/// How a run ended for the net. A conclusion that names neither a result nor a cancellation, such as
+/// `neutral`, counts as skipped: it reports nothing and recovers nothing.
+pub(super) fn run_outcome(conclusion: &str) -> JobOutcome {
+  match conclusion {
+    | "failure" | "timed_out" => JobOutcome::Failure,
+    | "cancelled" => JobOutcome::Cancelled,
+    | "success" => JobOutcome::Success,
+    | _ => JobOutcome::Skipped,
+  }
+}
+
+/// The causes that an attempt has to report, and whether every annotation was readable.
+pub(super) fn causes_to_report(
+  client: &mut impl QuintNetClient,
+  repo: &str,
+  run_id: u64,
+  attempt: u32,
+  stderr: &mut impl Write,
+) -> Result<(BTreeSet<JobResult>, bool), String> {
+  let run = client.run_attempt(repo, run_id, attempt)?;
+  let ended = run_outcome(&run.conclusion);
+  let jobs = client.run_attempt_jobs(repo, run_id, attempt)?;
+  let (mut results, complete) = timeout_results(client, repo, &jobs, stderr);
+  results.extend(jobs.iter().filter_map(|job| {
+    let outcome = match job.conclusion.as_deref()? {
+      | "failure" => Outcome::Failure,
+      | "timed_out" => Outcome::Timeout,
+      | _ => return None,
+    };
+    Some(JobResult::new(job.name.clone(), outcome))
+  }));
+  results.retain(|job| reports_cause(ended, job.outcome == Outcome::Timeout));
+  let mut results = causes(&results);
+  if reports_run(ended == JobOutcome::Failure, !results.is_empty()) {
+    results.insert(JobResult::new(format!("{}{RUN_CAUSE_SUFFIX}", run.name), Outcome::Failure));
+  }
+  Ok((results, complete))
+}
+
 pub(super) fn publish_with_client<WOut: Write, WErr: Write>(
   client: &mut impl QuintNetClient,
   config: &PublishConfig,
   sinks: &mut OutputSinks<'_, WOut, WErr>,
 ) -> Result<bool, String> {
-  let jobs = client.run_attempt_jobs(&config.repo, config.run_id, config.attempt)?;
-  let (mut results, mut complete) = timeout_results(client, &config.repo, &jobs, sinks.stderr);
-  let failed = jobs.iter().filter(|job| job.conclusion.as_deref() == Some("failure"));
-  results.extend(failed.map(|job| JobResult::new(job.name.clone(), Outcome::Failure)));
-  let mut results = causes(&results);
-  let job_reported = !results.is_empty();
-  if !job_reported {
-    let run = client.run_attempt(&config.repo, config.run_id, config.attempt)?;
-    if reports_run(run.conclusion == "failure", job_reported) {
-      results.insert(JobResult::new(format!("{}{RUN_CAUSE_SUFFIX}", run.name), Outcome::Failure));
-    }
-  }
+  let (results, mut complete) = causes_to_report(client, &config.repo, config.run_id, config.attempt, sinks.stderr)?;
   let attempt_url = normalize_attempt_url(&config.run_url, config.attempt);
   let mut summary_entries = Vec::new();
   if !results.is_empty() {
