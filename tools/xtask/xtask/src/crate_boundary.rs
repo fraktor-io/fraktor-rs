@@ -4,12 +4,21 @@ use serde::Deserialize;
 use std::process::Command;
 
 const ROOT_MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Cargo.toml");
-const FACADES: [&str; 5] =
-  ["fraktor-actor", "fraktor-actor-typed", "fraktor-stream", "fraktor-remote", "fraktor-persistence"];
+const FACADES: [&str; 8] = [
+  "fraktor-actor",
+  "fraktor-actor-typed",
+  "fraktor-stream",
+  "fraktor-remote",
+  "fraktor-persistence",
+  "fraktor-cluster",
+  "fraktor-distributed-data",
+  "fraktor-cluster-sharding",
+];
 const CONFIG_KERNEL: &str = "fraktor-config-kernel";
 const CONFIG_FACADE: &str = "fraktor-config";
-/// The one kernel that may read config (2026-12-27, #3101).
+/// The two kernels that may read config (2026-12-27, #3101 and #884).
 const REMOTE_KERNEL: &str = "fraktor-remote-kernel";
+const CLUSTER_KERNEL: &str = "fraktor-cluster-kernel";
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -41,6 +50,8 @@ fn package_family(name: &str) -> PackageFamily {
     PackageFamily::Integrator
   } else if name == REMOTE_KERNEL {
     PackageFamily::RemoteKernel
+  } else if name == CLUSTER_KERNEL {
+    PackageFamily::ClusterKernel
   } else {
     PackageFamily::Other
   }

@@ -12,9 +12,14 @@ module crate_boundary {
     "fraktor-config-adaptor-std", "fraktor-config")
   pure val ENTRIES = Set("fraktor-config-kernel", "fraktor-config")
   pure val FACADES = Set("fraktor-actor", "fraktor-actor-typed", "fraktor-stream", "fraktor-remote",
-    "fraktor-persistence")
+    "fraktor-persistence").union(CLUSTER_FACADES)
+  // The bundles of the cluster family (docs/design/cluster-port-plan.md section 2).
+  pure val CLUSTER_FACADES = Set("fraktor-cluster", "fraktor-distributed-data", "fraktor-cluster-sharding")
+  // The cluster crates without the approved exception: one of each layer.
+  pure val CLUSTER_OTHERS = Set("fraktor-cluster-domain", "fraktor-distributed-data-port",
+    "fraktor-cluster-tools", "fraktor-cluster-sharding-kernel", "fraktor-cluster-typed")
   pure val OTHERS = Set("fraktor-actor-kernel", "fraktor-stream-port", "fraktor-remote-domain",
-    "fraktor-actor-adaptor-std", "fraktor-remote-kernel")
+    "fraktor-actor-adaptor-std", "fraktor-remote-kernel", "fraktor-cluster-kernel").union(CLUSTER_OTHERS)
   pure val PACKAGES = CONFIG.union(FACADES).union(OTHERS)
   pure val EXTERNAL = "serde"
   pure val KINDS = Set("normal", "build", "dev")
@@ -26,10 +31,14 @@ module crate_boundary {
   // A config crate is named by the family, whether it is a path, registry, or git dependency.
   pure def reachesConfig(e: Edge): bool = CONFIG.contains(e.dependency)
 
-  // The one approved exception (2026-12-27, #3101): the remote kernel reads the `Config` values that
+  // The two approved exceptions. The remote kernel (2026-12-27, #3101) reads the `Config` values that
   // arrive in messages with the HOCON parser, as Pekko's MiscMessageSerializer.scala:553-556 does.
+  // The cluster kernel (2026-12-27, #884) sends, parses and compares the `Config` of a joining node, as
+  // Pekko's ClusterMessageSerializer.scala:265-281 and JoinConfigCompatChecker.scala:40,78-98 do.
+  pure val EXCEPTIONS = Set("fraktor-remote-kernel", "fraktor-cluster-kernel")
+
   pure def approved(e: Edge): bool = and {
-    e.package == "fraktor-remote-kernel",
+    EXCEPTIONS.contains(e.package),
     e.dependency == "fraktor-config-kernel",
     e.kind == "normal",
   }
@@ -91,6 +100,32 @@ module crate_boundary {
 
   action kernelStep = any { remoteKernelEdge, actorKernelEdge }
 
+  // The same walk over the cluster family: the kernel with the exception, the crates without it, and
+  // the bundles, whose edge into config must be optional.
+  action clusterKernelEdge = {
+    nondet dependency = CONFIG.oneOf()
+    nondet kind = KINDS.oneOf()
+    declare({ package: "fraktor-cluster-kernel", dependency: dependency, kind: kind, optional: false, path: true })
+  }
+
+  action clusterOtherEdge = {
+    nondet package = CLUSTER_OTHERS.oneOf()
+    nondet dependency = CONFIG.oneOf()
+    nondet kind = KINDS.oneOf()
+    declare({ package: package, dependency: dependency, kind: kind, optional: false, path: true })
+  }
+
+  action clusterFacadeEdge = {
+    nondet package = CLUSTER_FACADES.oneOf()
+    nondet dependency = ENTRIES.oneOf()
+    nondet kind = KINDS.oneOf()
+    nondet optional = Bool.oneOf()
+    declare({ package: package, dependency: dependency, kind: kind, optional: optional and kind != "dev",
+      path: true })
+  }
+
+  action clusterStep = any { clusterKernelEdge, clusterOtherEdge, clusterFacadeEdge }
+
   // What a check that waves `e` through would report after it is declared.
   action declareWaved(e: Edge): bool = {
     val declared = edges.union(Set(e))
@@ -111,6 +146,27 @@ module crate_boundary {
   action mutantAnyKind = declareWaved({ package: "fraktor-remote-kernel", dependency: "fraktor-config-kernel",
     kind: "build", optional: false, path: true })
 
+  // Negative control: the exception covers a cluster domain crate as well.
+  action mutantClusterDomain = declareWaved({ package: "fraktor-cluster-domain", dependency: "fraktor-config-kernel",
+    kind: "normal", optional: false, path: true })
+
+  // Negative control: the exception covers the config bundle.
+  action mutantClusterEntry = declareWaved({ package: "fraktor-cluster-kernel", dependency: "fraktor-config",
+    kind: "normal", optional: false, path: true })
+
+  // Negative control: the exception covers the dev-dependencies.
+  action mutantClusterDev = declareWaved({ package: "fraktor-cluster-kernel", dependency: "fraktor-config-kernel",
+    kind: "dev", optional: false, path: true })
+
+  // Negative control: a cluster bundle takes config without a feature.
+  action mutantClusterFacade = declareWaved({ package: "fraktor-cluster", dependency: "fraktor-config-kernel",
+    kind: "normal", optional: false, path: true })
+
+  action clusterStepDomain = any { clusterStep, mutantClusterDomain }
+  action clusterStepEntry = any { clusterStep, mutantClusterEntry }
+  action clusterStepDev = any { clusterStep, mutantClusterDev }
+  action clusterStepFacade = any { clusterStep, mutantClusterFacade }
+
   action kernelStepAnyKernel = any { kernelStep, mutantAnyKernel }
   action kernelStepAnyEntry = any { kernelStep, mutantAnyEntry }
   action kernelStepAnyKind = any { kernelStep, mutantAnyKind }
@@ -123,13 +179,13 @@ module crate_boundary {
   val externalCratesRejected = edges.forall(e =>
     (CONFIG.contains(e.package) and not(e.path) and not(reachesConfig(e)))
       implies reported(e, "external-crate", violations))
-  // No kernel, domain, port, or other non-facade package reaches config outside the approved exception.
+  // No kernel, domain, port, or other non-facade package reaches config outside the approved exceptions.
   val inboundKernelFree = edges.forall(e =>
     (OTHERS.contains(e.package) and reachesConfig(e) and not(approved(e)))
       implies reported(e, "reaches-config", violations))
-  // The remote kernel reaches config only through a normal dependency on the config kernel.
-  val remoteKernelExceptionOnly = edges.forall(e =>
-    (e.package == "fraktor-remote-kernel" and reachesConfig(e))
+  // The remote and the cluster kernel reach config only through a normal dependency on the config kernel.
+  val kernelExceptionsOnly = edges.forall(e =>
+    (EXCEPTIONS.contains(e.package) and reachesConfig(e))
       implies (clean(e, violations) iff (e.dependency == "fraktor-config-kernel" and e.kind == "normal")))
   // A facade reaches config only through an optional normal dependency on an entry crate.
   val facadeOptionalOnly = edges.forall(e =>
@@ -145,7 +201,7 @@ module crate_boundary {
     outboundFamilyClosed,
     externalCratesRejected,
     inboundKernelFree,
-    remoteKernelExceptionOnly,
+    kernelExceptionsOnly,
     facadeOptionalOnly,
     passesIffClean,
   }
@@ -197,6 +253,28 @@ module crate_boundary {
       .then(declare({ package: "fraktor-remote-kernel", dependency: "fraktor-config-kernel", kind: "normal",
         optional: false, path: true }))
       .expect(passes and invariant)
+
+  run clusterExceptionTest =
+    init
+      .then(declare({ package: "fraktor-cluster-kernel", dependency: "fraktor-config-kernel", kind: "normal",
+        optional: false, path: true }))
+      .then(declare({ package: "fraktor-cluster", dependency: "fraktor-config", kind: "normal", optional: true,
+        path: true }))
+      .expect(passes and invariant)
+
+  run clusterNeighboursTest =
+    init
+      .then(declare({ package: "fraktor-cluster-kernel", dependency: "fraktor-config-kernel", kind: "dev",
+        optional: false, path: true }))
+      .then(declare({ package: "fraktor-cluster-kernel", dependency: "fraktor-config", kind: "normal",
+        optional: false, path: true }))
+      .then(declare({ package: "fraktor-cluster-domain", dependency: "fraktor-config-kernel", kind: "normal",
+        optional: false, path: true }))
+      .then(declare({ package: "fraktor-distributed-data-port", dependency: "fraktor-config-kernel",
+        kind: "normal", optional: false, path: true }))
+      .then(declare({ package: "fraktor-cluster-sharding", dependency: "fraktor-config-kernel", kind: "normal",
+        optional: false, path: true }))
+      .expect(violations.size() == 5 and invariant)
 
   run exceptionNeighboursTest =
     init

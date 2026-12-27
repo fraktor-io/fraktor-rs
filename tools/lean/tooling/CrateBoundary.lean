@@ -11,13 +11,13 @@ theorem outbound_family_closed (d : DependencyFamily) (k : DependencyKind) (o : 
       (d = .ConfigKernel ∨ d = .ConfigFacade ∨ d = .ConfigInner) := by
   cases d <;> simp [boundary_verdict]
 
-/-- A package that is neither a facade, nor a config crate, nor the remote kernel never reaches config. -/
+/-- A package that is neither a facade, nor a config crate, nor a kernel with an exception never reaches config. -/
 theorem inbound_kernel_free (d : DependencyFamily) (k : DependencyKind) (o : Bool)
     (h : d = .ConfigKernel ∨ d = .ConfigFacade ∨ d = .ConfigInner) :
     boundary_verdict .Other d k o = ok .ReachesConfig := by
   rcases h with rfl | rfl | rfl <;> rfl
 
-/-- The approved exception (2026-12-27, #3101) is one edge: the remote kernel reaches config exactly
+/-- The approved exception of the remote kernel (2026-12-27, #3101) is one edge: the remote kernel reaches config exactly
 through a normal dependency on the config kernel, and every other edge into config is reported. -/
 theorem remote_kernel_exception_only (d : DependencyFamily) (k : DependencyKind) (o : Bool)
     (h : d = .ConfigKernel ∨ d = .ConfigFacade ∨ d = .ConfigInner) :
@@ -25,13 +25,22 @@ theorem remote_kernel_exception_only (d : DependencyFamily) (k : DependencyKind)
       (¬(d = .ConfigKernel ∧ k = .Normal) → boundary_verdict .RemoteKernel d k o = ok .ReachesConfig) := by
   rcases h with rfl | rfl | rfl <;> cases k <;> simp [boundary_verdict]
 
-/-- Over every package outside the family, an edge into config is allowed only as the approved
-exception or as an optional normal dependency of a facade on an entry crate. -/
+/-- The approved exception of the cluster kernel (2026-12-27, #884) is one edge: the cluster kernel reaches
+config exactly through a normal dependency on the config kernel, and every other edge into config is
+reported. -/
+theorem cluster_kernel_exception_only (d : DependencyFamily) (k : DependencyKind) (o : Bool)
+    (h : d = .ConfigKernel ∨ d = .ConfigFacade ∨ d = .ConfigInner) :
+    (boundary_verdict .ClusterKernel d k o = ok .Allowed ↔ (d = .ConfigKernel ∧ k = .Normal)) ∧
+      (¬(d = .ConfigKernel ∧ k = .Normal) → boundary_verdict .ClusterKernel d k o = ok .ReachesConfig) := by
+  rcases h with rfl | rfl | rfl <;> cases k <;> simp [boundary_verdict]
+
+/-- Over every package outside the family, an edge into config is allowed only as one of the two approved
+exceptions or as an optional normal dependency of a facade on an entry crate. -/
 theorem config_reached_only_by_facade_or_exception (p : PackageFamily) (d : DependencyFamily)
     (k : DependencyKind) (o : Bool) (hp : p ≠ .Config)
     (h : d = .ConfigKernel ∨ d = .ConfigFacade ∨ d = .ConfigInner) :
     boundary_verdict p d k o = ok .Allowed ↔
-      ((p = .RemoteKernel ∧ d = .ConfigKernel ∧ k = .Normal) ∨
+      (((p = .RemoteKernel ∨ p = .ClusterKernel) ∧ d = .ConfigKernel ∧ k = .Normal) ∨
         (p = .Integrator ∧ d ≠ .ConfigInner ∧ k = .Normal ∧ o = true)) := by
   rcases h with rfl | rfl | rfl <;> cases p <;> cases k <;> cases o <;>
     simp_all [boundary_verdict]

@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/crate_boundary.qnt",
+  "source": "tools/xtask/tests/crate_boundary_mbt.rs",
+  "layer": "domain",
+  "target_crate": "crate-boundary-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "crate_boundary_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative",
+  "test": "crate_boundary_rejects_a_cluster_exception_for_the_config_bundle"
+}
