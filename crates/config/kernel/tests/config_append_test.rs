@@ -56,6 +56,24 @@ fn append_adds_to_the_list_before_it() {
   }
 }
 
+/// A field that is reached through another one looks below the layer that is being evaluated, and keeps what it
+/// read there, whichever of the two is resolved first. Observed on `com.typesafe:config:1.4.9`; `HOCON.md:661-678`
+/// leaves the order open.
+#[test]
+fn a_reference_through_another_field_reads_the_layers_below() {
+  for (first, second, a, b) in [
+    ("a = [1], a = ${b}[3]", "b = ${?a}[2]", "[1,2,3]", "[1,2]"),
+    ("a = [1], a += ${b}", "b = ${?a}", "[1,[1]]", "[1]"),
+    ("a = 1, a = ${b}, a = ${?a}c", "b = ${?a}y", r#""1yc""#, r#""1y""#),
+    ("a = 1, a = ${?b}", "b = 2, b = ${?a}", "1", "1"),
+    ("a = [1], a = ${b}", "b = [0], b = ${?b}${?a}[2]", "[0,1,2]", "[0,1,2]"),
+  ] {
+    for hocon in [format!("{first}, {second}"), format!("{second}, {first}")] {
+      assert_eq!(resolve(&hocon), format!(r#"{{"a":{a},"b":{b}}}"#), "{hocon}");
+    }
+  }
+}
+
 #[test]
 fn append_across_configurations_reads_the_fallback() {
   let merged = parse("a += 3").with_fallback(&parse("a = [1], a += 2"));
