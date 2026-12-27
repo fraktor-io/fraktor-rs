@@ -24,6 +24,7 @@ extern crate alloc;
 mod delivered_ids;
 mod event_envelope;
 mod offset;
+mod page_call;
 mod persistence_id;
 mod persistence_query;
 mod port_read_journal;

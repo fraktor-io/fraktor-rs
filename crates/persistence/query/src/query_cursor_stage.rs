@@ -26,7 +26,7 @@ use core::{
 };
 
 use fraktor_persistence_domain::QueryCursor;
-use fraktor_persistence_port::read_journal::ReadJournalError;
+use fraktor_persistence_port::{read_journal::ReadJournalError, PortFuture};
 use fraktor_stream_kernel::{
   async_time::{StageTimers, TimerHandler, TimerKey},
   kernel::{
@@ -40,7 +40,7 @@ use fraktor_stream_kernel::{
   },
 };
 
-use crate::{resume::Resume, ReadJournalSettings};
+use crate::{page_call::PageCall, resume::Resume, ReadJournalSettings};
 
 const OUT: OutletId = OutletId::new(0);
 
@@ -64,7 +64,7 @@ pub(crate) fn source<T, C, F>(
 where
   T: Send + 'static,
   C: Resume,
-  F: Future<Output = Page<T, C::Token>> + Send + 'static,
+  F: PortFuture<Output = Page<T, C::Token>> + 'static,
 {
   let stage = QueryCursorStage { start, live, settings, read: Arc::new(read), output: PhantomData };
   Source::from_graph(GraphFragment::from_stage::<QueryCursorStage<T, C, F>>(stage))
@@ -87,7 +87,7 @@ struct Driver<T, C: Resume, F> {
   delivered: u64,
   generation: u64,
   rows: VecDeque<(T, C::Token, bool)>,
-  pending: Option<(Pin<Box<F>>, Waker, AsyncCallback<u64>)>,
+  pending: Option<(PageCall<F>, Waker, AsyncCallback<u64>)>,
   timers: Option<StageTimers>,
 }
 
@@ -95,7 +95,7 @@ impl<T, C, F> Driver<T, C, F>
 where
   T: Send + 'static,
   C: Resume,
-  F: Future<Output = Page<T, C::Token>>,
+  F: PortFuture<Output = Page<T, C::Token>>,
 {
   fn pull(&mut self, cx: &mut StageContext<'_>, callback: &AsyncCallback<u64>) -> Result<(), StreamError> {
     if !cx.is_available_out(OUT) || self.pending.is_some() {
@@ -115,7 +115,7 @@ where
     if let QueryCursor::Fetching(generation) = self.phase {
       let limit = QueryCursor::limit(self.settings.page_size.get());
       let wake = Waker::from(Arc::new(PageWake(callback.clone(), generation)));
-      self.pending = Some((Box::pin((self.read)(self.cursor.clone(), limit)), wake, callback.clone()));
+      self.pending = Some((PageCall::new((self.read)(self.cursor.clone(), limit)), wake, callback.clone()));
     }
   }
 
@@ -126,7 +126,7 @@ where
     let Some((future, waker, callback)) = self.pending.as_mut() else {
       return Ok(());
     };
-    let Poll::Ready(page) = future.as_mut().poll(&mut Context::from_waker(waker)) else {
+    let Poll::Ready(page) = Pin::new(future).poll(&mut Context::from_waker(waker)) else {
       return Ok(());
     };
     let callback = callback.clone();
@@ -186,7 +186,7 @@ impl<T, C, F> OutHandler for Handler<Driver<T, C, F>>
 where
   T: Send + 'static,
   C: Resume,
-  F: Future<Output = Page<T, C::Token>> + Send,
+  F: PortFuture<Output = Page<T, C::Token>>,
 {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     drive(&self.0, |d| d.pull(cx, &self.1))
@@ -215,7 +215,7 @@ impl<T, C, F> GraphStage for QueryCursorStage<T, C, F>
 where
   T: Send + 'static,
   C: Resume,
-  F: Future<Output = Page<T, C::Token>> + Send + 'static,
+  F: PortFuture<Output = Page<T, C::Token>> + 'static,
 {
   type Shape = Outlet<T>;
   type Mat = NotUsed;
