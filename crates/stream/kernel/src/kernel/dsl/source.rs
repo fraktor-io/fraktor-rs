@@ -120,6 +120,13 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     Self { graph }
   }
 
+  /// Returns the graph of this source, to import it into a
+  /// [`GraphDsl`](crate::kernel::graph_ops::GraphDsl) (`Source` is a `Graph[SourceShape]`).
+  #[must_use]
+  pub const fn graph(&self) -> &GraphFragment<Outlet<Out>, Mat> {
+    &self.graph
+  }
+
   pub(crate) fn into_graph(self) -> GraphFragment<Outlet<Out>, Mat> {
     self.graph
   }
@@ -191,7 +198,7 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
   ) -> Source<Next, Mat3> {
     let graph = GraphFragment::new(move |builder| {
-      let (outlet, left) = self.graph.add_to(builder)?;
+      let (outlet, left) = self.graph().add_to(builder)?;
       let (shape, right): (FlowShape<Out, Next>, _) = flow.graph().add_to(builder)?;
       builder.connect(outlet, shape.inlet())?;
       Ok((shape.outlet(), builder.combine(left, right, combine)?))
@@ -222,7 +229,7 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
   ) -> RunnableGraph<Mat3> {
     RunnableGraph::from_parts(|builder| {
-      let (outlet, left) = self.graph.add_to(builder)?;
+      let (outlet, left) = self.graph().add_to(builder)?;
       let (inlet, right) = sink.graph().add_to(builder)?;
       builder.connect(outlet, inlet)?;
       builder.combine(left, right, combine)

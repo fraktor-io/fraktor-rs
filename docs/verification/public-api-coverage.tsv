@@ -1506,9 +1506,10 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Flow::graph(&self) -> &GraphFlo
 pub const fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self	data-value
-pub const fn fraktor_stream_kernel::kernel::dsl::Sink::graph(&self) -> &GraphFragment<Inlet<In>, Mat>	remote-inbound-transport
+pub const fn fraktor_stream_kernel::kernel::dsl::Sink::graph(&self) -> &GraphFragment<Inlet<In>, Mat>	stream-traversal-subscription-rollback
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::from_graph(graph: GraphFragment<Outlet<Out>, Mat>) -> Self	stream-log
+pub const fn fraktor_stream_kernel::kernel::dsl::Source::graph(&self) -> &GraphFragment<Outlet<Out>, Mat>	stream-traversal-subscription-rollback
 pub const fn fraktor_stream_kernel::kernel::error::AdditionalSubscriberError::new(rejector: &'static str) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::error::AdditionalSubscriberError::rejector(&self) -> &'static str	stored-value
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime

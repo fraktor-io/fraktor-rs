@@ -6494,6 +6494,15 @@
     ],
     "scope": "What the materialization of a linear stream shows from outside, for a Traversal and for a graph of GraphDsl: the stages that share an actor, the kept sides of the materialized value, the way of an element, and that a failed factory or a shutdown leaves no actor running."
   },
+  "stream-traversal-subscription-rollback": {
+    "mbt": [
+      "stream-traversal-subscription-rollback"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/impl/traversal_subscription_rollback_impl.qnt#invariant"
+    ],
+    "scope": "Source and sink graphs imported into GraphDsl keep their subscriptions on commit. A later attachment or island startup failure cancels only that traversal's subscriptions, releases retention and rejects late subscribers."
+  },
   "stream-shell-event-budget": {
     "lean": [
       "tools/lean/product/StreamWave2/Proofs.lean#shell_event_limit_always_positive",
