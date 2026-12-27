@@ -232,7 +232,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "4d3fc5e52d32ee64b715cbea4b2e6903ac1b0037acc18846857ad724c1be443e"),
   ("main-pr-ci.yml", "e5e61706baa470df233a1acd8a56c917eba14892bb5f45a07edd391a986442a9"),
-  ("quint-verify.yml", "c8c4dc2bab466f5f4006508e53bf25703b6f963e0c3afdfdc06f8075bfc05762"),
+  ("quint-verify.yml", "bf6dc2fb0512897e772c8504b5d29a9c60033bac2cafcf9fd98731b837506145"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its
 /// job-level keys, and its reviewed steps, among them the thread cap and the host Layer 1 probe
@@ -419,7 +419,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "02a822f41bf5aa7a83aba850802d376d15f4ad4f93105249b089f837cbada648"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "48f9bea31abd806c4d69d55a421ff37b8ca57048c8e7354a8a394f6a69353033"),
+  ("quint-verify.yml", "447e21141fc80a63e9ffeafddbe3b7b8a957f9a96628897eddb92a4069962833"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -477,7 +477,7 @@ pub const QUINT_VERIFY_SCHEDULE: [&str; 3] =
 /// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
 pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("Assemble the Quint verify manifest", "247fe9bfa58a4dfc47aa7a8aee3a3db14decb990a4b9b774ff780a5c764bb796"),
+  ("Assemble the Quint verify manifest", "163e3291e95c71a7cc064b9d40d6e07634fbeb51b15ccaa7a0300fbbbea6fa5b"),
   ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
 ];
 /// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without
