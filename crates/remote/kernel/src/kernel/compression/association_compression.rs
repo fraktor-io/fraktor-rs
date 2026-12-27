@@ -22,11 +22,7 @@ use alloc::string::String;
 use super::{
   counted_compression::CountedCompression, CompressionMessage, CompressionSettings, PeerCompression, TableKind,
 };
-use crate::kernel::{
-  artery::artery_settings::CompressionValues,
-  control::UniqueAddress,
-  envelope::{EnvelopeHeader, HeaderRef},
-};
+use crate::kernel::{artery::artery_settings::CompressionValues, control::UniqueAddress};
 
 /// The actor-ref and class-manifest tables an association shares with its current peer. Both kinds
 /// are dropped together, so neither can outlive the peer incarnation it was built for.
@@ -104,16 +100,11 @@ impl AssociationCompression {
     }
   }
 
-  /// A frame of the ordinary stream looks its ids up. As in Pekko, a lookup alone puts the peer in use,
-  /// even when the id is unknown (`InboundCompressions.scala:129-130,140-141,145-146,178-179`).
-  pub(crate) fn look_up(&mut self, header: &EnvelopeHeader) {
-    let is_id = |reference: &HeaderRef| matches!(reference, HeaderRef::Compressed(_));
-    if [&header.recipient, &header.sender].into_iter().flatten().any(is_id) {
-      self.actor_refs.hit("");
-    }
-    if is_id(&header.manifest) {
-      self.manifests.hit("");
-    }
+  /// A frame of the ordinary stream looks its ids up. As in Pekko, a lookup alone puts the peer in
+  /// use, even when the id is unknown
+  /// (`InboundCompressions.scala:129-130,140-141,145-146,178-179`).
+  pub(crate) fn look_up(&mut self, kind: TableKind) {
+    self.of_kind(kind).hit("");
   }
 
   /// A frame of the ordinary stream carried `manifest` (`hitClassManifest`, `Codecs.scala:488-503`).

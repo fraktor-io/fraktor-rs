@@ -26,10 +26,12 @@ use fraktor_remote_kernel_domain::handshake::{
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
-use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
+use super::{
+  AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem, RefusedOrigin,
+};
 use crate::kernel::{
   artery::artery_settings::{CompressionValues, InvalidArterySetting},
-  compression::{AssociationCompression, CompressionMessage, CompressionSettings, TableKind},
+  compression::{AssociationCompression, CompressionMessage, CompressionSettings, PendingLookups, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   serialization::CompressionLimits,
   timer::{RemoteTimerSignal, SchedulerRemoteTimer},
@@ -50,6 +52,10 @@ use crate::kernel::{
 /// the end of one connection stops them. Their owner calls [`Self::stop_inbound`]. The hit sampling of that
 /// stage counts the messages of all peers, so it is no part of an association
 /// ([`InboundSampling`](crate::kernel::compression::InboundSampling)).
+///
+/// Until the handshake, each enabled table kind remembers the first 32 distinct origins
+/// that looked up a compressed identifier. Further origins wait for a free slot and a
+/// new lookup. A handshake frees its slot and the corresponding timer expires the rest.
 pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
@@ -57,6 +63,7 @@ pub struct ArteryAssociation<M, O, T, C> {
   compression_settings: CompressionSettings,
   state: AssociationState,
   compression: Option<AssociationCompression>,
+  pending_lookups: PendingLookups,
   pending_advertisements: VecDeque<CompressionMessage>,
   inbound_running: bool,
   phase: HandshakePhase,
@@ -123,6 +130,7 @@ where
       compression_settings,
       state,
       compression,
+      pending_lookups: PendingLookups::default(),
       pending_advertisements: VecDeque::new(),
       inbound_running: true,
       phase: HandshakePhase::Start,
@@ -423,13 +431,14 @@ where
     self.compression.as_mut()
   }
 
-  /// The timer [`TimerKey::AdvertisementResend`] fired for `kind`, which the owner of the streams
-  /// schedules every `advertisement-interval` of that kind (`Codecs.scala:407-418`). Returns the
-  /// table to send on the control stream: the one on offer again, up to three times, or a new one of
-  /// what the messages of the peer carried most. An idle peer, and a lane that does not run, get no
-  /// new table (`InboundCompressions.scala:523-575`).
+  /// The decoder's advertisement timer fired for `kind` (`Codecs.scala:407-418,597-603`).
+  /// A first lookup can yield an empty table if the handshake completed before this tick.
+  /// Origins still waiting for a handshake lose both counters when their timer fires.
+  /// A running lane may start a new offer for a used peer. A pending offer is resent up to
+  /// three times (`InboundCompressions.scala:159-205,523-575`).
   #[must_use]
   pub fn advertise_used(&mut self, kind: TableKind) -> Option<CompressionMessage> {
+    self.pending_lookups.expire(kind);
     let lane_running = self.phase.is_running();
     let (compression, local) = self.live_compression()?;
     compression.next_advertisement(kind, local, lane_running)
@@ -456,6 +465,19 @@ where
       return None;
     }
     self.compression.as_mut()?.receive(message, &self.local)
+  }
+
+  /// A lookup precedes admission. Unknown origins have no tables to decode with yet.
+  pub(crate) fn look_up(&mut self, origin_uid: u64, kind: TableKind) {
+    match self.state.refusal(origin_uid) {
+      | None => {
+        if let Some(compression) = &mut self.compression {
+          compression.look_up(kind);
+        }
+      },
+      | Some(RefusedOrigin::Unknown) => self.pending_lookups.record(origin_uid, kind, self.compression_settings),
+      | Some(RefusedOrigin::Quarantined) => {},
+    }
   }
 
   /// The tables for a user message from `origin_uid`; `None` when it is not admitted
@@ -540,10 +562,10 @@ where
     if replaced {
       self.pending_advertisements.clear();
     }
-    match &mut self.compression {
-      | Some(compression) => compression.on_handshake(uid),
-      | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings)),
-    }
+    let compression =
+      self.compression.get_or_insert_with(|| AssociationCompression::new(uid, self.compression_settings));
+    compression.on_handshake(uid);
+    self.pending_lookups.on_handshake(uid, compression);
   }
 
   /// Arms the advertisement timers of the decoder (`preStart`, `Codecs.scala:411-418`).

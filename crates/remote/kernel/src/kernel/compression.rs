@@ -26,6 +26,7 @@ mod inbound_compression;
 mod inbound_sampling;
 mod outbound_compression;
 mod peer_compression;
+mod pending_lookups;
 mod table_kind;
 mod unknown_compression_id;
 
@@ -38,5 +39,6 @@ pub use inbound_compression::InboundCompression;
 pub use inbound_sampling::InboundSampling;
 pub use outbound_compression::OutboundCompression;
 pub use peer_compression::PeerCompression;
+pub(crate) use pending_lookups::PendingLookups;
 pub use table_kind::TableKind;
 pub use unknown_compression_id::UnknownCompressionId;
