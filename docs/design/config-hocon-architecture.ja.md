@@ -119,7 +119,7 @@ crates/config/domain/src/
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |
 | `IncludePathPolicy`, `PathVerdict` | `include file(...)` の対象についての字面の方針：呼び出し側が許さない限り、絶対パスと、`..` で基準の根より上に出るパスを拒む | `ConfigInclude` | 受け入れたパスは正規化しても根より上に出ない。既定では絶対パスを拒む。許可したときは、構文として正しいパスをすべて受け入れる。 |
 | `IncludeBudget` | include の深さと読み込んだバイト数の合計に上限を設ける | `ConfigInclude` | 深さとバイト数は上限を超えない。入って出ると深さは元に戻る。 |
-| `UrlRule`, `UrlVerdict` | `include url(...)` の文字列が `java.net.URL` にとって URL かどうかを判定する。知っているプロトコル、`jar:` のアーカイブ、ホストの角括弧とポートの形を見る。角括弧の中のアドレスはその範囲を呼び出し側に返し、呼び出し側が `core::net::Ipv6Addr` で解析する | `ConfigInclude` | どのバイト列でも判定が終わる。判定はリスト上の仕様と等しい。 |
+| `UrlRule`, `UrlVerdict` | `include url(...)` の文字列が `java.net.URL` にとって URL かどうかを判定する。知っているプロトコル、`jar:` のアーカイブ1つ、フラグメントを除くこと、ユーザー情報、ホストの角括弧とポートの形を見る。角括弧の中のアドレスはその範囲を呼び出し側に返し、呼び出し側が `core::net::Ipv6Addr` で解析する | `ConfigInclude` | どのバイト列でも判定が終わる。判定はリスト上の仕様と等しい。 |
 
 ## 4. `fraktor-config-port`
 

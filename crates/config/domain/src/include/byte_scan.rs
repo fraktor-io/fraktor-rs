@@ -17,16 +17,17 @@ impl ByteScan {
     idx
   }
 
-  /// Index after the last `byte`, or `start`.
-  pub(super) fn after_last(input: &[u8], start: usize, end: usize, byte: u8) -> usize {
-    let mut idx = end;
-    while idx > start {
-      if input[idx - 1] == byte {
+  /// Whether no byte is a control byte or a backslash.
+  pub(super) fn is_plain(input: &[u8], start: usize, end: usize) -> bool {
+    let mut idx = start;
+    while idx < end {
+      let byte = input[idx];
+      if byte < b' ' || byte == 0x7f || byte == b'\\' {
         break;
       }
-      idx -= 1;
+      idx += 1;
     }
-    idx
+    idx == end
   }
 
   /// Index of the first byte above the space, or `end`.

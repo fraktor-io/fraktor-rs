@@ -1,10 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude
 
-#print axioms UrlSpec.splitFirst_length
-#print axioms UrlSpec.beforeEntryReversed_length
-#print axioms UrlSpec.withoutPrefix_length
-#print axioms UrlSpec.archive_length
 #print axioms fraktor_config_domain.part_self
 #print axioms fraktor_config_domain.part_all
 #print axioms fraktor_config_domain.part_cons
@@ -13,7 +9,10 @@ import ConfigInclude
 #print axioms fraktor_config_domain.part_length
 #print axioms fraktor_config_domain.byte_spec
 #print axioms fraktor_config_domain.find_spec
-#print axioms fraktor_config_domain.after_last_spec
+#print axioms fraktor_config_domain.part_inj
+#print axioms fraktor_config_domain.found_iff
+#print axioms fraktor_config_domain.is_plain_loop_spec
+#print axioms fraktor_config_domain.is_plain_spec
 #print axioms fraktor_config_domain.trim_start_spec
 #print axioms fraktor_config_domain.trim_end_spec
 #print axioms fraktor_config_domain.authority_end_spec
