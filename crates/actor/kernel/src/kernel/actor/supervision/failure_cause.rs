@@ -91,10 +91,12 @@ impl CauseLink {
     Self { kind, message, cause_type, value, actor_path: None, cause: None }
   }
 
-  /// Returns the link for an exception Pekko raises itself, without a cause,
-  /// for the actor at `actor_path`.
-  pub(crate) fn uncaused(kind: FailureKind, message: String, actor_path: ActorPath) -> Self {
-    Self { kind, message: Some(message), cause_type: None, value: None, actor_path: Some(actor_path), cause: None }
+  /// Returns the link for an `ActorInitializationException` that was raised as it
+  /// is, with the actor and the cause that it was made with, if any
+  /// (`Actor.scala:198-199`).
+  pub(crate) fn initialization(message: String, actor_path: Option<ActorPath>, cause: Option<FailureCause>) -> Self {
+    let kind = FailureKind::Initialization;
+    Self { kind, message: Some(message), cause_type: None, value: None, actor_path, cause }
   }
 
   /// Returns the link for the wrapper Pekko raises around `cause` for the
