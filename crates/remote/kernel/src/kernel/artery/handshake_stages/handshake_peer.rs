@@ -39,8 +39,8 @@ use crate::kernel::{
 #[derive(Default)]
 struct PeerState {
   association: AssociationState,
-  // Keep replaced identities for this association's lifetime. Replacement
-  // alone does not warrant sending a Quarantined notice.
+  // Keep replaced identities for this association's lifetime. They stay admitted but cannot take
+  // the lane back. Replacement alone does not warrant sending a Quarantined notice.
   superseded: BTreeSet<u64>,
   harmless: BTreeSet<u64>,
   next: u64,
@@ -92,8 +92,13 @@ impl HandshakePeer {
     drop(self.state.with(|s| s.listeners.remove(&id)));
   }
 
+  /// Whether `uid` has completed a handshake with this association. A replaced incarnation stays
+  /// registered (Association.scala:1178-1205, Handshake.scala:330-335), so its messages in flight pass.
+  /// Quarantine is a separate check, in [`Self::isolation`].
   pub(super) fn known(&self, uid: u64) -> bool {
-    self.state.with(|s| s.association.peer_uid() == Some(uid) || s.association.retired().contains(&uid))
+    self.state.with(|s| {
+      s.association.peer_uid() == Some(uid) || s.superseded.contains(&uid) || s.association.retired().contains(&uid)
+    })
   }
 
   /// Recheck notifications that were already queued when a different lane

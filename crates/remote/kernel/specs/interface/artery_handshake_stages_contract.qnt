@@ -10,7 +10,7 @@
 // lane of the same association can use it in between.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1184-1205, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-219, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1156-1205, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-219, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
 // spec: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala:65-165, remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala:66-114
 // Differences: none.
 module artery_handshake_stages_contract {
@@ -18,7 +18,7 @@ module artery_handshake_stages_contract {
   type Phase = Start | Waiting | Active | TimedOut
 
   // fraktor-added: observations on an inbound lane and its reply channel.
-  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery | OrdinaryUsed | ProbeSkipped
+  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery | OrdinaryUsed | ProbeSkipped | EarlierDelivery
 
   // fraktor-added: delivery, replies and scheduled work observed for one peer.
   type State = {
@@ -185,9 +185,24 @@ module artery_handshake_stages_contract {
     state' = { ...state, event: LiveDelivery, replies: 0, forwarded: true },
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:318-335
+  // The registry keeps the identifier of a replaced incarnation (Association.scala:1156-1205), so its
+  // messages in flight are still delivered.
+  action earlierPayload: bool = all {
+    state.event == Restarted,
+    state' = { ...state, event: EarlierDelivery, replies: 0, forwarded: true },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84
+  // Quarantine outlives the replacement and is checked apart from the registry.
+  action retiredPayload: bool = all {
+    state.event == RetiredRestarted,
+    state' = { ...state, event: Refused, replies: 1 },
+  }
+
   // fraktor-added: observe the same state without advancing a timer.
   action idle: bool = all {
-    state.phase == TimedOut or Set(Accepted, Refused, Flush, ControlFlush, OrdinaryHint, Expired, Missing, Silent, Injected, Probed, LiveDelivery).contains(state.event),
+    state.phase == TimedOut or Set(Accepted, Refused, Flush, ControlFlush, OrdinaryHint, Expired, Missing, Silent, Injected, Probed, LiveDelivery, EarlierDelivery).contains(state.event),
     state' = state,
   }
 
@@ -203,6 +218,8 @@ module artery_handshake_stages_contract {
     restartPeer,
     lateHandshake,
     livePayload,
+    earlierPayload,
+    retiredPayload,
     quarantined,
     heartbeat,
     flush,
@@ -216,6 +233,18 @@ module artery_handshake_stages_contract {
     ordinaryUse,
     skipProbe,
     probeAfterUse,
+    idle,
+  }
+
+  // fraktor-added: the part of `step` that replaces an incarnation, so that a replay reaches each outcome.
+  action restartStep: bool = any {
+    unknown,
+    request,
+    restartPeer,
+    lateHandshake,
+    livePayload,
+    earlierPayload,
+    retiredPayload,
     idle,
   }
 
@@ -255,6 +284,21 @@ module artery_handshake_stages_contract {
     state' = { ...state, event: Refused, replies: 1, forwarded: true },
   }
 
+  // fraktor-added: a new incarnation replaces a peer that is not quarantined.
+  action mutantReplacePeer: bool = all {
+    state.event == Replied,
+    state' = { ...state, event: Restarted, replies: 0 },
+  }
+
+  // fraktor-added: admission forgets the replaced incarnation and its message is lost.
+  action mutantDropEarlier: bool = all {
+    state.event == Restarted,
+    state' = { ...state, event: EarlierDelivery, replies: 0, forwarded: false },
+  }
+
+  // fraktor-added: reach the message that the replaced incarnation still had in flight.
+  action mutantStepDropEarlier: bool = any { unknown, request, mutantReplacePeer, mutantDropEarlier }
+
   // fraktor-added: the inbound connection cancels a transport deadline.
   action mutantLoseDeadline: bool = all {
     state.event == ControlHint,
@@ -269,8 +313,8 @@ module artery_handshake_stages_contract {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
   val invariant: bool = and {
-    state.forwarded implies (state.event == Accepted or state.event == Injected or state.event == LiveDelivery),
-    state.event == LiveDelivery implies state.forwarded,
+    state.forwarded implies (state.event == Accepted or state.event == Injected or state.event == LiveDelivery or state.event == EarlierDelivery),
+    (state.event == LiveDelivery or state.event == EarlierDelivery) implies state.forwarded,
     state.scheduled == (state.event == ControlHint or state.event == Draining),
     state.harmless == (state.event == Expired),
     (state.event == Refused or state.event == Flush or state.event == ControlFlush) implies state.replies == 1,
@@ -281,6 +325,19 @@ module artery_handshake_stages_contract {
   // fraktor-added: check payload delivery across a delayed handshake.
   run liveAfterRestartTest = init.then(unknown).then(request).then(restartPeer).then(lateHandshake).then(livePayload)
     .expect(state.forwarded and invariant)
+
+  // fraktor-added: a message of the replaced incarnation is delivered.
+  run earlierPayloadTest = init.then(unknown).then(request).then(mutantReplacePeer).then(earlierPayload)
+    .expect(state.forwarded and invariant)
+
+  // fraktor-added: quarantine is checked apart from the registry.
+  run retiredPayloadTest = init.then(unknown).then(request).then(restartPeer)
+    .then(any { retiredPayload, earlierPayload })
+    .expect(state.forwarded == (state.event == EarlierDelivery) and invariant)
+
+  // fraktor-added: losing a message of the replaced incarnation breaks delivery.
+  run droppedEarlierTest = init.then(unknown).then(request).then(mutantReplacePeer).then(mutantDropEarlier)
+    .expect(not(invariant))
 
   // fraktor-added: losing the live peer breaks delivery.
   run displacedPeerTest = init.then(unknown).then(request).then(restartPeer).then(lateHandshake).then(mutantDropLive)
