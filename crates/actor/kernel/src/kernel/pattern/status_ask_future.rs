@@ -32,7 +32,7 @@ use crate::kernel::timing::timeout::Timeout;
 
 /// A deadline-bound classic ask that unwraps the recipient's status reply.
 ///
-/// Awaiting it resolves as [`try_await_result`](Self::try_await_result)
+/// Awaiting it resolves as `try_await_result`
 /// does, with no wait limit of its own: the ask's deadline still applies.
 #[derive(Debug)]
 pub struct StatusAskFuture {

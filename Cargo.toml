@@ -109,7 +109,7 @@ dropping_copy_types = "deny"
 missing_docs = "warn"
 
 [workspace.lints.rustdoc]
-broken_intra_doc_links = "warn"
+broken_intra_doc_links = "deny"
 
 [workspace.lints.clippy]
 bool_comparison = "deny"
