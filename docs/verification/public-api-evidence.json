@@ -2831,7 +2831,8 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_cursor_advances_only_on_delivery",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_upper_bound_completes_even_when_live",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_inclusive_range",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#query_uuid_version",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_after_row_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#query_reports_bound_spec",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_exclusive_resume",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_reads_ahead_iff_finite_and_drained",
       "tools/lean/product/PersistenceDomain/Proofs.lean#query_finite_ends_after_last_row",
@@ -2841,7 +2842,14 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_emits_iff_fresh",
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_drained_iff_catalogue_read",
       "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_restarts_once_at_the_end",
-      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_next_has_a_position"
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_next_has_a_position",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#id_scan_keeps_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_valid_iff_not_blank",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_parse_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_rejects_wrong_length",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_antisymmetric",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#time_uuid_order_transitive"
     ],
     "mbt": [
       "persistence-query-cursor"
@@ -2849,7 +2857,7 @@
     "quint": [
       "crates/persistence/query/specs/interface/persistence_query_cursor_contract.qnt#invariant"
     ],
-    "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The identifier scan proofs cover names created below the last delivered one. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
+    "scope": "Both read journal dispatch routes materialize demand-driven sources. The cursor proofs cover bounded pulls, delivery, stale replies, inclusive bounds and empty results. The identifier scan proofs cover names created below the last delivered one. The UUID proofs cover every text a tag offset may hold and the order of version-one UUIDs. The stream replay observes cancellation, asynchronous wakeups and refresh timers."
   },
   "persistence-read-journal-port": {
     "mbt": [

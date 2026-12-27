@@ -18,6 +18,8 @@
 
 use alloc::string::String;
 
+use fraktor_persistence_domain::is_persistence_id;
+
 /// A nonempty name as stored by the journal.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PersistenceId(String);
@@ -26,7 +28,7 @@ impl PersistenceId {
   /// Preserves the original spelling and rejects a blank name.
   pub fn new(name: impl Into<String>) -> Option<Self> {
     let name = name.into();
-    (!name.trim_matches(|c: char| c <= ' ').is_empty()).then_some(Self(name))
+    is_persistence_id(name.as_bytes()).then_some(Self(name))
   }
 
   /// Borrows the journal key.

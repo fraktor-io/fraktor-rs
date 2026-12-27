@@ -1054,8 +1054,43 @@ def journal.response_order.ResponseOrder.deliver
     then ok (some { delivered := number })
     else ok none
 
+/-- [fraktor_persistence_domain::persistence_id_name::is_persistence_id]: loop 0:
+    Source: 'crates/persistence/domain/src/persistence_id_name.rs', lines 24:2-31:1
+    Visibility: public -/
+@[rust_loop]
+def persistence_id_name.is_persistence_id_loop
+  («name» : Slice Std.U8) («at» : Std.Usize) : Result Bool := do
+  let i := Slice.len «name»
+  if «at» < i
+  then
+    let i1 ← Slice.index_usize «name» «at»
+    if i1 > 32#u8
+    then ok true
+    else
+      let at1 ← «at» + 1#usize
+      persistence_id_name.is_persistence_id_loop «name» at1
+  else ok false
+partial_fixpoint
+
+/-- [fraktor_persistence_domain::persistence_id_name::is_persistence_id]:
+    Source: 'crates/persistence/domain/src/persistence_id_name.rs', lines 22:0-31:1
+    Visibility: public -/
+@[reducible]
+def persistence_id_name.is_persistence_id
+  («name» : Slice Std.U8) : Result Bool := do
+  persistence_id_name.is_persistence_id_loop «name» 0#usize
+
+/-- [fraktor_persistence_domain::persistence_id_scan::{fraktor_persistence_domain::persistence_id_scan::PersistenceIdScan}::keeps]:
+    Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 37:2-39:3
+    Visibility: public -/
+def persistence_id_scan.PersistenceIdScan.keeps
+  (rows : Std.Usize) (limit : Std.Usize) (delivered : Bool) : Result Bool := do
+  if rows > limit
+  then ok true
+  else ok (¬ delivered)
+
 /-- [fraktor_persistence_domain::persistence_id_scan::{fraktor_persistence_domain::persistence_id_scan::PersistenceIdScan}::after_page]:
-    Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 38:2-48:3
+    Source: 'crates/persistence/domain/src/persistence_id_scan.rs', lines 45:2-55:3
     Visibility: public -/
 def persistence_id_scan.PersistenceIdScan.after_page
   (rows : Std.Usize) (fresh : Std.Usize) (wrapped : Bool) (passed : Bool) :
@@ -1353,27 +1388,41 @@ def query_cursor.QueryCursor.in_range
        else ok false
   else ok false
 
-/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::time_based]:
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::after_row]:
     Source: 'crates/persistence/domain/src/query_cursor.rs', lines 123:2-125:3
     Visibility: public -/
-def query_cursor.QueryCursor.time_based (version : Std.U8) : Result Bool := do
-  ok (version = 1#u8)
+def query_cursor.QueryCursor.after_row
+  (row : Std.U64) («end» : Std.U64) : Result (Std.U64 × Bool) := do
+  let i ← lift (core.num.U64.saturating_add row 1#u64)
+  ok (i, row = «end»)
+
+/-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::reports_bound]:
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 129:2-131:3
+    Visibility: public -/
+def query_cursor.QueryCursor.reports_bound
+  (rows : Std.Usize) (positioned : Bool) : Result Bool := do
+  if rows = 0#usize
+  then ok true
+  else ok positioned
 
 /-- [fraktor_persistence_domain::query_cursor::{fraktor_persistence_domain::query_cursor::QueryCursor}::advances]:
-    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 129:2-131:3
+    Source: 'crates/persistence/domain/src/query_cursor.rs', lines 136:2-138:3
     Visibility: public -/
 def query_cursor.QueryCursor.advances
   (initial : Bool) (positioned : Bool) (greater : Bool) (opaque_changed : Bool)
-  :
+  (beyond : Bool) :
   Result Bool
   := do
   if positioned
   then
-    if initial
-    then ok true
-    else if greater
-         then ok true
-         else ok opaque_changed
+    if beyond
+    then ok false
+    else
+      if initial
+      then ok true
+      else if greater
+           then ok true
+           else ok opaque_changed
   else ok false
 
 /-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::EMPTY]
@@ -1445,5 +1494,166 @@ def slice.slice_ranges.SliceRanges.bounds
     let i ← self.range_size - 1#usize
     let i1 ← first + i
     ok (some (first, i1))
+
+/-- [fraktor_persistence_domain::time_uuid::digit]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 29:0-39:1 -/
+def time_uuid.digit (byte : Std.U8) : Result (Option Std.U8) := do
+  if byte >= 48#u8
+  then
+    if byte <= 57#u8
+    then let i ← byte - 48#u8
+         ok (some i)
+    else
+      if byte >= 97#u8
+      then
+        if byte <= 102#u8
+        then let i ← byte - 97#u8
+             let i1 ← i + 10#u8
+             ok (some i1)
+        else
+          if byte >= 65#u8
+          then
+            if byte <= 70#u8
+            then let i ← byte - 65#u8
+                 let i1 ← i + 10#u8
+                 ok (some i1)
+            else ok none
+          else ok none
+      else
+        if byte >= 65#u8
+        then
+          if byte <= 70#u8
+          then let i ← byte - 65#u8
+               let i1 ← i + 10#u8
+               ok (some i1)
+          else ok none
+        else ok none
+  else
+    if byte >= 97#u8
+    then
+      if byte <= 102#u8
+      then let i ← byte - 97#u8
+           let i1 ← i + 10#u8
+           ok (some i1)
+      else
+        if byte >= 65#u8
+        then
+          if byte <= 70#u8
+          then let i ← byte - 65#u8
+               let i1 ← i + 10#u8
+               ok (some i1)
+          else ok none
+        else ok none
+    else
+      if byte >= 65#u8
+      then
+        if byte <= 70#u8
+        then let i ← byte - 65#u8
+             let i1 ← i + 10#u8
+             ok (some i1)
+        else ok none
+      else ok none
+
+/-- [fraktor_persistence_domain::time_uuid::hyphen_at]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 41:0-43:1 -/
+def time_uuid.hyphen_at («at» : Std.Usize) : Result Bool := do
+  if «at» = 8#usize
+  then ok true
+  else
+    if «at» = 13#usize
+    then ok true
+    else if «at» = 18#usize
+         then ok true
+         else ok («at» = 23#usize)
+
+/-- [fraktor_persistence_domain::time_uuid::bits]: loop 0:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 53:2-68:1 -/
+@[rust_loop]
+def time_uuid.bits_loop
+  (text : Slice Std.U8) (value : Std.U128) («at» : Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  if «at» < 36#usize
+  then
+    let byte ← Slice.index_usize text «at»
+    let b ← time_uuid.hyphen_at «at»
+    if b
+    then
+      if byte != 45#u8
+      then ok none
+      else let at1 ← «at» + 1#usize
+           time_uuid.bits_loop text value at1
+    else
+      let o ← time_uuid.digit byte
+      match o with
+      | none => ok none
+      | some digit =>
+        let i ← value * 16#u128
+        let i1 ← lift (UScalar.cast .U128 digit)
+        let value1 ← i + i1
+        let at1 ← «at» + 1#usize
+        time_uuid.bits_loop text value1 at1
+  else ok (some value)
+partial_fixpoint
+
+/-- [fraktor_persistence_domain::time_uuid::bits]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 47:0-68:1 -/
+def time_uuid.bits (text : Slice Std.U8) : Result (Option Std.U128) := do
+  let i := Slice.len text
+  if i != 36#usize
+  then ok none
+  else time_uuid.bits_loop text 0#u128 0#usize
+
+/-- [fraktor_persistence_domain::time_uuid::{fraktor_persistence_domain::time_uuid::TimeUuid}::from_bits]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 83:2-93:3 -/
+def time_uuid.TimeUuid.from_bits
+  (value : Std.U128) : Result (Option time_uuid.TimeUuid) := do
+  let i ← value / 18446744073709551616#u128
+  let head ← lift (UScalar.cast .U64 i)
+  let i1 ← head / 4096#u64
+  let i2 ← i1 % 16#u64
+  if i2 != 1#u64
+  then ok none
+  else
+    let low ← head / 4294967296#u64
+    let i3 ← head / 65536#u64
+    let mid ← i3 % 65536#u64
+    let high ← head % 4096#u64
+    let i4 ← high * 281474976710656#u64
+    let i5 ← mid * 4294967296#u64
+    let i6 ← i4 + i5
+    let timestamp ← i6 + low
+    let i7 ← value % 18446744073709551616#u128
+    let i8 ← lift (UScalar.cast .U64 i7)
+    ok (some { timestamp, tail := i8 })
+
+/-- [fraktor_persistence_domain::time_uuid::{fraktor_persistence_domain::time_uuid::TimeUuid}::parse]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 74:2-79:3
+    Visibility: public -/
+def time_uuid.TimeUuid.parse
+  (text : Slice Std.U8) : Result (Option time_uuid.TimeUuid) := do
+  let o ← time_uuid.bits text
+  match o with
+  | none => ok none
+  | some value => time_uuid.TimeUuid.from_bits value
+
+/-- [fraktor_persistence_domain::time_uuid::{fraktor_persistence_domain::time_uuid::TimeUuid}::order]:
+    Source: 'crates/persistence/domain/src/time_uuid.rs', lines 97:2-109:3
+    Visibility: public -/
+def time_uuid.TimeUuid.order
+  (self : time_uuid.TimeUuid) (other : time_uuid.TimeUuid) :
+  Result Ordering
+  := do
+  if self.timestamp < other.timestamp
+  then ok Ordering.lt
+  else
+    if self.timestamp > other.timestamp
+    then ok Ordering.gt
+    else
+      if self.tail < other.tail
+      then ok Ordering.lt
+      else if self.tail > other.tail
+           then ok Ordering.gt
+           else ok Ordering.eq
 
 end fraktor_persistence_domain

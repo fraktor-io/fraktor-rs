@@ -118,15 +118,22 @@ impl QueryCursor {
     next <= row && row <= end && row != 0
   }
 
-  /// Time-based offsets require the version-one layout.
+  /// Next sequence number after a row, and whether that row is the last one of the query.
   #[must_use]
-  pub const fn time_based(version: u8) -> bool {
-    version == 1
+  pub const fn after_row(row: u64, end: u64) -> (u64, bool) {
+    (row.saturating_add(1), row == end)
+  }
+
+  /// A page with rows must report the position that bounds them.
+  #[must_use]
+  pub const fn reports_bound(rows: usize, positioned: bool) -> bool {
+    rows == 0 || positioned
   }
 
   /// Exclusive resume requires a position. Only opaque tokens rely on plugin ordering.
+  /// No row may lie beyond the upper offset of the query.
   #[must_use]
-  pub const fn advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool) -> bool {
-    positioned && (initial || greater || opaque_changed)
+  pub const fn advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool {
+    positioned && !beyond && (initial || greater || opaque_changed)
   }
 }

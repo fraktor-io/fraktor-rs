@@ -74,7 +74,8 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.query_cursor_advances_only_on_delivery
 #print axioms PersistenceDomain.Proofs.query_upper_bound_completes_even_when_live
 #print axioms PersistenceDomain.Proofs.query_inclusive_range
-#print axioms PersistenceDomain.Proofs.query_uuid_version
+#print axioms PersistenceDomain.Proofs.query_after_row_spec
+#print axioms PersistenceDomain.Proofs.query_reports_bound_spec
 #print axioms PersistenceDomain.Proofs.query_exclusive_resume
 #print axioms PersistenceDomain.Proofs.query_reads_ahead_iff_finite_and_drained
 #print axioms PersistenceDomain.Proofs.query_finite_ends_after_last_row
@@ -85,3 +86,10 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.id_scan_drained_iff_catalogue_read
 #print axioms PersistenceDomain.Proofs.id_scan_restarts_once_at_the_end
 #print axioms PersistenceDomain.Proofs.id_scan_next_has_a_position
+#print axioms PersistenceDomain.Proofs.id_scan_keeps_spec
+#print axioms PersistenceDomain.Proofs.persistence_id_valid_iff_not_blank
+#print axioms PersistenceDomain.Proofs.time_uuid_parse_spec
+#print axioms PersistenceDomain.Proofs.time_uuid_rejects_wrong_length
+#print axioms PersistenceDomain.Proofs.time_uuid_order_spec
+#print axioms PersistenceDomain.Proofs.time_uuid_order_antisymmetric
+#print axioms PersistenceDomain.Proofs.time_uuid_order_transitive

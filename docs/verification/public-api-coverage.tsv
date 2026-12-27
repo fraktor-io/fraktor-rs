@@ -773,10 +773,12 @@ pub const fn fraktor_persistence_domain::DurableStateRevision::new(raw: u64) -> 
 pub const fn fraktor_persistence_domain::DurableStateRevision::next(self) -> Option<Self>	persistence-durable-state-revision
 pub const fn fraktor_persistence_domain::DurableStateRevision::value(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::PersistenceIdScan::after_page(rows: usize, fresh: usize, wrapped: bool, passed: bool) -> Self	persistence-query-cursor
+pub const fn fraktor_persistence_domain::PersistenceIdScan::keeps(rows: usize, limit: usize, delivered: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::PersistenceMode::retains_writes(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::PersistenceMode::writes_journal(self) -> bool	persistence-mode
 pub const fn fraktor_persistence_domain::QueryCursor::accepts(self, generation: u64) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::advances(initial: bool, positioned: bool, greater: bool, opaque_changed: bool, beyond: bool) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::after_row(row: u64, end: u64) -> (u64, bool)	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::captures_bound(captured: bool, live: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::in_range(next: u64, row: u64, end: u64) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::limit(size: usize) -> usize	persistence-query-cursor
@@ -784,8 +786,10 @@ pub const fn fraktor_persistence_domain::QueryCursor::on_deliver(self, delivered
 pub const fn fraktor_persistence_domain::QueryCursor::on_page_received(self, generation: u64, rows: usize, limit: usize, live: bool) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::on_pull(self, buffered: usize, generation: u64) -> Self	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::reads_ahead(self, buffered: usize, live: bool) -> bool	persistence-query-cursor
-pub const fn fraktor_persistence_domain::QueryCursor::time_based(version: u8) -> bool	persistence-query-cursor
+pub const fn fraktor_persistence_domain::QueryCursor::reports_bound(rows: usize, positioned: bool) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::QueryCursor::upper_bound(to: u64, highest: u64, live: bool) -> u64	persistence-query-cursor
+pub const fn fraktor_persistence_domain::TimeUuid::order(self, other: Self) -> Ordering	persistence-query-cursor
+pub const fn fraktor_persistence_domain::TimeUuid::parse(text: &[u8]) -> Option<Self>	persistence-query-cursor
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::confirm(self, _delivery_id: u64, is_unconfirmed: bool) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver(self) -> Option<Self>	persistence-delivery-window
 pub const fn fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow::deliver_with_existing(self, replaces_existing: bool) -> Option<Self>	persistence-delivery-window
@@ -843,6 +847,7 @@ pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriter
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::min_timestamp(self) -> u64	stored-value
 pub const fn fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::new(max_sequence_nr: u64, max_timestamp: u64, min_sequence_nr: u64, min_timestamp: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::event_sourcing::effect_bridge::classify_effect_dispatch(kind: EffectKind, has_stop: bool, has_unstash: bool) -> EffectDispatchPlan	persistence-event-sourced-behavior-bridge
+pub const fn fraktor_persistence_domain::is_persistence_id(name: &[u8]) -> bool	persistence-query-cursor
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::max_old_writers(self) -> u64	persistence-replay-filter
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::new(window_size: u64, max_old_writers: u64) -> Result<Self, ReplayFilterConfigError>	persistence-replay-filter
 pub const fn fraktor_persistence_domain::journal::ReplayFilterBounds::window_size(self) -> u64	persistence-replay-filter
@@ -12339,6 +12344,7 @@ pub struct fraktor_persistence_adaptor_tokio::TokioPluginExecutor	persistence-ad
 pub struct fraktor_persistence_adaptor_tokio::TokioPortFuture<F: Future>	persistence-adaptor-tokio-executor
 pub struct fraktor_persistence_adaptor_tokio::TokioSnapshotStore<S>	persistence-adaptor-tokio-plugin
 pub struct fraktor_persistence_domain::DurableStateRevision	data-value
+pub struct fraktor_persistence_domain::TimeUuid	persistence-query-cursor
 pub struct fraktor_persistence_domain::at_least_once_delivery::DeliveryWindow	data-value
 pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	data-value
 pub struct fraktor_persistence_domain::durable_state::EffectPlan<S>	persistence-durable-state-behavior
