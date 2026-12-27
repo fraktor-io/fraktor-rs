@@ -81,7 +81,9 @@ impl Deployer {
   /// # Errors
   ///
   /// Returns the [`DeployError`] of the first section that fails to
-  /// interpret or to register, in the order given.
+  /// interpret or to register, in the order given. A section with a value that
+  /// waits for a substitution, `"default"` too, is
+  /// [`DeployError::NotResolved`].
   pub fn from_sections(sections: impl IntoIterator<Item = (String, DeploymentSection)>) -> Result<Self, DeployError> {
     Self::from_sections_with_routers(sections, &CustomRouterRegistry::new())
   }
@@ -107,6 +109,9 @@ impl Deployer {
   ) -> Result<Self, DeployError> {
     let mut deployer = Self { index: WildcardIndex::new() };
     for (key, section) in sections {
+      if let Some(path) = section.unresolved_path() {
+        return Err(DeployError::NotResolved { path: String::from(path), key });
+      }
       if key == "default" {
         continue;
       }

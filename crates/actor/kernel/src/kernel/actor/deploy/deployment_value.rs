@@ -87,6 +87,15 @@ impl DeploymentValue {
     matches!(self, Self::Substitution(_) | Self::DelayedMerge(_))
   }
 
+  /// Whether this value, or one inside it, waits for a substitution.
+  pub(super) fn holds_unresolved(&self) -> bool {
+    match self {
+      | Self::List(items) => items.iter().any(Self::holds_unresolved),
+      | Self::Object(fields) => fields.values().any(Self::holds_unresolved),
+      | value => value.is_unresolved(),
+    }
+  }
+
   fn into_layers(self) -> Vec<Self> {
     match self {
       | Self::DelayedMerge(layers) => layers,

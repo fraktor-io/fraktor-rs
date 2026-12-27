@@ -38,6 +38,7 @@ mod resizer_section;
 mod router_selection;
 mod scope;
 mod setting_tree;
+mod typed_setting;
 
 pub use custom_router_registry::CustomRouterRegistry;
 pub use default_resizer::DefaultResizer;

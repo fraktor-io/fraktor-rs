@@ -49,6 +49,17 @@ pub enum DeployError {
     /// The value as written.
     value: String,
   },
+  /// A value waits for a substitution that nothing resolved.
+  ///
+  /// Mirrors `ConfigException.NotResolved`, which `cfg.checkValid` raises for
+  /// a configuration with such a value while a system starts
+  /// (`ActorSystem.scala:397`).
+  NotResolved {
+    /// The key of the section that holds the value.
+    key: String,
+    /// The path of the value in the section.
+    path: String,
+  },
   /// The router selection names no router this port can build.
   ///
   /// Mirrors the `IllegalArgumentException` ("Cannot instantiate
@@ -104,6 +115,9 @@ impl fmt::Display for DeployError {
       | Self::Index(error) => write!(formatter, "{error}"),
       | Self::WrongType { key, value } => {
         write!(formatter, "wrong type for {key}: {value} cannot be read as a 32-bit integer")
+      },
+      | Self::NotResolved { key, path } => {
+        write!(formatter, "[{path}] of [{key}] holds a substitution that is not resolved")
       },
       | Self::UnsupportedRouter { selection, key } | Self::RouterInstantiation { selection, key, .. } => {
         write!(formatter, "cannot instantiate router [{selection}], defined in [{key}]")

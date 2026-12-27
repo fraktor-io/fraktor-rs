@@ -18,6 +18,8 @@
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 
+use super::typed_setting::TypedSetting;
+
 const LOWER_BOUND: u32 = 1;
 const UPPER_BOUND: u32 = 10;
 const PRESSURE_THRESHOLD: i32 = 1;
@@ -107,7 +109,7 @@ impl ResizerSection {
   }
 
   /// Unsets each key that is given and that `keep` refuses.
-  pub(super) fn retain_fields(&mut self, keep: &mut dyn FnMut(&str) -> bool) {
+  pub(super) fn retain_fields(&mut self, keep: &mut dyn FnMut(&str, &dyn TypedSetting) -> bool) {
     retain(&mut self.enabled, "enabled", keep);
     retain(&mut self.lower_bound, "lower-bound", keep);
     retain(&mut self.upper_bound, "upper-bound", keep);
@@ -159,8 +161,12 @@ impl ResizerSection {
   }
 }
 
-fn retain<T>(setting: &mut DeploySetting<T>, key: &str, keep: &mut dyn FnMut(&str) -> bool) {
-  if setting.given().is_some() && !keep(key) {
+fn retain<T: TypedSetting>(
+  setting: &mut DeploySetting<T>,
+  key: &str,
+  keep: &mut dyn FnMut(&str, &dyn TypedSetting) -> bool,
+) {
+  if setting.given().is_some_and(|value| !keep(key, value)) {
     *setting = DeploySetting::NotGiven;
   }
 }

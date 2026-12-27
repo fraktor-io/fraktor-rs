@@ -8078,6 +8078,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::tags: BTreeSet<String>	
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardIndexError)	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameError)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidResizer { reason: String }	gap-actor-config
+pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::NotResolved { key: String, path: String }	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::ResizerInitialization { reason: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::RouterInstantiation { selection: String, key: String, cause: ActorError }	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::UnsupportedRouter { selection: String, key: String }	gap-actor-config

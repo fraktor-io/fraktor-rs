@@ -18,6 +18,7 @@
 //! cases do not reach (design of #195, section 3).
 
 use alloc::{
+  format,
   string::{String, ToString},
   vec,
   vec::Vec,
@@ -33,6 +34,7 @@ use crate::kernel::actor::deploy::DeployError;
 use crate::kernel::actor::deploy::DeployedRouter;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::deploy::DeploymentSection;
+use crate::kernel::actor::deploy::DeploymentValue;
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::deploy::NumberOfInstances;
 use crate::kernel::actor::deploy::ResizerSection;
@@ -375,4 +377,24 @@ fn a_users_router_is_given_the_resizer_enabled_when_the_section_holds_it() {
   }));
   assert_eq!(off.enabled, DeploySetting::Given(true));
   assert_eq!(off_kept.enabled, DeploySetting::Given(false));
+}
+
+/// `ActorSystem.scala:397`: `checkValid` refuses a configuration that holds an unresolved value anywhere, so no
+/// deployment falls back to the default of a key that waits.
+#[test]
+fn a_section_that_waits_for_a_substitution_is_refused() {
+  let b = || DeploymentValue::Substitution("${b}".to_string());
+  let layers = DeploymentValue::DelayedMerge(vec!["5s".into(), b()]);
+  for (key, path, value) in [
+    ("/svc", "within", b()),
+    ("/svc", "resizer", layers),
+    ("/svc", "custom", DeploymentValue::List(vec![b()])),
+    ("default", "router", b()),
+  ] {
+    let mut section = DeploymentSection::empty();
+    section.settings.insert(path.to_string(), value);
+    let error = Deployer::from_sections([(key.to_string(), section)]).unwrap_err();
+    assert_eq!(error, DeployError::NotResolved { key: key.to_string(), path: path.to_string() });
+    assert_eq!(error.to_string(), format!("[{path}] of [{key}] holds a substitution that is not resolved"));
+  }
 }

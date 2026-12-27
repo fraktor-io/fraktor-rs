@@ -21,8 +21,10 @@ use alloc::{
   string::{String, ToString},
   vec,
 };
+use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::DeploySetting::{Given, NotGiven};
+use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
   DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
@@ -148,4 +150,77 @@ fn with_fallback_takes_a_field_and_its_value_as_written_from_one_section() {
   assert_eq!(plain.clone().with_fallback(fraction.clone()), plain);
   assert_eq!(fraction.clone().with_fallback(plain), fraction);
   assert_eq!(DeploymentSection::empty().with_fallback(fraction.clone()), fraction);
+}
+
+/// Observed on config 1.4.9: `within = 5s` below `within = ${b}` renders as `"within":"5s","within":${b}`, and
+/// `resizer { enabled = on }` over `resizer = ${b}` as `"resizer":${b},"resizer":{"enabled":"on"}`.
+#[test]
+fn with_fallback_keeps_a_field_and_the_substitution_at_its_path() {
+  let b = || DeploymentValue::Substitution("${b}".to_string());
+  let merge = DeploymentValue::DelayedMerge;
+  let object = |entries: &[(&str, DeploymentValue)]| DeploymentValue::Object(settings(entries));
+  let on = || DeploymentSection {
+    resizer: Given(ResizerSection { enabled: Given(true), rampup_rate: Given(1e21), ..ResizerSection::empty() }),
+    ..DeploymentSection::empty()
+  };
+  let on_value =
+    || object(&[("enabled", DeploymentValue::Boolean(true)), ("rampup-rate", DeploymentValue::Number("1e21".into()))]);
+  let within = || DeploymentSection { within: Given(Duration::from_secs(5)), ..DeploymentSection::empty() };
+  let paths = || DeploymentSection { routees_paths: Given(vec!["/a".to_string()]), ..DeploymentSection::empty() };
+  let paths_value = || object(&[("paths", DeploymentValue::List(vec!["/a".into()]))]);
+  let pool = || DeploymentSection { pool_dispatcher_given: true, ..DeploymentSection::empty() };
+  let waits = |path| section(&[(path, b())]);
+  let cases = [
+    (waits("within"), within(), vec![("within", merge(vec!["5000000000ns".into(), b()]))]),
+    (waits("resizer"), on(), vec![("resizer", merge(vec![on_value(), b()]))]),
+    (on(), waits("resizer"), vec![("resizer", merge(vec![b(), on_value()]))]),
+    (waits("routees"), paths(), vec![("routees", merge(vec![paths_value(), b()]))]),
+    (paths(), waits("routees"), vec![("routees", merge(vec![b(), paths_value()]))]),
+    (waits("pool-dispatcher"), pool(), vec![("pool-dispatcher", merge(vec![object(&[]), b()]))]),
+    (pool(), waits("pool-dispatcher"), vec![("pool-dispatcher", merge(vec![b(), object(&[])]))]),
+  ];
+  for (preferred, fallback, layered) in cases {
+    let result = preferred.clone().with_fallback(fallback.clone());
+    assert_eq!(result, section(&layered), "{preferred:?} over {fallback:?}");
+  }
+
+  // Only the key that waits leaves the object, and a preferred value that is no object hides the substitution.
+  let layered = waits("resizer.enabled").with_fallback(on());
+  assert_eq!(layered.settings, settings(&[("resizer.enabled", merge(vec![DeploymentValue::Boolean(true), b()]))]));
+  assert_eq!(layered.resizer, Given(ResizerSection { rampup_rate: Given(1e21), ..ResizerSection::empty() }));
+  assert_eq!(within().with_fallback(waits("within")), within());
+  assert_eq!(on().with_fallback(waits("resizer.enabled")), on());
+
+  // The value as it was written stands for the field that was read from it.
+  let written = DeploymentSection { settings: settings(&[("within", "5s".into())]), ..within() };
+  let layered = waits("within").with_fallback(written);
+  assert_eq!(layered, section(&[("within", merge(vec!["5s".into(), b()]))]));
+}
+
+/// The settings of an executor have no form as a setting, so they stay in their field, and nothing sends them.
+#[test]
+fn with_fallback_keeps_the_executor_beside_the_substitution_at_its_path() {
+  let executor = ExecutorSettings { throughput: Some(7), ..ExecutorSettings::empty() };
+  let typed = || DeploymentSection { pool_dispatcher: Given(executor), ..DeploymentSection::empty() };
+  let waits = || section(&[("pool-dispatcher", DeploymentValue::Substitution("${b}".to_string()))]);
+  for layered in [typed().with_fallback(waits()), waits().with_fallback(typed())] {
+    assert_eq!(layered.pool_dispatcher.given().and_then(|settings| settings.throughput), Some(7));
+    assert!(matches!(layered.settings["pool-dispatcher"], DeploymentValue::DelayedMerge(_)));
+  }
+}
+
+/// An object is the same configuration whether it is one setting or its keys have paths of their own.
+#[test]
+fn with_fallback_merges_an_object_that_is_one_setting_by_its_keys() {
+  let b = || DeploymentValue::Substitution("${b}".to_string());
+  let object = |entries: &[(&str, DeploymentValue)]| DeploymentValue::Object(settings(entries));
+  let stored = section(&[("a", object(&[("c", "x".into()), ("d.\"\n", object(&[("e", "y".into())]))]))]);
+  let layered = stored.clone().with_fallback(section(&[("a", b())]));
+  let (_, value) = stored.settings.first_key_value().expect("the object");
+  assert_eq!(layered.settings, settings(&[("a", DeploymentValue::DelayedMerge(vec![b(), value.clone()]))]));
+
+  let layered = stored.with_fallback(section(&[("a.c", "z".into()), ("a.f", "z".into())]));
+  let flat = [("a.c", "x".into()), ("a.\"d.\\\"\\u000a\".e", "y".into()), ("a.f", "z".into())];
+  assert_eq!(layered.settings, settings(&flat));
+  assert_eq!(layered.clone().with_fallback(section(&[("a", b())])).settings.len(), 1, "the paths are read again");
 }
