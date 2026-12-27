@@ -18,7 +18,7 @@ jobs:
   actor-compare-smoke:
     name: Actor compare smoke, deny check and measurement
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -44,6 +44,24 @@ jobs:
           # A fresh directory, so that the report reads only what this run measured.
           CRITERION_HOME: ${{ runner.temp }}/actor-compare/criterion
         run: cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
+      - name: Run actor-compare resource smoke tests
+        id: resource_smoke
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        timeout-minutes: 5
+        # Outside the uploaded directory: smoke figures mean nothing.
+        run: >-
+          cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare --
+          --smoke --output "$RUNNER_TEMP/resource-smoke.json"
+      # With failed trials it still writes the file, whose KO counts the report shows, and fails the run.
+      - name: Measure actor-compare memory and CPU load
+        id: resource_measure
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' && steps.resource_smoke.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$RUNNER_TEMP/actor-compare"
+          cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- \
+            --output "$RUNNER_TEMP/actor-compare/resource-results.json"
+      # Without a complete resource-results.json it fails and names the reason on the run page.
       - name: Show the results table
         id: report
         if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
@@ -52,7 +70,8 @@ jobs:
           MEASURE_OUTCOME: ${{ steps.measure.outcome }}
         run: >-
           cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --
-          bench-report "$MEASURE_OUTCOME" "$RUNNER_TEMP/actor-compare/criterion" "$RUNNER_TEMP/actor-compare"
+          bench-report --resource-json "$RUNNER_TEMP/actor-compare/resource-results.json"
+          "$MEASURE_OUTCOME" "$RUNNER_TEMP/actor-compare/criterion" "$RUNNER_TEMP/actor-compare"
       - name: Upload the results
         if: ${{ !cancelled() && steps.report.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
