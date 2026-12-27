@@ -17,7 +17,7 @@
 //! `ArteryMessageSerializer` (`ArteryMessageSerializer.scala:27-362`,
 //! `ArteryControlFormats.proto`).
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{borrow::Cow, format, string::String, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
@@ -624,15 +624,12 @@ impl Serializer for ArteryMessageSerializer {
 }
 
 impl SerializerWithStringManifest for ArteryMessageSerializer {
-  fn manifest(&self, message: &Message) -> String {
-    match self.manifest_for(message) {
-      | Ok(manifest) => String::from(manifest),
-      | Err(error) => panic!("{error}"),
-    }
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
+    self.try_manifest(message).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
-    self.manifest_for(message).map(String::from)
+  fn try_manifest(&self, message: &Message) -> Result<Cow<'static, str>, SerializationError> {
+    self.manifest_for(message).map(Cow::Borrowed)
   }
 
   fn deserialize_binary_with_manifest(

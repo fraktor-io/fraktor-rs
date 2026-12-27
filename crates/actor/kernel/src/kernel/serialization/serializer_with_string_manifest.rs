@@ -16,7 +16,7 @@
 
 //! The serializer interface for an application-defined string manifest.
 
-use alloc::string::String;
+use alloc::borrow::Cow;
 
 use crate::kernel::message::Message;
 
@@ -27,14 +27,14 @@ use super::{DeserializeContext, SerializationError, Serializer};
 /// Implementations return `true` from [`Serializer::include_manifest`] and
 /// expose this interface through [`Serializer::as_string_manifest`].
 pub trait SerializerWithStringManifest: Serializer {
-  /// Returns the manifest to send with this message.
+  /// Returns a borrowed static manifest or an owned, dynamically computed one.
   ///
   /// # Panics
   ///
   /// May panic for a message the serializer does not take, where Pekko's
   /// `manifest` throws. A caller that has to report it uses
   /// [`try_manifest`](Self::try_manifest).
-  fn manifest(&self, message: &Message) -> String;
+  fn manifest(&self, message: &Message) -> Cow<'static, str>;
 
   /// Returns the manifest to send with this message, or why there is none.
   ///
@@ -43,11 +43,15 @@ pub trait SerializerWithStringManifest: Serializer {
   /// # Errors
   ///
   /// The error of a serializer that does not take the message.
-  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
+  fn try_manifest(&self, message: &Message) -> Result<Cow<'static, str>, SerializationError> {
     Ok(self.manifest(message))
   }
 
   /// Deserializes a payload with the manifest supplied by the sender.
+  ///
+  /// # Errors
+  ///
+  /// Returns a serialization error if the manifest or payload cannot be decoded.
   fn deserialize_binary_with_manifest(
     &self,
     bytes: &[u8],

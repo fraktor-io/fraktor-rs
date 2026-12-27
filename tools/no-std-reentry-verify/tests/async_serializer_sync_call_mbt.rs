@@ -22,6 +22,7 @@
 //! itself. A subscriber of the event stream records the warnings.
 
 use std::{
+  borrow::Cow,
   env,
   future::Future,
   pin::Pin,
@@ -334,8 +335,8 @@ impl AsyncSerializerWithStringManifest for ReplaySerializer {
     SERIALIZER
   }
 
-  fn manifest(&self, _message: &Message) -> String {
-    String::from(MANIFEST)
+  fn manifest(&self, _message: &Message) -> Cow<'static, str> {
+    Cow::Borrowed(MANIFEST)
   }
 }
 

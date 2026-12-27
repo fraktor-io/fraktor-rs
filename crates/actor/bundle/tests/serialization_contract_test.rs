@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::{any::TypeId, convert::Infallible, sync::Arc};
+use std::{any::TypeId, borrow::Cow, convert::Infallible, sync::Arc};
 
 use crate::serialization_support::{serializer, start as new_system, startup_failure};
 use fraktor_actor_kernel::kernel::{
@@ -70,8 +70,8 @@ impl Serializer for TaggedSerializer {
 }
 
 impl SerializerWithStringManifest for TaggedSerializer {
-  fn manifest(&self, message: &Message) -> String {
-    format!("tag:{}", message.downcast_ref::<u8>().unwrap())
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
+    Cow::Owned(format!("tag:{}", message.downcast_ref::<u8>().unwrap()))
   }
 
   fn deserialize_binary_with_manifest(

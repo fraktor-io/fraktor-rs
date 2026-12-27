@@ -16,7 +16,7 @@
 
 //! Serializer for typed [`ServiceKey`] values.
 
-use alloc::{boxed::Box, format, string::String, vec::Vec};
+use alloc::{borrow::Cow, boxed::Box, format, string::String, vec::Vec};
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::{
@@ -93,11 +93,11 @@ impl Serializer for ServiceKeySerializer {
 }
 
 impl SerializerWithStringManifest for ServiceKeySerializer {
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     let Some(identity) = Self::key_identity(message) else {
       panic!("Can't serialize object of type {} in [{}]", message.payload_type_name(), Self::NAME);
     };
-    String::from(identity.protocol_name())
+    Cow::Owned(String::from(identity.protocol_name()))
   }
 
   fn deserialize_binary_with_manifest(

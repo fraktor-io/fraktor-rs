@@ -18,6 +18,7 @@
 //! `WireFormats.proto:154-215`).
 
 use alloc::{
+  borrow::Cow,
   format,
   string::{String, ToString},
   vec::Vec,
@@ -500,12 +501,12 @@ impl Serializer for MiscMessageSerializer {
 }
 
 impl SerializerWithStringManifest for MiscMessageSerializer {
-  fn manifest(&self, message: &Message) -> String {
+  fn manifest(&self, message: &Message) -> Cow<'static, str> {
     self.try_manifest(message).unwrap_or_else(|error| panic!("{error}"))
   }
 
-  fn try_manifest(&self, message: &Message) -> Result<String, SerializationError> {
-    self.manifest_of(message).map(String::from).ok_or_else(|| Self::unsupported(message))
+  fn try_manifest(&self, message: &Message) -> Result<Cow<'static, str>, SerializationError> {
+    self.manifest_of(message).map(Cow::Borrowed).ok_or_else(|| Self::unsupported(message))
   }
 
   fn deserialize_binary_with_manifest(

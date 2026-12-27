@@ -16,7 +16,7 @@
 
 //! Manifest selection when preparing a message for writing.
 
-use alloc::{format, string::String};
+use alloc::{borrow::Cow, format, string::String};
 
 use crate::kernel::message::Message;
 
@@ -30,18 +30,22 @@ impl Serializers {
   ///
   /// A string-manifest serializer supplies its own manifest. A serializer
   /// requesting a type manifest uses the canonical name from `types`.
+  ///
+  /// # Errors
+  ///
+  /// Returns the serializer's error or an error if the requested type name is unregistered.
   pub fn manifest_for(
     serializer: &dyn Serializer,
     message: &Message,
     types: &SerializableTypes,
-  ) -> Result<String, SerializationError> {
+  ) -> Result<Cow<'static, str>, SerializationError> {
     if let Some(serializer) = serializer.as_string_manifest() {
       return serializer.try_manifest(message);
     }
     if !serializer.include_manifest() {
-      return Ok(String::new());
+      return Ok(Cow::Borrowed(""));
     }
-    types.for_message(message).map(|ty| String::from(ty.name())).ok_or_else(|| {
+    types.for_message(message).map(|ty| Cow::Owned(String::from(ty.name()))).ok_or_else(|| {
       SerializationError::new(
         SerializationErrorKind::NotSerializable,
         format!("No registered serialization name for [{}]", message.payload_type_name()),

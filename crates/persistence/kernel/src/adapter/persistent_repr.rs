@@ -63,7 +63,7 @@ impl PersistentRepr {
     let serializer = serialization.find_serializer_for(&self.payload)?;
     let bytes = serializer.to_binary(&self.payload)?;
     let serializer_manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
-      string_manifest.manifest(&self.payload)
+      string_manifest.manifest(&self.payload).into_owned()
     } else {
       String::new()
     };
