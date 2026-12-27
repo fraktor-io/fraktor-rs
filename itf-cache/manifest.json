@@ -22013,8 +22013,8 @@
       "test": "cursorTest",
       "seed": "0x951",
       "max_samples": 1,
-      "qnt_closure_hash": "99123ced165c2b93bc6f31214e3041612a6e93d7728d7cfe94aacb8fb7c1bd49",
-      "itf_json_hash": "e0f3cb6773ac7ab390f00aea71fdb00cfb7bf5549456dfb32dd3d1dab646164d"
+      "qnt_closure_hash": "a479ce142cec7fedcb4a6d33988c3bcee5bdcd51899079fe604806b3533542b1",
+      "itf_json_hash": "03bcbf5584920533be9880fccbfbb15e94eaac39beea04203050c006a4d86dc0"
     },
     "persistence_read_journal_port_contract/cancelTest": {
       "spec": "crates/persistence/port/specs/interface/persistence_read_journal_port_contract.qnt",
