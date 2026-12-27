@@ -105,7 +105,17 @@
 //   FixedRate is in executor_timer_deadline.qnt. See design section 6 for tests.
 //
 // Single-file spec checked by `scripts/quint-check-specs.sh`.
+
+// What the FSM timer specs share. `fsm_timing`, `fsm_timing_replay` and `fsm_timer_cadence` import it.
+module fsm_timer_types {
+  // `FSM.TimerMode` (FSM.scala:106-128): `SingleMode` does not repeat,
+  // `FixedDelayMode` and `FixedRateMode` do.
+  type TimerMode = Single | FixedDelay | FixedRate
+}
+
 module fsm_timing {
+  import fsm_timer_types.*
+
   type TimeoutOverride = NoOverride | OverrideAfter | OverrideInfinite
   type TransitionKind = Goto | Stay | Unhandled
   type StopReason = NoStopReason | MissingState | Normal | Shutdown
@@ -114,7 +124,6 @@ module fsm_timing {
   type NamedMark = { inst: int, name: str, gen: int, eid: int, sender: Endpoint }
   type StateMark = { inst: int, gen: int, sid: int }
   type CancelSite = ReceiveHandler | TestTransition
-  type RepeatMode = FixedDelay | FixedRate
   type UnhandledHandler = DefaultUnhandled | CustomUnhandledA | CustomUnhandledB
   type UnhandledEvent = NoUnhandledEvent | UnhandledEventA | UnhandledEventB
   type Timing = {
@@ -1260,11 +1269,19 @@ module fsm_timing {
 
   // Both repeating modes cancel the old reservation before checkPeriod
   // throws. The timer table still contains the old entry (FSM.scala:596-605).
-  action startZeroRepeat(name: str, mode: RepeatMode): bool = {
+  action startZeroRepeat(name: str, mode: TimerMode): bool = {
     val cancelled = clearRes(timing.resA, timing.resB, name)
     val rejected = { ...timing, resA: cancelled.resA, resB: cancelled.resB, name: name, delayMs: 0, failure: "zeroPeriod" }
-    val label = if (mode == FixedDelay) "startZeroFixedDelay" else "startZeroFixedRate"
-    keepTimersDuringTimedStep(rejected, namedGen + 1, label)
+    val label = match mode {
+      | FixedDelay => "startZeroFixedDelay"
+      | FixedRate => "startZeroFixedRate"
+      // A single timer has no period, so the scheduler does not refuse it (FSM.scala:147).
+      | Single => ""
+    }
+    all {
+      mode != Single,
+      keepTimersDuringTimedStep(rejected, namedGen + 1, label),
+    }
   }
 
   // The two handler entry points share the cancellation rule. The broken
@@ -2275,6 +2292,7 @@ module fsm_timing {
 // names that `quint run --mbt` gives them in a walk of `fsm_timing::step`. The
 // run of the same name with `Test` in `fsm_timing` says what each one shows.
 module fsm_timing_replay {
+  import fsm_timer_types.*
   import fsm_timing.*
 
   type Move = { kind: TransitionKind, target: int, ov: TimeoutOverride }
@@ -2297,7 +2315,7 @@ module fsm_timing_replay {
     | StopActor
     | RestartActor
     | StartTimedPoisonPill({ name: str, delayMs: int })
-    | StartZeroRepeat({ name: str, mode: RepeatMode })
+    | StartZeroRepeat({ name: str, mode: TimerMode })
     | CancelInFailingHandler({ name: str, site: CancelSite })
     | AdvanceTimedClock({ nowMs: int })
     | SetStateTimed({ target: int, ov: TimeoutOverride, delayMs: int })
