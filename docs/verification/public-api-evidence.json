@@ -5948,6 +5948,13 @@
   },
   "typed-pool-router": {
     "lean": [
+      "tools/lean/product/HashRingUpdate/Proofs.lean#keeps_iff_equal",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#keeps_iff_unchanged",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#rebuilds_on_changed_membership",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#empty_ring_keeps_iff_no_routees",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#no_routees_keep_iff_empty_ring",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#keeps_when_only_references_change",
+      "tools/lean/product/HashRingUpdate/Proofs.lean#ring_follows_updated_paths",
       "tools/lean/product/RoundRobinCursor/Proofs.lean#select_refines",
       "tools/lean/product/RoundRobinCursor/Proofs.lean#select_in_bounds",
       "tools/lean/product/RoundRobinCursor/Proofs.lean#first_diff_index_refines",
@@ -5961,7 +5968,7 @@
     "quint": [
       "crates/actor/typed/specs/interface/typed_pool_router_contract.qnt#invariant"
     ],
-    "scope": "Spawn a typed pool, route its messages round robin over the routees sorted by path, broadcast the messages the predicate accepts, keep the next routee when a routee stops, and stop the pool after its last routee stopped."
+    "scope": "Spawn a typed pool, route its messages round robin over the routees sorted by path, broadcast the messages the predicate accepts, keep the next routee when a routee stops, keep the consistent hashing ring exactly while the paths of the routees stay the same, and stop the pool after its last routee stopped."
   },
   "typed-props-all-dispatchers": {
     "lean": [

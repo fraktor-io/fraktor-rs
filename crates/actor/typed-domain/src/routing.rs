@@ -17,7 +17,9 @@
 //! How a typed router selects among its routees.
 
 mod group_routee_source;
+mod hash_ring_update;
 mod round_robin_cursor;
 
 pub use group_routee_source::GroupRouteeSource;
+pub use hash_ring_update::HashRingUpdate;
 pub use round_robin_cursor::RoundRobinCursor;
