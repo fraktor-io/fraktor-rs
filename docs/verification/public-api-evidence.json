@@ -358,6 +358,95 @@
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
   },
+  "cluster-sharding-coordinator-state": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#first_state_consistent",
+      "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#shard_home_refines",
+      "tools/lean/product/ClusterShardingDomain/CoordinatorProofs.lean#updated_outcome"
+    ],
+    "mbt": [
+      "cluster-coordinator-state"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt#invariant"
+    ],
+    "scope": "What the coordinator knows after every event, which events it refuses, and where a shard has its home. The proof covers every consistent state with room for one more element: an event is refused exactly when a require of upstream fails, a refused event changes nothing, every home is a registered region, and a terminated region or a deallocated shard leaves no home behind. shards, all_shards and is_empty are read by the replay and not proved."
+  },
+  "cluster-sharding-deprecated-rebalance": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/DeprecatedProofs.lean#count_refines",
+      "tools/lean/product/ClusterShardingDomain/DeprecatedProofs.lean#deprecated_rebalance_bounded"
+    ],
+    "mbt": [
+      "cluster-shard-allocation"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
+    ],
+    "scope": "Which shards the deprecated strategy moves. The proof covers every input: never more than the threshold, never more under way than allowed, only shards of the regions that are not under way, and none while it is no good time. Which of the shards are taken is checked by the replay."
+  },
+  "cluster-sharding-entity-state": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/EntityProofs.lean#allows_refines",
+      "tools/lean/product/ClusterShardingDomain/EntityProofs.lean#transition_refuses",
+      "tools/lean/product/ClusterShardingDomain/EntityProofs.lean#transition_accepts",
+      "tools/lean/product/ClusterShardingDomain/EntityProofs.lean#transition_merges_starts"
+    ],
+    "mbt": [
+      "cluster-entity-state-table"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/entity_state_table_contract.qnt#invariant"
+    ],
+    "scope": "Which state an entity may take next, for all 49 pairs of states with and without remembered entities, what a refusal names, and that two starts keep everybody who waits for an ack."
+  },
+  "cluster-sharding-good-time": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#is_joining_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#blocks_rebalance_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#is_good_time_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#no_good_time_in_rolling_update",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#no_good_time_while_blocked"
+    ],
+    "mbt": [
+      "cluster-shard-allocation"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
+    ],
+    "scope": "When a rebalance may start: there is a region, all regions run one version, and no member of the data center is unreachable or joining. The proof covers every list of regions and members."
+  },
+  "cluster-sharding-rebalance": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#limit_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#sorted_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#select_bounded"
+    ],
+    "mbt": [
+      "cluster-shard-allocation"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
+    ],
+    "scope": "Which shards a round moves. The proof covers every input of the round: at most max(1, min(relative share, absolute limit)) shards, all of them from the regions, and none while a rebalance runs or while it is no good time. The product of the relative limit and the number of shards is a floating point number and outside the proof; it and the choice of the shards are checked by the replay and crates/cluster-sharding/domain/tests/sharding_specs."
+  },
+  "cluster-sharding-suitability": {
+    "lean": [
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#is_leaving_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#compare_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#suitability_swap",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#suitability_not_transitive",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#compare_suitability_refines",
+      "tools/lean/product/ClusterShardingDomain/AllocationProofs.lean#most_suitable_refines"
+    ],
+    "mbt": [
+      "cluster-shard-allocation"
+    ],
+    "quint": [
+      "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt#invariant"
+    ],
+    "scope": "Which of two regions is the better home, and which region is chosen, for all statuses, versions and numbers of shards. The comparison is not transitive over three regions; the choice is the first of the least ones in the order of the list."
+  },
   "double-linked-list": {
     "pbt": [
       "crates/actor/bundle/tests/double_linked_list_model_test.rs#random_operations_match_the_model"

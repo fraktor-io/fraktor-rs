@@ -1,0 +1,20 @@
+{
+  "spec": "crates/cluster-sharding/domain/specs/interface/coordinator_state_contract.qnt",
+  "source": "tools/cluster-sharding-domain-replay/tests/quint_replays/coordinator_state_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-cluster-sharding-domain",
+  "target_files": [
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_domain_event.rs",
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_state.rs",
+    "crates/cluster-sharding/domain/src/coordinator/coordinator_state_error.rs",
+    "crates/cluster-sharding/domain/src/coordinator/region_shards.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/cluster-sharding-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "coordinator_state_mbt::a_home_that_outlives_its_region_diverges",
+  "job": "quint",
+  "step": "Cluster sharding domain MBT"
+}

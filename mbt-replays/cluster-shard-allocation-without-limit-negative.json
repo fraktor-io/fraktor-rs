@@ -1,0 +1,24 @@
+{
+  "spec": "crates/cluster-sharding/domain/specs/interface/shard_allocation_contract.qnt",
+  "source": "tools/cluster-sharding-domain-replay/tests/quint_replays/shard_allocation_mbt.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-cluster-sharding-domain",
+  "target_files": [
+    "crates/cluster-sharding/domain/src/allocation/deprecated_least_shard_allocation_strategy.rs",
+    "crates/cluster-sharding/domain/src/allocation/host_status.rs",
+    "crates/cluster-sharding/domain/src/allocation/insertion.rs",
+    "crates/cluster-sharding/domain/src/allocation/least_shard_allocation_strategy.rs",
+    "crates/cluster-sharding/domain/src/allocation/rebalance_member.rs",
+    "crates/cluster-sharding/domain/src/allocation/rebalance_round.rs",
+    "crates/cluster-sharding/domain/src/allocation/region_entry.rs",
+    "crates/cluster-sharding/domain/src/allocation/suitability.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/cluster-sharding-domain-replay/Cargo.toml",
+  "target": "quint_replays",
+  "test": "shard_allocation_mbt::a_round_over_its_limit_diverges",
+  "job": "quint",
+  "step": "Cluster sharding domain MBT"
+}
