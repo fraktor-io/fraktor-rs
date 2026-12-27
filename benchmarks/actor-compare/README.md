@@ -15,15 +15,17 @@ This repository separates benchmarks into two tiers.
 - Per-PR deterministic single-threaded regression tracking lives in [`benchmarks/codspeed`](../codspeed/README.md), where [`.github/workflows/codspeed.yml`](../../.github/workflows/codspeed.yml) runs `fraktor-rs` hot paths in CodSpeed `simulation` mode.
 - Multithreaded cross-runtime wall-clock comparisons live in `benchmarks/actor-compare`.
 
-[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) guards `benchmarks/actor-compare` against compile and runtime bit-rot and measures it, on a daily UTC schedule and on `workflow_dispatch`. The workflow runs only on GitHub-hosted `ubuntu-latest` runners and does not block pull requests or merge queues. It runs two checks and then the full suite:
+[`.github/workflows/bench-actor-compare.yml`](../../.github/workflows/bench-actor-compare.yml) guards `benchmarks/actor-compare` against compile and runtime bit-rot and measures it, on a daily UTC schedule and on `workflow_dispatch`. The workflow runs only on GitHub-hosted `ubuntu-latest` runners and does not block pull requests or merge queues. It runs two checks and the full suite, then a smoke run and a full run of the [memory and CPU measurement](#memory-usage-and-cpu-load):
 
 ```sh
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked -- --test
 cargo deny --config deny.toml --workspace --locked --manifest-path benchmarks/actor-compare/Cargo.toml check licenses bans sources
 cargo bench --manifest-path benchmarks/actor-compare/Cargo.toml --locked
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --smoke --output "$RUNNER_TEMP/resource-smoke.json"
+cargo run --release --locked --manifest-path benchmarks/actor-compare/Cargo.toml --bin resource_compare -- --output "$RUNNER_TEMP/actor-compare/resource-results.json"
 ```
 
-Each run shows its results as [statistics tables](#statistics-tables) on the run page and uploads them as the `actor-compare-results` artifact, kept for 90 days: the tables (`summary.md`), the figures (`results.json`) and Criterion's JSON files (`criterion/`). Criterion's HTML report is not produced, because this crate builds Criterion without `html_reports`. If the benchmark fails or a case is missing, malformed or unknown, the run fails and shows no tables. [`xtask bench-report`](../../tools/xtask/README.md#benchmark-results) builds the tables and holds its list of implementations and scenarios, so a change to the suite needs the same change there.
+Each run shows its results as [statistics tables](#statistics-tables) on the run page and uploads them as the `actor-compare-results` artifact, kept for 90 days: the tables (`summary.md`), the figures (`results.json`), the output of `resource_compare` (`resource-results.json`) and Criterion's JSON files (`criterion/`). Criterion's HTML report is not produced, because this crate builds Criterion without `html_reports`. If the benchmark fails, a case is missing, malformed or unknown, or the memory and CPU results are missing or incomplete, the run fails and shows no tables. Failed memory and CPU trials also fail the run, but the tables show them as KO. [`xtask bench-report`](../../tools/xtask/README.md#benchmark-results) builds the tables and holds its list of implementations and scenarios, so a change to the suite needs the same change there.
 
 Figures from these shared runners are for reference. Their hardware and load change from run to run, so do not compare them with the [table below](#initial-baseline-medians-and-ranges), which was measured by hand on an Apple M4 Pro.
 
