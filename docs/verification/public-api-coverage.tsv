@@ -1593,6 +1593,7 @@ pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::on_f
 pub const fn fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::to_policy(&self) -> LogLevelsPolicy	stream-log
 pub const fn fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::new(size: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::size(&self) -> u32	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::attributes::NestedMaterializationCancellationPolicy::propagate_to_nested_materialization(&self) -> bool	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::attributes::StreamAttributes::input_buffer(&self) -> InputBufferConfig	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::StreamAttributes::subscription_timeout_millis(&self) -> u64	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::attributes::StreamAttributes::subscription_timeout_mode(&self) -> SubscriptionTimeoutMode	gap-stream-runtime
@@ -1813,7 +1814,6 @@ pub const fn fraktor_stream_kernel::kernel::substream::GroupByStage::with_allow_
 pub const fn fraktor_stream_kernel::kernel::substream::SplitStage::decision(&self) -> SplitDecision	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::max_substreams(&self) -> usize	stream-substream-groupby-split
 pub const fn fraktor_stream_kernel::kernel::substream::TooManySubstreamsOpenError::new(max_substreams: usize) -> Self	stream-substream-groupby-split
-pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::with_propagate_to_nested_materialization(mut self, propagate: bool) -> Self	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::new(n: usize) -> Self	stream-substream-prefix-tail
 pub const fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::restarting() -> Self	stream-built-in-deciders
 pub const fn fraktor_stream_kernel::kernel::supervision::SupervisionDecider::resuming() -> Self	stream-built-in-deciders
@@ -2099,6 +2099,8 @@ pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::new(activ
 pub const fn fraktor_stream_kernel_domain::lifecycle::ShutdownCounter::set_keep_going(self, enabled: bool) -> (Self, bool)	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::port::PortChaseState::new() -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::port::PortState::new() -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel::new(materialized: bool, prefix_left: usize, input_pulled: bool) -> Self	stream-flat-map-prefix-cancel
+pub const fn fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel::on_downstream_finish(self, policy: NestedCancelPolicy) -> FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
 pub const fn fraktor_stream_kernel_domain::substream::TimerNumbers::new() -> Self	stream-timer-numbers
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::can_retry(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::supervision::RecoverWithBudget::new(max_retries: i32) -> Self	gap-stream-domain
@@ -2406,6 +2408,9 @@ pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::IO_DIS
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME: &'static str	stored-value
 pub const fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::OFF: LogLevel	stream-log
 pub const fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::DEFAULT_SIZE: u32	gap-stream-runtime
+pub const fraktor_stream_kernel::kernel::attributes::NestedMaterializationCancellationPolicy::DEFAULT: Self	stream-substream-prefix-tail
+pub const fraktor_stream_kernel::kernel::attributes::NestedMaterializationCancellationPolicy::EAGER_CANCELLATION: Self	stream-substream-prefix-tail
+pub const fraktor_stream_kernel::kernel::attributes::NestedMaterializationCancellationPolicy::PROPAGATE_TO_NESTED: Self	stream-substream-prefix-tail
 pub const fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutAttribute::DEFAULT_TIMEOUT_MILLIS: u64	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::SyncProcessingLimitAttribute::DEFAULT_LIMIT: u32	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::compression::BEST_COMPRESSION: i32	data-value
@@ -2953,6 +2958,8 @@ pub enum fraktor_stream_kernel_domain::lifecycle::StageOutcome	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortEvent	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_kernel_domain::port::PortProtocolError	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction	stream-flat-map-prefix-cancel
+pub enum fraktor_stream_kernel_domain::substream::NestedCancelPolicy	stream-flat-map-prefix-cancel
 pub enum fraktor_stream_kernel_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionDirective	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionOutcome	gap-stream-domain
@@ -7800,7 +7807,7 @@ pub fn fraktor_stream_kernel::kernel::substream::GroupByStage::new(max_substream
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::after(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, attributes: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-groupby-split
 pub fn fraktor_stream_kernel::kernel::substream::SplitStage::when(predicate: impl Fn(&T) -> Result<bool, StreamError> + Send + Sync + 'static) -> Self	stream-substream-groupby-split
-pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::new(n: usize, factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static) -> Self	stream-substream-prefix-tail
+pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::FlatMapPrefixStage::new(n: usize, factory: impl Fn(Vec<In>) -> Result<Flow<In, Out, M>, StreamError> + Send + Sync + 'static) -> Self	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::prefix_and_tail::PrefixAndTailStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry, inherited: &Attributes) -> Result<StageLogic, StreamError>	stream-substream-prefix-tail
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::cancel(&self, cause: Option<StreamError>)	stream-substream-lifecycle
 pub fn fraktor_stream_kernel::kernel::substream::sink::SubSinkInlet::grab(&self) -> Result<T, StreamError>	stream-substream-lifecycle
@@ -11104,6 +11111,13 @@ pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::state:
 pub fraktor_stream_kernel_domain::port::transitions::PortTransition::closed_port: bool	data-value
 pub fraktor_stream_kernel_domain::port::transitions::PortTransition::enqueue: bool	data-value
 pub fraktor_stream_kernel_domain::port::transitions::PortTransition::state: PortState	data-value
+pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::CancelSubSink	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndAwaitInput	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndMaterializeNow	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::DeferAndPull	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::FlatMapPrefixDownstreamAction::FailNeverMaterializedAndCancel	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::NestedCancelPolicy::EagerCancellation	stream-flat-map-prefix-cancel
+pub fraktor_stream_kernel_domain::substream::NestedCancelPolicy::PropagateToNested	stream-flat-map-prefix-cancel
 pub fraktor_stream_kernel_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
@@ -12715,6 +12729,7 @@ pub struct fraktor_stream_kernel::kernel::attributes::InputBufferAttribute	gap-s
 pub struct fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute	stream-log
 pub struct fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::NameAttribute	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::attributes::NestedMaterializationCancellationPolicy	stream-substream-prefix-tail
 pub struct fraktor_stream_kernel::kernel::attributes::StreamAttributes	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutAttribute	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::attributes::SupervisionStrategyAttribute	gap-stream-runtime
@@ -13010,6 +13025,7 @@ pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
 pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
+pub struct fraktor_stream_kernel_domain::substream::FlatMapPrefixCancel	stream-flat-map-prefix-cancel
 pub struct fraktor_stream_kernel_domain::substream::TimerNumbers	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::tcp::TcpCoalescePolicy	stream-tcp-coalesce-writes

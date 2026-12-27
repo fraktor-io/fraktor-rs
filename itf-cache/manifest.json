@@ -35611,6 +35611,296 @@
       "qnt_closure_hash": "d728db5738e08d2949102a5fef7b03c925a3ce65a7ba18e35c8a9c62de2a41c0",
       "itf_json_hash": "38fe945b16e8d138f03eda765d51ca2ba08af6be1461827153b9bb4a6fd5a5cd"
     },
+    "substream_prefix_tail_contract/bugCancelStopsNestedInputTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugCancelStopsNestedInputTest.itf.json",
+      "kind": "test",
+      "test": "bugCancelStopsNestedInputTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "46d7e32a03227d437ed39eba9149f279f103da79a2f4991a4a4d6b86ff30f82b"
+    },
+    "substream_prefix_tail_contract/bugDropDeferredCancelOnMaterializeTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugDropDeferredCancelOnMaterializeTest.itf.json",
+      "kind": "test",
+      "test": "bugDropDeferredCancelOnMaterializeTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "340391e57e3f74c221c83295eb1806a566a11f79e29f2c93777ca4cdb25f182c"
+    },
+    "substream_prefix_tail_contract/bugEagerCancelIgnoresPropagateTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugEagerCancelIgnoresPropagateTest.itf.json",
+      "kind": "test",
+      "test": "bugEagerCancelIgnoresPropagateTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "729560108befe549f2fcfb897599c7a7381811866273a0bd0e221f817fd8b46e"
+    },
+    "substream_prefix_tail_contract/bugPrefixLeftUnderflowTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugPrefixLeftUnderflowTest.itf.json",
+      "kind": "test",
+      "test": "bugPrefixLeftUnderflowTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "83e6237d8fc3377ecab6ecc76684c261615ed586754b3c9e51aea88e928b22cb"
+    },
+    "substream_prefix_tail_contract/bugReentrantDoubleMaterializeTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugReentrantDoubleMaterializeTest.itf.json",
+      "kind": "test",
+      "test": "bugReentrantDoubleMaterializeTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "791b6538b84d6376e1fd6b89f30c21b68e09a8552346e4440738aa7f2c3fca06"
+    },
+    "substream_prefix_tail_contract/bugStopLeavesMatPromisePendingTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugStopLeavesMatPromisePendingTest.itf.json",
+      "kind": "test",
+      "test": "bugStopLeavesMatPromisePendingTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "b00727fb2ddf35b0cf7756e51080b063294c3614aa76083644f38af7a9503509"
+    },
+    "substream_prefix_tail_contract/bugTimeoutLeavesTailOpenTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/bugTimeoutLeavesTailOpenTest.itf.json",
+      "kind": "test",
+      "test": "bugTimeoutLeavesTailOpenTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "f278e859e3ebf9d8d028c63ce171e13c0a6724f6208df9b3a088607a225634bf"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixAbruptTerminationAfterMatTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixAbruptTerminationAfterMatTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixAbruptTerminationAfterMatTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "fa07e6ec05aeb0faab4b3107a63c9edb4b2bc397d8ec3e57623cdb9d0044f33b"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixAbruptTerminationTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixAbruptTerminationTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixAbruptTerminationTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "ced4baff6ac21f7bdd7b2d6597a0d2674fc59340c176a1d4758d8584a9cb37ab"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixCancelBeforePullRequestsPrefixTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixCancelBeforePullRequestsPrefixTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixCancelBeforePullRequestsPrefixTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "5b3a92a9ad894c51b579f5e2fe84a66b9a77d00960b4d4300b2cc9af5f45f785"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixCancelWithoutPrefixTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixCancelWithoutPrefixTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixCancelWithoutPrefixTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "55be6775e7c80d4848a8c6e3172fa2507b09b7089930b08776a12ad9e3d45d9d"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixDeferredCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixDeferredCancelTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixDeferredCancelTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "f830db66b07bc0e9b133d446e591be16586d7c9f4e55eb03caa7fbb0ec9081eb"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixEmptyUpstreamEmitsTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixEmptyUpstreamEmitsTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixEmptyUpstreamEmitsTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "6c14af39967fbb9d3dcd1785fd4ec86067a08b58884110b0bae32d57898c8e27"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixFactoryFailureAfterCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixFactoryFailureAfterCancelTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixFactoryFailureAfterCancelTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "5273ad14514268c875e8ff71e05370ccec3f15100c841957522c221d0744d255"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixFactoryFailureTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixFactoryFailureTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixFactoryFailureTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "9feca10bb74d1b0d52a92adc76d270d596cbe133851005ff3c818f42dbff5961"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixLateCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixLateCancelTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixLateCancelTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "707ed78568198dc83576801e842ce6c20c8a50ec915e1386e44ff51119d2dcbc"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixNestedFlowCancelsInputAndEmitsTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixNestedFlowCancelsInputAndEmitsTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixNestedFlowCancelsInputAndEmitsTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "0438557c43d2ee7384c647a136aeb342c6673e75d8b76654218f3c256c25e3b1"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixNestedFlowOutlivesDownstreamTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixNestedFlowOutlivesDownstreamTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixNestedFlowOutlivesDownstreamTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "654497b2ad4ce45ac08def631efa4899cae1a9d20479d902577abe41963fe77d"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixNoPropagateAndUpstreamFailTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixNoPropagateAndUpstreamFailTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixNoPropagateAndUpstreamFailTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "38d3b0703cb8f8412fda6645b5521f483acd8e8e8c69b5fe64226e247dd64ca7"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixUpstreamFailureAfterMatTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixUpstreamFailureAfterMatTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixUpstreamFailureAfterMatTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "232ce1e296acdcd56b5d234e16ac96982bb0f0daa36eef64eacc73601e7ebec4"
+    },
+    "substream_prefix_tail_contract/flatMapPrefixUpstreamFailureBeforeMatTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/flatMapPrefixUpstreamFailureBeforeMatTest.itf.json",
+      "kind": "test",
+      "test": "flatMapPrefixUpstreamFailureBeforeMatTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "7a81e35d0ad4686b7a95bd22f661589b5557d3485e1699fa2a43c15aa914f786"
+    },
+    "substream_prefix_tail_contract/prefixAndTailFailureBeforePrefixTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailFailureBeforePrefixTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailFailureBeforePrefixTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "44f7a83afde3fbcfe6c44dcf12036d6b022ad3d4e17dae0771e23649ebbb73aa"
+    },
+    "substream_prefix_tail_contract/prefixAndTailFailureBehindPrefixTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailFailureBehindPrefixTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailFailureBehindPrefixTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "03b19ee47a5cf4c94243c2f2c928869f2bed75d24b930021f252f44acfd5668b"
+    },
+    "substream_prefix_tail_contract/prefixAndTailMasterCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailMasterCancelTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailMasterCancelTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "1b9a5976665c2e6f2017d95a58d391cc860c692d4a58bca12c0e120eb80fffe6"
+    },
+    "substream_prefix_tail_contract/prefixAndTailShortInputWaitsForDemandTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailShortInputWaitsForDemandTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailShortInputWaitsForDemandTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "3dffdaaf4d6c6c4f8653f898fe7a1a3588cd2a4a3718ea7e1d91b392d4ed5ebb"
+    },
+    "substream_prefix_tail_contract/prefixAndTailSubscribeAndCompleteTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailSubscribeAndCompleteTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailSubscribeAndCompleteTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "2d641124562ce7205af4cec8a7f264b86d867032316c22e2bacee0b7e26c40f4"
+    },
+    "substream_prefix_tail_contract/prefixAndTailSubscriptionTimeoutTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailSubscriptionTimeoutTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailSubscriptionTimeoutTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "ca59fbbd64693df9e4af8d3e3739f35ce9ebfc239578229f904562f1e70598a5"
+    },
+    "substream_prefix_tail_contract/prefixAndTailTailCancelTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailTailCancelTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailTailCancelTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "0fb08031163efb4af3753ee3a352d9daa5f1c62aed5355ef32af8f5c18c409ab"
+    },
+    "substream_prefix_tail_contract/prefixAndTailZeroTakeCountTest": {
+      "spec": "crates/stream/kernel/specs/interface/substream_prefix_tail_contract.qnt",
+      "trace": "itf-cache/traces/substream_prefix_tail_contract/prefixAndTailZeroTakeCountTest.itf.json",
+      "kind": "test",
+      "test": "prefixAndTailZeroTakeCountTest",
+      "seed": "0x1132",
+      "max_samples": 1,
+      "qnt_closure_hash": "b44c42f925b244d2e6d34ee03e5c34c82de450c186f371e3e2a4cb91428c652b",
+      "itf_json_hash": "de65fa6b7316a6f6c08f7843a32b48543962c25e318fe8a801426a4112f58459"
+    },
     "supervisor_cell_wait_impl/aCallerWithoutHopeReturnsAtOnceTest": {
       "spec": "crates/stream/kernel/specs/impl/supervisor_cell_wait_impl.qnt",
       "trace": "itf-cache/traces/supervisor_cell_wait_impl/aCallerWithoutHopeReturnsAtOnceTest.itf.json",

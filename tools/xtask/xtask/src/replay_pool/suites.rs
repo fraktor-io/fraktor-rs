@@ -98,6 +98,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "quint_replays",
       "--test",
+      "substream_prefix_tail_mbt_test",
+      "--test",
       "tcp_coalesce_writes_mbt_test",
     ],
     filter: None,

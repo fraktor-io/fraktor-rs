@@ -32148,10 +32148,10 @@ nodes:
     module: stream-tests
     class: FlowFlatMapPrefixSpec
     test_cases_approx: 35
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "#1132: flow_flat_map_prefix_spec.rs has 19 of the 35 cases, each with both cancellation policies. The others need operators or probes that the DSL does not have yet (take, mapConcat, filter, concat, watchTermination, fromSinkAndSource)."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -32159,13 +32159,13 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 35
+    ported: 19
+    passing: 19
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream
+    test_file: crates/stream/bundle/tests/flow_flat_map_prefix_spec.rs
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlattenMergeSpec.scala
   name: stream-tests:FlowFlattenMergeSpec

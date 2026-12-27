@@ -7,8 +7,8 @@ quint:
   step_action: step
   model_internal:
   - init
+  - start
   - step
-  - idle
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -20,18 +20,21 @@ scenarios:
   SCN-SPT-001:
     quint_runs:
     - prefixAndTailSubscribeAndCompleteTest
+    - prefixAndTailZeroTakeCountTest
     quint_invariants:
     - prefixLeftNonNegative
     - subscriptionTimeoutClosesTail
     - noReentrantDoubleMaterialize
     quint_actions:
+    - downstreamPull
     - pushPrefixElement
     - tailSubscribeAndPull
-    - reentrantCallbackAfterMaterialize
+    - passElement
     - onUpstreamFinish
+    - abruptTerminatePostStop
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:311-359
   SCN-SPT-002:
@@ -40,28 +43,34 @@ scenarios:
     quint_invariants:
     - subscriptionTimeoutClosesTail
     quint_actions:
+    - downstreamPull
     - pushPrefixElement
     - tailSubscriptionTimeoutCancel
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:290-307
   SCN-SPT-003:
     quint_runs:
     - flatMapPrefixDeferredCancelTest
+    - flatMapPrefixCancelBeforePullRequestsPrefixTest
+    - flatMapPrefixCancelWithoutPrefixTest
     quint_invariants:
     - deferredCancelAppliedOnMaterialize
     - matPromiseResolvedOnFlatMapStop
     - noReentrantDoubleMaterialize
+    - propagatedCancelWaitsForPrefix
     quint_actions:
-    - selectFlatMapPrefixPropagate
+    - downstreamPull
     - pushPrefixElement
     - earlyDownstreamCancel
-    - nestedFlowFinishPort
+    - passElement
+    - nestedFlowCancelsInput
+    - onUpstreamFinish
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:65-185
   SCN-SPT-004:
@@ -70,37 +79,47 @@ scenarios:
     quint_invariants:
     - matPromiseResolvedOnFlatMapStop
     quint_actions:
-    - selectFlatMapPrefixNoPropagate
+    - downstreamPull
     - earlyDownstreamCancel
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-129
   SCN-SPT-005:
     quint_runs:
     - flatMapPrefixAbruptTerminationTest
+    - flatMapPrefixAbruptTerminationAfterMatTest
     quint_invariants:
     - matPromiseResolvedOnFlatMapStop
     quint_actions:
-    - selectFlatMapPrefixPropagate
+    - downstreamPull
+    - pushPrefixElement
+    - passElement
     - abruptTerminatePostStop
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:57-63
   SCN-SPT-006:
     quint_runs:
     - flatMapPrefixUpstreamFailureBeforeMatTest
+    - flatMapPrefixUpstreamFailureAfterMatTest
+    - flatMapPrefixFactoryFailureTest
+    - flatMapPrefixFactoryFailureAfterCancelTest
     quint_invariants:
     - matPromiseResolvedOnFlatMapStop
     quint_actions:
-    - selectFlatMapPrefixPropagate
+    - downstreamPull
+    - pushPrefixElement
+    - earlyDownstreamCancel
     - onUpstreamFailure
+    - nestedFlowEmits
+    - nestedFlowCompletesOutput
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:87-95
   SCN-SPT-007:
@@ -110,14 +129,58 @@ scenarios:
     - matPromiseResolvedOnFlatMapStop
     - noReentrantDoubleMaterialize
     quint_actions:
-    - selectFlatMapPrefixPropagate
+    - downstreamPull
     - onUpstreamFinish
-    - nestedFlowFinishPort
+    - nestedFlowEmits
+    - nestedFlowCompletesOutput
     mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/substream/substream_prefix_tail_test.rs::replays_substream_prefix_tail
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:80-85
+  SCN-SPT-008:
+    quint_runs:
+    - flatMapPrefixNestedFlowCancelsInputAndEmitsTest
+    - flatMapPrefixNestedFlowOutlivesDownstreamTest
+    - flatMapPrefixLateCancelTest
+    quint_invariants:
+    - openUpstreamKeepsNestedInput
+    quint_actions:
+    - downstreamPull
+    - pushPrefixElement
+    - passElement
+    - nestedFlowEmits
+    - nestedFlowCompletesOutput
+    - nestedFlowCancelsInput
+    - lateDownstreamCancel
+    - onUpstreamFinish
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlatMapPrefix.scala:113-163
+  SCN-SPT-009:
+    quint_runs:
+    - prefixAndTailShortInputWaitsForDemandTest
+    - prefixAndTailFailureBeforePrefixTest
+    - prefixAndTailFailureBehindPrefixTest
+    - prefixAndTailMasterCancelTest
+    - prefixAndTailTailCancelTest
+    quint_invariants:
+    - subscriptionTimeoutClosesTail
+    quint_actions:
+    - downstreamPull
+    - pushPrefixElement
+    - tailSubscribeAndPull
+    - tailSubscriberCancel
+    - earlyDownstreamCancel
+    - onUpstreamFinish
+    - onUpstreamFailure
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail.json]
+    rust_tests:
+    - crates/stream/kernel/tests/substream_prefix_tail_mbt_test.rs::substream_prefix_tail_replays_all_runs
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:349-371
 negative_control_runs:
   bugDropDeferredCancelOnMaterializeTest:
     ears_ids:
@@ -149,6 +212,18 @@ negative_control_runs:
     breaks:
     - prefixLeftNonNegative
     mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
+  bugEagerCancelIgnoresPropagateTest:
+    ears_ids:
+    - EARS-SPT-002
+    breaks:
+    - propagatedCancelWaitsForPrefix
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
+  bugCancelStopsNestedInputTest:
+    ears_ids:
+    - EARS-SPT-006
+    breaks:
+    - openUpstreamKeepsNestedInput
+    mbt_replays: [mbt-replays/stream-substream-prefix-tail-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: work on empty input
@@ -159,7 +234,7 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: work on short input
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
@@ -214,31 +289,31 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: handle onError when no substream open
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: handle onError when substream is open
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: handle master stream cancellation
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: handle substream cancellation
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
   case: pass along early cancellation
   scenarios:
-  - SCN-SPT-001
+  - SCN-SPT-009
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowPrefixAndTailSpec.scala
@@ -328,7 +403,7 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   case: work when materialized flow cancels upstream but keep producing
   scenarios:
-  - SCN-SPT-003
+  - SCN-SPT-008
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
@@ -340,13 +415,13 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   case: succeed when materialized flow completes downstream but keep consuming elements
   scenarios:
-  - SCN-SPT-003
+  - SCN-SPT-008
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   case: propagate downstream cancellation via the materialized flow
   scenarios:
-  - SCN-SPT-003
+  - SCN-SPT-008
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
@@ -417,12 +492,14 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   case: complete when downstream cancels before pulling
   scenarios:
+  - SCN-SPT-003
   - SCN-SPT-004
   gaps:
   - GAP-SPT-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFlatMapPrefixSpec.scala
   case: complete when downstream cancels before pulling, prefix=0
   scenarios:
+  - SCN-SPT-003
   - SCN-SPT-004
   gaps:
   - GAP-SPT-001
