@@ -367,6 +367,52 @@ class PullRequestRuleTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("ask_spec.rs:6: このマージグループの PR が閉じる #1300", out)
 
+    def run_behind_a_null_head(self, state: str) -> tuple[int, str]:
+        """Run PR #21's merge group behind PR #30, for which GitHub built no headCommit."""
+        base = self.repo.commit(ASK_SPEC_1328, "base")
+        head = self.repo.commit(ASK_SPEC_1328 + "\n// pr 21\n", "pr 21")
+        nodes = [
+            {
+                "state": state,
+                "baseCommit": {"oid": base},
+                "headCommit": None,
+                "pullRequest": {"number": 30, "commits": {"totalCount": 1}},
+            },
+            {
+                "state": "AWAITING_CHECKS",
+                "baseCommit": {"oid": base},
+                "headCommit": {"oid": head},
+                "pullRequest": {"number": 21, "commits": {"totalCount": 1}},
+            },
+        ]
+        page = {"totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes}
+
+        def graphql(query, variables):
+            if "mergeQueue" in query:
+                return {"repository": {"mergeQueue": {"entries": page}}}
+            self.assertEqual(variables["number"], 21)
+            return pull_request(21, [1300])
+
+        head_ref = f"refs/heads/gh-readonly-queue/main/pr-21-{base}"
+        group = ["merge-group", "--repo", REPO, "--base", base, "--head", head, "--head-ref", head_ref]
+        return run(["--root", self.tmp.name, *group], graphql=graphql)
+
+    def test_a_merge_group_behind_an_unsynthesized_entry_reads_only_its_own_prs(self):
+        for state in ("UNMERGEABLE", "QUEUED"):
+            with self.subTest(state=state):
+                code, out = self.run_behind_a_null_head(state)
+                self.assertEqual(code, 1, out)
+                self.assertIn("ask_spec.rs:6: このマージグループの PR が閉じる #1300", out)
+
+    def test_a_merge_group_behind_an_active_entry_without_a_head_commit_is_status_2(self):
+        checker.ATTEMPTS, attempts = 1, checker.ATTEMPTS
+        try:
+            code, out = self.run_behind_a_null_head("AWAITING_CHECKS")
+        finally:
+            checker.ATTEMPTS = attempts
+        self.assertEqual(code, 2, out)
+        self.assertIn("headCommit または pullRequest.number がない", out)
+
     def test_an_unreadable_pr_is_status_2(self):
         self.repo.commit(ASK_SPEC_1328, "#1328")
 
