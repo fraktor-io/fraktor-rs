@@ -115,6 +115,16 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `tls_unwrap_classifies` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `partialUnderflow`・`bufferOverflow`・`peerCloseNotify`, `truncationComesAfterTheRecords` |
 | `tls_ends_inbound_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
 | `tls_complete_record_keeps_inbound_open` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`recordNeedsWrap`, `truncationComesAfterTheRecords` |
+| `tls_wraps_in_own_turn_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushCloseNotify`・`recordNeedsWrap` / `draining`, `acceptedPlaintextDrainedBeforeClose` |
+| `tls_delivers_plaintext_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `discardPlaintext`, `waitTellsTheUserNothing` |
+| `tls_plaintext_cancel_keeps_outbound_open_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `userCancelled` / `userOutCancel`, `acceptedPlaintextDrainedBeforeClose` |
+| `tls_plaintext_cancel_flushes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `userCancelled` / `userOutCancel`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_plaintext_cancel_completes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `userCancelled` / `userOutCancel`, `waitsBehindItsOwnClose` |
+| `tls_plaintext_cancel_waits_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `userCancelled` / `userOutCancel`, `waitsBehindItsOwnClose` |
+| `tls_plaintext_cancel_keeps_transport_cancel_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `userCancelled` / `userOutCancel`, `truncationComesAfterTheRecords` |
+| `tls_transport_cancel_waits_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportOutCancel`, `waitsBehindItsOwnClose` |
+| `tls_transport_cancel_keeps_completed_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportOutCancel`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_transport_cancel_ends_session_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportOutCancel`, `waitsBehindItsOwnClose` |
 -/
 import StreamDomain.Types
 import StreamDomain.Funs
@@ -1977,5 +1987,83 @@ theorem tls_complete_record_keeps_inbound_open (p : tls.tls_phase.TlsPhase)
   unfold tls.tls_phase.TlsPhase.ends_inbound tls.tls_transport_input.TlsTransportInput.is_depleted
     tls.tls_transport_input.TlsTransportInput.needs_bytes
   cases p <;> cases e <;> cases dr <;> simp
+
+/- Informal: an answer of the engine waits for a turn of its own exactly in a flush, behind a completed
+plaintext input whose `close_notify` the engine still owes, and in a drain of accepted plaintext
+(`TlsGraphStage.scala:246-248`, `256-261`, `398-417`). -/
+theorem tls_wraps_in_own_turn_iff (p : tls.tls_phase.TlsPhase) (owed dr : Bool) :
+    tls.tls_phase.TlsPhase.wraps_in_own_turn p owed dr = ok true ↔
+      (p = .FlushingOutbound ∨ (p = .OutboundClosed ∧ owed = true) ∨ (p = .InboundClosed ∧ dr = true)) := by
+  unfold tls.tls_phase.TlsPhase.wraps_in_own_turn tls.tls_phase.TlsPhase.owes_flush
+  cases p <;> cases owed <;> cases dr <;> simp
+
+/- Informal: plaintext reaches the user exactly when the plaintext output is open and the stage does not wait for
+the peer (`TlsGraphStage.scala:250-254`, `384`, `507`). -/
+theorem tls_delivers_plaintext_iff (p : tls.tls_phase.TlsPhase) (uc : Bool) :
+    tls.tls_phase.TlsPhase.delivers_plaintext p uc = ok true ↔ (p ≠ .AwaitingClose ∧ uc = false) := by
+  unfold tls.tls_phase.TlsPhase.delivers_plaintext
+  cases p <;> cases uc <;> simp
+
+/- Informal: behind a cancel of the plaintext output the outbound side stays open for more plaintext exactly when
+only the inbound side was closed already, or when both sides were open and the cancel is ignored or accepted
+plaintext drains (`TlsGraphStage.scala:359-368`). -/
+theorem tls_plaintext_cancel_keeps_outbound_open_iff (p : tls.tls_phase.TlsPhase) (ig dr tc : Bool) :
+    tls.tls_phase.TlsPhase.after_plaintext_cancel p ig dr tc = ok .InboundClosed ↔
+      (p = .InboundClosed ∨ (p = .Bidirectional ∧ (ig = true ∨ dr = true))) := by
+  unfold tls.tls_phase.TlsPhase.after_plaintext_cancel
+  cases p <;> cases ig <;> cases dr <;> cases tc <;> simp
+
+/- Informal: a cancel of the plaintext output leads to a flush exactly when one runs, when it is the second signal
+behind a completed plaintext input, or when nothing keeps the open outbound side
+(`TlsGraphStage.scala:359-373`). -/
+theorem tls_plaintext_cancel_flushes_iff (p : tls.tls_phase.TlsPhase) (ig dr tc : Bool) :
+    tls.tls_phase.TlsPhase.after_plaintext_cancel p ig dr tc = ok .FlushingOutbound ↔
+      (p = .FlushingOutbound ∨ p = .OutboundClosed ∨ (p = .Bidirectional ∧ ig = false ∧ dr = false)) := by
+  unfold tls.tls_phase.TlsPhase.after_plaintext_cancel
+  cases p <;> cases ig <;> cases dr <;> cases tc <;> simp
+
+/- Informal: a cancel of the plaintext output completes the session exactly when it was completed, or when the
+stage waits for the peer and the transport output is cancelled as well (`TlsGraphStage.scala:1237-1240`). -/
+theorem tls_plaintext_cancel_completes_iff (p : tls.tls_phase.TlsPhase) (ig dr tc : Bool) :
+    tls.tls_phase.TlsPhase.after_plaintext_cancel p ig dr tc = ok .Completed ↔
+      (p = .Completed ∨ (p = .AwaitingClose ∧ tc = true)) := by
+  unfold tls.tls_phase.TlsPhase.after_plaintext_cancel
+  cases p <;> cases ig <;> cases dr <;> cases tc <;> simp
+
+/- Informal: the wait for the peer goes on behind a cancel of the plaintext output exactly when it ran already and
+the transport output is open; the cancel never starts it (`TlsGraphStage.scala:1237-1240`). -/
+theorem tls_plaintext_cancel_waits_iff (p : tls.tls_phase.TlsPhase) (ig dr tc : Bool) :
+    tls.tls_phase.TlsPhase.after_plaintext_cancel p ig dr tc = ok .AwaitingClose ↔ (p = .AwaitingClose ∧ tc = false) := by
+  unfold tls.tls_phase.TlsPhase.after_plaintext_cancel
+  cases p <;> cases ig <;> cases dr <;> cases tc <;> simp
+
+/- Informal: a cancel of the plaintext output never stands for one of the transport output, and does not undo one
+(`TlsGraphStage.scala:1231-1240`). -/
+theorem tls_plaintext_cancel_keeps_transport_cancel_iff (p : tls.tls_phase.TlsPhase) (ig dr tc : Bool) :
+    tls.tls_phase.TlsPhase.after_plaintext_cancel p ig dr tc = ok .TransportOutputCancelled ↔ p = .TransportOutputCancelled := by
+  unfold tls.tls_phase.TlsPhase.after_plaintext_cancel
+  cases p <;> cases ig <;> cases dr <;> cases tc <;> simp
+
+/- Informal: a cancel of the transport output leaves the stage waiting for the peer exactly when it waits already
+and the plaintext output is open (`TlsGraphStage.scala:1234-1236`). -/
+theorem tls_transport_cancel_waits_iff (p : tls.tls_phase.TlsPhase) (uc : Bool) :
+    tls.tls_phase.TlsPhase.after_transport_cancel p uc = ok .AwaitingClose ↔ (p = .AwaitingClose ∧ uc = false) := by
+  unfold tls.tls_phase.TlsPhase.after_transport_cancel
+  cases p <;> cases uc <;> simp
+
+/- Informal: a cancel of the transport output leaves a completed session completed and completes no other one by
+itself (`TlsGraphStage.scala:1230-1236`). -/
+theorem tls_transport_cancel_keeps_completed_iff (p : tls.tls_phase.TlsPhase) (uc : Bool) :
+    tls.tls_phase.TlsPhase.after_transport_cancel p uc = ok .Completed ↔ p = .Completed := by
+  unfold tls.tls_phase.TlsPhase.after_transport_cancel
+  cases p <;> cases uc <;> simp
+
+/- Informal: in every other case a cancel of the transport output ends the session
+(`TlsGraphStage.scala:1230-1236`). -/
+theorem tls_transport_cancel_ends_session_iff (p : tls.tls_phase.TlsPhase) (uc : Bool) :
+    tls.tls_phase.TlsPhase.after_transport_cancel p uc = ok .TransportOutputCancelled ↔
+      (p ≠ .Completed ∧ (p = .AwaitingClose → uc = true)) := by
+  unfold tls.tls_phase.TlsPhase.after_transport_cancel
+  cases p <;> cases uc <;> simp
 
 end StreamDomain.Proofs

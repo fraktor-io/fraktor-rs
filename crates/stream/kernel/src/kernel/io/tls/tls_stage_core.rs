@@ -261,23 +261,24 @@ impl TlsStageCore {
   /// still open in every closing mode.
   pub(super) fn on_user_cancel(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     self.user_out_cancelled = true;
-    match self.phase {
-      | TlsPhase::Bidirectional if self.closing.ignore_cancel() || self.drains_accepted() => {
-        self.phase = TlsPhase::InboundClosed;
-      },
-      | TlsPhase::Bidirectional | TlsPhase::OutboundClosed => {
-        self.close_outbound();
-        self.phase = TlsPhase::FlushingOutbound;
-      },
-      | TlsPhase::Completed => {
-        self.truncation_pending = false;
-        return Ok(());
-      },
-      | TlsPhase::AwaitingClose if self.transport_out_cancelled => self.enter_completed(cx),
-      | TlsPhase::FlushingOutbound
-      | TlsPhase::AwaitingClose
-      | TlsPhase::InboundClosed
-      | TlsPhase::TransportOutputCancelled => {},
+    if self.phase == TlsPhase::Completed {
+      self.truncation_pending = false;
+      return Ok(());
+    }
+    let next = self.phase.after_plaintext_cancel(
+      self.closing.ignore_cancel(),
+      self.drains_accepted(),
+      self.transport_out_cancelled,
+    );
+    if next != self.phase {
+      match next {
+        | TlsPhase::Completed => self.enter_completed(cx),
+        | TlsPhase::FlushingOutbound => {
+          self.close_outbound();
+          self.phase = next;
+        },
+        | _ => self.phase = next,
+      }
     }
     self.pump_inbound(cx)
   }
@@ -286,10 +287,7 @@ impl TlsStageCore {
   /// behind a flushed `close_notify` while the plaintext output is open.
   pub(super) fn on_transport_cancel(&mut self) {
     self.transport_out_cancelled = true;
-    let waits = self.phase == TlsPhase::AwaitingClose && !self.user_out_cancelled;
-    if !waits && self.phase != TlsPhase::Completed {
-      self.phase = TlsPhase::TransportOutputCancelled;
-    }
+    self.phase = self.phase.after_transport_cancel(self.user_out_cancelled);
   }
 
   /// Sends the handshake data the codec still owes once the transport output has demand.
@@ -305,7 +303,7 @@ impl TlsStageCore {
 
   /// Whether a flush or a drain takes the demand of the transport output in its own turn.
   fn wraps_in_own_turn(&self) -> bool {
-    self.owes_flush() || (self.phase == TlsPhase::InboundClosed && self.drains_accepted())
+    self.phase.wraps_in_own_turn(self.owes_close(), self.drains_accepted())
   }
 
   /// Fails the stage and drops the accepted plaintext (`failTls`, `TlsGraphStage.scala:719-729`).
@@ -642,7 +640,7 @@ impl TlsStageCore {
 
   /// The wait for the peer discards plaintext (`ignoreOutput`, `TlsGraphStage.scala:250-254`).
   fn deliver(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
-    if !plaintext.is_empty() && !self.user_out_cancelled && self.phase != TlsPhase::AwaitingClose {
+    if !plaintext.is_empty() && self.phase.delivers_plaintext(self.user_out_cancelled) {
       self.emit_user(cx, TlsInbound::SessionBytes(ByteString::from_array(&plaintext, 0, plaintext.len())));
     }
   }

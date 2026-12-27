@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the phase of a TLS session lets the inbound side do (`TlsGraphStage.scala:178-237`,
-//! `301-307`, `330-331`, `350-358`, `io_tls_impl.qnt` `Phase`).
+//! What the phase of a TLS session lets the stage do, and where a cancelled output leads it
+//! (`TlsGraphStage.scala:178-237`, `301-307`, `330-331`, `350-373`, `1226-1241`, `io_tls_impl.qnt`
+//! `Phase`).
 
 use super::TlsTransportInput;
 
@@ -76,6 +77,89 @@ impl TlsPhase {
       | Self::Bidirectional | Self::OutboundClosed => input.is_depleted(),
       | Self::InboundClosed => input.is_depleted() && !drains_accepted,
       | Self::FlushingOutbound | Self::AwaitingClose | Self::TransportOutputCancelled | Self::Completed => false,
+    }
+  }
+
+  /// Whether a flush or a drain takes the demand of the transport output in its own turn, so that an
+  /// answer of the engine does not go before accepted plaintext (`doOutbound`).
+  #[must_use]
+  pub const fn wraps_in_own_turn(self, close_owed: bool, drains_accepted: bool) -> bool {
+    match self {
+      | Self::InboundClosed => drains_accepted,
+      | Self::Bidirectional
+      | Self::FlushingOutbound
+      | Self::AwaitingClose
+      | Self::OutboundClosed
+      | Self::TransportOutputCancelled
+      | Self::Completed => self.owes_flush(close_owed),
+    }
+  }
+
+  /// Whether decrypted plaintext goes to the user; the wait for the peer discards it (`ignoreOutput`).
+  #[must_use]
+  pub const fn delivers_plaintext(self, plaintext_cancelled: bool) -> bool {
+    match self {
+      | Self::AwaitingClose => false,
+      | Self::Bidirectional
+      | Self::FlushingOutbound
+      | Self::OutboundClosed
+      | Self::InboundClosed
+      | Self::TransportOutputCancelled
+      | Self::Completed => !plaintext_cancelled,
+    }
+  }
+
+  /// The phase behind a cancel of the plaintext output (`doInbound`, `onCancel`).
+  ///
+  /// An ignored cancel and a drain of accepted plaintext keep the outbound side open. The wait for the
+  /// peer ends once the transport output is cancelled as well.
+  #[must_use]
+  pub const fn after_plaintext_cancel(
+    self,
+    cancel_ignored: bool,
+    drains_accepted: bool,
+    transport_cancelled: bool,
+  ) -> Self {
+    match self {
+      | Self::Bidirectional => {
+        if cancel_ignored || drains_accepted {
+          Self::InboundClosed
+        } else {
+          Self::FlushingOutbound
+        }
+      },
+      | Self::OutboundClosed => Self::FlushingOutbound,
+      | Self::AwaitingClose => {
+        if transport_cancelled {
+          Self::Completed
+        } else {
+          Self::AwaitingClose
+        }
+      },
+      | Self::FlushingOutbound | Self::InboundClosed | Self::TransportOutputCancelled | Self::Completed => self,
+    }
+  }
+
+  /// The phase behind a cancel of the transport output (`onCancel`).
+  ///
+  /// The wait for the peer goes on while the plaintext output is open, and a completed session stays
+  /// completed.
+  #[must_use]
+  pub const fn after_transport_cancel(self, plaintext_cancelled: bool) -> Self {
+    match self {
+      | Self::AwaitingClose => {
+        if plaintext_cancelled {
+          Self::TransportOutputCancelled
+        } else {
+          Self::AwaitingClose
+        }
+      },
+      | Self::Completed => Self::Completed,
+      | Self::Bidirectional
+      | Self::FlushingOutbound
+      | Self::OutboundClosed
+      | Self::InboundClosed
+      | Self::TransportOutputCancelled => Self::TransportOutputCancelled,
     }
   }
 }

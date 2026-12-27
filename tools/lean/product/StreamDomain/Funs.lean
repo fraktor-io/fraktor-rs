@@ -2482,7 +2482,7 @@ def tls.tls_flush_wrap.TlsFlushWrap.judge
     else ok tls.tls_flush_wrap.TlsFlushWrap.Continue
 
 /-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::owes_flush]:
-    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 45:2-55:3
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 46:2-56:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.owes_flush
   (self : tls.tls_phase.TlsPhase) (close_owed : Bool) : Result Bool := do
@@ -2496,7 +2496,7 @@ def tls.tls_phase.TlsPhase.owes_flush
   | tls.tls_phase.TlsPhase.Completed => ok false
 
 /-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::reads_records]:
-    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 62:2-69:3
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 63:2-70:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.reads_records
   (self : tls.tls_phase.TlsPhase) (close_owed : Bool) (transport_demand : Bool)
@@ -2536,7 +2536,7 @@ def tls.tls_transport_input.TlsTransportInput.is_depleted
   else ok false
 
 /-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::ends_inbound]:
-    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 74:2-80:3
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 75:2-81:3
     Visibility: public -/
 def tls.tls_phase.TlsPhase.ends_inbound
   (self : tls.tls_phase.TlsPhase)
@@ -2558,6 +2558,106 @@ def tls.tls_phase.TlsPhase.ends_inbound
     else ok false
   | tls.tls_phase.TlsPhase.TransportOutputCancelled => ok false
   | tls.tls_phase.TlsPhase.Completed => ok false
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::wraps_in_own_turn]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 86:2-96:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.wraps_in_own_turn
+  (self : tls.tls_phase.TlsPhase) (close_owed : Bool) (drains_accepted : Bool)
+  :
+  Result Bool
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional =>
+    tls.tls_phase.TlsPhase.owes_flush tls.tls_phase.TlsPhase.Bidirectional
+      close_owed
+  | tls.tls_phase.TlsPhase.FlushingOutbound =>
+    tls.tls_phase.TlsPhase.owes_flush tls.tls_phase.TlsPhase.FlushingOutbound
+      close_owed
+  | tls.tls_phase.TlsPhase.AwaitingClose =>
+    tls.tls_phase.TlsPhase.owes_flush tls.tls_phase.TlsPhase.AwaitingClose
+      close_owed
+  | tls.tls_phase.TlsPhase.OutboundClosed =>
+    tls.tls_phase.TlsPhase.owes_flush tls.tls_phase.TlsPhase.OutboundClosed
+      close_owed
+  | tls.tls_phase.TlsPhase.InboundClosed => ok drains_accepted
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled =>
+    tls.tls_phase.TlsPhase.owes_flush
+      tls.tls_phase.TlsPhase.TransportOutputCancelled close_owed
+  | tls.tls_phase.TlsPhase.Completed =>
+    tls.tls_phase.TlsPhase.owes_flush tls.tls_phase.TlsPhase.Completed
+      close_owed
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::delivers_plaintext]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 100:2-110:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.delivers_plaintext
+  (self : tls.tls_phase.TlsPhase) (plaintext_cancelled : Bool) :
+  Result Bool
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional => ok (¬ plaintext_cancelled)
+  | tls.tls_phase.TlsPhase.FlushingOutbound => ok (¬ plaintext_cancelled)
+  | tls.tls_phase.TlsPhase.AwaitingClose => ok false
+  | tls.tls_phase.TlsPhase.OutboundClosed => ok (¬ plaintext_cancelled)
+  | tls.tls_phase.TlsPhase.InboundClosed => ok (¬ plaintext_cancelled)
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled =>
+    ok (¬ plaintext_cancelled)
+  | tls.tls_phase.TlsPhase.Completed => ok (¬ plaintext_cancelled)
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::after_plaintext_cancel]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 117:2-141:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.after_plaintext_cancel
+  (self : tls.tls_phase.TlsPhase) (cancel_ignored : Bool)
+  (drains_accepted : Bool) (transport_cancelled : Bool) :
+  Result tls.tls_phase.TlsPhase
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional =>
+    if cancel_ignored
+    then ok tls.tls_phase.TlsPhase.InboundClosed
+    else
+      if drains_accepted
+      then ok tls.tls_phase.TlsPhase.InboundClosed
+      else ok tls.tls_phase.TlsPhase.FlushingOutbound
+  | tls.tls_phase.TlsPhase.FlushingOutbound =>
+    ok tls.tls_phase.TlsPhase.FlushingOutbound
+  | tls.tls_phase.TlsPhase.AwaitingClose =>
+    if transport_cancelled
+    then ok tls.tls_phase.TlsPhase.Completed
+    else ok tls.tls_phase.TlsPhase.AwaitingClose
+  | tls.tls_phase.TlsPhase.OutboundClosed =>
+    ok tls.tls_phase.TlsPhase.FlushingOutbound
+  | tls.tls_phase.TlsPhase.InboundClosed =>
+    ok tls.tls_phase.TlsPhase.InboundClosed
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.Completed => ok tls.tls_phase.TlsPhase.Completed
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::after_transport_cancel]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 148:2-164:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.after_transport_cancel
+  (self : tls.tls_phase.TlsPhase) (plaintext_cancelled : Bool) :
+  Result tls.tls_phase.TlsPhase
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.FlushingOutbound =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.AwaitingClose =>
+    if plaintext_cancelled
+    then ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+    else ok tls.tls_phase.TlsPhase.AwaitingClose
+  | tls.tls_phase.TlsPhase.OutboundClosed =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.InboundClosed =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled =>
+    ok tls.tls_phase.TlsPhase.TransportOutputCancelled
+  | tls.tls_phase.TlsPhase.Completed => ok tls.tls_phase.TlsPhase.Completed
 
 /-- [fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_status::{fraktor_stream_kernel_domain::tls::unwrap::tls_unwrap_status::TlsUnwrapStatus}::leaves_incomplete_record]:
     Source: 'crates/stream/kernel-domain/src/tls/unwrap/tls_unwrap_status.rs', lines 41:2-52:3
