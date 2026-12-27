@@ -1,0 +1,36 @@
+{
+  "depends_on": [
+    "BackoffFactorRange"
+  ],
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/extension/scheduler_choice.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ExtensionSchedulerChoice.lean",
+    "tools/lean/product/ExtensionSchedulerChoice/*"
+  ],
+  "axioms_file": "product/ExtensionSchedulerChoice/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::extension::scheduler_choice::SchedulerChoice::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ExtensionSchedulerChoice.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/ExtensionSchedulerChoice/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/ExtensionSchedulerChoice/Funs.lean"
+      }
+    ]
+  }
+}

@@ -1899,6 +1899,22 @@
     ],
     "scope": "start_extension_scheduler lends the scheduler of the system when it ticks at least as often as asked, and starts a dedicated one otherwise. close ends the dedicated one alone. The replay drives both schedulers of a real system without threads, and extension_scheduler_test covers the thread names, the repeating tasks, the dispatcher that takes them and a SchedulerSetup (#3274)."
   },
+  "extension-scheduler-choice": {
+    "lean": [
+      "tools/lean/product/ExtensionSchedulerChoice/Proofs.lean#decide_refines",
+      "tools/lean/product/ExtensionSchedulerChoice/Proofs.lean#a_coarser_system_makes_the_scheduler_a_dedicated_one",
+      "tools/lean/product/ExtensionSchedulerChoice/Proofs.lean#a_dedicated_scheduler_means_that_the_system_is_coarser",
+      "tools/lean/product/ExtensionSchedulerChoice/Proofs.lean#the_same_frequency_chooses_the_system",
+      "tools/lean/product/ExtensionSchedulerChoice/Proofs.lean#not_a_number_chooses_the_system"
+    ],
+    "mbt": [
+      "extension-scheduler"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/boundary/extension_scheduler_boundary.qnt#extensionFor"
+    ],
+    "scope": "Whether an extension uses the scheduler of the system or starts one of its own (Cluster.scala:169). Lean proves for every pair of 64-bit patterns that the choice is a dedicated scheduler exactly when the frequency of the system is below the needed one as IEEE 754 numbers, NaN, both zeros and the infinities included. The replay starts real systems with a finer, the same and a coarser tick (#3274)."
+  },
   "fatal-begin-handling": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#begin_handling_refines"

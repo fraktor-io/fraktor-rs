@@ -424,6 +424,7 @@ pub const fn fraktor_actor_kernel_domain::executor::WorkerCountDecision::decide(
 pub const fn fraktor_actor_kernel_domain::executor::is_served_before(candidate: (u64, Option<usize>), chosen: (u64, Option<usize>), served: usize) -> bool	fork-join-queue-choice
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
+pub const fn fraktor_actor_kernel_domain::extension::SchedulerChoice::decide(max_frequency: u64, needed_frequency: u64) -> Self	extension-scheduler-choice
 pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::from_bits(bits: u64) -> Self	backoff-factor-range
 pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_exponential_backoff_factor(self) -> bool	backoff-factor-range
 pub const fn fraktor_actor_kernel_domain::pattern::BackoffFactor::is_random_factor(self) -> bool	backoff-factor-range
@@ -2593,6 +2594,7 @@ pub enum fraktor_actor_kernel_domain::executor::PoolDrainDecision	gap-actor-doma
 pub enum fraktor_actor_kernel_domain::executor::TerminationSettleDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::WorkerCountDecision	worker-count
 pub enum fraktor_actor_kernel_domain::extension::ExtensionCaller	extension-reentry
+pub enum fraktor_actor_kernel_domain::extension::SchedulerChoice	extension-scheduler-choice
 pub enum fraktor_actor_kernel_domain::fsm::FsmStopKind	fsm-transition
 pub enum fraktor_actor_kernel_domain::pattern::AskAwaiter<W>	data-value
 pub enum fraktor_actor_kernel_domain::pattern::AskCompletionAction	ask-lifecycle
@@ -9210,6 +9212,8 @@ pub fraktor_actor_kernel_domain::executor::WorkerCountInput::max_pool_size: Opti
 pub fraktor_actor_kernel_domain::executor::WorkerCountInput::parallelism: Option<usize>	worker-count
 pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Classic(Option<usize>)	extension-reentry
 pub fraktor_actor_kernel_domain::extension::ExtensionCaller::Weak(Option<usize>)	extension-reentry
+pub fraktor_actor_kernel_domain::extension::SchedulerChoice::Dedicated	extension-scheduler-choice
+pub fraktor_actor_kernel_domain::extension::SchedulerChoice::System	extension-scheduler-choice
 pub fraktor_actor_kernel_domain::fsm::FsmMachineState::alive: bool	fsm-transition
 pub fraktor_actor_kernel_domain::fsm::FsmMachineState::data: u32	fsm-transition
 pub fraktor_actor_kernel_domain::fsm::FsmMachineState::handler_calls: u32	fsm-transition

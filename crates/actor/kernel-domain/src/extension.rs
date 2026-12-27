@@ -20,6 +20,8 @@
 
 mod extension_caller;
 mod preparation_order;
+mod scheduler_choice;
 
 pub use extension_caller::ExtensionCaller;
 pub use preparation_order::PreparationOrder;
+pub use scheduler_choice::SchedulerChoice;

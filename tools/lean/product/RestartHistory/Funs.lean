@@ -3443,6 +3443,94 @@ def actor.wheel_turn.WheelTurn.goes_on
   (self : actor.wheel_turn.WheelTurn) : Result Bool := do
   ok self.turned_away
 
+/-- [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}::clone]:
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCloneClone.clone
+  (self : bytes.numeric_read_verdict.NumericReadVerdict) :
+  Result bytes.numeric_read_verdict.NumericReadVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCloneClone :
+  core.clone.Clone bytes.numeric_read_verdict.NumericReadVerdict := {
+  clone :=
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::marker::Copy for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreMarkerCopy :
+  core.marker.Copy bytes.numeric_read_verdict.NumericReadVerdict := {
+  cloneInst :=
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict> for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}::eq]:
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:22-28:31
+    Visibility: public -/
+def
+  bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpPartialEqNumericReadVerdict.eq
+  (self : bytes.numeric_read_verdict.NumericReadVerdict)
+  (other : bytes.numeric_read_verdict.NumericReadVerdict) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict> for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+impl_def
+  bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpPartialEqNumericReadVerdict
+  : core.cmp.PartialEq bytes.numeric_read_verdict.NumericReadVerdict
+  bytes.numeric_read_verdict.NumericReadVerdict := {
+  eq :=
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpPartialEqNumericReadVerdict.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpPartialEqNumericReadVerdict
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:22-28:31 -/
+@[reducible]
+def
+  bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  bytes.numeric_read_verdict.NumericReadVerdict := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{impl core::cmp::Eq for fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 28:33-28:35 -/
+@[reducible]
+impl_def bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpEq :
+  core.cmp.Eq bytes.numeric_read_verdict.NumericReadVerdict := {
+  partialEqInst :=
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpPartialEqNumericReadVerdict
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    bytes.numeric_read_verdict.NumericReadVerdict.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::{fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict}::decide]:
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 45:2-51:3
+    Visibility: public -/
+def bytes.numeric_read_verdict.NumericReadVerdict.decide
+  (len : Std.Usize) (offset : Std.Usize) (size : Std.Usize) :
+  Result bytes.numeric_read_verdict.NumericReadVerdict
+  := do
+  if size <= len
+  then
+    let i ← len - size
+    if offset <= i
+    then ok bytes.numeric_read_verdict.NumericReadVerdict.Readable
+    else ok bytes.numeric_read_verdict.NumericReadVerdict.OutOfBounds
+  else ok bytes.numeric_read_verdict.NumericReadVerdict.OutOfBounds
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 21:9-21:14
     Visibility: public -/
@@ -8280,6 +8368,102 @@ def executor.calling_thread_queue_visits.CallingThreadQueueVisits.starts_sweep
     ok (i1 <= new_queues)
   else ok false
 
+/-- [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:9-22:14
+    Visibility: public -/
+def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCloneClone.clone
+  (self : executor.default_dispatcher_decision.DefaultDispatcherDecision) :
+  Result executor.default_dispatcher_decision.DefaultDispatcherDecision
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:9-22:14 -/
+@[reducible]
+def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCloneClone
+  : core.clone.Clone
+  executor.default_dispatcher_decision.DefaultDispatcherDecision := {
+  clone :=
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:16-22:20 -/
+@[reducible]
+def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  executor.default_dispatcher_decision.DefaultDispatcherDecision := {
+  cloneInst :=
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision> for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}::eq]:
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:22-22:31
+    Visibility: public -/
+def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpPartialEqDefaultDispatcherDecision.eq
+  (self : executor.default_dispatcher_decision.DefaultDispatcherDecision)
+  (other : executor.default_dispatcher_decision.DefaultDispatcherDecision) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision> for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+impl_def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpPartialEqDefaultDispatcherDecision
+  : core.cmp.PartialEq
+  executor.default_dispatcher_decision.DefaultDispatcherDecision
+  executor.default_dispatcher_decision.DefaultDispatcherDecision := {
+  eq :=
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpPartialEqDefaultDispatcherDecision.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpPartialEqDefaultDispatcherDecision
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:22-22:31 -/
+@[reducible]
+def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  executor.default_dispatcher_decision.DefaultDispatcherDecision := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 22:33-22:35 -/
+@[reducible]
+impl_def
+  executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpEq
+  : core.cmp.Eq executor.default_dispatcher_decision.DefaultDispatcherDecision
+  := {
+  partialEqInst :=
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpPartialEqDefaultDispatcherDecision
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    executor.default_dispatcher_decision.DefaultDispatcherDecision.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::{fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision}::decide]:
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 37:2-43:3
+    Visibility: public -/
+def executor.default_dispatcher_decision.DefaultDispatcherDecision.decide
+  (workers : Std.Usize) :
+  Result executor.default_dispatcher_decision.DefaultDispatcherDecision
+  := do
+  if workers > 1#usize
+  then
+    ok
+      executor.default_dispatcher_decision.DefaultDispatcherDecision.RunOnWorkers
+  else
+    ok
+      executor.default_dispatcher_decision.DefaultDispatcherDecision.DriveOnBlockingThreads
+
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 25:9-25:14
     Visibility: public -/
@@ -8454,6 +8638,86 @@ def executor.fatal_delivery_state.FatalDeliveryState.is_shutdown_requested
   | executor.fatal_delivery_state.FatalDeliveryState.Handling => ok false
   | executor.fatal_delivery_state.FatalDeliveryState.ShutdownRequested =>
     ok true
+
+/-- [fraktor_actor_kernel_domain::executor::fork_join_decision::turn_of]:
+    Source: 'crates/actor/kernel-domain/src/executor/fork_join_decision.rs', lines 27:0-29:1 -/
+def executor.fork_join_decision.turn_of
+  (peer : Std.Usize) (served : Std.Usize) : Result (Bool × Std.Usize) := do
+  ok (peer <= served, peer)
+
+/-- [fraktor_actor_kernel_domain::executor::fork_join_decision::is_served_before]:
+    Source: 'crates/actor/kernel-domain/src/executor/fork_join_decision.rs', lines 40:0-57:1
+    Visibility: public -/
+def executor.fork_join_decision.is_served_before
+  (candidate : (Std.U64 × (Option Std.Usize)))
+  (chosen : (Std.U64 × (Option Std.Usize))) (served : Std.Usize) :
+  Result Bool
+  := do
+  let (i, o) := candidate
+  let (i1, o1) := chosen
+  if i != i1
+  then ok (i < i1)
+  else
+    match o with
+    | none => match o1 with
+              | none => ok false
+              | some _ => ok true
+    | some peer =>
+      match o1 with
+      | none => ok false
+      | some other =>
+        let (peer_wraps, peer1) ←
+          executor.fork_join_decision.turn_of peer served
+        let (other_wraps, other1) ←
+          executor.fork_join_decision.turn_of other served
+        if peer_wraps = other_wraps
+        then ok (peer1 < other1)
+        else ok other_wraps
+
+/-- [fraktor_actor_kernel_domain::executor::lookout_round::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound}::clone]:
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 24:9-24:14
+    Visibility: public -/
+def executor.lookout_round.LookoutRound.Insts.CoreCloneClone.clone
+  (self : executor.lookout_round.LookoutRound) :
+  Result executor.lookout_round.LookoutRound
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::lookout_round::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound}]
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 24:9-24:14 -/
+@[reducible]
+def executor.lookout_round.LookoutRound.Insts.CoreCloneClone : core.clone.Clone
+  executor.lookout_round.LookoutRound := {
+  clone := executor.lookout_round.LookoutRound.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::executor::lookout_round::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound}]
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 24:16-24:20 -/
+@[reducible]
+def executor.lookout_round.LookoutRound.Insts.CoreMarkerCopy : core.marker.Copy
+  executor.lookout_round.LookoutRound := {
+  cloneInst := executor.lookout_round.LookoutRound.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::executor::lookout_round::{fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound}::new]:
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 32:2-34:3
+    Visibility: public -/
+def executor.lookout_round.LookoutRound.new
+  (base_millis : Std.U64) : Result executor.lookout_round.LookoutRound := do
+  ok { base_millis }
+
+/-- [fraktor_actor_kernel_domain::executor::lookout_round::{fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound}::millis]:
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 38:2-45:3
+    Visibility: public -/
+def executor.lookout_round.LookoutRound.millis
+  (self : executor.lookout_round.LookoutRound) (holders : Std.Usize) :
+  Result Std.U64
+  := do
+  let i ← lift (UScalar.cast .U64 holders)
+  let o ← lift (U64.checked_mul self.base_millis i)
+  match o with
+  | none => ok core.num.U64.MAX
+  | some millis => ok millis
 
 /-- [fraktor_actor_kernel_domain::executor::permit_acquire_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::permit_acquire_decision::PermitAcquireDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs', lines 20:9-20:14
@@ -9612,6 +9876,160 @@ def extension.preparation_order.PreparationOrder.impl.steps
   Result (Slice (K × S))
   := do
   ok (alloc.vec.Vec.deref self.steps)
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::SIGN_BIT]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 25:0-25:44 -/
+@[global_simps, irreducible]
+def extension.scheduler_choice.SIGN_BIT : Std.U64 := 9223372036854775808#u64
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::INFINITY_BITS]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 28:0-28:49 -/
+@[global_simps, irreducible]
+def extension.scheduler_choice.INFINITY_BITS : Std.U64 :=
+  9218868437227405312#u64
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::clone::Clone for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::clone]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:9-31:14
+    Visibility: public -/
+def extension.scheduler_choice.SchedulerChoice.Insts.CoreCloneClone.clone
+  (self : extension.scheduler_choice.SchedulerChoice) :
+  Result extension.scheduler_choice.SchedulerChoice
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::clone::Clone for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:9-31:14 -/
+@[reducible]
+def extension.scheduler_choice.SchedulerChoice.Insts.CoreCloneClone :
+  core.clone.Clone extension.scheduler_choice.SchedulerChoice := {
+  clone :=
+    extension.scheduler_choice.SchedulerChoice.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::marker::Copy for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:16-31:20 -/
+@[reducible]
+def extension.scheduler_choice.SchedulerChoice.Insts.CoreMarkerCopy :
+  core.marker.Copy extension.scheduler_choice.SchedulerChoice := {
+  cloneInst := extension.scheduler_choice.SchedulerChoice.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::fmt::Debug for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::fmt]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:22-31:27
+    Visibility: public -/
+def extension.scheduler_choice.SchedulerChoice.Insts.CoreFmtDebug.fmt
+  (self : extension.scheduler_choice.SchedulerChoice) (f : core.fmt.Formatter)
+  :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | extension.scheduler_choice.SchedulerChoice.System =>
+    core.fmt.Formatter.write_str f (toStr "System")
+  | extension.scheduler_choice.SchedulerChoice.Dedicated =>
+    core.fmt.Formatter.write_str f (toStr "Dedicated")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::fmt::Debug for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:22-31:27 -/
+@[reducible]
+def extension.scheduler_choice.SchedulerChoice.Insts.CoreFmtDebug :
+  core.fmt.Debug extension.scheduler_choice.SchedulerChoice := {
+  fmt := extension.scheduler_choice.SchedulerChoice.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice> for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::eq]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:29-31:38
+    Visibility: public -/
+def
+  extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpPartialEqSchedulerChoice.eq
+  (self : extension.scheduler_choice.SchedulerChoice)
+  (other : extension.scheduler_choice.SchedulerChoice) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice> for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:29-31:38 -/
+@[reducible]
+impl_def
+  extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpPartialEqSchedulerChoice
+  : core.cmp.PartialEq extension.scheduler_choice.SchedulerChoice
+  extension.scheduler_choice.SchedulerChoice := {
+  eq :=
+    extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpPartialEqSchedulerChoice.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpPartialEqSchedulerChoice
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:29-31:38 -/
+@[reducible]
+def
+  extension.scheduler_choice.SchedulerChoice.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq extension.scheduler_choice.SchedulerChoice
+  := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::extension::scheduler_choice::{impl core::cmp::Eq for fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 31:40-31:42 -/
+@[reducible]
+impl_def extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpEq :
+  core.cmp.Eq extension.scheduler_choice.SchedulerChoice := {
+  partialEqInst :=
+    extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpPartialEqSchedulerChoice
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    extension.scheduler_choice.SchedulerChoice.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::magnitude]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 71:2-77:3 -/
+def extension.scheduler_choice.SchedulerChoice.magnitude
+  (bits : Std.U64) : Result Std.U64 := do
+  if bits < extension.scheduler_choice.SIGN_BIT
+  then ok bits
+  else bits - extension.scheduler_choice.SIGN_BIT
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::is_below]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 57:2-69:3 -/
+def extension.scheduler_choice.SchedulerChoice.is_below
+  (one : Std.U64) (other : Std.U64) : Result Bool := do
+  let one_magnitude ←
+    extension.scheduler_choice.SchedulerChoice.magnitude one
+  let other_magnitude ←
+    extension.scheduler_choice.SchedulerChoice.magnitude other
+  if one_magnitude > extension.scheduler_choice.INFINITY_BITS
+  then ok false
+  else
+    if other_magnitude > extension.scheduler_choice.INFINITY_BITS
+    then ok false
+    else
+      if one < extension.scheduler_choice.SIGN_BIT
+      then
+        if other < extension.scheduler_choice.SIGN_BIT
+        then ok (one_magnitude < other_magnitude)
+        else ok false
+      else
+        if other < extension.scheduler_choice.SIGN_BIT
+        then
+          if one_magnitude > 0#u64
+          then ok true
+          else ok (other_magnitude > 0#u64)
+        else ok (other_magnitude < one_magnitude)
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::{fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice}::decide]:
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 48:2-54:3
+    Visibility: public -/
+def extension.scheduler_choice.SchedulerChoice.decide
+  (max_frequency : Std.U64) (needed_frequency : Std.U64) :
+  Result extension.scheduler_choice.SchedulerChoice
+  := do
+  let b ←
+    extension.scheduler_choice.SchedulerChoice.is_below max_frequency
+      needed_frequency
+  if b
+  then ok extension.scheduler_choice.SchedulerChoice.Dedicated
+  else ok extension.scheduler_choice.SchedulerChoice.System
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_machine_state::{impl core::clone::Clone for fraktor_actor_kernel_domain::fsm::fsm_machine_state::FsmMachineState}::clone]:
     Source: 'crates/actor/kernel-domain/src/fsm/fsm_machine_state.rs', lines 35:9-35:14

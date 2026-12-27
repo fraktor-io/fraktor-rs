@@ -250,6 +250,14 @@ structure actor.wheel_turn.WheelTurn where
   holder : Option Std.Usize
   turned_away : Bool
 
+/-- [fraktor_actor_kernel_domain::bytes::numeric_read_verdict::NumericReadVerdict]
+    Source: 'crates/actor/kernel-domain/src/bytes/numeric_read_verdict.rs', lines 30:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive bytes.numeric_read_verdict.NumericReadVerdict where
+| Readable : bytes.numeric_read_verdict.NumericReadVerdict
+| OutOfBounds : bytes.numeric_read_verdict.NumericReadVerdict
+
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
     Visibility: public -/
@@ -609,6 +617,15 @@ structure executor.calling_thread_queue_visits.CallingThreadQueueVisits where
   visitors : Std.Usize
   last_visit : Std.U64
 
+/-- [fraktor_actor_kernel_domain::executor::default_dispatcher_decision::DefaultDispatcherDecision]
+    Source: 'crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs', lines 23:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive executor.default_dispatcher_decision.DefaultDispatcherDecision where
+| RunOnWorkers : executor.default_dispatcher_decision.DefaultDispatcherDecision
+| DriveOnBlockingThreads :
+  executor.default_dispatcher_decision.DefaultDispatcherDecision
+
 /-- [fraktor_actor_kernel_domain::executor::fatal_delivery_state::FatalDeliveryState]
     Source: 'crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs', lines 26:0-35:1
     Visibility: public -/
@@ -618,6 +635,12 @@ inductive executor.fatal_delivery_state.FatalDeliveryState where
 | Escaped : executor.fatal_delivery_state.FatalDeliveryState
 | Handling : executor.fatal_delivery_state.FatalDeliveryState
 | ShutdownRequested : executor.fatal_delivery_state.FatalDeliveryState
+
+/-- [fraktor_actor_kernel_domain::executor::lookout_round::LookoutRound]
+    Source: 'crates/actor/kernel-domain/src/executor/lookout_round.rs', lines 25:0-27:1
+    Visibility: public -/
+structure executor.lookout_round.LookoutRound where
+  base_millis : Std.U64
 
 /-- [fraktor_actor_kernel_domain::executor::permit_acquire_decision::PermitAcquireDecision]
     Source: 'crates/actor/kernel-domain/src/executor/permit_acquire_decision.rs', lines 21:0-34:1
@@ -716,6 +739,14 @@ inductive extension.extension_caller.ExtensionCaller where
 structure extension.preparation_order.PreparationOrder (K : Type _) (S :
   Type _) where
   steps : alloc.vec.Vec (K × S)
+
+/-- [fraktor_actor_kernel_domain::extension::scheduler_choice::SchedulerChoice]
+    Source: 'crates/actor/kernel-domain/src/extension/scheduler_choice.rs', lines 32:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive extension.scheduler_choice.SchedulerChoice where
+| System : extension.scheduler_choice.SchedulerChoice
+| Dedicated : extension.scheduler_choice.SchedulerChoice
 
 /-- [fraktor_actor_kernel_domain::fsm::fsm_stop_kind::FsmStopKind]
     Source: 'crates/actor/kernel-domain/src/fsm/fsm_stop_kind.rs', lines 24:0-31:1

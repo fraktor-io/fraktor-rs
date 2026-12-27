@@ -102,6 +102,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | Extracted |
 | `executor/termination_settle_decision.rs`, `termination_settle_input.rs` | `TerminationSettleDecision`, `TerminationSettleInput` | TerminationSettle | Extracted |
 | `executor/worker_count_decision.rs`, `worker_count_input.rs` | `WorkerCountDecision`, `WorkerCountInput` | WorkerCount | Extracted |
+| `extension/scheduler_choice.rs` | `SchedulerChoice` | ExtensionSchedulerChoice | Extracted |
 | `receive_timeout/*` | `ReceiveTimeoutSetting`, `ReceiveTimeoutState`, `ReceiveTimeoutTask` | ReceiveTimeout | Extracted |
 | `routing/resizer_bounds.rs` | `ResizerBounds` | ResizerBounds | Hand-written model (`rust_paths` empty) |
 | `supervision/hook_outcome_resolution.rs` | `HookOutcomeResolution` | HookOutcomeResolution | Extracted |
