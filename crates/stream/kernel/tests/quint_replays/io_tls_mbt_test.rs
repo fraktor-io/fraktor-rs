@@ -473,6 +473,7 @@ pub(crate) struct Harness {
   pub(crate) cipher: Arc<Mutex<ProbeRecord>>,
   pub(crate) plain: Arc<Mutex<ProbeRecord>>,
   pub(crate) transport_in_cancelled: Arc<Mutex<bool>>,
+  ran_after_cipher_close: bool,
 }
 
 impl Harness {
@@ -519,7 +520,7 @@ impl Harness {
     );
     graph.init();
     graph.execute(EVENTS);
-    Self { graph, closing, engine, cipher, plain, transport_in_cancelled }
+    Self { graph, closing, engine, cipher, plain, transport_in_cancelled, ran_after_cipher_close: false }
   }
 
   /// A stage whose handshake has finished.
@@ -544,12 +545,17 @@ impl Harness {
 
   /// Runs the queued turn of the stage, if there is one: a transition without a signal from outside.
   pub(crate) fn turn(&mut self) {
-    self.graph.run_async_inputs(1, EVENTS);
+    let cipher_closed = self.graph.connection(CIPHER_OUTPUT).port_state().in_closed;
+    if self.graph.run_async_inputs(1, EVENTS) > 0 {
+      self.ran_after_cipher_close |= cipher_closed;
+    }
   }
 
   /// Runs the stage until it waits for a signal.
   pub(crate) fn rest(&mut self) {
-    while self.graph.run_async_inputs(1, EVENTS) > 0 {}
+    while !self.graph.async_inputs().is_empty() {
+      self.turn();
+    }
   }
 
   /// Sends one record to the stage, which must have asked for it.
@@ -694,27 +700,42 @@ impl Harness {
       buffer_releases: engine.drops,
       close_wraps: engine.close_wraps,
       transport_in_finished,
-      phase: transport_in_finished.then(|| self.finish_phase(&engine, cipher.completed)),
+      phase: transport_in_finished.then(|| self.finish_phase(&engine, &cipher)),
     }
   }
 
-  /// Both outputs close before the final turn (`TlsGraphStage.scala:771-789`). Until then the engine and plaintext ports
-  /// distinguish the wait for the peer, a pending flush and either half-close.
-  fn finish_phase(&self, engine: &EngineRecord, cipher_completed: bool) -> Phase {
+  /// A cancelled ciphertext output gets one turn to decide truncation. The plaintext output can
+  /// still be waiting for demand after that turn (`TlsGraphStage.scala:235-240,771-789,1226-1241`).
+  fn finish_phase(&self, engine: &EngineRecord, cipher: &ProbeRecord) -> Phase {
+    let plain_input_closed = self.graph.connection(PLAIN_INPUT).port_state().in_closed;
     let plain_closed = self.graph.connection(PLAIN_OUTPUT).port_state().in_closed;
-    if cipher_completed && plain_closed {
+    let cipher_cancelled =
+      self.graph.connection(CIPHER_OUTPUT).port_state().in_closed && !cipher.completed && !cipher.failed;
+    if plain_closed && (cipher.completed || (cipher_cancelled && engine.outbound_done)) {
       Phase::Completed
     } else if engine.outbound_done {
       Phase::AwaitingClose
+    } else if cipher_cancelled && self.ran_after_cipher_close && plain_input_closed {
+      Phase::Completed
+    } else if cipher_cancelled {
+      Phase::TransportOutputCancelled
     } else if engine.close_inbound_calls > 0 || (plain_closed && engine.close_outbound_calls > 0) {
       Phase::FlushingOutbound
     } else if plain_closed {
       Phase::InboundClosed
-    } else if self.graph.connection(PLAIN_INPUT).port_state().out_closed {
+    } else if engine.close_outbound_calls > 0 || self.ignored_plaintext_finish() {
       Phase::OutboundClosed
     } else {
       Phase::Bidirectional
     }
+  }
+
+  /// IgnoreComplete leaves the engine open. Only the stage queues turns in this graph, so a
+  /// depleted input with no turn left has already passed doOutbound (`TlsGraphStage.scala:398-408`).
+  fn ignored_plaintext_finish(&self) -> bool {
+    self.closing.ignore_complete()
+      && self.graph.connection(PLAIN_INPUT).port_state().out_closed
+      && self.graph.async_inputs().is_empty()
   }
 
   /// Whether the stage still waits for the peer.
@@ -1111,6 +1132,78 @@ fn end_of_the_transport_input_waits_for_held_records() {
     let seen = harness.seen();
     assert_eq!((seen.inbound_done, seen.truncation_reported, seen.stage_closed), (true, false, true), "{finish_first}");
   }
+}
+
+/// A held record keeps the input open while the plaintext completion waits for its turn
+/// (`TlsGraphStage.scala:398-408`, `io_tls_impl.qnt` actions userInFinish and closeOutboundOnUserFinish).
+#[test]
+fn held_record_keeps_the_stage_bidirectional_until_the_plaintext_finish_turn() {
+  for closing in CLOSINGS {
+    for (first, second) in [("UserInFinish", "TransportInFinish"), ("TransportInFinish", "UserInFinish")] {
+      let mut harness = Harness::established(closing);
+      harness.apply("HoldRecord");
+      harness.apply(first);
+      harness.apply(second);
+      assert_eq!(harness.seen().phase, Some(Phase::Bidirectional), "{closing:?}, {first} first");
+      harness.apply("CloseOutboundOnUserFinish");
+      let seen = harness.seen();
+      assert_eq!(seen.phase, Some(Phase::OutboundClosed), "{closing:?}, {first} first");
+      assert_eq!(seen.outbound_done, !closing.ignore_complete(), "{closing:?}");
+    }
+  }
+}
+
+/// The cancelled transport has its own turn before a pending truncation is delivered
+/// (`TlsGraphStage.scala:235-240,1226-1241`).
+#[test]
+fn cancelled_transport_after_input_finish_completes_on_the_next_turn() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.apply("HoldRecord");
+  harness.apply("TransportInFinish");
+  assert_eq!(harness.seen().phase, Some(Phase::Bidirectional));
+  harness.apply("TransportOutCancel");
+  assert_eq!(harness.seen().phase, Some(Phase::TransportOutputCancelled));
+  harness.apply("RunTransportOutputCancelled");
+  let seen = harness.seen();
+  assert_eq!((seen.phase, seen.truncation_reported, seen.stage_closed), (Some(Phase::Completed), false, false));
+  harness.plain.lock().expect("probe").hold = false;
+  harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("resume plaintext demand"));
+  harness.apply("DeliverTruncation");
+  assert!(harness.seen().truncation_reported);
+  harness.apply("CompleteStage");
+  assert!(harness.seen().stage_closed);
+}
+
+/// A cancelled plaintext output cannot stand in for completion of the cancellation turn.
+#[test]
+fn transport_cancel_during_the_drain_precedes_completion_even_with_both_outputs_closed() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.apply("UserPush");
+  harness.apply("UserOutCancel");
+  harness.apply("TransportInFinish");
+  assert_eq!(harness.seen().phase, Some(Phase::InboundClosed));
+  harness.apply("TransportOutCancel");
+  assert_eq!(harness.seen().phase, Some(Phase::TransportOutputCancelled));
+  harness.apply("RunTransportOutputCancelled");
+  assert_eq!(harness.seen().phase, Some(Phase::Completed));
+  harness.apply("CompleteStage");
+  assert!(harness.seen().stage_closed);
+}
+
+/// When cancellation follows the local close, transport finish ends the wait for the peer
+/// (`TlsGraphStage.scala:333-334,1234-1236`).
+#[test]
+fn transport_finish_ends_the_peer_wait_even_with_cancelled_transport_output() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.apply("UserInFinish");
+  harness.apply("CloseOutboundOnUserFinish");
+  harness.apply("FlushCloseNotify");
+  harness.apply("TransportOutCancel");
+  assert!(harness.waits_for_the_peer());
+  harness.apply("TransportInFinish");
+  assert_eq!(harness.seen().phase, Some(Phase::Completed));
+  harness.apply("CompleteStage");
+  assert!(harness.seen().stage_closed);
 }
 
 /// The wait reads records without demand of the plaintext output (`awaitingCloseReady`,
