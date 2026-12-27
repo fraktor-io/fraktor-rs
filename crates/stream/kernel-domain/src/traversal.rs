@@ -16,6 +16,8 @@
 
 //! Pure traversal materialized-value stack deltas and island slot tracking (#1888).
 
+mod bidi_atop_identity;
+mod bidi_atop_strategy;
 mod island_cursor;
 mod keep_kind;
 mod keep_plan;
@@ -27,6 +29,8 @@ mod wire_locality;
 #[path = "traversal_test.rs"]
 mod tests;
 
+pub use bidi_atop_identity::BidiAtopIdentity;
+pub use bidi_atop_strategy::BidiAtopStrategy;
 pub use island_cursor::IslandCursor;
 pub use keep_kind::KeepKind;
 pub use keep_plan::KeepPlan;

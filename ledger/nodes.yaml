@@ -30802,10 +30802,10 @@ nodes:
     module: stream-tests
     class: BidiFlowSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 5B-2（#1891）で 10 件中 9 件を移植。未移植は short circuit identity in atop（BidiFlowSpec.scala:135-146。atop の結果と元の BidiFlow の等しさを見る）で #1891 で追跡。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec']
     premise_flags: []
@@ -30814,13 +30814,14 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 9
-    passing: 9
+    ported: 10
+    passing: 10
     excluded: []
   rust:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/bidi_flow_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/BoundedSourceQueueSpec.scala
   name: stream-tests:BoundedSourceQueueSpec
   kind: test
@@ -30854,10 +30855,10 @@ nodes:
     module: stream-tests
     class: ByteStringParserSpec
     test_cases_approx: 5
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-1（#1900）で 5 件中 4 件を crates/stream/bundle/tests/byte_string_parser_spec.rs へ移植・緑化。残り 1 件（respect backpressure）は Source.repeat と throttle（#1893）に依存し、GAP-SFR-003 で追跡"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -30866,13 +30867,18 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 4
-    passing: 4
+    ported: 5
+    passing: 5
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/byte_string_parser_spec.rs
+    tests_not_counted:
+    - test: enforced_rate_fails_without_backpressure
+      kind: auxiliary
+      reason: "respect_backpressure の Enforcing の throttle が、下流の要求を無視したパーサーを検出できることを確かめる補助試験。ByteStringParserSpec.scala の原典5件には含まれない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/CancellationStrategySpec.scala
   name: stream-tests:CancellationStrategySpec
   kind: test

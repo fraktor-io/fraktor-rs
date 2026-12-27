@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt",
+  "source": "crates/stream/kernel/tests/bidi_atop_identity_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-bidi-atop-identity-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "bidi_atop_identity_mbt_test",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "bidi_atop_identity_replays_all_runs"
+}

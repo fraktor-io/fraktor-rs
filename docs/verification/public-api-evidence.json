@@ -5386,6 +5386,26 @@
     ],
     "scope": "MaybeSource promise resolution on value, downstream cancel, and abrupt stop, and HeadSink, HeadOptionSink, TakeLastSink, and NeverSink demand, retention bounds, and termination in GraphInterpreter."
   },
+  "stream-bidi-atop-identity": {
+    "lean": [
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#left_identity_keep_right_returns_right",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#right_identity_keep_left_returns_left",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#left_identity_keep_left_or_none_maps_right_to_not_used",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#right_identity_keep_right_or_none_maps_left_to_not_used",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#left_identity_other_combiner_maps_right",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#right_identity_other_combiner_maps_left",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#neither_identity_composes_both",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#identity_shortcut_never_composes_both",
+      "tools/lean/product/BidiAtopIdentity/Proofs.lean#every_strategy_materializes_to_the_combined_value"
+    ],
+    "mbt": [
+      "stream-bidi-atop-identity"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/bidi_atop_identity_contract.qnt#invariant"
+    ],
+    "scope": "Stacking a BidiFlow with BidiFlow::identity adds no stages, returns the other flow itself when its materialized value is kept, and materializes to the combined value for every combiner. An identity with attributes is an ordinary flow."
+  },
   "stream-bidi-coupled-runtime": {
     "mbt": [
       "stream-bidi-coupled-flow"

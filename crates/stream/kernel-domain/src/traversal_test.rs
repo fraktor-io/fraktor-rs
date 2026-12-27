@@ -14,7 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta, WireLocality};
+use super::{
+  BidiAtopIdentity, BidiAtopStrategy, IslandCursor, KeepKind, KeepPlan, MatOpKind, MatStackDelta, WireLocality,
+};
 
 #[test]
 fn materialize_and_not_used_each_push_one_value_and_reject_overflow() {
@@ -82,4 +84,22 @@ fn a_wire_requires_a_boundary_only_when_it_crosses_islands() {
   assert_eq!(WireLocality::classify(u32::MAX, u32::MAX), WireLocality::SameIslandFused);
   assert_eq!(WireLocality::classify(0, u32::MAX), WireLocality::CrossIslandBoundary);
   assert_eq!(WireLocality::classify(u32::MAX, 0), WireLocality::CrossIslandBoundary);
+}
+
+#[test]
+fn stacking_reuses_the_flow_beside_an_identity_for_every_combiner() {
+  use BidiAtopStrategy::*;
+  let table = [
+    (Some(KeepKind::Left), MapRightToNotUsed, ReturnLeft),
+    (Some(KeepKind::Right), ReturnRight, MapLeftToNotUsed),
+    (Some(KeepKind::None), MapRightToNotUsed, MapLeftToNotUsed),
+    (Some(KeepKind::Both), MapRightWithCombine, MapLeftWithCombine),
+    (None, MapRightWithCombine, MapLeftWithCombine),
+  ];
+  for (keep, beside_left_identity, beside_right_identity) in table {
+    assert_eq!(BidiAtopIdentity::decide(true, false, keep), beside_left_identity, "{keep:?}");
+    assert_eq!(BidiAtopIdentity::decide(true, true, keep), beside_left_identity, "{keep:?}");
+    assert_eq!(BidiAtopIdentity::decide(false, true, keep), beside_right_identity, "{keep:?}");
+    assert_eq!(BidiAtopIdentity::decide(false, false, keep), ComposeBoth, "{keep:?}");
+  }
 }

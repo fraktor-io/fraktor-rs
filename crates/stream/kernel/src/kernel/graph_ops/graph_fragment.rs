@@ -17,26 +17,63 @@
 //! Reusable typed graph fragment composed over [`PartialGraph`](super::PartialGraph).
 
 use alloc::string::String;
-use core::mem;
+use core::{any::Any, mem};
 
 use fraktor_stream_kernel_domain::graph_ops::GraphWiringError;
 
 use super::{GraphDsl, GraphStage, Mat, PartialGraph, StageRef};
-use crate::kernel::{attributes::Attributes, shape::Shape};
+use crate::kernel::{attributes::Attributes, shape::Shape, sync::Arc};
 
 #[cfg(test)]
 #[path = "graph_fragment_test.rs"]
 mod tests;
 
 /// A reusable graph blueprint with typed open ports `S` and deferred materialized value `M`.
+///
+/// Two fragments are equal when one is a clone of the other, as two references to one graph are in
+/// Pekko. A method that changes the fragment returns one that differs from it.
 pub struct GraphFragment<S, M> {
   attributes: Attributes,
   partial: Result<PartialGraph<S, M>, GraphWiringError>,
+  instance: Arc<()>,
+  /// Creates the materialized value of the identity flow. Only `BidiFlow::identity` sets it.
+  identity: Option<fn() -> M>,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
   fn clone(&self) -> Self {
-    Self { attributes: self.attributes.clone(), partial: self.partial.clone() }
+    Self {
+      attributes: self.attributes.clone(),
+      partial: self.partial.clone(),
+      instance: self.instance.clone(),
+      identity: self.identity,
+    }
+  }
+}
+
+impl<S, M> PartialEq for GraphFragment<S, M> {
+  /// `BidiFlow.identity` is a single graph in Pekko (`BidiFlow.scala:237-240`), so all identities are
+  /// equal.
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.instance, &other.instance) || (self.identity.is_some() && other.identity.is_some())
+  }
+}
+
+impl<S, M> Eq for GraphFragment<S, M> {}
+
+impl<S, M> GraphFragment<S, M> {
+  fn from_parts(attributes: Attributes, partial: Result<PartialGraph<S, M>, GraphWiringError>) -> Self {
+    Self { attributes, partial, instance: Arc::new(()), identity: None }
+  }
+
+  /// Marks this fragment as the identity flow, whose materialized value is `value()`.
+  pub(super) fn into_identity(self, value: fn() -> M) -> Self {
+    Self { identity: Some(value), ..self }
+  }
+
+  /// Returns what creates the materialized value of this fragment if it is the identity flow.
+  pub(super) const fn identity_value(&self) -> Option<fn() -> M> {
+    self.identity
   }
 }
 
@@ -50,20 +87,20 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>,
   ) -> Result<Self, GraphWiringError> {
     let partial = PartialGraph::create(block)?;
-    Ok(Self { attributes: Attributes::none(), partial: Ok(partial) })
+    Ok(Self::from_parts(Attributes::none(), Ok(partial)))
   }
 
   /// Runs `block` once to create a fragment, deferring any [`GraphWiringError`] until embedding.
   #[must_use]
   pub fn new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self {
-    Self { attributes: Attributes::none(), partial: PartialGraph::create(block) }
+    Self::from_parts(Attributes::none(), PartialGraph::create(block))
   }
 
   /// Wraps an already built [`PartialGraph`], adopting its outer attributes.
   #[must_use]
   pub fn from_partial(mut partial: PartialGraph<S, M>) -> Self {
     let attributes = mem::take(&mut partial.attributes);
-    Self { attributes, partial: Ok(partial) }
+    Self::from_parts(attributes, Ok(partial))
   }
 
   /// Wraps a single [`GraphStage`] blueprint, preserving its materialized value `G::Mat` and
@@ -115,16 +152,15 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
 
   /// Replaces this fragment's attributes.
   #[must_use]
-  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = attributes;
-    self
+  pub fn with_attributes(self, attributes: Attributes) -> Self {
+    Self::from_parts(attributes, self.partial)
   }
 
   /// Appends attributes to this fragment.
   #[must_use]
-  pub fn add_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = self.attributes.and(&attributes);
-    self
+  pub fn add_attributes(self, attributes: Attributes) -> Self {
+    let attributes = self.attributes.and(&attributes);
+    self.with_attributes(attributes)
   }
 
   /// Adds a name attribute.
@@ -147,12 +183,18 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     self,
     map: impl Fn(M) -> N + Send + Sync + 'static,
   ) -> GraphFragment<S, N> {
-    let Self { attributes, partial } = self;
-    GraphFragment { attributes, partial: partial.map(|graph| graph.map_materialized_value(map)) }
+    GraphFragment::from_parts(self.attributes, self.partial.map(|graph| graph.map_materialized_value(map)))
   }
 
   pub(crate) fn map_shape<T: Shape>(self, map: impl FnOnce(S) -> T) -> GraphFragment<T, M> {
-    let Self { attributes, partial } = self;
-    GraphFragment { attributes, partial: partial.map(|graph| graph.map_shape(map)) }
+    GraphFragment::from_parts(self.attributes, self.partial.map(|graph| graph.map_shape(map)))
+  }
+
+  /// Returns this same fragment if `GraphFragment<T, N>` is its type under other type parameters.
+  pub(super) fn same_as<T: Shape + 'static, N: 'static>(&self) -> Option<GraphFragment<T, N>>
+  where
+    S: 'static,
+  {
+    (self as &dyn Any).downcast_ref::<GraphFragment<T, N>>().cloned()
   }
 }

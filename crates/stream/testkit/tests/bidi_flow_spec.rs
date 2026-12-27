@@ -32,7 +32,7 @@ use fraktor_stream_kernel::kernel::{
   },
   shape::{BidiShape, FlowShape, Inlet, Outlet},
   stage::{CancellationStrategy, CreateContext, MaterializationEnv, StageLogic},
-  traversal::NotUsed,
+  traversal::{Keep, NotUsed},
 };
 use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
@@ -262,6 +262,19 @@ fn suitably_override_attribute_handling_methods() {
   );
 }
 
+#[test]
+fn short_circuit_identity_in_atop() {
+  let my_bidi = BidiFlow::from_flows(GraphFlow::from_fn(|x: i64| x + 1), GraphFlow::<Vec<u8>, Vec<u8>, _>::identity());
+  let identity = BidiFlow::<i64, i64, Vec<u8>, Vec<u8>, NotUsed>::identity();
+
+  assert!(my_bidi.clone().atop(identity.clone()) == my_bidi);
+  assert!(identity.clone().atop_mat(my_bidi.clone(), Keep::right) == my_bidi);
+
+  // optimized but not the same instance (because the materialized value of `my_bidi` is dropped)
+  assert!(identity.clone().atop(my_bidi.clone()) != my_bidi);
+  assert!(my_bidi.clone().atop_mat(identity, Keep::right) != my_bidi);
+}
+
 /// `verify` of the original: joins `atop` with an identity flow and checks elements and value.
 fn verify_atop<M: Debug + PartialEq + Send + 'static>(atop: BidiFlow<i64, i64, i64, i64, M>, expected: M) {
   assert_eq!(run(atop.join(GraphFlow::identity()), vec![1, 2]), (vec![3, 4], expected));
@@ -280,13 +293,13 @@ fn semi_shortcuted_atop_with_identity_still_works() {
     .map_materialized_value(|NotUsed| "bidi-matval");
   let identity = BidiFlow::<i64, i64, i64, i64, NotUsed>::identity();
 
-  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |left, _| left), NotUsed);
-  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, _| NotUsed), NotUsed);
-  verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, right| right), "bidi-matval");
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), Keep::left), NotUsed);
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), Keep::none), NotUsed);
+  verify_atop(identity.clone().atop_mat(my_bidi.clone(), Keep::right), "bidi-matval");
   verify_atop(identity.clone().atop_mat(my_bidi.clone(), |_, m| m), "bidi-matval");
 
-  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |left, _| left), "bidi-matval");
-  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |_, _| NotUsed), NotUsed);
-  verify_atop(my_bidi.clone().atop_mat(identity.clone(), |_, right| right), NotUsed);
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), Keep::left), "bidi-matval");
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), Keep::none), NotUsed);
+  verify_atop(my_bidi.clone().atop_mat(identity.clone(), Keep::right), NotUsed);
   verify_atop(my_bidi.atop_mat(identity, |m, _| m), "bidi-matval");
 }
