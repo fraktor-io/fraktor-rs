@@ -1,0 +1,29 @@
+category: Temporary
+topic: Remote daemon without a provider
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:73-283'
+current_behavior: >-
+  Pekko's RemoteActorRefProvider creates the daemon at `/remote`, creates the
+  children for it, and lets it subscribe to the `AddressTerminatedTopic`.
+  RemoteSystemDaemon has the behavior of the daemon, but no provider starts it.
+  Its reference is the function reference `/system/remote`, while the paths of
+  its children begin with `/remote`, so a selection of `/remote` from the root
+  does not reach it. A RemoteDaemonHost creates the children and watches the
+  supervisors, and only tests implement it.
+  The daemon does not subscribe to a topic. Its owner calls
+  `address_terminated` for an address that is gone.
+  Pekko holds the `terminating` switch while it creates a child, so a
+  TerminationHook of another thread waits for the creation
+  (`RemoteDaemon.scala:224-228, 256-271`). Here no lock is held while the host
+  or an actor is called. The daemon counts the open creations instead. A hook
+  that arrives during one returns at once, the new child is stopped as soon as
+  it is in the table, and TerminationHookDone follows when the creation is over
+  and no child is left. For the same reason one thread sends the watches, stops
+  and answers of all threads, in the order in which the table changed, so a
+  message can return before its own ones are sent.
+issue: '#453'
+resolution_plan: >-
+  Put the daemon at `/remote` when the remote provider is written, let the
+  provider create the children and send the system messages of the watches, and
+  subscribe the daemon to the `AddressTerminatedTopic` with it. Decide there
+  whether the switch is held during a creation as in Pekko.
+status: open

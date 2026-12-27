@@ -35,6 +35,7 @@ pub mod instrument;
 pub mod large_message;
 pub mod quarantine;
 pub mod queue_distribution;
+pub mod remote_daemon;
 pub mod remote_deployer;
 pub mod remote_deployment_watcher;
 pub mod remote_watcher;

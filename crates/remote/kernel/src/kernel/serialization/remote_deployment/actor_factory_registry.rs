@@ -142,7 +142,7 @@ impl ActorFactoryRegistry {
       return Err(RemoteDeploymentError::NotRegistered { class_name: String::from(class_name) });
     };
     match (registration.factory)(&args) {
-      | Some(props) => Ok(RemoteProps::new(String::from(class_name), args, props)),
+      | Some(props) => Ok(RemoteProps::new(String::from(class_name), registration.canonical_name.clone(), args, props)),
       | None => {
         Err(RemoteDeploymentError::UnsuitableArguments { class_name: String::from(class_name), count: args.len() })
       },

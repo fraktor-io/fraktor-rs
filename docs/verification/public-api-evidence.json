@@ -4147,6 +4147,27 @@
     ],
     "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and Terminated for every watcher of an unreachable node."
   },
+  "remote-system-daemon": {
+    "lean": [
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#admit_refines",
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#creates_iff_nothing_refuses",
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#hook_done_iff",
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#hook_waits_for_an_open_creation",
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#same_child_iff_path_names_it",
+      "tools/lean/product/RemoteSystemDaemon/Proofs.lean#watched_iff_children"
+    ],
+    "mbt": [
+      "remote-system-daemon"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt#watchesSupervisorsOfItsChildren",
+      "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt#untrustedDeploysNothing",
+      "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt#deploysListedClassesOnly",
+      "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt#terminatingStopsEveryChild",
+      "crates/remote/kernel/specs/interface/remote_system_daemon_contract.qnt#hookDoneWithoutChildren"
+    ],
+    "scope": "The remote daemon of a real actor system: which deployments it refuses and in which order, which children a selection finds, when it watches a supervisor on another node, and when its termination hook is done (#453)."
+  },
   "remote-system-message-domain": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#seq_no_next_strictly_monotonic",
