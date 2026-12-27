@@ -287,6 +287,8 @@ pub(super) const SUITES: &[Suite] = &[
       "termination_callback_end_replay_test",
       "--test",
       "log_stack_trace_mbt_test",
+      "--test",
+      "run_failure_types_mbt_test",
     ],
     filter: None,
   },

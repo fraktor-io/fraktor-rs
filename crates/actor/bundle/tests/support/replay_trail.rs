@@ -20,7 +20,6 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use quint_connect::runner::{Config, RunConfig};
 use serde::{Deserialize, Deserializer};
 
 /// The state that a model and the system are compared by.
@@ -114,23 +113,4 @@ impl<S: Fields> PartialEq for Compared<S> {
     }
     true
   }
-}
-
-/// Random walks of the module `main` of `spec` that take the steps of the action
-/// `step`.
-pub fn walks(
-  (spec, main, seed): (&str, &str, &str),
-  step: &str,
-  (samples, steps): (usize, usize),
-) -> Config<RunConfig> {
-  let gen_config = RunConfig {
-    spec: spec.to_string(),
-    main: Some(main.to_string()),
-    init: None,
-    step: Some(step.to_string()),
-    max_samples: Some(samples),
-    max_steps: Some(steps),
-    seed: seed.to_string(),
-  };
-  Config { test_name: format!("{main}::{step}"), gen_config }
 }

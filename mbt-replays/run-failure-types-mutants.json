@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/run_failure_types_contract.qnt",
+  "source": "crates/actor/bundle/tests/run_failure_types_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "run_failure_types_mbt_test",
+  "test": "run_failures_reject_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
