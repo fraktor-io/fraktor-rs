@@ -29,6 +29,7 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use fraktor_actor as _;
@@ -39,7 +40,7 @@ use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use serde::Deserialize;
 
-const CAPACITY: usize = 2;
+const CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 
 type Backing = VecDeque<Tagged<Arc<i64>>>;
 type Queue = BoundedBlockingQueue<Arc<i64>, Backing>;
@@ -63,7 +64,8 @@ struct World {
 impl World {
   fn new() -> Self {
     let queue: Queue =
-      BoundedBlockingQueue::new(CAPACITY, Some(VecDeque::new()), &SpinLockFactory, &CondvarQueueConditionFactory)
+      BoundedBlockingQueue::new(CAPACITY, VecDeque::new(), &SpinLockFactory, &CondvarQueueConditionFactory)
+        .expect("a new backing queue is empty")
         .with_identity(Arc::ptr_eq);
     Self { queue: Box::leak(Box::new(queue)), iterator: None, objects: Vec::new(), taken: Vec::new() }
   }
@@ -80,7 +82,7 @@ impl World {
       | "putNew" => {
         let number = i64::try_from(self.objects.len()).expect("a few objects");
         let object = self.new_object(number);
-        self.queue.put(object);
+        self.queue.put(object).expect("the queue has room");
       },
       | "iterateHead" => {
         let mut iterator = self.queue.iterator();
@@ -90,12 +92,12 @@ impl World {
       | "pollHead" => self.taken.push(self.queue.poll().expect("the head")),
       | "reinsertTaken" => {
         let object = self.taken.pop().expect("an object taken out");
-        self.queue.put(object);
+        self.queue.put(object).expect("the queue has room");
       },
       | "putEqualCopy" => {
         let value = **self.taken.last().expect("an object taken out");
         let object = self.new_object(value);
-        self.queue.put(object);
+        self.queue.put(object).expect("the queue has room");
       },
       | "iteratorRemove" => {
         self.iterator.as_mut().expect("an iterator").remove().expect("next returned an element");

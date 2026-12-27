@@ -19,16 +19,22 @@
 
 mod backing_queue;
 mod blocking_queue;
+mod bounded_blocking_queue_error;
 mod drain_target;
 mod priority_backing_queue;
+mod queue_drain_error;
 mod queue_iterator_error;
+mod queue_offer_error;
 mod snapshot_iterator;
 mod tagged;
 
 pub use backing_queue::BackingQueue;
 pub use blocking_queue::BoundedBlockingQueue;
+pub use bounded_blocking_queue_error::BoundedBlockingQueueError;
 pub use drain_target::DrainTarget;
 pub use priority_backing_queue::PriorityBackingQueue;
+pub use queue_drain_error::QueueDrainError;
 pub use queue_iterator_error::QueueIteratorError;
+pub use queue_offer_error::QueueOfferError;
 pub use snapshot_iterator::BoundedBlockingQueueIterator;
 pub use tagged::Tagged;

@@ -25,7 +25,7 @@ use std::{
   sync::Arc,
 };
 
-use fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList;
+use fraktor_actor_kernel::kernel::collections::frequency_list::{FrequencyList, FrequencyListError};
 use fraktor_actor_port::Clock;
 use itf::from_str;
 use serde::Deserialize;
@@ -98,24 +98,13 @@ impl Driver {
   }
 
   fn apply(&mut self, operation: Operation) -> Observation {
-    if !self.track_recency && operation.requires_clock() {
-      return match catch_unwind(AssertUnwindSafe(|| self.execute(operation))) {
-        | Ok(removed) => self.observe(removed, false),
-        | Err(error) => {
-          let message =
-            error.downcast_ref::<&str>().copied().or_else(|| error.downcast_ref::<String>().map(String::as_str));
-          if message != Some("overall recency is not enabled") {
-            resume_unwind(error);
-          }
-          self.observe(Vec::new(), true)
-        },
-      };
+    match self.execute(operation) {
+      | Ok(removed) => self.observe(removed, false),
+      | Err(FrequencyListError::OverallRecencyNotEnabled) => self.observe(Vec::new(), true),
     }
-    let removed = self.execute(operation);
-    self.observe(removed, false)
   }
 
-  fn execute(&mut self, operation: Operation) -> Vec<Key> {
+  fn execute(&mut self, operation: Operation) -> Result<Vec<Key>, FrequencyListError> {
     match operation {
       | Operation::Tick(amount) => {
         self.clock.0.fetch_add(amount, Ordering::Relaxed);
@@ -126,10 +115,10 @@ impl Driver {
       | Operation::Remove(key) => {
         self.list.remove(key);
       },
-      | Operation::Least(n, None) => return self.list.remove_least_frequent(n),
-      | Operation::Least(n, Some(skip)) => return self.list.remove_least_frequent_skipping(n, &skip),
-      | Operation::Most(n, None) => return self.list.remove_most_frequent(n),
-      | Operation::Most(n, Some(skip)) => return self.list.remove_most_frequent_skipping(n, &skip),
+      | Operation::Least(n, None) => return Ok(self.list.remove_least_frequent(n)),
+      | Operation::Least(n, Some(skip)) => return Ok(self.list.remove_least_frequent_skipping(n, &skip)),
+      | Operation::Most(n, None) => return Ok(self.list.remove_most_frequent(n)),
+      | Operation::Most(n, Some(skip)) => return Ok(self.list.remove_most_frequent_skipping(n, &skip)),
       | Operation::Oldest(n) => return self.list.remove_overall_least_recent(n),
       | Operation::Newest(n) => return self.list.remove_overall_most_recent(n),
       | Operation::Outside(window) => {
@@ -137,7 +126,7 @@ impl Driver {
       },
       | Operation::Within(window) => return self.list.remove_overall_most_recent_within(Duration::from_secs(window)),
     }
-    Vec::new()
+    Ok(Vec::new())
   }
 
   fn observe(&self, removed: Vec<Key>, unsupported: bool) -> Observation {

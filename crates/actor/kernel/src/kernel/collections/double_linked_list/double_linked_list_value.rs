@@ -19,7 +19,6 @@
 #![cfg_attr(not(test), deny(clippy::expect_used))]
 
 use alloc::vec::Vec;
-use core::ops::{Index, IndexMut};
 
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::{AtomicU64, Ordering};
@@ -27,7 +26,7 @@ use portable_atomic::{AtomicU64, Ordering};
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
 
-use super::NodeId;
+use super::{DoubleLinkedListError, NodeId};
 
 #[cfg(test)]
 #[path = "double_linked_list_value_test.rs"]
@@ -51,8 +50,7 @@ static NEXT_LIST: IdAllocator = IdAllocator::new(0);
 /// that matches that one to one, so the port owns its values and keeps the
 /// links itself. Inserting a value returns the [`NodeId`] of its node, and the
 /// operations that take or return a node in Pekko take or return that id.
-/// [`get`](Self::get), [`get_mut`](Self::get_mut) and indexing reach a node's
-/// value, and [`get_previous`](Self::get_previous) and
+/// [`get`](Self::get) and [`get_mut`](Self::get_mut) reach a node's value, and [`get_previous`](Self::get_previous) and
 /// [`get_next`](Self::get_next) stand for the link getters Pekko is built with.
 ///
 /// The operations that may insert a new node take a closure that makes its
@@ -64,9 +62,9 @@ static NEXT_LIST: IdAllocator = IdAllocator::new(0);
 /// again; here the caller inserts the returned value again and gets a new id.
 ///
 /// An id names a node of the list that returned it. The operations that take an
-/// id panic when it does not name a node in this list (it was removed, or it
-/// came from another list), where Pekko's list would follow the stale links of
-/// the node it was given. Nodes live in a generational arena indexed by slot,
+/// id return [`DoubleLinkedListError::NodeNotInList`] when it does not name a
+/// node in this list (it was removed, or it came from another list), where
+/// Pekko's list would follow the stale links of the node it was given. Nodes live in a generational arena indexed by slot,
 /// so reaching a node takes constant time.
 ///
 /// A list numbers its nodes from zero and never reuses a number. An insertion
@@ -235,22 +233,24 @@ impl<A> DoubleLinkedList<A> {
 
   /// Returns the node before `node`, if any.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
-  #[must_use]
-  pub fn get_previous(&self, node: NodeId) -> Option<NodeId> {
-    self.require_node(node).previous.and_then(|slot| self.arena.slot_id(slot))
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
+  pub fn get_previous(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
+    let entry = self.arena.get(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
+    Ok(entry.previous.and_then(|slot| self.arena.slot_id(slot)))
   }
 
   /// Returns the node after `node`, if any.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
-  #[must_use]
-  pub fn get_next(&self, node: NodeId) -> Option<NodeId> {
-    self.require_node(node).next.and_then(|slot| self.arena.slot_id(slot))
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
+  pub fn get_next(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError> {
+    let entry = self.arena.get(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
+    Ok(entry.next.and_then(|slot| self.arena.slot_id(slot)))
   }
 
   /// Inserts `value` at the front and returns its node.
@@ -271,54 +271,51 @@ impl<A> DoubleLinkedList<A> {
 
   /// Takes `node` out of the list and returns its value.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
-  pub fn remove(&mut self, node: NodeId) -> A {
-    let Some(removed) = self.arena.take(node) else {
-      panic!("the node is in this list");
-    };
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
+  pub fn remove(&mut self, node: NodeId) -> Result<A, DoubleLinkedListError> {
+    let removed = self.arena.take(node).ok_or(DoubleLinkedListError::NodeNotInList)?;
     self.detach_neighbors(removed.previous, removed.next);
     if self.is_empty() {
       self.arena.release_all();
     }
-    removed.value
+    Ok(removed.value)
   }
 
   /// Moves `node` to the front and returns it. A node already at the front
   /// stays where it is.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
-  pub fn move_to_front(&mut self, node: NodeId) -> NodeId {
-    if self.first == Some(node) {
-      node
-    } else {
-      let slot = self.require_slot(node);
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
+  pub fn move_to_front(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
+    if self.first != Some(node) {
+      let slot = self.require_slot(node)?;
       self.unlink(slot);
       let next = self.first.and_then(|first| self.arena.locate(first));
       self.insert_before(slot, next);
-      node
     }
+    Ok(node)
   }
 
   /// Moves `node` to the back and returns it. A node already at the back stays
   /// where it is.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
-  pub fn move_to_back(&mut self, node: NodeId) -> NodeId {
-    if self.last == Some(node) {
-      node
-    } else {
-      let slot = self.require_slot(node);
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
+  pub fn move_to_back(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError> {
+    if self.last != Some(node) {
+      let slot = self.require_slot(node)?;
       self.unlink(slot);
       let previous = self.last.and_then(|last| self.arena.locate(last));
       self.insert_after(previous, slot);
-      node
     }
+    Ok(node)
   }
 
   /// Returns the first node when its value passes `check`, and otherwise
@@ -343,70 +340,74 @@ impl<A> DoubleLinkedList<A> {
   /// inserts the value `new_value` makes right after `node` and returns its
   /// node.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
   pub fn get_next_or_else_insert(
     &mut self,
     node: NodeId,
     check: impl FnOnce(&A) -> bool,
     new_value: impl FnOnce() -> A,
-  ) -> NodeId {
-    let slot = self.require_slot(node);
-    self.get_next_or_else_insert_slot(slot, check, new_value)
+  ) -> Result<NodeId, DoubleLinkedListError> {
+    let slot = self.require_slot(node)?;
+    Ok(self.get_next_or_else_insert_slot(slot, check, new_value))
   }
 
   /// Returns the node before `node` when its value passes `check`, and
   /// otherwise inserts the value `new_value` makes right before `node` and
   /// returns its node.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
   pub fn get_previous_or_else_insert(
     &mut self,
     node: NodeId,
     check: impl FnOnce(&A) -> bool,
     new_value: impl FnOnce() -> A,
-  ) -> NodeId {
-    let slot = self.require_slot(node);
-    self.get_previous_or_else_insert_slot(slot, check, new_value)
+  ) -> Result<NodeId, DoubleLinkedListError> {
+    let slot = self.require_slot(node)?;
+    Ok(self.get_previous_or_else_insert_slot(slot, check, new_value))
   }
 
   /// Walks forward from `node` while the next value passes `is_before`, then
   /// does [`get_next_or_else_insert`](Self::get_next_or_else_insert) from the
   /// node it stopped at.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
   pub fn find_next_or_else_insert(
     &mut self,
     node: NodeId,
     is_before: impl FnMut(&A) -> bool,
     check: impl FnOnce(&A) -> bool,
     new_value: impl FnOnce() -> A,
-  ) -> NodeId {
-    let start = self.shift_while(node, |entry| entry.next, is_before);
-    self.get_next_or_else_insert_slot(start, check, new_value)
+  ) -> Result<NodeId, DoubleLinkedListError> {
+    let start = self.shift_while(node, |entry| entry.next, is_before)?;
+    Ok(self.get_next_or_else_insert_slot(start, check, new_value))
   }
 
   /// Walks backward from `node` while the previous value passes `is_after`,
   /// then does [`get_previous_or_else_insert`](Self::get_previous_or_else_insert)
   /// from the node it stopped at.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `node` is not in this list.
+  /// Returns [`DoubleLinkedListError::NodeNotInList`] when `node` is not in
+  /// this list.
   pub fn find_previous_or_else_insert(
     &mut self,
     node: NodeId,
     is_after: impl FnMut(&A) -> bool,
     check: impl FnOnce(&A) -> bool,
     new_value: impl FnOnce() -> A,
-  ) -> NodeId {
-    let start = self.shift_while(node, |entry| entry.previous, is_after);
-    self.get_previous_or_else_insert_slot(start, check, new_value)
+  ) -> Result<NodeId, DoubleLinkedListError> {
+    let start = self.shift_while(node, |entry| entry.previous, is_after)?;
+    Ok(self.get_previous_or_else_insert_slot(start, check, new_value))
   }
 
   /// Iterates the nodes from the first to the last.
@@ -425,25 +426,8 @@ impl<A> DoubleLinkedList<A> {
     .filter_map(|slot| self.arena.slot_id(slot))
   }
 
-  fn require_slot(&self, node: NodeId) -> SlotIndex {
-    let Some(slot) = self.arena.locate(node) else {
-      panic!("the node is in this list");
-    };
-    slot
-  }
-
-  fn require_node(&self, node: NodeId) -> &Node<A> {
-    let Some(entry) = self.arena.get(node) else {
-      panic!("the node is in this list");
-    };
-    entry
-  }
-
-  fn require_node_mut(&mut self, node: NodeId) -> &mut Node<A> {
-    let Some(entry) = self.arena.get_mut(node) else {
-      panic!("the node is in this list");
-    };
-    entry
+  fn require_slot(&self, node: NodeId) -> Result<SlotIndex, DoubleLinkedListError> {
+    self.arena.locate(node).ok_or(DoubleLinkedListError::NodeNotInList)
   }
 
   fn get_next_or_else_insert_slot(
@@ -550,8 +534,8 @@ impl<A> DoubleLinkedList<A> {
     start: NodeId,
     shift: impl Fn(&Node<A>) -> Option<SlotIndex>,
     mut check: impl FnMut(&A) -> bool,
-  ) -> SlotIndex {
-    let mut current = self.require_slot(start);
+  ) -> Result<SlotIndex, DoubleLinkedListError> {
+    let mut current = self.require_slot(start)?;
     while let Some(peek) = self.arena.slot(current).and_then(&shift) {
       let Some(peek_entry) = self.arena.slot(peek) else {
         break;
@@ -561,36 +545,12 @@ impl<A> DoubleLinkedList<A> {
       }
       current = peek;
     }
-    current
+    Ok(current)
   }
 }
 
 impl<A> Default for DoubleLinkedList<A> {
   fn default() -> Self {
     Self::new()
-  }
-}
-
-impl<A> Index<NodeId> for DoubleLinkedList<A> {
-  type Output = A;
-
-  /// Returns the value of `node`.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `node` is not in this list.
-  fn index(&self, node: NodeId) -> &A {
-    &self.require_node(node).value
-  }
-}
-
-impl<A> IndexMut<NodeId> for DoubleLinkedList<A> {
-  /// Returns the value of `node` mutably.
-  ///
-  /// # Panics
-  ///
-  /// Panics when `node` is not in this list.
-  fn index_mut(&mut self, node: NodeId) -> &mut A {
-    &mut self.require_node_mut(node).value
   }
 }

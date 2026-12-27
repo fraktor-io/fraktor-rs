@@ -26,9 +26,12 @@ use alloc::{collections::VecDeque, vec::Vec};
 /// that `BoundedBlockingQueue` calls. As in Java, `is_empty` asks `size`
 /// unless a queue gives it its own body.
 pub trait BackingQueue<E> {
-  /// Adds `element` at the tail, and returns whether it did
-  /// (`Queue.offer`).
-  fn offer(&mut self, element: E) -> bool;
+  /// Adds `element` at the tail (`Queue.offer`, whose `false` this `Err` is).
+  ///
+  /// # Errors
+  ///
+  /// Returns `element` when the queue refuses it.
+  fn offer(&mut self, element: E) -> Result<(), E>;
 
   /// Takes the head, or `None` when the queue is empty (`Queue.poll`).
   fn poll(&mut self) -> Option<E>;
@@ -83,9 +86,9 @@ pub trait BackingQueue<E> {
 }
 
 impl<E> BackingQueue<E> for VecDeque<E> {
-  fn offer(&mut self, element: E) -> bool {
+  fn offer(&mut self, element: E) -> Result<(), E> {
     self.push_back(element);
-    true
+    Ok(())
   }
 
   fn poll(&mut self) -> Option<E> {

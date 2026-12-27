@@ -23,6 +23,7 @@
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::num::NonZeroUsize;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::{mpsc, Arc};
 use std::thread;
@@ -38,7 +39,9 @@ use core::ptr;
 type Queue<E> = BoundedBlockingQueue<E, VecDeque<Tagged<E>>>;
 
 fn queue<E>(capacity: usize) -> Queue<E> {
-  BoundedBlockingQueue::new(capacity, Some(VecDeque::new()), &SpinLockFactory, &CondvarQueueConditionFactory)
+  let capacity = NonZeroUsize::new(capacity).expect("a positive capacity");
+  BoundedBlockingQueue::new(capacity, VecDeque::new(), &SpinLockFactory, &CondvarQueueConditionFactory)
+    .expect("a new backing queue is empty")
 }
 
 // A drain target that reads the size of the queue it drains.
@@ -49,9 +52,10 @@ struct SizeReadingTarget<'a> {
 }
 
 impl DrainTarget<&'static str> for SizeReadingTarget<'_> {
-  fn add(&mut self, element: &'static str) {
+  fn add(&mut self, element: &'static str) -> Result<(), &'static str> {
     self.sizes.push(self.source.len());
     self.items.push(element);
+    Ok(())
   }
 
   fn storage_address(&self) -> *const () {
@@ -63,10 +67,10 @@ impl DrainTarget<&'static str> for SizeReadingTarget<'_> {
 fn a_drain_target_reads_the_queue_it_drains() {
   let source = queue(3);
   for element in ["a", "b", "c"] {
-    source.put(element);
+    source.put(element).expect("the queue has room");
   }
   let mut target = SizeReadingTarget { source: &source, sizes: Vec::new(), items: Vec::new() };
-  assert_eq!(source.drain_to(Some(&mut target)), 3);
+  assert_eq!(source.drain_to(&mut target), Ok(3));
   assert_eq!(target.sizes, [2, 1, 0]);
   assert_eq!(target.items, ["a", "b", "c"]);
 }
@@ -78,11 +82,12 @@ struct RefillingTarget<'a> {
 }
 
 impl DrainTarget<&'static str> for RefillingTarget<'_> {
-  fn add(&mut self, element: &'static str) {
+  fn add(&mut self, element: &'static str) -> Result<(), &'static str> {
     if element == "a" {
       assert_eq!(self.source.offer("z"), Ok(()));
     }
     self.items.push(element);
+    Ok(())
   }
 
   fn storage_address(&self) -> *const () {
@@ -93,10 +98,10 @@ impl DrainTarget<&'static str> for RefillingTarget<'_> {
 #[test]
 fn a_drain_target_offers_to_the_queue_it_drains() {
   let source = queue(3);
-  source.put("a");
-  source.put("b");
+  source.put("a").expect("the queue has room");
+  source.put("b").expect("the queue has room");
   let mut target = RefillingTarget { source: &source, items: Vec::new() };
-  assert_eq!(source.drain_to(Some(&mut target)), 3);
+  assert_eq!(source.drain_to(&mut target), Ok(3));
   assert_eq!(target.items, ["a", "b", "z"]);
 }
 
@@ -109,10 +114,11 @@ struct HeldTarget {
 }
 
 impl DrainTarget<&'static str> for HeldTarget {
-  fn add(&mut self, element: &'static str) {
+  fn add(&mut self, element: &'static str) -> Result<(), &'static str> {
     self.entered.send(()).ok();
     self.go_on.recv_timeout(TestTimeFactor::from_env().dilated(PATIENCE)).expect("the test lets the drain go on");
     self.items.push(element);
+    Ok(())
   }
 
   fn storage_address(&self) -> *const () {
@@ -127,14 +133,14 @@ const WINDOW: Duration = Duration::from_millis(100);
 #[test]
 fn another_thread_waits_for_a_drain_to_end() {
   let source = Arc::new(queue(2));
-  source.put("a");
-  source.put("b");
+  source.put("a").expect("the queue has room");
+  source.put("b").expect("the queue has room");
   let (entered, started) = mpsc::channel();
   let (go_on_tx, go_on) = mpsc::channel();
   let draining = Arc::clone(&source);
   let drainer = thread::spawn(move || {
     let mut target = HeldTarget { entered, go_on, items: Vec::new() };
-    draining.drain_to(Some(&mut target))
+    draining.drain_to(&mut target)
   });
   started.recv_timeout(TestTimeFactor::from_env().dilated(PATIENCE)).expect("the drain is inside its first add");
   let (size_tx, size_rx) = mpsc::channel();
@@ -148,7 +154,7 @@ fn another_thread_waits_for_a_drain_to_end() {
   started.recv_timeout(TestTimeFactor::from_env().dilated(PATIENCE)).expect("the drain is inside its second add");
   assert!(size_rx.recv_timeout(TestTimeFactor::from_env().dilated(WINDOW)).is_err(), "the size read still waits");
   go_on_tx.send(()).expect("the drain goes on");
-  assert_eq!(drainer.join().expect("the drain"), 2);
+  assert_eq!(drainer.join().expect("the drain"), Ok(2));
   assert_eq!(
     size_rx.recv_timeout(TestTimeFactor::from_env().dilated(PATIENCE)).expect("the size read ends after the drain"),
     0
@@ -192,7 +198,7 @@ impl PartialEq for Probe {
 #[test]
 fn a_read_from_inside_an_element_equality_succeeds() {
   let watched = Arc::new(queue(2));
-  watched.put(Probe { value: 1, mutate: false });
+  watched.put(Probe { value: 1, mutate: false }).expect("the queue has room");
   WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
   assert!(watched.contains(&Probe { value: 1, mutate: false }));
   assert!(watched.contains_all(&[Probe { value: 1, mutate: false }]));
@@ -200,11 +206,11 @@ fn a_read_from_inside_an_element_equality_succeeds() {
   assert!(watched.remove(&Probe { value: 1, mutate: false }));
   assert!(watched.is_empty());
 
-  watched.put(Probe { value: 1, mutate: false });
+  watched.put(Probe { value: 1, mutate: false }).expect("the queue has room");
   assert!(watched.remove_all(&[Probe { value: 1, mutate: false }]));
   assert!(watched.is_empty());
 
-  watched.put(Probe { value: 1, mutate: false });
+  watched.put(Probe { value: 1, mutate: false }).expect("the queue has room");
   assert!(watched.retain_all(&[Probe { value: 2, mutate: false }]));
   WATCHED.with(|slot| *slot.borrow_mut() = None);
   assert!(watched.is_empty());
@@ -217,7 +223,7 @@ fn a_read_from_inside_an_element_equality_succeeds() {
 #[test]
 fn a_mutating_call_from_inside_an_element_equality_panics() {
   let watched = Arc::new(queue(2));
-  watched.put(Probe { value: 1, mutate: false });
+  watched.put(Probe { value: 1, mutate: false }).expect("the queue has room");
   WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
   let inside = panic::catch_unwind(AssertUnwindSafe(|| watched.contains(&Probe { value: 1, mutate: true })));
   WATCHED.with(|slot| *slot.borrow_mut() = None);
@@ -248,7 +254,9 @@ impl PartialEq for BlockingProbe {
       BLOCKING_WATCHED.with(|watched| {
         if let Some(queue) = watched.borrow().as_ref() {
           match write {
-            | BlockingWrite::Put => queue.put(BlockingProbe { value: 99, write: None }),
+            | BlockingWrite::Put => {
+              let _ = queue.put(BlockingProbe { value: 99, write: None });
+            },
             | BlockingWrite::OfferTimeout => {
               let _ = queue.offer_timeout(
                 BlockingProbe { value: 99, write: None },
@@ -267,7 +275,7 @@ impl PartialEq for BlockingProbe {
 fn a_blocking_write_from_inside_an_element_equality_on_a_full_queue_panics_without_deadlocking() {
   for write in [BlockingWrite::Put, BlockingWrite::OfferTimeout] {
     let watched = Arc::new(queue(1));
-    watched.put(BlockingProbe { value: 1, write: None });
+    watched.put(BlockingProbe { value: 1, write: None }).expect("the queue has room");
     BLOCKING_WATCHED.with(|slot| *slot.borrow_mut() = Some(Arc::clone(&watched)));
     let inside =
       panic::catch_unwind(AssertUnwindSafe(|| watched.contains(&BlockingProbe { value: 1, write: Some(write) })));
@@ -275,7 +283,7 @@ fn a_blocking_write_from_inside_an_element_equality_on_a_full_queue_panics_witho
     assert!(inside.is_err(), "{write:?} from inside equality on a full queue must panic instead of suspending");
     assert_eq!(watched.len(), 1, "{write:?}: queue remains intact after panic");
     assert_eq!(watched.poll().map(|item| item.value), Some(1), "{write:?}: queue remains usable after panic");
-    watched.put(BlockingProbe { value: 2, write: None });
+    watched.put(BlockingProbe { value: 2, write: None }).expect("the queue has room");
     assert_eq!(watched.len(), 1, "{write:?}: queue accepts new elements after recovery");
   }
 }
@@ -286,11 +294,11 @@ fn a_blocking_write_from_inside_an_element_equality_on_a_full_queue_panics_witho
 #[test]
 fn iterator_remove_takes_out_the_element_it_returned_and_not_an_equal_one() {
   let source = queue(2);
-  source.put(String::from("a"));
+  source.put(String::from("a")).expect("the queue has room");
   let mut iterator = source.iterator();
   assert_eq!(iterator.next().as_deref(), Some("a"));
   assert_eq!(source.poll().as_deref(), Some("a"));
-  source.put(String::from("a"));
+  source.put(String::from("a")).expect("the queue has room");
   iterator.remove().expect("next returned an element");
   assert_eq!(source.to_vec(), [String::from("a")], "the equal element put in later is not the one returned");
 }
@@ -299,7 +307,7 @@ fn iterator_remove_takes_out_the_element_it_returned_and_not_an_equal_one() {
 fn iterator_remove_takes_out_the_element_it_returned_while_the_queue_holds_it() {
   let source = queue(3);
   for element in ["a", "b", "a"] {
-    source.put(String::from(element));
+    source.put(String::from(element)).expect("the queue has room");
   }
   let mut iterator = source.iterator();
   assert_eq!(iterator.next().as_deref(), Some("a"));
@@ -317,11 +325,11 @@ fn iterator_remove_takes_out_the_element_it_returned_while_the_queue_holds_it() 
 fn iterator_remove_with_identity_takes_out_the_same_object_put_in_again() {
   let source = queue::<Arc<String>>(2).with_identity(Arc::ptr_eq);
   let object = Arc::new(String::from("a"));
-  source.put(Arc::clone(&object));
+  source.put(Arc::clone(&object)).expect("the queue has room");
   let mut iterator = source.iterator();
   assert!(Arc::ptr_eq(&iterator.next().expect("the object"), &object));
   let taken = source.poll().expect("the object");
-  source.put(taken);
+  source.put(taken).expect("the queue has room");
   iterator.remove().expect("next returned an element");
   assert!(source.is_empty(), "the same object put in again is the one `next` returned");
 }
@@ -330,12 +338,12 @@ fn iterator_remove_with_identity_takes_out_the_same_object_put_in_again() {
 fn iterator_remove_with_identity_leaves_an_equal_other_object() {
   let source = queue::<Arc<String>>(2).with_identity(Arc::ptr_eq);
   let object = Arc::new(String::from("a"));
-  source.put(Arc::clone(&object));
+  source.put(Arc::clone(&object)).expect("the queue has room");
   let mut iterator = source.iterator();
   assert!(iterator.next().is_some());
   drop(source.poll());
   let other = Arc::new(String::from("a"));
-  source.put(Arc::clone(&other));
+  source.put(Arc::clone(&other)).expect("the queue has room");
   iterator.remove().expect("next returned an element");
   let left = source.to_vec();
   assert_eq!(left.len(), 1, "an equal object that is another object stays");
@@ -349,11 +357,11 @@ fn iterator_remove_with_identity_leaves_an_equal_other_object() {
 fn iterator_remove_without_identity_leaves_the_same_object_put_in_again() {
   let source = queue::<Arc<String>>(2);
   let object = Arc::new(String::from("a"));
-  source.put(Arc::clone(&object));
+  source.put(Arc::clone(&object)).expect("the queue has room");
   let mut iterator = source.iterator();
   assert!(iterator.next().is_some());
   let taken = source.poll().expect("the object");
-  source.put(taken);
+  source.put(taken).expect("the queue has room");
   iterator.remove().expect("next returned an element");
   assert_eq!(source.len(), 1, "without the identity, the object put in again is another insert");
 }
@@ -364,8 +372,8 @@ fn iterator_remove_without_identity_leaves_the_same_object_put_in_again() {
 #[test]
 fn iterator_remove_with_an_identity_a_copy_does_not_keep_still_takes_out_the_insert() {
   let source = queue::<Box<i64>>(2).with_identity(|left, right| ptr::eq(left.as_ref() as *const i64, right.as_ref()));
-  source.put(Box::new(1));
-  source.put(Box::new(2));
+  source.put(Box::new(1)).expect("the queue has room");
+  source.put(Box::new(2)).expect("the queue has room");
   let mut iterator = source.iterator();
   assert_eq!(iterator.next().as_deref(), Some(&1));
   iterator.remove().expect("next returned an element");

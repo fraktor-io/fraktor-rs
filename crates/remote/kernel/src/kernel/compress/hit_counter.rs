@@ -51,7 +51,9 @@ impl HitCounter {
     let sketch = match sketch_kind {
       | HeavyHitterSketch::Fast => {
         let entries = i32::try_from(capacity.max()).unwrap_or(i32::MAX);
-        Sketch::Fast(FastFrequencySketch::new(entries, FastFrequencySketchSettings::default()))
+        let sketch = FastFrequencySketch::new(entries, FastFrequencySketchSettings::default())
+          .expect("a heavy hitter capacity of at most 2^16 gives a valid sketch width");
+        Sketch::Fast(sketch)
       },
       | HeavyHitterSketch::CountMin => {
         let cms = CountMinSketch::new(Self::COUNT_MIN_DEPTH, Self::COUNT_MIN_WIDTH, 0)

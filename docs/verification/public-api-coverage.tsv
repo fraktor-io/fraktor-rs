@@ -2401,7 +2401,14 @@ pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmControl<S, D
 pub enum fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmTimerKind	data-value
 pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buffer
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
+pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError	data-value
+pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError<E>	data-value
 pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError	data-value
+pub enum fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError<E>	data-value
+pub enum fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedListError	data-value
+pub enum fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyListError	data-value
+pub enum fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError	data-value
+pub enum fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyListError	data-value
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	wildcard-index
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
 pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
@@ -3914,7 +3921,7 @@ pub fn fraktor_actor_kernel::kernel::bytes::byte_string::ByteStringInputStream::
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::any(&self, matches: &mut dyn FnMut(&E) -> bool) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::clear(&mut self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::offer(&mut self, element: E) -> bool	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::offer(&mut self, element: E) -> Result<(), E>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::peek(&self) -> Option<E> where E: Clone	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::poll(&mut self) -> Option<E>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue::remaining_capacity(&self) -> Option<usize>	gap-collections
@@ -3926,50 +3933,51 @@ pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Backin
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::clear(&self)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::contains(&self, target: &E) -> bool where E: PartialEq	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::contains_all(&self, items: &[E]) -> bool where E: PartialEq	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::drain_to(&self, target: Option<&mut dyn DrainTarget<E>>) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::drain_to_max(&self, target: Option<&mut dyn DrainTarget<E>>, max_elements: usize) -> usize	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::drain_to(&self, target: &mut dyn DrainTarget<E>) -> Result<usize, QueueDrainError<E>>	bounded-blocking-queue
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::drain_to_max(&self, target: &mut dyn DrainTarget<E>, max_elements: usize) -> Result<usize, QueueDrainError<E>>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::is_empty(&self) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::iterator(&self) -> BoundedBlockingQueueIterator<'_, E, B> where E: Clone	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::len(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::new(max_capacity: usize, backing: Option<B>, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::offer(&self, element: E) -> Result<(), E>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::offer_timeout(&self, element: E, timeout: Duration) -> Result<(), E>	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::new(max_capacity: NonZeroUsize, backing: B, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Result<Self, BoundedBlockingQueueError>	bounded-blocking-queue
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::offer(&self, element: E) -> Result<(), QueueOfferError<E>>	bounded-blocking-queue
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::offer_timeout(&self, element: E, timeout: Duration) -> Result<(), QueueOfferError<E>>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::peek(&self) -> Option<E> where E: Clone	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::poll(&self) -> Option<E>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::poll_timeout(&self, timeout: Duration) -> Option<E>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::put(&self, element: E)	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::put(&self, element: E) -> Result<(), QueueOfferError<E>>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::remaining_capacity(&self) -> usize	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::remove(&self, target: &E) -> bool where E: PartialEq	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::remove_all(&self, items: &[E]) -> bool where E: PartialEq	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::retain_all(&self, items: &[E]) -> bool where E: PartialEq	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::take(&self) -> E	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::take(&self) -> Result<E, BoundedBlockingQueueError>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::to_vec(&self) -> Vec<E> where E: Clone	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::with_conditions(max_capacity: usize, backing: Option<B>, locks: &dyn LockFactory, not_empty: Box<dyn QueueCondition>, not_full: Box<dyn QueueCondition>) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::with_conditions(max_capacity: NonZeroUsize, backing: B, locks: &dyn LockFactory, not_empty: Box<dyn QueueCondition>, not_full: Box<dyn QueueCondition>) -> Result<Self, BoundedBlockingQueueError>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueue::with_identity(mut self, same_reference: fn (&E, &E) -> bool) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator::has_next(&self) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueIterator::remove(&mut self) -> Result<(), QueueIteratorError>	bounded-blocking-queue-iterator
-pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget::add(&mut self, element: E)	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget::add(&mut self, element: E) -> Result<(), E>	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget::storage_address(&self) -> * const ()	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::into_element(self) -> E	bounded-blocking-queue
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::into_element(self) -> E	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::Tagged::new(element: E) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::append(&mut self, value: A) -> NodeId	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::backward_iter(&self) -> impl Iterator<Item = NodeId> + '_	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_next_or_else_insert(&mut self, node: NodeId, is_before: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_previous_or_else_insert(&mut self, node: NodeId, is_after: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_next_or_else_insert(&mut self, node: NodeId, is_before: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::find_previous_or_else_insert(&mut self, node: NodeId, is_after: impl FnMut(&A) -> bool, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::forward_iter(&self) -> impl Iterator<Item = NodeId> + '_	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get(&self, node: NodeId) -> Option<&A>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_first_or_else_prepend(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_last_or_else_append(&mut self, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_mut(&mut self, node: NodeId) -> Option<&mut A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next(&self, node: NodeId) -> Option<NodeId>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous(&self, node: NodeId) -> Option<NodeId>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_back(&mut self, node: NodeId) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_front(&mut self, node: NodeId) -> NodeId	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_next_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous(&self, node: NodeId) -> Result<Option<NodeId>, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::get_previous_or_else_insert(&mut self, node: NodeId, check: impl FnOnce(&A) -> bool, new_value: impl FnOnce() -> A) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_back(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::move_to_front(&mut self, node: NodeId) -> Result<NodeId, DoubleLinkedListError>	double-linked-list
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::new() -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::prepend(&mut self, value: A) -> NodeId	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::remove(&mut self, node: NodeId) -> A	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedList::remove(&mut self, node: NodeId) -> Result<A, DoubleLinkedListError>	double-linked-list
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::contains(&self, value: &A) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::empty(dynamic_aging: bool) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::is_empty(&self) -> bool	gap-collections
@@ -3984,19 +3992,19 @@ pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList:
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_least_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_most_frequent(&mut self, n: usize) -> Vec<A>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_most_frequent_skipping(&mut self, n: usize, skip: &A) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_least_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_most_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_most_recent_within(&mut self, duration: Duration) -> Vec<A>	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_least_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError>	frequency-list
+pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_least_recent_outside(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError>	frequency-list
+pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_most_recent(&mut self, n: usize) -> Result<Vec<A>, FrequencyListError>	frequency-list
+pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::remove_overall_most_recent_within(&mut self, duration: Duration) -> Result<Vec<A>, FrequencyListError>	frequency-list
 pub fn fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyList::update(&mut self, value: A) -> &mut Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::frequency(&self, value: &A) -> i32	sketch-fastgeneral
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::increment(&mut self, value: &A)	sketch-fastgeneral
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::new(capacity: i32, settings: FastFrequencySketchSettings) -> Self	sketch-fastgeneral
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::with_hasher(capacity: i32, settings: FastFrequencySketchSettings, hasher: H) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::new(capacity: i32, settings: FastFrequencySketchSettings) -> Result<Self, FrequencySketchError>	sketch-fastgeneral
+pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketch::with_hasher(capacity: i32, settings: FastFrequencySketchSettings, hasher: H) -> Result<Self, FrequencySketchError>	sketch-fastgeneral
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::frequency(&self, value: &A) -> i32	sketch-general
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::increment(&mut self, value: &A)	sketch-general
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::new(capacity: i32, settings: FrequencySketchSettings) -> Self	sketch-general
-pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::with_hasher(capacity: i32, settings: FrequencySketchSettings, hasher: H) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::new(capacity: i32, settings: FrequencySketchSettings) -> Result<Self, FrequencySketchError>	sketch-general
+pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::with_hasher(capacity: i32, settings: FrequencySketchSettings, hasher: H) -> Result<Self, FrequencySketchError>	sketch-general
 pub fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher::hash(&self, value: &A) -> i32	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::contains(&self, key: i32) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap::empty() -> Self	gap-collections
@@ -4053,16 +4061,16 @@ pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::rem
 pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_within(&mut self, duration: Duration) -> Vec<A>	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::update(&mut self, value: A) -> &mut Self	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::contains(&self, value: &A) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::empty(limits: &[usize]) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::empty(limits: &[usize]) -> Result<Self, SegmentedRecencyListError>	segmented-recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::is_empty(&self) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::least_to_most_recent_of(&self, level: usize) -> impl Iterator<Item = & A>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::len(&self) -> usize	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::len_of(&self, level: usize) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::new(limits: &[usize], clock: Option<Arc<dyn Clock>>) -> Result<Self, SegmentedRecencyListError>	segmented-recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::remove_least_recent_over_limit(&mut self) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::remove_overall_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::remove_overall_least_recent_outside(&mut self, duration: Duration) -> Result<Vec<A>, SegmentedRecencyListError>	segmented-recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update(&mut self, value: A) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update_limits(&mut self, limits: &[usize])	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update_limits(&mut self, limits: &[usize]) -> Result<(), SegmentedRecencyListError>	segmented-recency-list
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::find(&self, elems: &[& str]) -> Option<&T>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert(&self, elems: &[& str], value: T) -> Result<Self, WildcardIndexError>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert_mut(&mut self, elems: &[& str], value: T) -> Result<(), WildcardIndexError>	wildcard-index
@@ -4104,8 +4112,8 @@ pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BlockingBoundedQue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BlockingBoundedQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, locks: &dyn LockFactory) -> Self	blocking-bounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::new(capacity: usize, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedControlAwareQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, is_control: impl Fn(&Message) -> bool + Send + Sync + 'static, locks: &dyn LockFactory) -> Self	bounded-control-aware-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
-pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: usize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: NonZeroUsize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
+pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedPriorityQueue::new_stable(priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static, capacity: NonZeroUsize, push_time_out: Duration, locks: &dyn LockFactory, conditions: &dyn QueueConditionFactory) -> Self	bounded-priority-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BoundedQueue::new(capacity: usize, locks: &dyn LockFactory) -> Self	bounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ClassifiedEnvelope::into_envelope(self) -> Envelope	data-value
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::ClassifiedEnvelope::new(envelope: Envelope, priority: MessagePriority) -> Self	data-value
@@ -8569,13 +8577,31 @@ pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Overflow	serialization
 pub fraktor_actor_kernel::kernel::bytes::ByteBufferError::Underflow	serialization-buffer
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::BigEndian	gap-collections
 pub fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder::LittleEndian	gap-collections
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingGaveNoElement	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingNotEmpty	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BoundedBlockingQueueError::BackingTooSmall	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError::IntoBackingQueue	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError::IntoItself	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueDrainError::TargetRefused(E)	data-value
 pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueIteratorError::NothingToRemove	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::Full(E)	data-value
+pub fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::QueueOfferError::Refused(E)	data-value
+pub fraktor_actor_kernel::kernel::collections::double_linked_list::DoubleLinkedListError::NodeNotInList	data-value
+pub fraktor_actor_kernel::kernel::collections::frequency_list::FrequencyListError::OverallRecencyNotEnabled	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::reset_multiplier: f64	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFrequencySketchSettings::width_multiplier: i32	gap-collections
+pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::InvalidCounterBits { counter_bits: i32 }	data-value
+pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::NegativeDepth { depth: i32 }	data-value
+pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthNotPositive { width: i32 }	data-value
+pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthNotPowerOfTwo { width: i32 }	data-value
+pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchError::WidthTooLarge { width: i64 }	data-value
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::counter_bits: i32	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::depth: i32	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::reset_multiplier: f64	gap-collections
 pub fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchSettings::width_multiplier: i32	gap-collections
+pub fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyListError::NoSegment	data-value
+pub fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyListError::OverallRecencyNotEnabled	data-value
+pub fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyListError::SegmentCountChanged { segments: usize, limits: usize }	data-value
 pub fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError::DoubleWildcardAsSuffix { element: String }	wildcard-index
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::id: String	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherConfig::kind: DispatcherKind	gap-actor-mailbox

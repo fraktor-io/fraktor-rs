@@ -52,11 +52,11 @@ fn create() -> List {
 
 fn check(list: &List, expected: &[&'static str]) {
   assert_eq!(list.is_empty(), expected.is_empty());
-  assert_eq!(list.get_first().map(|id| list[id]), expected.first().copied());
-  assert_eq!(list.get_last().map(|id| list[id]), expected.last().copied());
-  assert_eq!(list.forward_iter().map(|id| list[id]).collect::<Vec<_>>(), expected);
+  assert_eq!(list.get_first().and_then(|id| list.get(id).copied()), expected.first().copied());
+  assert_eq!(list.get_last().and_then(|id| list.get(id).copied()), expected.last().copied());
+  assert_eq!(list.forward_iter().filter_map(|id| list.get(id).copied()).collect::<Vec<_>>(), expected);
   assert_eq!(
-    list.backward_iter().map(|id| list[id]).collect::<Vec<_>>(),
+    list.backward_iter().filter_map(|id| list.get(id).copied()).collect::<Vec<_>>(),
     expected.iter().rev().copied().collect::<Vec<_>>()
   );
 }
@@ -96,11 +96,11 @@ fn remove_elements() {
   let b = list.append("b");
   let c = list.append("c");
   check(&list, &["a", "b", "c"]);
-  list.remove(b);
+  list.remove(b).expect("the node is in the list");
   check(&list, &["a", "c"]);
-  list.remove(c);
+  list.remove(c).expect("the node is in the list");
   check(&list, &["a"]);
-  list.remove(a);
+  list.remove(a).expect("the node is in the list");
   check(&list, &[]);
 }
 
@@ -112,11 +112,11 @@ fn move_elements_to_front() {
   let b = list.prepend("b");
   let c = list.prepend("c");
   check(&list, &["c", "b", "a"]);
-  list.move_to_front(c);
+  list.move_to_front(c).expect("the node is in the list");
   check(&list, &["c", "b", "a"]);
-  list.move_to_front(b);
+  list.move_to_front(b).expect("the node is in the list");
   check(&list, &["b", "c", "a"]);
-  list.move_to_front(a);
+  list.move_to_front(a).expect("the node is in the list");
   check(&list, &["a", "b", "c"]);
 }
 
@@ -128,11 +128,11 @@ fn move_elements_to_back() {
   let b = list.append("b");
   let a = list.append("a");
   check(&list, &["c", "b", "a"]);
-  list.move_to_back(a);
+  list.move_to_back(a).expect("the node is in the list");
   check(&list, &["c", "b", "a"]);
-  list.move_to_back(b);
+  list.move_to_back(b).expect("the node is in the list");
   check(&list, &["c", "a", "b"]);
-  list.move_to_back(c);
+  list.move_to_back(c).expect("the node is in the list");
   check(&list, &["a", "b", "c"]);
 }
 
@@ -146,7 +146,7 @@ fn get_first_element_or_else_prepend_new_element() {
   assert_eq!(list.get_first_or_else_prepend(|value| *value == "b", || "a"), b);
   check(&list, &["b", "c"]);
   let a = list.get_first_or_else_prepend(|value| *value == "a", || "a");
-  assert_eq!(list[a], "a");
+  assert_eq!(list.get(a), Some(&"a"));
   check(&list, &["a", "b", "c"]);
 }
 
@@ -160,7 +160,7 @@ fn get_last_element_or_else_append_new_element() {
   assert_eq!(list.get_last_or_else_append(|value| *value == "b", || "c"), b);
   check(&list, &["a", "b"]);
   let c = list.get_last_or_else_append(|value| *value == "c", || "c");
-  assert_eq!(list[c], "c");
+  assert_eq!(list.get(c), Some(&"c"));
   check(&list, &["a", "b", "c"]);
 }
 
@@ -171,10 +171,10 @@ fn get_next_element_or_else_insert_new_element() {
   let c = list.prepend("c");
   let a = list.prepend("a");
   check(&list, &["a", "c"]);
-  assert_eq!(list.get_next_or_else_insert(a, |value| *value == "c", || "b"), c);
+  assert_eq!(list.get_next_or_else_insert(a, |value| *value == "c", || "b"), Ok(c));
   check(&list, &["a", "c"]);
-  let b = list.get_next_or_else_insert(a, |value| *value == "b", || "b");
-  assert_eq!(list[b], "b");
+  let b = list.get_next_or_else_insert(a, |value| *value == "b", || "b").expect("the node is in the list");
+  assert_eq!(list.get(b), Some(&"b"));
   check(&list, &["a", "b", "c"]);
 }
 
@@ -185,10 +185,10 @@ fn get_previous_element_or_else_insert_new_element() {
   let a = list.append("a");
   let c = list.append("c");
   check(&list, &["a", "c"]);
-  assert_eq!(list.get_previous_or_else_insert(c, |value| *value == "a", || "b"), a);
+  assert_eq!(list.get_previous_or_else_insert(c, |value| *value == "a", || "b"), Ok(a));
   check(&list, &["a", "c"]);
-  let b = list.get_previous_or_else_insert(c, |value| *value == "b", || "b");
-  assert_eq!(list[b], "b");
+  let b = list.get_previous_or_else_insert(c, |value| *value == "b", || "b").expect("the node is in the list");
+  assert_eq!(list.get(b), Some(&"b"));
   check(&list, &["a", "b", "c"]);
 }
 
@@ -203,14 +203,18 @@ fn find_next_element_or_else_insert_new_element() {
   check(&list, &["a1", "a2", "c1", "c2"]);
   assert_eq!(
     list.find_next_or_else_insert(a1, |value| value.starts_with('a'), |value| value.starts_with('c'), || "b1"),
-    c1
+    Ok(c1)
   );
   check(&list, &["a1", "a2", "c1", "c2"]);
-  let b1 = list.find_next_or_else_insert(a1, |value| value.starts_with('a'), |value| value.starts_with('b'), || "b1");
-  assert_eq!(list[b1], "b1");
+  let b1 = list
+    .find_next_or_else_insert(a1, |value| value.starts_with('a'), |value| value.starts_with('b'), || "b1")
+    .expect("the node is in the list");
+  assert_eq!(list.get(b1), Some(&"b1"));
   check(&list, &["a1", "a2", "b1", "c1", "c2"]);
-  let d1 = list.find_next_or_else_insert(c1, |value| value.starts_with('c'), |value| value.starts_with('d'), || "d1");
-  assert_eq!(list[d1], "d1");
+  let d1 = list
+    .find_next_or_else_insert(c1, |value| value.starts_with('c'), |value| value.starts_with('d'), || "d1")
+    .expect("the node is in the list");
+  assert_eq!(list.get(d1), Some(&"d1"));
   check(&list, &["a1", "a2", "b1", "c1", "c2", "d1"]);
 }
 
@@ -225,15 +229,17 @@ fn find_previous_element_or_else_insert_new_element() {
   check(&list, &["b1", "b2", "d1", "d2"]);
   assert_eq!(
     list.find_previous_or_else_insert(d2, |value| value.starts_with('d'), |value| value.starts_with('b'), || "c1"),
-    b2
+    Ok(b2)
   );
   check(&list, &["b1", "b2", "d1", "d2"]);
-  let c1 =
-    list.find_previous_or_else_insert(d2, |value| value.starts_with('d'), |value| value.starts_with('c'), || "c1");
-  assert_eq!(list[c1], "c1");
+  let c1 = list
+    .find_previous_or_else_insert(d2, |value| value.starts_with('d'), |value| value.starts_with('c'), || "c1")
+    .expect("the node is in the list");
+  assert_eq!(list.get(c1), Some(&"c1"));
   check(&list, &["b1", "b2", "c1", "d1", "d2"]);
-  let a1 =
-    list.find_previous_or_else_insert(b2, |value| value.starts_with('b'), |value| value.starts_with('a'), || "a1");
-  assert_eq!(list[a1], "a1");
+  let a1 = list
+    .find_previous_or_else_insert(b2, |value| value.starts_with('b'), |value| value.starts_with('a'), || "a1")
+    .expect("the node is in the list");
+  assert_eq!(list.get(a1), Some(&"a1"));
   check(&list, &["a1", "b1", "b2", "c1", "d1", "d2"]);
 }

@@ -78,7 +78,7 @@ static ALLOCATOR: LargestRequest = LargestRequest;
 fn a_sketch_of_depth_zero_allocates_no_row() {
   let settings = FrequencySketchSettings { width_multiplier: 1, reset_multiplier: 10.0, depth: 0, counter_bits: 64 };
   LARGEST.store(0, Ordering::Relaxed);
-  let mut sketch = FrequencySketch::<str>::new(1 << 20, settings);
+  let mut sketch = FrequencySketch::<str>::new(1 << 20, settings).expect("valid settings");
   let largest = LARGEST.load(Ordering::Relaxed);
   assert!(largest < 1 << 20, "building the sketch requested {largest} bytes at once");
   sketch.increment("a");

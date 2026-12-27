@@ -217,7 +217,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
         let i = pick_i64(step, "i")? as usize;
         let id = self.nth_node(l, i)?;
         let expected_v = *self.lists[l].get(id).expect("node exists before remove");
-        let removed_v = self.lists[l].remove(id);
+        let removed_v = self.lists[l].remove(id)?;
         if removed_v != expected_v || self.lists[l].get(id).is_some() {
           self.result_ok = false;
         }
@@ -227,7 +227,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
         let l = pick_i64(step, "l")? as usize;
         let i = pick_i64(step, "i")? as usize;
         let id = self.nth_node(l, i)?;
-        let returned = self.lists[l].move_to_front(id);
+        let returned = self.lists[l].move_to_front(id)?;
         if returned != id || self.lists[l].get_first() != Some(id) {
           self.result_ok = false;
         }
@@ -237,7 +237,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
         let l = pick_i64(step, "l")? as usize;
         let i = pick_i64(step, "i")? as usize;
         let id = self.nth_node(l, i)?;
-        let returned = self.lists[l].move_to_back(id);
+        let returned = self.lists[l].move_to_back(id)?;
         if returned != id || self.lists[l].get_last() != Some(id) {
           self.result_ok = false;
         }
@@ -302,8 +302,8 @@ impl ReplayDriver for DoubleLinkedListDriver {
         let mut anchor = start_node;
         loop {
           let next_opt = match d {
-            | Dir::Forward => self.lists[l].get_next(anchor),
-            | Dir::Backward => self.lists[l].get_previous(anchor),
+            | Dir::Forward => self.lists[l].get_next(anchor)?,
+            | Dir::Backward => self.lists[l].get_previous(anchor)?,
           };
           match next_opt {
             | Some(next_id) if self.lists[l].get(next_id).copied().is_some_and(|x| x <= bound) => {
@@ -313,8 +313,8 @@ impl ReplayDriver for DoubleLinkedListDriver {
           }
         }
         let peek = match d {
-          | Dir::Forward => self.lists[l].get_next(anchor),
-          | Dir::Backward => self.lists[l].get_previous(anchor),
+          | Dir::Forward => self.lists[l].get_next(anchor)?,
+          | Dir::Backward => self.lists[l].get_previous(anchor)?,
         };
         let expected_hit = peek.and_then(|id| self.lists[l].get(id).copied()) == Some(c);
 
@@ -327,7 +327,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
               inserted = true;
               v
             },
-          ),
+          )?,
           | (Dir::Backward, true) => self.lists[l].get_previous_or_else_insert(
             start_node,
             |x| *x == c,
@@ -335,7 +335,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
               inserted = true;
               v
             },
-          ),
+          )?,
           | (Dir::Forward, false) => self.lists[l].find_next_or_else_insert(
             start_node,
             |x| *x <= bound,
@@ -344,7 +344,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
               inserted = true;
               v
             },
-          ),
+          )?,
           | (Dir::Backward, false) => self.lists[l].find_previous_or_else_insert(
             start_node,
             |x| *x <= bound,
@@ -353,7 +353,7 @@ impl ReplayDriver for DoubleLinkedListDriver {
               inserted = true;
               v
             },
-          ),
+          )?,
         };
 
         if expected_hit {
@@ -366,8 +366,8 @@ impl ReplayDriver for DoubleLinkedListDriver {
           }
           self.record_new_node(l, returned);
           let neighbour_after = match d {
-            | Dir::Forward => self.lists[l].get_next(anchor),
-            | Dir::Backward => self.lists[l].get_previous(anchor),
+            | Dir::Forward => self.lists[l].get_next(anchor)?,
+            | Dir::Backward => self.lists[l].get_previous(anchor)?,
           };
           if neighbour_after != Some(returned) || self.lists[l].get(returned) != Some(&v) {
             self.result_ok = false;

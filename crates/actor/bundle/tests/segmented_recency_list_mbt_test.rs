@@ -81,7 +81,8 @@ impl Runtime {
       SegmentedRecencyList::new(limits, Some(clock.clone()))
     } else {
       SegmentedRecencyList::empty(limits)
-    };
+    }
+    .expect("the model has a segment");
     Self { list, clock, levels: limits.len() }
   }
 
@@ -90,13 +91,18 @@ impl Runtime {
       | Operation::Update(key) => {
         self.list.update(*key);
       },
-      | Operation::UpdateLimits(limits) => self.list.update_limits(limits),
+      | Operation::UpdateLimits(limits) => {
+        self.list.update_limits(limits).expect("the model keeps the number of segments");
+      },
       | Operation::EvictOverLimit => return self.list.remove_least_recent_over_limit(),
       | Operation::AdvanceTime(seconds) => {
         self.clock.0.fetch_add(*seconds, Ordering::Relaxed);
       },
       | Operation::Expire(seconds) => {
-        return self.list.remove_overall_least_recent_outside(Duration::from_secs(*seconds))
+        return self
+          .list
+          .remove_overall_least_recent_outside(Duration::from_secs(*seconds))
+          .expect("the model expires values only with a clock")
       },
     }
     Vec::new()

@@ -23,7 +23,12 @@ use alloc::{collections::VecDeque, vec::Vec};
 /// `java.util.Collection` that Pekko's `BoundedBlockingQueue.drainTo` takes.
 pub trait DrainTarget<E> {
   /// Adds `element` (`Collection.add`).
-  fn add(&mut self, element: E);
+  ///
+  /// # Errors
+  ///
+  /// Returns `element` when the collection does not take it, as
+  /// `AbstractQueue.add` throws `IllegalStateException` for a full queue.
+  fn add(&mut self, element: E) -> Result<(), E>;
 
   /// Returns the address of the storage this collection adds to. `drain_to`
   /// refuses a target whose storage is the queue itself or its backing
@@ -32,8 +37,9 @@ pub trait DrainTarget<E> {
 }
 
 impl<E> DrainTarget<E> for Vec<E> {
-  fn add(&mut self, element: E) {
+  fn add(&mut self, element: E) -> Result<(), E> {
     self.push(element);
+    Ok(())
   }
 
   fn storage_address(&self) -> *const () {
@@ -42,8 +48,9 @@ impl<E> DrainTarget<E> for Vec<E> {
 }
 
 impl<E> DrainTarget<E> for VecDeque<E> {
-  fn add(&mut self, element: E) {
+  fn add(&mut self, element: E) -> Result<(), E> {
     self.push_back(element);
+    Ok(())
   }
 
   fn storage_address(&self) -> *const () {

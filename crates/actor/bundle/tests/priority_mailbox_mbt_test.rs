@@ -20,6 +20,7 @@
 //! controls.
 
 use std::cmp::Ordering;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering as AtomicOrdering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
-  BoundedBlockingQueue, PriorityBackingQueue, Tagged,
+  BoundedBlockingQueue, PriorityBackingQueue, QueueOfferError, Tagged,
 };
 use fraktor_actor_kernel::kernel::dispatch::message_queue::{
   BoundedPriorityQueue, MessagePriority, MessageQueue, PriorityQueue,
@@ -39,7 +40,7 @@ use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::{ConditionTicket, QueueCondition};
 use serde::Deserialize;
 
-const CAP: usize = 3;
+const CAP: NonZeroUsize = NonZeroUsize::MIN.saturating_add(2);
 const IN_QUEUE: i32 = 1;
 const DEQUEUED: i32 = 2;
 const DRAINED_TO: i32 = 3;
@@ -311,11 +312,12 @@ impl Driver {
       let not_full_signals = Arc::new(AtomicUsize::new(0));
       let queue = BoundedBlockingQueue::with_conditions(
         CAP,
-        Some(backing),
+        backing,
         &SpinLockFactory,
         Box::new(SignalRecorder { signals: not_empty_signals }),
         Box::new(SignalRecorder { signals: not_full_signals.clone() }),
-      );
+      )
+      .expect("a new backing queue is empty");
       Backend::Blocking { queue, not_full_signals }
     } else if bounded {
       let queue = if stable {
@@ -376,7 +378,7 @@ impl Driver {
         },
         | Backend::Blocking { queue, .. } => {
           let item = PrioritizedItem { id: entry.id, prio: entry.prio };
-          if let Err(refused) = queue.offer(item) {
+          if let Err(refused) = queue.offer(item).map_err(QueueOfferError::into_element) {
             self.dead_letters.push(Entry { id: refused.id, prio: refused.prio });
           }
         },
@@ -402,7 +404,7 @@ impl Driver {
         | Backend::Blocking { queue, not_full_signals } => {
           let before = not_full_signals.load(AtomicOrdering::SeqCst);
           let mut target: Vec<PrioritizedItem> = Vec::new();
-          let moved = queue.drain_to_max(Some(&mut target), limit);
+          let moved = queue.drain_to_max(&mut target, limit).expect("a vector takes every element");
           let after = not_full_signals.load(AtomicOrdering::SeqCst);
           for item in target {
             self.drained_to.push(Entry { id: item.id, prio: item.prio });
@@ -432,7 +434,7 @@ impl Driver {
         },
         | Backend::Blocking { queue, .. } => {
           let mut target: Vec<PrioritizedItem> = Vec::new();
-          let moved = queue.drain_to(Some(&mut target));
+          let moved = queue.drain_to(&mut target).expect("a vector takes every element");
           assert_eq!(moved, target.len());
           for item in target {
             self.dead_letters.push(Entry { id: item.id, prio: item.prio });

@@ -30,7 +30,7 @@
 
 //! The validated number of counters per sketch row.
 
-use super::bits::Bits;
+use super::{bits::Bits, FrequencySketchError};
 
 // The number of counters per row: a positive power of two that fits in an
 // `i32`, so a hash masked with `width - 1` picks a counter.
@@ -42,20 +42,22 @@ pub(super) struct SketchWidth {
 impl SketchWidth {
   // The width multiplier times the capacity rounded up to a power of two,
   // computed in 64 bits as the original's `apply` does.
-  // Panics as the original's `require` checks throw
-  // `IllegalArgumentException`, and on a width that is not positive, which the
-  // original accepts and fails on at the first update.
-  pub(super) fn of(capacity: i32, width_multiplier: i32) -> Self {
+  // Refuses what the original's `require` checks refuse, and a width that is
+  // not positive, which the original accepts and fails on at the first update.
+  pub(super) fn of(capacity: i32, width_multiplier: i32) -> Result<Self, FrequencySketchError> {
     let wide = i64::from(width_multiplier) * i64::from(Bits::ceiling_power_of_two(capacity));
-    assert!(
-      wide <= i64::from(i32::MAX),
-      "requirement failed: computed width ({wide}) exceeds Int.MaxValue; reduce capacity or widthMultiplier"
-    );
+    if wide > i64::from(i32::MAX) {
+      return Err(FrequencySketchError::WidthTooLarge { width: wide });
+    }
     // The original's `toInt`, which keeps the low 32 bits.
     let width = wide as i32;
-    assert!(Bits::is_power_of_two(width), "requirement failed: width must be a power of two");
-    assert!(width > 0, "width must be positive, got {width}");
-    Self { width }
+    if !Bits::is_power_of_two(width) {
+      return Err(FrequencySketchError::WidthNotPowerOfTwo { width });
+    }
+    if width <= 0 {
+      return Err(FrequencySketchError::WidthNotPositive { width });
+    }
+    Ok(Self { width })
   }
 
   pub(super) const fn get(self) -> i32 {

@@ -62,7 +62,7 @@ use super::hasher_seal::HasherSeal;
 /// assert_eq!(ByLength.hash("foo"), 3);
 /// assert_eq!(StringHashCode.hash("a"), 97);
 /// let mut sketch =
-///   FastFrequencySketch::<str, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode);
+///   FastFrequencySketch::<str, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode).expect("valid settings");
 /// sketch.increment("foo");
 /// assert_eq!(sketch.frequency("foo"), 1);
 /// ```
@@ -85,7 +85,7 @@ use super::hasher_seal::HasherSeal;
 ///
 /// assert_eq!(ByLength.hash("foo"), 3);
 /// assert_eq!(StringHashCode.hash("a"), 97);
-/// let mut sketch = FastFrequencySketch::<str, ByLength>::with_hasher(4, FastFrequencySketchSettings::default(), ByLength);
+/// let mut sketch = FastFrequencySketch::<str, ByLength>::with_hasher(4, FastFrequencySketchSettings::default(), ByLength).expect("valid settings");
 /// sketch.increment("foo");
 /// assert_eq!(sketch.frequency("foo"), 1);
 /// ```
@@ -102,7 +102,7 @@ use super::hasher_seal::HasherSeal;
 ///
 /// assert_eq!(StringHashCode.hash(Key("a").0), 97);
 /// let mut sketch =
-///   FastFrequencySketch::<str, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode);
+///   FastFrequencySketch::<str, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode).expect("valid settings");
 /// sketch.increment(Key("foo").0);
 /// assert_eq!(sketch.frequency(Key("foo").0), 1);
 /// ```
@@ -125,7 +125,7 @@ use super::hasher_seal::HasherSeal;
 ///
 /// assert_eq!(<StringHashCode as FrequencySketchHasher<Key>>::hash(&StringHashCode, &Key("a")), 97);
 /// let mut sketch =
-///   FastFrequencySketch::<Key, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode);
+///   FastFrequencySketch::<Key, StringHashCode>::with_hasher(4, FastFrequencySketchSettings::default(), StringHashCode).expect("valid settings");
 /// sketch.increment(&Key("foo"));
 /// assert_eq!(sketch.frequency(&Key("foo")), 1);
 /// ```

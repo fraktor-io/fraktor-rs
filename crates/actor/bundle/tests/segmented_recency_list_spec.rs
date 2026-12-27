@@ -98,7 +98,7 @@ fn check(recency: &SegmentedRecencyList<&'static str>, expected_segments: &[&[&'
 // "SegmentedRecencyList must track recency of elements across 2 segments"
 #[test]
 fn segmented_recency_list_must_track_recency_of_elements_across_2_segments() {
-  let mut recency = SegmentedRecencyList::empty(&[2, 3]);
+  let mut recency = SegmentedRecencyList::empty(&[2, 3]).expect("the limits are not empty");
 
   check(&recency, &[]);
 
@@ -130,7 +130,7 @@ fn segmented_recency_list_must_track_recency_of_elements_across_2_segments() {
 // "SegmentedRecencyList must track recency of elements across 4 segments"
 #[test]
 fn segmented_recency_list_must_track_recency_of_elements_across_4_segments() {
-  let mut recency = SegmentedRecencyList::empty(&[4, 3, 2, 1]);
+  let mut recency = SegmentedRecencyList::empty(&[4, 3, 2, 1]).expect("the limits are not empty");
 
   check(&recency, &[]);
 
@@ -165,7 +165,7 @@ fn segmented_recency_list_must_track_recency_of_elements_across_4_segments() {
 // "SegmentedRecencyList must allow protected limits to be updated"
 #[test]
 fn segmented_recency_list_must_allow_protected_limits_to_be_updated() {
-  let mut recency = SegmentedRecencyList::empty(&[2, 8]);
+  let mut recency = SegmentedRecencyList::empty(&[2, 8]).expect("the limits are not empty");
 
   check(&recency, &[]);
 
@@ -180,7 +180,7 @@ fn segmented_recency_list_must_allow_protected_limits_to_be_updated() {
   assert_eq!(recency.remove_least_recent_over_limit(), vec!["a", "b"]);
   check(&recency, &[&["c", "d"], &["e", "f", "g", "h", "i", "j", "k", "l"]]);
 
-  recency.update_limits(&[1, 4]);
+  recency.update_limits(&[1, 4]).expect("two limits for two segments");
 
   assert_eq!(recency.remove_least_recent_over_limit(), vec!["c", "d", "e", "f", "g"]);
   check(&recency, &[&["h"], &["i", "j", "k", "l"]]);
@@ -191,7 +191,7 @@ fn segmented_recency_list_must_allow_protected_limits_to_be_updated() {
 fn segmented_recency_list_must_remove_overall_least_recent_elements() {
   let clock = Arc::new(TestClock::new());
   let clock_port: Arc<dyn Clock> = clock.clone();
-  let mut recency = SegmentedRecencyList::new(&[5, 5], Some(clock_port));
+  let mut recency = SegmentedRecencyList::new(&[5, 5], Some(clock_port)).expect("the limits are not empty");
 
   check(&recency, &[]);
 
@@ -214,7 +214,7 @@ fn segmented_recency_list_must_remove_overall_least_recent_elements() {
   clock.tick(); // time = 5
   assert_eq!(
     recency.remove_overall_least_recent_outside(Duration::from_secs(2)),
-    vec!["a", "b", "c", "d", "e", "f", "g"]
+    Ok(vec!["a", "b", "c", "d", "e", "f", "g"])
   );
   check(&recency, &[&["h", "i", "l", "m", "o"], &["j", "k", "n"]]);
 }

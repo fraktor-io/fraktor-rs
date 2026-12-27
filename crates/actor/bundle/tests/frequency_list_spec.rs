@@ -214,7 +214,7 @@ fn frequency_list_must_track_overall_recency_of_elements_when_enabled() {
   check_recency(&frequency, &["a", "c", "e", "h", "i"]);
 
   clock.tick(); // time = 8
-  assert_eq!(frequency.remove_overall_least_recent(1), vec!["a"]);
+  assert_eq!(frequency.remove_overall_least_recent(1), Ok(vec!["a"]));
   check(&frequency, &[/* 1: */ "h", "i", /* 2: */ "e", /* 3: */ "c"]);
   check_recency(&frequency, &["c", "e", "h", "i"]);
 
@@ -224,12 +224,12 @@ fn frequency_list_must_track_overall_recency_of_elements_when_enabled() {
   check_recency(&frequency, &["c", "e", "h", "i", "j", "k"]);
 
   clock.tick(); // time = 10
-  assert_eq!(frequency.remove_overall_most_recent(1), vec!["k"]);
+  assert_eq!(frequency.remove_overall_most_recent(1), Ok(vec!["k"]));
   check(&frequency, &[/* 1: */ "h", "j", /* 2: */ "e", "i", /* 3: */ "c"]);
   check_recency(&frequency, &["c", "e", "h", "i", "j"]);
 
   clock.tick(); // time = 11
-  assert_eq!(frequency.remove_overall_least_recent_outside(Duration::from_secs(3)), vec!["c", "e", "h"]);
+  assert_eq!(frequency.remove_overall_least_recent_outside(Duration::from_secs(3)), Ok(vec!["c", "e", "h"]));
   check(&frequency, &[/* 1: */ "j", /* 2: */ "i"]);
   check_recency(&frequency, &["i", "j"]);
 
@@ -239,7 +239,7 @@ fn frequency_list_must_track_overall_recency_of_elements_when_enabled() {
   check_recency(&frequency, &["i", "j", "l", "m"]);
 
   clock.tick(); // time = 13
-  assert_eq!(frequency.remove_overall_most_recent_within(Duration::from_secs(3)), vec!["m", "l"]);
+  assert_eq!(frequency.remove_overall_most_recent_within(Duration::from_secs(3)), Ok(vec!["m", "l"]));
   check(&frequency, &[/* 1: */ "j", /* 2: */ "i"]);
   check_recency(&frequency, &["i", "j"]);
 
