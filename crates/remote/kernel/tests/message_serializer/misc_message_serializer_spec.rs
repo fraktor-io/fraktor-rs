@@ -17,7 +17,7 @@
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
 //! Left out are the messages that the workspace does not have or that other issues bring: `Optional`,
-//! `NotUsed`, the classic heartbeats, `RemoteScope`, and `RemoteRouterConfig`. `Config` is in
+//! `NotUsed`, the classic heartbeats, and `RemoteRouterConfig`. `Config` is in
 //! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
 
 use std::{borrow::Cow, time::Duration};
@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
+  remote_deployer::RemoteScope,
   serialization::{MiscMessageSerializer, ThrowableNotSerializableException},
 };
 
@@ -147,6 +148,25 @@ fn addresses() {
     assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
     assert!(error.message().ends_with("could not be serialized: host or port missing."), "{error}");
   }
+}
+
+/// Line 126, with the bytes of `serializeRemoteScope` (`MiscMessageSerializer.scala:128-132`): `AddressData` has the
+/// system, the host, the port, and the protocol, in this order.
+#[test]
+fn a_remote_scope_encloses_its_node() {
+  let fixture = Fixture::new();
+  let scope = RemoteScope { node: Address::with_host_port("pekko", "system", "localhost", 2525) };
+  assert_eq!(round_trip(&fixture, "RS", scope.clone()), scope);
+  let written = fixture.serialize(NAME, &Message::new(scope));
+  assert_eq!(written.message(), b"\x0a\x1d\x0a\x06system\x12\x09localhost\x18\xdd\x13\x22\x05pekko");
+
+  let serializer = fixture.serialization.serializer_by_identity(MiscMessageSerializer::DEFAULT_ID).expect("bound");
+  let local = Message::new(RemoteScope { node: Address::new("pekko", "system") });
+  let error = serializer.to_binary(&local).expect_err("no host");
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  assert!(error.message().ends_with("could not be serialized: host or port missing."), "{error}");
+  let error = fixture.serialization.deserialize(b"", MiscMessageSerializer::DEFAULT_ID, "RS").err().expect("no node");
+  assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
 }
 
 /// Lines 210-214.

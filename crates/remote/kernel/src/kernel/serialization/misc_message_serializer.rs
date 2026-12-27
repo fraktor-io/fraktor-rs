@@ -49,7 +49,10 @@ use super::{
   remote_deployment::Config, router_format::RouterFormat, throwable::ThrowableSupport, wire_fields::WireFields,
   ThrowableNotSerializableException,
 };
-use crate::kernel::control::{ControlPayload, ProtoWriter, UniqueAddress};
+use crate::kernel::{
+  control::{ControlPayload, ProtoWriter, UniqueAddress},
+  remote_deployer::RemoteScope,
+};
 
 /// Wire serializer of the small messages of the actor module (`serializer id = 16`).
 ///
@@ -84,6 +87,7 @@ impl MiscMessageSerializer {
   const OPTION: &'static str = "C";
   const POISON_PILL: &'static str = "P";
   const RANDOM_POOL: &'static str = "RORP";
+  const REMOTE_SCOPE: &'static str = "RS";
   const ROUND_ROBIN_POOL: &'static str = "RORRP";
   const SCATTER_GATHER_POOL: &'static str = "ROSGP";
   const STATUS_FAILURE: &'static str = "E";
@@ -175,6 +179,9 @@ impl MiscMessageSerializer {
     if message.is::<LocalScope>() {
       return Some(Self::LOCAL_SCOPE);
     }
+    if message.is::<RemoteScope>() {
+      return Some(Self::REMOTE_SCOPE);
+    }
     if message.is::<Config>() {
       return Some(Self::CONFIG);
     }
@@ -247,6 +254,9 @@ impl MiscMessageSerializer {
     }
     if let Some(address) = message.downcast_ref::<Address>() {
       return Some(Self::encode_address(address));
+    }
+    if let Some(scope) = message.downcast_ref::<RemoteScope>() {
+      return Some(Self::encode_address(&scope.node).map(|node| Self::enclose(&node)));
     }
     if let Some(address) = message.downcast_ref::<UniqueAddress>() {
       return Some(address.encode().map_err(|_| Self::incomplete_address(address.address())));
@@ -390,7 +400,8 @@ impl MiscMessageSerializer {
       | Self::KILL => Ok(Message::new(Kill)),
       | Self::DONE => Ok(Message::new(Done)),
       | Self::LOCAL_SCOPE => Ok(Message::new(LocalScope)),
-      | Self::ADDRESS => Self::decode_address(bytes),
+      | Self::REMOTE_SCOPE => Self::decode_remote_scope(bytes).map(Message::new),
+      | Self::ADDRESS => Self::decode_address(bytes).map(Message::new),
       | Self::UNIQUE_ADDRESS => UniqueAddress::decode(bytes).map(Message::new).map_err(|error| {
         SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid UniqueAddress: {error:?}"))
       }),
@@ -451,14 +462,20 @@ impl MiscMessageSerializer {
     Ok(Message::new(ActorInitializationError::from_parts(actor, own.unwrap_or(text), cause)))
   }
 
-  fn decode_address(bytes: &[u8]) -> Result<Message, SerializationError> {
+  fn decode_remote_scope(bytes: &[u8]) -> Result<RemoteScope, SerializationError> {
+    let payload = ControlPayload::Message(bytes);
+    let node = WireFields::new("RemoteScope", &payload).bytes(1, "node")?;
+    Ok(RemoteScope { node: Self::decode_address(node)? })
+  }
+
+  fn decode_address(bytes: &[u8]) -> Result<Address, SerializationError> {
     let payload = ControlPayload::Message(bytes);
     let fields = WireFields::new("AddressData", &payload);
     let (system, host) = (fields.text(1, "system")?, fields.text(2, "hostname")?);
     let port = fields.varint(3, "port")?;
     let port = u16::try_from(port).map_err(|_| fields.invalid(&format!("the port [{port}] is out of range")))?;
     let protocol = fields.optional_text(4)?.unwrap_or_default();
-    Ok(Message::new(Address::with_host_port(&protocol, &system, &host, port)))
+    Ok(Address::with_host_port(&protocol, &system, &host, port))
   }
 
   fn unsupported(message: &Message) -> SerializationError {

@@ -17,8 +17,7 @@
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializerAllowJavaSerializationSpec.scala`,
 //! and the `DaemonMsgCreate` case of `MessageContainerSerializerSpec.scala:50-55`.
 //!
-//! Left out are the closures that only Java serialization carries (lines 98-112), and `RemoteScope`, which
-//! the workspace does not have yet (#2501): the deployments below have the local scope.
+//! Left out are the closures that only Java serialization carries (lines 98-112).
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -27,17 +26,21 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     deploy::{
       Deploy, DeployedRouter, DeploymentSection, DeploymentValue, GroupKind, LocalScope, NumberOfInstances,
-      RouterSelection,
+      RouterSelection, Scope,
     },
     Props,
   },
   message::Message,
   routing::router_config::{FromConfig, GroupRouterConfig, PoolKind, RouterConfig},
   serialization::{NullSerializer, SerializationErrorKind},
+  sync::Arc,
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting;
-use fraktor_remote_kernel::kernel::serialization::remote_deployment::{
-  ActorFactoryRegistry, Config, DaemonMsgCreate, RemoteDeploymentAllowList, RemoteProps,
+use fraktor_actor_kernel_domain::actor::{Address, DeploySetting};
+use fraktor_remote_kernel::kernel::{
+  remote_deployer::RemoteScope,
+  serialization::remote_deployment::{
+    ActorFactoryRegistry, Config, DaemonMsgCreate, RemoteDeploymentAllowList, RemoteProps,
+  },
 };
 
 use crate::{EmptyActor, MarkerArg, Node};
@@ -83,6 +86,10 @@ fn verify(node: &mut Node, props: RemoteProps, deploy: Deploy) -> DaemonMsgCreat
   read
 }
 
+fn remote(host: &str, port: u16) -> DeploySetting<Arc<dyn Scope>> {
+  RemoteScope { node: Address::with_host_port("pekko", "Test", host, port) }.into()
+}
+
 fn section(a: &str) -> DeploymentSection {
   let mut section = DeploymentSection::empty();
   section.settings.insert(String::from("a"), a.into());
@@ -116,7 +123,7 @@ fn daemon_msg_create_with_deploy_and_router() {
       path: String::from("path1"),
       section: section("1"),
       router,
-      scope: LocalScope.into(),
+      scope: remote("host1", 1921),
       dispatcher: DeploySetting::Given(String::from("mydispatcher")),
       ..Deploy::default()
     };
@@ -124,7 +131,7 @@ fn daemon_msg_create_with_deploy_and_router() {
       path: String::from("path2"),
       section: section("2"),
       router: DeployedRouter::FromConfig(FromConfig::default()),
-      scope: LocalScope.into(),
+      scope: remote("host2", 1922),
       ..Deploy::default()
     };
     let props = props(&node, MY_ACTOR, vec![]).with_deploy(&first);

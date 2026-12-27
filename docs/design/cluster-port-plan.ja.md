@@ -258,7 +258,7 @@ fraktor は、状態の持ち主だけでなく、実行モデルも Pekko に�
 | provider の選択 | `ProviderSelection` は、製品のコードがどこも読まない値である（`crates/actor/kernel/src/kernel/actor/provider_selection.rs:53`） | #453 の Sub-issue の #2500：actor の作り方を差し替えられるようにする |
 | TCP と TLS の上の Artery | stream の一部はある。しかし、バンドルは transport を始めない。handshake、encoder と decoder、システムメッセージの配送、control junction は、まだ stream の段になっていない。2 つのノードは通信できない | #2802。その後に #2804 |
 | remote のシリアライザ | ほとんどがある | 残りは #2803 と #445 |
-| 配置の scope | `Scope` の種類は `Local` の 1 つだけ（`crates/actor/kernel/src/kernel/actor/deploy/scope.rs:27-31`） | #445 の Sub-issue の #2501：scope を開き、直列化する。#455：それに従って動く |
+| 配置の scope | `Scope` は開いた trait（`crates/actor/kernel/src/kernel/actor/deploy/scope.rs`）で、`RemoteScope` の manifest は `RS`（`crates/remote/kernel/src/kernel/remote_deployer/remote_scope.rs`）。これに従って動く provider はまだない | #445 の Sub-issue の #2501：完了。#455：それに従って動く |
 | typed の receptionist | typed のシステムは、`ReceptionistSetup` で差し替えない限り、ローカルのものを始める（`Receptionist::create`） | #2502：`ReceptionistSetup`。Pekko が試験用と書いている差し替えである。provider に応じて `ClusterReceptionist` を選ぶこと（`internal/receptionist/ReceptionistImpl.scala:27-51`）と、receptionist のメッセージを使えるようにすることは、T3（9 節）で行う |
 | `AddressTerminated` | actor の kernel には `Terminated` の印はあるが、メッセージ、トピック、購読が無い | #2503 |
 | 遠隔の監視者 | 判定と配り分けはあるが（`crates/remote/kernel/src/kernel/remote_watcher/remote_death_watch.rs:142-196`）、それを動かす actor が無い | #2804。Draft の #3267 が、この actor を足す |
@@ -573,7 +573,7 @@ Pekko のモジュールの依存に沿って進めるが、次のマイルス�
 | 拡張が始めて閉じられるスケジューラー（4 節） | まだ Issue が無い。題名の案は "Let an extension start and close its own scheduler" | C5 |
 | kernel での、期限があり、プールにも知らせる待ち（9.8 節の 6） | まだ Issue が無い | C5 |
 | `ReceptionistSetup`（typed の receptionist の差し替え） | #2502 | M3 の試験。クラスタの receptionist そのものは、T3 で provider に応じて選ぶ |
-| 遠隔の配置と `RemoteScope` | #2501, #455 | クラスタ対応のルーター。M1 より後 |
+| 遠隔の配置と `RemoteScope` | #2501（完了：scope と直列化の形式）、#455 | クラスタ対応のルーター。M1 より後 |
 | actor として動く永続化 | #886, #2587 | `state-store-mode = persistence` と、記憶するエンティティのイベントソースの保存先だけ。M3 より後 |
 | Kubernetes の公開の API 文書を参考資料として認める決まり | まだ Issue が無い | `fraktor-discovery-adaptor-kubernetes` と、管理の Kubernetes の部分 |
 | HTTP の crate（6.6 節、D7） | #2694 の段階 1〜3 | 管理の crate と `fraktor-discovery-adaptor-kubernetes` |

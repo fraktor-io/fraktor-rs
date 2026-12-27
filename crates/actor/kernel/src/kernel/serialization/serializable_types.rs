@@ -22,9 +22,17 @@ use alloc::{
 };
 use core::any::{Any, TypeId};
 
-use crate::kernel::{bytes::byte_string::ByteString, message::Message, sync::Arc};
+use crate::kernel::{
+  actor::deploy::Scope,
+  bytes::byte_string::ByteString,
+  message::Message,
+  sync::{arc_dyn, Arc},
+};
 
 use super::SerializableType;
+
+/// How a message of a type becomes the scope of a deployment. Pekko casts with the class at run time.
+type ScopeCast = fn(&Message) -> Option<Arc<dyn Scope>>;
 
 /// The lookup of registered message types and their declared subtype hierarchy.
 ///
@@ -37,6 +45,7 @@ pub struct SerializableTypes {
   named: BTreeMap<Arc<str>, SerializableType>,
   primary_names: BTreeMap<TypeId, Arc<str>>,
   parents: BTreeMap<Arc<str>, Vec<Arc<str>>>,
+  scopes: BTreeMap<TypeId, ScopeCast>,
 }
 
 impl SerializableTypes {
@@ -65,6 +74,32 @@ impl SerializableTypes {
     self.primary_names.entry(type_id).or_insert_with(|| Arc::clone(&name));
     self.named.insert(name, ty.clone());
     ty
+  }
+
+  /// Registers a type that is the scope of a deployment, so that a deployment with this scope can be read from the
+  /// wire.
+  ///
+  /// Pekko casts what a serializer answers with to `Scope` (`DaemonMsgCreateSerializer.scala:154-168`). A Rust type
+  /// says here that it is one. Whoever binds a serializer to a scope of their own registers it with this method.
+  ///
+  /// Returns the type descriptor used by programmatic bindings.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`register`](Self::register) does.
+  pub fn register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType {
+    let ty = self.register::<T>(name);
+    self.scopes.insert(TypeId::of::<T>(), |message| {
+      let scope = message.downcast_ref::<T>()?.clone();
+      Some(arc_dyn(scope, |scope| scope))
+    });
+    ty
+  }
+
+  /// The scope that a message is. `None` when its type was not registered with
+  /// [`register_scope`](Self::register_scope).
+  pub fn scope_of(&self, message: &Message) -> Option<Arc<dyn Scope>> {
+    self.scopes.get(&message.payload_type_id()).and_then(|cast| cast(message))
   }
 
   /// Registers a named type without a concrete [`TypeId`], such as an abstract

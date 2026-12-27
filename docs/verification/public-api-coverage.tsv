@@ -4383,6 +4383,8 @@ pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::for_messa
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register<T: Any>(&mut self, name: &str) -> SerializableType	serialization-type-names
 pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_abstract(&mut self, name: &str) -> SerializableType	serialization-type-names
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::register_scope<T: Scope + Clone>(&mut self, name: &str) -> SerializableType	deployment-scope-types
+pub fn fraktor_actor_kernel::kernel::serialization::SerializableTypes::scope_of(&self, message: &Message) -> Option<Arc<dyn Scope>>	deployment-scope-types
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::bindings(&self) -> &[(SerializableType, Arc<dyn Serializer>)]	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::deserialize(&self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serialization::deserialize_buffer(&self, buffer: &mut ByteBuffer, id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
@@ -9870,6 +9872,7 @@ pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::Inbound
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
+pub fraktor_remote_kernel::kernel::remote_deployer::RemoteScope::node: Address	deployment-scope-types
 pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::actor: ActorRef	remote-deployment-watcher
 pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::supervisor: ActorRef	remote-deployment-watcher
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-death-watch-replies
@@ -10936,6 +10939,7 @@ pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check	namespace
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
+pub mod fraktor_remote_kernel::kernel::remote_deployer	namespace
 pub mod fraktor_remote_kernel::kernel::remote_deployment_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
@@ -11852,6 +11856,7 @@ pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::remote_deployer::RemoteScope	deployment-scope-types
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::RemoteDeploymentWatcher	remote-deployment-watcher
 pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment	remote-deployment-watcher
 pub struct fraktor_remote_kernel::kernel::remote_watcher::ExpectedFirstHeartbeat	remote-watcher-timers

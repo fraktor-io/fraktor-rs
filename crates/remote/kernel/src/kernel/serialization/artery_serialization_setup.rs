@@ -59,7 +59,10 @@ use super::{
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableException,
 };
-use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
+use crate::kernel::{
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  remote_deployer::RemoteScope,
+};
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
 /// control messages, and those of system messages, selections, remote deployments, the small messages
@@ -223,7 +226,8 @@ impl ArterySerializationSetup {
       types.register::<ThrowableNotSerializableException>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
-      types.register::<LocalScope>("org.apache.pekko.actor.LocalScope$"),
+      types.register_scope::<LocalScope>("org.apache.pekko.actor.LocalScope$"),
+      types.register_scope::<RemoteScope>("org.apache.pekko.remote.RemoteScope"),
       types.register::<Config>("com.typesafe.config.Config"),
       types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
       types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),

@@ -986,6 +986,13 @@
     ],
     "scope": "\u751f\u6210\u3057\u305f\u767b\u9332\u5148\u306b\u5bfe\u3057\u3066\u3001\u30ef\u30a4\u30eb\u30c9\u30ab\u30fc\u30c9\u53c2\u7167\u5b9f\u88c5\u3068\u6587\u5b57\u5217\u30fb\u8981\u7d20\u5217\u306e\u691c\u7d22\u7d50\u679c\u3092\u6bd4\u8f03\u3059\u308b\u3002"
   },
+  "deployment-scope-types": {
+    "pbt": [
+      "crates/remote/kernel/tests/daemon_msg_create/wire_format_spec.rs#daemon_msg_create_carries_the_scope_of_a_user",
+      "crates/remote/kernel/tests/remote_scope_spec.rs#a_remote_scope_wins_over_every_scope_before_it"
+    ],
+    "scope": "Which registered types are the scope of a deployment (DaemonMsgCreateSerializer.scala:154-168): a scope of a user with a serializer crosses the wire, a message that is no scope is refused, and RemoteScope (RemoteDeployer.scala:27-30) wins over the scope before it."
+  },
   "detached-future": {
     "lean": [
       "tools/lean/product/DetachedRunPhase/Proofs.lean#on_wake_refines",
