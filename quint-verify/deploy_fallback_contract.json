@@ -2,8 +2,8 @@
   "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
   "main": "deploy_fallback_contract",
   "invariant": "invariant",
-  "max_steps": 5,
+  "max_steps": 1,
   "timeout_sec": 30,
-  "full_max_steps": 6,
+  "full_max_steps": 1,
   "full_timeout_sec": 60
 }

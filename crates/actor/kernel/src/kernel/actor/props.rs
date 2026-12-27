@@ -521,20 +521,22 @@ impl Props {
   }
 
   /// Replaces this recipe's deployment by `deploy`: nothing of the old one is left, not even where `deploy`
-  /// gives no value. What the recipe makes stays.
+  /// gives no value, and `deploy` is taken as it is: its scope is not asked for a fallback
+  /// ([`Scope::with_fallback`]). What the recipe makes stays.
   ///
   /// Mirrors `Props(deploy, clazz, args)` with the class and the arguments of this recipe (`Props.scala:117`),
   /// as `DaemonMsgCreateSerializer.scala:222` builds the recipe that a peer sent.
   /// [`with_deploy`](Self::with_deploy) layers the two instead.
   #[must_use]
   pub fn with_replaced_deploy(mut self, deploy: &Deploy) -> Self {
+    self.dispatcher = deploy.dispatcher.clone().name().given().map(|name| Arc::from(name.as_str()));
+    self.mailbox = deploy.mailbox.clone().name().given().map(|name| Arc::from(name.as_str()));
     self.router = DeployedRouter::NoRouter;
-    self.dispatcher = None;
-    self.mailbox = None;
-    self.scope = DeploySetting::NotGiven;
-    self.section = None;
-    // `Deploy.withFallback` drops the tags, which the constructor keeps.
-    deploy.layered_over(self).with_tags(deploy.tags.clone())
+    deploy
+      .router
+      .layered_over(self)
+      .with_placement(&deploy.path, deploy.scope.clone(), deploy.section.clone())
+      .with_tags(deploy.tags.clone())
   }
 
   /// Returns whether the recipe records a router of any kind: a pool, a

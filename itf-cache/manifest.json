@@ -44315,96 +44315,103 @@
       "qnt_closure_hash": "872332fa56ae4843f3a4327c428c6d188af9c8dbf9b67ff02fe73ad5074c6d8c",
       "itf_json_hash": "baf86af09c25d668f2dc3743755f474b41e1e4231db87906592674a1e17fcf53"
     },
-    "deploy_fallback_contract/init": {
+    "deploy_fallback_contract/start": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/init.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "step",
       "seed": "0x2501",
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "471174e4de0ad098731fb038e23afba28fe157f7ee30c0baaea0709feed16e2e"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "d1b3f4f459b7c7c063c465715fec5917073727a507b47367a2e2c0cd3b4f4a21"
     },
-    "deploy_fallback_contract/bugStepCodeBeatsSection": {
+    "deploy_fallback_contract/start__bugStepCodeBeatsSection": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepCodeBeatsSection.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepCodeBeatsSection.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepCodeBeatsSection",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "8ffdfe5cfc0ec57d325a5ac6f6267d771dc4b88fc19cb9fc7fa661474a4a687c"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "404bf1bcace8553d79d55a800e0b23548fc169b00c6f4dd4f951668080b9926d"
     },
-    "deploy_fallback_contract/bugStepEmptyNameOverrides": {
+    "deploy_fallback_contract/start__bugStepEmptyNameOverrides": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepEmptyNameOverrides.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepEmptyNameOverrides.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepEmptyNameOverrides",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "5fcc1ba52a8cd60e098d39ae2967dbae6ccc0003eff3642376f880684e0283e9"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "397174e3658ad33c956eaa649af36c8f7bbd41d5818effcc815e698b782da88f"
     },
-    "deploy_fallback_contract/bugStepNestedWhole": {
+    "deploy_fallback_contract/start__bugStepNestedWhole": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepNestedWhole.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepNestedWhole.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepNestedWhole",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "8297bbd14e05208a7db0611d3435baeaa330ad3074e6b920b4be39185433dbc2"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "6280e5b50c7235f3c9402189aa18bd4dfcf43bdc89a1aa20627ba66a8702f21e"
     },
-    "deploy_fallback_contract/bugStepScopeNotAsked": {
+    "deploy_fallback_contract/start__bugStepScopeNotAsked": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepScopeNotAsked.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepScopeNotAsked.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepScopeNotAsked",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "eb3f710e32877dd7d6fd80e604490cb5f3e571656084d4acc38e989e45989f6a"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "01a766be0d3e2821bfef745ed6c4ff79de0fb334fe044b3a8dd6ec70e37446f1"
     },
-    "deploy_fallback_contract/bugStepFactorySeesKept": {
+    "deploy_fallback_contract/start__bugStepFactorySeesKept": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepFactorySeesKept.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepFactorySeesKept.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepFactorySeesKept",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "800d96dbd56eb936ad6ab6112a8efc6a52bd2991f9ea9d69a1a62d7db18ae77d"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "ee05c3ff6615e54581937dd63579e1d31501ead46075d35e3e7749606699835b"
     },
-    "deploy_fallback_contract/bugStepBothEnabledNotRefused": {
+    "deploy_fallback_contract/start__bugStepBothEnabledNotRefused": {
       "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
-      "trace": "itf-cache/traces/deploy_fallback_contract/bugStepBothEnabledNotRefused.itf.json",
+      "trace": "itf-cache/traces/deploy_fallback_contract/start__bugStepBothEnabledNotRefused.itf.json",
       "kind": "run",
       "main": "deploy_fallback_contract",
+      "init": "start",
       "step": "bugStepBothEnabledNotRefused",
       "seed": "0x2501",
       "max_samples": 10,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "c49b15ff0f65532edcf587730691c211b0822759ad0ef767408578b82fe6ee6a",
-      "itf_json_hash": "0889e430085b3da6533c5c1eccebf7a85c4759d57ee933ac5a362e934c9d92b1"
+      "qnt_closure_hash": "b2bfdd2f5f574488a4ce8f60115d0f0eaa2f6b93b9cb111886841a465fa9feb1",
+      "itf_json_hash": "ab767bbae5b3ba37fbae4ce1f31479b45822b9dc2d376e0f6c934824d94289e6"
     },
     "module_dispatchers_contract/mutantStepKeepsModuleRefusal": {
       "spec": "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt",

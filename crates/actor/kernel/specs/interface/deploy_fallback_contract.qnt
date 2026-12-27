@@ -9,6 +9,13 @@
 // impl: actor/src/main/scala/org/apache/pekko/actor/Props.scala:198, actor/src/main/scala/org/apache/pekko/actor/Props.scala:203, actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117, actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:173-218, actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-292, actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:675-733, actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94, actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133, actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:322-323, actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:373, actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:151-165, actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361, actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:427-431, actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
 // spec: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:141-179, actor-tests/src/test/scala/org/apache/pekko/actor/DeployerSpec.scala:93-141, actor-tests/src/test/scala/org/apache/pekko/actor/DeployerSpec.scala:211-214
 // Differences: none.
+//
+// `init` is props with any deployment that the constants below allow, so `quint verify` proves the invariant by
+// induction with one step, for walks of any length. An action reads nothing but the props, and each rule reads only what
+// the last call wrote, so the other fields need no choice. A replay walks from `start`, the props without a deployment.
+//
+// The rules of the invariant are small definitions over the parts of the state. Apalache type-checks each definition as
+// a whole, and one rule that named fifty fields of the state took it most of a minute.
 module deploy_fallback_contract {
   // fraktor-added: a router that sets nothing. It is `NoRouter`, and the start of every other router.
   pure val NO_ROUTER: Router = {
@@ -124,27 +131,110 @@ module deploy_fallback_contract {
   // fraktor-added: a deployment with the scope of a user that gives way to every other scope.
   pure val YIELDING_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, scope: YieldingScope }
 
+  // fraktor-added: a deployment with the pool that sets the two dispatchers alone.
+  pure val OWN_POOL_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, router: OWN_POOL }
+
+  // fraktor-added: a deployment with the balancing pool.
+  pure val BALANCING_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, router: BALANCING }
+
+  // fraktor-added: a deployment with a consistent-hashing pool that gives no mapping.
+  pure val HASHING_POOL_DEPLOYMENT: Deployment =
+    { ...NO_DEPLOYMENT, router: { ...HASHING_POOL, hashMapping: Unset } }
+
+  // fraktor-added: a deployment with a consistent-hashing group that gives no mapping.
+  pure val HASHING_GROUP_DEPLOYMENT: Deployment =
+    { ...NO_DEPLOYMENT, router: { ...HASHING_GROUP, hashMapping: Unset } }
+
+  // fraktor-added: a deployment with the `FromConfig` that sets the strategy and the resizer.
+  pure val FROM_CONFIG_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, router: CONFIGURED_FROM_CONFIG }
+
+  // fraktor-added: a deployment with the group.
+  pure val GROUP_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, router: GROUP }
+
+  // fraktor-added: a deployment with the router of a user.
+  pure val CUSTOM_DEPLOYMENT: Deployment = { ...NO_DEPLOYMENT, router: CUSTOM }
+
   // fraktor-added: the deployments that `withDeploy` is given.
   pure val DEPLOYMENTS: Set[Deployment] = Set(
-    NO_DEPLOYMENT, ROUND_ROBIN_DEPLOYMENT, { ...NO_DEPLOYMENT, router: OWN_POOL }, { ...NO_DEPLOYMENT, router: BALANCING },
-    { ...NO_DEPLOYMENT, router: { ...HASHING_POOL, hashMapping: Unset } },
-    { ...NO_DEPLOYMENT, router: { ...HASHING_GROUP, hashMapping: Unset } },
-    { ...NO_DEPLOYMENT, router: CONFIGURED_FROM_CONFIG }, { ...NO_DEPLOYMENT, router: GROUP },
-    { ...NO_DEPLOYMENT, router: CUSTOM }, DISPATCHER_DEPLOYMENT, OTHER_DISPATCHER_DEPLOYMENT, MAILBOX_DEPLOYMENT,
-    LOCAL_DEPLOYMENT, FIRST_PART_DEPLOYMENT, SECOND_PART_DEPLOYMENT, YIELDING_DEPLOYMENT, UPPER_9_DEPLOYMENT,
-    LOWER_2_DEPLOYMENT, LOWER_0_DEPLOYMENT, LOWER_2_UPPER_10_DEPLOYMENT, EXPLORING_UPPER_9_DEPLOYMENT,
-    EXPLORING_ON_LOWER_2_DEPLOYMENT,
+    NO_DEPLOYMENT, ROUND_ROBIN_DEPLOYMENT, OWN_POOL_DEPLOYMENT, BALANCING_DEPLOYMENT, HASHING_POOL_DEPLOYMENT,
+    HASHING_GROUP_DEPLOYMENT, FROM_CONFIG_DEPLOYMENT, GROUP_DEPLOYMENT, CUSTOM_DEPLOYMENT, DISPATCHER_DEPLOYMENT,
+    OTHER_DISPATCHER_DEPLOYMENT, MAILBOX_DEPLOYMENT, LOCAL_DEPLOYMENT, FIRST_PART_DEPLOYMENT,
+    SECOND_PART_DEPLOYMENT, YIELDING_DEPLOYMENT, UPPER_9_DEPLOYMENT, LOWER_2_DEPLOYMENT, LOWER_0_DEPLOYMENT,
+    LOWER_2_UPPER_10_DEPLOYMENT, EXPLORING_UPPER_9_DEPLOYMENT, EXPLORING_ON_LOWER_2_DEPLOYMENT,
   )
+
+  // fraktor-added: the paths of props.
+  pure val PATHS: Set[str] = Set("", "/local")
+
+  // fraktor-added: the keys of the configuration of props.
+  pure val CONFIG_KEYS: Set[str] = Set("a", "b", "c")
+
+  // fraktor-added: the values of the configuration of props. No deployment gives `props`.
+  pure val CONFIG_VALUES: Set[str] = Set("deploy", "later", "props")
+
+  // fraktor-added: the bounds of the resizers of props.
+  pure val BOUNDS: Set[OptionalBound] = Set(NoBound, Bound(0), Bound(2), Bound(9), Bound(10))
+
+  // fraktor-added: the largest pool or group of props.
+  pure val MAX_SIZE: int = 12
+
+  // fraktor-added: the supervisor strategies of the router of props.
+  pure val STRATEGIES: Set[Name] = Set(Unset, Named("stop"), Named("restart"))
+
+  // fraktor-added: the resizers of the router of props.
+  pure val RESIZERS: Set[Name] = Set(Unset, Named("default-resizer"), Named("code-resizer"))
+
+  // fraktor-added: the dispatchers of the router of props.
+  pure val ROUTER_DISPATCHERS: Set[Name] = Set(Unset, Named("head-dispatcher"))
+
+  // fraktor-added: the hash mappings of the router of props.
+  pure val HASH_MAPPINGS: Set[Name] = Set(Unset, Named("code-mapping"), Named("group-mapping"))
+
+  // fraktor-added: every value of the key `enabled`.
+  pure val SWITCHES: Set[Switch] = Set(Unwritten, On, Off)
+
+  // fraktor-added: every kind of a router.
+  pure val ROUTER_KINDS: Set[RouterKind] =
+    Set(NoRouter, Pool, BalancingPool, HashingPool, FromConfig, Group, HashingGroup, CustomRouter)
+
+  // fraktor-added: every logic of a router.
+  pure val LOGICS: Set[Logic] =
+    Set(NoLogic, RoundRobinLogic, RandomLogic, SmallestMailboxLogic, BalancingLogic, HashingLogic, UserLogic)
+
+  // fraktor-added: every scope.
+  pure val SCOPES: Set[Scope] = Set(
+    NoScopeGiven, LocalScope, YieldingScope, JoiningScope({ first: false, second: false }),
+    JoiningScope({ first: false, second: true }), JoiningScope({ first: true, second: false }),
+    JoiningScope({ first: true, second: true }),
+  )
+
+  // fraktor-added: the dispatchers of props.
+  pure val DISPATCHERS: Set[Name] = Set(Unset, Named("deploy-dispatcher"), Named("other-dispatcher"))
+
+  // fraktor-added: the mailboxes of props.
+  pure val MAILBOXES: Set[Name] = Set(Unset, Named("deploy-mailbox"))
+
+  // fraktor-added: a section that writes `resizer.enabled = off`.
+  pure val RESIZER_OFF: Deployment = { ...NO_DEPLOYMENT, resizer: { ...HELD_OBJECT, enabled: Off } }
+
+  // fraktor-added: a section that enables the exploring resizer.
+  pure val EXPLORING_ON: Deployment = { ...NO_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: On } }
+
+  // fraktor-added: a section that writes `optimal-size-exploring-resizer.enabled = off`.
+  pure val EXPLORING_OFF: Deployment = { ...NO_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: Off } }
+
+  // fraktor-added: a section that enables both resizers.
+  pure val BOTH_RESIZERS: Deployment = { ...LOWER_2_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: On } }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:285-292
   // Sections as written that the deployer parses.
   pure val PARSED_SECTIONS: str -> Deployment = Map(
     "none" -> NO_DEPLOYMENT,
     "partialResizer" -> LOWER_2_DEPLOYMENT,
-    "resizerOff" -> { ...NO_DEPLOYMENT, resizer: { ...HELD_OBJECT, enabled: Off } },
-    "exploringOn" -> { ...NO_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: On } },
-    "exploringOff" -> { ...NO_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: Off } },
-    "both" -> { ...LOWER_2_DEPLOYMENT, exploring: { ...HELD_OBJECT, enabled: On } },
+    "resizerOff" -> RESIZER_OFF,
+    "exploringOn" -> EXPLORING_ON,
+    "exploringOff" -> EXPLORING_OFF,
+    "both" -> BOTH_RESIZERS,
   )
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:47-54
@@ -266,16 +356,21 @@ module deploy_fallback_contract {
     resizer: if (resizer) givenOr(preferred.resizer, fallback.resizer) else preferred.resizer,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94
+  pure def layeredRouter(how: Verdict, preferred: Router, fallback: Router): Router = match how {
+    | Refuse => preferred
+    | KeepOwn => preferred
+    | TakeFallback => fallback
+    | FillUnset => filled(preferred, fallback, true)
+    | FillStrategy => filled(preferred, fallback, false)
+    | FillUnsetAndHash => { ...filled(preferred, fallback, true), hashMapping: fallback.hashMapping }
+    | TakeHash => { ...preferred, hashMapping: fallback.hashMapping }
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
-  pure def routerWithFallback(preferred: Router, fallback: Router): Layered = match verdict(preferred, fallback) {
-    | Refuse => { thrown: true, router: preferred }
-    | TakeFallback => { thrown: false, router: fallback }
-    | KeepOwn => { thrown: false, router: preferred }
-    | FillUnset => { thrown: false, router: filled(preferred, fallback, true) }
-    | FillStrategy => { thrown: false, router: filled(preferred, fallback, false) }
-    | FillUnsetAndHash =>
-      { thrown: false, router: { ...filled(preferred, fallback, true), hashMapping: fallback.hashMapping } }
-    | TakeHash => { thrown: false, router: { ...preferred, hashMapping: fallback.hashMapping } }
+  pure def routerWithFallback(preferred: Router, fallback: Router): Layered = {
+    val how = verdict(preferred, fallback)
+    { thrown: how == Refuse, router: layeredRouter(how, preferred, fallback) }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:182-214
@@ -324,12 +419,17 @@ module deploy_fallback_contract {
     }
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
-  pure def deployWithFallback(d: Deployment, other: Deployment): Deployment = {
-    path: d.path,
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
+  pure def configurationWithFallback(d: Deployment, other: Deployment): Deployment = {
+    ...d,
     config: configWithFallback(d.config, other.config),
     resizer: objectWithFallback(d.resizer, other.resizer),
     exploring: objectWithFallback(d.exploring, other.exploring),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
+  pure def deployWithFallback(d: Deployment, other: Deployment): Deployment = {
+    ...configurationWithFallback(d, other),
     router: routerWithFallback(d.router, other.router).router,
     scope: scopeWithFallback(d.scope, other.scope),
     dispatcher: givenOr(d.dispatcher, other.dispatcher),
@@ -342,27 +442,282 @@ module deploy_fallback_contract {
     mailbox: p.mailbox,
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:675-713
+  pure def plain(p: Deployment, name: str, section: Deployment): Created = {
+    name: name, refused: false, router: NO_ROUTER, dispatcher: givenOr(section.dispatcher, p.dispatcher),
+    mailbox: givenOr(section.mailbox, p.mailbox),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:675-733
   pure def spawned(p: Deployment, name: str): Created = {
     val section = if (SECTIONS.keys().contains(name)) SECTIONS.get(name) else NO_DEPLOYMENT
-    if (p.router.kind == NoRouter) {
-      name: name, refused: false, router: NO_ROUTER, dispatcher: givenOr(section.dispatcher, p.dispatcher),
-      mailbox: givenOr(section.mailbox, p.mailbox),
-    }
+    if (p.router.kind == NoRouter) plain(p, name, section)
     else routed(p, name, routerWithFallback(section.router, p.router))
   }
 
-  // fraktor-added: the props after `withDeploy(d)`, with `layered` as their deployment when nothing is thrown.
-  pure def afterLayering(s: State, d: Deployment, layered: Deployment): State =
-    if (routerWithFallback(d.router, s.props.router).thrown) { ...s, last: LayeringThrown, before: s.props, given: d }
-    else { ...s, props: layered, last: DeployLayered, before: s.props, given: d }
+  // fraktor-added: what `bugSpawnCodeFirst` makes.
+  pure def spawnedCodeFirst(p: Deployment): Created =
+    routed(p, "config", routerWithFallback(p.router, SECTIONS.get("config").router))
+
+  // fraktor-added: what `bugWithDeployEmptyOverrides` makes of the props.
+  pure def emptyOverrides(p: Deployment): Deployment =
+    { ...deployWithFallback(MAILBOX_DEPLOYMENT, p), dispatcher: MAILBOX_DEPLOYMENT.dispatcher }
+
+  // fraktor-added: what `bugWithDeployWholeObject` makes of the props.
+  pure def wholeObject(p: Deployment): Deployment =
+    { ...deployWithFallback(LOWER_2_DEPLOYMENT, p), resizer: LOWER_2_DEPLOYMENT.resizer }
+
+  // fraktor-added: what `bugWithDeployScopeNotAsked` makes of the props.
+  pure def scopeNotAsked(p: Deployment): Deployment =
+    { ...deployWithFallback(FIRST_PART_DEPLOYMENT, p), scope: FIRST_PART_DEPLOYMENT.scope }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
+  pure def mismatched(given: RouterKind, before: RouterKind): bool = and {
+    given.in(Set(HashingPool, HashingGroup)),
+    not(before.in(Set(NoRouter, FromConfig, given))),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
+  pure def throwLeaves(given: Deployment, before: Deployment, now: Deployment): bool =
+    now == before and mismatched(given.router.kind, before.router.kind)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:322-323
+  pure def refusalIsDue(created: Created, had: RouterKind): bool = created.refused implies or {
+    created.router.kind == FromConfig,
+    created.name == "hashing" and not(had.in(Set(NoRouter, FromConfig, HashingPool))),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-703
+  pure def plainTakesTheSection(created: Created): bool =
+    created.router.kind == NoRouter and created.name == "plain" implies
+      created.dispatcher == Named("section-dispatcher")
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
+  pure def layeringEnds(d: Deployment, before: Deployment): LastCall =
+    if (routerWithFallback(d.router, before.router).thrown) LayeringThrown else DeployLayered
+
+  // fraktor-added: the state after `withDeploy(d)`, whose props have `layered` when nothing is thrown.
+  pure def afterLayering(s: State, d: Deployment, layered: Deployment): State = {
+    props: if (layeringEnds(d, s.props) == LayeringThrown) s.props else layered,
+    last: layeringEnds(d, s.props),
+    before: s.props,
+    given: d,
+    created: s.created,
+    parsed: s.parsed,
+  }
 
   // fraktor-added: the state after the deployer has read a section.
   pure def afterParsing(s: State, name: str, parsed: Parsed): State =
     { ...s, last: SectionParsed, given: PARSED_SECTIONS.get(name), parsed: parsed }
 
+  // fraktor-added: an object with these keys when the configuration holds it.
+  pure def objectOf(held: bool, switch: Switch, lower: OptionalBound, upper: OptionalBound): Object =
+    if (held) { held: true, enabled: switch, lower: lower, upper: upper } else NO_OBJECT
+
+  // fraktor-added: an object that the props can have. One that is not held has no key.
+  pure def objectInRange(o: Object): bool = and {
+    not(o.held) implies o == NO_OBJECT,
+    o.lower.in(BOUNDS),
+    o.upper.in(BOUNDS),
+  }
+
+  // fraktor-added: a router that the props can have, of every kind and logic.
+  pure def routerInRange(r: Router): bool = and {
+    0 <= r.size and r.size <= MAX_SIZE,
+    r.strategy.in(STRATEGIES),
+    r.resizer.in(RESIZERS),
+    r.routerDispatcher.in(ROUTER_DISPATCHERS),
+    r.hashMapping.in(HASH_MAPPINGS),
+  }
+
+  // fraktor-added: a configuration that the props can have.
+  pure def configInRange(config: str -> str): bool = and {
+    config.keys().subseteq(CONFIG_KEYS),
+    config.keys().forall(k => config.get(k).in(CONFIG_VALUES)),
+  }
+
+  // fraktor-added: a deployment that the props can have. A scope is in range by its type.
+  pure def deploymentInRange(d: Deployment): bool = and {
+    d.path.in(PATHS),
+    configInRange(d.config),
+    objectInRange(d.resizer),
+    objectInRange(d.exploring),
+    routerInRange(d.router),
+    d.dispatcher.in(DISPATCHERS),
+    d.mailbox.in(MAILBOXES),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:115-116
+  // A name that the deployment gives wins, and one that it leaves unset stays the one of the props.
+  pure def nameLayers(given: Name, before: Name, now: Name): bool = and {
+    given != Unset implies now == given,
+    given == Unset implies now == before,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
+  // Every key of the configuration of the deployment wins, and every other key stays the one of the props.
+  pure def configLayers(given: str -> str, before: str -> str, now: str -> str): bool = and {
+    now.keys() == given.keys().union(before.keys()),
+    given.keys().forall(k => now.get(k) == given.get(k)),
+    before.keys().forall(k => given.keys().contains(k) or now.get(k) == before.get(k)),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
+  // A bound that the deployment writes wins, and one that it leaves out stays the one of the props.
+  pure def boundLayers(given: OptionalBound, before: OptionalBound, now: OptionalBound): bool = and {
+    given != NoBound implies now == given,
+    given == NoBound implies now == before,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
+  // An object is held when either configuration holds it, and is layered key by key.
+  pure def objectLayers(given: Object, before: Object, now: Object): bool = and {
+    now.held == (given.held or before.held),
+    given.enabled != Unwritten implies now.enabled == given.enabled,
+    given.enabled == Unwritten implies now.enabled == before.enabled,
+    boundLayers(given.lower, before.lower, now.lower),
+    boundLayers(given.upper, before.upper, now.upper),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
+  pure def configurationLayers(given: Deployment, before: Deployment, now: Deployment): bool = and {
+    configLayers(given.config, before.config, now.config),
+    objectLayers(given.resizer, before.resizer, now.resizer),
+    objectLayers(given.exploring, before.exploring, now.exploring),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
+  pure def settingsLayer(given: Deployment, before: Deployment, now: Deployment): bool = and {
+    now.path == given.path,
+    nameLayers(given.dispatcher, before.dispatcher, now.dispatcher),
+    nameLayers(given.mailbox, before.mailbox, now.mailbox),
+    configurationLayers(given, before, now),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:173-218
+  pure def scopeDecides(given: Scope, before: Scope, now: Scope): bool = match given {
+    | NoScopeGiven => now == before
+    | YieldingScope => now == before
+    | LocalScope => now == LocalScope
+    | JoiningScope(own) => match now {
+        | JoiningScope(joined) => and {
+            own.first implies joined.first,
+            own.second implies joined.second,
+            match before {
+              | JoiningScope(had) => and {
+                  joined.first iff (own.first or had.first),
+                  joined.second iff (own.second or had.second),
+                }
+              | _ => joined == own
+            },
+          }
+        | _ => false
+      }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
+  pure def poolLayers(given: Router, before: Router, now: Router): bool = now == {
+    ...given,
+    strategy: if (given.strategy == Unset and isPool(before)) before.strategy else given.strategy,
+    resizer: if (given.resizer == Unset and isPool(before) and given.kind != BalancingPool) before.resizer
+      else given.resizer,
+    hashMapping: if (given.kind == HashingPool and before.kind == HashingPool) before.hashMapping else given.hashMapping,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94
+  pure def routerLayers(given: Router, before: Router, now: Router): bool = and {
+    given.kind == NoRouter implies now == before,
+    given.kind.in(Set(FromConfig, Group, CustomRouter)) implies now == given,
+    given.kind == HashingGroup implies
+      now == { ...given, hashMapping: if (before.kind == HashingGroup) before.hashMapping else given.hashMapping },
+    given.kind.in(Set(Pool, BalancingPool, HashingPool)) implies poolLayers(given, before, now),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:167-173
+  pure def takenFrom(section: Router, created: Router): bool = and {
+    created.kind == section.kind,
+    created.logic == section.logic,
+    created.size == section.size,
+    created.usePoolDispatcher == section.usePoolDispatcher,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:167-173
+  pure def sectionWins(created: Created): bool = and {
+    not(created.refused),
+    created.router.kind != NoRouter,
+    created.name.in(Set("config", "hashing")),
+  } implies takenFrom(SECTIONS.get(created.name).router, created.router)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
+  pure def selects(held: bool, exploring: bool, selected: SelectedResizer): bool = and {
+    (selected == BothRefused) iff (held and exploring),
+    (selected == DefaultResizer) iff (held and not(exploring)),
+    (selected == ExploringResizer) iff (not(held) and exploring),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-292
+  pure def parsedFrom(resizer: Object, exploring: Object, parsed: Parsed): bool = and {
+    parsed.factorySeesEnabled iff resizer.held,
+    parsed.keptEnabled == (if (resizer.enabled == Unwritten) Off else resizer.enabled),
+    selects(resizer.held, exploring.enabled == On, parsed.resizer),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Props.scala:46
-  action init: bool = state' = initial
+  // The first state of a replay.
+  action start: bool = state' = initial
+
+  // fraktor-added: props with the deployment `d`, before any call.
+  action startWith(d: Deployment): bool = state' = { ...initial, props: d }
+
+  // fraktor-added: props with these resizers, and any other setting in range.
+  action withResizers(resizer: Object, exploring: Object): bool = {
+    nondet path = PATHS.oneOf()
+    nondet written = CONFIG_KEYS.powerset().oneOf()
+    nondet values = CONFIG_KEYS.setOfMaps(CONFIG_VALUES).oneOf()
+    nondet kind = ROUTER_KINDS.oneOf()
+    nondet logic = LOGICS.oneOf()
+    nondet poolSize = 0.to(MAX_SIZE).oneOf()
+    nondet strategy = STRATEGIES.oneOf()
+    nondet routerResizer = RESIZERS.oneOf()
+    nondet routerDispatcher = ROUTER_DISPATCHERS.oneOf()
+    nondet usePoolDispatcher = Bool.oneOf()
+    nondet hashMapping = HASH_MAPPINGS.oneOf()
+    nondet scope = SCOPES.oneOf()
+    nondet dispatcher = DISPATCHERS.oneOf()
+    nondet mailbox = MAILBOXES.oneOf()
+    startWith({
+      path: path,
+      config: written.mapBy(k => values.get(k)),
+      resizer: resizer,
+      exploring: exploring,
+      router: {
+        kind: kind, logic: logic, size: poolSize, strategy: strategy, resizer: routerResizer,
+        routerDispatcher: routerDispatcher, usePoolDispatcher: usePoolDispatcher, hashMapping: hashMapping,
+      },
+      scope: scope,
+      dispatcher: dispatcher,
+      mailbox: mailbox,
+    })
+  }
+
+  // fraktor-added: props with any deployment in range, reachable or not.
+  action anywhere: bool = {
+    nondet resizerHeld = Bool.oneOf()
+    nondet resizerEnabled = SWITCHES.oneOf()
+    nondet resizerLower = BOUNDS.oneOf()
+    nondet resizerUpper = BOUNDS.oneOf()
+    nondet exploringHeld = Bool.oneOf()
+    nondet exploringEnabled = SWITCHES.oneOf()
+    nondet exploringLower = BOUNDS.oneOf()
+    nondet exploringUpper = BOUNDS.oneOf()
+    withResizers(
+      objectOf(resizerHeld, resizerEnabled, resizerLower, resizerUpper),
+      objectOf(exploringHeld, exploringEnabled, exploringLower, exploringUpper)
+    )
+  }
+
+  // fraktor-added: the states that the induction starts from.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Props.scala:198
   action withRouter(r: Router): bool = state' = { ...state, props: { ...state.props, router: r }, last: RouterReplaced }
@@ -391,32 +746,26 @@ module deploy_fallback_contract {
   // fraktor-added: negative control, the router of the code wins over the section of `/config` at the spawn.
   action bugSpawnCodeFirst: bool = all {
     state.props.router == ROUND_ROBIN_12,
-    state' = {
-      ...state, last: ActorSpawned,
-      created: routed(state.props, "config", routerWithFallback(state.props.router, SECTIONS.get("config").router)),
-    },
+    state' = { ...state, last: ActorSpawned, created: spawnedCodeFirst(state.props) },
   }
 
   // fraktor-added: negative control, a deployment without a dispatcher empties the one of the props.
   action bugWithDeployEmptyOverrides: bool = all {
     state.props.dispatcher != Unset,
-    state' = afterLayering(state, MAILBOX_DEPLOYMENT,
-      { ...deployWithFallback(MAILBOX_DEPLOYMENT, state.props), dispatcher: MAILBOX_DEPLOYMENT.dispatcher }),
+    state' = afterLayering(state, MAILBOX_DEPLOYMENT, emptyOverrides(state.props)),
   }
 
   // fraktor-added: negative control, the `resizer` of the deployment is taken whole, and the upper bound of the props is
   // lost.
   action bugWithDeployWholeObject: bool = all {
     state.props.resizer.upper != NoBound,
-    state' = afterLayering(state, LOWER_2_DEPLOYMENT,
-      { ...deployWithFallback(LOWER_2_DEPLOYMENT, state.props), resizer: LOWER_2_DEPLOYMENT.resizer }),
+    state' = afterLayering(state, LOWER_2_DEPLOYMENT, wholeObject(state.props)),
   }
 
   // fraktor-added: negative control, a given scope is kept as it is, and is not asked for its fallback.
   action bugWithDeployScopeNotAsked: bool = all {
     state.props.scope == SECOND_PART_DEPLOYMENT.scope,
-    state' = afterLayering(state, FIRST_PART_DEPLOYMENT,
-      { ...deployWithFallback(FIRST_PART_DEPLOYMENT, state.props), scope: FIRST_PART_DEPLOYMENT.scope }),
+    state' = afterLayering(state, FIRST_PART_DEPLOYMENT, scopeNotAsked(state.props)),
   }
 
   // fraktor-added: negative control, the router of a user is built from the section that the deployment keeps.
@@ -469,288 +818,223 @@ module deploy_fallback_contract {
     bugParseTakesDefaultOfBoth,
   }
 
+  // fraktor-added: how the last call ended.
+  val lastCall: LastCall = state.last
+
+  // fraktor-added: the deployment of the props.
+  val propsNow: Deployment = state.props
+
+  // fraktor-added: the deployment of the props before the last `withDeploy`.
+  val propsBefore: Deployment = state.before
+
+  // fraktor-added: the deployment or the section that the last call was given.
+  val lastGiven: Deployment = state.given
+
+  // fraktor-added: what the last spawn made.
+  val lastCreated: Created = state.created
+
+  // fraktor-added: what the deployer made of the last section.
+  val lastParsed: Parsed = state.parsed
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
   // The path is the one of the deployment. A key, a dispatcher or a mailbox that the deployment gives wins, and one that
   // it leaves unset stays the one of the props.
-  val givenSettingsWin: bool = state.last == DeployLayered implies and {
-    state.props.path == state.given.path,
-    state.given.config.keys().forall(k => state.props.config.get(k) == state.given.config.get(k)),
-    state.before.config.keys().forall(k => or {
-      state.given.config.keys().contains(k),
-      state.props.config.get(k) == state.before.config.get(k),
-    }),
-    state.props.dispatcher
-      == (if (state.given.dispatcher != Unset) state.given.dispatcher else state.before.dispatcher),
-    state.props.mailbox == (if (state.given.mailbox != Unset) state.given.mailbox else state.before.mailbox),
-    state.props.resizer.held == (state.given.resizer.held or state.before.resizer.held),
-    state.given.resizer.lower != NoBound implies state.props.resizer.lower == state.given.resizer.lower,
-    state.given.resizer.lower == NoBound implies state.props.resizer.lower == state.before.resizer.lower,
-    state.given.resizer.upper != NoBound implies state.props.resizer.upper == state.given.resizer.upper,
-    state.given.resizer.upper == NoBound implies state.props.resizer.upper == state.before.resizer.upper,
-    state.props.exploring.held == (state.given.exploring.held or state.before.exploring.held),
-    state.given.exploring.lower != NoBound implies state.props.exploring.lower == state.given.exploring.lower,
-    state.given.exploring.upper == NoBound implies state.props.exploring.upper == state.before.exploring.upper,
-    state.given.exploring.enabled != Unwritten implies
-      state.props.exploring.enabled == state.given.exploring.enabled,
-  }
+  val givenSettingsWin: bool =
+    lastCall == DeployLayered implies settingsLayer(lastGiven, propsBefore, propsNow)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:173-218
   // The deployment that gives a scope decides, by what its scope makes of the other one.
-  val givenScopeDecides: bool = state.last == DeployLayered implies match state.given.scope {
-    | NoScopeGiven => state.props.scope == state.before.scope
-    | YieldingScope => state.props.scope == state.before.scope
-    | LocalScope => state.props.scope == LocalScope
-    | JoiningScope(given) => match state.props.scope {
-        | JoiningScope(joined) => and {
-            given.first implies joined.first,
-            given.second implies joined.second,
-            match state.before.scope {
-              | JoiningScope(had) => and {
-                  joined.first iff (given.first or had.first),
-                  joined.second iff (given.second or had.second),
-                }
-              | _ => joined == given
-            },
-          }
-        | _ => false
-      }
-  }
+  val givenScopeDecides: bool =
+    lastCall == DeployLayered implies scopeDecides(lastGiven.scope, propsBefore.scope, propsNow.scope)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
   // `NoRouter` keeps the router of the props. `FromConfig`, a group and the router of a user replace it. A pool keeps its
   // own logic, size and dispatchers, and takes an unset strategy, and an unset resizer unless it is a balancing pool. The
   // consistent-hashing kinds take the hash mapping of their own kind.
-  val givenRouterLayers: bool = state.last == DeployLayered implies {
-    val given = state.given.router
-    val before = state.before.router
-    val now = state.props.router
-    and {
-      given.kind == NoRouter implies now == before,
-      given.kind.in(Set(FromConfig, Group, CustomRouter)) implies now == given,
-      given.kind == HashingGroup implies
-        now == { ...given, hashMapping: if (before.kind == HashingGroup) before.hashMapping else given.hashMapping },
-      given.kind.in(Set(Pool, BalancingPool, HashingPool)) implies now == {
-        ...given,
-        strategy: if (given.strategy == Unset and isPool(before)) before.strategy else given.strategy,
-        resizer: if (given.resizer == Unset and isPool(before) and given.kind != BalancingPool) before.resizer
-          else given.resizer,
-        hashMapping: if (given.kind == HashingPool and before.kind == HashingPool) before.hashMapping
-          else given.hashMapping,
-      },
-    }
-  }
+  val givenRouterLayers: bool =
+    lastCall == DeployLayered implies routerLayers(lastGiven.router, propsBefore.router, propsNow.router)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
   // A consistent-hashing router over a router of another kind throws, and the props stay as they were.
-  val mismatchedHashingThrows: bool = state.last == LayeringThrown implies and {
-    state.props == state.before,
-    state.given.router.kind.in(Set(HashingPool, HashingGroup)),
-    not(state.before.router.kind.in(Set(NoRouter, FromConfig, state.given.router.kind))),
-  }
+  val mismatchedHashingThrows: bool =
+    lastCall == LayeringThrown implies throwLeaves(lastGiven, propsBefore, propsNow)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:167-173
   // The router of the section wins at the spawn. The one of the props fills only what the section leaves unset.
-  val sectionRouterWins: bool = and {
-    state.last == ActorSpawned,
-    not(state.created.refused),
-    state.created.router.kind != NoRouter,
-    state.created.name.in(Set("config", "hashing")),
-  } implies {
-    val section = SECTIONS.get(state.created.name).router
-    and {
-      state.created.router.kind == section.kind,
-      state.created.router.logic == section.logic,
-      state.created.router.size == section.size,
-      state.created.router.usePoolDispatcher == section.usePoolDispatcher,
-    }
-  }
+  val sectionRouterWins: bool = lastCall == ActorSpawned implies sectionWins(lastCreated)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:322-323
   // A router is refused when `FromConfig` is left, or when a consistent-hashing section meets another kind.
-  val refusalHasACause: bool = (state.last == ActorSpawned and state.created.refused) implies or {
-    state.created.router.kind == FromConfig,
-    and {
-      state.created.name == "hashing",
-      not(state.props.router.kind.in(Set(NoRouter, FromConfig, HashingPool))),
-    },
-  }
+  val refusalHasACause: bool =
+    lastCall == ActorSpawned implies refusalIsDue(lastCreated, propsNow.router.kind)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-703
   // A plain actor takes the dispatcher that the section names.
-  val sectionNamesWin: bool = and {
-    state.last == ActorSpawned,
-    state.created.router.kind == NoRouter,
-    state.created.name == "plain",
-  } implies state.created.dispatcher == Named("section-dispatcher")
+  val sectionNamesWin: bool = lastCall == ActorSpawned implies plainTakesTheSection(lastCreated)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
   // A section that holds `resizer` enables it, even with `enabled = off`, and the router of a user is built from the same.
   // The deployment keeps the `enabled` of the section. Both resizers together are refused.
-  val resizerSelection: bool = state.last == SectionParsed implies {
-    val held = state.given.resizer.held
-    val exploring = state.given.exploring.enabled == On
-    and {
-      state.parsed.factorySeesEnabled iff held,
-      state.parsed.keptEnabled == (if (state.given.resizer.enabled == Unwritten) Off else state.given.resizer.enabled),
-      (state.parsed.resizer == BothRefused) iff (held and exploring),
-      (state.parsed.resizer == DefaultResizer) iff (held and not(exploring)),
-      (state.parsed.resizer == ExploringResizer) iff (not(held) and exploring),
-    }
-  }
+  val resizerSelection: bool =
+    lastCall == SectionParsed implies parsedFrom(lastGiven.resizer, lastGiven.exploring, lastParsed)
+
+  // fraktor-added: every deployment that a call leaves in the props is one that `anywhere` chooses, so one step covers
+  // walks of any length.
+  val propsStayInRange: bool = deploymentInRange(propsNow)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
   val invariant: bool = and {
     givenSettingsWin, givenScopeDecides, givenRouterLayers, mismatchedHashingThrows, sectionRouterWins, refusalHasACause,
-    sectionNamesWin, resizerSelection,
+    sectionNamesWin, resizerSelection, propsStayInRange,
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:159-165
-  run overridableInExplicitDeploymentTest = init.then(withRouter(FROM_CONFIG)).then(withDeploy(ROUND_ROBIN_DEPLOYMENT))
+  run overridableInExplicitDeploymentTest = start.then(withRouter(FROM_CONFIG)).then(withDeploy(ROUND_ROBIN_DEPLOYMENT))
     .then(spawnAt("someOther"))
-    .expect(invariant and not(state.created.refused) and state.created.router == ROUND_ROBIN_12)
+    .expect(invariant and not(lastCreated.refused) and lastCreated.router == ROUND_ROBIN_12)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:167-173
-  run overridableInConfigEvenWithExplicitDeploymentTest = init.then(withRouter(FROM_CONFIG))
+  run overridableInConfigEvenWithExplicitDeploymentTest = start.then(withRouter(FROM_CONFIG))
     .then(withDeploy(ROUND_ROBIN_DEPLOYMENT)).then(spawnAt("config"))
-    .expect(invariant and not(state.created.refused) and state.created.router == RANDOM_4)
+    .expect(invariant and not(lastCreated.refused) and lastCreated.router == RANDOM_4)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:114-133
-  run givenPoolFillsUnsetFromPropsPoolTest = init.then(withRouter(STRATEGIC_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: OWN_POOL }))
+  run givenPoolFillsUnsetFromPropsPoolTest = start.then(withRouter(STRATEGIC_POOL))
+    .then(withDeploy(OWN_POOL_DEPLOYMENT))
     .expect(invariant
-      and state.props.router == { ...OWN_POOL, strategy: Named("stop"), resizer: Named("default-resizer") })
+      and propsNow.router == { ...OWN_POOL, strategy: Named("stop"), resizer: Named("default-resizer") })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:175-179
   // `FromConfig` replaces the pool of the props. Without a section it is refused, and a pool of a section takes its
   // strategy and its resizer.
-  run givenFromConfigReplacesPoolTest = init.then(withRouter(STRATEGIC_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: CONFIGURED_FROM_CONFIG })).then(spawnAt("someOther"))
-    .expect(invariant and state.created.refused)
+  run givenFromConfigReplacesPoolTest = start.then(withRouter(STRATEGIC_POOL))
+    .then(withDeploy(FROM_CONFIG_DEPLOYMENT)).then(spawnAt("someOther"))
+    .expect(invariant and lastCreated.refused)
     .then(spawnAt("config"))
-    .expect(invariant and state.props.router == CONFIGURED_FROM_CONFIG
-      and state.created.router == { ...RANDOM_4, strategy: Named("restart"), resizer: Named("code-resizer") })
+    .expect(invariant and propsNow.router == CONFIGURED_FROM_CONFIG
+      and lastCreated.router == { ...RANDOM_4, strategy: Named("restart"), resizer: Named("code-resizer") })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:94
-  run givenGroupAndCustomReplaceTest = init.then(withRouter(STRATEGIC_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: GROUP })).then(withDeploy({ ...NO_DEPLOYMENT, router: CUSTOM }))
+  run givenGroupAndCustomReplaceTest = start.then(withRouter(STRATEGIC_POOL))
+    .then(withDeploy(GROUP_DEPLOYMENT)).then(withDeploy(CUSTOM_DEPLOYMENT))
     .then(spawnAt("someOther"))
-    .expect(invariant and state.props.router == CUSTOM and state.created.router == CUSTOM)
+    .expect(invariant and propsNow.router == CUSTOM and lastCreated.router == CUSTOM)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:373
-  run noRouterKeepsPropsRouterTest = init.then(withRouter(STRATEGIC_POOL)).then(withDeploy(DISPATCHER_DEPLOYMENT))
+  run noRouterKeepsPropsRouterTest = start.then(withRouter(STRATEGIC_POOL)).then(withDeploy(DISPATCHER_DEPLOYMENT))
     .then(spawnAt("config"))
-    .expect(invariant and state.props.router == STRATEGIC_POOL
-      and state.created.router == { ...RANDOM_4, strategy: Named("stop"), resizer: Named("default-resizer") }
-      and state.created.dispatcher == Named("deploy-dispatcher"))
+    .expect(invariant and propsNow.router == STRATEGIC_POOL
+      and lastCreated.router == { ...RANDOM_4, strategy: Named("stop"), resizer: Named("default-resizer") }
+      and lastCreated.dispatcher == Named("deploy-dispatcher"))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:115-116
-  run consecutiveNamesTest = init.then(withDeploy(DISPATCHER_DEPLOYMENT)).then(withDeploy(MAILBOX_DEPLOYMENT))
+  run consecutiveNamesTest = start.then(withDeploy(DISPATCHER_DEPLOYMENT)).then(withDeploy(MAILBOX_DEPLOYMENT))
     .then(withDeploy(NO_DEPLOYMENT)).then(withDeploy(OTHER_DISPATCHER_DEPLOYMENT))
-    .expect(invariant and state.props.dispatcher == Named("other-dispatcher")
-      and state.props.mailbox == Named("deploy-mailbox"))
+    .expect(invariant and propsNow.dispatcher == Named("other-dispatcher")
+      and propsNow.mailbox == Named("deploy-mailbox"))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:109-117
-  run pathScopeAndConfigTest = init.then(withDeploy(LOCAL_DEPLOYMENT))
+  run pathScopeAndConfigTest = start.then(withDeploy(LOCAL_DEPLOYMENT))
     .then(withDeploy({ ...NO_DEPLOYMENT, config: Map("b" -> "later", "c" -> "later") }))
-    .expect(invariant and state.props.path == "" and state.props.scope == LocalScope
-      and state.props.config == Map("a" -> "deploy", "b" -> "later", "c" -> "later"))
+    .expect(invariant and propsNow.path == "" and propsNow.scope == LocalScope
+      and propsNow.config == Map("a" -> "deploy", "b" -> "later", "c" -> "later"))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:203
-  run localScopeKeepsItselfTest = init.then(withDeploy(FIRST_PART_DEPLOYMENT)).then(withDeploy(LOCAL_DEPLOYMENT))
-    .expect(invariant and state.props.scope == LocalScope)
+  run localScopeKeepsItselfTest = start.then(withDeploy(FIRST_PART_DEPLOYMENT)).then(withDeploy(LOCAL_DEPLOYMENT))
+    .expect(invariant and propsNow.scope == LocalScope)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:182
   // A deployment asks the scope of a user for the scope to use, over another one of its kind and over any other.
-  run userScopeDecidesTest = init.then(withDeploy(FIRST_PART_DEPLOYMENT)).then(withDeploy(SECOND_PART_DEPLOYMENT))
-    .expect(invariant and state.props.scope == JoiningScope({ first: true, second: true }))
+  run userScopeDecidesTest = start.then(withDeploy(FIRST_PART_DEPLOYMENT)).then(withDeploy(SECOND_PART_DEPLOYMENT))
+    .expect(invariant and propsNow.scope == JoiningScope({ first: true, second: true }))
     .then(withDeploy(YIELDING_DEPLOYMENT))
-    .expect(invariant and state.props.scope == JoiningScope({ first: true, second: true }))
+    .expect(invariant and propsNow.scope == JoiningScope({ first: true, second: true }))
     .then(withDeploy(LOCAL_DEPLOYMENT)).then(withDeploy(FIRST_PART_DEPLOYMENT))
-    .expect(invariant and state.props.scope == JoiningScope({ first: true, second: false }))
+    .expect(invariant and propsNow.scope == JoiningScope({ first: true, second: false }))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:182
   // A scope may also answer with the unset one.
-  run yieldingScopeOverNoScopeTest = init.then(withDeploy(YIELDING_DEPLOYMENT))
-    .expect(invariant and state.props.scope == NoScopeGiven)
+  run yieldingScopeOverNoScopeTest = start.then(withDeploy(YIELDING_DEPLOYMENT))
+    .expect(invariant and propsNow.scope == NoScopeGiven)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-703
-  run sectionNamesWinForPlainActorTest = init.then(withDeploy(DISPATCHER_DEPLOYMENT)).then(withDeploy(MAILBOX_DEPLOYMENT))
-    .then(spawnAt("plain"))
-    .expect(invariant and state.created.router == NO_ROUTER and state.created.dispatcher == Named("section-dispatcher")
-      and state.created.mailbox == Named("deploy-mailbox"))
+  run sectionNamesWinForPlainActorTest = start.then(withDeploy(DISPATCHER_DEPLOYMENT))
+    .then(withDeploy(MAILBOX_DEPLOYMENT)).then(spawnAt("plain"))
+    .expect(invariant and lastCreated.router == NO_ROUTER and lastCreated.dispatcher == Named("section-dispatcher")
+      and lastCreated.mailbox == Named("deploy-mailbox"))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Balancing.scala:151-165
-  run givenBalancingPoolTakesOnlyTheStrategyTest = init.then(withRouter(STRATEGIC_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: BALANCING }))
-    .expect(invariant and state.props.router == { ...BALANCING, strategy: Named("stop") })
+  run givenBalancingPoolTakesOnlyTheStrategyTest = start.then(withRouter(STRATEGIC_POOL))
+    .then(withDeploy(BALANCING_DEPLOYMENT))
+    .expect(invariant and propsNow.router == { ...BALANCING, strategy: Named("stop") })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
-  run givenHashingPoolTakesTheHashMappingTest = init.then(withRouter(HASHING_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: { ...HASHING_POOL, hashMapping: Unset } }))
-    .expect(invariant and state.props.router == HASHING_POOL)
+  run givenHashingPoolTakesTheHashMappingTest = start.then(withRouter(HASHING_POOL))
+    .then(withDeploy(HASHING_POOL_DEPLOYMENT))
+    .expect(invariant and propsNow.router == HASHING_POOL)
     .then(withRouter(STRATEGIC_POOL))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: { ...HASHING_POOL, hashMapping: Unset } }))
-    .expect(invariant and state.last == LayeringThrown and state.props.router == STRATEGIC_POOL)
+    .then(withDeploy(HASHING_POOL_DEPLOYMENT))
+    .expect(invariant and lastCall == LayeringThrown and propsNow.router == STRATEGIC_POOL)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:427-431
-  run givenHashingGroupAndSectionHashingPoolTest = init.then(withRouter(HASHING_GROUP))
-    .then(withDeploy({ ...NO_DEPLOYMENT, router: { ...HASHING_GROUP, hashMapping: Unset } }))
-    .expect(invariant and state.props.router == HASHING_GROUP)
+  run givenHashingGroupAndSectionHashingPoolTest = start.then(withRouter(HASHING_GROUP))
+    .then(withDeploy(HASHING_GROUP_DEPLOYMENT))
+    .expect(invariant and propsNow.router == HASHING_GROUP)
     .then(spawnAt("hashing"))
-    .expect(invariant and state.created.refused)
+    .expect(invariant and lastCreated.refused)
     .then(withRouter(HASHING_POOL)).then(spawnAt("hashing"))
-    .expect(invariant and not(state.created.refused)
-      and state.created.router == { ...SECTION_HASHING_POOL, hashMapping: Named("code-mapping") })
+    .expect(invariant and not(lastCreated.refused)
+      and lastCreated.router == { ...SECTION_HASHING_POOL, hashMapping: Named("code-mapping") })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/ConsistentHashing.scala:357-361
-  run sectionHashingPoolRefusesAPoolTest = init.then(withRouter(ROUND_ROBIN_12)).then(spawnAt("hashing"))
-    .expect(invariant and state.created.refused)
+  run sectionHashingPoolRefusesAPoolTest = start.then(withRouter(ROUND_ROBIN_12)).then(spawnAt("hashing"))
+    .expect(invariant and lastCreated.refused)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
-  run resizerObjectsLayerKeyByKeyTest = init.then(withDeploy(UPPER_9_DEPLOYMENT)).then(withDeploy(LOWER_2_DEPLOYMENT))
-    .expect(invariant and state.props.resizer == { ...HELD_OBJECT, lower: Bound(2), upper: Bound(9) })
+  run resizerObjectsLayerKeyByKeyTest = start.then(withDeploy(UPPER_9_DEPLOYMENT)).then(withDeploy(LOWER_2_DEPLOYMENT))
+    .expect(invariant and propsNow.resizer == { ...HELD_OBJECT, lower: Bound(2), upper: Bound(9) })
     .then(withDeploy(LOWER_2_UPPER_10_DEPLOYMENT))
-    .expect(invariant and state.props.resizer == { ...HELD_OBJECT, lower: Bound(2), upper: Bound(10) })
+    .expect(invariant and propsNow.resizer == { ...HELD_OBJECT, lower: Bound(2), upper: Bound(10) })
 
   // fraktor-added: a bound that is written as 0 is held.
-  run explicitZeroIsHeldTest = init.then(withDeploy(LOWER_2_UPPER_10_DEPLOYMENT)).then(withDeploy(LOWER_0_DEPLOYMENT))
-    .expect(invariant and state.props.resizer.lower == Bound(0) and state.props.resizer.upper == Bound(10))
+  run explicitZeroIsHeldTest = start.then(withDeploy(LOWER_2_UPPER_10_DEPLOYMENT)).then(withDeploy(LOWER_0_DEPLOYMENT))
+    .expect(invariant and propsNow.resizer.lower == Bound(0) and propsNow.resizer.upper == Bound(10))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:112
-  run exploringObjectsLayerKeyByKeyTest = init.then(withDeploy(EXPLORING_UPPER_9_DEPLOYMENT))
+  run exploringObjectsLayerKeyByKeyTest = start.then(withDeploy(EXPLORING_UPPER_9_DEPLOYMENT))
     .then(withDeploy(EXPLORING_ON_LOWER_2_DEPLOYMENT))
-    .expect(invariant and state.props.exploring == { held: true, enabled: On, lower: Bound(2), upper: Bound(9) })
+    .expect(invariant and propsNow.exploring == { held: true, enabled: On, lower: Bound(2), upper: Bound(9) })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
-  run resizerSelectionTest = init.then(parseSection("none"))
-    .expect(invariant and state.parsed.resizer == NoResizer)
-    .then(parseSection("partialResizer")).expect(invariant and state.parsed.resizer == DefaultResizer)
-    .then(parseSection("resizerOff")).expect(invariant and state.parsed.resizer == DefaultResizer)
-    .then(parseSection("exploringOn")).expect(invariant and state.parsed.resizer == ExploringResizer)
-    .then(parseSection("exploringOff")).expect(invariant and state.parsed.resizer == NoResizer)
-    .then(parseSection("both")).expect(invariant and state.parsed.resizer == BothRefused)
+  run resizerSelectionTest = start.then(parseSection("none"))
+    .expect(invariant and lastParsed.resizer == NoResizer)
+    .then(parseSection("partialResizer")).expect(invariant and lastParsed.resizer == DefaultResizer)
+    .then(parseSection("resizerOff")).expect(invariant and lastParsed.resizer == DefaultResizer)
+    .then(parseSection("exploringOn")).expect(invariant and lastParsed.resizer == ExploringResizer)
+    .then(parseSection("exploringOff")).expect(invariant and lastParsed.resizer == NoResizer)
+    .then(parseSection("both")).expect(invariant and lastParsed.resizer == BothRefused)
 
   // fraktor-added: the negative control breaks the rule of the section.
-  run bugCodeBeatsSectionTest = init.then(withRouter(FROM_CONFIG)).then(withDeploy(ROUND_ROBIN_DEPLOYMENT))
-    .then(bugSpawnCodeFirst).expect(not(sectionRouterWins) and state.created.router == ROUND_ROBIN_12)
+  run bugCodeBeatsSectionTest = start.then(withRouter(FROM_CONFIG)).then(withDeploy(ROUND_ROBIN_DEPLOYMENT))
+    .then(bugSpawnCodeFirst).expect(not(sectionRouterWins) and lastCreated.router == ROUND_ROBIN_12)
 
   // fraktor-added: the negative control breaks the rule of the given settings.
-  run bugEmptyNameOverridesTest = init.then(withDeploy(DISPATCHER_DEPLOYMENT)).then(bugWithDeployEmptyOverrides)
-    .expect(not(givenSettingsWin) and state.props.dispatcher == Unset)
+  run bugEmptyNameOverridesTest = start.then(withDeploy(DISPATCHER_DEPLOYMENT)).then(bugWithDeployEmptyOverrides)
+    .expect(not(givenSettingsWin) and propsNow.dispatcher == Unset)
 
   // fraktor-added: the negative control breaks the rule of the given settings.
-  run bugWholeObjectTest = init.then(withDeploy(UPPER_9_DEPLOYMENT)).then(bugWithDeployWholeObject)
-    .expect(not(givenSettingsWin) and state.props.resizer.upper == NoBound)
+  run bugWholeObjectTest = start.then(withDeploy(UPPER_9_DEPLOYMENT)).then(bugWithDeployWholeObject)
+    .expect(not(givenSettingsWin) and propsNow.resizer.upper == NoBound)
 
   // fraktor-added: the negative control breaks the rule of the scopes.
-  run bugScopeNotAskedTest = init.then(withDeploy(SECOND_PART_DEPLOYMENT)).then(bugWithDeployScopeNotAsked)
-    .expect(not(givenScopeDecides) and state.props.scope == FIRST_PART_DEPLOYMENT.scope)
+  run bugScopeNotAskedTest = start.then(withDeploy(SECOND_PART_DEPLOYMENT)).then(bugWithDeployScopeNotAsked)
+    .expect(not(givenScopeDecides) and propsNow.scope == FIRST_PART_DEPLOYMENT.scope)
 
   // fraktor-added: the negative control breaks the choice of the resizer.
-  run bugFactorySeesKeptSectionTest = init.then(bugParseFromKeptSection)
-    .expect(not(resizerSelection) and not(state.parsed.factorySeesEnabled))
+  run bugFactorySeesKeptSectionTest = start.then(bugParseFromKeptSection)
+    .expect(not(resizerSelection) and not(lastParsed.factorySeesEnabled))
 
   // fraktor-added: the negative control breaks the choice of the resizer.
-  run bugBothEnabledNotRefusedTest = init.then(bugParseTakesDefaultOfBoth)
-    .expect(not(resizerSelection) and state.parsed.resizer == DefaultResizer)
+  run bugBothEnabledNotRefusedTest = start.then(bugParseTakesDefaultOfBoth)
+    .expect(not(resizerSelection) and lastParsed.resizer == DefaultResizer)
 }

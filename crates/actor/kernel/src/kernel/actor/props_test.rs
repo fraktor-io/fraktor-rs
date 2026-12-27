@@ -315,6 +315,21 @@ fn a_replaced_deployment_leaves_nothing_of_the_old_one() {
   assert_eq!(old.with_replaced_deploy(&Deploy::default()).deploy(), Deploy::default());
 }
 
+// `Props(deploy, clazz, args)` (`DaemonMsgCreateSerializer.scala:222`) asks no scope for a fallback, while
+// `withDeploy` does. A scope that is unset over none is therefore kept by the first and lost by the second.
+#[test]
+fn a_replaced_deployment_keeps_a_scope_that_is_unset_over_none() {
+  let stacked = |count| DeploySetting::Given(Arc::new(StackedScope(count)) as Arc<dyn Scope>);
+  let local = Props::new(|| NoOp).with_deploy(&Deploy { scope: LocalScope.into(), ..Deploy::default() });
+  let accumulated = local.clone().with_deploy(&Deploy { scope: stacked(0), ..Deploy::default() }).deploy();
+  assert_eq!(accumulated.scope, stacked(1));
+
+  for recipe in [Props::new(|| NoOp), local] {
+    assert_eq!(recipe.with_replaced_deploy(&accumulated).deploy(), accumulated);
+  }
+  assert_eq!(Props::new(|| NoOp).with_deploy(&accumulated).deploy().scope, DeploySetting::NotGiven);
+}
+
 // `config.hasPath("pool-dispatcher")` holds when either configuration has it.
 #[test]
 fn a_pool_dispatcher_of_either_configuration_is_kept() {
