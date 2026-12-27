@@ -145,7 +145,7 @@ ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_act
 | --- | --- | --- |
 | `fraktor_classic_std`, `fraktor_typed_std` | Default dispatcher `ForkJoinExecutorFactory::new(N)` | Directly sets the number of threads of the executor the std default dispatcher uses. |
 | `fraktor_classic_thread_pool` | Default dispatcher `ThreadPoolExecutorFactory::new(N)` | The single-queue pool that ran the default dispatcher before [#118](https://github.com/fraktor-io/fraktor-rs/issues/118), for a comparison in one run. |
-| `fraktor_classic_tokio` | `TokioSpawner` connected to an `N`-worker Tokio runtime | Runs the same `fraktor` kernel on Tokio's scheduler; `spawn` from a worker thread uses that worker's LIFO slot. |
+| `fraktor_classic_tokio` | `TokioDispatcherExecutorFactory` on an `N`-worker Tokio runtime | Runs the same `fraktor` kernel on `N` long-lived Tokio tasks that share one queue. |
 | `actix` | `N` Arbiters (first is the system arbiter), assigning actors round-robin in creation order | An Arbiter is a single-threaded event loop and actors stay pinned to their Arbiter. For `N >= 2`, the two `ping_pong` actors run on separate threads; `mpsc_contention` has one receiver and stays on one thread. |
 | `ractor` | `N`-worker Tokio runtime | Ractor actors are Tokio tasks scheduled on runtime workers. |
 
@@ -158,7 +158,7 @@ Built with Cargo's `bench` profile (optimized with line-table debug info for sta
 | Implementation | Version | Worker and Mailbox |
 | --- | --- | --- |
 | fraktor classic / typed std | `0.0.0`, commit `874f3feeb` | `ThreadPoolExecutorFactory`, default unbounded mailbox, max 5 messages per turn. |
-| fraktor classic / typed Tokio | Same | `TokioSpawner` wired into the default dispatcher executor, same mailbox and turn limit. Both use `std` `ChannelBoundary` at the system boundary. |
+| fraktor classic / typed Tokio | Same | `TokioDispatcherExecutorFactory` as the executor of the default dispatcher, same mailbox and turn limit. Both use `std` `ChannelBoundary` at the system boundary. |
 | Actix | `0.13.6` | 1 Arbiter, `try_send`, bounded mailbox. |
 | Ractor | `0.16.6` | 1 Tokio worker, `cast`, unbounded. |
 | Kameo | `0.22.2` | 1 Tokio worker, `tell().try_send()`, unbounded. |

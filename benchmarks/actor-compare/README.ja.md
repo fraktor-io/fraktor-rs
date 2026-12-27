@@ -145,7 +145,7 @@ ACTOR_COMPARE_THREADS=8 scripts/bench_actor_compare.sh --locked -- '^burst_8_act
 | --- | --- | --- |
 | `fraktor_classic_std`・`fraktor_typed_std` | 既定ディスパッチャの `ForkJoinExecutorFactory::new(N)` | std の既定ディスパッチャが使う executor のスレッドの数そのもの。 |
 | `fraktor_classic_thread_pool` | 既定ディスパッチャの `ThreadPoolExecutorFactory::new(N)` | [#118](https://github.com/fraktor-io/fraktor-rs/issues/118) より前に既定ディスパッチャを動かしていた、列が1本のプール。1回の実行の中で比べるため。 |
-| `fraktor_classic_tokio` | ワーカー N 本の Tokio ランタイムに `TokioSpawner` をつなぐ | 同じ fraktor を、Tokio のスケジューラで動かす。ワーカーのスレッドからの `spawn` は、そのワーカーの LIFO の枠に入る。 |
+| `fraktor_classic_tokio` | ワーカー N 本の Tokio ランタイムで `TokioDispatcherExecutorFactory` を使う | 同じ fraktor を、1 つのキューを共有する N 個の長命な Tokio タスクで動かす。 |
 | `actix` | Arbiter を N 本（1 本目はシステムのもの）作り、アクターを生成順に順番に配る | Arbiter は 1 スレッドのイベントループで、アクターは生成した Arbiter から動かない。Actix で N 本のスレッドを使う手はこれになる。`ping_pong` の 2 アクターは、N が 2 以上なら別のスレッドに載る。`mpsc_contention` の受け手は 1 つなので、N を変えても 1 本で動く。 |
 | `ractor` | ワーカー N 本の Tokio ランタイム | Ractor のアクターは Tokio のタスクで、ランタイムのワーカーで動く。 |
 
@@ -158,7 +158,7 @@ Cargo の `bench` プロファイルで最適化し、スタックのサンプ�
 | 実装 | バージョン | ワーカーとメールボックス |
 | --- | --- | --- |
 | fraktor classic・typed std | `0.0.0`、本体 `874f3feeb` | `ThreadPoolExecutorFactory`。既定の非有界メールボックス、1 turn 最大 5 件。 |
-| fraktor classic・typed Tokio | 同上 | `TokioSpawner` を既定ディスパッチャの executor に接続。同じメールボックスと turn 上限。両構成でシステムの境界は std の `ChannelBoundary`。 |
+| fraktor classic・typed Tokio | 同上 | 既定ディスパッチャの executor に `TokioDispatcherExecutorFactory` を使用。同じメールボックスと turn 上限。両構成でシステムの境界は std の `ChannelBoundary`。 |
 | Actix | `0.13.6` | 1 Arbiter。`try_send`、有界メールボックス。 |
 | Ractor | `0.16.6` | Tokio のワーカー 1 本。`cast`、非有界。 |
 | Kameo | `0.22.2` | Tokio のワーカー 1 本。`tell().try_send()`、非有界。 |

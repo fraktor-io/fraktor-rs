@@ -11,7 +11,7 @@
 | 実装 | ストリームを動かすもの |
 | --- | --- |
 | `fraktor_stream_std` | `fraktor-stream-kernel`。`SystemMaterializer` で実体化し、既定ディスパッチャは `ForkJoinExecutorFactory::new(1)`。 |
-| `fraktor_stream_tokio` | 同じグラフ。既定ディスパッチャに `TokioSpawner` をつなぎ、ワーカー 1 本の Tokio ランタイムで動かす。 |
+| `fraktor_stream_tokio` | 同じグラフ。既定ディスパッチャの executor に `TokioDispatcherExecutorFactory` を使い、ワーカー 1 本の Tokio ランタイムで動かす。 |
 | `tokio_stream_futures` | `futures-util` のコンビネータ、`tokio_stream::wrappers::ReceiverStream`、有界の `tokio::sync::mpsc` チャネル。ワーカー 1 本の Tokio ランタイムのタスクで畳み込む。 |
 | `actix_stream_handler` | 同じストリームを、1 本の Arbiter 上のアクターが `actix::StreamHandler` で畳み込む。供給側のタスクも同じ Arbiter で動く。 |
 
