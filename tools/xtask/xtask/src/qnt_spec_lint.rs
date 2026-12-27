@@ -309,7 +309,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   };
   let (ratchet, commit) = (Ratchet::read(root)?, provenance::baseline(root)?);
   let cautions = Cautions::read(root)?;
-  let registry = Registry::read(root)?;
+  let registry = Registry::read_if_present(root)?;
   let mut linter = Linter { root, ratchet, cautions, registry, commit, owners: None, legacy: vec![], errors: vec![] };
   let mut failures = vec![];
   if only.is_none() {

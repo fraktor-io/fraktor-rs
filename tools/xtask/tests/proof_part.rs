@@ -375,6 +375,39 @@ fn a_part_checks_the_contract_of_its_parent() {
   }
 }
 
+/// A part needs no state of its own, and what it declares follows the rules of any other state.
+#[test]
+fn a_part_follows_the_state_rules_for_what_it_declares() {
+  let above_init = "  // fraktor-added: any state";
+  let with = |declaration: &str| {
+    let tree = Tree::new();
+    tree.replace(PART, above_init, &format!("  // fraktor-added: its own.\n  {declaration}\n\n{above_init}"));
+    tree
+  };
+  for (declaration, error) in [
+    ("type State = model::State", "state-record: the module has no record `type State`"),
+    ("pure val initial: int = 0", "state-record: `initial` is no `State`"),
+  ] {
+    let tree = with(declaration);
+    assert_eq!((tree.lint(), tree.kind()), (vec![error.to_owned()], vec![]), "{declaration}");
+  }
+  with("type State = { x: int }").passes();
+}
+
+/// Without registrations `qnt-spec-lint` has no part, and every spec follows the rules of any
+/// other one.
+#[test]
+fn a_tree_without_registrations_has_no_part() {
+  let tree = Tree::new();
+  fs::remove_dir_all(tree.root().join("quint-verify")).unwrap();
+  assert_eq!(tree.lint(), ordinary_lint());
+  // A `quint-verify` that is there and cannot be read stops the command.
+  write(tree.root(), "quint-verify", "");
+  let output = xtask_cli().args(["qnt-spec-lint"]).arg(tree.root()).output().unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(!output.status.success() && stderr.contains("quint-verify: "), "{stderr}");
+}
+
 /// The other rules of `0.2.x` hold for a part.
 #[test]
 fn a_part_follows_the_other_rules() {
