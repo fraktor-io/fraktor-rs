@@ -252,7 +252,7 @@ scenarios:
       - deploy_fallback_contract::resizerObjectsLayerKeyByKeyTest
       - deploy_fallback_contract::explicitZeroIsHeldTest
       - deploy_fallback_contract::exploringObjectsLayerKeyByKeyTest
-    quint_invariants: [deploy_fallback_contract::givenSettingsWin, deploy_fallback_contract::givenScopeDecides, deploy_fallback_contract::givenRouterLayers, deploy_fallback_contract::mismatchedHashingThrows]
+    quint_invariants: [deploy_fallback_contract::givenSettingsWin, deploy_fallback_contract::givenScopeDecides, deploy_fallback_contract::givenRouterLayers, deploy_fallback_contract::mismatchedHashingThrows, deploy_fallback_contract::propsStayInRange]
     quint_actions: [deploy_fallback_contract::withRouter, deploy_fallback_contract::withDeploy]
     mbt_replays: [mbt-replays/deploy-fallback.json]
     rust_tests:

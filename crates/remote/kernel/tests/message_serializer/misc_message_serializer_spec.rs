@@ -165,7 +165,7 @@ fn a_remote_scope_encloses_its_node() {
   let error = serializer.to_binary(&local).expect_err("no host");
   assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
   assert!(error.message().ends_with("could not be serialized: host or port missing."), "{error}");
-  let error = fixture.serialization.deserialize(b"", MiscMessageSerializer::DEFAULT_ID, "RS").err().expect("no node");
+  let error = fixture.serialization.deserialize(b"", MiscMessageSerializer::DEFAULT_ID, "RS").expect_err("no node");
   assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
 }
 
