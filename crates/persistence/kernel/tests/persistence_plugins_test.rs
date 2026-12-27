@@ -22,16 +22,14 @@
 //! 362-425`.
 
 mod quint_replays {
-  mod discarded_save;
   mod full_mailbox;
   mod gated_store;
 
-  pub(super) use discarded_save::DiscardedSave;
   pub(super) use full_mailbox::FullMailbox;
   pub(super) use gated_store::{submit, submit_to, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 }
 
-use quint_replays::{submit, submit_to, DiscardedSave, FactoryGate, FactoryResult, FullMailbox, GatedStore, CLEANUP};
+use quint_replays::{submit, submit_to, FactoryGate, FactoryResult, FullMailbox, GatedStore, CLEANUP};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -49,7 +47,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
-    dispatch_settings::DispatchSettings,
+    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout},
     extension::ExtensionError,
     setup::{ActorSystemSetup, Setup},
     supervision::ActorError,
@@ -609,24 +607,6 @@ fn rejected_spawn_and_custom_plugin_leave_no_drain_obligation() {
 }
 
 #[test]
-fn retained_failed_save_dead_letters_never_hold_the_termination_hook() {
-  for queued in [false, true] {
-    let mut world = DiscardedSave::new();
-    world.submit_save();
-    assert_eq!(world.storage_entry(), 1);
-    if queued {
-      world.queue_failure();
-    } else {
-      world.stop_before_failure();
-    }
-    world.discard();
-    assert!(world.retained(), "diagnostic listener retained the failure");
-    assert!(world.terminate(), "retained failure pinned shutdown (queued = {queued})");
-    assert!(world.retained(), "diagnostics must outlive termination");
-  }
-}
-
-#[test]
 fn shutdown_drains_both_requests_queued_in_a_full_plugin_mailbox() {
   for snapshot in [false, true] {
     let mut world = FullMailbox::new(snapshot);
@@ -689,12 +669,51 @@ fn a_full_mailbox_does_not_pin_a_failed_or_panicking_plugin() {
 }
 
 #[test]
-fn full_mailbox_does_not_strand_failed_save_cleanup() {
-  let world = DiscardedSave::build(true);
-  world.submit_save();
-  assert_eq!(world.storage_entry(), 1);
-  world.overflow_failure();
-  world.finish_cleanup();
-  assert!(world.terminate(), "rejected cleanup token pinned shutdown");
-  assert!(world.retained());
+fn a_bounded_default_mailbox_loses_no_plugin_completion() {
+  let (started, entries) = channel();
+  let (finished, returns) = channel();
+  let store = GatedStore::new(started, finished);
+  let mut mailboxes = DispatchSettings::new();
+  let one = MailboxDefinition::new(Some(CapacityLimit::from_count(1)), None).with_push_timeout(PushTimeout::ZERO);
+  mailboxes.define_mailbox("pekko.actor.default-mailbox", one);
+  // The hook runs on the default dispatcher, and the plugins do not.
+  let one_thread = || Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::MIN));
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, one_thread(), Throughput::new(5))
+    .with_executor("factory-dispatcher", one_thread(), Throughput::new(5));
+  let (writes, journal) = FactoryGate::plugin(&store, false);
+  let (saves, snapshots) = FactoryGate::plugin(&store, true);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers)
+    .with_setup(mailboxes)
+    .with_setup(PersistenceSetup::new().with_plugin("writes", journal).with_plugin("saves", snapshots));
+  let system = ActorSystem::with_setup("Plugins", Arc::new(ChannelBoundary::new()), setup);
+  let plugins = persistence(&system);
+  submit(&plugins.journal_for("writes").expect("journal"), 1, false);
+  submit(&plugins.snapshot_store_for("saves").expect("snapshots"), 3, true);
+  writes.finish(FactoryResult::Start);
+  saves.finish(FactoryResult::Start);
+  let mut open = [arrives(&entries, "a call"), arrives(&entries, "the other call")];
+  open.sort_unstable();
+  assert_eq!(open, [1, 3]);
+  let term = system.terminate();
+  let factor = TestTimeFactor::from_env();
+  assert!(term.try_await_result(factor.dilated(Duration::from_millis(150))).is_err());
+  // Both calls end while the only thread of the hook is busy, so both completions wait for it.
+  let (busy, held) = channel();
+  let (resume, released) = channel::<()>();
+  let limit = factor.dilated(Duration::from_secs(5));
+  system.dispatcher_execution_context(DEFAULT_DISPATCHER_ID).expect("dispatcher").execute(Box::new(move || {
+    busy.send(()).expect("the test waits");
+    released.recv_timeout(limit).expect("the test goes on");
+  }));
+  arrives(&held, "the thread is busy");
+  for call in [1, 3] {
+    store.release(call, true);
+    assert_eq!(arrives(&returns, "storage return"), call);
+  }
+  thread::sleep(factor.dilated(Duration::from_millis(100)));
+  resume.send(()).expect("the thread waits");
+  term.await_result(limit);
 }

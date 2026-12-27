@@ -16,10 +16,10 @@
 
 //! One replay in batches.
 
-use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, sync::Arc};
 use fraktor_persistence_domain::journal::ReplaySession;
 
-use crate::journal::protocol::ReplayMessages;
+use crate::{extension::termination_drain::AcceptedCallGuard, journal::protocol::ReplayMessages};
 
 /// A replay in batches that has not ended (`AsyncWriteJournal.scala:541-551`).
 pub(super) struct Session {
@@ -31,10 +31,18 @@ pub(super) struct Session {
   pub(super) highest_sequence_nr: u64,
   /// The events to come. `None` until the journal has read the highest sequence number.
   pub(super) events: Option<ReplaySession>,
+  /// The one admission of the whole replay, also between two batches. It never leaves the
+  /// journal in a message, so nobody who keeps a dead letter can keep it.
+  pub(super) guard: Arc<AcceptedCallGuard>,
 }
 
 impl Session {
-  pub(super) const fn new(request: ReplayMessages, reply_to: ActorRef, relay: ActorRef) -> Self {
-    Self { request, reply_to, relay, highest_sequence_nr: 0, events: None }
+  pub(super) const fn new(
+    request: ReplayMessages,
+    reply_to: ActorRef,
+    relay: ActorRef,
+    guard: Arc<AcceptedCallGuard>,
+  ) -> Self {
+    Self { request, reply_to, relay, highest_sequence_nr: 0, events: None, guard }
   }
 }

@@ -30,4 +30,8 @@ use drain_accepted_calls::DrainAcceptedCalls;
 use drain_accepted_calls_done::DrainAcceptedCallsDone;
 use drain_coordinator::DrainCoordinator;
 pub(super) use plugin_registry::PluginRegistry;
-pub(super) use plugin_start::PluginStart;
+pub(crate) use plugin_start::PluginStart;
+
+/// The mailbox of the termination hook. The default mailbox can be bounded, and would then lose
+/// the message that ends the wait of the system.
+const UNBOUNDED_MAILBOX: &str = "pekko.actor.mailbox.unbounded-queue-based";

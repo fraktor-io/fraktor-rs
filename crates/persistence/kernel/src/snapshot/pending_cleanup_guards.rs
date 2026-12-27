@@ -14,13 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unclaimed failed saves of one snapshot store incarnation.
+//! Unclaimed failed saves of one snapshot store, across its restarts.
 
-use alloc::collections::BTreeMap;
+use alloc::{collections::BTreeMap, vec::Vec};
 use core::{cell::RefCell, sync::atomic::Ordering, time::Duration};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{dead_letter::DeadLetter, ActorContext, FunctionRef},
+  actor::{actor_ref::ActorRef, dead_letter::DeadLetter, ActorContext, FunctionRef},
   event::EventClass,
   sync::{Arc, LendCell, SharedU64},
 };
@@ -30,16 +30,19 @@ use crate::extension::termination_drain::AcceptedCallGuard;
 
 type Pending = (SaveSnapshotFailure, Arc<AcceptedCallGuard>);
 
-// A restarted actor can receive a notification addressed to the preceding
-// incarnation. Its first pending save must have a different key.
+struct Entry {
+  persistent_actor: ActorRef,
+  pending: Pending,
+}
+
 static NEXT_FAILURE: SharedU64 = SharedU64::new(0);
 
-pub(super) struct PendingCleanupGuards {
-  entries: LendCell<RefCell<BTreeMap<u64, Pending>>>,
+pub(crate) struct PendingCleanupGuards {
+  entries: LendCell<RefCell<BTreeMap<u64, Entry>>>,
 }
 
 impl PendingCleanupGuards {
-  pub(super) const fn new() -> Self {
+  pub(crate) const fn new() -> Self {
     Self { entries: LendCell::new(RefCell::new(BTreeMap::new())) }
   }
 
@@ -80,21 +83,37 @@ impl PendingCleanupGuards {
 
   /// The callback and stop serialize on the same cell. A late callback drops
   /// both arguments here and sends only a token that no store can claim.
-  pub(super) fn register(&self, failure: SaveSnapshotFailure, guard: Arc<AcceptedCallGuard>) -> FailedSave {
+  pub(super) fn register(
+    &self,
+    failure: SaveSnapshotFailure,
+    persistent_actor: ActorRef,
+    guard: Arc<AcceptedCallGuard>,
+  ) -> FailedSave {
     let id = NEXT_FAILURE.fetch_add(1, Ordering::Relaxed);
     if let Some(entries) = self.entries.lend() {
-      entries.borrow_mut().insert(id, (failure, guard));
+      entries.borrow_mut().insert(id, Entry { persistent_actor, pending: (failure, guard) });
     }
     FailedSave(id)
   }
 
   pub(super) fn claim(&self, token: &FailedSave) -> Option<Pending> {
-    self.entries.lend()?.borrow_mut().remove(&token.0)
+    self.entries.lend()?.borrow_mut().remove(&token.0).map(|entry| entry.pending)
+  }
+
+  /// Tells `store` again about every save that nobody has claimed. A token that is queued
+  /// already comes twice then, and the second one claims nothing.
+  pub(super) fn notify_again(&self, store: &ActorRef) {
+    let unclaimed: Vec<_> = self.entries.lend().map_or_else(Vec::new, |entries| {
+      entries.borrow().iter().map(|(id, entry)| (*id, entry.persistent_actor.clone())).collect()
+    });
+    for (id, persistent_actor) in unclaimed {
+      store.tell(FailedSave(id), persistent_actor);
+    }
   }
 
   /// Taking the map closes admission permanently. Release unclaimed guards
   /// outside the cell, since the last guard may notify the termination hook.
-  pub(super) fn stop(&self) {
+  pub(crate) fn stop(&self) {
     drop(self.entries.take());
   }
 }

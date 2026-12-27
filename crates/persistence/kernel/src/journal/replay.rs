@@ -24,7 +24,7 @@ mod session;
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::sync::atomic::Ordering;
 
-use crate::extension::termination_drain::CallDrainTracker;
+use crate::extension::termination_drain::{AcceptedCallGuard, CallDrainTracker};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, ActorContext, Terminated},
   event::EventStream,
@@ -62,6 +62,8 @@ pub(super) struct Replays {
   /// The actors whose next replay goes in batches, with their incarnations.
   batching_requesters: Vec<(ActorRef, i32)>,
   sessions: BTreeMap<u64, Session>,
+  /// The admissions of replays whose last response is still on its way through the relay.
+  ending: Vec<(ActorRef, Arc<AcceptedCallGuard>)>,
 }
 
 impl Replays {
@@ -80,7 +82,15 @@ impl Replays {
       published_commands,
       batching_requesters: Vec::new(),
       sessions: BTreeMap::new(),
+      ending: Vec::new(),
     }
+  }
+
+  /// Gives every admission back when this incarnation ends. The replays end with it, as
+  /// they do in Pekko, where they are fields of the actor.
+  pub(super) fn stop(&mut self) {
+    self.sessions.clear();
+    self.ending.clear();
   }
 
   /// Handles `message` if it is about a replay, and returns whether it is.
@@ -92,12 +102,18 @@ impl Replays {
     } else if let Some(progress) = message.downcast_ref::<Progress>() {
       self.advance(context, progress);
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
-      self.take_requester(terminated.target());
-      self.cancel_all_of(context, terminated.target());
+      self.gone(context, terminated.target());
     } else {
       return Ok(false);
     }
     Ok(true)
+  }
+
+  /// Handles the end of a requester or of a relay.
+  fn gone(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) {
+    self.take_requester(actor);
+    self.cancel_all_of(context, actor);
+    self.ending.retain(|(relay, _)| relay != actor);
   }
 
   fn control(&mut self, context: &mut ActorContext<'_>, control: ReplayControl) -> Result<(), ActorError> {
@@ -185,7 +201,7 @@ impl Replays {
     let persistent_actor = request.persistent_actor.clone();
     let relay = context.actor_of_anonymous(ReplayForwarder::props(persistent_actor.clone(), actor_instance_id));
     let reply_to = self.filtered(context, relay.clone())?;
-    self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay));
+    self.sessions.insert(replay_id, Session::new(request.clone(), reply_to, relay, Arc::clone(&guard)));
     context.watch(&persistent_actor)?;
     let dispatcher = context.dispatcher();
     let highest = protected(guard, &self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
@@ -229,7 +245,8 @@ impl Replays {
     else {
       return;
     };
-    let Some(guard) = self.drain.accept() else { return };
+    // The replay was accepted once. Admission may have closed since.
+    let guard = Arc::clone(&session.guard);
     let batch_size = self.settings.replay_batch_size();
     let to_sequence_nr = events.batch_end(batch_size);
     let persistence_id = session.request.persistence_id.clone();
@@ -268,9 +285,14 @@ impl Replays {
     }
   }
 
+  /// Tells the end of a replay. Its admission lasts until the relay has handed that on
+  /// and has stopped, because the end of the system stops the relay as well.
   fn finish(&mut self, context: &mut ActorContext<'_>, replay_id: u64, response: ReplayResponse) {
     if let Some(session) = self.remove(context, replay_id) {
       session.reply_to.tell(response, context.self_ref());
+      if context.watch(&session.relay).is_ok() {
+        self.ending.push((session.relay, session.guard));
+      }
       self.publish(session.request);
     }
   }

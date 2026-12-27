@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     extension::ExtensionError,
     scheduler::{InlineTaskExecutor, TaskExecutor},
-    supervision::ActorError,
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, FunctionRef, Props,
   },
   event::EventStream,
@@ -122,7 +122,7 @@ impl SnapshotStore {
   ) -> Result<Self, ExtensionError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
-    let (plugin, drain) = persistence.plugin_of(&context.self_ref())?;
+    let (plugin, slot, drain) = persistence.plugin_of(&context.self_ref())?;
     let settings = plugin.settings().snapshot_store();
     let clock = system.monotonic_clock().ok_or_else(|| {
       ExtensionError::new("MissingMonotonicClock", "a snapshot store needs a clock for its circuit breaker")
@@ -132,8 +132,10 @@ impl SnapshotStore {
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     let (store, receive_plugin_internal) = create(context)?;
-    let pending = Arc::new(PendingCleanupGuards::new());
+    let pending = Arc::clone(slot.failed_saves());
     let refusal_listener = PendingCleanupGuards::watch_refusals(&pending, context);
+    // The last incarnation may have stopped listening before it could repeat a refused token.
+    pending.notify_again(&context.self_ref());
     Ok(Self {
       drain,
       pending,
@@ -199,7 +201,7 @@ impl SnapshotStore {
       | Ok(()) => self_ref.tell(SaveSnapshotSuccess { metadata: saved_metadata }, persistent_actor),
       | Err(cause) => {
         let failure = SaveSnapshotFailure { metadata: original_metadata, cause };
-        let token = pending.register(failure, guard);
+        let token = pending.register(failure, persistent_actor.clone(), guard);
         self_ref.tell(token, persistent_actor);
       },
     });
@@ -335,12 +337,6 @@ impl SnapshotStore {
   }
 }
 
-impl Drop for SnapshotStore {
-  fn drop(&mut self) {
-    self.pending.stop();
-  }
-}
-
 fn is_none_criteria(criteria: SnapshotSelection) -> bool {
   criteria == SnapshotSelection::none()
     || (criteria.max_sequence_nr == 0
@@ -387,7 +383,35 @@ fn decode_snapshot(record: &SnapshotRecord, serialization: &Serialization) -> Re
 /// A snapshot store, or why it could not start.
 struct StartedSnapshotStore(Result<SnapshotStore, Option<ExtensionError>>);
 
+impl StartedSnapshotStore {
+  fn stop_listening(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if let Some(listener) = self.0.as_mut().ok().and_then(|store| store.refusal_listener.take()) {
+      if let Some(stream) = context.event_stream() {
+        stream.unsubscribe_all(Some(listener.as_actor_ref()));
+      }
+      context.remove_function_ref(&listener)?;
+    }
+    Ok(())
+  }
+}
+
 impl Actor for StartedSnapshotStore {
+  /// Does what the default does, without `post_stop`. That one gives up the failed saves,
+  /// which the next incarnation has to clean up and to report.
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _: &FailureCause,
+    _: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    context.unstash_all();
+    for child in context.children() {
+      context.unwatch(&child);
+      context.stop(&child);
+    }
+    self.stop_listening(context)
+  }
+
   fn post_stop(&mut self) -> Result<(), ActorError> {
     if let Ok(store) = &self.0 {
       store.pending.stop();
@@ -398,15 +422,7 @@ impl Actor for StartedSnapshotStore {
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.unstash_all();
     self.post_stop()?;
-    if let Ok(store) = &mut self.0 {
-      if let Some(listener) = store.refusal_listener.take() {
-        if let Some(stream) = context.event_stream() {
-          stream.unsubscribe_all(Some(listener.as_actor_ref()));
-        }
-        context.remove_function_ref(&listener)?;
-      }
-    }
-    Ok(())
+    self.stop_listening(context)
   }
 
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {

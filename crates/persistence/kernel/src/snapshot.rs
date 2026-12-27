@@ -25,5 +25,6 @@ mod snapshot_store;
 mod snapshot_store_settings;
 
 pub use no_snapshot_store::NoSnapshotStore;
+pub(crate) use pending_cleanup_guards::PendingCleanupGuards;
 pub use snapshot_store::SnapshotStore;
 pub use snapshot_store_settings::SnapshotStoreSettings;

@@ -19,6 +19,7 @@
 use std::{
   num::NonZeroUsize,
   sync::{
+    atomic::{AtomicUsize, Ordering},
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
@@ -50,7 +51,7 @@ use fraktor_persistence_kernel::{
 };
 use fraktor_testkit::test_kit::TestProbe;
 
-use super::gated_store::{submit, wait, GatedStore, CLEANUP};
+use super::gated_store::{submit_to, wait, GatedStore, CLEANUP};
 
 const MAILBOX: &str = "observed-snapshot-queue";
 
@@ -119,6 +120,7 @@ impl Actor for Diagnostics {
 
 struct HoldTurn;
 struct FillQueue;
+struct Crash;
 
 pub(crate) struct DiscardedSave {
   letters: Arc<Mutex<Vec<DeadLetter>>>,
@@ -132,23 +134,50 @@ pub(crate) struct DiscardedSave {
   held: Receiver<()>,
   stop: Sender<()>,
   observed: Receiver<()>,
+  starts: Arc<AtomicUsize>,
 }
 
-fn settings(store: GatedStore, hold: Sender<()>, release: Receiver<()>, bounded: bool) -> PluginSettings {
+/// What the store does at the end of a turn that the test held, and where it keeps its messages.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape {
+  stops: bool,
+  bounded: bool,
+  /// Whether the test also holds the start after a restart.
+  slow_restart: bool,
+}
+
+fn settings(
+  store: GatedStore,
+  hold: Sender<()>,
+  release: Receiver<()>,
+  shape: Shape,
+  starts: &Arc<AtomicUsize>,
+) -> PluginSettings {
+  let starts = Arc::clone(starts);
   let release = Arc::new(Mutex::new(release));
   PluginSettings::new(move |_, _| {
-    let (store, hold, release) = (store.clone(), hold.clone(), Arc::clone(&release));
+    let (store, hold, release, starts) = (store.clone(), hold.clone(), Arc::clone(&release), Arc::clone(&starts));
+    let (restarting, restart) = (hold.clone(), Arc::clone(&release));
     Ok(
       SnapshotStore::props_with_plugin_internal(
-        move || store.clone(),
+        move || {
+          if starts.fetch_add(1, Ordering::Relaxed) > 0 && shape.slow_restart {
+            restarting.send(()).expect("observe the restart");
+            restart.lock().expect("gate").recv_timeout(wait()).expect("release the restart");
+          }
+          store.clone()
+        },
         move |_, context, message| {
           if message.is::<HoldTurn>() {
             hold.send(()).expect("observe actor turn");
             release.lock().expect("gate").recv_timeout(wait()).expect("release actor");
-            if !bounded {
+            if shape.stops {
               context.stop(&context.self_ref());
             }
             return Ok(None);
+          }
+          if message.is::<Crash>() {
+            return Err(ActorError::message("the plugin fails"));
           }
           if message.is::<FillQueue>() {
             return Ok(None);
@@ -156,17 +185,30 @@ fn settings(store: GatedStore, hold: Sender<()>, release: Receiver<()>, bounded:
           Ok(Some(message))
         },
       )
-      .with_mailbox(if bounded { "bounded-capacity:1" } else { MAILBOX }),
+      .with_mailbox(if shape.bounded { "bounded-capacity:1" } else { MAILBOX }),
     )
   })
 }
 
 impl DiscardedSave {
   pub(crate) fn new() -> Self {
-    Self::build(false)
+    Self::build(Shape { stops: true, bounded: false, slow_restart: false })
   }
 
-  pub(crate) fn build(bounded: bool) -> Self {
+  pub(crate) fn bounded() -> Self {
+    Self::build(Shape { stops: false, bounded: true, slow_restart: false })
+  }
+
+  pub(crate) fn slow_restart() -> Self {
+    Self::build(Shape { stops: false, bounded: true, slow_restart: true })
+  }
+
+  /// A store that goes on after a held turn, with room for every message.
+  pub(crate) fn unbounded() -> Self {
+    Self::build(Shape { stops: false, bounded: false, slow_restart: false })
+  }
+
+  fn build(shape: Shape) -> Self {
     let (started, entries) = channel();
     let (finished, returns) = channel();
     let store = GatedStore::new(started, finished);
@@ -177,7 +219,8 @@ impl DiscardedSave {
     let mut dispatch = DispatchSettings::new();
     dispatch
       .set_mailbox_kind(MAILBOX, MailboxKind::Custom(Arc::new(QueueFactory(enqueued)), MailboxSemantics::Unbounded));
-    let plugin = settings(store.clone(), hold, release, bounded);
+    let starts = Arc::new(AtomicUsize::new(0));
+    let plugin = settings(store.clone(), hold, release, shape, &starts);
     let setup = ActorSystemSetup::empty()
       .with_setup(std_dispatcher_prerequisites())
       .with_setup(dispatch)
@@ -197,11 +240,11 @@ impl DiscardedSave {
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
     let mut watcher = TestProbe::new(&mut system);
     watcher.watch(&actor);
-    Self { system, actor, store, entries, returns, queued, held, stop, observed, letters, watcher }
+    Self { system, actor, store, entries, returns, queued, held, stop, observed, letters, watcher, starts }
   }
 
-  pub(crate) fn submit_save(&self) {
-    submit(&self.actor, 1, true);
+  pub(crate) fn submit_save(&mut self) {
+    submit_to(&self.actor, 1, true, self.watcher.ref_handle());
   }
 
   pub(crate) fn storage_entry(&self) -> u64 {
@@ -226,6 +269,59 @@ impl DiscardedSave {
     assert!(self.retained(), "diagnostics retained the refused token");
     self.stop.send(()).expect("allow dequeue");
     assert_eq!(self.storage_entry(), CLEANUP, "cleanup must survive overflow");
+  }
+
+  /// Restarts the store while its save is still in the storage.
+  pub(crate) fn restart(&self) {
+    self.actor.tell(Crash, self.actor.no_sender());
+    self.hold_turn();
+    self.stop.send(()).expect("end the turn");
+    assert_eq!(self.starts.load(Ordering::Relaxed), 2, "the store has restarted once");
+  }
+
+  fn hold_turn(&self) {
+    self.actor.tell(HoldTurn, self.actor.no_sender());
+    self.held.recv_timeout(wait()).expect("actor is in receive");
+  }
+
+  /// The save fails behind the message that restarts the store, so its failure is queued in
+  /// the mailbox, or refused by it, when the restart comes.
+  pub(crate) fn restart_after_failure(&mut self) {
+    self.hold_turn();
+    self.actor.tell(Crash, self.actor.no_sender());
+    self.store.fail_save(1);
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(1), "failed storage returned");
+    self.stop.send(()).expect("end the turn");
+    self.expect_cleanup_and_answer();
+    assert_eq!(self.starts.load(Ordering::Relaxed), 2, "the store has restarted once");
+  }
+
+  /// The mailbox refuses the failure after one incarnation has gone and before the next listens.
+  pub(crate) fn overflow_during_restart(&mut self) {
+    self.actor.tell(Crash, self.actor.no_sender());
+    self.held.recv_timeout(wait()).expect("the next incarnation starts");
+    self.actor.tell(FillQueue, self.actor.no_sender());
+    self.store.fail_save(1);
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(1), "failed storage returned");
+    self.observed.recv_timeout(wait()).expect("failure token overflow");
+    self.stop.send(()).expect("end the start");
+    self.expect_cleanup_and_answer();
+  }
+
+  /// Returns whether the store cleans up after the failed save.
+  pub(crate) fn fail_after_restart(&self) -> bool {
+    self.store.fail_save(1);
+    assert_eq!(self.returns.recv_timeout(wait()), Ok(1), "failed storage returned");
+    self.entries.recv_timeout(wait()) == Ok(CLEANUP)
+  }
+
+  fn expect_cleanup_and_answer(&mut self) {
+    assert_eq!(self.storage_entry(), CLEANUP, "the next incarnation cleans up");
+    self.expect_answer();
+  }
+
+  pub(crate) fn expect_answer(&mut self) {
+    self.watcher.expect_msg_type::<SaveSnapshotFailure>();
   }
 
   pub(crate) fn finish_cleanup(&self) {
@@ -256,6 +352,11 @@ impl DiscardedSave {
         && (letter.message().is::<SaveSnapshotFailure>()
           || letter.message().payload_type_name().ends_with("::FailedSave"))
     })
+  }
+
+  /// A store that restarted has got the failure, so no letter tells about it.
+  pub(crate) fn restarted(&self) -> bool {
+    self.starts.load(Ordering::Relaxed) > 1
   }
 
   pub(crate) fn terminate(&self) -> bool {

@@ -439,7 +439,10 @@ impl Persistence {
   /// starts, and one that cannot be created fails every plugin behind it.
   /// Pekko walks more than four paths in the order of a hash table. Here the
   /// order is always that of the lookups.
-  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<(Arc<PluginHolder>, CallDrainTracker), PluginLookupError> {
+  pub(crate) fn plugin_of(
+    &self,
+    actor: &ActorRef,
+  ) -> Result<(Arc<PluginHolder>, Arc<PluginStart>, CallDrainTracker), PluginLookupError> {
     for id in self.with_looked_up(|ids| ids.clone()) {
       // Once the hook owns the starts, finish the published actor's construction
       // without creating an unrelated actor for an earlier adapters-only lookup.
@@ -453,7 +456,8 @@ impl Persistence {
         | result => result?,
       };
       if slot.actor == *actor {
-        return Ok((holder, self.drains.participate(&slot)));
+        let drain = self.drains.participate(&slot);
+        return Ok((holder, slot, drain));
       }
     }
     Err(PluginLookupError::UnknownPluginActor { actor: actor.to_string() })
