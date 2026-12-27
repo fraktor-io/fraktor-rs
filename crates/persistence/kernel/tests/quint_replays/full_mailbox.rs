@@ -47,7 +47,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
-use super::gated_store::{submit, wait, FactoryGate, FactoryResult, GatedStore};
+use super::gated_store::{await_guardian_end, submit, wait, FactoryGate, FactoryResult, GatedStore};
 
 const BOUNDED: &str = "bounded-capacity:2";
 const PRIORITY: &str = "identify-first";
@@ -162,8 +162,8 @@ impl FullMailbox {
     if self.mailbox == PRIORITY {
       self.markers.recv_timeout(wait()).expect("the marker is queued behind the blocked constructor");
     }
+    await_guardian_end(&self.system);
     self.expect_pending();
-    assert!(self.system.is_actor_terminated(&self.system.guardian()), "user guardian still running");
   }
 
   pub(crate) fn expect_pending(&self) {

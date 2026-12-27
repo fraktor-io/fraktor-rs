@@ -24,11 +24,12 @@ use std::{
     Arc, Mutex,
   },
   task::{Poll, Waker},
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, extension::ExtensionError},
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, extension::ExtensionError},
   message::Message,
   pattern::circuit_breaker::CircuitBreakerSettings,
 };
@@ -280,6 +281,15 @@ impl FactoryGate {
 
   pub(crate) fn finish(&self, result: FactoryResult) {
     self.resume.send(result).expect("factory is waiting");
+  }
+}
+
+/// Waits until the user guardian has stopped, and so the drain of the plugins can begin.
+pub(crate) fn await_guardian_end(system: &ActorSystem) {
+  let limit = Instant::now() + wait();
+  while !system.is_actor_terminated(&system.guardian()) {
+    assert!(Instant::now() < limit, "user guardian still running");
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(1)));
   }
 }
 

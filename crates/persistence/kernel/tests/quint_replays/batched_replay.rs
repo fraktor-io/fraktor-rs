@@ -23,7 +23,7 @@ use std::{
     mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
     dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, PushTimeout},
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
-    Actor, ActorContext, PoisonPill, Props,
+    Actor, ActorContext, PoisonPill, Props, Terminated,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   event::EventClass,
@@ -61,7 +61,7 @@ use fraktor_persistence_port::{
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use super::{
-  gated_store::{submit, wait, Call, GatedStore, CLEANUP},
+  gated_store::{await_guardian_end, submit, wait, Call, GatedStore, CLEANUP},
   manual_system::{HandClock, ManualBoundary},
 };
 
@@ -130,6 +130,7 @@ fn ends_a_step(message: &Message) -> bool {
 struct RefusalListener {
   journal: ActorRef,
   tell: Sender<()>,
+  end: Sender<ActorRef>,
 }
 
 impl Actor for RefusalListener {
@@ -137,7 +138,12 @@ impl Actor for RefusalListener {
     let refused = if let Some(letter) = message.downcast_ref::<DeadLetter>() {
       letter.recipient() == &self.journal && !letter.message().is::<Filler>()
     } else {
-      message.downcast_ref::<SuppressedDeadLetter>().is_some_and(|letter| ends_a_step(letter.message()))
+      let letter = message.downcast_ref::<SuppressedDeadLetter>().map(SuppressedDeadLetter::message);
+      if let Some(terminated) = letter.and_then(Message::downcast_ref::<Terminated>) {
+        // The test may have ended already.
+        self.end.send(terminated.target().clone()).ok();
+      }
+      letter.is_some_and(ends_a_step)
     };
     if refused {
       // The test may have ended already.
@@ -236,9 +242,12 @@ pub(crate) struct BatchedReplay {
   returns: Receiver<u64>,
   heard: Receiver<ReplayResponse>,
   stopped: Receiver<()>,
-  held: Receiver<()>,
+  /// The children that the journal has in each held turn.
+  held: Receiver<Vec<ActorRef>>,
   resume: Sender<()>,
   refusals: Receiver<()>,
+  /// The actors of whose end nobody took the notice.
+  ends: Receiver<ActorRef>,
   replay_id: u64,
   pause: Pause,
   small: Small,
@@ -295,9 +304,9 @@ impl BatchedReplay {
       let (store, hold, released) = (store.clone(), hold.clone(), Arc::clone(&released));
       let props = AsyncWriteJournal::props_with_plugin_internal(
         move || store.clone(),
-        move |_, _, message| {
+        move |_, context, message| {
           if message.is::<HoldTurn>() {
-            hold.send(()).expect("the test waits");
+            hold.send(context.children()).expect("the test waits");
             released.lock().expect("gate").recv_timeout(wait()).expect("the test goes on");
             return Ok(None);
           }
@@ -328,7 +337,7 @@ impl BatchedReplay {
     };
     let journal = Persistence::get(&system.downgrade()).expect("extension").journal_for("journal").expect("journal");
     *events.lock().expect("events") = Self::events(&system);
-    let refusals = Self::watch_refusals(&system, &journal);
+    let (refusals, ends) = Self::watch_refusals(&system, &journal);
     let (lend, lent) = channel();
     let (tell, heard) = channel();
     let (stop, stopped) = channel();
@@ -360,6 +369,7 @@ impl BatchedReplay {
       held,
       resume,
       refusals,
+      ends,
       replay_id: 0,
       pause,
       small,
@@ -387,16 +397,17 @@ impl BatchedReplay {
   }
 
   /// Hears of every message that the journal did not take, except the ones that fill its mailbox, and of
-  /// every response other than an event that nobody took.
-  fn watch_refusals(system: &ActorSystem, journal: &ActorRef) -> Receiver<()> {
+  /// every response other than an event and every notice of an end that nobody took.
+  fn watch_refusals(system: &ActorSystem, journal: &ActorRef) -> (Receiver<()>, Receiver<ActorRef>) {
     let (tell, refusals) = channel();
+    let (end, ends) = channel();
     let journal = journal.clone();
-    let props = Props::new(move || RefusalListener { journal: journal.clone(), tell: tell.clone() });
+    let props = Props::new(move || RefusalListener { journal: journal.clone(), tell: tell.clone(), end: end.clone() });
     let listener =
       system.downgrade().system_actor_of(props.with_mailbox(UNBOUNDED_MAILBOX), "refusals").expect("listener");
     system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
     system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>());
-    refusals
+    (refusals, ends)
   }
 
   /// Lets the turns run when no thread does.
@@ -505,8 +516,7 @@ impl BatchedReplay {
     match self.small {
       | Small::Nobody => panic!("no mailbox of this world is small"),
       | Small::Journal => {
-        self.journal.tell(HoldTurn, self.journal.no_sender());
-        self.held.recv_timeout(wait()).expect("the journal is in its turn");
+        self.hold_turn();
         for _ in 0..2 {
           self.journal.tell(Filler, self.journal.no_sender());
         }
@@ -544,6 +554,55 @@ impl BatchedReplay {
     self.refusals.recv_timeout(wait()).expect("the full mailbox refused the message");
   }
 
+  fn hold_turn(&self) -> Vec<ActorRef> {
+    self.journal.tell(HoldTurn, self.journal.no_sender());
+    self.held.recv_timeout(wait()).expect("the journal is in its turn")
+  }
+
+  /// Waits until the paused relay has the end of the replay in its mailbox. The last event is in that
+  /// mailbox before, so what is there counts only after the relay has taken the event and waits.
+  pub(crate) fn await_end_at_relay(&mut self) {
+    let limit = Instant::now() + wait();
+    loop {
+      let children = self.hold_turn();
+      self.go_on();
+      let relay_waits = self.pause.lock().expect("pause").is_none();
+      if relay_waits && children.iter().any(ActorRef::has_mailbox_messages) {
+        return;
+      }
+      assert!(Instant::now() < limit, "the relay has not got the end of the replay");
+    }
+  }
+
+  /// Keeps the journal in turns whose mailbox is full from the first to the last. The journal looks
+  /// for the end of an actor between two turns, so `await_refused_end` can wait for that.
+  pub(crate) fn hold_every_turn(&self) {
+    self.hold_turn();
+    for _ in 0..2 {
+      self.journal.tell(HoldTurn, self.journal.no_sender());
+    }
+  }
+
+  /// Lets one held turn after the other end until the full mailbox has refused the notice that an
+  /// actor has ended. Returns whether that was the requester, and lets the journal go on.
+  pub(crate) fn await_refused_end(&mut self) -> bool {
+    let limit = Instant::now() + wait();
+    let pause = TestTimeFactor::from_env().dilated(Duration::from_millis(5));
+    let ended = loop {
+      self.go_on();
+      self.held.recv_timeout(wait()).expect("the next held turn");
+      if let Ok(ended) = self.ends.recv_timeout(pause) {
+        break ended;
+      }
+      assert!(Instant::now() < limit, "the full mailbox refused no notice of an end");
+      self.journal.tell(HoldTurn, self.journal.no_sender());
+    };
+    self.go_on();
+    self.held.recv_timeout(wait()).expect("the last held turn");
+    self.go_on();
+    ended == self.asker
+  }
+
   /// Ends the turn that `hold_full` has begun.
   pub(crate) fn go_on(&mut self) {
     let gate = self.paused.take();
@@ -575,8 +634,8 @@ impl BatchedReplay {
   pub(crate) fn begin_termination(&mut self) {
     self.begin_shutdown();
     self.settle();
+    await_guardian_end(&self.system);
     assert!(!self.terminated_early(), "the system ended before the replay");
-    assert!(self.system.is_actor_terminated(&self.system.guardian()), "user guardian still running");
   }
 
   /// Gives the system time to end, which it must not do yet.
