@@ -9,6 +9,7 @@ quint:
   - init
   - step
   - idle
+  - startHasTheShapeTest
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -84,11 +85,22 @@ scenarios:
     - peerCloseEndsAnIgnoredCancelTest
     - ignoreCompletePeerCloseAfterUserFinishTest
     - mutantPeerCloseFlushesAgainTest
+    - userFinishNeedsTwoWrapsTest
+    - userFinishDiscardsBehindTheFlushTest
+    - userCancelBeforeFlushTest
+    - peerCloseBeforeFlushTest
+    - brokenFlushAfterUserFinishTest
+    - bothCancelsBehindTheFlushTest
+    - transportCancelBehindTheFlushWaitsTest
+    - flushDiscardsAHeldRecordTest
+    - flushGoesBeforeARecordTheEngineLeavesTest
+    - mutantTransportCancelEndsWaitTest
     quint_invariants:
     - ignoreCompleteKeepsOutboundOpen
     - peerCloseEndsTheSession
     - closeRecordsFlushedBeforeCompletion
     - acceptedPlaintextDrainedBeforeClose
+    - waitTellsTheUserNothing
     quint_actions:
     - selectIgnoreComplete
     - selectIgnoreCancel
@@ -104,6 +116,13 @@ scenarios:
     - flushStuck
     - flushCloseNotify
     - completeStage
+    - deliverWhileOutboundClosed
+    - discardPlaintext
+    - engineBreaksInFlush
+    - transportOutCancel
+    - transportInFinish
+    - holdRecord
+    - recordNeedsWrap
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
@@ -117,10 +136,18 @@ scenarios:
     - transportEofFirstTest
     - transportEofAfterLocalCloseTest
     - mutantCompleteBeforeFlushTest
+    - transportCancelBeforeFlushTest
+    - transportEofBeforeFlushTest
+    - transportEofWaitsForAHeldRecordTest
+    - transportEofWaitsForAHeldRecordInTheHalfCloseTest
+    - partialTailDoesNotHideTheTruncationTest
+    - ignoreCompleteKeepsDeliveringTest
+    - mutantPartialTailHidesTheEndTest
     quint_invariants:
     - truncationOnlyForEstablishedSession
     - noCompletionWithPendingTruncation
     - closeInboundAttemptReportsTruncation
+    - truncationComesAfterTheRecords
     quint_actions:
     - handshakeFinished
     - transportInFinish
@@ -129,6 +156,15 @@ scenarios:
     - deliverTruncation
     - cancelWhileTruncationPending
     - completeStage
+    - selectIgnoreComplete
+    - userInFinish
+    - closeOutboundOnUserFinish
+    - holdRecord
+    - readHeldRecord
+    - deliverBeforeAPartialTail
+    - deliverWhileOutboundClosed
+    - endInboundBeforeFlush
+    - flushCloseNotify
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
     - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
@@ -257,6 +293,24 @@ negative_control_runs:
     - EARS-STL-005
     breaks:
     - reentriesBounded
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantHalfCloseAfterFlushTest:
+    ears_ids:
+    - EARS-STL-002
+    breaks:
+    - waitTellsTheUserNothing
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantTruncationAfterFlushTest:
+    ears_ids:
+    - EARS-STL-002
+    breaks:
+    - waitTellsTheUserNothing
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantTruncationBeforeAHeldRecordTest:
+    ears_ids:
+    - EARS-STL-003
+    breaks:
+    - truncationComesAfterTheRecords
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala
