@@ -1,0 +1,28 @@
+{
+  "rust_paths": [
+    "crates/actor/typed-domain/src/behavior.rs",
+    "crates/actor/typed-domain/src/behavior/actor_ownership_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/TypedBehaviorOwnership.lean",
+    "tools/lean/product/TypedBehaviorOwnership/*"
+  ],
+  "axioms_file": "product/TypedBehaviorOwnership/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/typed-domain",
+    "start_from": "crate::behavior::actor_ownership_verdict::ActorOwnershipVerdict::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "TypedBehaviorOwnership.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "TypedBehaviorOwnership.lean",
+        "committed": "tools/lean/product/TypedBehaviorOwnership/Generated.lean"
+      }
+    ]
+  }
+}

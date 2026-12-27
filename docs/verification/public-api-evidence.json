@@ -6125,13 +6125,23 @@
     "reason": "\u8a66\u9a13\u3067\u6bd4\u8f03\u306b\u4f7f\u3046\u671f\u5f85\u52b9\u679c\u3092\u6307\u5b9a\u3057\u305f Props \u3067\u7d44\u307f\u7acb\u3066\u308b\u3002\u5b9f\u884c\u304b\u3089\u63a1\u53d6\u3059\u308b\u52b9\u679c\u3068 Props \u306e\u53c2\u7167\u306f\u30e2\u30c7\u30eb\u3068\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-stateful-behavior": {
+    "lean": [
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#decide_refines_spec",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#unbound_always_binds_owner",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#same_owner_accepted",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#same_owner_allowed_iff_path_and_incarnation_match",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#foreign_path_always_rejected",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#foreign_incarnation_always_rejected",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#verdict_total_and_exclusive",
+      "tools/lean/product/TypedBehaviorOwnership/Proofs.lean#bound_owner_is_immutable"
+    ],
     "mbt": [
       "typed-stateful-behavior"
     ],
     "quint": [
       "crates/actor/typed/specs/interface/typed_stateful_behavior_contract.qnt#invariant"
     ],
-    "scope": "The first message or signal binds mutable state to one actor. Replays check rejection of foreign contexts, borrow release, re-entry with and without supervision, replacement and termination."
+    "scope": "The first message or signal binds mutable state to one actor. Replays check rejection of foreign contexts, borrow release, re-entry with and without supervision, replacement and termination. Lean proofs verify the full-domain actor ownership verdict and binding immutability in fraktor-actor-typed-domain."
   },
   "typed-stub-system-lifecycle": {
     "quint": [

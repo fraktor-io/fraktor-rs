@@ -571,6 +571,7 @@ pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_without_resend(seq: u64, size: u32, first: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::retry_without_resend(self, received: u64, size: u32) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::decide(bound_incarnation: Option<i32>, same_path: bool, incoming_incarnation: i32) -> Self	typed-stateful-behavior
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassLinks::new() -> Self	typed-event-subclass-links
@@ -2407,6 +2408,7 @@ pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
 pub enum fraktor_actor_typed_domain::ChunkCollection	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryStash	typed-delivery
+pub enum fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict	typed-stateful-behavior
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::CanonicalStep	gap-actor-domain
 pub enum fraktor_actor_typed_domain::behavior::NextBehaviorStep	gap-actor-domain
@@ -8793,6 +8795,9 @@ pub fraktor_actor_typed_domain::DeliveryStash::Stash	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
+pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::AllowSameOwner	typed-stateful-behavior
+pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::BindOwner	typed-stateful-behavior
+pub fraktor_actor_typed_domain::behavior::ActorOwnershipVerdict::RejectForeignOwner	typed-stateful-behavior
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Deferred	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Empty	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Extensible	gap-actor-domain

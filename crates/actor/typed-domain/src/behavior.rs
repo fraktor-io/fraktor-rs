@@ -16,10 +16,12 @@
 
 //! How a typed actor moves on to the behavior an input returned.
 
+mod actor_ownership_verdict;
 mod behavior_tag;
 mod canonical_step;
 mod next_behavior_step;
 
+pub use actor_ownership_verdict::ActorOwnershipVerdict;
 pub use behavior_tag::BehaviorTag;
 pub use canonical_step::CanonicalStep;
 pub use next_behavior_step::NextBehaviorStep;

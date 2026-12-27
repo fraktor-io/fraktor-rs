@@ -1,0 +1,3 @@
+import TypedBehaviorOwnership.Generated
+import TypedBehaviorOwnership.Spec
+import TypedBehaviorOwnership.Proofs
