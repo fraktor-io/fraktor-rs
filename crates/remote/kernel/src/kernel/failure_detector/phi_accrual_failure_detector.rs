@@ -47,6 +47,15 @@ pub struct PhiAccrualFailureDetector<C: RemoteClockPort> {
 
 impl<C: RemoteClockPort> PhiAccrualFailureDetector<C> {
   /// Creates a `PhiAccrualFailureDetector` with validated settings and an injectable clock.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`FailureDetectorError::ZeroMaxSampleSize`] if the maximum sample size is zero, which
+  /// [`PhiAccrualSettings::with_max_sample_size`] already rejects.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the maximum sample size is too large for [`HeartbeatHistory::new`] to reserve.
   pub fn new(settings: PhiAccrualSettings, clock: C) -> Result<Self, FailureDetectorError> {
     let mean = u64::try_from(settings.first_heartbeat_estimate.as_millis()).unwrap_or(u64::MAX).max(1);
     let std_deviation = mean / 4;
