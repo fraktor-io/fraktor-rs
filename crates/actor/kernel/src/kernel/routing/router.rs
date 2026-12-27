@@ -90,9 +90,10 @@ impl Router {
     }
     let target = self.logic.select(&message, &self.routees);
     let unwrapped = Self::unwrap(message);
-    match target {
-      | Routee::NoRoutee => dead_letters.send_message(unwrapped, sender),
-      | routee => routee.send_with_dead_letters(unwrapped, sender, dead_letters),
+    if target.is_no_routee() {
+      dead_letters.send_message(unwrapped, sender);
+    } else {
+      target.send_with_dead_letters(unwrapped, sender, dead_letters);
     }
   }
 

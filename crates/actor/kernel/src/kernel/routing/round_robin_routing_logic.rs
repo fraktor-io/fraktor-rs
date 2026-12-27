@@ -19,6 +19,7 @@
 use portable_atomic::Ordering;
 
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::RoutingLogic;
 use crate::kernel::sync::SharedU64;
@@ -47,12 +48,12 @@ impl Default for RoundRobinRoutingLogic {
 }
 
 impl RoutingLogic for RoundRobinRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      Routee::NoRoutee
+      SelectedRoutee::None
     } else {
       let index = (self.next.fetch_add(1, Ordering::Relaxed) % (routees.len() as u64)) as usize;
-      routees[index].clone()
+      SelectedRoutee::One(&routees[index])
     }
   }
 }

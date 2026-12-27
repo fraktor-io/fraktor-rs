@@ -2345,6 +2345,7 @@ pub enum fraktor_actor_kernel::kernel::routing::Routee	gap-actor-routing
 pub enum fraktor_actor_kernel::kernel::routing::RouterDeliveryError	data-value
 pub enum fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashKey	data-value
 pub enum fraktor_actor_kernel::kernel::routing::router_config::PoolKind	data-value
+pub enum fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee<'a>	router-selection
 pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	serialization-errors-and-null
 pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-collections
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
@@ -4249,7 +4250,7 @@ pub fn fraktor_actor_kernel::kernel::routing::Router::remove_routee(&self, route
 pub fn fraktor_actor_kernel::kernel::routing::Router::route(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::routees(&self) -> &[Routee]	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::with_routees(&self, routees: Vec<Routee>) -> Self	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::RoutingLogic::select(&self, message: &Message, routees: &[Routee]) -> Routee	gap-actor-routing
+pub fn fraktor_actor_kernel::kernel::routing::RoutingLogic::select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a>	router-selection
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutException::message(&self) -> &str	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::TimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribe::actor(&self) -> &ActorRef	gap-actor-routing
@@ -4304,6 +4305,9 @@ pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_router_dispatcher(mut self, dispatcher: &str) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_written_size(pool: PoolKind, nr_of_instances: i32) -> Self	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::into_routee(self) -> Routee	router-selection
+pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::is_no_routee(&self) -> bool	router-selection
+pub fn fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::send(&self, message: Message, sender: ActorRef)	router-selection
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
@@ -8435,6 +8439,10 @@ pub fraktor_actor_kernel::kernel::routing::router_config::PoolKind::TailChopping
 pub fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::nr_of_instances: usize	data-value
 pub fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::pool: PoolKind	data-value
 pub fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::router_dispatcher: Option<String>	data-value
+pub fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::None	router-selection
+pub fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::One(&'a Routee)	router-selection
+pub fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::Owned(Routee)	router-selection
+pub fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee::Several(&'a [Routee])	router-selection
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::ArrayUnderflow	serialization-errors-and-null
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::BufferOverflow	serialization-errors-and-null
 pub fraktor_actor_kernel::kernel::serialization::SerializationErrorKind::BufferUnderflow	serialization-errors-and-null
@@ -10572,6 +10580,7 @@ pub mod fraktor_actor_kernel::kernel::routing::consistent_hashing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::management	namespace
 pub mod fraktor_actor_kernel::kernel::routing::router_config	namespace
 pub mod fraktor_actor_kernel::kernel::routing::scatter_gather	namespace
+pub mod fraktor_actor_kernel::kernel::routing::selection	namespace
 pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::serialization::setup	namespace

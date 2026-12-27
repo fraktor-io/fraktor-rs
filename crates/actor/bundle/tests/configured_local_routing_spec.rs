@@ -55,6 +55,7 @@ use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::CustomRoutee;
 use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_kernel::kernel::routing::Router;
@@ -87,9 +88,10 @@ impl CustomRouterConfig for MyRouter {
 struct MyRoutingLogic(BTreeMap<String, DeploymentValue>);
 
 impl RoutingLogic for MyRoutingLogic {
-  fn select(&self, message: &Message, _routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
     let key = message.downcast_ref::<&'static str>().expect("the case sends a key");
-    Routee::Custom(Arc::new(MyRoutee(self.0[*key].as_text().expect("a resolved value").expect("a text").to_string())))
+    let text = self.0[*key].as_text().expect("a resolved value").expect("a text");
+    SelectedRoutee::Owned(Routee::Custom(Arc::new(MyRoutee(text.to_string()))))
   }
 }
 

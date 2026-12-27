@@ -17,6 +17,7 @@
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{Routee, RoutingLogic, SmallestMailboxRoutingLogic};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -52,13 +53,17 @@ fn suspended_routee_is_deprioritized_below_non_suspended_routees_with_queued_mes
 
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(queued),
+    SelectedRoutee::One(&Routee::ActorRef(queued)),
     "suspended routee must lose to a non-suspended routee even when the latter has queued messages"
   );
 
   // Resume the suspended routee; now it is idle with 0 messages and must win immediately.
   assert!(suspended.mailbox_endpoint().expect("mailbox endpoint").resume());
-  assert_eq!(logic.select(&probe, &routees), Routee::ActorRef(suspended), "resumed idle routee must win with score 0");
+  assert_eq!(
+    logic.select(&probe, &routees),
+    SelectedRoutee::One(&Routee::ActorRef(suspended)),
+    "resumed idle routee must win with score 0"
+  );
 
   system.run_until_idle();
 }
@@ -81,7 +86,7 @@ fn all_suspended_live_routees_select_first_suspended_deterministically() {
   let probe = Message::new(0_u32);
 
   for _ in 0..8 {
-    assert_eq!(logic.select(&probe, &routees), Routee::ActorRef(first.clone()));
+    assert_eq!(logic.select(&probe, &routees), SelectedRoutee::One(&Routee::ActorRef(first.clone())));
   }
 
   assert!(first.mailbox_endpoint().expect("first endpoint").resume());
@@ -109,7 +114,7 @@ fn routee_stopped_while_suspended_scores_zero_and_wins_first() {
 
   let routees = [Routee::ActorRef(queued), Routee::ActorRef(stopped.clone())];
   let logic = SmallestMailboxRoutingLogic::new();
-  assert_eq!(logic.select(&Message::new(0_u32), &routees), Routee::ActorRef(stopped));
+  assert_eq!(logic.select(&Message::new(0_u32), &routees), SelectedRoutee::One(&Routee::ActorRef(stopped)));
 
   system.run_until_idle();
 }

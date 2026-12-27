@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::CustomRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::CustomRoutee;
 use fraktor_actor_kernel::kernel::routing::Routee;
 use fraktor_actor_kernel::kernel::routing::Router;
@@ -69,12 +70,12 @@ struct Reentering {
 }
 
 impl RoutingLogic for Reentering {
-  fn select(&self, _message: &Message, _routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if !self.sent.swap(true, Ordering::SeqCst) {
       let router = self.router.get().and_then(WeakActorRef::upgrade).expect("the router is told while it lives");
       router.tell("inner", router.clone());
     }
-    Routee::Custom(Arc::clone(&self.recorder) as Arc<dyn CustomRoutee>)
+    SelectedRoutee::Owned(Routee::Custom(Arc::clone(&self.recorder) as Arc<dyn CustomRoutee>))
   }
 }
 
@@ -106,8 +107,8 @@ impl CustomRouterConfig for PlainRouter {
 struct NoSelection;
 
 impl RoutingLogic for NoSelection {
-  fn select(&self, _message: &Message, _routees: &[Routee]) -> Routee {
-    Routee::NoRoutee
+  fn select<'a>(&self, _message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
+    SelectedRoutee::None
   }
 }
 

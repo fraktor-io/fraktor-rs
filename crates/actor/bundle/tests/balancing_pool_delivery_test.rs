@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::{
   management::GetRoutees, management::Routees, BalancingRoutingLogic, Broadcast, Routee, RoutingLogic,
 };
@@ -48,13 +49,13 @@ impl Actor for EchoRef {
 #[test]
 fn balancing_routing_logic_selects_head_or_no_routee() {
   let logic = BalancingRoutingLogic::new();
-  assert_eq!(logic.select(&Message::new("ping"), &[]), Routee::NoRoutee);
+  assert_eq!(logic.select(&Message::new("ping"), &[]), SelectedRoutee::None);
 
   let mut system = ActorSystem::new("BalancingLogicTest", Arc::new(ChannelBoundary::new()));
   let a1 = system.actor_of(Props::new(|| EchoRef));
   let a2 = system.actor_of(Props::new(|| EchoRef));
   let routees = [Routee::ActorRef(a1.clone()), Routee::ActorRef(a2)];
-  assert_eq!(logic.select(&Message::new("ping"), &routees), Routee::ActorRef(a1));
+  assert_eq!(logic.select(&Message::new("ping"), &routees), SelectedRoutee::One(&Routee::ActorRef(a1)));
 }
 
 #[test]

@@ -28,6 +28,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::{Broadcast, Routee, RoutingLogic, SmallestMailboxRoutingLogic};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -61,7 +62,7 @@ impl Actor for SelectWhileProcessing {
       }
       let routees = self.peers.lock().unwrap().clone();
       let logic = SmallestMailboxRoutingLogic::new();
-      *self.selected.lock().unwrap() = Some(logic.select(&Message::new(0_u32), &routees));
+      *self.selected.lock().unwrap() = Some(logic.select(&Message::new(0_u32), &routees).into_routee());
     };
     Ok(())
   }
@@ -94,7 +95,7 @@ fn first_idle_routee_wins_immediately_in_first_pass() {
 
   let routees = [Routee::ActorRef(queued), Routee::ActorRef(idle_first.clone()), Routee::ActorRef(idle_second)];
   let logic = SmallestMailboxRoutingLogic::new();
-  assert_eq!(logic.select(&Message::new(0_u32), &routees), Routee::ActorRef(idle_first));
+  assert_eq!(logic.select(&Message::new(0_u32), &routees), SelectedRoutee::One(&Routee::ActorRef(idle_first)));
 
   system.run_until_idle();
 }
@@ -181,7 +182,7 @@ fn equal_queue_depths_keep_earlier_routee_deterministically() {
 
   let routees = [Routee::ActorRef(first.clone()), Routee::ActorRef(second)];
   let logic = SmallestMailboxRoutingLogic::default();
-  assert_eq!(logic.select(&Message::new(0_u32), &routees), Routee::ActorRef(first));
+  assert_eq!(logic.select(&Message::new(0_u32), &routees), SelectedRoutee::One(&Routee::ActorRef(first)));
 
   system.run_until_idle();
 }
@@ -202,8 +203,11 @@ fn actor_selection_routee_scores_zero_and_loses_only_to_earlier_idle_local_route
   let logic = SmallestMailboxRoutingLogic::new();
   let probe = Message::new(0_u32);
 
-  assert_eq!(logic.select(&probe, &[Routee::ActorRef(queued), selection.clone()]), selection);
-  assert_eq!(logic.select(&probe, &[Routee::ActorRef(idle.clone()), selection]), Routee::ActorRef(idle));
+  assert_eq!(logic.select(&probe, &[Routee::ActorRef(queued), selection.clone()]), SelectedRoutee::One(&selection));
+  assert_eq!(
+    logic.select(&probe, &[Routee::ActorRef(idle.clone()), selection]),
+    SelectedRoutee::One(&Routee::ActorRef(idle))
+  );
 
   system.run_until_idle();
 }

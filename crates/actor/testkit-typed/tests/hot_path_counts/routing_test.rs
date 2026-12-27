@@ -23,7 +23,8 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::{
     consistent_hashing::{ConsistentHashMapping, ConsistentHashableEnvelope, ConsistentHashingRoutingLogic},
-    Broadcast, CustomRoutee, RoundRobinRoutingLogic, Routee, Router, RoutingLogic,
+    selection::SelectedRoutee,
+    Broadcast, BroadcastRoutingLogic, CustomRoutee, RoundRobinRoutingLogic, Routee, Router, RoutingLogic,
   },
 };
 
@@ -75,10 +76,57 @@ fn an_envelope_lends_its_hash_key() {
   for key in 0..20 {
     let message = Message::new(ConsistentHashableEnvelope::new(1_u32, format!("key-{key}")));
     let first = logic.select(&message, &routees);
-    let mut again = Routee::NoRoutee;
+    let mut again = SelectedRoutee::None;
     let bytes = allocated_bytes(|| again = logic.select(&message, &routees));
     assert_eq!(bytes, 0);
     assert_eq!(again, first);
     assert_eq!(first, mapped.select(&message, &routees), "a key that is lent has the hash of its copy");
   }
+}
+
+#[test]
+fn broadcast_and_round_robin_select_without_allocating() {
+  let routees = [Routee::Several(vec![Routee::NoRoutee]), Routee::NoRoutee];
+  let message = Message::new(7_u32);
+  let broadcast = BroadcastRoutingLogic::new();
+  let round_robin = RoundRobinRoutingLogic::new();
+  let mut all = SelectedRoutee::None;
+  let mut first = SelectedRoutee::None;
+  let broadcast_bytes = allocated_bytes(|| all = broadcast.select(&message, &routees));
+  let round_robin_bytes = allocated_bytes(|| first = round_robin.select(&message, &routees));
+  assert_eq!((broadcast_bytes, round_robin_bytes), (0, 0));
+  assert_eq!(all, SelectedRoutee::Several(&routees));
+  assert_eq!(first, SelectedRoutee::One(&routees[0]));
+}
+
+#[test]
+fn selections_preserve_delivery_and_dead_letters_when_taken_into_ownership() {
+  counted("selection", |rig| {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let noted = |place| Routee::Custom(Arc::new(Noted { place, seen: seen.clone() }));
+    let routees = [noted(0), noted(1), Routee::NoRoutee, noted(0)];
+    let sender = rig.system.dead_letters();
+    let message = Message::new(7_u32);
+    let broadcast = BroadcastRoutingLogic::new();
+    for (target, absent, expected) in [
+      (broadcast.select(&message, &[]), true, vec![]),
+      (SelectedRoutee::One(&routees[2]), true, vec![]),
+      (SelectedRoutee::Owned(Routee::NoRoutee), true, vec![]),
+      (SelectedRoutee::Several(&[]), false, vec![]),
+      (SelectedRoutee::One(&routees[1]), false, vec![(1, 7)]),
+      (SelectedRoutee::Owned(noted(0)), false, vec![(0, 7)]),
+      (broadcast.select(&message, &routees), false, vec![(0, 7), (1, 7), (0, 7)]),
+    ] {
+      assert_eq!(target.is_no_routee(), absent);
+      target.send(message.clone(), sender.clone());
+      assert_eq!(*seen.lock().unwrap(), expected);
+      seen.lock().unwrap().clear();
+      let owned = target.into_routee();
+      assert_eq!(owned == Routee::NoRoutee, absent);
+      owned.send(message.clone(), sender.clone());
+      assert_eq!(*seen.lock().unwrap(), expected);
+      seen.lock().unwrap().clear();
+    }
+    Counts::default()
+  });
 }

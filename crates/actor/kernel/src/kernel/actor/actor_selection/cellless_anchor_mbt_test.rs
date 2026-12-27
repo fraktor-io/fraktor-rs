@@ -53,6 +53,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
@@ -220,8 +221,8 @@ impl World {
     let logic = ScatterGatherFirstCompletedRoutingLogic::new(Duration::from_secs(1));
     let selected = logic.select(&Message::new("question"), &[Routee::NoRoutee]);
     self.scatter_routee = match selected {
-      | Routee::Custom(_) => 1,
-      | Routee::ActorRef(_) => 2,
+      | SelectedRoutee::Owned(Routee::Custom(_)) => 1,
+      | SelectedRoutee::Owned(Routee::ActorRef(_)) => 2,
       | _ => 0,
     };
     self.quiet();

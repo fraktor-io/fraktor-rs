@@ -34,6 +34,7 @@ use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::super::RoutedEndpoint;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::{
   actor::actor_ref::{next_actor_ref, ActorRef},
   actor::actor_system::ActorSystem,
@@ -82,7 +83,7 @@ impl CustomRoutee for Recording {
   }
 }
 
-/// Marker message telling [`Selecting`] to return [`Routee::NoRoutee`].
+/// Marker message telling [`Selecting`] to return [`SelectedRoutee::None`].
 #[derive(Clone, Copy)]
 struct NoRouteeTrigger;
 
@@ -113,10 +114,10 @@ struct Selecting {
 }
 
 impl RoutingLogic for Selecting {
-  fn select(&self, message: &Message, _routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, message: &Message, _routees: &'a [Routee]) -> SelectedRoutee<'a> {
     let endpoint = self.observed.check_lock();
     if message.is::<NoRouteeTrigger>() {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     }
     if let Some(endpoint) = endpoint {
       if self.observed.reenter.swap(false, Ordering::SeqCst) {
@@ -124,7 +125,7 @@ impl RoutingLogic for Selecting {
         endpoint.route_message(Message::new(()), self.sender.clone());
       }
     }
-    self.recording.clone()
+    SelectedRoutee::Owned(self.recording.clone())
   }
 }
 

@@ -21,6 +21,7 @@ use core::time::Duration;
 
 use super::TailChoppingRoutees;
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{CustomRoutee, Routee, RoutingLogic};
 use crate::kernel::sync::Arc;
 
@@ -29,7 +30,7 @@ use crate::kernel::sync::Arc;
 /// `within` expires.
 ///
 /// Mirrors `org.apache.pekko.routing.TailChoppingRoutingLogic`
-/// (`routing/TailChopping.scala:521-531`).
+/// (`routing/TailChopping.scala:60-69`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TailChoppingRoutingLogic {
   within: Duration,
@@ -58,13 +59,16 @@ impl TailChoppingRoutingLogic {
 }
 
 impl RoutingLogic for TailChoppingRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() {
-      Routee::NoRoutee
+      SelectedRoutee::None
     } else {
-      Routee::Custom(Arc::from(
-        Box::new(TailChoppingRoutees::new(routees, self.within, self.interval, None)) as Box<dyn CustomRoutee>
-      ))
+      SelectedRoutee::Owned(Routee::Custom(Arc::from(Box::new(TailChoppingRoutees::new(
+        routees,
+        self.within,
+        self.interval,
+        None,
+      )) as Box<dyn CustomRoutee>)))
     }
   }
 }

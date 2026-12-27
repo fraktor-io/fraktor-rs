@@ -225,7 +225,7 @@ fn unqueryable_non_empty_routees_stay_pending_past_within() {
   });
 
   let inner_logic = ScatterGatherFirstCompletedRoutingLogic::new(WITHIN);
-  let nested_custom = inner_logic.select(&Message::new("inner"), &[Routee::NoRoutee]);
+  let nested_custom = inner_logic.select(&Message::new("inner"), &[Routee::NoRoutee]).into_routee();
   assert!(matches!(nested_custom, Routee::Custom(_)));
 
   let outer_logic = Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(WITHIN));

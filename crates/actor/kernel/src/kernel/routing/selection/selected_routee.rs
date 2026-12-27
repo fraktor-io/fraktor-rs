@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Destinations borrowed or owned by a routing decision.
+
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::message::Message;
+use crate::kernel::routing::Routee;
+
+/// A destination chosen by [`RoutingLogic::select`](crate::kernel::routing::RoutingLogic::select).
+///
+/// A selection can borrow from the router's current routees. Logic that builds
+/// a new destination or takes a snapshot for later delivery can return [`Self::Owned`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SelectedRoutee<'a> {
+  /// No destination was selected.
+  None,
+  /// One destination in the input slice.
+  One(&'a Routee),
+  /// A slice of destinations to visit in order.
+  Several(&'a [Routee]),
+  /// A destination owned by the selection.
+  Owned(Routee),
+}
+
+impl SelectedRoutee<'_> {
+  /// Delivers the message directly, dropping it if there is no destination.
+  pub fn send(&self, message: Message, sender: ActorRef) {
+    self.deliver(message, sender, Routee::send);
+  }
+
+  pub(crate) fn send_with_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    self.deliver(message, sender, |routee, message, sender| {
+      routee.send_with_dead_letters(message, sender, dead_letters);
+    });
+  }
+
+  fn deliver(&self, message: Message, sender: ActorRef, send: impl Fn(&Routee, Message, ActorRef)) {
+    match self {
+      | Self::None => {},
+      | Self::One(routee) => send(routee, message, sender),
+      | Self::Several(routees) => {
+        if let Some((last, rest)) = routees.split_last() {
+          for routee in rest {
+            send(routee, message.clone(), sender.clone());
+          }
+          send(last, message, sender);
+        }
+      },
+      | Self::Owned(routee) => send(routee, message, sender),
+    }
+  }
+
+  /// Takes ownership of the destination, cloning only borrowed routees.
+  #[must_use]
+  pub fn into_routee(self) -> Routee {
+    match self {
+      | Self::None => Routee::NoRoutee,
+      | Self::One(routee) => routee.clone(),
+      | Self::Several(routees) => Routee::Several(routees.to_vec()),
+      | Self::Owned(routee) => routee,
+    }
+  }
+
+  /// Returns whether the router should forward the message to dead letters.
+  ///
+  /// An empty group still represents a broadcast to zero destinations.
+  #[must_use]
+  pub fn is_no_routee(&self) -> bool {
+    matches!(self, Self::None | Self::One(Routee::NoRoutee) | Self::Owned(Routee::NoRoutee))
+  }
+}

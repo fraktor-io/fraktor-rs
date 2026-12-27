@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::CustomRoutee;
 use fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic;
 use fraktor_actor_kernel::kernel::routing::Routee;
@@ -54,15 +55,15 @@ impl RedundancyRoutingLogic {
 }
 
 impl RoutingLogic for RedundancyRoutingLogic {
-  fn select(&self, message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     if routees.is_empty() || self.nbr_copies == 0 {
-      return Routee::NoRoutee;
+      return SelectedRoutee::None;
     }
     let mut targets = Vec::with_capacity(self.nbr_copies);
     for _ in 0..self.nbr_copies {
-      targets.push(self.round_robin.select(message, routees));
+      targets.push(self.round_robin.select(message, routees).into_routee());
     }
-    Routee::Several(targets)
+    SelectedRoutee::Owned(Routee::Several(targets))
   }
 }
 

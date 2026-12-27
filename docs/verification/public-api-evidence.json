@@ -3513,6 +3513,20 @@
     ],
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
+  "router-selection": {
+    "mbt": [
+      "router-select-reentry",
+      "router-delivery-paths"
+    ],
+    "pbt": [
+      "crates/actor/testkit-typed/tests/hot_path_counts/routing_test.rs#selections_preserve_delivery_and_dead_letters_when_taken_into_ownership"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt#invariant",
+      "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt#invariant"
+    ],
+    "scope": "Router selection can reenter the router and deliver through custom destinations. Borrowed, owned and absent destinations preserve delivery order, duplicate recipients and dead-letter handling when converted to Routee."
+  },
   "runnable": {
     "mbt": [
       "runnable"

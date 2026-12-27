@@ -20,6 +20,7 @@ use core::time::Duration;
 
 use super::ScatterGatherFirstCompletedRoutingLogic;
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{Routee, RoutingLogic};
 
 #[test]
@@ -32,5 +33,5 @@ fn the_routee_it_selects_is_a_routee_and_not_a_reference() {
   // `ActorRef` (`routing/ScatterGatherFirstCompleted.scala:54-57`), so nothing
   // can address it, start a selection from it, or watch it. A
   // `Routee::Custom` holds no `ActorRef` to take out.
-  assert!(matches!(selected, Routee::Custom(_)), "the selected routee is {selected:?}");
+  assert!(matches!(selected, SelectedRoutee::Owned(Routee::Custom(_))), "the selected routee is {selected:?}");
 }

@@ -18,6 +18,7 @@
 
 use crate::kernel::draw_count::DrawCount;
 use crate::kernel::message::Message;
+use crate::kernel::routing::selection::SelectedRoutee;
 use crate::kernel::routing::{Routee, RoutingLogic};
 
 const INITIAL_SEED_BASE: u64 = 0x243F_6A88_85A3_08D3;
@@ -69,10 +70,10 @@ impl Default for RandomRoutingLogic {
 }
 
 impl RoutingLogic for RandomRoutingLogic {
-  fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
+  fn select<'a>(&self, _message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a> {
     match self.select_index(routees.len()) {
-      | Some(index) => routees[index].clone(),
-      | None => Routee::NoRoutee,
+      | Some(index) => SelectedRoutee::One(&routees[index]),
+      | None => SelectedRoutee::None,
     }
   }
 }

@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
+use fraktor_actor_kernel::kernel::routing::selection::SelectedRoutee;
 use fraktor_actor_kernel::kernel::routing::{Routee, RoutingLogic, SmallestMailboxRoutingLogic};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -177,7 +178,7 @@ fn a_round_robin_pool_sends_to_the_busy_routee() {
 fn smallest_mailbox_routing_logic_returns_no_routee_for_empty_slice() {
   let logic = SmallestMailboxRoutingLogic::new();
   let message = Message::new(1_u32);
-  assert_eq!(logic.select(&message, &[]), Routee::NoRoutee);
+  assert_eq!(logic.select(&message, &[]), SelectedRoutee::None);
 }
 
 #[test]
@@ -247,7 +248,7 @@ fn smallest_mailbox_logic_selects_routee_with_fewest_queued_messages_in_second_p
 
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(b.clone()),
+    SelectedRoutee::One(&Routee::ActorRef(b.clone())),
     "second pass must select the routee with the smallest queue depth (1 < 3 < 5)"
   );
 
@@ -256,7 +257,7 @@ fn smallest_mailbox_logic_selects_routee_with_fewest_queued_messages_in_second_p
   }
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(c),
+    SelectedRoutee::One(&Routee::ActorRef(c)),
     "after b accumulates more messages, c (3 < 5 < 11) must be selected"
   );
 
@@ -292,7 +293,7 @@ fn smallest_mailbox_logic_selects_a_terminated_routee_that_comes_first() {
 
   assert_eq!(
     logic.select(&probe, &routees),
-    Routee::ActorRef(a.clone()),
+    SelectedRoutee::One(&Routee::ActorRef(a.clone())),
     "a terminated routee scores 0 and wins over live routees with queued messages"
   );
 
@@ -303,7 +304,7 @@ fn smallest_mailbox_logic_selects_a_terminated_routee_that_comes_first() {
   for _ in 0..64 {
     assert_eq!(
       logic.select(&probe, &routees),
-      Routee::ActorRef(a.clone()),
+      SelectedRoutee::One(&Routee::ActorRef(a.clone())),
       "when every routee is terminated, the first one scores 0 and wins every time"
     );
   }
