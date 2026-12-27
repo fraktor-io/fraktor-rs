@@ -324,14 +324,14 @@ structure release_tags.TagSite where
   depth : Option Std.Usize
 
 /-- [workflows_domain::release_tags::ParentLink]
-    Source: 'workflows-domain/src/release_tags.rs', lines 126:0-129:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 132:0-135:1
     Visibility: public -/
 structure release_tags.ParentLink where
   child : Std.Usize
   parent : Std.Usize
 
 /-- [workflows_domain::release_tags::Header]
-    Source: 'workflows-domain/src/release_tags.rs', lines 261:0-270:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 267:0-276:1
     Visibility: public -/
 structure release_tags.Header where
   type_end : Std.Usize
@@ -340,14 +340,14 @@ structure release_tags.Header where
   description : Std.Usize
 
 /-- [workflows_domain::release_tags::Commit]
-    Source: 'workflows-domain/src/release_tags.rs', lines 274:0-278:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 280:0-284:1
     Visibility: public -/
 structure release_tags.Commit where
   header : Option release_tags.Header
   category : release_tags.ReleaseCategory
 
 /-- [workflows_domain::release_tags::BodyLine]
-    Source: 'workflows-domain/src/release_tags.rs', lines 326:0-334:1
+    Source: 'workflows-domain/src/release_tags.rs', lines 332:0-340:1
     Visibility: public -/
 @[discriminant isize]
 inductive release_tags.BodyLine where
@@ -357,7 +357,7 @@ inductive release_tags.BodyLine where
 | Text : release_tags.BodyLine
 
 /-- [workflows_domain::release_tags::Paragraph]
-    Source: 'workflows-domain/src/release_tags.rs', lines 372:0-379:1 -/
+    Source: 'workflows-domain/src/release_tags.rs', lines 378:0-385:1 -/
 structure release_tags.Paragraph where
   ended : Bool
   footers : Bool

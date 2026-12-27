@@ -15,7 +15,9 @@
     "release-notes-reads-every-paragraph-negative",
     "release-notes-prefers-side-tag-negative",
     "release-notes-milestone-from-nightly-negative",
-    "release-notes-keeps-start-hour-negative"
+    "release-notes-keeps-start-hour-negative",
+    "release-notes-releases-zero-negative",
+    "release-notes-skips-patch-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "release_notes_mbt",

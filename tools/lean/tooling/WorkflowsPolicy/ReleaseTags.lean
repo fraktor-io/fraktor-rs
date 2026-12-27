@@ -316,6 +316,27 @@ theorem nightly_is_nightly (time made : Slice Std.U8) (scheduled : Bool) (value 
   · have refused := nightly_refuses time scheduled (fun date hour h => valid ⟨date, hour, h⟩)
     rw [refused] at h; simp at h
 
+/-- Precedence of `X.Y.Z` in Semantic Versioning 2.0.0, item 11: the first difference from the left decides. -/
+def Precedes (a b : Nat × Nat × Nat) : Prop :=
+  a.1 < b.1 ∨ (a.1 = b.1 ∧ (a.2.1 < b.2.1 ∨ (a.2.1 = b.2.1 ∧ a.2.2 < b.2.2)))
+
+/-- The version that takes no nightly is the one that no version precedes, `0.0.0` of
+`docs/guides/releasing.md:28`. Each version that a release can raise it to takes one. -/
+theorem uninitialized_spec (major minor patch : Std.U64) :
+    ∃ skipped, is_uninitialized_version major minor patch = ok skipped ∧
+      (skipped = true ↔ ∀ earlier, ¬ Precedes earlier (major.val, minor.val, patch.val)) := by
+  refine ⟨decide (major.val = 0 ∧ minor.val = 0 ∧ patch.val = 0), ?_, ?_⟩
+  · by_cases h1 : major.val = 0 <;> by_cases h2 : minor.val = 0 <;>
+      simp [is_uninitialized_version, UScalar.eq_equiv, h1, h2]
+  · rw [decide_eq_true_iff]
+    constructor
+    · rintro ⟨h1, h2, h3⟩ earlier before
+      simp [Precedes, h1, h2, h3] at before
+    · intro least
+      refine ⟨Nat.eq_zero_of_not_pos fun h => least (0, 0, 0) (.inl h), ?_, ?_⟩
+      · exact Nat.eq_zero_of_not_pos fun h => least (major.val, 0, 0) (.inr ⟨rfl, .inl h⟩)
+      · exact Nat.eq_zero_of_not_pos fun h => least (major.val, minor.val, 0) (.inr ⟨rfl, .inr ⟨rfl, h⟩⟩)
+
 /-- What a release may start its notes from: a milestone, or for a nightly also a nightly. -/
 def Eligible (release : TagKind) (site : TagSite) (depth : Std.Usize) : Prop :=
   site.depth = some depth ∧

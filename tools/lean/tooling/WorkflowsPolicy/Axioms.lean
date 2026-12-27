@@ -97,6 +97,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ReleaseTags.nightly_spec
 #print axioms workflows_domain.ReleaseTags.nightly_refuses
 #print axioms workflows_domain.ReleaseTags.nightly_is_nightly
+#print axioms workflows_domain.ReleaseTags.uninitialized_spec
 #print axioms workflows_domain.ReleaseTags.previous_tag_spec
 #print axioms workflows_domain.ReleaseTags.milestone_ignores_nightlies
 #print axioms workflows_domain.ReleaseTags.line_spec

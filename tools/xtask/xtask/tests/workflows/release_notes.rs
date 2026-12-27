@@ -149,3 +149,28 @@ fn a_workspace_without_a_version_has_no_nightly() {
   assert!(out.status.success() && out.stdout.is_empty() && text.is_none());
   assert!(String::from_utf8_lossy(&out.stderr).contains("::warning::No nightly release: Cargo.toml has no version"));
 }
+
+#[test]
+fn a_workspace_at_version_0_0_0_has_no_nightly() {
+  let root = repository("[workspace.package]\nversion = \"0.0.0\"\n");
+  for args in
+    [&["nightly", "HEAD", "--at", "2026122700", "--scheduled"][..], &["nightly", "HEAD", "--at", "2026122709"][..]]
+  {
+    let (out, text) = notes(root.path(), args);
+    assert!(out.status.success() && out.stdout.is_empty() && text.is_none(), "{args:?}: {out:?}");
+    assert_eq!(
+      String::from_utf8_lossy(&out.stderr),
+      "::warning::No nightly release: Cargo.toml [workspace.package] version is uninitialized (0.0.0)\n"
+    );
+  }
+}
+
+#[test]
+fn every_other_workspace_version_has_a_nightly() {
+  for version in ["0.0.1", "0.1.0", "1.0.0", "0.0.10", "10.0.0"] {
+    let root = repository(&format!("[workspace.package]\nversion = \"{version}\"\n"));
+    let (tag, text) = nightly(root.path(), "2026122700");
+    assert_eq!(tag, format!("v{version}-nightly.20261227-00\n"));
+    assert!(text.unwrap().starts_with("Commits up to this release: 1.\n"), "{version}");
+  }
+}

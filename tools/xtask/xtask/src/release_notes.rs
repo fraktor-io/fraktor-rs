@@ -3,13 +3,13 @@
 //!
 //! `milestone <vX.Y.Z>` covers the commits since the previous milestone tag. `nightly <rev>` covers
 //! the commits since the newest milestone or nightly tag and prints the tag to create, or nothing
-//! when `rev` has no commit to release.
+//! when `rev` has no commit to release or when the workspace has no version yet (none, or `0.0.0`).
 use std::{collections::BTreeMap, fs, process::Command};
 
 use semver::Version;
 use workflows_domain::release_tags::{
-  body_line, classify_commit, kind_of_tag, measure_depths, nightly_prerelease, previous_tag_index, ParentLink,
-  ReleaseCategory, TagKind, TagSite,
+  body_line, classify_commit, is_uninitialized_version, kind_of_tag, measure_depths, nightly_prerelease,
+  previous_tag_index, ParentLink, ReleaseCategory, TagKind, TagSite,
 };
 
 const USAGE: &str = "usage: xtask release-notes milestone <vX.Y.Z> --notes-file <file>\n       \
@@ -67,6 +67,10 @@ fn nightly(rev: &str, at: &str, scheduled: bool, file: &str) -> Result<(), Strin
     eprintln!("::warning::No nightly release: Cargo.toml has no version in [workspace.package]");
     return Ok(());
   };
+  if is_uninitialized_version(version.major, version.minor, version.patch) {
+    eprintln!("::warning::No nightly release: Cargo.toml [workspace.package] version is uninitialized ({version})");
+    return Ok(());
+  }
   let tag = nightly_tag(&version, at, scheduled)?;
   if tags.iter().any(|(name, _)| *name == tag) {
     return Err(format!("release-notes: {tag} already exists on an earlier commit"));
