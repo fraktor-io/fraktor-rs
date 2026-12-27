@@ -4150,7 +4150,6 @@ impl SharedTables {
     }
     let _wake = WakeWaiters { shared: self };
     let mut driver = TerminationCallbackDriver { shared: self, armed: true };
-    let catcher = self.failure_catcher();
     while let Some((target, callbacks)) = self.inner.with(|s| {
       let next = s.termination_callback_queue.pop_front();
       if next.is_none() {
@@ -4167,17 +4166,23 @@ impl SharedTables {
         let Some(function) = loan.function.as_ref() else {
           continue;
         };
-        match catcher {
-          | Some(catcher) => {
-            if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut || function(&target)) {
-              self.report_termination_callback_failure(message, cause_type, payload, catcher);
-            }
-          },
-          | None => function(&target),
-        }
+        self.run_termination_callback(|| function(&target));
       }
     }
     driver.armed = false;
+  }
+
+  /// Runs one termination callback, and reports what it raises when the system
+  /// has a catcher.
+  pub(crate) fn run_termination_callback(&self, callback: impl Fn()) {
+    match self.failure_catcher() {
+      | Some(catcher) => {
+        if let RunOutcome::Failed { message, cause_type, payload } = catcher.run(&mut || callback()) {
+          self.report_termination_callback_failure(message, cause_type, payload, catcher);
+        }
+      },
+      | None => callback(),
+    }
   }
 
   /// Returns the effective execution context ID, preferring the execution host

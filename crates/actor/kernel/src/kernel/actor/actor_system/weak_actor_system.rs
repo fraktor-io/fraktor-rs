@@ -574,6 +574,16 @@ impl WeakActorSystem {
     Executor::lend(&self.upgrade(), |executor| executor.on_termination(callback));
   }
 
+  /// Runs `callback` as the system runs one of [`on_termination`](Self::on_termination),
+  /// for the end of an actor that lives in another system. So a panic is reported
+  /// by this system and does not reach the thread that stops the actor. Does
+  /// nothing once the system is gone.
+  pub(crate) fn run_termination_callback(&self, callback: impl Fn()) {
+    if let Some(executor) = self.executor.upgrade() {
+      executor.run_termination_callback(callback);
+    }
+  }
+
   /// Registers `callback` to run once when the system terminates, reached
   /// through a non-owning handle.
   ///

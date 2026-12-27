@@ -14,7 +14,9 @@ current_behavior: >-
   writes the watches before the call returns, and the thread on which a
   subscriber stops does the same for the end. A function reference below /system
   brings the end of a subscriber in another system to that code (#2830), on the
-  thread on which that subscriber stops. So both threads write the watches,
+  thread on which that subscriber stops. A listener that panics there does not
+  fail that system: the system of the bus reports the failure as an Error. So
+  both threads write the watches,
   which lie in one state with the subscriptions (Mappings in
   actor_event_bus_mappings.rs). A user sees three differences, all of them only
   with the debug events switched on. (1) The lines of two threads may mix.
