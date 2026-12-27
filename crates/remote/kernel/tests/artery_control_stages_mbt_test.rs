@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay the control contract through four actor-hosted graph interpreters.
+//! Replay both walks of the control contract through actor-hosted graph interpreters on a clock that the
+//! test moves.
 
 extern crate fraktor_remote_testkit;
 
@@ -25,12 +26,15 @@ mod support {
   mod test_node;
   mod test_time;
 
-  pub(super) use control_stream::{delivery, msg, recv, reply, wait, Delivery, Host, Inbound, Run};
+  pub(super) use control_stream::{
+    delivery, delivery_stage, msg, numbered, recv, reply, Delivery, Host, Inbound, Report, Run, TestAssociation, RESEND,
+  };
   pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
   pub(super) use test_time::TestTime;
 }
 
 use std::{
+  collections::BTreeSet,
   sync::{
     mpsc::{self, Receiver},
     Arc,
@@ -38,22 +42,28 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   artery::control_stages::{
-    handles::OutboundControlIngress, OutboundControlJunctionStage, SystemMessageAckerStage, SystemMessageDeliveryStage,
+    handles::OutboundControlIngress, DeliveryInput, InboundControlJunctionStage, OutboundControlJunctionStage,
+    SystemMessageAckerStage,
   },
+  control::{HandshakeReq, UniqueAddress},
   control_junction::JunctionMessage::{self, Control, Ordinary},
-  system_message::{SystemMessageEnvelope, SystemMessageReply},
+  handshake::OutboundItem,
+  system_message::{delivery::DeliveryItem, SystemMessageReply},
 };
 use fraktor_remote_kernel_domain::system_message::ReplyKind::{Ack, Nack};
-use fraktor_stream_kernel::kernel::traversal::NotUsed;
+use fraktor_stream_kernel::kernel::{stage::callback::AsyncCallback, traversal::NotUsed};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Serialize;
 use serde_json::{json, Value};
 use support::{
-  delivery, drive, is_cache_mode, msg, recv, replay_cached, reply, wait, Delivery, Host, Inbound, Picks, Replayed, Run,
-  TestTime,
+  delivery, delivery_stage, drive, is_cache_mode, msg, numbered, recv, replay_cached, reply, Delivery, Host, Inbound,
+  Picks, Replayed, Report, Run, TestAssociation, TestTime, RESEND,
 };
+
+type Acker = Run<(u64, DeliveryItem<u64>), u64, NotUsed>;
 
 #[derive(Default, Serialize)]
 struct Counters {
@@ -81,16 +91,26 @@ enum Fault {
   LeakControl,
   ForgetSender,
   SkipTick,
+  NumberOther,
+  AnswerOther,
+  KeepRequest,
+  LoseHandshake,
+  LoseClear,
+}
+
+/// The time after which a deadline has passed. The scheduler rounds it up to its next tick of 10 ms.
+fn after(delay: Duration) -> Duration {
+  TestTime::dilated(delay) + Duration::from_millis(10)
 }
 
 struct Streams {
   outbound: Run<u64, JunctionMessage<u64>, OutboundControlIngress<u64>>,
   inbound: Inbound,
   observed: Receiver<SystemMessageReply>,
-  acker: Run<(u64, SystemMessageEnvelope<u64>), u64, NotUsed>,
+  acker: Acker,
   replies: Receiver<SystemMessageReply>,
   sender: Delivery,
-  dead: Receiver<Vec<u64>>,
+  reports: Receiver<Report>,
   counts: Counters,
   fault: Fault,
   host: Host,
@@ -98,79 +118,98 @@ struct Streams {
 
 impl Streams {
   fn new(fault: Fault) -> Self {
-    let host = Host::new(true);
+    let mut host = Host::new(false);
     let outbound = host.run(OutboundControlJunctionStage::new(1));
-    let (inbound, sender, dead) = delivery(&host, 1);
+    let (inbound, sender, reports) = delivery(&host, 1);
     let (tx, observed) = mpsc::channel();
     let attach = inbound.mat.attach(Arc::new(move |item| {
       if let Some(value) = item {
         tx.send(*value).unwrap();
       }
     }));
-    wait(|| attach.value()).unwrap();
     let (tx, replies) = mpsc::channel();
     let acker = host.run(SystemMessageAckerStage::new(9, move |_, response| tx.send(response).unwrap()));
-    Self { outbound, inbound, observed, acker, replies, sender, dead, counts: Counters::default(), fault, host }
+    host.settle();
+    attach.value().expect("the observer is registered").unwrap();
+    Self { outbound, inbound, observed, acker, replies, sender, reports, counts: Counters::default(), fault, host }
+  }
+
+  fn control(&mut self, item: JunctionMessage<SystemMessageReply>) {
+    self.inbound.send(item);
+    self.host.settle();
   }
 
   fn intercept(&mut self) {
     let value = reply(Ack, 8, 1);
-    self.inbound.send(Control(value));
+    self.control(Control(value));
     self.counts.notified += usize::from(recv(&self.observed) == value);
     if self.fault == Fault::LeakControl {
-      self.inbound.send(Ordinary(value));
+      self.control(Ordinary(value));
     }
-    self.inbound.await_pull();
     self.counts.forwarded += self.inbound.output.try_iter().count();
   }
 
   fn receive(&mut self, n: u64, origin: u64) {
     self.acker.send((origin, msg(n)));
+    self.host.settle();
     let response = recv(&self.replies);
     self.counts.nacks += usize::from(response.kind() == Nack);
     self.counts.ack = response.seq_no().raw();
-    self.acker.await_pull();
     self.counts.delivered += self.acker.output.try_iter().count();
   }
 
+  fn send(&mut self, n: u64) {
+    self.sender.system(n);
+    self.host.settle();
+  }
+
   fn restart_delivery(&mut self, give_up: Duration) {
-    let (tx, dead) = mpsc::channel();
-    self.sender = self.host.run(SystemMessageDeliveryStage::new(
-      9,
-      1,
-      TestTime::dilated(Duration::from_millis(50)),
-      TestTime::dilated(give_up),
-      self.inbound.mat.clone(),
-      move |messages| drop(tx.send(messages)),
-    ));
-    self.dead = dead;
+    let (association, reports) = TestAssociation::new();
+    self.sender = self.host.run(delivery_stage(1, give_up, self.inbound.mat.clone(), &association));
+    self.reports = reports;
+    self.host.settle();
+  }
+
+  /// Whether the delivery stage stopped with message 1 pending.
+  fn gave_up_message(&self) -> bool {
+    self.reports.try_iter().eq([Report::DeadLetter(1), Report::Quarantined])
+  }
+
+  fn sender_completed(&self) -> bool {
+    self.sender.end.value().is_some_and(|end| end.is_ok())
   }
 
   fn expire(&mut self) {
     self.restart_delivery(Duration::from_millis(5));
-    self.sender.send(1);
-    assert_eq!(self.sender.next(), msg(1), "expire.sequence");
-    let end = wait(|| self.sender.end.value());
-    self.counts.expired = end.is_err_and(|e| e.to_string().contains("gave up")) && recv(&self.dead) == [1];
+    self.send(1);
+    assert_eq!(self.sender.item(), msg(1), "expire.sequence");
+    self.host.node.advance(after(RESEND));
+    let failed = self.sender.end.value().is_some_and(|end| end.is_err_and(|e| e.to_string().contains("gave up")));
+    self.counts.expired = failed && self.gave_up_message();
   }
 
   fn dispose(&mut self) {
     self.restart_delivery(Duration::from_secs(5));
-    self.sender.send(1);
-    assert_eq!(self.sender.next(), msg(1), "dispose.sequence");
+    self.send(1);
+    assert_eq!(self.sender.item(), msg(1), "dispose.sequence");
     self.inbound.finish();
-    self.counts.disposed = recv(&self.dead) == [1];
+    self.host.settle();
+    self.counts.disposed = self.gave_up_message();
   }
 
-  fn tick(&mut self) {
+  fn acknowledge(&mut self) {
+    self.control(Control(reply(Ack, 9, 1)));
+    self.counts.completed = self.sender_completed();
+  }
+
+  fn retry(&mut self) {
     if self.fault == Fault::SkipTick {
-      // Drain before the tick, preventing the materializer from issuing the retry.
-      self.inbound.send(Control(reply(Ack, 9, 1)));
+      // The reply comes before the clock moves, so there is nothing left to retry.
+      self.control(Control(reply(Ack, 9, 1)));
       self.sender.completed();
-      self.counts.resent += self.sender.output.try_iter().count();
-    } else {
-      self.counts.resent += usize::from(self.sender.next() == msg(1));
     }
+    self.host.node.advance(after(RESEND));
+    self.counts.resent += self.sender.output.try_iter().count();
   }
 }
 
@@ -180,46 +219,46 @@ impl Replayed for Streams {
       | "init" | "finish" => {},
       | "inject" => {
         self.outbound.mat.send_control_message(7);
+        self.host.settle();
         self.counts.controls += usize::from(self.outbound.next() == Control(7));
       },
       | "ordinary" => {
         self.outbound.send(8);
+        self.host.settle();
         self.counts.ordinary += usize::from(self.outbound.next() == Ordinary(8));
       },
       | "intercept" => self.intercept(),
       | "pass" => {
         let item = reply(Ack, 8, 2);
-        self.inbound.send(Ordinary(item));
+        self.control(Ordinary(item));
         self.counts.forwarded += usize::from(self.inbound.next() == item);
       },
       | "gap" => self.receive(picks.get("incoming"), 1),
       | "accept" => self.receive(1, 1),
       | "duplicate" => self.receive(1, if self.fault == Fault::ForgetSender { 2 } else { 1 }),
       | "send" => {
-        self.sender.send(1);
-        self.counts.sequence = self.sender.next().seq_no().raw();
+        self.send(1);
+        let DeliveryItem::Sequenced(envelope) = self.sender.item() else { panic!("the message has a number") };
+        self.counts.sequence = envelope.seq_no().raw();
       },
       | "overflow" => {
-        self.sender.send(2);
-        let discarded = recv(&self.dead);
-        self.counts.dead = discarded.len();
-        self.counts.quarantined = discarded == [2];
+        self.send(2);
+        let reports: Vec<_> = self.reports.try_iter().collect();
+        self.counts.dead = reports.iter().filter(|report| **report == Report::DeadLetter(2)).count();
+        self.counts.quarantined = reports.contains(&Report::Quarantined);
         self.sender.finish();
+        self.host.settle();
       },
-      | "tick" => self.tick(),
-      | "acknowledge" => {
-        self.inbound.send(Control(reply(Ack, 9, 1)));
-        self.sender.completed();
-        self.counts.completed = self.sender.end.is_completed();
-      },
+      | "retry" => self.retry(),
+      | "acknowledge" => self.acknowledge(),
       | "expire" => self.expire(),
       | "dispose" => self.dispose(),
       | "close" => {
-        self.counts.closed = wait(|| self.inbound.end.value()).is_ok() && wait(|| self.sender.end.value()).is_ok();
+        self.counts.closed = self.inbound.end.value().is_some_and(|end| end.is_ok()) && self.sender_completed();
       },
       | "attachLate" => {
         self.restart_delivery(Duration::from_secs(5));
-        self.counts.late = wait(|| self.sender.end.value()).is_ok();
+        self.counts.late = self.sender_completed();
       },
       | other => panic!("unknown control action {other}"),
     }
@@ -230,20 +269,189 @@ impl Replayed for Streams {
   }
 }
 
-fn replay(fault: Fault, divergence: Option<(&str, &str)>) {
-  let (driver, log) = drive("control stages", Streams::new(fault));
+/// One delivery stage whose outlet has demand only when a step asks, and the acker of the other system.
+struct Lane {
+  host: Host,
+  association: TestAssociation,
+  reports: Receiver<Report>,
+  sender: Delivery,
+  ask: AsyncCallback<()>,
+  acker: Acker,
+  replies: Receiver<SystemMessageReply>,
+  last: Value,
+  pushes: usize,
+  lost: usize,
+  quarantined: bool,
+  accepted: usize,
+  answers: usize,
+  fault: Fault,
+}
+
+impl Lane {
+  fn new(fault: Fault) -> Self {
+    let mut host = Host::new(false);
+    let control = host.run(InboundControlJunctionStage::new());
+    let (association, reports) = TestAssociation::new();
+    // One more than the model keeps pending: a full buffer refuses a message before it looks at the incarnation.
+    let (sender, ask) = host.run_valve(delivery_stage(2, Duration::from_secs(5), control.mat, &association));
+    let (tx, replies) = mpsc::channel();
+    let acker = host.run(SystemMessageAckerStage::new(9, move |_, response| tx.send(response).unwrap()));
+    host.settle();
+    let last = json!({"tag": "Nothing", "value": null});
+    let (pushes, lost, accepted, answers) = (0, 0, 0, 0);
+    Self {
+      host,
+      association,
+      reports,
+      sender,
+      ask,
+      acker,
+      replies,
+      last,
+      pushes,
+      lost,
+      quarantined: false,
+      accepted,
+      answers,
+      fault,
+    }
+  }
+
+  fn ask(&mut self) {
+    self.ask.invoke(());
+    self.host.settle();
+  }
+
+  fn push(&mut self, input: DeliveryInput<u64>) {
+    self.sender.send(OutboundItem::User(input));
+    self.host.settle();
+  }
+
+  fn system(&mut self) {
+    self.push(DeliveryInput::System(1));
+  }
+
+  fn other(&mut self) {
+    let input = if self.fault == Fault::NumberOther { DeliveryInput::System(7) } else { DeliveryInput::Other(7) };
+    self.push(input);
+  }
+
+  fn request(&mut self) {
+    let address = |port| Address::with_host_port("pekko", "peer", "127.0.0.1", port);
+    let request = HandshakeReq::new(UniqueAddress::new(address(25520), 1), address(25521));
+    self.sender.send(OutboundItem::HandshakeReq(request));
+    self.host.settle();
+  }
+
+  /// Lets the resend interval of the last system message pass.
+  fn tick(&mut self) {
+    self.host.node.advance(after(RESEND));
+  }
+
+  fn clear(&mut self, notice: u32) {
+    if self.fault != Fault::LoseClear {
+      self.push(DeliveryInput::Clear(notice));
+    }
+  }
+
+  fn accept_other(&mut self) {
+    let item = if self.fault == Fault::AnswerOther { numbered(1, 7) } else { DeliveryItem::Unsequenced(7) };
+    self.acker.send((1, item));
+    self.host.settle();
+    self.accepted += self.acker.output.try_iter().filter(|message| *message == 7).count();
+    self.answers += self.replies.try_iter().count();
+  }
+
+  fn collect(&mut self) {
+    for item in self.sender.output.try_iter() {
+      self.pushes += 1;
+      self.last = match item {
+        | OutboundItem::HandshakeReq(_) => json!({"tag": "Request", "value": null}),
+        | OutboundItem::User(DeliveryItem::Unsequenced(_)) => json!({"tag": "Plain", "value": null}),
+        | OutboundItem::User(DeliveryItem::Sequenced(envelope)) => {
+          json!({"tag": "System", "value": envelope.seq_no().raw()})
+        },
+      };
+    }
+    for report in self.reports.try_iter() {
+      match report {
+        | Report::DeadLetter(_) => self.lost += 1,
+        | Report::Quarantined => self.quarantined = true,
+      }
+    }
+  }
+}
+
+impl Replayed for Lane {
+  fn apply(&mut self, action: &str, picks: &Picks<'_>) {
+    match action {
+      | "init" => {},
+      | "passRequest" => {
+        self.ask();
+        self.request();
+      },
+      | "passOther" => {
+        self.ask();
+        self.other();
+        self.accept_other();
+      },
+      | "number" | "settle" => {
+        self.ask();
+        self.system();
+      },
+      | "tickFirst" | "tickAgain" => {
+        self.ask();
+        self.tick();
+      },
+      | "refuseRequest" if self.fault == Fault::KeepRequest => self.push(DeliveryInput::Other(0)),
+      | "refuseRequest" => self.request(),
+      | "holdOther" => self.other(),
+      | "releaseOther" => self.ask(),
+      | "renew" if self.fault == Fault::LoseHandshake => {},
+      | "renew" => self.association.handshake(10),
+      | "ignoreClear" | "consumeClear" => {
+        self.ask();
+        self.clear(picks.get("notice"));
+      },
+      | "restart" | "renumber" => self.system(),
+      | "replace" => {
+        self.association.handshake(11);
+        self.ask();
+        self.tick();
+      },
+      | other => panic!("unknown delivery action {other}"),
+    }
+    self.collect();
+  }
+
+  fn observe(&self) -> Value {
+    json!({"state": {
+      "last": self.last,
+      "pushes": self.pushes,
+      "lost": self.lost,
+      "quarantined": self.quarantined,
+      "accepted": self.accepted,
+      "answers": self.answers,
+    }})
+  }
+}
+
+/// Replays the walk of `step`. Without a `divergence` it returns the actions that the walk took. With one,
+/// the walk must part from the code at that action, on these values only.
+fn replay<T: Replayed>(target: T, step: &str, divergence: Option<(&str, &[&str])>) -> BTreeSet<String> {
+  let (driver, log) = drive(step, target);
   let outcome = if is_cache_mode() {
-    replay_cached(driver, "artery_control_stages_contract/step")
+    replay_cached(driver, &format!("artery_control_stages_contract/{step}"))
   } else {
     run_test(
       driver,
       Config {
-        test_name: "artery_control_stages".to_owned(),
+        test_name: format!("artery_control_stages_{step}"),
         gen_config: RunConfig {
           spec: "specs/interface/artery_control_stages_contract.qnt".into(),
           main: None,
           init: Some("init".to_owned()),
-          step: Some("step".to_owned()),
+          step: Some(step.to_owned()),
           max_samples: Some(1),
           max_steps: Some(15),
           seed: "0x2802".to_owned(),
@@ -251,47 +459,78 @@ fn replay(fault: Fault, divergence: Option<(&str, &str)>) {
       },
     )
   };
-  if let Some((action, field)) = divergence {
-    log.assert_rejected(outcome, &[action], &[field]);
-  } else {
-    let actions = log.assert_followed(outcome);
-    assert_eq!(
-      actions,
-      [
-        "init",
-        "inject",
-        "ordinary",
-        "intercept",
-        "pass",
-        "gap",
-        "accept",
-        "duplicate",
-        "send",
-        "overflow",
-        "tick",
-        "acknowledge",
-        "expire",
-        "dispose",
-        "close",
-        "attachLate"
-      ]
-      .map(str::to_owned)
-      .into(),
-      "missing control action"
-    );
+  if let Some((action, fields)) = divergence {
+    log.assert_rejected(outcome, &[action], fields);
+    return BTreeSet::new();
   }
+  log.assert_followed(outcome)
 }
+
+const CONTROL: [&str; 16] = [
+  "init",
+  "inject",
+  "ordinary",
+  "intercept",
+  "pass",
+  "gap",
+  "accept",
+  "duplicate",
+  "send",
+  "overflow",
+  "retry",
+  "acknowledge",
+  "expire",
+  "dispose",
+  "close",
+  "attachLate",
+];
+
+const DELIVERY: [&str; 16] = [
+  "init",
+  "passRequest",
+  "passOther",
+  "number",
+  "tickFirst",
+  "refuseRequest",
+  "tickAgain",
+  "holdOther",
+  "releaseOther",
+  "renew",
+  "ignoreClear",
+  "restart",
+  "consumeClear",
+  "renumber",
+  "replace",
+  "settle",
+];
 
 #[test]
 #[ignore = "requires Quint or the cached trace in the remote replay suite"]
 fn artery_control_stages_matches_quint_spec() {
-  replay(Fault::None, None);
+  let control = replay(Streams::new(Fault::None), "controlStep", None);
+  assert_eq!(control, CONTROL.map(str::to_owned).into(), "missing control action");
+  let delivery = replay(Lane::new(Fault::None), "deliveryStep", None);
+  assert_eq!(delivery, DELIVERY.map(str::to_owned).into(), "missing delivery action");
 }
 
 #[test]
 #[ignore = "requires Quint or the cached trace in the remote replay suite"]
 fn artery_control_stages_rejects_each_mutant() {
-  replay(Fault::LeakControl, Some(("intercept", "state.forwarded")));
-  replay(Fault::ForgetSender, Some(("duplicate", "state.delivered")));
-  replay(Fault::SkipTick, Some(("tick", "state.resent")));
+  for (fault, action, field) in [
+    (Fault::LeakControl, "intercept", "state.forwarded"),
+    (Fault::ForgetSender, "duplicate", "state.delivered"),
+    (Fault::SkipTick, "retry", "state.resent"),
+  ] {
+    replay(Streams::new(fault), "controlStep", Some((action, &[field])));
+  }
+  let numbering: &[&str] = &["state.last", "state.lost"];
+  for (fault, action, fields) in [
+    (Fault::NumberOther, "passOther", &["state.last"][..]),
+    (Fault::AnswerOther, "passOther", &["state.answers"][..]),
+    (Fault::KeepRequest, "tickAgain", &["state.last"][..]),
+    (Fault::LoseHandshake, "restart", numbering),
+    (Fault::LoseClear, "consumeClear", &["state.lost"][..]),
+  ] {
+    replay(Lane::new(fault), "deliveryStep", Some((action, fields)));
+  }
 }

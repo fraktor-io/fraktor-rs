@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Control-stream choices for Artery junctions.
+//! Control-stream choices for Artery junctions and system-message delivery.
 
 #[cfg(test)]
 #[path = "artery_control_stage_test.rs"]
@@ -24,10 +24,18 @@ mod control_priority_decision;
 mod delivery_deadline;
 mod inbound_control_action;
 mod inbound_control_route;
+mod incarnation_decision;
+mod incarnation_step;
 mod outbound_control_pick;
+mod unsequenced_decision;
+mod unsequenced_route;
 
 pub use control_priority_decision::next_outbound_slot;
 pub use delivery_deadline::delivery_expired;
 pub use inbound_control_action::InboundControlAction;
 pub use inbound_control_route::route_inbound_control;
+pub use incarnation_decision::incarnation_step;
+pub use incarnation_step::IncarnationStep;
 pub use outbound_control_pick::OutboundControlPick;
+pub use unsequenced_decision::route_unsequenced;
+pub use unsequenced_route::UnsequencedRoute;

@@ -28,14 +28,15 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 
-use crate::kernel::system_message::{acker::SystemMessageAcker, SystemMessageEnvelope, SystemMessageReply};
+use crate::kernel::system_message::{acker::SystemMessageAcker, delivery::DeliveryItem, SystemMessageReply};
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
 type SendControl = dyn Fn(u64, SystemMessageReply) + Send + Sync;
 
-/// Delivers the contiguous prefix from each sender and sends replies on its control stream.
+/// Delivers the contiguous prefix from each sender and sends replies on its control stream. A message
+/// without a sequence number passes and gets no reply.
 pub struct SystemMessageAckerStage<M> {
   local: u64,
   send: Arc<SendControl>,
@@ -67,7 +68,11 @@ impl OutHandler for Pull {
 
 impl<M: Send + 'static> InHandler for Receive<M> {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let (origin, envelope) = cx.grab::<(u64, SystemMessageEnvelope<M>)>(IN)?;
+    let (origin, item) = cx.grab::<(u64, DeliveryItem<M>)>(IN)?;
+    let envelope = match item {
+      | DeliveryItem::Sequenced(envelope) => envelope,
+      | DeliveryItem::Unsequenced(message) => return cx.push(OUT, message).map_err(StreamError::from_protocol),
+    };
     let receipt = self
       .acker
       .receive(origin, envelope.seq_no())
@@ -107,6 +112,6 @@ impl<M: Send + 'static> FlowStage for SystemMessageAckerStage<M> {
 }
 
 impl<M: Send + 'static> TypedFlowStage for SystemMessageAckerStage<M> {
-  type In = (u64, SystemMessageEnvelope<M>);
+  type In = (u64, DeliveryItem<M>);
   type Out = M;
 }

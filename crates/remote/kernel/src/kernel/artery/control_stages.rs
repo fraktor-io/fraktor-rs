@@ -16,12 +16,16 @@
 
 //! Control-stream junctions and reliable system-message delivery.
 
+mod delivery_context;
+mod delivery_input;
 pub mod handles;
 mod inbound_control_junction_stage;
 mod outbound_control_junction_stage;
 mod system_message_acker_stage;
 mod system_message_delivery_stage;
 
+pub use delivery_context::DeliveryContext;
+pub use delivery_input::DeliveryInput;
 pub use inbound_control_junction_stage::InboundControlJunctionStage;
 pub use outbound_control_junction_stage::OutboundControlJunctionStage;
 pub use system_message_acker_stage::SystemMessageAckerStage;

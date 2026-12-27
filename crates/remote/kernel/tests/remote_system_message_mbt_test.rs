@@ -29,7 +29,9 @@ use std::collections::BTreeSet;
 
 use fraktor_remote_kernel::kernel::system_message::{
   acker::SystemMessageAcker,
-  delivery::{AdmittedReply, DeliveryDecision, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome},
+  delivery::{
+    AdmittedReply, DeliveryDecision, DeliveryItem, QueuedControl, SendRefusal, SystemMessageDelivery, TakeOutcome,
+  },
   SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};
@@ -191,7 +193,7 @@ impl Harness {
   }
 
   fn resend(&mut self) {
-    if let Some(env) = self.delivery.resend() {
+    if let Some(DeliveryItem::Sequenced(env)) = self.delivery.resend() {
       self.wire.insert(env.seq_no().raw());
     }
   }

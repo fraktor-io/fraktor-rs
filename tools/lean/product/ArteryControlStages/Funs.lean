@@ -68,4 +68,38 @@ def artery_control_stage.inbound_control_route.route_inbound_control
     ok
       artery_control_stage.inbound_control_action.InboundControlAction.ForwardToNextStage
 
+/-- [fraktor_remote_kernel_domain::artery_control_stage::incarnation_decision::incarnation_step]:
+    Source: 'crates/remote/kernel-domain/src/artery_control_stage/incarnation_decision.rs', lines 24:0-32:1
+    Visibility: public -/
+def artery_control_stage.incarnation_decision.incarnation_step
+  (numbered : Bool) (observed : Std.U32) (current : Std.U32) :
+  Result artery_control_stage.incarnation_step.IncarnationStep
+  := do
+  if numbered
+  then
+    if observed = current
+    then ok artery_control_stage.incarnation_step.IncarnationStep.Keep
+    else ok artery_control_stage.incarnation_step.IncarnationStep.Clear
+  else ok artery_control_stage.incarnation_step.IncarnationStep.Adopt
+
+/-- [fraktor_remote_kernel_domain::artery_control_stage::unsequenced_decision::route_unsequenced]:
+    Source: 'crates/remote/kernel-domain/src/artery_control_stage/unsequenced_decision.rs', lines 24:0-36:1
+    Visibility: public -/
+def artery_control_stage.unsequenced_decision.route_unsequenced
+  (handshake : Bool) (outlet_available : Bool) (resending : Bool) :
+  Result artery_control_stage.unsequenced_route.UnsequencedRoute
+  := do
+  if handshake
+  then
+    if outlet_available
+    then ok artery_control_stage.unsequenced_route.UnsequencedRoute.Push
+    else ok artery_control_stage.unsequenced_route.UnsequencedRoute.Discard
+  else
+    if outlet_available
+    then
+      if resending
+      then ok artery_control_stage.unsequenced_route.UnsequencedRoute.Queue
+      else ok artery_control_stage.unsequenced_route.UnsequencedRoute.Push
+    else ok artery_control_stage.unsequenced_route.UnsequencedRoute.Queue
+
 end fraktor_remote_kernel_domain

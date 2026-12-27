@@ -3022,7 +3022,10 @@
     "lean": [
       "tools/lean/product/ArteryControlStages/Proofs.lean#outbound_arbitration",
       "tools/lean/product/ArteryControlStages/Proofs.lean#observer_isolation",
-      "tools/lean/product/ArteryControlStages/Proofs.lean#expiry_requires_overdue_delivery"
+      "tools/lean/product/ArteryControlStages/Proofs.lean#expiry_requires_overdue_delivery",
+      "tools/lean/product/ArteryControlStages/Proofs.lean#handshake_never_waits",
+      "tools/lean/product/ArteryControlStages/Proofs.lean#other_messages_keep_order",
+      "tools/lean/product/ArteryControlStages/Proofs.lean#only_stale_numbering_is_cleared"
     ],
     "mbt": [
       "remote-artery-control-stages"
@@ -3030,7 +3033,7 @@
     "quint": [
       "crates/remote/kernel/specs/interface/artery_control_stages_contract.qnt#invariant"
     ],
-    "scope": "Artery junctions route observed control messages and arbitrate demand. The actor-hosted delivery and acknowledgement stages use the materialized stage index for timed retries, reject duplicates and quarantine overflow."
+    "scope": "Artery junctions route observed control messages and arbitrate demand. The actor-hosted delivery and acknowledgement stages use the materialized stage index for timed retries, reject duplicates and quarantine overflow. They pass handshake requests and messages without a sequence number, and restart the numbering on a clear notice and for a new incarnation."
   },
   "remote-artery-handshake-stages": {
     "lean": [
