@@ -129,6 +129,11 @@ impl<T> OutboundLane<T> {
     poll
   }
 
+  /// Whether a stream of the lane has materialized, now or before.
+  pub(crate) fn has_run(&self) -> bool {
+    self.run.with(|run| run.is_some())
+  }
+
   /// Aborts the run through its kill switch. Returns whether there was one to abort.
   pub(crate) fn stop(&self, reason: OutboundStopError) -> bool {
     let kill_switch: Option<SharedKillSwitch> = self.run.with(|run| {
