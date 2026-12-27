@@ -17,10 +17,26 @@
 //! Collection and indexing data structures ported from `org.apache.pekko.util`.
 
 pub mod bounded_blocking_queue;
-pub mod double_linked_list;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    unused_imports,
+    reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)"
+  )
+)]
+pub(crate) mod double_linked_list;
 pub mod frequency_list;
 pub mod frequency_sketch;
-pub mod immutable_int_map;
+#[cfg_attr(
+  not(test),
+  expect(
+    dead_code,
+    unused_imports,
+    reason = "a port of a Pekko utility that no production code of the kernel uses yet (#1203)"
+  )
+)]
+pub(crate) mod immutable_int_map;
 pub mod index;
 pub mod message_buffer;
 pub mod recency_list;

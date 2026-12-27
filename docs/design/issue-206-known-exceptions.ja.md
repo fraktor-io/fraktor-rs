@@ -14,7 +14,7 @@
 |--:|:---|:---|:---|:---|
 | 1 | `crates/actor/bundle/tests/byte_string_input_stream_no_copy_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |
 | 2 | `crates/actor/bundle/tests/context_stash_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
-| 3 | `crates/actor/bundle/tests/double_linked_list_model_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
+| 3 | `crates/actor/kernel/src/kernel/collections/double_linked_list/list_model_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
 | 4 | `crates/actor/bundle/tests/event_stream_lower_restart_spec.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
 | 5 | `crates/actor/bundle/tests/frequency_sketch_allocation_test.rs` | Pekko言及 | Pekko への言及はあるが、原典との対応の明記が無い（設計の参考か写しか未確認） | 未確認 |
 | 6 | `crates/actor/bundle/tests/frequency_sketch_property_test.rs` | 原典への言及（Pekko の明記なし） | 「original」「upstream」への言及はあるが、原典が Pekko だと明記が無い | 未確認 |

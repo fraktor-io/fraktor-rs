@@ -27,6 +27,7 @@
 // SplitMix64 seeds, delta-debugging + element shrinking on failure, optional
 // persistence via `FRAKTOR_PBT_PERSIST_DIR`, and deterministic replay.
 
+use alloc::{borrow::ToOwned, boxed::Box, format, string::String, vec::Vec};
 use std::{
   any::Any,
   cell::Cell,
@@ -42,9 +43,10 @@ use std::{
     atomic::{AtomicU64, Ordering},
     Once,
   },
+  thread_local,
 };
 
-use fraktor_actor_kernel::kernel::collections::double_linked_list::{DoubleLinkedList, DoubleLinkedListError, NodeId};
+use crate::kernel::collections::double_linked_list::{DoubleLinkedList, DoubleLinkedListError, NodeId};
 use fraktor_testkit_pbt::{
   corpus::{FailureRecord, SequenceCodec},
   rng::SplitMix64,

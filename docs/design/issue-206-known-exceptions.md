@@ -14,7 +14,7 @@ Because the upstream files have not been verified one by one, **copyright years 
 |--:|:---|:---|:---|:---|
 | 1 | `crates/actor/bundle/tests/byte_string_input_stream_no_copy_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |
 | 2 | `crates/actor/bundle/tests/context_stash_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
-| 3 | `crates/actor/bundle/tests/double_linked_list_model_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
+| 3 | `crates/actor/kernel/src/kernel/collections/double_linked_list/list_model_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
 | 4 | `crates/actor/bundle/tests/event_stream_lower_restart_spec.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
 | 5 | `crates/actor/bundle/tests/frequency_sketch_allocation_test.rs` | Pekko mention | Mentions Pekko without specifying upstream correspondence (unverified whether design reference or port) | Unverified |
 | 6 | `crates/actor/bundle/tests/frequency_sketch_property_test.rs` | Upstream mention (Pekko not named) | Mentions "original" or "upstream" without explicitly naming Pekko | Unverified |

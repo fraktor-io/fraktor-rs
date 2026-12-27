@@ -69,7 +69,6 @@ check_module!(
   IndexOutOfBoundsError,
   MarkNotSupportedError,
 );
-check_module!(collections::double_linked_list, DoubleLinkedList<u8>, NodeId);
 check_module!(collections::frequency_list, FrequencyList<u8>);
 check_module!(
   collections::frequency_sketch,
@@ -80,7 +79,6 @@ check_module!(
   StringHashCode,
   StringHasher,
 );
-check_module!(collections::immutable_int_map, ImmutableIntMap);
 check_module!(collections::message_buffer, MessageBuffer<u8, u16>, MessageBufferMap<u32, u8, u16>);
 check_module!(timing::pretty_duration, PrettyDurationInput);
 check_module!(collections::recency_list, RecencyList<u8>);

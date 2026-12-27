@@ -20,6 +20,6 @@ mod double_linked_list_error;
 mod double_linked_list_value;
 mod node_id;
 
-pub use double_linked_list_error::DoubleLinkedListError;
-pub use double_linked_list_value::DoubleLinkedList;
-pub use node_id::NodeId;
+pub(crate) use double_linked_list_error::DoubleLinkedListError;
+pub(crate) use double_linked_list_value::DoubleLinkedList;
+pub(crate) use node_id::NodeId;

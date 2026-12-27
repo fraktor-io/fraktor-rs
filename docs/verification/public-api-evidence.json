@@ -448,12 +448,6 @@
     ],
     "scope": "Which of two regions is the better home, and which region is chosen, for all statuses, versions and numbers of shards. The comparison is not transitive over three regions; the choice is the first of the least ones in the order of the list."
   },
-  "double-linked-list": {
-    "pbt": [
-      "crates/actor/bundle/tests/double_linked_list_model_test.rs#random_operations_match_the_model"
-    ],
-    "scope": "Random operations on DoubleLinkedList compared with a reference model after every step: neighbours, insertion next to a node, moves to both ends, and removal, with the refusal of an id that the list does not hold."
-  },
   "frequency-list": {
     "mbt": [
       "frequency-list"
@@ -2360,12 +2354,6 @@
       "tools/lean/product/HookOutcomeResolution/Proofs.lean#resolve_matches_quint_spec"
     ],
     "scope": "panic\u30fbActorError\u30fbDeathPact \u306e\u512a\u5148\u9806\u4f4d\u3092\u8a3c\u660e\u3059\u308b\u3002"
-  },
-  "immutable-int-map": {
-    "pbt": [
-      "crates/actor/bundle/tests/immutable_int_map_property_test.rs#random_operations_match_the_btree_model"
-    ],
-    "scope": "\u633f\u5165\u30fb\u524a\u9664\u30fb\u691c\u7d22\u5f8c\u306e\u5024\u3068\u8981\u7d20\u6570\u3092 BTreeMap \u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "kernel-watch-display": {
     "quint": [

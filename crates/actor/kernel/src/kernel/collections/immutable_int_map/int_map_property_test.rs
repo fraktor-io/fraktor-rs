@@ -27,9 +27,10 @@
 // be told apart from an absent key (the model comparison goes through
 // `iter`, so the ambiguity does not hide a difference).
 
+use alloc::vec::Vec;
 use std::collections::BTreeMap;
 
-use fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap;
+use super::ImmutableIntMap;
 
 use std::mem;
 struct SplitMix64 {
@@ -75,7 +76,7 @@ fn random_operations_match_the_btree_model() {
       // map that was the receiver is compared, after the call, against the
       // model as it was before the call.
       let model_before = model.clone();
-      let receiver = mem::replace(&mut map, ImmutableIntMap::empty());
+      let receiver = mem::take(&mut map);
       map = match random.below(3) {
         | 0 => {
           let value = random.pick(&VALUES);
