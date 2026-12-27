@@ -43,12 +43,13 @@ struct GateState {
   closed: bool,
   held: Vec<HeldRun>,
   passed: usize,
+  hold_waits: bool,
 }
 
 #[derive(Default)]
 struct Gate {
   state: Mutex<GateState>,
-  run_ended: Condvar,
+  changed: Condvar,
 }
 
 impl Gate {
@@ -73,7 +74,7 @@ struct PassedRun(Arc<Gate>);
 impl Drop for PassedRun {
   fn drop(&mut self) {
     self.0.state.lock().unwrap().passed -= 1;
-    self.0.run_ended.notify_all();
+    self.0.changed.notify_all();
   }
 }
 
@@ -119,10 +120,31 @@ impl GatedExecutor {
     let mut state = self.gate.state.lock().unwrap();
     state.closed = true;
     let limit = TestTime::dilated(Duration::from_secs(10));
-    let (state, waited) = self.gate.run_ended.wait_timeout_while(state, limit, |state| state.passed > 0).unwrap();
+    let must_wait = |state: &mut GateState| {
+      let waits = state.passed > 0;
+      if mem::replace(&mut state.hold_waits, waits) != waits {
+        self.gate.changed.notify_all();
+      }
+      waits
+    };
+    let (state, waited) = self.gate.changed.wait_timeout_while(state, limit, must_wait).unwrap();
     let passed = state.passed;
     drop(state);
     assert!(!waited.timed_out(), "{passed} runs that came before the hold have not ended");
+  }
+
+  /// Returns once a [`hold`](Self::hold) waits for runs that came before it.
+  pub(crate) fn await_waiting_hold(&self) {
+    let limit = TestTime::dilated(Duration::from_secs(5));
+    let state = self.gate.state.lock().unwrap();
+    let (state, waited) = self.gate.changed.wait_timeout_while(state, limit, |state| !state.hold_waits).unwrap();
+    drop(state);
+    assert!(!waited.timed_out(), "no hold waits for the runs that came before it");
+  }
+
+  /// The number of runs that the closed gate keeps.
+  pub(crate) fn held_runs(&self) -> usize {
+    self.gate.state.lock().unwrap().held.len()
   }
 
   /// Hands the runs that were kept to the threads, and every later one at once.
