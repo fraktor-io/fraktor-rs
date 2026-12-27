@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/event/stack_trace_decision.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/LogStackTrace.lean",
+    "tools/lean/product/LogStackTrace/*"
+  ],
+  "axioms_file": "product/LogStackTrace/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::event::stack_trace_decision::StackTraceDecision::is_no_stack_trace",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "LogStackTrace.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/LogStackTrace/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/LogStackTrace/Funs.lean"
+      }
+    ]
+  }
+}
