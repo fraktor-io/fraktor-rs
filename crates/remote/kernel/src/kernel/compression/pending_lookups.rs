@@ -20,6 +20,10 @@ use alloc::collections::BTreeSet;
 
 use super::{AssociationCompression, CompressionSettings, TableKind};
 
+#[cfg(test)]
+#[path = "pending_lookups_test.rs"]
+mod tests;
+
 /// Only the identity of an empty counter is needed before the handshake. The two
 /// advertisement timers run independently, as do their sets of origins.
 #[derive(Default)]
@@ -62,7 +66,3 @@ impl PendingLookups {
     due.clear();
   }
 }
-
-#[cfg(test)]
-#[path = "pending_lookups_test.rs"]
-mod tests;
