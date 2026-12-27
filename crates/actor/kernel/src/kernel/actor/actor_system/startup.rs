@@ -31,6 +31,7 @@ use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
+use crate::kernel::actor::actor_ref_provider::SystemProvider;
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
 use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::LoggingSettings;
@@ -157,7 +158,8 @@ impl ActorSystem {
   /// [`new`](Self::new) does, before anything of the system is created.
   /// Panics in the same way on an invalid dispatcher shutdown timeout, when the
   /// platform refuses the thread of the scheduler (`ActorSystem.scala:996`), and
-  /// when neither `boundary` nor `setup` supplies a monotonic clock.
+  /// when neither `boundary` nor `setup` supplies a monotonic clock, or when the
+  /// selected provider of the actor references cannot be made.
   /// Panics, after terminating the half-started system, when a configured
   /// logger fails to start (`ActorSystem.scala:1106-1110`) or when a library
   /// extension fails.
@@ -185,6 +187,12 @@ impl ActorSystem {
   /// `boundary` reports no [`monotonic_time`](ShardBoundary::monotonic_time), and
   /// `setup` has neither a [`ClockSetup`] nor a [`SchedulerSetup`]. Such a system
   /// could not schedule anything, and no system of Pekko is without a clock.
+  ///
+  /// Returns it as well when the [`BootstrapSetup`] selects a provider of the
+  /// actor references other than
+  /// [`ProviderSelection::Local`](crate::kernel::actor::ProviderSelection::Local)
+  /// without its factory, or when that factory fails. The message names a
+  /// selection without a factory.
   ///
   /// Returns it as well when the platform refuses the thread of the scheduler,
   /// which leaves no system to terminate (`ActorSystem.scala:996`). The
@@ -223,8 +231,8 @@ impl ActorSystem {
   }
 
   /// Starts the system without creating any extension, returning a
-  /// [`ConfigurationError`] if the system has no clock or the thread of the
-  /// scheduler fails to start, or, after terminating the system, if a configured
+  /// [`ConfigurationError`] if the system has no clock, or its provider or the
+  /// thread of the scheduler fails to start, or, after terminating the system, if a configured
   /// logger does. The system keeps `failure_catcher`, or none, for as long as it
   /// lives.
   pub(super) fn try_start(
@@ -265,13 +273,17 @@ impl ActorSystem {
     if let Some(wheel) = parts.scheduler.wheel() {
       Self::start_scheduler_thread(name, wheel, &parts.platform, &setup)?;
     }
+    // The provider comes after the scheduler and before every actor
+    // (ActorSystem.scala:996-1011).
+    let bootstrap = setup.get::<BootstrapSetup>();
+    let protocol = bootstrap.and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
+    let provider = SystemProvider::select(Self::root_path(protocol, name), bootstrap)?;
     let event_stream = parts.event_stream.clone();
     let logging_filter = Arc::clone(&parts.logging_filter);
     let extensions = ExtensionAccess::owned(&setup);
-    let protocol = setup.get::<BootstrapSetup>().and_then(BootstrapSetup::protocol).unwrap_or(DEFAULT_LOCAL_PROTOCOL);
     let executor = Arc::new_cyclic(|self_handle| {
       Executor::new_for_system(
-        Self::root_path(protocol, name),
+        provider,
         boundary,
         parts,
         failure_catcher,

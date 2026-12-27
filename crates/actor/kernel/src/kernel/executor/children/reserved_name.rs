@@ -25,7 +25,7 @@ use crate::kernel::sync::Arc;
 /// Mirrors Pekko's `Children.reserveChild` / `unreserveChild`
 /// (`actor/dungeon/Children.scala:159-167, 316-348`): dropping an uncommitted
 /// reservation frees the name automatically.
-pub(in super::super) struct ReservedName {
+pub(crate) struct ReservedName {
   hub: Arc<ChildrenHub>,
   path: ActorPath,
   used: bool,
@@ -37,7 +37,7 @@ impl ReservedName {
   }
 
   /// Returns the path of the child that owns this reservation.
-  pub(in super::super) fn path(&self) -> &ActorPath {
+  pub(crate) fn path(&self) -> &ActorPath {
     &self.path
   }
 

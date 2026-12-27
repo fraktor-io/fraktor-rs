@@ -14,14 +14,25 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What stands around the guardians of a system (`ActorRefProvider.scala`).
+//! The provider of the actor references of a system, and what stands around its
+//! guardians (`ActorRefProvider.scala`).
 
+mod actor_of_request;
+mod actor_ref_provider_factory;
 mod bubble_walker;
 mod guardian;
+mod local_actor_ref_provider;
+mod provider_trait;
 mod stop_child;
 mod system_guardian;
+mod system_provider;
 
+pub use actor_of_request::ActorOfRequest;
+pub use actor_ref_provider_factory::ActorRefProviderFactory;
 pub(crate) use bubble_walker::BubbleWalker;
 pub(crate) use guardian::Guardian;
+pub use local_actor_ref_provider::LocalActorRefProvider;
+pub use provider_trait::ActorRefProvider;
 pub(crate) use stop_child::StopChild;
 pub(crate) use system_guardian::SystemGuardian;
+pub(crate) use system_provider::SystemProvider;

@@ -43,6 +43,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
+    actor_ref_provider::ActorOfRequest,
     actor_system::RejectedExecutionError,
     error::{ActorCreationError, ActorSpawnError, InvalidActorNameError, UnsupportedOperationError},
     supervision::SupervisorStrategy,
@@ -63,7 +64,7 @@ mod test_actor;
 pub(super) use start_failure::StartFailure;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum SpawnOrigin {
+pub(crate) enum SpawnOrigin {
   Explicit,
   Inherited,
   /// A child that somebody else attaches to an actor (Pekko's `attachChild`),
@@ -264,8 +265,16 @@ impl SharedTables {
       | Some(name) => guardian.path().with_child(name),
       | None => self.next_child_path(guardian),
     };
-    let draft = self.draft(path, props, Some(guardian))?;
-    self.try_spawn_router(draft, Some(guardian.clone()), SupervisorStrategy::default_strategy(), origin, name.is_some())
+    self.provider.actor_of(ActorOfRequest {
+      tables: self,
+      name: self.reserve_child(guardian, path)?,
+      props,
+      supervisor: guardian,
+      strategy: SupervisorStrategy::default_strategy(),
+      origin,
+      recheck_parent: name.is_some(),
+      local_only: false,
+    })
   }
 
   /// Reserves the name of `path` on `parent`'s [`ChildrenHub`] for a child
@@ -286,22 +295,24 @@ impl SharedTables {
     })
   }
 
-  /// Drafts the actor at `path`: its name is reserved on `parent`'s container,
-  /// the deployment for it overrides `props`, `..` takes the dispatcher of
-  /// `parent` (`ActorRefProvider.scala:686-709`), and the result is verified.
-  pub(super) fn draft(
-    &self,
-    path: ActorPath,
-    props: Props,
-    parent: Option<&ActorRef>,
-  ) -> Result<Draft, ActorCreationError> {
-    let owner = parent.unwrap_or_else(|| self.user_guardian());
-    let name = self.reserve_child(owner, path)?;
+  /// Creates the actor `request` describes in this system, as
+  /// `LocalActorRefProvider.actorOf` does (`ActorRefProvider.scala:666-762`).
+  pub(crate) fn create_requested(request: ActorOfRequest<'_>) -> Result<ActorRef, ActorCreationError> {
+    let ActorOfRequest { tables, name, props, supervisor, strategy, origin, recheck_parent, local_only: _ } = request;
+    let draft = tables.draft(name, props, supervisor)?;
+    tables.require_restart_clock(&strategy);
+    tables.try_spawn_router(draft, Some(supervisor.clone()), strategy, origin, recheck_parent)
+  }
+
+  /// Drafts the actor `name` is reserved for: the deployment for its path
+  /// overrides `props`, `..` takes the dispatcher of `parent`
+  /// (`ActorRefProvider.scala:686-709`), and the result is verified.
+  pub(super) fn draft(&self, name: ReservedName, props: Props, parent: &ActorRef) -> Result<Draft, ActorCreationError> {
     let deploy = self.deployer.deployment_for(name.path());
     let props = if deploy.is_none() && !Self::takes_parent_dispatcher(&props) {
       props
     } else {
-      let parent_dispatcher = parent.filter(|parent| self.is_local(parent)).and_then(|parent| {
+      let parent_dispatcher = Some(parent).filter(|parent| self.is_local(parent)).and_then(|parent| {
         parent.actor_node().filter(|node| node.is_active()).and_then(|node| node.dispatcher_id().map(str::to_string))
       });
       Self::overridden_props(props, deploy, parent_dispatcher.as_deref())
@@ -310,19 +321,20 @@ impl SharedTables {
     Ok(Draft { name, props, mailbox })
   }
 
-  /// Drafts the next unnamed child of `parent`, and returns the strategy it is
-  /// placed under: `strategy`, or the one of `parent` without it.
+  /// Starts the next unnamed child of `parent` under `strategy`, or under the
+  /// strategy of `parent` without it.
   ///
   /// # Errors
   ///
   /// Returns [`ActorSpawnError::Terminating`] when `parent` or the system stops
   /// (`dungeon/Children.scala:313-314`), or the error that refuses the recipe.
-  pub(super) fn draft_unnamed_child(
+  pub(super) fn spawn_unnamed_child(
     &self,
     parent: &ActorRef,
     props: Props,
     strategy: Option<SupervisorStrategy>,
-  ) -> Result<(Draft, SupervisorStrategy), ActorCreationError> {
+    origin: SpawnOrigin,
+  ) -> Result<ActorRef, ActorCreationError> {
     self.ensure_running()?;
     let is_user_guardian_down = self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down();
     if !self.owns(parent) || is_user_guardian_down {
@@ -332,14 +344,21 @@ impl SharedTables {
     let inherited = hub.strategy_for_unnamed_child(strategy.is_none()).ok_or(ActorSpawnError::Terminating)?;
     let path = parent.path().child(hub.next_child_name());
     let strategy = strategy.or(inherited).unwrap_or_else(SupervisorStrategy::default_strategy);
-    let draft = self.draft(path, props, Some(parent))?;
-    Ok((draft, strategy))
+    self.provider.actor_of(ActorOfRequest {
+      tables: self,
+      name: self.reserve_child(parent, path)?,
+      props,
+      supervisor: parent,
+      strategy,
+      origin,
+      recheck_parent: false,
+      local_only: false,
+    })
   }
 
   /// Starts an anonymous child of `parent` under the parent's strategy.
   pub(crate) fn spawn_anonymous_child(&self, parent: &ActorRef, props: Props) -> ActorRef {
-    let drafted = self.draft_unnamed_child(parent, props, None);
-    self.spawn_drafted_child(parent, drafted, SpawnOrigin::Inherited)
+    Self::expect_child(self.spawn_unnamed_child(parent, props, None, SpawnOrigin::Inherited))
   }
 
   /// Starts an actor below `parent`, using `name` when one is given.
@@ -350,28 +369,33 @@ impl SharedTables {
     name: Option<&str>,
     strategy: SupervisorStrategy,
   ) -> ActorRef {
-    let drafted = match name {
-      | None => self.draft_unnamed_child(parent, props, Some(strategy)),
+    let origin = SpawnOrigin::Explicit;
+    Self::expect_child(match name {
+      | None => self.spawn_unnamed_child(parent, props, Some(strategy), origin),
       | Some(name) => {
         self.assert_can_spawn_under(parent);
-        self.draft(parent.path().with_child(name), props, Some(parent)).map(|draft| (draft, strategy))
+        self.reserve_child(parent, parent.path().with_child(name)).and_then(|name| {
+          self.provider.actor_of(ActorOfRequest {
+            tables: self,
+            name,
+            props,
+            supervisor: parent,
+            strategy,
+            origin,
+            recheck_parent: false,
+            local_only: false,
+          })
+        })
       },
-    };
-    self.spawn_drafted_child(parent, drafted, SpawnOrigin::Explicit)
+    })
   }
 
-  /// Starts what was drafted for `parent`.
+  /// Returns the child that was created.
   ///
   /// # Panics
   ///
-  /// Panics when the draft or the creation was refused.
-  fn spawn_drafted_child(
-    &self,
-    parent: &ActorRef,
-    drafted: Result<(Draft, SupervisorStrategy), ActorCreationError>,
-    origin: SpawnOrigin,
-  ) -> ActorRef {
-    let created = drafted.and_then(|(draft, strategy)| self.spawn_child_at(parent, draft, strategy, origin, false));
+  /// Panics when the creation was refused.
+  fn expect_child(created: Result<ActorRef, ActorCreationError>) -> ActorRef {
     match created {
       | Ok(child) => child,
       | Err(error @ (ActorCreationError::Configuration(_) | ActorCreationError::Spawn(_))) => panic!("{error}"),
@@ -384,20 +408,6 @@ impl SharedTables {
     assert!(!self.is_terminating(parent), "{TERMINATED_MESSAGE}");
     assert!(!(self.builtin_user_guardian() == Some(parent) && self.is_user_guardian_down()), "{TERMINATED_MESSAGE}");
     self.ensure_running().unwrap_or_else(|error| panic!("{error}"));
-  }
-
-  /// Creates the child `draft` describes under `parent`, using the start and
-  /// strategy rules of `origin`.
-  pub(super) fn spawn_child_at(
-    &self,
-    parent: &ActorRef,
-    draft: Draft,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    recheck_parent: bool,
-  ) -> Result<ActorRef, ActorCreationError> {
-    self.require_restart_clock(&strategy);
-    self.try_spawn_router(draft, Some(parent.clone()), strategy, origin, recheck_parent)
   }
 
   /// Starts the actor `draft` describes, which is no router.
@@ -753,8 +763,16 @@ impl SharedTables {
       return Err(ActorSpawnError::Terminating.into());
     };
     self.check_named_child(parent, name, false)?;
-    let draft = self.draft(parent.path().with_child(name), props, Some(parent))?;
-    self.spawn_child_at(parent, draft, strategy, SpawnOrigin::Inherited, true)
+    self.provider.actor_of(ActorOfRequest {
+      tables: self,
+      name: self.reserve_child(parent, parent.path().with_child(name))?,
+      props,
+      supervisor: parent,
+      strategy,
+      origin: SpawnOrigin::Inherited,
+      recheck_parent: true,
+      local_only: false,
+    })
   }
 
   /// Makes the checks shared by every named entry, once the form of `name` is
@@ -864,8 +882,16 @@ impl SharedTables {
       },
       | None => self.next_child_path(parent),
     };
-    let draft = self.draft(path, props, Some(parent))?;
-    self.spawn_child_at(parent, draft, strategy, origin, name.is_some())
+    self.provider.actor_of(ActorOfRequest {
+      tables: self,
+      name: self.reserve_child(parent, path)?,
+      props,
+      supervisor: parent,
+      strategy,
+      origin,
+      recheck_parent: name.is_some(),
+      local_only: parent == &self.system_guardian,
+    })
   }
 
   /// Returns the path for the next unnamed child of `parent`, under the name

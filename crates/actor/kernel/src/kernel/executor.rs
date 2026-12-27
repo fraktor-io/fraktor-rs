@@ -40,7 +40,7 @@ mod routing;
 mod scatter_gather_timeout_key;
 mod settle_attention;
 mod shard_boundary;
-mod spawn;
+pub(crate) mod spawn;
 mod timer_floor;
 pub(crate) mod timing;
 

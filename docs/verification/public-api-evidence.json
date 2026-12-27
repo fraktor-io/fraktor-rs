@@ -107,6 +107,10 @@
     ],
     "scope": "Resolve default fraktor:// and explicit pekko:// URI schemes across BootstrapSetup, ActorSystem, and ArterySettings accept-protocol-names."
   },
+  "actor-ref-provider-seam": {
+    "exclude": "pending-issue:#2500",
+    "reason": "The provider seam and the local provider are checked by actor_ref_provider_test and the existing local provider specs. The Quint model of path resolution and its replay come with the remote provider, the first provider that decides differently from the local one."
+  },
   "actor-system-name": {
     "lean": [
       "tools/lean/product/ActorSystemName/Proofs.lean#is_valid_name_bytes_refines",

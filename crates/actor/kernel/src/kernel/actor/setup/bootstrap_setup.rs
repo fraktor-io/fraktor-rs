@@ -14,16 +14,18 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The setup of where a system runs its default dispatcher.
+//! The setup of the default dispatcher, the protocol and the provider of a system.
 
 use core::fmt;
 
+use crate::kernel::actor::actor_ref_provider::ActorRefProviderFactory;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::{ActorProtocol, Setup};
+use crate::kernel::actor::ProviderSelection;
 use crate::kernel::sync::Arc;
 
-/// Where a system runs the mailboxes of its default dispatcher and which URI
-/// protocol scheme its addresses carry.
+/// Where a system runs the mailboxes of its default dispatcher, which URI
+/// protocol scheme its addresses carry, and what provides its actor references.
 ///
 /// Mirrors the `defaultExecutionContext` of Pekko's `BootstrapSetup`
 /// (`ActorSystem.scala:154-163`): when it is given, the default dispatcher
@@ -43,10 +45,16 @@ use crate::kernel::sync::Arc;
 /// [`with_protocol`](Self::with_protocol) to override the default `fraktor://`
 /// scheme (for example to [`ActorProtocol::Pekko`] for Apache Pekko v2.0.0
 /// compatibility).
+///
+/// [`with_actor_ref_provider`](Self::with_actor_ref_provider) selects the
+/// provider of the actor references, as Pekko's `actorRefProvider` does
+/// (`ActorSystem.scala:157-176`).
 #[derive(Clone, Default)]
 pub struct BootstrapSetup {
   default_execution_context: Option<Arc<dyn TaskExecutor>>,
   protocol: Option<ActorProtocol>,
+  actor_ref_provider: Option<ProviderSelection>,
+  actor_ref_provider_factory: Option<Arc<dyn ActorRefProviderFactory>>,
 }
 
 impl BootstrapSetup {
@@ -76,6 +84,39 @@ impl BootstrapSetup {
     self
   }
 
+  /// Selects the provider of the actor references. Without a selection it is
+  /// [`ProviderSelection::Local`].
+  ///
+  /// Mirrors `BootstrapSetup.withActorRefProvider`. Every selection but `Local`
+  /// needs a factory, which
+  /// [`with_actor_ref_provider_factory`](Self::with_actor_ref_provider_factory)
+  /// gives it. A system does not start without it. A factory given for the same
+  /// selection before stays, and one given for another selection goes.
+  #[must_use]
+  pub fn with_actor_ref_provider(mut self, selection: ProviderSelection) -> Self {
+    if self.actor_ref_provider.as_ref() != Some(&selection) {
+      self.actor_ref_provider_factory = None;
+    }
+    self.actor_ref_provider = Some(selection);
+    self
+  }
+
+  /// Selects `selection` as the provider of the actor references, which
+  /// `factory` makes.
+  ///
+  /// The factory stands for the class that Pekko loads by the name in the
+  /// selection (`ActorSystem.scala:998-1006`).
+  #[must_use]
+  pub fn with_actor_ref_provider_factory(
+    mut self,
+    selection: ProviderSelection,
+    factory: Arc<dyn ActorRefProviderFactory>,
+  ) -> Self {
+    self.actor_ref_provider = Some(selection);
+    self.actor_ref_provider_factory = Some(factory);
+    self
+  }
+
   /// Returns the execution context of the default dispatcher, if given.
   pub fn default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>> {
     self.default_execution_context.as_ref()
@@ -86,6 +127,18 @@ impl BootstrapSetup {
   pub const fn protocol(&self) -> Option<ActorProtocol> {
     self.protocol
   }
+
+  /// Returns the selected provider of the actor references, if given.
+  #[must_use]
+  pub const fn actor_ref_provider(&self) -> Option<&ProviderSelection> {
+    self.actor_ref_provider.as_ref()
+  }
+
+  /// Returns the factory of the selected provider, if given.
+  #[must_use]
+  pub const fn actor_ref_provider_factory(&self) -> Option<&Arc<dyn ActorRefProviderFactory>> {
+    self.actor_ref_provider_factory.as_ref()
+  }
 }
 
 impl fmt::Debug for BootstrapSetup {
@@ -93,6 +146,8 @@ impl fmt::Debug for BootstrapSetup {
     f.debug_struct("BootstrapSetup")
       .field("default_execution_context", &self.default_execution_context.is_some())
       .field("protocol", &self.protocol)
+      .field("actor_ref_provider", &self.actor_ref_provider)
+      .field("actor_ref_provider_factory", &self.actor_ref_provider_factory.is_some())
       .finish()
   }
 }

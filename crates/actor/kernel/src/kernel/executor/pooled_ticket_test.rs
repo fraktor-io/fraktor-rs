@@ -199,7 +199,17 @@ pub(super) fn executor_not_started<B: ShardBoundary + 'static>(
   let parts = SystemParts::new(name, &shard, &setup, Some(Arc::clone(&catcher)));
   Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, shard, parts, Some(catcher), fatal, &setup, guardian, own.clone(), None)
+    Executor::new_for_system(
+      SystemProvider::local(root),
+      shard,
+      parts,
+      Some(catcher),
+      fatal,
+      &setup,
+      guardian,
+      own.clone(),
+      None,
+    )
   })
 }
 
@@ -440,7 +450,7 @@ fn other_thread_call_between_fatal_delivery_and_handler_preserves_post_stop_and_
   let parts = SystemParts::new("EscapedDeliveryConcurrentCall", &boundary, &setup, None);
   let executor = Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
-    Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
+    Executor::new_for_system(SystemProvider::local(root), boundary, parts, None, fatal, &setup, None, own.clone(), None)
   });
   executor.start_guardians();
   let post_stops = Arc::new(AtomicUsize::new(0));

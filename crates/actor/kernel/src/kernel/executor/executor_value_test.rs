@@ -834,7 +834,7 @@ fn death_watch_executor_with_clock(clock: Arc<dyn Clock>) -> Arc<Executor> {
   let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "DeathWatch")));
   Arc::new_cyclic(|self_handle| {
     Executor::new_for_system(
-      root,
+      SystemProvider::local(root),
       boundary,
       parts,
       None,
@@ -863,7 +863,7 @@ fn catching_executor_with_clock(name: &str, clock: Arc<dyn Clock>) -> Arc<Execut
   let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", name)));
   Arc::new_cyclic(|self_handle| {
     Executor::new_for_system(
-      root,
+      SystemProvider::local(root),
       boundary,
       parts,
       Some(catcher),
@@ -2005,7 +2005,7 @@ impl Executor {
     let setup = setup::ActorSystemSetup::empty().with_setup(scheduler_settings);
     let parts = SystemParts::new(root.root().address().system(), &boundary, &setup, failure_catcher.clone());
     let executor = Self::new_for_system(
-      root,
+      SystemProvider::local(root),
       boundary,
       parts,
       failure_catcher,
@@ -9944,10 +9944,20 @@ mod stage4c2_tests {
     }
   }
 
+  use crate::kernel::executor::spawn::{Draft, SpawnOrigin};
+
+  /// Reserves the name of `path` below `parent` and drafts the child for it.
+  fn draft_child(
+    executor: &Executor,
+    parent: &ActorRef,
+    path: ActorPath,
+    props: Props,
+  ) -> Result<Draft, ActorCreationError> {
+    executor.draft(executor.reserve_child(parent, path)?, props, parent)
+  }
+
   #[test]
   fn rejected_try_spawn_at_drops_cell_and_mailbox_without_cycle() {
-    use crate::kernel::executor::spawn::SpawnOrigin;
-
     let executor = stage4c2_executor();
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
     executor.run_until_idle();
@@ -9961,7 +9971,7 @@ mod stage4c2_tests {
       let _keep = &token;
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
-    let dup_result = executor.draft(parent.path().with_child("dup"), props, Some(&parent)).map(|_| "drafted");
+    let dup_result = draft_child(&executor, &parent, parent.path().with_child("dup"), props).map(|_| "drafted");
     let Err(ActorCreationError::InvalidName(taken)) = dup_result else {
       panic!("the name is taken: {dup_result:?}");
     };
@@ -9976,7 +9986,7 @@ mod stage4c2_tests {
       let _keep = &token;
       FnActor(|_ctx: &mut ActorContext<'_>, _msg: Message| {})
     });
-    let drafted = executor.draft(parent.path().with_child("after-stop"), props, Some(&parent)).unwrap();
+    let drafted = draft_child(&executor, &parent, parent.path().with_child("after-stop"), props).unwrap();
     executor.stop(&parent);
     executor.run_until_idle();
     let rejected = executor.try_spawn_at(
@@ -9995,19 +10005,17 @@ mod stage4c2_tests {
     );
     assert!(parent.child_by_name("after-stop").is_none());
     // 3. Drafting against an already-stopped parent is rejected immediately at reservation.
-    let after_stop_draft = executor.draft(parent.path().with_child("after-stop"), Props::empty(), Some(&parent));
+    let after_stop_draft = draft_child(&executor, &parent, parent.path().with_child("after-stop"), Props::empty());
     assert!(matches!(after_stop_draft, Err(ActorCreationError::Spawn(_))));
   }
 
   #[test]
   fn try_spawn_at_rejects_named_child_when_parent_entry_was_removed() {
-    use crate::kernel::executor::spawn::SpawnOrigin;
-
     let executor = stage4c2_executor();
     let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
     executor.run_until_idle();
 
-    let drafted = executor.draft(parent.path().with_child("orphan"), Props::empty(), Some(&parent)).unwrap();
+    let drafted = draft_child(&executor, &parent, parent.path().with_child("orphan"), Props::empty()).unwrap();
     executor.stop(&parent);
     executor.run_until_idle();
     assert!(!executor.has_parent_entry(&parent));
