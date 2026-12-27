@@ -8,6 +8,7 @@
     "crates/actor/adaptor-tokio/src/dispatcher/run_queue.rs",
     "crates/actor/adaptor-tokio/src/dispatcher/tokio_dispatcher_executor.rs",
     "crates/actor/adaptor-tokio/src/dispatcher/worker.rs",
+    "crates/actor/kernel-domain/src/executor/lookout_round.rs",
     "crates/actor/kernel-domain/src/executor/runs_before_yield.rs"
   ],
   "role": "positive",

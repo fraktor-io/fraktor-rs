@@ -405,6 +405,8 @@ pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::finish(s
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::is_shutdown_requested(self) -> bool	fatal-is-shutdown-requested
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_escape(self) -> (Self, bool)	fatal-record-escape
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
+pub const fn fraktor_actor_kernel_domain::executor::LookoutRound::millis(self, holders: usize) -> u64	lookout-round
+pub const fn fraktor_actor_kernel_domain::executor::LookoutRound::new(base_millis: u64) -> Self	lookout-round
 pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
 pub const fn fraktor_actor_kernel_domain::executor::RunsBeforeYield::end_run(&mut self) -> bool	runs-before-yield
@@ -11635,6 +11637,7 @@ pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-w
 pub struct fraktor_actor_kernel_domain::event::StackTraceDecision	stack-trace-decision
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::CallingThreadQueueVisits	calling-thread-queue-visits
+pub struct fraktor_actor_kernel_domain::executor::LookoutRound	lookout-round
 pub struct fraktor_actor_kernel_domain::executor::PoolDrainInput	pool-drain
 pub struct fraktor_actor_kernel_domain::executor::RunsBeforeYield	runs-before-yield
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain

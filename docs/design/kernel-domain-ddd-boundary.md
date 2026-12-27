@@ -95,6 +95,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | Extracted |
 | `executor/default_dispatcher_decision.rs` | `DefaultDispatcherDecision` | DefaultDispatcherChoice | Extracted |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | Extracted |
+| `executor/lookout_round.rs` | `LookoutRound` | LookoutRound | Extracted |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | Hand-written model (`rust_paths` empty) |
 | `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |
 | `executor/runs_before_yield.rs` | `RunsBeforeYield` | RunsBeforeYield | Extracted |

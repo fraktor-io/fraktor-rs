@@ -18,12 +18,13 @@
 
 use std::{sync::Arc, thread::Builder, time::Duration};
 
+use fraktor_actor_kernel_domain::executor::LookoutRound;
 use tokio::runtime::Handle;
 
 use super::run_queue::{RunQueue, Sight};
 
-/// How long a task waits before the lookout wakes the runtime.
-const ROUND: Duration = Duration::from_millis(10);
+/// How long a task waits before the lookout wakes the runtime: 10 milliseconds.
+const ROUND: LookoutRound = LookoutRound::new(10);
 
 /// Wakes the runtime while a task waits in a [`RunQueue`].
 ///
@@ -71,7 +72,7 @@ impl Lookout {
   /// A round takes longer for each empty task that has not run, so that few of them
   /// gather while all threads are busy.
   fn round(&self) -> Duration {
-    ROUND.saturating_mul(u32::try_from(Arc::strong_count(&self.pending)).unwrap_or(u32::MAX))
+    Duration::from_millis(ROUND.millis(Arc::strong_count(&self.pending)))
   }
 
   fn nudge(&self) {
