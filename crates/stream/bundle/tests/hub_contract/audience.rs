@@ -72,7 +72,7 @@ impl Default for Call {
   }
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub(crate) struct Seen {
   producer: Signal,
   /// Only a PartitionHub calls anybody.
@@ -85,6 +85,19 @@ pub(crate) struct Seen {
   completed: BTreeSet<usize>,
   failed: BTreeSet<usize>,
   stopped: BTreeSet<usize>,
+}
+
+impl Seen {
+  pub(crate) fn shows_demand(&self) -> bool {
+    self.producer == Signal::Asked
+  }
+
+  /// Leaves a demand for a later observation.
+  pub(crate) fn hide_demand(&mut self) {
+    if self.shows_demand() {
+      self.producer = Signal::NotAsked;
+    }
+  }
 }
 
 impl Observation for Seen {
@@ -103,7 +116,7 @@ impl Observation for Seen {
 
 /// `CancelsAtTheStart` is `Sink.cancelled`.
 #[derive(PartialEq, Eq)]
-enum Downstream {
+pub(crate) enum Downstream {
   Stays,
   CancelsAtTheStart,
 }
@@ -139,8 +152,8 @@ pub(crate) struct Audience<T: Host, H, S> {
 }
 
 impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
-  /// `init` may pick a first consumer, which is attached and has asked for `more` elements.
-  pub(crate) fn new(host: T, hub: H, source: S, picks: Picks<'_>) -> Self {
+  /// `more` is negative, or a first consumer is attached and has asked for so many elements.
+  pub(crate) fn new(host: T, hub: H, source: S, more: i64) -> Self {
     let seen = Seen {
       producer: Signal::NotAsked,
       call: Call::default(),
@@ -153,7 +166,7 @@ impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
     let mut audience = Self { host, hub, source, consumers: Vec::new(), given: 0, hub_was_stopped: false, seen };
     // Whatever a consumer sends before the hub has started needs no wake-up.
     audience.run();
-    if let Ok(more) = usize::try_from(picks.get::<i64>("more")) {
+    if let Ok(more) = usize::try_from(more) {
       audience.join(Downstream::Stays);
       audience.run();
       audience.ask(0, more);
@@ -212,7 +225,7 @@ impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
     self.run();
   }
 
-  fn join(&mut self, user: Downstream) {
+  pub(crate) fn join(&mut self, user: Downstream) {
     let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
     let (logic, _) =
       self.source.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a consumer");
@@ -229,7 +242,7 @@ impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
     self.consumers.push(Consumer { island, shown: 0, shows_end: false });
   }
 
-  fn ask(&mut self, who: usize, more: usize) {
+  pub(crate) fn ask(&mut self, who: usize, more: usize) {
     let island = &mut self.consumers[who].island;
     island.peer().events().wanted += more;
     if more > 0 {
@@ -242,7 +255,7 @@ impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
   }
 
   /// A producer gives nothing that it has not been asked for.
-  fn give(&mut self) {
+  pub(crate) fn give(&mut self) {
     if self.hub.peer().events().asked {
       self.forget_demand();
       let element = self.given;

@@ -289,7 +289,7 @@ impl<T: Host + Clone> Driver for Replay<MergeStage<T>> {
   type State = Compared<Seen>;
 
   fn config() -> Config {
-    observed()
+    observed::<MergeStage<T>>()
   }
 
   fn step(&mut self, step: &Step) -> Result {

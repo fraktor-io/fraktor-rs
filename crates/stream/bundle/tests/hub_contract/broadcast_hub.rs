@@ -55,7 +55,7 @@ impl<T: Host + Clone> Stage for Broadcast<T> {
   fn start(&mut self, picks: Picks<'_>) {
     let hub = BroadcastHub::starting_after(picks.get("startAfter"), picks.get("buffer")).expect("a valid buffer size");
     let (island, source) = run_hub(&self.host, &hub);
-    self.audience = Some(Audience::new(self.host.clone(), island, source, picks));
+    self.audience = Some(Audience::new(self.host.clone(), island, source, picks.get("more")));
   }
 
   fn settle(&mut self, _expected: &Seen) {
@@ -75,7 +75,7 @@ impl<T: Host + Clone> Driver for Replay<Broadcast<T>> {
   type State = Compared<Seen>;
 
   fn config() -> Config {
-    observed()
+    observed::<Broadcast<T>>()
   }
 
   fn step(&mut self, step: &Step) -> Result {
