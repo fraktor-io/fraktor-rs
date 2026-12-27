@@ -403,48 +403,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/startup.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
-          "message": "docs for function which may panic missing `# Panics` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_panics_doc",
           "file": "crates/actor/kernel/src/kernel/actor/address/address_display.rs",
           "message": "docs for function which may panic missing `# Panics` section"
         },

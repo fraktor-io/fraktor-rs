@@ -89,7 +89,7 @@ impl<M: Any + Clone + Send + Sync + 'static> TypedDeliveryActor<M> {
 impl<M: Any + Clone + Send + Sync + 'static> Actor for TypedDeliveryActor<M> {
   fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if let Some(ref watched) = self.watch {
-      ctx.watch(watched);
+      ctx.watch(watched)?;
     }
     Ok(())
   }
