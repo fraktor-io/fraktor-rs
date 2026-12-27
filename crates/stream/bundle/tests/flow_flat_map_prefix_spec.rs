@@ -17,7 +17,10 @@
 //! Port of `stream-tests/.../scaladsl/FlowFlatMapPrefixSpec.scala`. Like upstream, each case that does
 //! not concern the attributes of the nested flow runs with both cancellation policies.
 
-use std::{any::Any, sync::Arc};
+use std::{
+  any::Any,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
@@ -414,4 +417,143 @@ fn propagate_attribute_applied_to_flat_map_prefix() {
 fn respect_attributes_override() {
   let overriding = |_| Ok(with_attribute().with_attributes(Attributes::from_attribute(CustomAttribute(24))));
   assert_eq!(seen_by(flat_map_prefix(0, overriding)), Some(CustomAttribute(24)));
+}
+
+/// A nested flow that acts on its input as soon as it starts: it drains the input, or cancels it.
+#[derive(Clone)]
+struct ActsOnStart {
+  cancels: bool,
+  drained: Arc<Mutex<Vec<i32>>>,
+}
+
+impl InHandler for ActsOnStart {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab(InletId::new(0))?;
+    self.drained.lock().expect("drained").push(element);
+    cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+impl OutHandler for ActsOnStart {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  /// Leaves the input alone, so that a cancellation from downstream cannot stand in for its own.
+  fn on_downstream_finish(&mut self, _: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+impl FlowStage for ActsOnStart {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+    logic.set_in_handler(0, Box::new(self.clone()));
+    logic.set_out_handler(0, Box::new(self.clone()));
+    let cancels = self.cancels;
+    logic.set_pre_start(move |cx| {
+      if cancels {
+        cx.cancel(InletId::new(0), Some(StreamError::from_message("nested cancel")));
+        return Ok(());
+      }
+      cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+    });
+    Ok((logic, NotUsed))
+  }
+}
+
+impl TypedFlowStage for ActsOnStart {
+  type In = i32;
+  type Out = i32;
+}
+
+/// Emits 0, 1, 2 and so on, and records why it was cancelled.
+#[derive(Clone, Default)]
+struct Counting {
+  next: i32,
+  cause: Arc<Mutex<Option<String>>>,
+}
+
+impl OutHandler for Counting {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.next += 1;
+    cx.push(OutletId::new(0), self.next - 1).map_err(StreamError::from_protocol)
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    *self.cause.lock().expect("cause") = cause.as_ref().map(ToString::to_string);
+    cx.cancel_stage(cause);
+    Ok(())
+  }
+}
+
+impl SourceStage for Counting {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    out_conn: usize,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(vec![], vec![out_conn]);
+    logic.set_out_handler(0, Box::new(self.clone()));
+    Ok((logic, NotUsed))
+  }
+}
+
+/// The prefix of each call of a factory.
+type Prefixes = Arc<Mutex<Vec<Vec<i32>>>>;
+
+/// `flatMapPrefix(n)` into `nested`, and the prefixes with which the factory was called.
+fn recording(n: usize, nested: &ActsOnStart) -> (Prefixed<i32, NotUsed>, Prefixes) {
+  let prefixes = Prefixes::default();
+  let (calls, nested) = (prefixes.clone(), nested.clone());
+  let flow = flat_map_prefix(n, move |prefix| {
+    calls.lock().expect("prefixes").push(prefix);
+    Ok(Flow::from_graph(GraphFlow::from_flow_stage(nested.clone())))
+  });
+  (flow, prefixes)
+}
+
+#[test]
+fn a_nested_flow_that_pulls_as_it_starts_gets_the_elements_behind_the_prefix() {
+  with_each_policy(|run| {
+    for n in [0, 1, 3] {
+      let nested = ActsOnStart { cancels: false, drained: Arc::default() };
+      let (flow, prefixes) = recording(n, &nested);
+      let (value, suffix) = run.collect(range(0, 10), flow);
+      assert!(value.is_ok());
+      assert!(suffix.unwrap().is_empty());
+      let taken = i32::try_from(n).expect("a small prefix");
+      assert_eq!(*prefixes.lock().unwrap(), vec![range(0, taken)], "the factory runs once");
+      assert_eq!(*nested.drained.lock().unwrap(), range(taken, 10));
+    }
+  });
+}
+
+#[test]
+fn a_nested_flow_that_cancels_as_it_starts_keeps_its_own_cause() {
+  for n in [0, 2] {
+    let (mut system, materializer) = started_system("FlowFlatMapPrefixSpec");
+    let nested = ActsOnStart { cancels: true, drained: Arc::default() };
+    let (flow, prefixes) = recording(n, &nested);
+    let source = Counting::default();
+    let value = Source::from_graph(GraphFragment::from_stage(SourceOf::new(source.clone())))
+      .via_mat(flow, Keep::right)
+      .to(Sink::<i32, NotUsed>::from_graph(GraphFragment::from_stage(SinkOf::new(CancelledSink))))
+      .with_attributes(Attributes::from_attribute(NestedMaterializationCancellationPolicy::PROPAGATE_TO_NESTED))
+      .run(&materializer)
+      .expect("materialized");
+    system.run_until_idle();
+    assert!(value.value().expect("the nested value").is_ok());
+    assert_eq!(prefixes.lock().unwrap().len(), 1, "the factory runs once");
+    assert_eq!(source.cause.lock().unwrap().as_deref(), Some("nested cancel"));
+  }
 }
