@@ -276,19 +276,37 @@ pub const SONAR: &[(&str, &str)] = &[
   ("SonarSource/sonarqube-scan-action", "bb29603bf39dfb0ebf0bd79c6d4f34c4303c62a21db46e98690fc15a9a927c17"),
 ];
 
-pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
+/// The only `cargo test` step of ignored-tests.yml, run once for each of `IGNORED_TEST_SHARDS`.
+pub const IGNORED_TESTS: (&str, &str) = (
+  "ignored tests",
+  r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked ${{ matrix.selection }} --no-fail-fast -- --ignored"#,
+);
+/// The shards of ignored-tests.yml and what each selects (#3177). `rest` excludes exactly the
+/// packages the other shards name, so every workspace crate runs in one shard and a new crate needs
+/// no row.
+pub const IGNORED_TEST_SHARDS: &[(&str, &str)] = &[
   (
-    "workspace",
-    None,
-    r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --workspace --no-fail-fast -- --ignored"#,
+    "kernel-source-tests",
+    "--manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features \
+     test-support,blocking-api",
   ),
+  ("persistence", "-p fraktor-persistence-adaptor-std -p fraktor-persistence-kernel"),
+  ("persistence-typed", "-p fraktor-persistence-typed"),
+  ("stream", "-p fraktor-stream -p fraktor-stream-kernel"),
   (
-    "kernel source tests",
-    Some("${{ !cancelled() }}"),
-    concat!(
-      r#"PATH="$PWD/node_modules/.bin:$PATH" cargo test --locked --manifest-path tools/kernel-source-tests/Cargo.toml "#,
-      "--lib --no-default-features --features test-support,blocking-api --no-fail-fast -- --ignored",
-    ),
+    "actor",
+    "-p fraktor-actor -p fraktor-actor-adaptor-embassy -p fraktor-actor-adaptor-std -p fraktor-actor-adaptor-tokio -p \
+     fraktor-actor-kernel --features fraktor-actor/tokio",
+  ),
+  ("actor-testkit", "-p fraktor-testkit -p fraktor-testkit-typed"),
+  ("remote", "-p fraktor-remote -p fraktor-remote-kernel"),
+  (
+    "rest",
+    "--workspace --exclude fraktor-persistence-adaptor-std --exclude fraktor-persistence-kernel --exclude \
+     fraktor-persistence-typed --exclude fraktor-stream --exclude fraktor-stream-kernel --exclude fraktor-actor \
+     --exclude fraktor-actor-adaptor-embassy --exclude fraktor-actor-adaptor-std --exclude \
+     fraktor-actor-adaptor-tokio --exclude fraktor-actor-kernel --exclude fraktor-testkit --exclude \
+     fraktor-testkit-typed --exclude fraktor-remote --exclude fraktor-remote-kernel",
   ),
 ];
 /// The reviewed concurrency group of every workflow a push to main starts, with whitespace

@@ -16,7 +16,7 @@ use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_PR_CHECKS_IF,
+    IGNORED_TEST_SHARDS, ITF_MBT_IF, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_PARTS_IF, QUINT_PR_CHECKS_IF,
     QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, short_checks_complete, should_run_workflows,
@@ -930,18 +930,29 @@ fn events(name: &str, doc: &Value) -> bool {
 }
 
 fn ignored_tests(doc: &Value) -> Check {
-  let steps = doc["jobs"]["run"]["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
-  for &(step, condition, command) in IGNORED_TESTS {
-    let mut named = steps.iter().filter(|s| s["name"] == step);
-    let Some(target) = named.next().filter(|s| s["run"] == command && named.next().is_none()) else {
-      return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
-    };
-    if target.get("if") != condition.map(Value::from).as_ref() {
-      return Err(format!("ignored-tests.yml: {step} has an unexpected condition").into());
-    }
-    if target.get("continue-on-error").is_some() {
-      return Err(format!("ignored-tests.yml: {step} must propagate failures").into());
-    }
+  let run = &doc["jobs"]["run"];
+  let shards: Vec<Value> =
+    IGNORED_TEST_SHARDS.iter().map(|(shard, selection)| json!({"shard": shard, "selection": selection})).collect();
+  if run["strategy"]["matrix"] != json!({ "include": shards }) {
+    return Err("ignored-tests.yml: the shards differ from IGNORED_TEST_SHARDS (#3177)".into());
+  }
+  if run["strategy"]["fail-fast"] != false {
+    return Err("ignored-tests.yml: a failing shard must not cancel the others".into());
+  }
+  if run.get("if").is_some() || run.get("continue-on-error").is_some() {
+    return Err("ignored-tests.yml: every shard must run and propagate failures".into());
+  }
+  let steps = run["steps"].as_array().ok_or("ignored-tests.yml: missing run steps")?;
+  let (step, command) = IGNORED_TESTS;
+  let mut named = steps.iter().filter(|s| s["name"] == step);
+  let Some(target) = named.next().filter(|s| s["run"] == command && named.next().is_none()) else {
+    return Err(format!("ignored-tests.yml: {step} requires cargo test --no-fail-fast").into());
+  };
+  if target.get("if").is_some() {
+    return Err(format!("ignored-tests.yml: {step} has an unexpected condition").into());
+  }
+  if target.get("continue-on-error").is_some() {
+    return Err(format!("ignored-tests.yml: {step} must propagate failures").into());
   }
   Ok(())
 }
