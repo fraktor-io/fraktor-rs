@@ -9,7 +9,8 @@ current_behavior: >-
   fraktor's `MessageQueue` has the additional method `closes_on_drain`. A queue
   that returns `true` hands back every envelope that comes after its `drain`,
   so the mailbox skips the post-enqueue `drained` check and second drain on
-  close. `UnboundedQueue` returns `true`. The method returns `false` unless a
+  close. `UnboundedQueue` returns `true`, and the `OwnQueue` of a
+  mailbox closes in the same way. The method returns `false` unless a
   queue overrides it, so a queue written for Pekko's contract needs no change.
 issue: '#2412'
 resolution_plan: >-

@@ -11,9 +11,9 @@ current_behavior: >-
   is an `AbstractNodeQueue`. A sender makes its node the new head with one
   exchange and then links the previous head to it. The only consumer follows
   the links and takes no lock. If a sender stops between its two steps, the
-  consumer waits for it in a loop. fraktor uses `UnboundedQueue` for this
-  mailbox as well as for the classic default. Its sender makes its node visible
-  in one step, so the consumer never waits for a sender.
+  consumer waits for it in a loop. fraktor uses `OwnQueue` for this
+  mailbox as well as for the classic default. Its only consumer takes no lock
+  either, and its sender makes its node visible in one step, so the consumer never waits for a sender.
 issue: '#2412'
 resolution_plan: >-
   Open. Rust can have Pekko's shape too, so the environment is no reason for
