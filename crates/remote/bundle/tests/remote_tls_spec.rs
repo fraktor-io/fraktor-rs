@@ -204,7 +204,7 @@ fn end_when_the_client_ends_its_output() {
 #[test]
 fn refuse_a_peer_that_does_not_speak_tls_or_leaves() {
   let engines = trusted(&TLS13);
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings());
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings()).expect("bind config");
   let listener = StdRemoteBundle::bind(&config, &RecordingFlightRecorder::new()).expect("bind");
   let address = listener.local_addr();
   let complete = || {
@@ -231,7 +231,7 @@ fn refuse_a_hostname_that_is_no_name() {
 #[test]
 fn open_no_plaintext_connection_with_the_tls_transport() {
   let recorder = RecordingFlightRecorder::new();
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings());
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings()).expect("bind config");
   assert_eq!(config.transport(), TransportKind::ArteryTlsTcp);
   let listener = StdRemoteBundle::bind(&config, &recorder).expect("bind");
   assert!(!recorder.events().iter().any(|event| event.contains("non_tls_warning")));
@@ -241,7 +241,7 @@ fn open_no_plaintext_connection_with_the_tls_transport() {
 
   let runtime = Runtime::new().expect("runtime");
   runtime.block_on(async {
-    let config = TokioRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings());
+    let config = TokioRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings()).expect("bind config");
     assert_eq!(config.transport(), TokioTransportKind::ArteryTlsTcp);
     let listener = TokioRemoteBundle::bind(&config, &recorder).await.expect("bind");
     let connected = TokioRemoteBundle::connect(listener.local_addr(), &config).await;
@@ -254,7 +254,7 @@ fn open_no_plaintext_connection_with_the_tls_transport() {
 #[test]
 fn accept_another_client_during_a_handshake() {
   let engines = trusted(&TLS13);
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings());
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &tls_settings()).expect("bind config");
   let listener = StdRemoteBundle::bind(&config, &RecordingFlightRecorder::new()).expect("bind");
   let address = listener.local_addr();
   let _silent = TcpStream::connect(address).expect("connect");

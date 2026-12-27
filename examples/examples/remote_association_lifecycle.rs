@@ -563,7 +563,7 @@ fn coordinated_tcp_shutdown(
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default()).map_err(io::Error::other)?;
 
   let bound_alpha = LifecycleNode::bind("alpha", &config)?;
   let bound_beta = LifecycleNode::bind("beta", &config)?;

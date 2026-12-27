@@ -559,7 +559,7 @@ fn send_selection_identify(
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default()).map_err(io::Error::other)?;
 
   let bound_client = NodeEndpoint::bind("client-node", &config)?;
   let bound_server = NodeEndpoint::bind("server-node", &config)?;

@@ -143,10 +143,10 @@ impl PeerLink {
     settings: HandshakeSettings,
     clock: FakeClock,
     sampling: &NodeSampling,
-  ) -> Self {
+  ) -> io::Result<Self> {
     let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
     let remote = AddressFromUriString::apply(remote_uri);
-    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]);
+    let artery = ArterySettings::from_tcp_magic_strings(&["PEKK"]).map_err(io::Error::other)?;
     let transport = SharedTransport::new();
     let timer = SharedTimer::new(clock.clone());
     let outbound = OutboundLane::new(transport.clone(), TextSerializer, artery.advanced().tcp_magic(), local.uid());
@@ -154,7 +154,7 @@ impl PeerLink {
       ArteryAssociation::new(local, remote, settings, AssociationState::new(), outbound, timer.clone(), clock);
     let inbound = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer);
     let sampling = Rc::clone(sampling);
-    Self {
+    Ok(Self {
       name,
       association,
       sampling,
@@ -163,7 +163,7 @@ impl PeerLink {
       inbound,
       delivered: Vec::new(),
       dropped_envelopes: Vec::new(),
-    }
+    })
   }
 
   fn send_user(&mut self, message: &str) -> io::Result<()> {
@@ -274,10 +274,10 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let addr_c = "fraktor://cluster@127.0.0.1:2553";
 
   let [at_a, at_b, at_c] = [(); 3].map(|()| node_sampling(&clock));
-  let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone(), &at_a);
-  let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone(), &at_b);
-  let mut a_to_c = PeerLink::new("a->c", addr_a, 1001, addr_c, settings, clock.clone(), &at_a);
-  let mut c_to_a = PeerLink::new("c->a", addr_c, 3003, addr_a, settings, clock.clone(), &at_c);
+  let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone(), &at_a)?;
+  let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone(), &at_b)?;
+  let mut a_to_c = PeerLink::new("a->c", addr_a, 1001, addr_c, settings, clock.clone(), &at_a)?;
+  let mut c_to_a = PeerLink::new("c->a", addr_c, 3003, addr_a, settings, clock.clone(), &at_c)?;
 
   let mut wire_ab = SimulatedWire::new();
   let mut wire_ac = SimulatedWire::new();

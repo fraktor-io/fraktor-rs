@@ -286,7 +286,7 @@ fn quarantine_association_and_coordinated_shutdown_converge_cleanly() {
 #[test]
 fn tcp_peer_reincarnation_and_transport_driven_shutdown_enforce_quarantine() {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default()).expect("bind config");
   let (rec_a, rec_b) = (RecordingFlightRecorder::new(), RecordingFlightRecorder::new());
   let listener_a = StdRemoteBundle::bind(&cfg, &rec_a).expect("bind alpha");
   let listener_b = StdRemoteBundle::bind(&cfg, &rec_b).expect("bind beta");

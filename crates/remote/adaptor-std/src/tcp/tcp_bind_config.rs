@@ -16,6 +16,7 @@
 
 //! Canonical and bind address configuration for the standard-library Artery TCP transport.
 
+use super::TcpBindConfigError;
 use crate::TransportKind;
 
 /// Configuration for binding and framing a standard-library Artery TCP transport.
@@ -73,32 +74,38 @@ impl TcpBindConfig {
 
   /// Overrides the accepted 4-byte `tcp-magic` prefixes (first entry is used outbound).
   ///
-  /// # Panics
-  /// Panics if `magic` is empty (`ArterySettings.scala:123-125`).
-  #[must_use]
-  pub fn with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self {
-    assert!(!magic.is_empty(), "accepted tcp-magic list must not be empty");
+  /// # Errors
+  /// Returns [`TcpBindConfigError::EmptyAcceptedMagic`] when `magic` is empty (`ArterySettings.scala:123-124`).
+  pub fn with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Result<Self, TcpBindConfigError> {
+    if magic.is_empty() {
+      return Err(TcpBindConfigError::EmptyAcceptedMagic);
+    }
     self.accepted_magic = magic;
-    self
+    Ok(self)
   }
 
   /// Overrides the accepted inbound URI protocol names (`accept-protocol-names`), preserving
   /// configuration order while dropping duplicate entries.
   ///
-  /// # Panics
-  /// Panics if `protocols` is empty or contains an empty protocol name.
-  #[must_use]
-  pub fn with_accepted_protocols(mut self, protocols: Vec<String>) -> Self {
-    assert!(!protocols.is_empty(), "accepted protocol list must not be empty");
+  /// # Errors
+  /// Returns [`TcpBindConfigError::EmptyAcceptedProtocols`] when `protocols` is empty
+  /// (`RemoteSettings.scala:219-222`), and [`TcpBindConfigError::BlankAcceptedProtocol`] when it
+  /// contains an empty protocol name.
+  pub fn with_accepted_protocols(mut self, protocols: Vec<String>) -> Result<Self, TcpBindConfigError> {
+    if protocols.is_empty() {
+      return Err(TcpBindConfigError::EmptyAcceptedProtocols);
+    }
     let mut deduped = Vec::with_capacity(protocols.len());
     for protocol in protocols {
-      assert!(!protocol.is_empty(), "accepted protocol name must not be empty");
+      if protocol.is_empty() {
+        return Err(TcpBindConfigError::BlankAcceptedProtocol);
+      }
       if !deduped.contains(&protocol) {
         deduped.push(protocol);
       }
     }
     self.accepted_protocols = deduped;
-    self
+    Ok(self)
   }
 
   /// Returns the configured accepted 4-byte `tcp-magic` prefixes in configuration order.

@@ -23,7 +23,7 @@ use std::thread;
 use std::time::Duration;
 
 use fraktor_remote_adaptor_std::{
-  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
+  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpBindConfigError, TcpTransportError},
   RecordingFlightRecorder, StdRemoteClock, TracingFlightRecorder,
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTransportPort};
@@ -145,7 +145,7 @@ fn replay_seg(run: &str, seg: &[Value]) -> Result<(), Divergence> {
     .iter()
     .map(|v| <[u8; 4]>::try_from(v.as_str().expect("m").as_bytes()).expect("4b"))
     .collect();
-  let cfg = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(magics);
+  let cfg = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(magics).expect("accepted magics");
   let (chunks, cancelled) = wire_chunks(seg);
   let (res, frames) = run_loopback(&cfg, chunks, cancelled);
   let action = last["action"].as_str().expect("action").to_owned();
@@ -280,9 +280,10 @@ fn adaptor_edge_cases_and_reentrancy() {
 }
 
 #[test]
-#[should_panic(expected = "accepted tcp-magic list must not be empty")]
-fn empty_accepted_magic_panics() {
-  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(Vec::new()));
+fn refuse_an_empty_list_of_accepted_magics() {
+  let refused = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(Vec::new());
+  assert!(matches!(refused, Err(TcpBindConfigError::EmptyAcceptedMagic)), "{refused:?}");
+  assert_eq!(TcpBindConfigError::EmptyAcceptedMagic.to_string(), "accepted tcp-magic list must not be empty");
 }
 
 #[test]
@@ -290,18 +291,70 @@ fn tcp_bind_config_defaults_and_deduplicates_accepted_protocols() {
   let default_cfg = TcpBindConfig::new("127.0.0.1", 0);
   assert_eq!(default_cfg.accepted_protocols(), &["fraktor".to_owned()]);
 
-  let custom = default_cfg.with_accepted_protocols(vec!["pekko".to_owned(), "fraktor".to_owned(), "pekko".to_owned()]);
+  let custom = default_cfg
+    .with_accepted_protocols(vec!["pekko".to_owned(), "fraktor".to_owned(), "pekko".to_owned()])
+    .expect("accepted protocols");
   assert_eq!(custom.accepted_protocols(), &["pekko".to_owned(), "fraktor".to_owned()]);
 }
 
 #[test]
-#[should_panic(expected = "accepted protocol list must not be empty")]
-fn empty_accepted_protocols_panics() {
-  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(Vec::new()));
+fn refuse_an_empty_list_of_accepted_protocols() {
+  let refused = TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(Vec::new());
+  assert!(matches!(refused, Err(TcpBindConfigError::EmptyAcceptedProtocols)), "{refused:?}");
+  assert_eq!(TcpBindConfigError::EmptyAcceptedProtocols.to_string(), "accepted protocol list must not be empty");
 }
 
 #[test]
-#[should_panic(expected = "accepted protocol name must not be empty")]
-fn blank_accepted_protocol_name_panics() {
-  drop(TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(vec![String::new()]));
+fn refuse_a_blank_accepted_protocol_name() {
+  for names in [vec![""], vec!["", "pekko"], vec!["pekko", ""], vec!["pekko", "", "fraktor"]] {
+    let names = names.into_iter().map(str::to_owned).collect();
+    let refused = TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(names);
+    assert!(matches!(refused, Err(TcpBindConfigError::BlankAcceptedProtocol)), "{refused:?}");
+  }
+  assert_eq!(TcpBindConfigError::BlankAcceptedProtocol.to_string(), "accepted protocol name must not be empty");
+}
+
+/// Every list of up to three names out of a blank name and two known names.
+#[test]
+fn every_short_list_of_accepted_protocols_is_kept_in_order_or_refused() {
+  let mut lists: Vec<Vec<String>> = vec![Vec::new()];
+  let mut from = 0;
+  for _ in 0..3 {
+    let until = lists.len();
+    for index in from..until {
+      for name in ["", "pekko", "fraktor"] {
+        lists.push([lists[index].clone(), vec![name.to_owned()]].concat());
+      }
+    }
+    from = until;
+  }
+  assert_eq!(lists.len(), 1 + 3 + 9 + 27);
+  for names in lists {
+    let config = TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(names.clone());
+    if names.is_empty() {
+      assert_eq!(config, Err(TcpBindConfigError::EmptyAcceptedProtocols));
+    } else if names.iter().any(String::is_empty) {
+      assert_eq!(config, Err(TcpBindConfigError::BlankAcceptedProtocol), "{names:?}");
+    } else {
+      let mut expected: Vec<String> = ["pekko", "fraktor"].map(str::to_owned).into();
+      expected.retain(|name| names.contains(name));
+      expected.sort_by_key(|name| names.iter().position(|given| given == name));
+      assert_eq!(config.expect("known names").accepted_protocols(), expected, "{names:?}");
+    }
+  }
+}
+
+/// Every list of up to two magics.
+#[test]
+fn every_short_list_of_accepted_magics_is_kept_or_refused() {
+  let (pekk, akka) = (*b"PEKK", *b"AKKA");
+  for magics in [vec![], vec![pekk], vec![akka], vec![pekk, pekk], vec![pekk, akka], vec![akka, pekk], vec![akka, akka]]
+  {
+    let config = TcpBindConfig::new("127.0.0.1", 0).with_accepted_magic(magics.clone());
+    if magics.is_empty() {
+      assert_eq!(config, Err(TcpBindConfigError::EmptyAcceptedMagic));
+    } else {
+      assert_eq!(config.expect("magics").accepted_magic(), magics);
+    }
+  }
 }

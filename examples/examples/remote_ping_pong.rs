@@ -358,7 +358,7 @@ fn connect_pair(
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
   let settings = ArterySettings::default();
-  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &settings);
+  let config = StdRemoteBundle::bind_config("127.0.0.1", 0, &settings).map_err(io::Error::other)?;
 
   let bound_a = RemoteNode::bind("node-a", &config)?;
   let bound_b = RemoteNode::bind("node-b", &config)?;

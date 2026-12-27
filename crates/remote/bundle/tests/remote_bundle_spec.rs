@@ -54,7 +54,12 @@ fn dilated(base: Duration) -> Duration {
 
 #[test]
 fn std_remote_bundle_wires_settings_and_real_loopback_socket() {
-  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]));
+  let cfg = StdRemoteBundle::bind_config(
+    "127.0.0.1",
+    0,
+    &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]).expect("valid magics"),
+  )
+  .expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener = StdRemoteBundle::bind(&cfg, &rec).expect("bind");
   let addr = listener.local_addr();
@@ -83,7 +88,12 @@ async fn tokio_remote_bundle_wires_settings_and_real_loopback_socket() {
   use fraktor_remote::TokioRemoteBundle;
   use fraktor_remote_adaptor_tokio::TokioTransportError;
   use tokio::time::timeout;
-  let cfg = TokioRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]));
+  let cfg = TokioRemoteBundle::bind_config(
+    "127.0.0.1",
+    0,
+    &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]).expect("valid magics"),
+  )
+  .expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener = TokioRemoteBundle::bind(&cfg, &rec).await.expect("bind");
   let (addr, limit) = (listener.local_addr(), dilated(Duration::from_secs(5)));
@@ -162,7 +172,7 @@ fn handshake_settings() -> HandshakeSettings {
 }
 
 fn assert_std_policy_over_loopback(settings: &ArterySettings, expected_protocols: &[&str]) {
-  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, settings);
+  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, settings).expect("bind config");
   let expected_owned: Vec<String> = expected_protocols.iter().map(|s| (*s).to_owned()).collect();
   assert_eq!(cfg.accepted_protocols(), expected_owned.as_slice());
 
@@ -192,7 +202,8 @@ fn assert_std_policy_over_loopback(settings: &ArterySettings, expected_protocols
   w.join().expect("join");
 
   let local = decode_unique_address("fraktor", "local", "127.0.0.1", port, 99);
-  let mut registry: AssociationRegistry<()> = StdRemoteBundle::association_registry(local, handshake_settings(), &cfg);
+  let mut registry: AssociationRegistry<()> =
+    StdRemoteBundle::association_registry(local, handshake_settings(), &cfg).expect("known protocols");
   for (idx, (sid, frame)) in sink.0.into_iter().enumerate() {
     assert_eq!(sid, 1);
     let req = HandshakeReq::decode(&frame).expect("decode HandshakeReq");
@@ -219,11 +230,26 @@ fn encode_framed_stream(stream_id: u8, bodies: &[&[u8]]) -> Vec<u8> {
 #[test]
 fn std_remote_bundle_preserves_and_enforces_accepted_protocols() {
   assert_std_policy_over_loopback(&ArterySettings::default(), &["fraktor"]);
-  assert_std_policy_over_loopback(&ArterySettings::default().with_accept_protocol_name_strings(&["pekko"]), &["pekko"]);
   assert_std_policy_over_loopback(
-    &ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko", "fraktor"]),
+    &ArterySettings::default().with_accept_protocol_name_strings(&["pekko"]).expect("known protocols"),
+    &["pekko"],
+  );
+  assert_std_policy_over_loopback(
+    &ArterySettings::default()
+      .with_accept_protocol_name_strings(&["fraktor", "pekko", "fraktor"])
+      .expect("known protocols"),
     &["fraktor", "pekko"],
   );
+}
+
+/// The bind configuration takes any protocol name, but the kernel knows two of them.
+#[test]
+fn std_remote_bundle_refuses_a_registry_for_an_unsupported_protocol() {
+  let config = TcpBindConfig::new("127.0.0.1", 0).with_accepted_protocols(vec!["akka".to_owned()]).expect("a name");
+  let local = decode_unique_address("fraktor", "local", "127.0.0.1", 2552, 99);
+  let refused = StdRemoteBundle::association_registry::<()>(local, handshake_settings(), &config).err();
+  let refused = refused.map(|refusal| refusal.to_string());
+  assert_eq!(refused.as_deref(), Some("unsupported actor protocol name [akka]"));
 }
 
 fn send_std_and_read(
@@ -251,9 +277,10 @@ fn send_std_and_read(
 
 #[test]
 fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payload() {
-  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
-  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
-  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let dual =
+    ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]).expect("known protocols");
+  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
+  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener_a = StdRemoteBundle::bind(&cfg_a, &rec).expect("bind A");
   let listener_b = StdRemoteBundle::bind(&cfg_b, &rec).expect("bind B");
@@ -264,9 +291,9 @@ fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payloa
     UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
       .expect("alias B");
   let mut reg_a: AssociationRegistry<Vec<u8>> =
-    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a).expect("known protocols");
   let mut reg_b: AssociationRegistry<Vec<u8>> =
-    StdRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b);
+    StdRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b).expect("known protocols");
 
   let first = reg_a.send(dialed_b.clone(), b"hello-over-alias".to_vec(), 0);
   let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
@@ -304,9 +331,10 @@ fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payloa
 #[test]
 fn std_remote_bundle_reuses_established_canonical_association_for_outbound_alias() {
   let fraktor_only = ArterySettings::default();
-  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
-  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only);
-  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let dual =
+    ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]).expect("known protocols");
+  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only).expect("bind config");
+  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener_a = StdRemoteBundle::bind(&cfg_a, &rec).expect("bind A");
   let listener_b = StdRemoteBundle::bind(&cfg_b, &rec).expect("bind B");
@@ -317,9 +345,9 @@ fn std_remote_bundle_reuses_established_canonical_association_for_outbound_alias
     UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
       .expect("alias B");
   let mut reg_a: AssociationRegistry<Vec<u8>> =
-    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a).expect("known protocols");
   let mut reg_b: AssociationRegistry<Vec<u8>> =
-    StdRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b);
+    StdRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b).expect("known protocols");
 
   let first = reg_a.send(local_b.address().clone(), b"canonical-msg".to_vec(), 0);
   let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
@@ -360,7 +388,7 @@ async fn assert_tokio_policy_over_loopback(settings: &ArterySettings, expected_p
   use fraktor_remote_adaptor_tokio::TokioTransportError;
   use tokio::time::timeout;
 
-  let cfg = TokioRemoteBundle::bind_config("127.0.0.1", 0, settings);
+  let cfg = TokioRemoteBundle::bind_config("127.0.0.1", 0, settings).expect("bind config");
   let expected_owned: Vec<String> = expected_protocols.iter().map(|s| (*s).to_owned()).collect();
   assert_eq!(cfg.accepted_protocols(), expected_owned.as_slice());
 
@@ -389,7 +417,7 @@ async fn assert_tokio_policy_over_loopback(settings: &ArterySettings, expected_p
 
   let local = decode_unique_address("fraktor", "local", "127.0.0.1", port, 99);
   let mut registry: AssociationRegistry<()> =
-    TokioRemoteBundle::association_registry(local, handshake_settings(), &cfg);
+    TokioRemoteBundle::association_registry(local, handshake_settings(), &cfg).expect("known protocols");
   for (idx, (sid, frame)) in sink.0.into_iter().enumerate() {
     assert_eq!(sid, 1);
     let req = HandshakeReq::decode(&frame).expect("decode HandshakeReq");
@@ -409,15 +437,27 @@ async fn assert_tokio_policy_over_loopback(settings: &ArterySettings, expected_p
 async fn tokio_remote_bundle_preserves_and_enforces_accepted_protocols() {
   assert_tokio_policy_over_loopback(&ArterySettings::default(), &["fraktor"]).await;
   assert_tokio_policy_over_loopback(
-    &ArterySettings::default().with_accept_protocol_name_strings(&["pekko"]),
+    &ArterySettings::default().with_accept_protocol_name_strings(&["pekko"]).expect("known protocols"),
     &["pekko"],
   )
   .await;
   assert_tokio_policy_over_loopback(
-    &ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko", "fraktor"]),
+    &ArterySettings::default()
+      .with_accept_protocol_name_strings(&["fraktor", "pekko", "fraktor"])
+      .expect("known protocols"),
     &["fraktor", "pekko"],
   )
   .await;
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn tokio_remote_bundle_refuses_a_registry_for_an_unsupported_protocol() {
+  let config = TokioBindConfig::new("127.0.0.1", 0).with_accepted_protocols(vec!["akka".to_owned()]).expect("a name");
+  let local = decode_unique_address("fraktor", "local", "127.0.0.1", 2552, 99);
+  let refused = TokioRemoteBundle::association_registry::<()>(local, handshake_settings(), &config).err();
+  let refused = refused.map(|refusal| refusal.to_string());
+  assert_eq!(refused.as_deref(), Some("unsupported actor protocol name [akka]"));
 }
 
 #[cfg(feature = "tokio")]
@@ -451,9 +491,10 @@ async fn send_tokio_and_read(
 #[cfg(feature = "tokio")]
 #[tokio::test]
 async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payload() {
-  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
-  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
-  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let dual =
+    ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]).expect("known protocols");
+  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
+  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener_a = TokioRemoteBundle::bind(&cfg_a, &rec).await.expect("bind A");
   let listener_b = TokioRemoteBundle::bind(&cfg_b, &rec).await.expect("bind B");
@@ -464,9 +505,9 @@ async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_deliver
     UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
       .expect("alias B");
   let mut reg_a: AssociationRegistry<Vec<u8>> =
-    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a).expect("known protocols");
   let mut reg_b: AssociationRegistry<Vec<u8>> =
-    TokioRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b);
+    TokioRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b).expect("known protocols");
 
   let first = reg_a.send(dialed_b.clone(), b"tokio-hello-alias".to_vec(), 0);
   let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
@@ -505,9 +546,10 @@ async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_deliver
 #[tokio::test]
 async fn tokio_remote_bundle_reuses_established_canonical_association_for_outbound_alias() {
   let fraktor_only = ArterySettings::default();
-  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
-  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only);
-  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let dual =
+    ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]).expect("known protocols");
+  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &fraktor_only).expect("bind config");
+  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual).expect("bind config");
   let rec = RecordingFlightRecorder::new();
   let listener_a = TokioRemoteBundle::bind(&cfg_a, &rec).await.expect("bind A");
   let listener_b = TokioRemoteBundle::bind(&cfg_b, &rec).await.expect("bind B");
@@ -518,9 +560,9 @@ async fn tokio_remote_bundle_reuses_established_canonical_association_for_outbou
     UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
       .expect("alias B");
   let mut reg_a: AssociationRegistry<Vec<u8>> =
-    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a).expect("known protocols");
   let mut reg_b: AssociationRegistry<Vec<u8>> =
-    TokioRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b);
+    TokioRemoteBundle::association_registry(local_b.clone(), handshake_settings(), &cfg_b).expect("known protocols");
 
   let first = reg_a.send(local_b.address().clone(), b"tokio-canonical-msg".to_vec(), 0);
   let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);

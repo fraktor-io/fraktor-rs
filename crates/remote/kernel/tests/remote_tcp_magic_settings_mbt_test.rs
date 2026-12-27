@@ -26,8 +26,6 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use std::panic::catch_unwind;
-
 use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -45,7 +43,7 @@ fn unit(tag: &str) -> Value {
 
 fn build(settings: &[String]) -> Value {
   let values: Vec<&str> = settings.iter().map(String::as_str).collect();
-  match catch_unwind(|| ArterySettings::from_tcp_magic_strings(&values)) {
+  match ArterySettings::from_tcp_magic_strings(&values) {
     | Ok(settings) => {
       let advanced = settings.advanced();
       let magics: Vec<String> = advanced
@@ -56,11 +54,8 @@ fn build(settings: &[String]) -> Value {
       assert_eq!(advanced.tcp_magic(), advanced.tcp_magic_values()[0], "the outbound magic is the first accepted one");
       json!({ "tag": "Accepted", "value": magics })
     },
-    | Err(payload) => {
-      let message = payload
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_else(|| (*payload.downcast_ref::<&str>().expect("the rejection is a panic message")).to_string());
+    | Err(refusal) => {
+      let message = refusal.to_string();
       if message == "tcp-magic must not be empty" {
         return unit("EmptyRejected");
       }

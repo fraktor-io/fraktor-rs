@@ -58,8 +58,8 @@ struct Asked {
 pub(crate) fn stacks() -> [Stack; 2] {
   let settings = tls_settings();
   [
-    Stack::Std(StdRemoteBundle::bind_config("127.0.0.1", 0, &settings)),
-    Stack::Tokio(TokioRemoteBundle::bind_config("127.0.0.1", 0, &settings)),
+    Stack::Std(StdRemoteBundle::bind_config("127.0.0.1", 0, &settings).expect("bind config")),
+    Stack::Tokio(TokioRemoteBundle::bind_config("127.0.0.1", 0, &settings).expect("bind config")),
   ]
 }
 

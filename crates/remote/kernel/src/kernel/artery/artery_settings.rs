@@ -46,6 +46,9 @@ pub use hostname_setting::HostnameSetting;
 pub use invalid_artery_setting::InvalidArterySetting;
 pub use tcp_values::TcpValues;
 
+/// The text of the refusal of an empty `accept-protocol-names`.
+const EMPTY_ACCEPT_PROTOCOL_NAMES: &str = "accept-protocol-names must not be empty";
+
 /// Validated settings for the Artery transport (`ArterySettings`).
 ///
 /// Defaults to [`ActorProtocol::Fraktor`] (`"fraktor"`) for both the local protocol
@@ -102,12 +105,11 @@ impl ArterySettings {
   /// Constructs `ArterySettings` with the given `pekko.remote.artery.advanced.tcp-magic` values
   /// and the default [`ActorProtocol::Fraktor`] protocol settings.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics on the invalid values rejected by [`AdvancedSettings::from_tcp_magic_strings`].
-  #[must_use]
-  pub fn from_tcp_magic_strings(values: &[&str]) -> Self {
-    Self::new(AdvancedSettings::from_tcp_magic_strings(values))
+  /// Returns the refusal of [`AdvancedSettings::from_tcp_magic_strings`].
+  pub fn from_tcp_magic_strings(values: &[&str]) -> Result<Self, InvalidArterySetting> {
+    AdvancedSettings::from_tcp_magic_strings(values).map(Self::new)
   }
 
   /// Overrides the local actor system protocol scheme (`fraktor://` by default).
@@ -126,12 +128,13 @@ impl ArterySettings {
   /// Overrides the accepted inbound protocol names (`accept-protocol-names`), preserving
   /// configuration order while dropping duplicate entries.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `protocols` is empty.
-  #[must_use]
-  pub fn with_accept_protocol_names(mut self, protocols: &[ActorProtocol]) -> Self {
-    assert!(!protocols.is_empty(), "accept-protocol-names must not be empty");
+  /// Returns an error when `protocols` is empty (`RemoteSettings.scala:219-222`).
+  pub fn with_accept_protocol_names(mut self, protocols: &[ActorProtocol]) -> Result<Self, InvalidArterySetting> {
+    if protocols.is_empty() {
+      return Err(InvalidArterySetting::new(EMPTY_ACCEPT_PROTOCOL_NAMES));
+    }
     let mut stored = [ActorProtocol::Fraktor; 2];
     let mut len = 0;
     for &candidate in protocols {
@@ -142,26 +145,28 @@ impl ArterySettings {
     }
     self.accept_protocol_names = stored;
     self.accept_protocol_len = len;
-    self
+    Ok(self)
   }
 
   /// Overrides the accepted inbound protocol names (`accept-protocol-names`) from string
   /// protocol names (`"fraktor"` or `"pekko"`), preserving configuration order while dropping
   /// duplicate entries.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `protocols` is empty or contains an unsupported protocol name.
-  #[must_use]
-  pub fn with_accept_protocol_name_strings(mut self, protocols: &[&str]) -> Self {
-    assert!(!protocols.is_empty(), "accept-protocol-names must not be empty");
+  /// Returns an error when `protocols` is empty or contains an unsupported protocol name
+  /// (`RemoteSettings.scala:219-227`).
+  pub fn with_accept_protocol_name_strings(mut self, protocols: &[&str]) -> Result<Self, InvalidArterySetting> {
+    if protocols.is_empty() {
+      return Err(InvalidArterySetting::new(EMPTY_ACCEPT_PROTOCOL_NAMES));
+    }
     let mut stored = [ActorProtocol::Fraktor; 2];
     let mut len = 0;
     for &raw in protocols {
       let candidate = match raw {
         | "fraktor" => ActorProtocol::Fraktor,
         | "pekko" => ActorProtocol::Pekko,
-        | other => panic!("unsupported actor protocol name [{other}]"),
+        | other => return Err(InvalidArterySetting::unsupported_protocol(other)),
       };
       if !stored[..len].contains(&candidate) {
         stored[len] = candidate;
@@ -170,7 +175,7 @@ impl ArterySettings {
     }
     self.accept_protocol_names = stored;
     self.accept_protocol_len = len;
-    self
+    Ok(self)
   }
 
   /// Turns the compression of actor references and manifests off (`ArterySettings.scala:41-45`).

@@ -405,7 +405,7 @@ fn selection_envelope_round_trip_and_lane_routing_are_deterministic() {
 #[test]
 fn selection_envelope_resolves_and_delivers_between_two_artery_tcp_nodes() {
   let timeout = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default());
+  let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::default()).expect("bind config");
   let (rec_c, rec_s) = (RecordingFlightRecorder::new(), RecordingFlightRecorder::new());
   let listener_c = StdRemoteBundle::bind(&cfg, &rec_c).expect("bind client");
   let listener_s = StdRemoteBundle::bind(&cfg, &rec_s).expect("bind server");
