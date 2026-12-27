@@ -23,11 +23,12 @@
 //! own thread, which sleeps until the replay lets it take a turn, and the clock
 //! stands until the model advances it.
 //!
-//! Booking a look wakes the scheduler's thread, after the task is on its queue
-//! and before the executor keeps the task. The wake signal belongs to the
-//! platform, so the replay holds the booking thread there without a hook in the
-//! production code. The replay cannot hold a thread between the executor's lock
-//! and the queue; `quint verify` covers those orders.
+//! Booking a look asks the boundary for the signal of a caller that waits, after
+//! the task is on the queue of the scheduler and before the executor keeps the
+//! task. The boundary belongs to the platform, so the replay holds the booking
+//! thread there without a hook in the production code. The replay cannot hold a
+//! thread between the executor's lock and the queue; `quint verify` covers those
+//! orders.
 //!
 //! The states are compared where the model is settled: the messages sent to
 //! each actor, and the threads held in a booking.
@@ -91,8 +92,8 @@ thread_local! {
 pub(super) struct StageState {
   /// The replay is over: nothing is held any more.
   open: bool,
-  /// The signal the scheduler's thread sleeps on, once it has slept.
-  scheduler_signal: Option<u64>,
+  /// The scheduler's thread has slept.
+  scheduler_has_slept: bool,
   pub(super) asleep: bool,
   /// The scheduler's thread may take one turn.
   turn: bool,
@@ -118,7 +119,6 @@ pub(super) struct StageState {
 pub(super) struct Stage {
   state: Mutex<StageState>,
   changed: Condvar,
-  signals: AtomicU64,
 }
 
 impl Stage {
@@ -217,38 +217,39 @@ impl Stage {
     }
   }
 
-  fn wait_for(&self, thread: usize) {
-    self.wait_until("the run ends", |state| !state.running.contains(&thread) || state.booking.contains(&thread));
-  }
-}
-
-struct StageSignal {
-  id: u64,
-  stage: StdArc<Stage>,
-}
-
-impl WakeSignal for StageSignal {
   /// Holds the thread that books a look until the replay releases it.
-  fn notify(&self) {
+  fn hold_booking(&self) {
     let Some(thread) = THREAD.get() else {
       return;
     };
-    let held = self.stage.with(|state| {
-      let holds = !state.open && state.scheduler_signal == Some(self.id) && state.held_back.contains(&thread);
+    let held = self.with(|state| {
+      let holds = !state.open && state.scheduler_has_slept && state.held_back.contains(&thread);
       if holds {
         state.booking.insert(thread);
       }
       holds
     });
     if held {
-      self.stage.wait_until("the replay releases the booking", |state| state.open || !state.booking.contains(&thread));
+      self.wait_until("the replay releases the booking", |state| state.open || !state.booking.contains(&thread));
     }
   }
 
+  fn wait_for(&self, thread: usize) {
+    self.wait_until("the run ends", |state| !state.running.contains(&thread) || state.booking.contains(&thread));
+  }
+}
+
+/// The signal of a thread that waits. Only the replay ends the sleep of the
+/// scheduler's thread.
+struct StageSignal(StdArc<Stage>);
+
+impl WakeSignal for StageSignal {
+  fn notify(&self) {}
+
   fn wait(&self, max: Duration) -> bool {
     let sleeps = THREAD.get() == Some(SCHEDULER)
-      && self.stage.with(|state| {
-        state.scheduler_signal = Some(self.id);
+      && self.0.with(|state| {
+        state.scheduler_has_slept = true;
         state.asleep = !state.open;
         state.asleep
       });
@@ -256,8 +257,8 @@ impl WakeSignal for StageSignal {
       thread::sleep(max.min(dilated(Duration::from_millis(1))));
       return true;
     }
-    self.stage.wait_until("the scheduler's thread may run", |state| state.open || state.turn);
-    self.stage.with(|state| state.turn = false);
+    self.0.wait_until("the scheduler's thread may run", |state| state.open || state.turn);
+    self.0.with(|state| state.turn = false);
     true
   }
 }
@@ -266,8 +267,7 @@ struct StageSignals(StdArc<Stage>);
 
 impl WakeSignalFactory for StageSignals {
   fn new_signal(&self) -> Box<dyn WakeSignal> {
-    let id = self.0.signals.fetch_add(1, Ordering::SeqCst);
-    Box::new(StageSignal { id, stage: StdArc::clone(&self.0) })
+    Box::new(StageSignal(StdArc::clone(&self.0)))
   }
 }
 
@@ -313,6 +313,13 @@ impl ShardBoundary for StageBoundary {
 
   fn has_pending(&self) -> bool {
     self.mailbox.has_pending()
+  }
+
+  /// The scheduler asks for this signal in every scheduling call, once the task is
+  /// on its queue.
+  fn wake_signal(&self) -> Option<Arc<dyn WakeSignal>> {
+    self.stage.hold_booking();
+    None
   }
 
   fn close(&self) {
