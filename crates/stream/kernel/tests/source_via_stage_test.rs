@@ -388,7 +388,8 @@ fn resumes_a_pending_map_async_on_wake() {
         Poll::Ready(Ok(value + 1))
       }
     }))
-  });
+  })
+  .unwrap();
   let (recorder, signals) = Recorder::new(i64::MAX);
   Source::single(1).via_stage(stage).run_with(&Sink::from_subscriber(recorder), &mat).expect("materialized");
   wait_until(&mut system, || wake.lock().expect("slot").is_some());

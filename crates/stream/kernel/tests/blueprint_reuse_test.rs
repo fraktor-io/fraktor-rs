@@ -495,7 +495,8 @@ fn map_async_and_unordered_inherit_supervision_attribute_via_typed_flow() {
           Ok(async move { Ok(x) })
         }
       },
-    );
+    )
+    .unwrap();
   let mut b = GraphDsl::new();
   let src = b.add(CountingSource { items: vec![1, 2, 3], mat_counter: Arc::new(AtomicUsize::new(0)) });
   let flow = b.add_with_attributes(
@@ -518,7 +519,8 @@ fn map_async_and_unordered_inherit_supervision_attribute_via_typed_flow() {
     } else {
       Ok(async move { Ok(x) })
     }
-  });
+  })
+  .unwrap();
   let mut b2 = GraphDsl::new();
   let src2 = b2.add(CountingSource { items: vec![1, 2, 3], mat_counter: Arc::new(AtomicUsize::new(0)) });
   let flow2 = b2.add_with_attributes(

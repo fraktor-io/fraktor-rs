@@ -24,10 +24,10 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_port::execution_host;
-use fraktor_stream_kernel_domain::port::PortProtocolError;
+use fraktor_stream_kernel_domain::{async_slots::MapAsyncParallelismError, port::PortProtocolError};
 
 use super::MessageStreamError;
-use crate::kernel::sync::Arc;
+use crate::kernel::{io::IllegalArgumentError, sync::Arc};
 use core::error;
 
 /// Cloneable, island-crossing stream failure wrapping `core::error::Error + Send + Sync + 'static`.
@@ -158,6 +158,17 @@ impl StreamError {
   pub fn simple_type_name(&self) -> &'static str {
     let base = self.type_name.split('<').next().unwrap_or(self.type_name);
     base.rsplit("::").next().unwrap_or(base)
+  }
+}
+
+impl From<MapAsyncParallelismError> for StreamError {
+  /// The failed `require(parallelism >= 1, "parallelism must be at least 1")` (`Ops.scala:1357`).
+  fn from(error: MapAsyncParallelismError) -> Self {
+    match error {
+      | MapAsyncParallelismError::MustBeAtLeastOne => {
+        Self::from_error(IllegalArgumentError::requirement_failed("parallelism must be at least 1"))
+      },
+    }
   }
 }
 

@@ -289,11 +289,14 @@ impl<In, Out> Clone for MapAsyncUnorderedStage<In, Out> {
 impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
   /// Creates the reusable stage of `f` with `parallelism`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `parallelism < 1` (`require(parallelism >= 1, "parallelism must be at least 1")`).
-  #[must_use]
-  pub fn new<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self
+  /// Returns [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) when `parallelism < 1`
+  /// (`Ops.scala:1505`).
+  pub fn new<Fut>(
+    parallelism: i32,
+    f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static,
+  ) -> Result<Self, StreamError>
   where
     Fut: Future<Output = Result<Out, StreamError>> + Send + 'static,
   {
@@ -305,25 +308,26 @@ impl<In: Send + 'static, Out: Send + 'static> MapAsyncUnorderedStage<In, Out> {
   /// `None` stands for Pekko's `null` element: the stage drops it and goes on, as the original
   /// does for a future completed with `null`.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics when `parallelism < 1` (`require(parallelism >= 1, "parallelism must be at least 1")`).
-  #[must_use]
-  pub fn new_optional<Fut>(parallelism: i32, f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self
+  /// Returns [`IllegalArgumentError`](crate::kernel::io::IllegalArgumentError) when `parallelism < 1`
+  /// (`Ops.scala:1505`).
+  pub fn new_optional<Fut>(
+    parallelism: i32,
+    f: impl Fn(In) -> Result<Fut, StreamError> + Send + Sync + 'static,
+  ) -> Result<Self, StreamError>
   where
     Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static,
   {
-    let Ok(parallelism) = MapAsyncParallelism::validate(parallelism) else {
-      panic!("parallelism must be at least 1");
-    };
+    let parallelism = MapAsyncParallelism::validate(parallelism)?;
     let boxed: BoxedMapAsyncFn<In, Out> =
       Box::new(move |element| call_user(|| f(element)).map(|future| Box::pin(future) as StageFuture<Option<Out>>));
-    Self {
+    Ok(Self {
       parallelism,
       f: Arc::from(boxed),
       decider: SupervisionDecider::stopping(),
       failure_log: FailureLog::new("MapAsyncUnordered"),
-    }
+    })
   }
 
   /// Sets the supervision decider (`SupervisionStrategy` attribute).

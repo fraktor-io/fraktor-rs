@@ -162,9 +162,9 @@ impl Graph {
       Ok(UserFuture { id, how, pending })
     };
     let stage = if ordered {
-      MapAsyncStage::new(PARALLELISM, f).with_supervision_decider(decider).build_stage_logic(0, 1).0
+      MapAsyncStage::new(PARALLELISM, f).unwrap().with_supervision_decider(decider).build_stage_logic(0, 1).0
     } else {
-      MapAsyncUnorderedStage::new(PARALLELISM, f).with_supervision_decider(decider).build_stage_logic(0, 1).0
+      MapAsyncUnorderedStage::new(PARALLELISM, f).unwrap().with_supervision_decider(decider).build_stage_logic(0, 1).0
     };
     let mut source = StageLogic::new(vec![], vec![0]);
     source.set_out_handler(0, Box::new(Upstream(seen.clone())));

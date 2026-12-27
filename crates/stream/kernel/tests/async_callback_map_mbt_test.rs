@@ -288,7 +288,7 @@ impl MapHarness {
     };
     let (map_logic, status) = match op_mode {
       | UNORDERED => {
-        let stage = MapAsyncUnorderedStage::new(2, f).with_supervision_decider(decider);
+        let stage = MapAsyncUnorderedStage::new(2, f).unwrap().with_supervision_decider(decider);
         let (logic, status) = stage.build_stage_logic(0, 1);
         (logic, Status::Unordered(status))
       },
@@ -297,7 +297,7 @@ impl MapHarness {
         (stage.build_stage_logic(0, 1), Status::Scan)
       },
       | _ => {
-        let stage = MapAsyncStage::new(2, f).with_supervision_decider(decider);
+        let stage = MapAsyncStage::new(2, f).unwrap().with_supervision_decider(decider);
         let (logic, status) = stage.build_stage_logic(0, 1);
         (logic, Status::Ordered(status))
       },

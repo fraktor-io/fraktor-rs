@@ -632,7 +632,8 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
   let resume = Attributes::supervision_strategy(SupervisionDecider::resuming());
 
-  let map_async = MapAsyncStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("ma-boom")))));
+  let map_async =
+    MapAsyncStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("ma-boom"))))).unwrap();
   Source::single(1)
     .via_stage(map_async)
     .with_attributes(resume.clone())
@@ -640,7 +641,7 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
     .expect("materialized");
 
   let map_async_unordered =
-    MapAsyncUnorderedStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("mau-boom")))));
+    MapAsyncUnorderedStage::new(1, |_: i32| Ok(ready(Err::<i32, _>(StreamError::from_message("mau-boom"))))).unwrap();
   Source::single(1)
     .via_stage(map_async_unordered)
     .with_attributes(resume.clone())
@@ -652,7 +653,8 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
     PartitionOrder::Ordered,
     |v: &i32| Ok(*v),
     |_: i32, _: i32| Ok(ready(Err::<Option<i32>, _>(StreamError::from_message("map-boom")))),
-  );
+  )
+  .unwrap();
   Source::single(1)
     .via_stage(map_async_partitioned)
     .with_attributes(resume)

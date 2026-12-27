@@ -64,7 +64,7 @@ where
 {
   move |chain| {
     chain.via(move |_id, i, o, _registry: &StageTimerRegistry| {
-      MapAsyncUnorderedStage::new(parallelism, f).with_supervision_decider(decider).build_stage_logic(i, o).0
+      MapAsyncUnorderedStage::new(parallelism, f).unwrap().with_supervision_decider(decider).build_stage_logic(i, o).0
     })
   }
 }
@@ -80,7 +80,7 @@ where
 {
   move |chain| {
     chain.via(move |_id, i, o, _registry: &StageTimerRegistry| {
-      MapAsyncUnorderedStage::new_optional(parallelism, f).build_stage_logic(i, o).0
+      MapAsyncUnorderedStage::new_optional(parallelism, f).unwrap().build_stage_logic(i, o).0
     })
   }
 }

@@ -57,7 +57,8 @@ fn replay(steps: &[Step]) -> Option<(String, Vec<usize>, Vec<usize>)> {
       log.lock().unwrap().push(i);
       Ok(work[i - 1].future())
     },
-  );
+  )
+  .unwrap();
   let mut probe = AsyncTimeProbe::<usize, usize>::manual(|chain| {
     chain.via(|_, i, o, _| {
       let env = MaterializationEnv::empty();

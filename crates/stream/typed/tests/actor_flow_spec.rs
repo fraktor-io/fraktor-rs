@@ -35,7 +35,9 @@ use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  error::StreamError,
   graph_ops::{GraphDsl, GraphFlow},
+  io::IllegalArgumentError,
   operators::MapErrorStage,
   stage::MaterializationEnv,
   stage_actor::StreamSupervisor,
@@ -259,4 +261,23 @@ fn unwrap_status_error() {
 #[test]
 fn unwrap_status_error_with_context() {
   assert_eq!(ERROR.contextual.as_ref().unwrap_err(), "error!!!hello");
+}
+
+#[test]
+fn reject_parallelism_below_one() {
+  fn assert_rejected<F>(built: Result<F, StreamError>) {
+    let error = built.map(drop).unwrap_err();
+    let cause = error.downcast_ref::<IllegalArgumentError>().expect("an IllegalArgumentError was expected");
+    assert_eq!(cause.to_string(), "requirement failed: parallelism must be at least 1");
+  }
+  let mut kit = ActorTestKit::new("ActorFlowParallelism");
+  let target = kit.spawn(Behaviors::ignore::<Asking>());
+  let status = kit.spawn(Behaviors::ignore::<StatusAsk>());
+  for parallelism in [0, -1, i32::MIN] {
+    assert_rejected(ActorFlow::ask(parallelism, &target, timeout(), Asking));
+    assert_rejected(ActorFlow::ask_with_context::<_, _, _, i64>(parallelism, &target, timeout(), Asking));
+    assert_rejected(ActorFlow::ask_with_status(parallelism, &status, timeout(), StatusAsk));
+    assert_rejected(ActorFlow::ask_with_status_and_context::<_, _, _, i64>(parallelism, &status, timeout(), StatusAsk));
+  }
+  kit.shutdown_test_kit();
 }
