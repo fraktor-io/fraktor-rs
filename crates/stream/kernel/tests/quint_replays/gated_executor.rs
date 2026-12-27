@@ -18,7 +18,8 @@
 
 use std::{
   mem,
-  sync::{Arc, Mutex},
+  sync::{Arc, Condvar, Mutex},
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -33,19 +34,54 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
+use crate::test_time::TestTime;
+
 type HeldRun = (Arc<dyn DispatcherExecutor>, Runnable);
 
 #[derive(Default)]
-struct Gate {
+struct GateState {
   closed: bool,
   held: Vec<HeldRun>,
+  passed: usize,
+}
+
+#[derive(Default)]
+struct Gate {
+  state: Mutex<GateState>,
+  run_ended: Condvar,
+}
+
+impl Gate {
+  /// Counts `run` among those that passed the gate, until it has ended or was dropped.
+  fn let_through(self: &Arc<Self>, state: &mut GateState, run: Runnable) -> Runnable {
+    state.passed += 1;
+    let affinity_key = run.affinity_key();
+    let passed = PassedRun(Arc::clone(self));
+    let counted = Runnable::new(move || {
+      let _passed = passed;
+      run.run();
+    });
+    match affinity_key {
+      | Some(key) => counted.with_affinity_key(key),
+      | None => counted,
+    }
+  }
+}
+
+struct PassedRun(Arc<Gate>);
+
+impl Drop for PassedRun {
+  fn drop(&mut self) {
+    self.0.state.lock().unwrap().passed -= 1;
+    self.0.run_ended.notify_all();
+  }
 }
 
 /// Runs work on the threads of the platform's internal dispatcher, except while it is held.
 #[derive(Clone)]
 pub(crate) struct GatedExecutor {
   threads: Arc<dyn DispatcherExecutorFactory>,
-  gate: Arc<Mutex<Gate>>,
+  gate: Arc<Gate>,
 }
 
 impl GatedExecutor {
@@ -76,17 +112,26 @@ impl GatedExecutor {
       .with_setup(LoggersSetup::default().with_loggers(vec![LoggerSpec::standard_out_logger()]))
   }
 
-  /// Keeps every run that comes from now on, until [`release`](Self::release).
+  /// Keeps every run that comes from now on, until [`release`](Self::release), and waits for the
+  /// end of those that came before. An actor answers from inside its run, and the same run takes the
+  /// next message as well (`Mailbox.scala:277-294`), so a run that is left over would pass the gate.
   pub(crate) fn hold(&self) {
-    self.gate.lock().unwrap().closed = true;
+    let mut state = self.gate.state.lock().unwrap();
+    state.closed = true;
+    let limit = TestTime::dilated(Duration::from_secs(10));
+    let (state, waited) = self.gate.run_ended.wait_timeout_while(state, limit, |state| state.passed > 0).unwrap();
+    let passed = state.passed;
+    drop(state);
+    assert!(!waited.timed_out(), "{passed} runs that came before the hold have not ended");
   }
 
   /// Hands the runs that were kept to the threads, and every later one at once.
   pub(crate) fn release(&self) {
-    let held = {
-      let mut gate = self.gate.lock().unwrap();
-      gate.closed = false;
-      mem::take(&mut gate.held)
+    let held: Vec<HeldRun> = {
+      let mut state = self.gate.state.lock().unwrap();
+      state.closed = false;
+      let held = mem::take(&mut state.held);
+      held.into_iter().map(|(threads, run)| (threads, self.gate.let_through(&mut state, run))).collect()
     };
     for (threads, run) in held {
       threads.execute(run).expect("the threads take a run that was held");
@@ -110,18 +155,19 @@ impl DispatcherExecutorFactory for GatedExecutor {
 
 struct GatedThreads {
   threads: Arc<dyn DispatcherExecutor>,
-  gate: Arc<Mutex<Gate>>,
+  gate: Arc<Gate>,
 }
 
 impl DispatcherExecutor for GatedThreads {
   fn execute(&self, run: Runnable) -> Result<(), ExecutionFailure> {
-    {
-      let mut gate = self.gate.lock().unwrap();
-      if gate.closed {
-        gate.held.push((Arc::clone(&self.threads), run));
+    let run = {
+      let mut state = self.gate.state.lock().unwrap();
+      if state.closed {
+        state.held.push((Arc::clone(&self.threads), run));
         return Ok(());
       }
-    }
+      self.gate.let_through(&mut state, run)
+    };
     self.threads.execute(run)
   }
 
