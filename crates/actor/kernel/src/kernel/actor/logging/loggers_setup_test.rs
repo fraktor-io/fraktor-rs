@@ -527,7 +527,7 @@ fn mixed_dispatcher_startup_drives_caller_driven_work_while_waiting_for_logger()
 #[test]
 fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
   use alloc::boxed::Box;
-  use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+  use fraktor_actor_port::{ExecutionFailure, WakeSignal, WakeSignalFactory};
   use std::thread;
 
   use crate::kernel::actor::scheduler::TaskExecutor;
@@ -544,7 +544,7 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
 
   struct ThreadPerTaskContext(Arc<StartupIdle>);
   impl TaskExecutor for ThreadPerTaskContext {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       let idle = Arc::clone(&self.0);
       thread::spawn(move || {
         // The startup thread finds its manual queue empty before `/system`
@@ -552,6 +552,7 @@ fn mixed_default_pool_and_by_hand_logger_starts_cleanly() {
         idle.wait_for_the_next();
         task();
       });
+      Ok(())
     }
   }
 

@@ -1239,8 +1239,9 @@ fn coordinated_shutdown_waker_completes_without_manual_drive_with_async_bootstra
   struct SpawnTaskExecutor;
 
   impl TaskExecutor for SpawnTaskExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       thread::spawn(task);
+      Ok(())
     }
   }
 

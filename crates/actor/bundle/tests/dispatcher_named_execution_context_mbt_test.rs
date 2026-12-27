@@ -195,7 +195,7 @@ impl Scheduler for HeldScheduler {
     if delay == SHUTDOWN_TIMEOUT {
       self.0.change(|work| work.timers.push((task, executor)));
     } else if delay.is_zero() {
-      executor.execute(Box::new(move || task.run()));
+      executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     }
     Ok(Arc::new(NeverCancelled))
   }
@@ -298,10 +298,12 @@ fn target_of(system: &ActorSystem, id: &str) -> Result<Target> {
     | Err(error) => return Err(io::Error::other(error.to_string()).into()),
   };
   let (place, places) = channel();
-  context.execute(Box::new(move || {
-    let current = thread::current();
-    place.send((current.id(), current.name().unwrap_or_default().to_owned())).expect("the walk waits");
-  }));
+  context
+    .execute(Box::new(move || {
+      let current = thread::current();
+      place.send((current.id(), current.name().unwrap_or_default().to_owned())).expect("the walk waits");
+    }))
+    .expect("the executor takes the task");
   let (thread, name) = places.recv_timeout(limit())?;
   if thread == thread::current().id() {
     return Ok(Target::CallingThread);
@@ -367,11 +369,13 @@ impl World {
   fn submit(&mut self) -> Result {
     let dispatcher = self.held.as_ref().ok_or_else(|| io::Error::other("nobody has the dispatcher"))?;
     let ((start, started), (end, ended)) = (channel(), channel::<()>());
-    dispatcher.execute(Box::new(move || {
-      start.send(()).expect("the walk waits");
-      // An error says that the walk is over, which lets the task end, too.
-      ended.recv().ok();
-    }));
+    dispatcher
+      .execute(Box::new(move || {
+        start.send(()).expect("the walk waits");
+        // An error says that the walk is over, which lets the task end, too.
+        ended.recv().ok();
+      }))
+      .expect("the executor takes the task");
     self.handed = Some(Handed { started, end });
     Ok(())
   }
@@ -398,7 +402,7 @@ impl World {
   fn timeout(&self) -> Result {
     let timer = self.shared.change(|work| (!work.timers.is_empty()).then(|| work.timers.remove(0)));
     let (task, executor) = timer.ok_or_else(|| io::Error::other("no shutdown waits"))?;
-    executor.execute(Box::new(move || task.run()));
+    executor.execute(Box::new(move || task.run())).expect("the executor takes the task");
     Ok(())
   }
 

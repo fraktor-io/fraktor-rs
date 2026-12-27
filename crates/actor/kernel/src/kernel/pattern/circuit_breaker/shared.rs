@@ -38,6 +38,7 @@ use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::supervision::{ActorError, IntoCallbackResult};
+use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, random_u64};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 
@@ -415,18 +416,22 @@ impl CircuitBreakerShared {
   }
 
   /// Runs `listener` on the breaker's executor, which gets the `Err` it
-  /// returns as it gets a listener's exception in Pekko. The task holds the
+  /// returns as it gets a listener's exception in Pekko. An executor that does not take
+  /// the listener reports that, too, and the other listeners still get their turn. The task holds the
   /// executor weakly: a queued task that held it would keep an executor nobody
   /// drives alive through its own queue.
   fn execute_listener(&self, listener: impl FnOnce() -> Result<(), ActorError> + Send + 'static) {
     let executor = Arc::downgrade(&self.executor);
-    self.executor.execute(Box::new(move || {
+    let handed_over = self.executor.execute(Box::new(move || {
       if let Err(error) = listener() {
         if let Some(executor) = executor.upgrade() {
           report_callback_failure(&*executor, error);
         }
       }
     }));
+    if let Err(failure) = handed_over {
+      SubmitFailure::Refused(failure).report_to(&self.executor);
+    }
   }
 }
 

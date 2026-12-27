@@ -19,7 +19,6 @@
 use alloc::boxed::Box;
 
 use super::hand_over::{offer, Offer};
-use super::panic_report::report_panic;
 use super::PendingWork;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::executor::InternalTaskExecutor;
@@ -78,7 +77,7 @@ impl Detour {
         | Offer::Taken => return,
         | Offer::Here(task) | Offer::Dropped(task) => task,
         | Offer::Refused(task, refusal) => {
-          report_panic(refusal, threads);
+          refusal.report_to(threads);
           task
         },
       },

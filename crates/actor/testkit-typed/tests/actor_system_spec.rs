@@ -231,13 +231,16 @@ fn is_able_to_run_futures() {
   let (started_tx, started_rx) = mpsc::channel();
   let (release_tx, release_rx) = mpsc::channel::<()>();
   let (sender, receiver) = mpsc::channel();
-  sys.execution_context().execute(Box::new(move || {
-    let worker_thread = thread::current().id();
-    let worker_name = thread::current().name().unwrap_or("").to_string();
-    started_tx.send((worker_thread, worker_name)).expect("send worker info");
-    release_rx.recv_timeout(timeout).expect("caller releases gate");
-    sender.send(42).expect("the test waits for the value");
-  }));
+  sys
+    .execution_context()
+    .execute(Box::new(move || {
+      let worker_thread = thread::current().id();
+      let worker_name = thread::current().name().unwrap_or("").to_string();
+      started_tx.send((worker_thread, worker_name)).expect("send worker info");
+      release_rx.recv_timeout(timeout).expect("caller releases gate");
+      sender.send(42).expect("the test waits for the value");
+    }))
+    .expect("the executor takes the task");
   let (worker_thread, worker_name) = started_rx.recv_timeout(timeout).expect("task ran off-thread");
   assert_ne!(worker_thread, caller_thread, "execution_context must not run on the caller thread");
   assert!(

@@ -17,6 +17,7 @@
 //! Which thread runs an actor on an execution context that was given to the
 //! system and runs its tasks on the stack of the caller (#2992).
 
+use fraktor_actor_port::ExecutionFailure;
 use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -58,7 +59,7 @@ struct CallersStack {
 }
 
 impl TaskExecutor for CallersStack {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.running.fetch_add(1, Ordering::SeqCst);
     let height = HEIGHT.get() + 1;
     HEIGHT.set(height);
@@ -66,6 +67,7 @@ impl TaskExecutor for CallersStack {
     task();
     HEIGHT.set(height - 1);
     self.running.fetch_sub(1, Ordering::SeqCst);
+    Ok(())
   }
 }
 

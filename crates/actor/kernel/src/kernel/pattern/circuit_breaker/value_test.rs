@@ -26,7 +26,7 @@ use core::time::Duration;
 use std::panic::panic_any;
 
 use fraktor_actor_kernel_domain::pattern::ResetTimeoutBackoff;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ExecutionFailure};
 use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
@@ -574,8 +574,9 @@ struct ReportCounting {
 }
 
 impl TaskExecutor for ReportCounting {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure(&self, _message: Option<&str>) {

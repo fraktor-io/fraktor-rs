@@ -19,6 +19,7 @@
 use std::{any::Any, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_port::ExecutionFailure;
 
 use super::pipe::StubbedPipe;
 use crate::behavior_test_kit::piped_run_envelope::{PipedRunEnvelope, ReadySlot};
@@ -40,7 +41,8 @@ impl StubbedPipeDispatcher {
 }
 
 impl TaskExecutor for StubbedPipeDispatcher {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     (self.push)(Box::new(PipedRunEnvelope::new(task, Arc::clone(&self.pipe), Arc::clone(&self.ready))));
+    Ok(())
   }
 }

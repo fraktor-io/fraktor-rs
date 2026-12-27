@@ -46,9 +46,9 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal, UnwindCatcher};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
-use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure, RejectedExecution, Runnable};
 use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
 mod failure_catcher_replacement_mbt_test;
@@ -137,8 +137,9 @@ impl RecordingExecutor {
 }
 
 impl TaskExecutor for RecordingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {
@@ -1078,8 +1079,9 @@ impl DeferredExecutor {
 }
 
 impl TaskExecutor for DeferredExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.queued.lock().push_back(task);
+    Ok(())
   }
 }
 
@@ -1263,8 +1265,9 @@ struct ExecutorReadingSchedulerOnDrop {
 }
 
 impl TaskExecutor for ExecutorReadingSchedulerOnDrop {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 }
 
@@ -1445,8 +1448,9 @@ fn the_background_driver_outlives_a_log_that_panics_and_reports_it_once() {
     logged: Arc<Mutex<Vec<String>>>,
   }
   impl TaskExecutor for PanickingReportExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       task();
+      Ok(())
     }
 
     fn report_failure_with_cause(
@@ -1515,7 +1519,7 @@ fn failed_execute_on_background_thread_reports_to_executor() {
     reported: ReportedFailures,
   }
   impl TaskExecutor for PanickingExecuteExecutor {
-    fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, _task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       panic!("executor refused");
     }
 
@@ -1577,8 +1581,9 @@ fn failed_execute_on_manual_tick_reports_to_executor_and_runs_remaining_tasks() 
     reported: Arc<Mutex<Vec<Option<String>>>>,
   }
   impl TaskExecutor for RecordingInline {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       task();
+      Ok(())
     }
 
     fn report_failure_with_cause(
@@ -1620,7 +1625,7 @@ fn failed_execute_on_cancel_reports_to_executor_and_returns_true() {
     reported: Arc<Mutex<Vec<Option<String>>>>,
   }
   impl TaskExecutor for PanickingCancelExecutor {
-    fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, _task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       panic!("cancel execute failed");
     }
 
@@ -1652,8 +1657,9 @@ fn failed_execute_on_cancel_reports_to_executor_and_returns_true() {
 struct PanicsOnDrop;
 
 impl TaskExecutor for PanicsOnDrop {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 }
 
@@ -1844,8 +1850,9 @@ fn driver_failure_starts_new_thread_and_rethrows_on_old_thread() {
 
   struct PanickingReportExecutor;
   impl TaskExecutor for PanickingReportExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       task();
+      Ok(())
     }
     fn report_failure_with_cause(
       &self,
@@ -1954,8 +1961,9 @@ fn driver_failure_when_new_thread_cannot_start_logs_clears_and_closes() {
 
   struct PanickingReportExecutor;
   impl TaskExecutor for PanickingReportExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       task();
+      Ok(())
     }
     fn report_failure_with_cause(
       &self,
@@ -2098,8 +2106,9 @@ fn driver_failure_mid_tick_preserves_remaining_due_tasks_for_replacement_thread(
 
   struct PanickingReportExecutor;
   impl TaskExecutor for PanickingReportExecutor {
-    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
       task();
+      Ok(())
     }
     fn report_failure_with_cause(
       &self,
@@ -2226,4 +2235,34 @@ fn driver_failure_mid_tick_preserves_remaining_due_tasks_for_replacement_thread(
   }
   assert!(scheduler2.is_closed(), "scheduler must close when replacement thread cannot start");
   assert!(discarded.load(Ordering::SeqCst), "remaining same-tick due task must be discarded on close");
+}
+
+/// `LightArrayRevolverScheduler.scala:223-227`: a task without a delay is handed over in the
+/// call, and the exception of `execute` leaves `scheduleOnce`.
+#[test]
+fn a_task_without_a_delay_that_its_executor_refuses_is_the_error_of_the_call() {
+  struct Refusing;
+  impl TaskExecutor for Refusing {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+      Err(RejectedExecution::new(Runnable::from_boxed(task)).into())
+    }
+
+    fn report_failure(&self, _message: Option<&str>) {
+      panic!("the caller has the failure");
+    }
+  }
+  let clock = Arc::new(RealClock { origin: Instant::now() });
+  let settings = SchedulerSettings::new(Duration::from_millis(10));
+  let scheduler = LightArrayRevolverScheduler::new(settings, clock as Arc<dyn Clock>);
+  let task = || Arc::new(FnSchedulerTask::new(|| {}));
+  let period = Duration::from_millis(10);
+  let refusals = [
+    scheduler.schedule_once(Duration::ZERO, task(), Arc::new(Refusing)),
+    scheduler.schedule_with_fixed_delay(Duration::ZERO, period, task(), Arc::new(Refusing)),
+    scheduler.schedule_at_fixed_rate(Duration::ZERO, period, task(), Arc::new(Refusing)),
+  ];
+  for refused in refusals {
+    let Err(error) = refused else { panic!("the executor refused the task") };
+    assert_eq!(error, ScheduleError::TaskRefused(String::from("the executor refused the task")));
+  }
 }

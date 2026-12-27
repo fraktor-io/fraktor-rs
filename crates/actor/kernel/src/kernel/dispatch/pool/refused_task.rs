@@ -16,26 +16,28 @@
 
 //! What becomes of a task that an executor refuses.
 
-use fraktor_actor_port::{ExecutionFailure, Runnable};
+use fraktor_actor_port::{ExecutionFailure, RejectedExecution, Runnable};
 
 /// Hands `task` over with `hand_over`, and once more when it is refused, as
-/// `Dispatcher.executeTask` does (`Dispatcher.scala:103-118`).
+/// `Dispatcher.executeTask` does (`Dispatcher.scala:103-118`). When it is refused again,
+/// `report` gets the first refusal, which is the one that Pekko logs.
 ///
 /// # Errors
 ///
-/// Returns the task when it is refused twice, with the cause of the first
-/// refusal, which is the one that Pekko reports. A task that the executor keeps without
+/// Returns the second refusal, with the task, as Pekko throws it. A task that the executor keeps without
 /// a thread is not handed over again.
 pub(super) fn execute_twice(
   task: Runnable,
   hand_over: impl Fn(Runnable) -> Result<(), ExecutionFailure>,
+  report: impl FnOnce(RejectedExecution),
 ) -> Result<(), ExecutionFailure> {
   let (task, first) = match hand_over(task) {
     | Err(ExecutionFailure::Rejected(refused)) => refused.split_task(),
     | other => return other,
   };
-  match hand_over(task) {
-    | Err(ExecutionFailure::Rejected(second)) => Err(first.with_task(second.into_task()).into()),
-    | other => other,
+  let again = hand_over(task);
+  if matches!(again, Err(ExecutionFailure::Rejected(_))) {
+    report(first);
   }
+  again
 }

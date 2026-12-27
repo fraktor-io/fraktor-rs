@@ -23,7 +23,7 @@ use core::any::Any;
 use core::mem;
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::Runnable;
+use fraktor_actor_port::{ExecutionFailure, Runnable};
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::actor_cell::ActorCell;
@@ -247,7 +247,7 @@ impl InternalTaskExecutor {
   /// to a drive, a system whose actors run in a pool runs it with the next tick,
   /// because it may never be driven.
   pub(crate) fn execute_later(&self, task: Box<dyn FnOnce() + Send>) {
-    self.execute(task);
+    self.try_execute_async(task);
     let pooled = self.manual.upgrade().is_some_and(|manual| manual.pool().is_some());
     if let Some(executor) = self.failures.upgrade().filter(|_| pooled && self.has_pending()) {
       let this = self.this.clone();
@@ -372,8 +372,11 @@ impl InternalTaskExecutor {
 }
 
 impl TaskExecutor for InternalTaskExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    let _dispatched = self.try_execute_async(task);
+  /// Queues `task`. A pool that does not take the ticket leaves the task in the queue for
+  /// a drive of the system, so this never fails.
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    self.try_execute_async(task);
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {

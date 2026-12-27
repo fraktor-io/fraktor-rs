@@ -19,6 +19,8 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
+use fraktor_actor_port::ExecutionFailure;
+
 use crate::kernel::execution_context::Detour;
 use crate::kernel::sync::Arc;
 
@@ -26,8 +28,17 @@ use crate::kernel::sync::Arc;
 ///
 /// Mirrors the `ExecutionContext` argument of Pekko's `Scheduler` methods.
 pub trait TaskExecutor: Send + Sync {
-  /// Runs `task` on this executor.
-  fn execute(&self, task: Box<dyn FnOnce() + Send>);
+  /// Runs `task` on this executor, in place or some time later.
+  ///
+  /// A failure of the task itself is no error of this call: the executor reports it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ExecutionFailure::Rejected`] with the task when the executor does not take
+  /// it, and [`ExecutionFailure::NoThread`] when it keeps the task without a thread to run
+  /// it. `ec.execute` of Pekko throws a `RejectedExecutionException` or an
+  /// `OutOfMemoryError` there (`Dispatcher.scala:103-118`, `AbstractDispatcher.scala:208-218`).
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure>;
 
   /// Reports an execution failure message, or `None` when the failure
   /// carries no text (Pekko's `getMessage` is `null`).
@@ -68,8 +79,8 @@ pub trait TaskExecutor: Send + Sync {
 }
 
 impl<T: TaskExecutor + ?Sized> TaskExecutor for Arc<T> {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    (**self).execute(task);
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    (**self).execute(task)
   }
 
   fn report_failure(&self, message: Option<&str>) {

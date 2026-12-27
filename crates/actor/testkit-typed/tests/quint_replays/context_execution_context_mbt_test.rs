@@ -120,26 +120,30 @@ fn actor() -> Behavior<Turn> {
     let context = ctx.execution_context();
     match turn {
       | Turn::HandOver(events) => {
-        context.execute(Box::new(move || show_task(&events)));
+        context.execute(Box::new(move || show_task(&events))).expect("the executor takes the task");
         Behaviors::same()
       },
       | Turn::WaitForTheTask(events) => {
         let (ran, waits) = mpsc::channel::<()>();
         let shown = events.clone();
-        context.execute(Box::new(move || {
-          show_task(&shown);
-          drop(ran);
-        }));
+        context
+          .execute(Box::new(move || {
+            show_task(&shown);
+            drop(ran);
+          }))
+          .expect("the executor takes the task");
         // The task drops its end of the channel when it has run.
         waits.recv_timeout(patience()).unwrap_or_default();
         events.send(Event::TurnEnds).expect("the replay waits for the turn");
         Behaviors::same()
       },
       | Turn::Stop(events, latch) => {
-        context.execute(Box::new(move || {
-          latch.recv_timeout(patience()).expect("the replay opens the latch");
-          show_task(&events);
-        }));
+        context
+          .execute(Box::new(move || {
+            latch.recv_timeout(patience()).expect("the replay opens the latch");
+            show_task(&events);
+          }))
+          .expect("the executor takes the task");
         Behaviors::stopped()
       },
     }

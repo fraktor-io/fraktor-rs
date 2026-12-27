@@ -16,17 +16,12 @@
 
 //! Runs the file work of a store one task at a time, in order, on a dispatcher.
 
-use std::{
-  any::Any,
-  cell::Cell,
-  num::NonZeroUsize,
-  panic::{self, AssertUnwindSafe},
-  sync::Arc,
-};
+use std::{any::Any, cell::Cell, num::NonZeroUsize, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
   actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
 };
+use fraktor_actor_port::ExecutionFailure;
 
 type Task = Box<dyn FnOnce() + Send>;
 
@@ -52,14 +47,23 @@ impl SerializedFileWork {
 }
 
 impl TaskExecutor for SerializedFileWork {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.0.execute(Box::new(move || {
       if SWEEP_REFUSED.get() {
         drop(task);
       } else {
         task();
       }
-    }));
+    }))
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    cause: Option<Box<dyn Any + Send>>,
+  ) {
+    self.0.report_failure_with_cause(message, cause_type, cause);
   }
 }
 
@@ -67,10 +71,16 @@ impl TaskExecutor for SerializedFileWork {
 struct SweepContext(Arc<dyn TaskExecutor>);
 
 impl TaskExecutor for SweepContext {
-  fn execute(&self, sweep: Task) {
+  fn execute(&self, sweep: Task) -> Result<(), ExecutionFailure> {
     let sweep = Sweep(Some(sweep));
-    // The dispatcher logs a refusal before it panics, and `sweep` has dropped the tasks by then.
-    panic::catch_unwind(AssertUnwindSafe(|| self.0.execute(Box::new(move || sweep.run())))).ok();
+    match self.0.execute(Box::new(move || sweep.run())) {
+      // The dispatcher has logged the refusal. The drop of the sweep runs it, which drops its tasks.
+      | Err(ExecutionFailure::Rejected(refused)) => {
+        drop(refused);
+        Ok(())
+      },
+      | other => other,
+    }
   }
 
   fn report_failure_with_cause(

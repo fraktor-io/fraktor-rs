@@ -17,6 +17,7 @@
 //! Who may start an outbound stream, while another caller or a shutdown comes between (`Association.scala:77-120`,
 //! `766-822`).
 
+use fraktor_actor_port::ExecutionFailure;
 use std::{
   future::Future,
   pin::pin,
@@ -175,11 +176,12 @@ impl Held {
 }
 
 impl TaskExecutor for Held {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     if let Some(tasks) = self.tasks.lock().expect("tasks").as_mut() {
-      return tasks.push(task);
+      tasks.push(task);
+      return Ok(());
     }
-    self.executor.execute(task);
+    self.executor.execute(task)
   }
 }
 

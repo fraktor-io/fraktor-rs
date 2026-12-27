@@ -70,7 +70,10 @@ pub fn observe_dispatcher_selection(
   let parent = system.actor_of(Props::new(Parent::default).with_dispatcher(NAMED_DISPATCHER));
   let (report, replies) = mpsc::channel();
   let default_report = report.clone();
-  system.execution_context().execute(Box::new(move || report_worker(&default_report, "system-default")));
+  let task = Box::new(move || report_worker(&default_report, "system-default"));
+  if let Err(failure) = system.execution_context().execute(task) {
+    eprintln!("the default dispatcher did not take the task: {failure}");
+  }
   parent.tell(report, parent.no_sender());
 
   let workers = (0..5).map(|_| replies.recv_timeout(timeout)).collect();

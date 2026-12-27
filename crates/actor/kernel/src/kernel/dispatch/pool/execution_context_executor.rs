@@ -24,6 +24,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::sync::{Arc, LockCell, OwnerRecord};
 
@@ -33,8 +34,8 @@ mod tests;
 
 /// Runs the mailboxes of a dispatcher on the execution context a
 /// `BootstrapSetup` gives, as Pekko's `DefaultExecutorServiceConfigurator`
-/// wraps `defaultExecutionContext`. It never refuses a task, as
-/// `ec.execute(command)` does not, and its shutdown leaves the context to
+/// wraps `defaultExecutionContext`. It refuses a task when the context does, as the
+/// exception of `ec.execute(command)` leaves it, and its shutdown leaves the context to
 /// its owner.
 ///
 /// Every caller hands its tasks to the context itself, as
@@ -123,7 +124,7 @@ impl Drop for ListedGuard<'_> {
       return;
     }
     while let Some(task) = self.executor.handing.next(self.caller) {
-      self.executor.hand_over(task);
+      self.executor.hand_over_waiting(task);
     }
   }
 }
@@ -140,14 +141,32 @@ impl ExecutionContextExecutor {
     self.handing.lists(OwnerRecord::caller())
   }
 
-  fn hand_over(&self, task: Runnable) {
-    self.context.execute(Box::new(move || task.run()));
+  fn hand_over(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    self.context.execute(Box::new(move || task.run()))
+  }
+
+  /// Hands over a task that waited, and once more when the context refuses it, as the
+  /// dispatcher would do (`Dispatcher.scala:146-171`). The call that submitted the task
+  /// has returned, so the context reports a failure and the task is dropped.
+  fn hand_over_waiting(&self, task: Runnable) {
+    let handed_over = match self.hand_over(task) {
+      | Err(ExecutionFailure::Rejected(refused)) => self.hand_over(refused.into_task()),
+      | other => other,
+    };
+    if let Err(failure) = handed_over {
+      SubmitFailure::Refused(failure).report_to(&self.context);
+    }
   }
 }
 
 impl DispatcherExecutor for ExecutionContextExecutor {
   /// Hands `task` to the context, and then what this caller submitted
   /// meanwhile.
+  ///
+  /// # Errors
+  ///
+  /// Returns the failure of the context for `task`. It reports one for a task that was
+  /// submitted meanwhile.
   ///
   /// # Panics
   ///
@@ -159,26 +178,23 @@ impl DispatcherExecutor for ExecutionContextExecutor {
   /// leaves the context meanwhile.
   fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let caller = OwnerRecord::caller();
-    let mut next = self.handing.enter(caller, task);
-    if next.is_none() {
+    let Some(task) = self.handing.enter(caller, task) else {
       return Ok(());
-    }
+    };
     let mut guard = ListedGuard { executor: self, caller, armed: true };
-    let mut failure = None;
-    while let Some(task) = next {
-      let handed_over = catch_unwind(|| self.hand_over(task));
-      match handed_over {
-        | Err(payload) if failure.is_none() => failure = Some(payload),
+    let mut handed_over = catch_unwind(|| self.hand_over(task));
+    while let Some(waiting) = self.handing.next(caller) {
+      match catch_unwind(|| self.hand_over_waiting(waiting)) {
+        | Err(payload) if handed_over.is_ok() => handed_over = Err(payload),
         | Err(payload) => ignore_unwind(|| drop(payload)),
         | Ok(()) => {},
       }
-      next = self.handing.next(caller);
     }
     guard.armed = false;
     drop(guard);
-    match failure {
-      | Some(payload) => resume_panic(payload),
-      | None => Ok(()),
+    match handed_over {
+      | Ok(taken) => taken,
+      | Err(payload) => resume_panic(payload),
     }
   }
 

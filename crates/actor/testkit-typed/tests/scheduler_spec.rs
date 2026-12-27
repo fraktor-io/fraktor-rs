@@ -164,10 +164,14 @@ fn typed_schedule_once_delivers_on_actor_dispatcher_when_default_is_blocked() {
 
   let (entered_tx, entered_rx) = mpsc::channel();
   let (release_tx, release_rx) = mpsc::channel::<()>();
-  kit.system().execution_context().execute(Box::new(move || {
-    entered_tx.send(()).ok();
-    release_rx.recv().ok();
-  }));
+  kit
+    .system()
+    .execution_context()
+    .execute(Box::new(move || {
+      entered_tx.send(()).ok();
+      release_rx.recv().ok();
+    }))
+    .expect("the executor takes the task");
   entered_rx.recv_timeout(limit).expect("default dispatcher thread must be occupied");
 
   actor.tell("go");

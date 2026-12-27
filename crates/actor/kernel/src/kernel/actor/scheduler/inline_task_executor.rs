@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use alloc::format;
 use core::any::Any;
 
+use fraktor_actor_port::ExecutionFailure;
+
 use super::TaskExecutor;
 use crate::kernel::execution_host::write_standard_err;
 
@@ -36,8 +38,9 @@ impl InlineTaskExecutor {
 }
 
 impl TaskExecutor for InlineTaskExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {

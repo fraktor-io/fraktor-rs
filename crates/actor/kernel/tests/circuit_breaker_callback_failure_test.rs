@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
 };
-use fraktor_actor_port::{define_execution_host, Clock, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{define_execution_host, Clock, ExecutionFailure, ExecutionHost, PanicPayload};
 
 /// A host that catches nothing.
 struct NoCatchHost;
@@ -158,8 +158,9 @@ impl QueueingExecutor {
 }
 
 impl TaskExecutor for QueueingExecutor {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.tasks.lock().unwrap().push(task);
+    Ok(())
   }
 
   fn report_failure_with_cause(

@@ -35,6 +35,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{ActorLogClass, Error, EventSi
 use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, Scheduler, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_port::ExecutionFailure;
 use fraktor_testkit::test_kit_extension::TestKitSettings;
 
 /// Keeps the source, message and cause of every Error the system logs.
@@ -143,8 +144,9 @@ impl LoggingFilter for OpenFilter {
 struct FailingReports;
 
 impl TaskExecutor for FailingReports {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure_with_cause(

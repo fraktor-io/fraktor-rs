@@ -35,6 +35,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::task::TaskFuture;
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, ScheduleError, SchedulerTask};
+use crate::kernel::execution_context::SubmitFailure;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, Weak};
@@ -117,8 +118,9 @@ impl Shared {
 
   /// Dispatches [`drive`](Self::drive) onto `self.executor`, resetting
   /// `driver.driving` if `execute` itself unwinds before accepting the task or
-  /// if the executor drops the queued task without running it (e.g. during
-  /// shutdown).
+  /// if the executor drops the task without running it (e.g. during shutdown). An executor
+  /// that fails reports that, as the step of a Scala `Future` does. One that keeps the task
+  /// without a thread still drives the run later.
   fn schedule_drive(&self) {
     struct DroppedTaskGuard {
       this: Weak<Shared>,
@@ -135,13 +137,16 @@ impl Shared {
     }
     let mut guard = DrivingGuard { driver: &self.driver, armed: true };
     let mut task_guard = DroppedTaskGuard { this: self.this.clone(), ran: false };
-    self.executor.execute(Box::new(move || {
+    let handed_over = self.executor.execute(Box::new(move || {
       task_guard.ran = true;
       if let Some(shared) = task_guard.this.upgrade() {
         shared.drive();
       }
     }));
     guard.armed = false;
+    if let Err(failure) = handed_over {
+      SubmitFailure::Refused(failure).report_to(&self.executor);
+    }
   }
 
   /// Takes queued inputs one at a time until none is left. Tasks, futures,

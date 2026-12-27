@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_port::{DispatcherExecutor, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// Plays `ExecutionContext.global`, counting the tasks given to it as the
@@ -48,9 +48,10 @@ struct PoolContext {
 }
 
 impl TaskExecutor for PoolContext {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.submissions.fetch_add(1, Ordering::SeqCst);
     assert!(self.pool.execute(Runnable::from_boxed(task)).is_ok(), "the pool refused a task");
+    Ok(())
   }
 }
 
@@ -72,7 +73,9 @@ fn perform(
   f: impl FnOnce(usize) -> usize + Send + 'static,
 ) {
   let counter = counter.clone();
-  sec.execute(Box::new(move || counter.store(f(counter.load(Ordering::SeqCst)), Ordering::SeqCst)));
+  sec
+    .execute(Box::new(move || counter.store(f(counter.load(Ordering::SeqCst)), Ordering::SeqCst)))
+    .expect("the executor takes the task");
 }
 
 fn await_cond(mut condition: impl FnMut() -> bool) {
@@ -101,7 +104,10 @@ fn run_parasitic_future_callbacks_on_the_dispatcher_thread_completing_the_promis
   // Registered before the completion, so it cannot run on the registering thread.
   future.on_complete(move |completed| threads.send((completed, thread::current().id())).expect("the test waits"));
 
-  system.execution_context().execute(Box::new(move || promise.tell(thread::current().id(), promise.no_sender())));
+  system
+    .execution_context()
+    .execute(Box::new(move || promise.tell(thread::current().id(), promise.no_sender())))
+    .expect("the executor takes the task");
 
   let (completed, callback_thread) = callback.recv_timeout(limit).expect("the callback runs");
   let completed = completed.expect("the promise succeeds");
@@ -128,7 +134,7 @@ fn be_suspendable_and_resumable() {
   thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(500)));
   assert_eq!(sec.size(), 2);
   assert_eq!(counter.load(Ordering::SeqCst), 2);
-  sec.resume();
+  sec.resume().expect("the executor takes the task");
   await_cond(|| counter.load(Ordering::SeqCst) == 12);
   perform(&sec, &counter, |x| x * 2);
   await_cond(|| counter.load(Ordering::SeqCst) == 24);
@@ -147,7 +153,7 @@ fn execute_throughput_number_of_tasks_per_sweep() {
     perform(&sec, &counter, |x| x + 1);
   }
   assert_eq!(sec.size(), total);
-  sec.resume();
+  sec.resume().expect("the executor takes the task");
   await_cond(|| counter.load(Ordering::SeqCst) == total);
   assert_eq!(underlying.submissions.load(Ordering::SeqCst), total / throughput);
   assert!(sec.is_empty());
@@ -182,11 +188,11 @@ fn relinquish_thread_when_suspended() {
   });
   perform(&sec, &counter, |x| x + 8);
   assert_eq!(sec.size(), 13);
-  sec.resume();
+  sec.resume().expect("the executor takes the task");
   // A resume that lands before the sweep sees the suspension lets that sweep
   // go on, in Pekko too; waiting for the sweep to end keeps the case exact.
   await_cond(|| counter.load(Ordering::SeqCst) == 2 && sec.to_string() == "Off & Suspended");
-  sec.resume();
+  sec.resume().expect("the executor takes the task");
   await_cond(|| counter.load(Ordering::SeqCst) == 10);
   assert!(sec.is_empty());
   assert_eq!(underlying.submissions.load(Ordering::SeqCst), 2);
@@ -205,7 +211,7 @@ fn a_context_over_another_one_runs_on_its_underlying_context() {
     perform(&sec, &counter, |x| x + 1);
   }
   assert_eq!(sec.size(), 50);
-  sec.resume();
+  sec.resume().expect("the executor takes the task");
   await_cond(|| counter.load(Ordering::SeqCst) == 50);
   assert!(outer.is_empty());
   assert!(sec.is_empty());

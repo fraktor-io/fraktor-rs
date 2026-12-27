@@ -6898,9 +6898,9 @@ D1・D4、反論型の 2・5）に合わせて、閉じる文を実装済みの�
 `ActorSystemSetup` で渡す。与えられないとき（`ActorSystem::new` の既定）は、今の手で回す dispatcher のまま。
 
 **dispatcher の実行器**：原典の dispatcher は `ExecutorService` を持ち、`execute` は `RejectedExecutionException` で断りうる
-（`Dispatcher.scala:146-172`）。公開の `TaskExecutor::execute` は断りを返せない。シグネチャは変えず
-（変えるなら運用担当へ question）、port に `DispatcherExecutor`（`execute(task) -> Result<(), RejectedExecution>`、`shutdown`）を
-足す。名前の `…Service` は syn-check の `ambiguous-suffix` に当たるので、Java の `ExecutorService` の名前は使わない。`TaskExecutor` を包む実装は断らない（原典の `ec.execute(command)` と同じ）。
+（`Dispatcher.scala:146-172`）。この設計の時点では、公開の `TaskExecutor::execute` は断りを返せなかった。#3040 からは
+`Result<(), ExecutionFailure>` を返す。これとは別に、port に `DispatcherExecutor`（`execute(task) -> Result<(), RejectedExecution>`、`shutdown`）を
+足す。名前の `…Service` は syn-check の `ambiguous-suffix` に当たるので、Java の `ExecutorService` の名前は使わない。`TaskExecutor` を包む実装は、`execute` が返したものをそのまま返す（原典の `ec.execute(command)` が呼び手に投げるのと同じ）。
 
 | 置き場所 | 型 | 中身 |
 |:---|:---|:---|

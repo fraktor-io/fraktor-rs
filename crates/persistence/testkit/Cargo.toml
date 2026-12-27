@@ -20,6 +20,7 @@ workspace = true
 fraktor-actor.workspace = true
 fraktor-actor-adaptor-std.workspace = true
 fraktor-actor-kernel.workspace = true
+fraktor-actor-port.workspace = true
 fraktor-persistence-kernel.workspace = true
 fraktor-persistence-kernel-domain.workspace = true
 fraktor-persistence-port.workspace = true

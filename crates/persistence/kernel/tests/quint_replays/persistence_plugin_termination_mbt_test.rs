@@ -217,10 +217,12 @@ impl Shutdown {
     let dispatcher = system.dispatcher_execution_context("factory-dispatcher").expect("dispatcher");
     let (entered, waiting) = channel();
     let (release, gate) = channel();
-    dispatcher.execute(Box::new(move || {
-      entered.send(()).expect("observe worker");
-      gate.recv_timeout(wait()).expect("release worker");
-    }));
+    dispatcher
+      .execute(Box::new(move || {
+        entered.send(()).expect("observe worker");
+        gate.recv_timeout(wait()).expect("release worker");
+      }))
+      .expect("the executor takes the task");
     waiting.recv_timeout(wait()).expect("worker occupied");
     release
   }

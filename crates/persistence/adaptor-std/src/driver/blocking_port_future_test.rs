@@ -14,12 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_port::{thread::NoThread, ExecutionFailure, RejectedExecution, Runnable};
 use std::{
+  future::Future,
   mem,
+  pin::Pin,
   sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex,
   },
+  task::{Context, Poll, Waker},
   time::Duration,
 };
 
@@ -70,13 +74,12 @@ fn panicking_task_completes_with_error_and_keeps_the_line_going() {
   assert_eq!(second, Ok(7));
 }
 
-/// Refuses its tasks as a dispatcher of an actor system does: it drops them, then panics.
+/// Refuses its tasks as a dispatcher of an actor system does.
 struct Refusing;
 
 impl TaskExecutor for Refusing {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    drop(task);
-    panic!("the task was rejected twice");
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    Err(RejectedExecution::new(Runnable::from_boxed(task)).into())
   }
 }
 
@@ -101,12 +104,13 @@ struct QueuesFirst {
 }
 
 impl TaskExecutor for QueuesFirst {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     if self.queued.swap(true, Ordering::AcqRel) {
       task();
     } else {
       *self.first.lock().expect("queue lock") = Some(task);
     }
+    Ok(())
   }
 }
 
@@ -117,7 +121,7 @@ fn a_dropped_sweep_does_not_drop_the_task_of_the_accepted_sweep_after_it() {
   let (ran_tx, ran_rx) = mpsc::channel::<&str>();
   for name in ["dropped", "accepted"] {
     let ran = ran_tx.clone();
-    in_line.execute(Box::new(move || ran.send(name).expect("receiver")));
+    in_line.execute(Box::new(move || ran.send(name).expect("receiver"))).expect("the executor takes the task");
   }
 
   // The dispatcher drops the queued sweep after its `execute` returned, so the end of that sweep
@@ -126,4 +130,42 @@ fn a_dropped_sweep_does_not_drop_the_task_of_the_accepted_sweep_after_it() {
   drop(sweep);
 
   assert_eq!(ran_rx.try_iter().collect::<Vec<_>>(), ["accepted"]);
+}
+
+/// Keeps its tasks without a thread, and records what it has to report.
+#[derive(Default)]
+struct WithoutThread {
+  kept: Mutex<Vec<Task>>,
+  reports: Mutex<Vec<Option<String>>>,
+}
+
+impl TaskExecutor for WithoutThread {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
+    self.kept.lock().expect("kept lock").push(task);
+    Err(NoThread::new("none is left".into()).into())
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    self.reports.lock().expect("reports lock").push(message.map(str::to_owned));
+  }
+}
+
+/// No dispatcher logs a missing thread (`Dispatcher.scala:103-118`), so the future has it reported.
+/// The work is not lost.
+#[test]
+fn a_task_kept_without_a_thread_is_reported_and_completes_its_future_later() {
+  let threadless = Arc::new(WithoutThread::default());
+  let direct: Arc<dyn TaskExecutor> = threadless.clone();
+  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerializedFileWork::new(Arc::clone(&direct)));
+  for executor in [direct, in_line] {
+    let mut kept = BlockingPortFuture::new(executor, || Ok::<usize, String>(7), Err);
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(Pin::new(&mut kept).poll(&mut context).is_pending());
+    let reports = mem::take(&mut *threadless.reports.lock().expect("reports lock"));
+    assert_eq!(reports, [Some("unable to start a thread: none is left".to_owned())]);
+
+    let task = threadless.kept.lock().expect("kept lock").pop().expect("the dispatcher keeps the task");
+    task();
+    assert_eq!(Pin::new(&mut kept).poll(&mut context), Poll::Ready(Ok(7)));
+  }
 }

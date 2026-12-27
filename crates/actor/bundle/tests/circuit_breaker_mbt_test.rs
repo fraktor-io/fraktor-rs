@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerError, CircuitBreakerSettings,
 };
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ExecutionFailure};
 use serde::Deserialize;
 use support::SteppedScheduler;
 
@@ -245,8 +245,8 @@ struct ReportingExecutor {
 }
 
 impl TaskExecutor for ReportingExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    self.inline.execute(task);
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    self.inline.execute(task)
   }
 
   fn report_failure(&self, message: Option<&str>) {

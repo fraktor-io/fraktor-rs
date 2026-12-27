@@ -47,8 +47,8 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{dilated, ChannelBoundary};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
-use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;
+use fraktor_actor_port::{scheduler::TickOutcome, ExecutionFailure};
 
 const TICK: Duration = Duration::from_millis(10);
 const GIVE_UP: Duration = Duration::from_secs(10);
@@ -357,7 +357,7 @@ fn a_task_can_drive_the_wheel_it_runs_on() {
 struct BrokenExecutor;
 
 impl TaskExecutor for BrokenExecutor {
-  fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, _task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     panic!("no task is taken");
   }
 
@@ -421,7 +421,7 @@ fn a_budgeted_turn_goes_on_for_a_drive_that_it_turned_away() {
 struct BrokenReport<F>(F);
 
 impl<F: Fn() + Send + Sync> TaskExecutor for BrokenReport<F> {
-  fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, _task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     panic!("no task is taken");
   }
 

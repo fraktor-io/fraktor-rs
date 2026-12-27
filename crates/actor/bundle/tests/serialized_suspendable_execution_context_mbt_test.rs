@@ -20,6 +20,7 @@
 //! context that holds each submitted sweep until the trace runs it (#69).
 
 use core::num::NonZeroUsize;
+use fraktor_actor_port::ExecutionFailure;
 use std::{
   collections::{BTreeMap, VecDeque},
   sync::{
@@ -43,9 +44,10 @@ struct ManualContext {
 }
 
 impl TaskExecutor for ManualContext {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.submissions.fetch_add(1, Ordering::SeqCst);
     self.sweeps.lock().expect("sweeps lock").push_back(task);
+    Ok(())
   }
 }
 
@@ -90,15 +92,18 @@ impl Runtime {
       | Operation::Execute(suspends) => {
         let (id, ran, sec, suspends) = (self.next_id, self.ran.clone(), self.sec.clone(), *suspends);
         self.next_id += 1;
-        self.sec.execute(Box::new(move || {
-          ran.lock().expect("ran lock").push(id);
-          if suspends {
-            sec.suspend();
-          }
-        }));
+        self
+          .sec
+          .execute(Box::new(move || {
+            ran.lock().expect("ran lock").push(id);
+            if suspends {
+              sec.suspend();
+            }
+          }))
+          .expect("the executor takes the task");
       },
       | Operation::Suspend => self.sec.suspend(),
-      | Operation::Resume => self.sec.resume(),
+      | Operation::Resume => self.sec.resume().expect("the context takes the sweep"),
       | Operation::Sweep => {
         let sweep = self.context.sweeps.lock().expect("sweeps lock").pop_front().expect("a submitted sweep");
         sweep();

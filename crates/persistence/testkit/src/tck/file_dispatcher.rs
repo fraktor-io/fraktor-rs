@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, scheduler::TaskExecutor, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
+use fraktor_actor_port::ExecutionFailure;
 use fraktor_persistence_kernel::extension::{PersistenceDispatchers, PersistenceSetup};
 
 /// A dispatcher with the system that it belongs to, which ends with it.
@@ -33,8 +34,8 @@ struct OwnedDispatcher {
 }
 
 impl TaskExecutor for OwnedDispatcher {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    self.dispatcher.execute(task);
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    self.dispatcher.execute(task)
   }
 }
 

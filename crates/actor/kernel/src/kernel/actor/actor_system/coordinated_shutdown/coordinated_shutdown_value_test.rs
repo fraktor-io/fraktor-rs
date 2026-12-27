@@ -60,7 +60,7 @@ use core::future;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::ProcessExit;
+use fraktor_actor_port::{ExecutionFailure, ProcessExit};
 use std::panic;
 #[cfg(feature = "blocking-api")]
 use std::sync::mpsc;
@@ -210,8 +210,9 @@ impl QueuedTaskExecutor {
 }
 
 impl TaskExecutor for QueuedTaskExecutor {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.tasks.lock().unwrap().push_back(task);
+    Ok(())
   }
 }
 

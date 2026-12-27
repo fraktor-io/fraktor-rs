@@ -144,7 +144,7 @@ fn runs_on(dispatcher: &Arc<dyn TaskExecutor>) -> String {
     .spawn(move || dispatcher.execute(Box::new(move || send.send(thread_name()).expect("the test waits"))))
     .expect("the thread starts");
   let name = arrives(&received, "the task runs");
-  bringing.join().expect("the dispatcher takes the task");
+  bringing.join().expect("the dispatcher takes the task").expect("the executor takes the task");
   name
 }
 

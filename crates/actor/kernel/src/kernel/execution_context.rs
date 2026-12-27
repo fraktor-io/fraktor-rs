@@ -22,9 +22,11 @@ mod hand_over;
 mod panic_report;
 mod pending_work;
 mod serialized_suspendable_execution_context;
+mod submission;
 
 pub use detour::Detour;
 pub(crate) use hand_over::{offer, Offer};
-pub(crate) use panic_report::{report_panic, report_panic_of};
+pub(crate) use panic_report::report_panic_of;
 pub(crate) use pending_work::PendingWork;
 pub use serialized_suspendable_execution_context::SerializedSuspendableExecutionContext;
+pub(crate) use submission::{submit, SubmitFailure};

@@ -24,7 +24,7 @@ use fraktor_actor_port::sync::LockFactory;
 use super::TailChoppingState;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::ignore_unwind;
+use crate::kernel::execution_context::submit;
 use crate::kernel::executor::{ScatterGatherTimeoutKey, SharedTables};
 use crate::kernel::message::Message;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
@@ -131,11 +131,10 @@ impl TailChoppingRequest {
     self.cancel_timers(timers);
     if let Some(recipient) = winner {
       let sender = self.dead_letters.clone();
-      ignore_unwind(|| {
-        self.context.execute(Box::new(move || {
-          recipient.send_message(message, sender);
-        }));
-      });
+      let send = Box::new(move || recipient.send_message(message, sender));
+      if let Err(failure) = submit(&self.context, send) {
+        failure.report_to(&self.context);
+      }
     }
   }
 

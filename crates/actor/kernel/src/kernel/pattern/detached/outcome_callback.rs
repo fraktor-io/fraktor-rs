@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::execution_context::report_panic_of;
+use crate::kernel::execution_context::{report_panic_of, submit};
 use crate::kernel::sync::Arc;
 
 /// A callback that waits for an outcome, and the executor that runs it.
@@ -44,6 +44,8 @@ impl<T: Send + 'static> OutcomeCallback<T> {
     let Self { callback, executor } = self;
     let context = Arc::clone(&executor);
     let call = move || report_panic_of(|| callback(outcome), &context);
-    report_panic_of(|| executor.execute(Box::new(call)), &executor);
+    if let Err(failure) = submit(&executor, Box::new(call)) {
+      failure.report_to(&executor);
+    }
   }
 }

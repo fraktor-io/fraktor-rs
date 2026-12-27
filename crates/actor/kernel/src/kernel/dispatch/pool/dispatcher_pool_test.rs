@@ -187,10 +187,10 @@ impl DispatcherExecutor for Refusing {
   fn shutdown(&self) {}
 }
 
-/// `Dispatcher.executeTask` keeps the exception of its first attempt
-/// (`Dispatcher.scala:103-118`).
+/// `Dispatcher.executeTask` logs the exception of its first attempt and throws the one of
+/// the second (`Dispatcher.scala:103-118`).
 #[test]
-fn a_task_refused_twice_comes_back_with_the_first_refusal() {
+fn a_task_refused_twice_reports_the_first_refusal_and_comes_back_with_the_second() {
   let pool = pool();
   let slot = pool.add(Arc::new(Refusing::default()));
   let ran = Arc::new(AtomicUsize::new(0));
@@ -199,10 +199,14 @@ fn a_task_refused_twice_comes_back_with_the_first_refusal() {
   let task = Runnable::new(move || {
     count.fetch_add(1, Ordering::AcqRel);
   });
-  let refused = pool.execute_on(slot, task);
+  let dispatcher = pool.dispatcher(slot).expect("the slot stays");
+  let mut reported = Vec::new();
+  let refused = dispatcher
+    .execute_reporting(task, |first| reported.push(first.cause().map(ToString::to_string).unwrap_or_default()));
 
   let Err(ExecutionFailure::Rejected(refused)) = refused else { panic!("the executor does not refuse") };
-  assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("1"));
+  assert_eq!(reported, ["1"]);
+  assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("2"));
   refused.into_task().run();
   assert_eq!(ran.load(Ordering::Acquire), 1, "the task comes back too");
 }

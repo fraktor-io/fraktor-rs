@@ -136,8 +136,9 @@ impl DispatcherExecutorFactory for HeldTasks {
 }
 
 impl TaskExecutor for HeldTasks {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     self.hold(Task::ToContext(task));
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {
@@ -228,7 +229,9 @@ fn a_task_of_an_execution_context_takes_two_allocations_on_its_way_to_a_pool() {
   let context = system.execution_context();
   let task: Box<dyn FnOnce() + Send> = Box::new(|| {});
 
-  let cost = allocations(|| context.execute(task));
+  let mut taken = Ok(());
+  let cost = allocations(|| taken = context.execute(task));
+  taken.expect("the executor takes the task");
   tasks.run_all();
   assert_eq!(cost, 2);
   finish(system, &tasks);

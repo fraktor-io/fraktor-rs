@@ -117,12 +117,15 @@ fn the_channel_boundary_execution_context_stops_idle_threads_without_manual_driv
   let system = ActorSystem::new("BoundaryShutdownTimeout", Arc::new(ChannelBoundary::new()));
   let settings = TestKitSettings::from_system(&system);
   let (worker, lifetime) = mpsc::channel();
-  system.execution_context().execute(Box::new(move || {
-    worker.send(()).unwrap();
-    WORKER_LIFETIME.with(|slot| {
-      *slot.borrow_mut() = Some(worker);
-    });
-  }));
+  system
+    .execution_context()
+    .execute(Box::new(move || {
+      worker.send(()).unwrap();
+      WORKER_LIFETIME.with(|slot| {
+        *slot.borrow_mut() = Some(worker);
+      });
+    }))
+    .expect("the executor takes the task");
 
   lifetime.recv_timeout(settings.dilated(Duration::from_secs(5))).expect("the task ran on the boundary's executor");
   assert_eq!(

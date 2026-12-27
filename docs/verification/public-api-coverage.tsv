@@ -3916,7 +3916,7 @@ pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::run(&self)
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::run_repeating(&self) -> RepeatControl	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask::runs_on_close(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::detour(&self) -> Option<&Detour>	detached-future
-pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&self, task: Box<dyn FnOnce() + Send>)	gap-actor-time
+pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure>	dispatcher-execution-context
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure(&self, _message: Option<&str>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_failure_with_cause(&self, message: Option<&str>, _cause_type: &'static str, _cause: Option<Box<dyn Any + Send>>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor::report_task_failure(&self, message: Option<&str>, cause_type: &'static str, cause: Option<Box<dyn Any + Send>>)	dispatcher-execution-context
@@ -4434,7 +4434,7 @@ pub fn fraktor_actor_kernel::kernel::event::ScanningEventBus::unsubscribe(&mut s
 pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::context(&self) -> Arc<dyn TaskExecutor>	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::is_empty(&self) -> bool	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::new(throughput: NonZeroUsize, context: Arc<dyn TaskExecutor>) -> Self	serialized-suspendable-execution-context
-pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::resume(&self)	serialized-suspendable-execution-context
+pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::resume(&self) -> Result<(), ExecutionFailure>	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::size(&self) -> usize	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::execution_context::SerializedSuspendableExecutionContext::suspend(&self)	serialized-suspendable-execution-context
 pub fn fraktor_actor_kernel::kernel::executor::ShardBoundary::blocking_io_dispatcher_executor_factory(&self) -> Option<Arc<dyn DispatcherExecutorFactory>>	gap-actor-executor
@@ -9018,6 +9018,7 @@ pub fraktor_actor_kernel::kernel::actor::scheduler::RepeatControl::Stop	gap-acto
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::DelayTooLong(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::InvalidPeriod(String)	gap-actor-time
 pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::SchedulerShutDown(String)	gap-actor-time
+pub fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError::TaskRefused(String)	data-value
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Fraktor	data-value
 pub fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::Pekko	data-value
 pub fraktor_actor_kernel::kernel::actor::supervision::ActorKind::Classic	actor-adapter-supervision

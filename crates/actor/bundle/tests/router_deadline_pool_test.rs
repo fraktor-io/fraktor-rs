@@ -243,8 +243,9 @@ fn on_calling_thread(system: &mut ActorSystem) -> (ActorRef, Receiver<ThreadId>)
 struct InPlace;
 
 impl TaskExecutor for InPlace {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 }
 

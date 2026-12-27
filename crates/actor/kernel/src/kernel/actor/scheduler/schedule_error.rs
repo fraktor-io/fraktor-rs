@@ -33,14 +33,19 @@ pub enum ScheduleError {
   DelayTooLong(String),
   /// The scheduler has already been shut down.
   SchedulerShutDown(String),
+  /// The executor failed to run a task that has no delay. The scheduler hands such a task
+  /// over in the call, and the exception of `execute` leaves `scheduleOnce`
+  /// (`LightArrayRevolverScheduler.scala:223-227`).
+  TaskRefused(String),
 }
 
 impl fmt::Display for ScheduleError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::InvalidPeriod(message) | Self::DelayTooLong(message) | Self::SchedulerShutDown(message) => {
-        formatter.write_str(message)
-      },
+      | Self::InvalidPeriod(message)
+      | Self::DelayTooLong(message)
+      | Self::SchedulerShutDown(message)
+      | Self::TaskRefused(message) => formatter.write_str(message),
     }
   }
 }

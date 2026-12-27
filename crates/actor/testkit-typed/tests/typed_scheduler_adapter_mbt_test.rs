@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, Scheduler as ClassicScheduler, SchedulerTask,
   TaskExecutor,
 };
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ExecutionFailure};
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_actor_typed::adapter::ClassicSchedulerOps;
 use fraktor_actor_typed::behavior::Behaviors;
@@ -63,8 +63,9 @@ impl DeferredExecutor {
 }
 
 impl TaskExecutor for DeferredExecutor {
-  fn execute(&self, task: Callback) {
+  fn execute(&self, task: Callback) -> Result<(), ExecutionFailure> {
     self.ready.lock().unwrap().push_back(task);
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {
@@ -200,6 +201,7 @@ impl World {
       | Err(ScheduleError::InvalidPeriod(_)) => Outcome::Period,
       | Err(ScheduleError::DelayTooLong(_)) => Outcome::Long,
       | Err(ScheduleError::SchedulerShutDown(_)) => Outcome::Closed,
+      | Err(ScheduleError::TaskRefused(message)) => panic!("the executor takes every task: {message}"),
     };
     self.system.run_until_idle();
   }

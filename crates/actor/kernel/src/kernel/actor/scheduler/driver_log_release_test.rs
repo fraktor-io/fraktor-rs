@@ -29,7 +29,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
+use fraktor_actor_port::{Clock, ExecutionFailure, WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use spin::Mutex;
 
@@ -59,8 +59,9 @@ pub(super) enum TickEnd {
 struct FailingReports;
 
 impl TaskExecutor for FailingReports {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     task();
+    Ok(())
   }
 
   fn report_failure_with_cause(

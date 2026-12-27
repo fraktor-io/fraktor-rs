@@ -32,7 +32,9 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::sync::Arc;
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{
+  define_execution_host, ExecutionFailure, ExecutionHost, PanicPayload, RejectedExecution, Runnable,
+};
 use spin::Mutex;
 
 use super::PipeToSelfRequest;
@@ -167,12 +169,12 @@ fn the_drop_of_a_lost_value_that_panics_does_not_replace_the_panic_of_its_future
   assert_eq!(piped_panic(future), "the drop panics");
 }
 
-/// Executor that refuses every task with a panic.
+/// Executor that refuses every task.
 struct RefusingExecutor;
 
 impl TaskExecutor for RefusingExecutor {
-  fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
-    panic!("dispatcher refused task");
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
+    Err(RejectedExecution::new(Runnable::from_boxed(task)).into())
   }
 }
 
@@ -206,5 +208,5 @@ fn a_refusing_dispatcher_delivers_the_refusal_to_map_result_without_panicking_wa
   kept.wake();
 
   let adapt = adapted.lock().pop().expect("refusal delivered adaptation");
-  assert_eq!(adapt(), "dispatcher refused task");
+  assert_eq!(adapt(), "the executor refused the task");
 }

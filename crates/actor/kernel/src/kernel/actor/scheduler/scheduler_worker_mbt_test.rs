@@ -45,7 +45,7 @@ use crate::kernel::actor::scheduler::{
 };
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::UnwindCatcher;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, ExecutionFailure};
 
 /// How long a step may take to settle, and how long a tick waits at most.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -143,8 +143,9 @@ impl Rig {
       break_log: Arc<AtomicBool>,
     }
     impl TaskExecutor for ReportingExecutor {
-      fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
         task();
+        Ok(())
       }
 
       fn report_failure_with_cause(

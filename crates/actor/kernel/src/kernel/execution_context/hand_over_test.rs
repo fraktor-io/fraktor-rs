@@ -19,6 +19,7 @@
 use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use fraktor_actor_port::{thread::NoThread, ExecutionFailure, RejectedExecution, Runnable};
 use std::thread;
 
 use portable_atomic::{AtomicUsize, Ordering};
@@ -26,7 +27,7 @@ use spin::Mutex;
 
 use super::{offer, Offer};
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::{context_id, describe_panic_payload};
+use crate::kernel::execution_host::context_id;
 use crate::kernel::sync::Arc;
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -39,8 +40,9 @@ struct Scripted {
 }
 
 impl TaskExecutor for Scripted {
-  fn execute(&self, job: Job) {
+  fn execute(&self, job: Job) -> Result<(), ExecutionFailure> {
     (self.does)(self, job);
+    Ok(())
   }
 
   fn report_failure(&self, message: Option<&str>) {
@@ -152,7 +154,7 @@ fn a_refused_task_comes_back_with_the_refusal() {
     let Offer::Refused(task, refusal) = offer else {
       panic!("the executor refused the task");
     };
-    assert_eq!(describe_panic_payload(refusal.as_ref()).1.as_deref(), Some("no thread"));
+    assert_eq!(refusal.into_parts().0.as_deref(), Some("no thread"));
     assert!(executor.reported.lock().is_empty(), "the caller has the refusal");
 
     // A job that the executor kept all the same has no task any more.
@@ -181,4 +183,40 @@ fn an_executor_that_fails_after_its_part_reports_that_itself() {
   assert!(matches!(offer, Offer::Taken));
   assert_eq!((trail.ran().len(), trail.dropped()), (1, 1));
   assert_eq!(executor.reported.lock().as_slice(), [Some(String::from("the executor broke"))]);
+}
+
+/// Refuses its jobs, or keeps them without a thread.
+#[derive(Default)]
+struct Failing {
+  keeps: bool,
+  kept: Mutex<Vec<Job>>,
+}
+
+impl TaskExecutor for Failing {
+  fn execute(&self, job: Job) -> Result<(), ExecutionFailure> {
+    if self.keeps {
+      self.kept.lock().push(job);
+      return Err(NoThread::new("none is left".into()).into());
+    }
+    Err(RejectedExecution::new(Runnable::from_boxed(job)).into())
+  }
+}
+
+#[test]
+fn a_task_comes_back_from_an_executor_that_returns_a_failure() {
+  for (keeps, text) in [(false, "the executor refused the task"), (true, "unable to start a thread: none is left")] {
+    let failing = Arc::new(Failing { keeps, kept: Mutex::default() });
+    let executor: Arc<dyn TaskExecutor> = Arc::from(Box::new(Arc::clone(&failing)) as Box<dyn TaskExecutor>);
+    let trail = Arc::new(Trail::default());
+
+    let Offer::Refused(task, failure) = offer(&executor, Task(Arc::clone(&trail)), Task::run) else {
+      panic!("the executor failed");
+    };
+    assert_eq!(failure.into_parts().0.as_deref(), Some(text));
+    if let Some(job) = failing.kept.lock().pop() {
+      job();
+    }
+    assert_eq!((trail.ran(), trail.dropped()), (Vec::new(), 0), "the task came back");
+    drop(task);
+  }
 }

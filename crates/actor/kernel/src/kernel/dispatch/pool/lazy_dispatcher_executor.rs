@@ -347,13 +347,29 @@ impl LazyDispatcherExecutor {
   /// # Errors
   ///
   /// Returns the task when the executor cannot be obtained or refuses it
-  /// twice, with the cause of the first refusal. Returns [`ExecutionFailure::NoThread`] when
+  /// twice, with the cause of the second refusal. Returns [`ExecutionFailure::NoThread`] when
   /// the executor keeps the task without a thread. Its inhabitant leaves before `Err` is
   /// returned, also for a task that is kept (`AbstractDispatcher.scala:213-217`).
   pub(crate) fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    self.execute_reporting(task, drop)
+  }
+
+  /// Runs `task` as [`execute`](Self::execute) does, and gives `report` the first refusal
+  /// when the task is refused for good, as `Dispatcher.executeTask` logs the first
+  /// exception and throws the second (`Dispatcher.scala:103-118`).
+  ///
+  /// # Errors
+  ///
+  /// As for [`execute`](Self::execute).
+  pub(crate) fn execute_reporting(
+    &self,
+    task: Runnable,
+    report: impl FnOnce(RejectedExecution),
+  ) -> Result<(), ExecutionFailure> {
     // Only the drop of the dispatcher itself finds it gone. The task is refused
     // then, before it counts as an inhabitant that nothing would remove.
     let Some(target) = self.this.upgrade() else {
+      report(RejectedExecution::new(Runnable::new(|| {})));
       return Err(RejectedExecution::new(task).into());
     };
     self.attach();
@@ -369,7 +385,7 @@ impl LazyDispatcherExecutor {
       | Some(key) => invocation.with_affinity_key(key),
       | None => invocation,
     };
-    let result = execute_twice(invocation, |invocation| self.try_execute(invocation));
+    let result = execute_twice(invocation, |invocation| self.try_execute(invocation), report);
     if result.is_ok() {
       submit_guard.disarm();
     }

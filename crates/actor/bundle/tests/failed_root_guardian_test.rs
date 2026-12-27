@@ -184,7 +184,7 @@ fn assert_the_drop_ends_every_thread(fail: fn(&mut ActorSystem)) {
   let mut system = threaded(&threads);
   let pinned = system.dispatcher_execution_context(PINNED).expect("a registered dispatcher");
   let (tell, heard) = mpsc::channel();
-  pinned.execute(Box::new(move || tell.send(()).unwrap_or(())));
+  pinned.execute(Box::new(move || tell.send(()).unwrap_or(()))).expect("the executor takes the task");
   heard.recv_timeout(dilated(5_000)).expect("the task runs");
   fail(&mut system);
   let running = [DEFAULT_DISPATCHER_ID, PINNED].map(|id| threads.running(&[&format!("{THREADED}-{id}")]));

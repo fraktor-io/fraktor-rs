@@ -216,8 +216,9 @@ fn terminate_and_run_finishes_the_actors_a_pool_runs() {
 struct NamedThreads;
 
 impl TaskExecutor for NamedThreads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     thread::Builder::new().name(String::from("bootstrap-context")).spawn(task).unwrap();
+    Ok(())
   }
 }
 
@@ -423,11 +424,12 @@ struct PanicsOnce {
 }
 
 impl TaskExecutor for PanicsOnce {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     assert!(!self.armed.swap(false, std::sync::atomic::Ordering::SeqCst), "the context refuses this task");
     self.running.fetch_add(1, Ordering::SeqCst);
     task();
     self.running.fetch_sub(1, Ordering::SeqCst);
+    Ok(())
   }
 }
 
@@ -488,11 +490,12 @@ impl Actor for DebugForward {
 struct LateThreads;
 
 impl TaskExecutor for LateThreads {
-  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     thread::spawn(move || {
       thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(100)));
       task();
     });
+    Ok(())
   }
 }
 

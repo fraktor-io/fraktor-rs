@@ -680,6 +680,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
+ "fraktor-actor-port",
  "fraktor-persistence-kernel",
  "fraktor-persistence-kernel-domain",
  "fraktor-persistence-port",

@@ -366,9 +366,11 @@ fn reply_text(message: Message) -> &'static str {
 
 fn run_tasks(context: &Arc<dyn TaskExecutor>) {
   for i in 1..=10_u32 {
-    context.execute(Box::new(move || {
-      black_box(i);
-    }));
+    context
+      .execute(Box::new(move || {
+        black_box(i);
+      }))
+      .expect("the executor takes the task");
   }
 }
 
@@ -514,9 +516,11 @@ fn handle_waves_of_actors() {
     let keeper = {
       let (dispatcher, keep_alive) = (Arc::clone(&dispatcher), Arc::clone(&keep_alive));
       thread::spawn(move || {
-        dispatcher.execute(Box::new(move || {
-          keep_alive.await_for(wait_time);
-        }));
+        dispatcher
+          .execute(Box::new(move || {
+            keep_alive.await_for(wait_time);
+          }))
+          .expect("the executor takes the task");
       })
     };
     boss.tell("run", system.dead_letters());

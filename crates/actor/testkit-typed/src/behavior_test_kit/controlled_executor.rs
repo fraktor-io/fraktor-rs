@@ -22,6 +22,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_actor_port::ExecutionFailure;
 
 type Task = Box<dyn FnOnce() + Send>;
 
@@ -66,8 +67,9 @@ impl ControlledExecutor {
 }
 
 impl TaskExecutor for ControlledExecutor {
-  fn execute(&self, task: Task) {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     self.lock().push_back(task);
+    Ok(())
   }
 
   /// Prints the failure, as `ControlledExecutor.reportFailure` does.
