@@ -132,6 +132,9 @@ module unstarted_queue {
   var answer: Answer
   var seen: contract::Contract
 
+  // What the contract has seen before the first action.
+  pure val nothingSeen: contract::Contract = contract::fresh
+
   pure def countStage(e1: Message, e2: Message, e3: Message, stage: Stage): int =
     (if (e1.stage == stage) 1 else 0) + (if (e2.stage == stage) 1 else 0) + (if (e3.stage == stage) 1 else 0)
 
@@ -590,4 +593,161 @@ module unstarted_queue {
     init.then(send(1, Normal)).then(beginMove(Normal)).then(putOnTheQueue(Normal)).expect(invariant)
       .then(reentrantSend(2, DropReentrantSend))
       .expect(not(refusedOnlyOnceClosed) and m2.stage == Refused)
+}
+
+// `invariant` is proved by induction (#3176): `facts` and `invariant` hold in `init`, and one step
+// from any state that keeps both, reachable or not, keeps both. One step is enough for walks of
+// every length.
+module unstarted_queue_induction {
+  import unstarted_queue as queue
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  pure def isAccepted(e: queue::Message): bool = e.order > 0
+
+  // The values that `anywhere` chooses from.
+  pure def messageInRange(e: queue::Message): bool = and {
+    e.stage.in(0.to(7)),
+    e.place.in(0.to(3)),
+    e.order.in(0.to(3)),
+  }
+
+  // What the stage of a message says about its place and its order.
+  pure def messageShape(e: queue::Message): bool = and {
+    e.stage == queue::Unsent implies e.place == 0 and e.order == 0,
+    e.stage == queue::InHand implies e.place == 1,
+    e.stage == queue::WaitingForLock implies e.place == 1 and e.order == 0,
+    e.stage == queue::Refused implies e.place == 0,
+    e.stage.in(Set(queue::InBuffer, queue::InHand, queue::Queued, queue::Handled, queue::Drained))
+      implies isAccepted(e) and e.place > 0,
+  }
+
+  // The messages of a stage stand at the places from 1 on, without a gap.
+  def noGap(stage: queue::Stage): bool = {
+    val count = queue::howMany(stage)
+    def stands(e: queue::Message): bool = e.stage == stage implies e.place <= count
+    def apart(e: queue::Message, other: queue::Message): bool =
+      e.stage == stage and other.stage == stage implies e.place != other.place
+    and {
+      stands(queue::m1), stands(queue::m2), stands(queue::m3),
+      apart(queue::m1, queue::m2), apart(queue::m2, queue::m3), apart(queue::m1, queue::m3),
+    }
+  }
+
+  pure def orderApart(e: queue::Message, other: queue::Message): bool =
+    isAccepted(e) implies e.order != other.order
+
+  // The guardian refuses what is kept from its oldest message on, once the mailbox is closed. So
+  // nothing accepted later waits or was handled.
+  pure def refusedWithTheRest(earlier: queue::Message, later: queue::Message): bool =
+    (earlier.stage == queue::Refused and isAccepted(earlier) and earlier.order < later.order)
+      implies later.stage == queue::Refused or later.stage == queue::Drained
+
+  val messages = and {
+    messageInRange(queue::m1), messageInRange(queue::m2), messageInRange(queue::m3),
+    messageShape(queue::m1), messageShape(queue::m2), messageShape(queue::m3),
+    // Messages are sent one after the other.
+    queue::m1.stage == queue::Unsent implies queue::m2.stage == queue::Unsent,
+    queue::m2.stage == queue::Unsent implies queue::m3.stage == queue::Unsent,
+    noGap(queue::InBuffer),
+    noGap(queue::Queued),
+    noGap(queue::Handled),
+    queue::howMany(queue::WaitingForLock) <= 1,
+  }
+
+  val orders = and {
+    queue::accepted == (if (isAccepted(queue::m1)) 1 else 0) + (if (isAccepted(queue::m2)) 1 else 0)
+      + (if (isAccepted(queue::m3)) 1 else 0),
+    queue::m1.order <= queue::accepted, queue::m2.order <= queue::accepted, queue::m3.order <= queue::accepted,
+    orderApart(queue::m1, queue::m2), orderApart(queue::m2, queue::m3), orderApart(queue::m1, queue::m3),
+    refusedWithTheRest(queue::m1, queue::m2), refusedWithTheRest(queue::m2, queue::m1),
+    refusedWithTheRest(queue::m2, queue::m3), refusedWithTheRest(queue::m3, queue::m2),
+    refusedWithTheRest(queue::m1, queue::m3), refusedWithTheRest(queue::m3, queue::m1),
+  }
+
+  // How far the guardian and the close are, and where messages can be then.
+  val phases = and {
+    queue::guardian.in(0.to(2)),
+    queue::closer.in(0.to(2)),
+    queue::answer.in(0.to(3)),
+    queue::howMany(queue::InHand) == (if (queue::atPut) 1 else 0),
+    queue::atPut implies queue::guardian == queue::Moving,
+    queue::howMany(queue::WaitingForLock) > 0 implies queue::guardian == queue::Moving,
+    queue::guardian == queue::Waiting implies queue::howMany(queue::Queued) == 0,
+    queue::howMany(queue::Handled) > 0 implies queue::guardian == queue::Done,
+    queue::settled implies queue::guardian == queue::Done,
+    (queue::guardian == queue::Done and queue::closer == queue::Open) implies queue::settled,
+    queue::howMany(queue::Drained) > 0 implies queue::closer == queue::Closed,
+    queue::queueClosed implies queue::closer == queue::Closed,
+    (queue::closer == queue::Closed and (queue::settled or queue::guardian == queue::Moving))
+      implies queue::queueClosed,
+    // A real queue that took over never leaves a kept message to be refused.
+    queue::settled implies and {
+      not(queue::m1.stage == queue::Refused and isAccepted(queue::m1)),
+      not(queue::m2.stage == queue::Refused and isAccepted(queue::m2)),
+      not(queue::m3.stage == queue::Refused and isAccepted(queue::m3)),
+    },
+  }
+
+  def tracked =
+    queue::track(
+      queue::nothingSeen, queue::m1, queue::m2, queue::m3, queue::guardian, queue::closer, queue::answer
+    )
+
+  // The contract has seen the state as it is.
+  val facts = and { messages, orders, phases, queue::seen == tracked }
+
+  // Every state in the ranges of `facts`; `step` leaves out those that break `facts` or `invariant`.
+  action anywhere: bool = {
+    nondet s1 = 0.to(7).oneOf()
+    nondet p1 = 0.to(3).oneOf()
+    nondet o1 = 0.to(3).oneOf()
+    nondet s2 = 0.to(7).oneOf()
+    nondet p2 = 0.to(3).oneOf()
+    nondet o2 = 0.to(3).oneOf()
+    nondet s3 = 0.to(7).oneOf()
+    nondet p3 = 0.to(3).oneOf()
+    nondet o3 = 0.to(3).oneOf()
+    nondet accepted = 0.to(3).oneOf()
+    nondet guardian = 0.to(2).oneOf()
+    nondet atPut = Set(false, true).oneOf()
+    nondet settled = Set(false, true).oneOf()
+    nondet closer = 0.to(2).oneOf()
+    nondet queueClosed = Set(false, true).oneOf()
+    nondet answer = 0.to(3).oneOf()
+    val e1 = { stage: s1, place: p1, order: o1 }
+    val e2 = { stage: s2, place: p2, order: o2 }
+    val e3 = { stage: s3, place: p3, order: o3 }
+    val look = queue::track(queue::nothingSeen, e1, e2, e3, guardian, closer, answer)
+    all {
+      queue::lastAction' = queue::Init,
+      queue::m1' = e1,
+      queue::m2' = e2,
+      queue::m3' = e3,
+      queue::accepted' = accepted,
+      queue::guardian' = guardian,
+      queue::atPut' = atPut,
+      queue::settled' = settled,
+      queue::closer' = closer,
+      queue::queueClosed' = queueClosed,
+      queue::answer' = answer,
+      // `contractKept` allows no other value: every other field is a violation latch.
+      queue::seen' = { ...queue::nothingSeen, closed: look.closed, drained: look.drained, queued: look.queued },
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, queue::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, facts, queue::invariant, isAnywhere' = false, queue::step }
+
+  // The contract, which every start keeps as well, and `isAnywhere or (facts and queue::invariant)`.
+  // The checker takes the parts of a `forall` one by one, which is quicker.
+  val invariant = and {
+    queue::contractKept,
+    (if (isAnywhere) Set() else Set(true)).forall(_ => facts and queue::invariant),
+  }
 }

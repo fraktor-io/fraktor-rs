@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt",
-  "main": "unstarted_queue",
+  "main": "unstarted_queue_induction",
   "invariant": "invariant",
-  "max_steps": 9,
+  "max_steps": 1,
   "timeout_sec": 120,
-  "full_max_steps": 10,
+  "full_max_steps": 1,
   "full_timeout_sec": 240
 }
