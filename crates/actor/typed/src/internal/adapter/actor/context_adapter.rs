@@ -192,7 +192,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
 
 impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<T> {
-    Self::typed_ref(self.classic.self_ref())
+    self.state.self_ref.get_or_init(|| Self::typed_ref(self.classic.self_ref())).clone()
   }
 
   fn system(&self) -> &dyn ActorSystemView {
@@ -489,7 +489,8 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
 
 impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
   fn self_ref(&self) -> ActorRef<Box<dyn Any + Send>> {
-    ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), tell_erased)))
+    let make = || ActorRef::new(Arc::new(ErasedClassicRef::spawned(self.classic.self_ref(), tell_erased)));
+    self.state.erased_self_ref.get_or_init(make).clone()
   }
 
   fn self_message_type(&self) -> Option<TypeId> {

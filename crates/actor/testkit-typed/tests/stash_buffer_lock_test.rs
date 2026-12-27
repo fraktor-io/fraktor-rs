@@ -109,6 +109,38 @@ fn an_unstashed_message_may_read_its_buffer() {
   home.lock().expect("home").take();
 }
 
+// A read sees the messages that were there when it began and are still there,
+// also when messages before them have left the buffer.
+#[test]
+fn a_read_passes_over_messages_that_leave_and_ends_before_those_that_join() {
+  let buffer = StashBuffer::<u32>::new(8);
+  let read = |change: &dyn Fn(u32)| {
+    let mut seen = Vec::new();
+    buffer.for_each(|&message| {
+      seen.push(message);
+      change(message);
+    });
+    seen
+  };
+  let ignore: Behavior<u32> = Behaviors::ignore();
+  (0..4).for_each(|message| {
+    buffer.stash(message);
+  });
+  let mut context = StubbedActorContext::new("StashBufferRead");
+  buffer.unstash(&mut context, ignore, 1, |message| message);
+
+  assert_eq!(read(&|message| drop(buffer.try_stash(message + 10))), [1, 2, 3], "the new ones are not read");
+  assert_eq!(read(&|_| {}), [1, 2, 3, 11, 12, 13]);
+  let replaced = |message| {
+    if message == 2 {
+      buffer.clear();
+      buffer.stash(20).stash(21);
+    }
+  };
+  assert_eq!(read(&replaced), [1, 2], "a clear ends the read, whatever joins after it");
+  assert_eq!(read(&|_| {}), [20, 21]);
+}
+
 fn send_and_sync<T: Send + Sync>(_: &T) {}
 
 #[test]

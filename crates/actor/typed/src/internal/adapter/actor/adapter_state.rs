@@ -82,6 +82,12 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   /// Made the first time the behavior asks for it, so not before the system is
   /// ready (`ActorAdapter.scala:71-72`).
   pub(crate) system: OnceCell<KernelActorSystemView>,
+  /// The typed reference to the actor itself, made the first time it is asked
+  /// for. It goes with this state when the incarnation ends.
+  pub(crate) self_ref: OnceCell<ActorRef<T>>,
+  /// The same for a behavior inside an interceptor, whose view of the context
+  /// restores the message type.
+  pub(crate) erased_self_ref: OnceCell<ActorRef<Box<dyn Any + Send>>>,
 }
 
 impl<T: 'static> ActorAdapterState<T> {
@@ -99,6 +105,8 @@ impl<T: 'static> ActorAdapterState<T> {
       on_failure: None,
       logger: OnceCell::new(),
       system: OnceCell::new(),
+      self_ref: OnceCell::new(),
+      erased_self_ref: OnceCell::new(),
     }
   }
 
