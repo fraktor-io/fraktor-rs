@@ -83,6 +83,8 @@ pub struct GraphInterpreter {
   chase_budget: ChaseBudget,
   chased_push: Option<usize>,
   chased_pull: Option<usize>,
+  /// Whether the chased pulls of the current event run, so that a push that they chase goes to the queue.
+  chasing_pulls: bool,
   active_stage: Option<usize>,
   /// Whether a panic of the running callback fails `active_stage` without a log.
   active_silent_stop: bool,
@@ -121,6 +123,7 @@ impl GraphInterpreter {
       chase_budget: ChaseBudget::new(0, 0),
       chased_push: None,
       chased_pull: None,
+      chasing_pulls: false,
       active_stage: None,
       active_silent_stop: false,
       initialized_stages: 0,
@@ -643,8 +646,10 @@ impl GraphInterpreter {
     Some(conn_id)
   }
 
-  /// Runs queued events and the events that they chase until `budget` or the queue is empty.
+  /// Runs queued events and the events that they chase until `budget` or the queue is empty. First it ends the
+  /// chase that a panic of a supervised function interrupted.
   fn run_events(&mut self, budget: &mut EventBudget, chase_limit: u32) {
+    self.drain_chased_events();
     while let Some(next_budget) = budget.consume_one() {
       let Some(conn_id) = self.dequeue_connection() else {
         break;
@@ -656,8 +661,9 @@ impl GraphInterpreter {
     }
   }
 
-  /// Fails the stage whose port event panicked (`reportStageError`, `GraphInterpreter.scala:454-485`).
-  /// What was chased is back in the queue afterwards, so the loop goes on with the next event.
+  /// Fails the stage whose port event panicked. A logged failure aborts chasing (`reportStageError`,
+  /// `GraphInterpreter.scala:454-485`). A silent one is the `failStage` of the operator itself
+  /// (`Ops.scala:73-81`), so what other stages chased goes on in the same event (`:540-569`).
   fn recover_from_panic(&mut self, payload: PanicPayload) {
     let active = self.active_stage.take();
     let verdict = self.panic_verdict(StagePanicMoment::PortEvent, active);
@@ -668,7 +674,8 @@ impl GraphInterpreter {
     if verdict == StagePanicVerdict::LogAndFail {
       self.report_stage_error(stage_id, error);
     } else {
-      self.fail_active_stage(stage_id, error);
+      let parts = self.stages[stage_id].split_parts_mut();
+      stage_context!(self, parts).fail_stage(error);
     }
     self.after_stage_has_run(stage_id);
   }
@@ -677,15 +684,22 @@ impl GraphInterpreter {
     StagePanicDecision::classify(moment, stage.is_some(), self.active_silent_stop).verdict()
   }
 
+  /// Runs the chased pushes, then the chased pulls. A push that a pull chases goes to the queue
+  /// (`GraphInterpreter.scala:540-569`).
   fn drain_chased_events(&mut self) {
-    while let Some(conn_id) = self.chased_push.take() {
+    while !self.chasing_pulls {
+      let Some(conn_id) = self.chased_push.take() else {
+        break;
+      };
       self.connections[conn_id].set_chased_push(false);
       self.deliver_push(conn_id);
     }
     while let Some(conn_id) = self.chased_pull.take() {
+      self.chasing_pulls = true;
       self.connections[conn_id].set_chased_pull(false);
       self.deliver_pull(conn_id);
     }
+    self.chasing_pulls = false;
     if let Some(conn_id) = self.chased_push.take() {
       self.connections[conn_id].set_chased_push(false);
       self.enqueue_raw(conn_id);

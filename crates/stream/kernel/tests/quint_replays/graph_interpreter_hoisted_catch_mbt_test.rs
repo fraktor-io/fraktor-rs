@@ -17,12 +17,15 @@
 //! Replays `specs/impl/graph_interpreter_hoisted_catch_impl.qnt` over real graphs: a source, the tested stage and
 //! a sink that asks for one element at a time, or an interpreter actor with an endless shell.
 
-use std::sync::{
-  atomic::{
-    AtomicBool, AtomicUsize,
-    Ordering::{Relaxed, SeqCst},
+use std::{
+  mem,
+  sync::{
+    atomic::{
+      AtomicBool, AtomicUsize,
+      Ordering::{Relaxed, SeqCst},
+    },
+    Arc, Mutex,
   },
-  Arc, Mutex,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
@@ -97,6 +100,8 @@ const RUNS: &[(&str, usize)] = &[
   ("ownCompletesTest", 4),
   ("panicKeepsTheBatchTest", 3),
   ("inputRunsAheadOfTheResumeTest", 3),
+  ("silentStopKeepsTheChasedPullTest", 3),
+  ("silentStopQueuesTheChasedPushTest", 3),
 ];
 
 /// The mutant runs of the spec, each with the first state that the production code does not follow.
@@ -114,6 +119,8 @@ const MUTANTS: &[(&str, &str)] = &[
   ("mutantMissesFinalizationAfterPanicTest", "step 4 Give.cleanups: expected 0, got 1"),
   ("mutantFailsOnSizeHintTest", r#"step 1 Start.end: expected {"tag":"Failed"}, got {"tag":"Flowing"}"#),
   ("mutantKeepsQueuedResumeTest", "step 1 Start.buffered: expected 1, got 0"),
+  ("mutantRequeuesTheChasedPullTest", "step 2 Batch.ran: expected 5, got 4"),
+  ("mutantChasesThePushAgainTest", "step 2 Batch.ran: expected 2, got 3"),
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -127,6 +134,8 @@ enum Subject {
   Iterated,
   Own,
   Relay,
+  Chased,
+  Eager,
   Island,
 }
 
@@ -255,7 +264,7 @@ fn operator<S: FlowStage>(stage: S, fault: Fault) -> Build {
   })
 }
 
-/// The source: the test pushes, except in `Relay`, where the first pull gets an element at once.
+/// The source: the test pushes, except in `Relay` and `Chased`, where the first pull gets an element at once.
 struct Feed {
   notes: Arc<Notes>,
   answers: bool,
@@ -356,6 +365,43 @@ impl InOutHandler for Relay {
   }
 }
 
+/// The stage `Eager`: it answers the first pull and asks for its own element at once. It outlives its source.
+#[derive(Default)]
+struct Eager {
+  answered: bool,
+}
+
+impl InOutHandler for Eager {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<i32>(IN).map(drop)
+  }
+
+  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if mem::replace(&mut self.answered, true) {
+      return Ok(());
+    }
+    cx.push(OUT, 1_i32).map_err(StreamError::from_protocol)?;
+    cx.pull(IN).map_err(StreamError::from_protocol)
+  }
+}
+
+/// The logic of a stage with the handler that `handler` returns.
+fn handled<H: InOutHandler + 'static>(handler: impl Fn() -> H + Send + Sync + 'static) -> Build {
+  Box::new(move |ins, outs, _| {
+    let mut logic = StageLogic::new(ins, outs);
+    logic.set_in_out_handler(Box::new(handler()));
+    Ok(logic)
+  })
+}
+
+fn source_logic(source: impl SourceStage) -> Build {
+  Box::new(move |_, outs, cx| source.create_logic_and_materialized_value(outs[0], cx).map(|(logic, _)| logic))
+}
+
 /// The seed of the fold, whose copy panics in `Fault::InStart`.
 struct Sum(i32, bool);
 
@@ -423,17 +469,18 @@ impl<In: Send + 'static, Out: Send + 'static> Ends<In, Out> {
   fn add(
     dsl: &mut GraphDsl,
     notes: &Arc<Notes>,
-    is_relay: bool,
+    answers: bool,
+    panics: bool,
     push: fn(&mut StageContext<'_>, i32) -> Result<(), StreamError>,
     shown: fn(Out) -> i32,
   ) -> Self {
     let fed = notes.clone();
     let outlet = dsl.add(source_of::<In>(Box::new(move |ins, outs, _| {
       let mut logic = StageLogic::new(ins, outs);
-      logic.set_out_handler(0, Box::new(Feed { notes: fed.clone(), answers: is_relay }));
+      logic.set_out_handler(0, Box::new(Feed { notes: fed.clone(), answers }));
       Ok(logic)
     })));
-    let inlet = dsl.add(sink(notes, shown, is_relay));
+    let inlet = dsl.add(sink(notes, shown, panics));
     Self { push, outlet, inlet }
   }
 
@@ -474,18 +521,18 @@ fn graph_of(subject: Subject, strategy: Strategy, fault: Fault, notes: &Arc<Note
   let of_pair = |(element, _): (i32, i32)| element;
   match subject {
     | Subject::Mapped => {
-      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, push_number, number);
+      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, false, push_number, number);
       let stage = MapStage::new(move |element: i32| callback(element, fault));
       ends.around(dsl, operator(stage, fault), attributes)
     },
     | Subject::Folded => {
-      let ends = Ends::<i32, Sum>::add(&mut dsl, notes, false, push_number, |sum| sum.0);
+      let ends = Ends::<i32, Sum>::add(&mut dsl, notes, false, false, push_number, |sum| sum.0);
       let zero = Sum(0, fault == Fault::InStart);
       let stage = AccumulateStage::fold(zero, move |sum: &mut Sum, element: i32| sum.0 += callback(element, fault));
       ends.around(dsl, operator(stage, Fault::Nowhere), attributes)
     },
     | Subject::Stateful => {
-      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, push_number, number);
+      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, false, push_number, number);
       let closed = notes.clone();
       let stage = AccumulateStage::stateful_map(
         || (),
@@ -498,7 +545,7 @@ fn graph_of(subject: Subject, strategy: Strategy, fault: Fault, notes: &Arc<Note
       ends.around(dsl, operator(stage, fault), attributes)
     },
     | Subject::Paired | Subject::Concat => {
-      let ends = Ends::<(i32, i32), (i32, i32)>::add(&mut dsl, notes, false, push_pair, of_pair);
+      let ends = Ends::<(i32, i32), (i32, i32)>::add(&mut dsl, notes, false, false, push_pair, of_pair);
       let pairs = FlowWithContext::<(i32, i32), i32, i32>::identity();
       let pairs = if subject == Subject::Paired {
         pairs.filter(move |element| callback(*element, fault) > 0)
@@ -520,34 +567,44 @@ fn graph_of(subject: Subject, strategy: Strategy, fault: Fault, notes: &Arc<Note
       ends.wire(dsl, shape.inlet(), shape.outlet(), FLOW + 1)
     },
     | Subject::Own => {
-      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, push_number, number);
+      let ends = Ends::<i32, i32>::add(&mut dsl, notes, false, false, push_number, number);
       let notes = notes.clone();
-      let build: Build = Box::new(move |ins, outs, _| {
-        let mut logic = StageLogic::new(ins, outs);
-        logic.set_in_out_handler(Box::new(Own { notes: notes.clone(), fault }));
-        Ok(logic)
-      });
-      ends.around(dsl, build, attributes)
+      ends.around(dsl, handled(move || Own { notes: notes.clone(), fault }), attributes)
     },
     | Subject::Relay => {
-      let ends = Ends::<i32, i32>::add(&mut dsl, notes, true, push_number, number);
-      let build: Build = Box::new(|ins, outs, _| {
-        let mut logic = StageLogic::new(ins, outs);
-        logic.set_in_out_handler(Box::new(Relay));
-        Ok(logic)
-      });
-      ends.around(dsl, build, attributes)
+      let ends = Ends::<i32, i32>::add(&mut dsl, notes, true, true, push_number, number);
+      ends.around(dsl, handled(|| Relay), attributes)
+    },
+    | Subject::Chased => {
+      let ends = Ends::<i32, i32>::add(&mut dsl, notes, true, false, push_number, number);
+      // The first element is the bad one.
+      let stage = MapStage::new(move |element: i32| callback(element + 1, fault));
+      let map = dsl.add_with_attributes(flow_of::<i32, i32>(operator(stage, fault)), attributes);
+      let relay = dsl.add(flow_of::<i32, i32>(handled(|| Relay)));
+      dsl.connect(relay.1, map.0).expect("wire");
+      ends.wire(dsl, relay.0, map.1, FLOW)
+    },
+    | Subject::Eager => {
+      // The first element is the bad one.
+      let source = RecoverSource::from_iterator(move || Numbers(BAD - 1, fault));
+      let outlet = dsl.add_with_attributes(source_of::<i32>(source_logic(source)), attributes);
+      let inlet = dsl.add(sink(notes, number, false));
+      let eager = dsl.add(flow_of::<i32, i32>(handled(Eager::default)));
+      dsl.connect(outlet, eager.0).expect("wire");
+      // With a stage in between, the pull of `Eager` is itself a chased one.
+      let relay = dsl.add(flow_of::<i32, i32>(handled(|| Relay)));
+      dsl.connect(eager.1, relay.0).expect("wire");
+      dsl.connect(relay.1, inlet).expect("wire");
+      Graph { interpreter: materialized(dsl), tested: SOURCE, push: push_number }
     },
     | Subject::Iterated => {
       let source = RecoverSource::from_iterator(move || Numbers(0, fault));
-      let build: Build =
-        Box::new(move |_, outs, cx| source.create_logic_and_materialized_value(outs[0], cx).map(|(logic, _)| logic));
-      let outlet = dsl.add_with_attributes(source_of::<i32>(build), attributes);
+      let outlet = dsl.add_with_attributes(source_of::<i32>(source_logic(source)), attributes);
       let inlet = dsl.add(sink(notes, number, false));
       dsl.connect(outlet, inlet).expect("wire");
       Graph { interpreter: materialized(dsl), tested: SOURCE, push: push_number }
     },
-    | Subject::Island => unreachable!("an island is no single graph"),
+    | Subject::Island => panic!("an island is no single graph"),
   }
 }
 
@@ -556,7 +613,7 @@ struct Bench {
   records: LogRecords,
   notes: Arc<Notes>,
   graph: Graph,
-  is_relay: bool,
+  is_batched: bool,
   iterates: bool,
   given: i32,
   ran: usize,
@@ -570,8 +627,9 @@ impl Bench {
     let notes = Arc::new(Notes::default());
     let mut graph = graph_of(subject, strategy, fault, &notes);
     graph.interpreter = graph.interpreter.with_supervisor(supervisor);
-    let (is_relay, iterates) = (subject == Subject::Relay, subject == Subject::Iterated);
-    Self { system, records, notes, graph, is_relay, iterates, given: 0, ran: 0 }
+    let is_batched = matches!(subject, Subject::Relay | Subject::Chased | Subject::Eager);
+    let iterates = subject == Subject::Iterated;
+    Self { system, records, notes, graph, is_batched, iterates, given: 0, ran: 0 }
   }
 
   fn step(&mut self, action: &str) {
@@ -592,8 +650,8 @@ impl Bench {
       | "Batch" => {},
       | other => panic!("unknown action {other}"),
     }
-    // `Relay` runs its batch in a step of its own, whose events the spec counts.
-    if !self.is_relay {
+    // `Relay`, `Chased` and `Eager` run their batch in a step of its own, whose events the spec counts.
+    if !self.is_batched {
       interpreter.execute(EVENT_LIMIT);
     } else if action == "Batch" {
       self.ran = interpreter.execute(EVENT_LIMIT);
@@ -605,7 +663,7 @@ impl Bench {
   fn observe(&mut self) -> Observation {
     let logs = self.records.all();
     let interpreter = &mut self.graph.interpreter;
-    let has_demand = !self.is_relay && !self.iterates;
+    let has_demand = !self.is_batched && !self.iterates;
     let asked = has_demand && interpreter.with_stage_context(SOURCE, |cx| cx.is_available_out(OUT)).unwrap_or_default();
     Observation {
       logs: logs.iter().map(|log| moment_of(&log.message)).collect(),
@@ -616,7 +674,7 @@ impl Bench {
       decisions: self.notes.decisions.load(SeqCst),
       asked,
       ran: self.ran,
-      source_asks: if self.is_relay { self.notes.source_asks.load(SeqCst) } else { 0 },
+      source_asks: if self.is_batched { self.notes.source_asks.load(SeqCst) } else { 0 },
       buffered: 0,
     }
   }

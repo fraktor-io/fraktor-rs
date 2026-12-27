@@ -12,6 +12,8 @@
 // | `Iterated` | `RecoverSource::from_iterator`, which takes the place of the source |
 // | `Own` | a stage of the user with an `InOutHandler` |
 // | `Relay` | `source ~> relay ~> sink` where the relay pushes and pulls at once, and the sink panics |
+// | `Chased` | `source ~> relay ~> MapStage ~> sink`, where the function of the map panics |
+// | `Eager` | `RecoverSource ~> eager ~> relay ~> sink`, where the eager stage pushes and pulls at once, and the iterator panics |
 // | `Island` | an `ActorGraphInterpreter` with an endless shell that sends itself one async input |
 // | `CustomStop` | `SupervisionDecider::new`, which counts its calls in `decisions` and answers `Stop` |
 // | `cleanups` | runs of `InOutHandler::post_stop` of `Own` and of the closing function of `Stateful` |
@@ -38,7 +40,7 @@ module graph_interpreter_hoisted_catch_impl {
   pure val SYNC_LIMIT = 40
 
   // fraktor-added: the stages that the interpreter runs.
-  type Subject = Mapped | Folded | Paired | Concat | Stateful | Iterated | Own | Relay | Island
+  type Subject = Mapped | Folded | Paired | Concat | Stateful | Iterated | Own | Relay | Chased | Eager | Island
 
   // fraktor-added: the supervision of the stage.
   type Strategy = Stop | CustomStop | Resume
@@ -49,8 +51,8 @@ module graph_interpreter_hoisted_catch_impl {
   // fraktor-added: how the stream looks to the sink.
   type End = Flowing | Completed | Failed
 
-  // fraktor-added: the events of `Relay`.
-  type Event = PullRelay | PushRelay | CancelRelay | PullSource
+  // fraktor-added: the events of `Relay`, `Chased` and `Eager`.
+  type Event = PullRelay | PushRelay | CancelRelay | PullSource | FailSink | PullEager | FailEager | PushSink
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:973-978
   type ShortCircuit = Input | ResumeShell
@@ -219,34 +221,71 @@ module graph_interpreter_hoisted_catch_impl {
     else match s.subject {
       | Iterated => iterate(running)
       | Relay => { ...running, asked: false, events: [PullRelay] }
+      | Chased => { ...running, asked: false, events: [PullRelay] }
+      | Eager => { ...running, asked: false, events: [PullEager] }
       | _ => running
     }
   }
 
-  // The sink panics on the chased push while the chased pull of the source waits. Both go on through the queue.
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:476-484
-  pure def relayEvent(s: State): State = {
+  // The function of the map panics on the chased push, and `Map` itself fails its stage. That aborts no chasing, so
+  // the source gets the chased pull in the same event.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-81
+  pure def chasedPanic(s: State, keepsChase: bool): State = {
+    val failed = {
+      ...s, events: s.events.append(CancelRelay).append(FailSink), requests: s.requests + 1, stopped: true,
+      seen: contract::recordChase(contract::recordFailure(s.seen, contract::PortEvent, true, false), true, not(keepsChase)),
+    }
+    if (keepsChase) { ...failed, sourceAsks: s.sourceAsks + 1 }
+    else { ...failed, events: failed.events.append(PullSource) }
+  }
+
+  // The pull of `Eager` is a chased one. The iterator panics on the next one while the chased push of `Eager` waits. The loop over the pulls ends, and
+  // then the push goes to the queue, behind the failure.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:553-569
+  pure def eagerPanic(s: State, keepsOrder: bool): State = {
+    val failed = {
+      ...s, events: s.events.append(FailEager), stopped: true,
+      seen: contract::recordChase(contract::recordFailure(s.seen, contract::PortEvent, true, false), true, not(keepsOrder)),
+    }
+    if (keepsOrder) { ...failed, events: failed.events.append(PushSink) }
+    else { ...failed, got: s.got.append(1) }
+  }
+
+  // The sink of `Relay` panics on the chased push while the chased pull of the source waits. The failure is logged, so
+  // the pull goes through the queue.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:454-485
+  pure def chainEvent(s: State, keepsChase: bool): State = {
     val left = { ...s, events: s.events.tail(), ran: s.ran + 1, handled: s.handled + 1 }
     match s.events.head() {
       | PullRelay => { ...left, events: left.events.append(PushRelay), requests: s.requests + 1, sourceAsks: s.sourceAsks + 1 }
-      | PushRelay => {
-          ...left, events: left.events.append(CancelRelay).append(PullSource), requests: s.requests + 1,
-          logs: s.logs.append(contract::PortEvent), seen: contract::recordFailure(s.seen, contract::PortEvent, false, true),
-        }
+      | PushRelay =>
+          if (s.subject == Chased) chasedPanic(left, keepsChase)
+          else {
+            ...left, events: left.events.append(CancelRelay).append(PullSource), requests: s.requests + 1,
+            logs: s.logs.append(contract::PortEvent),
+            seen: contract::recordChase(contract::recordFailure(s.seen, contract::PortEvent, false, true), false, true),
+          }
       | CancelRelay => left
       | PullSource => { ...left, sourceAsks: s.sourceAsks + 1 }
+      | FailSink => { ...left, end: Failed }
+      | PullEager => eagerPanic(left, keepsChase)
+      | FailEager => left
+      | PushSink => { ...left, got: s.got.append(1) }
     }
   }
 
-  // fraktor-added: checks a batch of `Relay`.
+  // fraktor-added: checks a whole batch.
   pure def batchDone(s: State): State = {
     val waiting = s.events.select(e => e == PullSource).length()
     { ...s, seen: contract::recordBatch(s.seen, s.handled, s.ran, s.requests, s.sourceAsks + waiting) }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
-  pure def batch(s: State): State = batchDone(
-    range(0, 4).foldl(s, (acc, _) => if (acc.events.length() > 0) relayEvent(acc) else acc))
+  pure def batch(s: State, keepsChase: bool): State = batchDone(
+    range(0, 6).foldl(s, (acc, _) => if (acc.events.length() > 0) chainEvent(acc, keepsChase) else acc))
+
+  // fraktor-added: the graphs that run a batch in a step of its own.
+  pure def isBatched(s: State): bool = Set(Relay, Chased, Eager).contains(s.subject)
 
   // fraktor-added: the smaller number.
   pure def least(a: int, b: int): int = if (a < b) a else b
@@ -287,7 +326,7 @@ module graph_interpreter_hoisted_catch_impl {
   pure def isStream(s: State): bool = and {
     s.started,
     s.end == Flowing,
-    not(Set(Relay, Island).contains(s.subject)),
+    not(Set(Relay, Chased, Eager, Island).contains(s.subject)),
   }
 
   // fraktor-added: the combinations that the replay can build.
@@ -300,6 +339,8 @@ module graph_interpreter_hoisted_catch_impl {
     | Iterated => strategy != Resume and Set(Nowhere, InCallback, InHint).contains(fault)
     | Own => strategy == Stop and fault != InHint
     | Relay => strategy == Stop and fault == InCallback
+    | Chased => strategy == Stop and fault == InCallback
+    | Eager => strategy == Stop and fault == InCallback
     | Island => strategy == Stop and fault == Nowhere
   }
 
@@ -312,7 +353,7 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: every graph that the replay can build.
   action init: bool = {
-    nondet subject = oneOf(Set(Mapped, Folded, Paired, Concat, Stateful, Iterated, Own, Relay, Island))
+    nondet subject = oneOf(Set(Mapped, Folded, Paired, Concat, Stateful, Iterated, Own, Relay, Chased, Eager, Island))
     nondet strategy = oneOf(Set(Stop, CustomStop, Resume))
     nondet fault = oneOf(Set(Nowhere, InStart, InCallback, AfterCompletion, InFinish, InStop, InHint))
     build(subject, strategy, fault)
@@ -349,8 +390,8 @@ module graph_interpreter_hoisted_catch_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:491-580
   action runBatch: bool = all {
-    state.subject == Relay, state.started, state.ran == 0,
-    state' = batch(state),
+    isBatched(state), state.started, state.ran == 0,
+    state' = batch(state, true),
     lastAction' = Batch,
   }
 
@@ -409,7 +450,7 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: negative control, the batch starts its count again after the panic.
   action mutantResetsBudgetOnPanic: bool = {
-    val whole = batch(state)
+    val whole = batch(state, true)
     all {
       state.subject == Relay, state.started, state.ran == 0,
       state' = batchDone({ ...whole, ran: 2 }),
@@ -419,12 +460,20 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: negative control, the pull that waited to be chased is lost with the panic.
   action mutantDropsChasedOnPanic: bool = {
-    val broken = relayEvent(relayEvent(state))
+    val broken = chainEvent(chainEvent(state, true), true)
     all {
       state.subject == Relay, state.started, state.ran == 0,
-      state' = batchDone(relayEvent({ ...broken, events: [CancelRelay] })),
+      state' = batchDone(chainEvent({ ...broken, events: [CancelRelay] }, true)),
       lastAction' = Batch,
     }
+  }
+
+  // fraktor-added: negative control, a silent failure aborts chasing: the pull waits in the queue, or the push goes before the
+  // failure.
+  action mutantAbortsChaseOnSilentStop: bool = all {
+    Set(Chased, Eager).contains(state.subject), state.started, state.ran == 0,
+    state' = batch(state, false),
+    lastAction' = Batch,
   }
 
   // fraktor-added: negative control, a stage whose ports have closed is not finalized.
@@ -562,6 +611,16 @@ module graph_interpreter_hoisted_catch_impl {
     .then(startGraph).expect(state.buffered == 0 and invariant)
     .then(nextTurn).expect(state.buffered == 0 and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:73-81
+  run silentStopKeepsTheChasedPullTest = build(Chased, Stop, InCallback)
+    .then(startGraph).then(runBatch)
+    .expect(state.ran == 4 and state.sourceAsks == 2 and state.logs == [] and state.end == Failed and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:553-569
+  run silentStopQueuesTheChasedPushTest = build(Eager, Stop, InCallback)
+    .then(startGraph).then(runBatch)
+    .expect(state.ran == 3 and state.got == [1] and state.logs == [] and invariant)
+
   // fraktor-added: negative control.
   run mutantLogsMapStopTest = build(Mapped, Stop, InCallback)
     .then(startGraph).then(giveOne).then(askOne).then(mutantLogsSupervisedStopPanic).expect(not(invariant))
@@ -607,4 +666,12 @@ module graph_interpreter_hoisted_catch_impl {
 
   // fraktor-added: negative control.
   run mutantKeepsQueuedResumeTest = build(Island, Stop, Nowhere).then(mutantDropsQueuedResumeOnBoundaryEvent).expect(not(invariant))
+
+  // fraktor-added: negative control.
+  run mutantRequeuesTheChasedPullTest = build(Chased, Stop, InCallback)
+    .then(startGraph).then(mutantAbortsChaseOnSilentStop).expect(not(invariant))
+
+  // fraktor-added: negative control.
+  run mutantChasesThePushAgainTest = build(Eager, Stop, InCallback)
+    .then(startGraph).then(mutantAbortsChaseOnSilentStop).expect(not(invariant))
 }

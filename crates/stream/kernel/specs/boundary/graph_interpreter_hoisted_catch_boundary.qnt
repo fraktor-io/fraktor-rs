@@ -19,6 +19,7 @@ module graph_interpreter_hoisted_catch_rules {
     unfinished: bool,
     lostTail: bool,
     lostWork: bool,
+    wrongChase: bool,
     hintEndedStage: bool,
     secondResume: bool,
   }
@@ -30,6 +31,7 @@ module graph_interpreter_hoisted_catch_rules {
     unfinished: false,
     lostTail: false,
     lostWork: false,
+    wrongChase: false,
     hintEndedStage: false,
     secondResume: false,
   }
@@ -54,6 +56,11 @@ module graph_interpreter_hoisted_catch_rules {
   pure def recordBatch(c: Contract, handled: int, reported: int, requests: int, reached: int): Contract =
     { ...c, lostWork: c.lostWork or handled != reported or requests != reached }
 
+  // Only a failure that reaches the interpreter aborts chasing. A supervised stop is a plain `failStage`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreter.scala:473-484
+  pure def recordChase(c: Contract, isSupervisedStop: bool, isAborted: bool): Contract =
+    { ...c, wrongChase: c.wrongChase or isAborted == isSupervisedStop }
+
   // fraktor-added: the upper bound of an iterator is a hint, so its failure ends nothing.
   pure def recordHint(c: Contract, hasEnded: bool): Contract = { ...c, hintEndedStage: c.hintEndedStage or hasEnded }
 
@@ -62,6 +69,6 @@ module graph_interpreter_hoisted_catch_rules {
 
   // fraktor-added: no promise is broken.
   pure def contractHolds(c: Contract): bool = not(or {
-    c.wrongLog, c.skippedCleanup, c.unfinished, c.lostTail, c.lostWork, c.hintEndedStage, c.secondResume,
+    c.wrongLog, c.skippedCleanup, c.unfinished, c.lostTail, c.lostWork, c.wrongChase, c.hintEndedStage, c.secondResume,
   })
 }
