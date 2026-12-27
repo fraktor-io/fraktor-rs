@@ -396,7 +396,6 @@ crates/persistence/domain/specs/interface/persistence_effector_contract.qnt
 crates/persistence/kernel/specs/impl/event_adapters_impl.qnt
 crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt
 crates/persistence/kernel/specs/interface/at_least_once_delivery_lifecycle_contract.qnt
-crates/persistence/kernel/specs/interface/persistence_classic_eventsourced_contract.qnt
 crates/persistence/kernel/specs/interface/persistence_journal_replays_contract.qnt
 crates/persistence/kernel/specs/interface/persistence_journal_writes_contract.qnt
 crates/persistence/kernel/specs/interface/persistence_port_future_contract.qnt

@@ -244,10 +244,46 @@ impl JournalPort for GatedJournal {
   }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "tag")]
+enum CommandKind {
+  Persist,
+  PersistAll,
+  PersistAllEmpty,
+  PersistAllAsync,
+  PersistAllAsyncEmpty,
+  PersistAllNested,
+  PersistAsync,
+  Defer,
+  DeferAsync,
+  Stash,
+  UnstashAll,
+  PersistFail,
+  PersistStash,
+  AsyncPersist,
+  AsyncPanic,
+  DeferPanic,
+  DeleteLast,
+  DeleteBeyond,
+  DeleteAll,
+  Deliver,
+  Confirm,
+  Restore,
+}
+
+struct NonCloneCounter(i64);
+
+impl NonCloneCounter {
+  fn next(&mut self) -> i64 {
+    self.0 += 1;
+    self.0
+  }
+}
+
 #[derive(Clone)]
 struct TestCommand {
   id: i64,
-  kind: String,
+  kind: CommandKind,
 }
 
 struct Overflowed;
@@ -327,6 +363,26 @@ struct ContractBehavior {
 }
 
 impl ContractBehavior {
+  fn batch(ctx: &mut CommandContext<'_, '_, Self>, id: i64, kind: CommandKind) -> Outcome {
+    let size = if matches!(kind, CommandKind::PersistAllEmpty | CommandKind::PersistAllAsyncEmpty) { 0 } else { 3 };
+    // Use the journal's built-in integer serializer for the command id and event position.
+    let events = (1_i64..=size).map(|index| Message::new(id * 10 + index)).collect();
+    let mut counter = NonCloneCounter(0);
+    let handler = move |this: &mut Self, ctx: &mut CommandContext<'_, '_, Self>, event: Message| {
+      let position = *event.downcast_ref::<i64>().expect("batch event");
+      this.log(position * 10 + counter.next());
+      if matches!(kind, CommandKind::PersistAllNested) && position % 10 == 1 {
+        ctx.persist(Message::new(NESTED + position / 10), Self::log_event)?;
+      }
+      Ok(())
+    };
+    if matches!(kind, CommandKind::PersistAllAsync | CommandKind::PersistAllAsyncEmpty) {
+      ctx.persist_all_async(events, handler)
+    } else {
+      ctx.persist_all(events, handler)
+    }
+  }
+
   fn log(&self, value: i64) {
     self.obs.lock().expect("obs").log.push(value);
   }
@@ -409,58 +465,63 @@ impl PersistentActorBehavior for ContractBehavior {
       return Ok(());
     };
     let event = Message::new(id);
-    match kind.as_str() {
-      | "persist" => ctx.persist(event, Self::log_event),
-      | "persistFail" => ctx.persist(event, Self::fail),
-      | "persistStash" => ctx.persist(event, Self::stash_in_handler),
-      | "persistAsync" => ctx.persist_async(event, Self::log_event),
-      | "asyncPersist" => ctx.persist_async(event, Self::persist_in_handler),
-      | "asyncPanic" => ctx.persist_async(event, Self::panic_in_handler),
-      | "deferPanic" => {
+    match kind {
+      | CommandKind::PersistAll
+      | CommandKind::PersistAllAsync
+      | CommandKind::PersistAllNested
+      | CommandKind::PersistAllEmpty
+      | CommandKind::PersistAllAsyncEmpty => Self::batch(ctx, id, kind),
+      | CommandKind::Persist => ctx.persist(event, Self::log_event),
+      | CommandKind::PersistFail => ctx.persist(event, Self::fail),
+      | CommandKind::PersistStash => ctx.persist(event, Self::stash_in_handler),
+      | CommandKind::PersistAsync => ctx.persist_async(event, Self::log_event),
+      | CommandKind::AsyncPersist => ctx.persist_async(event, Self::persist_in_handler),
+      | CommandKind::AsyncPanic => ctx.persist_async(event, Self::panic_in_handler),
+      | CommandKind::DeferPanic => {
         ctx.defer(self, event, Self::panic_in_handler)?;
         self.log(AFTER_DEFER + id);
         Ok(())
       },
-      | "defer" => {
+      | CommandKind::Defer => {
         ctx.defer(self, event, Self::log_event)?;
         self.log(AFTER_DEFER + id);
         Ok(())
       },
-      | "deferAsync" => {
+      | CommandKind::DeferAsync => {
         ctx.defer_async(self, event, Self::log_event)?;
         self.log(AFTER_DEFER + id);
         Ok(())
       },
-      | "stash" => {
+      | CommandKind::Stash => {
         if self.released.lock().expect("released").insert(id) {
           return ctx.stash();
         }
         self.log(id);
         Ok(())
       },
-      | "unstashAll" => {
+      | CommandKind::UnstashAll => {
         self.log(id);
         ctx.unstash_all();
         Ok(())
       },
-      | "deleteLast" => {
+      | CommandKind::DeleteLast => {
         ctx.delete_messages(ctx.last_sequence_nr());
         Ok(())
       },
-      | "deleteBeyond" => {
+      | CommandKind::DeleteBeyond => {
         ctx.delete_messages(ctx.last_sequence_nr() + 1);
         Ok(())
       },
-      | "deleteAll" => {
+      | CommandKind::DeleteAll => {
         ctx.delete_messages(u64::MAX);
         Ok(())
       },
-      | "deliver" => {
+      | CommandKind::Deliver => {
         ctx.deliver(self.destination.clone(), Message::new)?;
         self.observe_deliveries(ctx);
         Ok(())
       },
-      | "confirm" => {
+      | CommandKind::Confirm => {
         let snapshot = ctx.get_delivery_snapshot().expect("at-least-once delivery is on");
         if let Some(oldest) = snapshot.unconfirmed_deliveries.first() {
           assert!(ctx.confirm_delivery(oldest.delivery_id), "the first confirmation");
@@ -469,7 +530,7 @@ impl PersistentActorBehavior for ContractBehavior {
         self.observe_deliveries(ctx);
         Ok(())
       },
-      | "restore" => {
+      | CommandKind::Restore => {
         ctx.set_delivery_snapshot(DeliverySnapshot {
           current_delivery_id: RESTORED,
           unconfirmed_deliveries: vec![UnconfirmedDelivery {
@@ -481,7 +542,6 @@ impl PersistentActorBehavior for ContractBehavior {
         self.observe_deliveries(ctx);
         Ok(())
       },
-      | other => panic!("unknown command {other}"),
     }
   }
 
@@ -547,9 +607,16 @@ impl ContractWorld {
     Self { system, actor, sender, journal, clock, obs }
   }
 
-  fn send(&mut self, id: i64, kind: &str) {
-    self.actor.tell(TestCommand { id, kind: kind.to_owned() }, self.sender.clone());
+  fn send(&mut self, id: i64, kind: CommandKind) {
+    self.actor.tell(TestCommand { id, kind }, self.sender.clone());
     self.system.run_until_idle();
+  }
+
+  // The reachability witness ends as the journal starts answering. Leave the
+  // individual event callbacks pending, unlike a complete AnswerWrite turn.
+  fn start_answer(&mut self, accept: bool) {
+    self.journal.answer(accept);
+    assert!(self.system.run_one(), "the journal starts forwarding the write responses");
   }
 
   fn answer_write(&mut self, accept: bool) {
@@ -582,16 +649,16 @@ impl ReplayDriver for ContractDriver {
   type State = Obs;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &["obs"], nondet: &["lastAction"] }
+    ReplayConfig { state: &["state", "obs"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
       | "Init" => self.world = Some(ContractWorld::new()),
-      | "Send" => {
-        let kind: String = pick(step, "kind");
-        self.world().send(pick(step, "id"), &kind);
+      | "Send" | "Receive" => {
+        self.world().send(pick(step, "id"), pick(step, "kind"));
       },
+      | "StartAnswer" => self.world().start_answer(pick(step, "accept")),
       | "AnswerWrite" => self.world().answer_write(pick(step, "accept")),
       | "Tick" => self.world().tick(),
       | other => panic!("unknown action {other}"),
@@ -622,24 +689,31 @@ impl State<ContractDriver> for Obs {
   }
 }
 
-fn world_after(kinds: &[&str]) -> ContractWorld {
+fn world_after(kinds: &[CommandKind]) -> ContractWorld {
   let mut world = ContractWorld::new();
   for (id, kind) in (1..).zip(kinds) {
-    world.send(id, kind);
+    world.send(id, *kind);
   }
   world
 }
 
 #[test]
 fn the_user_stash_returns_in_front_of_the_internal_stash() {
-  let mut world = world_after(&["stash", "stash", "persist", "unstashAll", "defer", "persistAsync"]);
+  let mut world = world_after(&[
+    CommandKind::Stash,
+    CommandKind::Stash,
+    CommandKind::Persist,
+    CommandKind::UnstashAll,
+    CommandKind::Defer,
+    CommandKind::PersistAsync,
+  ]);
   world.answer_write(true);
   assert_eq!(world.observed().log, [3, 4, 1, 2, 5, 105]);
 }
 
 #[test]
 fn the_internal_stash_keeps_the_order_of_arrival() {
-  let mut world = world_after(&["persist", "persist", "defer"]);
+  let mut world = world_after(&[CommandKind::Persist, CommandKind::Persist, CommandKind::Defer]);
   world.answer_write(true);
   assert_eq!(world.observed().log, [1]);
   world.answer_write(true);
@@ -648,7 +722,13 @@ fn the_internal_stash_keeps_the_order_of_arrival() {
 
 #[test]
 fn a_defer_with_nothing_pending_runs_inline_and_otherwise_waits() {
-  let mut world = world_after(&["defer", "persistAsync", "deferAsync", "defer", "deferAsync"]);
+  let mut world = world_after(&[
+    CommandKind::Defer,
+    CommandKind::PersistAsync,
+    CommandKind::DeferAsync,
+    CommandKind::Defer,
+    CommandKind::DeferAsync,
+  ]);
   assert_eq!(world.observed().log, [1, 101, 103, 104]);
   world.answer_write(true);
   assert_eq!(world.observed().log, [1, 101, 103, 104, 2, 3, 4, 5, 105]);
@@ -656,45 +736,46 @@ fn a_defer_with_nothing_pending_runs_inline_and_otherwise_waits() {
 
 #[test]
 fn a_failing_handler_restarts_and_keeps_the_order_of_arrival() {
-  let mut world = world_after(&["stash", "persistFail", "defer", "defer"]);
+  let mut world = world_after(&[CommandKind::Stash, CommandKind::PersistFail, CommandKind::Defer, CommandKind::Defer]);
   world.answer_write(true);
   assert_eq!(world.observed(), Obs { log: vec![2, 1, 3, 103, 4, 104], restarts: 1, ..Obs::default() });
 }
 
 #[test]
 fn a_panicking_async_handler_leaves_the_next_event_to_its_own_handler() {
-  let mut world = world_after(&["asyncPanic", "persistAsync"]);
+  let mut world = world_after(&[CommandKind::AsyncPanic, CommandKind::PersistAsync]);
   world.answer_write(true);
   world.answer_write(true);
-  world.send(3, "defer");
+  world.send(3, CommandKind::Defer);
   assert_eq!(world.observed(), Obs { log: vec![1, 2, 3, 103], ..Obs::default() });
 }
 
 #[test]
 fn a_panicking_defer_handler_lets_the_stashed_commands_run() {
-  let mut world = world_after(&["persistAsync", "deferPanic", "defer", "defer"]);
+  let mut world =
+    world_after(&[CommandKind::PersistAsync, CommandKind::DeferPanic, CommandKind::Defer, CommandKind::Defer]);
   world.answer_write(true);
   assert_eq!(world.observed(), Obs { log: vec![102, 1, 2, 3, 103, 4, 104], ..Obs::default() });
 }
 
 #[test]
 fn a_panicking_command_lets_the_stashed_commands_run() {
-  let mut world = world_after(&["persist", "deferPanic", "defer", "defer"]);
+  let mut world = world_after(&[CommandKind::Persist, CommandKind::DeferPanic, CommandKind::Defer, CommandKind::Defer]);
   world.answer_write(true);
   assert_eq!(world.observed(), Obs { log: vec![1, 2, 3, 103, 4, 104], ..Obs::default() });
 }
 
 #[test]
 fn a_persist_handler_must_not_stash() {
-  let mut world = world_after(&["persistStash"]);
+  let mut world = world_after(&[CommandKind::PersistStash]);
   world.answer_write(true);
-  world.send(2, "unstashAll");
+  world.send(2, CommandKind::UnstashAll);
   assert_eq!(world.observed().log, [-1, 2]);
 }
 
 #[test]
 fn a_rejected_write_skips_its_handler_and_lets_the_next_command_run() {
-  let mut world = world_after(&["persist", "persist"]);
+  let mut world = world_after(&[CommandKind::Persist, CommandKind::Persist]);
   world.answer_write(false);
   world.answer_write(true);
   assert_eq!(world.observed(), Obs { log: vec![2], rejected: vec![1], ..Obs::default() });
@@ -702,7 +783,13 @@ fn a_rejected_write_skips_its_handler_and_lets_the_next_command_run() {
 
 #[test]
 fn a_full_internal_stash_answers_with_the_overflow_reply() {
-  let mut world = world_after(&["persist", "defer", "defer", "defer", "defer"]);
+  let mut world = world_after(&[
+    CommandKind::Persist,
+    CommandKind::Defer,
+    CommandKind::Defer,
+    CommandKind::Defer,
+    CommandKind::Defer,
+  ]);
   assert_eq!(world.observed().overflowed, 1);
   world.answer_write(true);
   assert_eq!(world.observed().log, [1, 2, 102, 3, 103, 4, 104]);
@@ -711,11 +798,11 @@ fn a_full_internal_stash_answers_with_the_overflow_reply() {
 /// `Eventsourced.scala:961-964` pops the nested persist without counting it down.
 #[test]
 fn a_persist_nested_in_a_persist_async_handler_keeps_the_actor_stashing() {
-  let mut world = world_after(&["asyncPersist"]);
+  let mut world = world_after(&[CommandKind::AsyncPersist]);
   world.answer_write(true);
   world.answer_write(true);
-  world.send(2, "defer");
-  world.send(3, "defer");
+  world.send(2, CommandKind::Defer);
+  world.send(3, CommandKind::Defer);
   assert_eq!(world.observed().log, [1, 201, 2, 102]);
 }
 
@@ -723,10 +810,10 @@ fn a_persist_nested_in_a_persist_async_handler_keeps_the_actor_stashing() {
 /// (`AtLeastOnceDelivery.scala:371-377,395-399`). The next deliver does, and its ticks send both.
 #[test]
 fn a_delivery_restored_after_an_idle_recovery_goes_out_with_the_next_timer() {
-  let mut world = world_after(&["restore"]);
+  let mut world = world_after(&[CommandKind::Restore]);
   world.tick();
   assert_eq!(world.observed().delivered, Vec::<i64>::new());
-  world.send(2, "deliver");
+  world.send(2, CommandKind::Deliver);
   assert_eq!(world.observed().delivered, [51]);
   world.tick();
   assert_eq!(world.observed().delivered, [51, 50, 51]);
@@ -738,6 +825,13 @@ fn a_delivery_restored_after_an_idle_recovery_goes_out_with_the_next_timer() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn classic_eventsourced_follows_the_model() {
   let runs = [
+    ("persistAllSharedHandlerOrderAndStashingTest", 4),
+    ("persistAllAsyncInterleavesAndSharesHandlerTest", 4),
+    ("persistAllEmptyNoOpTest", 6),
+    ("persistAllRejectedSkipsHandlerAndUnstashesTest", 4),
+    ("persistAllNestedPersistTest", 5),
+    ("rejectedNestedPersistTest", 5),
+    ("batchPendingIsReachedTest", 4),
     ("userStashBeforeInternalStashTest", 8),
     ("internalStashKeepsOrderTest", 6),
     ("asyncAndDeferTest", 7),
@@ -765,6 +859,30 @@ fn classic_eventsourced_follows_the_model() {
 fn classic_eventsourced_rejects_each_broken_model() {
   let mutants = [
     Mutant {
+      name: "BugPersistAllClonesHandler",
+      run: "persistAllSharedHandlerOrderAndStashingTest",
+      edits: &[("val count = front.invocations + 1", "val count = 1")],
+      violates: ("sharedBatchHandlerCountsMonotonically", "nextEvent"),
+      diverges: "persistAllSharedHandlerOrderAndStashingTest step 3 AnswerWrite.log: expected [111,121,131,2,102], got [111,122,133,2,102]",
+    },
+    Mutant {
+      name: "BugPersistAllCountsOneStashing",
+      run: "persistAllSharedHandlerOrderAndStashingTest",
+      edits: &[("a.pendingStashing + BATCH_SIZE", "a.pendingStashing + 1")],
+      violates: ("commandsRunInArrivalOrder", "receive"),
+      diverges: "persistAllSharedHandlerOrderAndStashingTest step 3 AnswerWrite.log: expected [111,102,122,133,2], got [111,122,133,2,102]",
+    },
+    Mutant {
+      name: "BugPersistAllEmptyRunsHandler",
+      run: "persistAllEmptyNoOpTest",
+      edits: &[(
+        "{ ...a, emptyBatchIds: a.emptyBatchIds.union(Set(entry.id)) }",
+        "{ ...note(a, entry.id), emptyBatchIds: a.emptyBatchIds.union(Set(entry.id)) }",
+      )],
+      violates: ("emptyBatchNeverRunsHandler", "receive"),
+      diverges: "persistAllEmptyNoOpTest step 2 Send.log: expected [1,101,2], got [1,101]",
+    },
+    Mutant {
       name: "BugUserStashBehindInternalStash",
       run: "userStashBeforeInternalStashTest",
       edits: &[(
@@ -781,7 +899,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
         "val resumed = { ...counted, mode: ProcessingCommands }",
         "val resumed = { ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }",
       )],
-      violates: ("commandsRunInArrivalOrder", "nextCommand"),
+      violates: ("commandsRunInArrivalOrder", "nextRejected"),
       diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
     },
     Mutant {
@@ -829,7 +947,7 @@ fn classic_eventsourced_rejects_each_broken_model() {
       run: "rejectedWriteTest",
       edits: &[(
         "val done = complete(numbered, false)",
-        "val done = complete(flush(runHandler(numbered, entry)), false)",
+        "val done = handleEvent(numbered, entry, false)",
       )],
       violates: ("rejectedHandlersNeverRun", "nextRejected"),
       diverges: "rejectedWriteTest step 3 AnswerWrite.log: expected [1], got []",
