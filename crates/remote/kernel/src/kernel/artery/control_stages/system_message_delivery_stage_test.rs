@@ -132,7 +132,7 @@ fn upstream_finish_frees_acknowledged_resend_copies_outside_the_lock() {
 fn stop_frees_acknowledged_resend_copies_outside_the_lock() {
   let f = Fixture::new().queue_resend();
   State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
-  let (_, pending) = State::step(&f.state, |d, released| d.stop_into(released));
+  let pending = State::stop(&f.state);
   assert_eq!((pending.len(), f.freed()), (1, [false].into()));
   drop(pending);
   assert_eq!(f.freed(), [false, false]);
@@ -142,7 +142,7 @@ fn stop_frees_acknowledged_resend_copies_outside_the_lock() {
 fn a_new_incarnation_frees_queued_copies_outside_the_lock() {
   let f = Fixture::new().queue_resend();
   State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
-  let ((), pending) = State::step(&f.state, |d, released| d.observe_incarnation_into(2, released));
+  let pending = State::observe_incarnation(&f.state, 2);
   assert_eq!((pending.len(), f.freed()), (1, [false].into()));
 }
 
@@ -150,7 +150,7 @@ fn a_new_incarnation_frees_queued_copies_outside_the_lock() {
 fn a_resend_for_a_new_incarnation_frees_queued_copies_outside_the_lock() {
   let f = Fixture::new().queue_resend();
   State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(2)), 1);
-  let (taken, pending) = State::step(&f.state, |d, released| d.resend_into(2, released));
+  let (taken, pending) = State::resend(&f.state, 2);
   assert_eq!((taken.is_some(), pending.len(), f.freed()), (true, 0, [false].into()));
 }
 
@@ -158,6 +158,6 @@ fn a_resend_for_a_new_incarnation_frees_queued_copies_outside_the_lock() {
 fn a_clear_notice_frees_queued_copies_outside_the_lock() {
   let f = Fixture::new().queue_resend();
   State::apply_reply(&f.state, SystemMessageReply::new(Ack, 9, SeqNo::new(1)), 1);
-  let (cleared, pending) = State::step(&f.state, |d, released| d.clear_into(1, 1, released));
-  assert_eq!((cleared, pending.len(), f.freed()), (true, 1, [false].into()));
+  let pending = State::clear(&f.state, 1, 1);
+  assert_eq!((pending.len(), f.freed()), (1, [false].into()));
 }

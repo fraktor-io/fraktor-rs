@@ -91,13 +91,38 @@ struct State<M> {
 
 // The payload destructor is foreign code, so each step frees what it lets go of after its section.
 impl<M> State<M> {
-  /// Runs `step` in one section, and returns its result with the payloads for the dead letters.
-  fn step<R>(
-    cell: &LockCell<Self>,
-    step: impl FnOnce(&mut SystemMessageDelivery<Arc<M>>, &mut Vec<DeliveryItem<Arc<M>>>) -> R,
-  ) -> (R, Vec<Arc<M>>) {
+  /// Notes the `current` incarnation before a message is numbered. Like the three functions below, it
+  /// returns the payloads for the dead letters and frees the entries it lets go of after the section.
+  fn observe_incarnation(cell: &LockCell<Self>, current: u32) -> Vec<Arc<M>> {
     let mut released = Vec::new();
-    cell.with(|s| (step(&mut s.delivery, &mut released), s.delivery.take_dead_letters()))
+    cell.with(|s| {
+      s.delivery.observe_incarnation_into(current, &mut released);
+      s.delivery.take_dead_letters()
+    })
+  }
+
+  /// Handles a clear notice for the incarnation `notice`.
+  fn clear(cell: &LockCell<Self>, notice: u32, current: u32) -> Vec<Arc<M>> {
+    let mut released = Vec::new();
+    cell.with(|s| {
+      s.delivery.clear_into(notice, current, &mut released);
+      s.delivery.take_dead_letters()
+    })
+  }
+
+  /// Takes the next entry to resend.
+  fn resend(cell: &LockCell<Self>, current: u32) -> (Option<DeliveryItem<Arc<M>>>, Vec<Arc<M>>) {
+    let mut released = Vec::new();
+    cell.with(|s| (s.delivery.resend_into(current, &mut released), s.delivery.take_dead_letters()))
+  }
+
+  /// Stops the delivery.
+  fn stop(cell: &LockCell<Self>) -> Vec<Arc<M>> {
+    let mut released = Vec::new();
+    cell.with(|s| {
+      s.delivery.stop_into(&mut released);
+      s.delivery.take_dead_letters()
+    })
   }
 
   /// Applies `reply` and returns whether the window is empty and whether the stage stopped.
@@ -161,7 +186,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
   fn try_resend(&self, cx: &mut StageContext<'_>) -> Result<bool, StreamError> {
     if cx.is_available_out(OUT) {
       let current = self.context.association().incarnation();
-      let (item, pending) = State::step(&self.state, |d, released| d.resend_into(current, released));
+      let (item, pending) = State::resend(&self.state, current);
       self.bury(pending);
       if let Some(item) = item {
         Self::emit(cx, item)?;
@@ -231,7 +256,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     let stop = make();
     logic.set_post_stop(move || {
       stop.timers.release();
-      let (_, pending) = State::step(&stop.state, |d, released| d.stop_into(released));
+      let pending = State::stop(&stop.state);
       let count = pending.len();
       stop.bury(pending);
       if count > 0 {
@@ -248,7 +273,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
     let payload = Arc::new(message);
     if !self.state.with(|s| s.delivery.window().is_full()) {
       let current = self.context.association().incarnation();
-      let ((), pending) = State::step(&self.state, |d, released| d.observe_incarnation_into(current, released));
+      let pending = State::observe_incarnation(&self.state, current);
       self.bury(pending);
       self.check_deadline()?;
     }
@@ -298,7 +323,7 @@ impl<M: Send + Sync + Clone + 'static> Handler<M> {
   /// (SystemMessageDelivery.scala:278-283,302-316).
   fn clear(&self, cx: &mut StageContext<'_>, notice: u32) -> Result<(), StreamError> {
     let current = self.context.association().incarnation();
-    let (_, pending) = State::step(&self.state, |d, released| d.clear_into(notice, current, released));
+    let pending = State::clear(&self.state, notice, current);
     self.bury(pending);
     cx.pull(IN).map_err(StreamError::from_protocol)
   }
