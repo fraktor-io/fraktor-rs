@@ -228,9 +228,9 @@ fn classic_context_operations_write_recover_and_answer() {
 
 /// Fails every write once `broken` is set, as a store that is gone does.
 #[derive(Clone, Default)]
-struct BreakingJournal {
+pub(super) struct BreakingJournal {
   inner: MemJournal,
-  broken: Arc<AtomicBool>,
+  pub(super) broken: Arc<AtomicBool>,
 }
 
 impl JournalPort for BreakingJournal {
