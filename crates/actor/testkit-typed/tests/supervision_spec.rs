@@ -1111,7 +1111,7 @@ mod backoff {
       Arc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
   };
 
   use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -1316,35 +1316,42 @@ mod backoff {
       .with_stash_capacity(0);
     let actor = kit.spawn(Behaviors::supervise(started_target(&started, &probe)).on_failure_any(strategy));
 
-    LoggingTestKit::error_cause::<Exc1>().expect(kit.system(), || {
+    // The backoff starts between the message that throws and the end of the closure. That takes a
+    // while where the first stack trace of a process is written, since the default logger runs on
+    // this thread as well. So the bounds of the restart are both moved by `spent`.
+    let spent = LoggingTestKit::error_cause::<Exc1>().expect(kit.system(), || {
       started.expect_message(Event::Started);
       actor.tell(Command::IncrementState);
+      let thrown_at = Instant::now();
       actor.tell(throw(Exc1));
       probe.expect_message(pre_restart());
       // Dropped while backing off: the stash holds nothing.
       actor.tell(Command::Ping(1));
       expect_dropped_ping(&dropped, &actor, 1);
+      thrown_at.elapsed()
     });
 
     // The restart comes after the backoff, and not later than the margin.
-    started.expect_no_message_within(min_backoff - margin);
+    started.expect_no_message_within((min_backoff - margin).saturating_sub(spent));
     // `expect_message_within` dilates the duration itself.
-    started.expect_message_within(Duration::from_millis(200), Event::Started);
+    started.expect_message_within(Duration::from_millis(200) + spent, Event::Started);
     probe.expect_no_message_within(margin);
     actor.tell(Command::GetState);
     probe.expect_message(state(0));
 
-    LoggingTestKit::error_cause::<Exc1>().expect(kit.system(), || {
+    let spent = LoggingTestKit::error_cause::<Exc1>().expect(kit.system(), || {
       actor.tell(Command::IncrementState);
+      let thrown_at = Instant::now();
       actor.tell(throw(Exc1));
       probe.expect_message(pre_restart());
       actor.tell(Command::Ping(2));
       expect_dropped_ping(&dropped, &actor, 2);
+      thrown_at.elapsed()
     });
 
-    started.expect_no_message_within(min_backoff * 2 - margin);
+    started.expect_no_message_within((min_backoff * 2 - margin).saturating_sub(spent));
     // `expect_message_within` dilates the duration itself.
-    started.expect_message_within(Duration::from_millis(200), Event::Started);
+    started.expect_message_within(Duration::from_millis(200) + spent, Event::Started);
     probe.expect_no_message_within(margin);
     actor.tell(Command::GetState);
     probe.expect_message(state(0));
