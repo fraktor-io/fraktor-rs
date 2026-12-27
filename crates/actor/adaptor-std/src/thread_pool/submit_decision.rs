@@ -25,8 +25,12 @@
 pub(super) enum SubmitDecision {
   /// The pool is shut down; reject the task.
   Rejected,
-  /// Start a new worker thread (below `core`, empty pool, or full bounded queue below `max_pool`).
+  /// Start a thread for the task (below `core`, or full bounded queue below `max_pool`).
+  /// The task goes back when that thread is refused.
   StartThread,
+  /// Push the task onto the queue and start a thread that takes the oldest task there
+  /// (a pool with a core of 0 and no thread). The task stays when that thread is refused.
+  QueueAndStartThread,
   /// Push the task onto the queue.
   Queue,
   /// Bounded queue and `max_pool` are both full; run the task on the calling thread.

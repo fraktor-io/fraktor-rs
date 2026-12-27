@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit_typed::ManualTime;
 
 /// The number of tasks that wait or run. A task that sends a message counts until the run of the
@@ -107,7 +107,7 @@ struct CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     let counted = Counted::new(&self.pending);
     self.executor.execute(Runnable::new(move || {
       task.run();

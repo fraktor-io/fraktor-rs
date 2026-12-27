@@ -65,7 +65,7 @@ use crate::kernel::{
       UnboundedQueue, UnstartedQueue,
     },
     pool::{
-      DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, LazyDispatcherPrerequisites, SecondRefusal,
+      DispatcherPool, ExecutionContextExecutor, HandOverFailure, LazyDispatcherExecutor, LazyDispatcherPrerequisites,
     },
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
@@ -558,12 +558,12 @@ impl SharedTables {
     } else {
       None
     };
-    let rejected = Box::new(move |refusal: Option<SecondRefusal>| {
+    let rejected = Box::new(move |failure: Option<HandOverFailure>| {
       if let Some(gate) = gate.upgrade() {
-        Executor::lend(&gate, |executor| {
-          if let Some(refusal) = refusal {
-            executor.publish_rejected_registration(refusal);
-          }
+        Executor::lend(&gate, |executor| match failure {
+          | Some(HandOverFailure::RejectedTwice(refusal)) => executor.publish_rejected_registration(refusal),
+          | Some(HandOverFailure::Kept(refused)) => executor.publish_kept_registration(refused),
+          | None => {},
         });
       }
     });

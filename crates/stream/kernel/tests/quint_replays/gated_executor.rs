@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 type HeldRun = (Arc<dyn DispatcherExecutor>, Runnable);
 
@@ -114,7 +114,7 @@ struct GatedThreads {
 }
 
 impl DispatcherExecutor for GatedThreads {
-  fn execute(&self, run: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, run: Runnable) -> Result<(), ExecutionFailure> {
     {
       let mut gate = self.gate.lock().unwrap();
       if gate.closed {

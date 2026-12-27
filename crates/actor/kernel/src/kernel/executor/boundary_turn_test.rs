@@ -36,7 +36,9 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::cell::RefCell;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Mutex;
 use std::thread::{self, JoinHandle};
@@ -142,11 +144,11 @@ struct SteppedPool {
 }
 
 impl DispatcherExecutor for SteppedPool {
-  fn execute(&self, ticket: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, ticket: Runnable) -> Result<(), ExecutionFailure> {
     if ask(Place::Offering).unwrap_or(true) && !self.shut_down.load(Ordering::SeqCst) {
       self.held.execute(ticket)
     } else {
-      Err(RejectedExecution::new(ticket))
+      Err(RejectedExecution::new(ticket).into())
     }
   }
 

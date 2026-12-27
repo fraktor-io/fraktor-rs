@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Envelope,
 };
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 // Links the host this crate defines.
 use no_std_reentry_verify as _;
 
@@ -64,7 +64,7 @@ struct InlineExecutor {
 }
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.ran.send((self.n, "runs a task")).unwrap();
     task.run();
     Ok(())

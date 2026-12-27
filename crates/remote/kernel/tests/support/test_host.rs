@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   thread::{NoThread, ThreadSpawner},
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
@@ -98,7 +98,7 @@ impl ThreadSpawner for TestThreads {
 }
 
 impl DispatcherExecutor for TestThreads {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     thread::spawn(move || task.run());
     Ok(())
   }

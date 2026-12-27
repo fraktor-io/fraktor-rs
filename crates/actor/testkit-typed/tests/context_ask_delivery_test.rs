@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
   },
   dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
@@ -84,7 +84,7 @@ impl Overtaking {
 }
 
 impl DispatcherExecutor for Overtaking {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let (done, ran) = mpsc::channel();
     self.tasks.send((task, done)).expect("the worker runs while its executor lives");
     if thread::current().id() != self.worker {

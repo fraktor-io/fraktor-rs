@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use crate::test_kit_extension::TestTimeFactor;
@@ -176,7 +176,7 @@ impl Drop for Unfinished {
 struct OnThreads(Arc<Threads>);
 
 impl DispatcherExecutor for OnThreads {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let unfinished = Unfinished::one_of(&self.0.tasks);
     self.0.pool.execute(Runnable::new(move || {
       task.run();

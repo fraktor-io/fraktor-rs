@@ -45,7 +45,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, scheduler::TaskExecutor, setup::ActorSystemSetup},
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -115,7 +115,7 @@ struct NotedExecutor {
 }
 
 impl DispatcherExecutor for NotedExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.shared.change(|work| work.tasks += 1);
     let count = TaskCount(Arc::clone(&self.shared));
     self.pool.execute(Runnable::new(move || {

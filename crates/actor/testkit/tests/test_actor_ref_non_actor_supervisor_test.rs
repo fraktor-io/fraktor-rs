@@ -41,7 +41,9 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_actor_ref::TestActorRef};
 
 struct CountingFailActor {
@@ -375,9 +377,9 @@ struct RejectingExec {
 }
 
 impl DispatcherExecutor for RejectingExec {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.reject.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.underlying.execute(task)
   }

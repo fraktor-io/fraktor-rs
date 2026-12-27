@@ -38,7 +38,9 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use portable_atomic::{AtomicBool, Ordering};
 use quint_connect::{
@@ -243,7 +245,7 @@ impl AskingExecutor {
 }
 
 impl DispatcherExecutor for AskingExecutor {
-  fn execute(&self, task: Task) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> result::Result<(), ExecutionFailure> {
     let ticket = task.data() as usize;
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
@@ -255,7 +257,7 @@ impl DispatcherExecutor for AskingExecutor {
       answer
     });
     match answer {
-      | Some(Answer::Refuse) => return Err(RejectedExecution::new(task)),
+      | Some(Answer::Refuse) => return Err(RejectedExecution::new(task).into()),
       | Some(Answer::Take) => self.tasks.lock().unwrap().push_back(task),
       | _ => drop(task),
     }

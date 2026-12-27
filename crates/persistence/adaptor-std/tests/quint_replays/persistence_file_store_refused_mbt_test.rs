@@ -41,7 +41,8 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
 use fraktor_actor_port::{
-  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution,
+  Runnable,
 };
 use fraktor_persistence_adaptor_std::storage::FileJournal;
 use fraktor_persistence_kernel::extension::{PersistenceDispatchers, PersistenceSetup};
@@ -129,13 +130,13 @@ struct RefusingExecutor {
 }
 
 impl DispatcherExecutor for RefusingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let taken = self.control.change(|threads| {
       threads.tasks += usize::from(!threads.refusing);
       !threads.refusing
     });
     if !taken {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     let control = Arc::clone(&self.control);
     self.pool.execute(Runnable::new(move || {

@@ -57,7 +57,8 @@ use fraktor_actor_kernel::kernel::{
   pattern::circuit_breaker::{CircuitBreaker, CircuitBreakerSettings},
 };
 use fraktor_actor_port::{
-  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution,
+  Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -292,9 +293,9 @@ impl ArmableExecutor {
 }
 
 impl DispatcherExecutor for ArmableExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     if let Some(reason) = self.refuses_next() {
-      return Err(RejectedExecution::new(task).with_cause(reason.into()));
+      return Err(RejectedExecution::new(task).with_cause(reason.into()).into());
     }
     let counted = TakenTask::count(&self.taken);
     let taken = self.inner.execute(Runnable::new(move || {

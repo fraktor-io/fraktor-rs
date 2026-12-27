@@ -21,7 +21,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::{RoundRobinRoutingLogic, Routee, Router},
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 const MESSAGES: u64 = 100;
 const SPAWN_BATCH: u64 = 32;
@@ -203,7 +203,7 @@ impl CallingThread {
 }
 
 impl DispatcherExecutor for CallingThread {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().expect("task queue").push_back(task);
     Ok(())
   }

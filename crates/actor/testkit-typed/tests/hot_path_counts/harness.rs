@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 
 /// The throughput of Pekko's default dispatcher (`reference.conf:622`).
 pub(crate) const THROUGHPUT: usize = 5;
@@ -231,7 +231,7 @@ impl HeldRuns {
 }
 
 impl DispatcherExecutor for HeldRuns {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let mut held = self.held.lock().unwrap();
     assert!(held.len() < held.capacity(), "the queue must not grow while the test counts");
     held.push_back(task);

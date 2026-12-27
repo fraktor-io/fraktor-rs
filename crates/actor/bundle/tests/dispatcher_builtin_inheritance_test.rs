@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::ThreadSpawner;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal};
 
 use std::thread;
 const SYSTEM_NAME: &str = "BuiltinDispatcherSpec";
@@ -269,7 +269,7 @@ fn blocking_io_mailbox_processes_one_message_per_run_while_internal_processes_fi
 
   struct StepExecutor(TaskQueue);
   impl DispatcherExecutor for StepExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       self.0.lock().unwrap().push_back(task);
       Ok(())
     }

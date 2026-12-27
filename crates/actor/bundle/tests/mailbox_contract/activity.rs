@@ -26,7 +26,7 @@ use std::{
 };
 
 use fraktor_actor_port::{
-  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 use quint_connect::Result;
 
@@ -179,11 +179,11 @@ struct CountingExecutor {
 }
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.executor.execute(self.runs.count(task))
   }
 
-  fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> result::Result<Option<Runnable>, ExecutionFailure> {
     self.executor.offer(self.runs.count(task))
   }
 

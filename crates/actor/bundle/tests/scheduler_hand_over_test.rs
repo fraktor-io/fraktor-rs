@@ -56,7 +56,9 @@ use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DI
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const DELAY: Duration = Duration::from_millis(200);
@@ -391,9 +393,9 @@ struct Closing {
 }
 
 impl DispatcherExecutor for Closing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.closed.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.threads.execute(task)
   }

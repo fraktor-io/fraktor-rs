@@ -3935,16 +3935,18 @@
   },
   "std-thread-pool-executor": {
     "lean": [
-      "tools/lean/product/ThreadPoolDecision/Proofs.lean#starts_thread_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#decide_submit_spec",
+      "tools/lean/product/ThreadPoolDecision/Proofs.lean#decide_look_spec",
       "tools/lean/product/ThreadPoolDecision/Proofs.lean#may_expire_spec",
       "tools/lean/product/ThreadPoolDecision/Proofs.lean#reachable_is_sound",
       "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_waiting_task_has_a_thread",
       "tools/lean/product/ThreadPoolDecision/Proofs.lean#a_timeout_keeps_the_core"
     ],
     "mbt": [
-      "std-thread-pool"
+      "std-thread-pool",
+      "std-thread-pool-sections"
     ],
-    "scope": "ThreadPoolExecutor has no thread when it is made. It starts one for each task until its core is there, and then queues the tasks, first in first out. A thread that stays idle for the keep-alive time of the ThreadPoolConfig ends, one of the core only while the core may time out, and the next task starts one again. Shutdown and drop refuse new tasks and let the tasks already taken run, and the next numbered thread takes the place of one that a panicking task ends. The std-thread-pool MBT replays these steps against real pools with a core of 0, 1, and 2, with and without the timeout of the core. The Lean proofs cover the counts of the threads for any number of threads and tasks."
+    "scope": "ThreadPoolExecutor has no thread when it is made. It starts one for each task until its core is there, and then queues the tasks, first in first out. A thread that stays idle for the keep-alive time of the ThreadPoolConfig ends, one of the core only while the core may time out, and the next task starts one again. Shutdown and drop refuse new tasks and let the tasks already taken run, and the next numbered thread takes the place of one that a panicking task ends. The std-thread-pool MBT replays these steps against real pools with a core of 0, 1, and 2, with and without the timeout of the core. The std-thread-pool-sections MBT replays the state of the pool with an operating system that refuses threads: a pool with a core of 0 keeps the task in its queue, and one with a core or a full queue hands it back. The Lean proofs cover the counts of the threads for any number of threads and tasks."
   },
   "std-thread-pool-factory": {
     "mbt": [

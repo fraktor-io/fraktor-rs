@@ -34,7 +34,7 @@ use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, AtomicU64, Ordering};
 use spin::Mutex;
@@ -69,7 +69,7 @@ const TEST_DISPATCHER: &str = "test-dispatcher";
 struct ThreadPerTask;
 
 impl DispatcherExecutor for ThreadPerTask {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     thread::spawn(move || task.run());
     Ok(())
   }

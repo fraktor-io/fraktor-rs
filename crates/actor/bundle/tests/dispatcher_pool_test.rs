@@ -56,7 +56,8 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use fraktor_testkit::test_kit_extension::{TestKitSettings, TestTimeFactor};
 
@@ -840,10 +841,10 @@ impl Drop for RunningTicket {
 }
 
 impl DispatcherExecutor for Refusing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.refuse.load(Ordering::SeqCst) {
       self.refused.fetch_add(1, Ordering::SeqCst);
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.running.fetch_add(1, Ordering::SeqCst);
     let ticket = RunningTicket(Arc::clone(&self.running));
@@ -1377,7 +1378,7 @@ impl QueuedTasks {
 struct Queuing(Arc<QueuedTasks>);
 
 impl DispatcherExecutor for Queuing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.tasks.lock().unwrap().push_back(task);
     Ok(())
   }

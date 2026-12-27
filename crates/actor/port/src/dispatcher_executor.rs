@@ -16,7 +16,7 @@
 
 //! The port a dispatcher hands the runs of its mailboxes to.
 
-use crate::rejected_execution::RejectedExecution;
+use crate::execution_failure::ExecutionFailure;
 use crate::runnable::Runnable;
 
 #[cfg(test)]
@@ -30,7 +30,8 @@ mod tests;
 /// the adaptor decides on which thread. Unlike the kernel's `TaskExecutor`
 /// (Pekko's `ExecutionContext`), it may refuse a task, as
 /// `RejectedExecutionException` does, and hands the task back so that the
-/// dispatcher can try it once more.
+/// dispatcher can try it once more. When it gets no thread, it may keep the task
+/// and say so ([`ExecutionFailure::NoThread`]).
 ///
 /// # The tasks
 ///
@@ -55,9 +56,10 @@ pub trait DispatcherExecutor: Send + Sync {
   ///
   /// # Errors
   ///
-  /// Returns the task inside [`RejectedExecution`] when the executor takes
-  /// no more tasks, as after [`shutdown`](Self::shutdown).
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution>;
+  /// Returns the task inside [`ExecutionFailure::Rejected`] when the executor takes
+  /// no more tasks, as after [`shutdown`](Self::shutdown), and
+  /// [`ExecutionFailure::NoThread`] when it keeps the task without a thread to run it.
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure>;
 
   /// Takes `task` as [`execute`](Self::execute) does and returns `None`, or
   /// returns the task when the queue is full. The caller may then run it right
@@ -69,7 +71,7 @@ pub trait DispatcherExecutor: Send + Sync {
   /// # Errors
   ///
   /// As for [`execute`](Self::execute). A full queue is not an error.
-  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, ExecutionFailure> {
     self.execute(task).map(|()| None)
   }
 

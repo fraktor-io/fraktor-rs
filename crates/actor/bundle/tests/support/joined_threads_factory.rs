@@ -18,7 +18,9 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 
 /// The number of threads each executor starts.
 pub(crate) const THREADS: usize = 2;
@@ -51,10 +53,10 @@ struct JoinedThreads {
 }
 
 impl DispatcherExecutor for JoinedThreads {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     match self.queue.lock().unwrap().as_ref() {
-      | Some(queue) => queue.send(task).map_err(|refused| RejectedExecution::new(refused.0)),
-      | None => Err(RejectedExecution::new(task)),
+      | Some(queue) => queue.send(task).map_err(|refused| RejectedExecution::new(refused.0).into()),
+      | None => Err(RejectedExecution::new(task).into()),
     }
   }
 

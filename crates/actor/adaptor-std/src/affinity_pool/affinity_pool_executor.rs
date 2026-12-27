@@ -27,7 +27,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, Runnable};
 
 use super::{
   affinity_pool_config::AffinityPoolConfig, fair_distribution_hash_cache::FairDistributionHashCache,
@@ -52,8 +52,9 @@ mod tests;
 /// - Routes each submitted task via a [`QueueSelector`] (defaulting to
 ///   [`FairDistributionHashCache`]) into the selected worker's bounded queue of capacity
 ///   `task-queue-size`.
-/// - Rejects tasks with [`RejectedExecution`] when the pool is shutting down or the target worker's
-///   queue is full (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:416-420`).
+/// - Rejects tasks with [`RejectedExecution`](fraktor_actor_port::RejectedExecution) when the pool
+///   is shutting down or the target worker's queue is full (`ThrowOnOverflowRejectionHandler`,
+///   `AffinityPool.scala:416-420`).
 /// - On [`shutdown`](DispatcherExecutor::shutdown), stops accepting new tasks, drains already
 ///   queued tasks, and terminates all workers.
 /// - On [`shutdown_now`](Self::shutdown_now), stops workers without draining queued tasks.
@@ -217,11 +218,11 @@ impl AffinityPoolExecutor {
 }
 
 impl DispatcherExecutor for AffinityPoolExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let index = self.shared.queue_selector.select_queue(&task, self.shared.parallelism) % self.shared.parallelism;
     let slot = &self.shared.slots[index];
     if !self.shared.state().accepts_tasks() {
-      return self.shared.rejection_handler.reject(task);
+      return self.shared.rejection_handler.reject(task).map_err(ExecutionFailure::from);
     }
     match slot.queue.try_push_while_accepting(task, &self.shared.pool_state) {
       | Ok(()) => {
@@ -230,7 +231,7 @@ impl DispatcherExecutor for AffinityPoolExecutor {
         }
         Ok(())
       },
-      | Err(rejected) => self.shared.rejection_handler.reject(rejected),
+      | Err(rejected) => self.shared.rejection_handler.reject(rejected).map_err(ExecutionFailure::from),
     }
   }
 

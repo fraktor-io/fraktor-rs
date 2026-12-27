@@ -27,8 +27,8 @@
 //!
 //! The replay cannot make the operating system refuse a thread, or make a task
 //! come at the moment a thread times out. The runs of the model have both.
-//! `thread_pool_executor_test.rs` has pools whose threads are refused, and
-//! `thread_pool_state_test.rs` the steps after a refusal and after a timeout.
+//! `thread_pool_sections_mbt_test.rs` replays such walks on the state of the pool,
+//! and `thread_pool_executor_test.rs` has pools whose threads are refused.
 
 use std::{
   cell::RefCell,

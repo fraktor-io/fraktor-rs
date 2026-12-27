@@ -29,7 +29,11 @@ use std::{
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 
 use super::{ForkJoinConfig, ForkJoinExecutor, Shared};
-use crate::{tests::dilated, thread_numbers::OwnThreadNumbers, thread_pool::blocking};
+use crate::{
+  tests::{dilated, handed_back},
+  thread_numbers::OwnThreadNumbers,
+  thread_pool::blocking,
+};
 
 mod fork_join_handover_mbt_test;
 
@@ -260,7 +264,7 @@ fn a_refused_task_is_handed_back() {
   let refused = pool.execute(Runnable::new(move || sent.send(()).unwrap())).unwrap_err();
 
   assert!(received.try_recv().is_err(), "the pool ran a task it refused");
-  refused.into_task().run();
+  handed_back(refused).into_task().run();
   received.try_recv().expect("the refused task is the one handed in");
 }
 

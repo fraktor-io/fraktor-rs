@@ -44,7 +44,8 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Identify, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -178,9 +179,9 @@ struct Refusing {
 }
 
 impl DispatcherExecutor for Refusing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.refuses.load(Ordering::SeqCst) {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.executor.execute(task)
   }

@@ -25,7 +25,7 @@ use core::{
 };
 
 use fraktor_actor_port::{
-  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
 };
 use portable_atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
@@ -115,14 +115,14 @@ impl DispatcherExecutorFactory for RecordingFactory {
 }
 
 impl DispatcherExecutor for RecordingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.shutdown.load(Ordering::Acquire) > 0 {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     let left = self.refuse_count.load(Ordering::Acquire);
     if left > 0 {
       self.refuse_count.fetch_sub(1, Ordering::AcqRel);
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.queued.lock().push(task);
     Ok(())

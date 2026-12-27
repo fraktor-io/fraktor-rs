@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, ProcessExit, Runnable};
 
 use core::error;
 use core::future;
@@ -300,7 +300,7 @@ fn coordinated_shutdown_waker_runs_continuation_on_pool_thread_without_deadlocki
   }
 
   impl DispatcherExecutor for CountingExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       self.active_tasks.fetch_add(1, Ordering::AcqRel);
       let active = Arc::clone(&self.active_tasks);
       self.inner.execute(Runnable::new(move || {
@@ -789,7 +789,7 @@ fn coordinated_shutdown_panicking_default_executor_falls_back_to_manual_drive() 
   }
 
   impl DispatcherExecutor for PanickingExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       if self.panic_on_execute.load(Ordering::Acquire) {
         self.panicked.store(true, Ordering::Release);
         panic!("simulated default executor panic");

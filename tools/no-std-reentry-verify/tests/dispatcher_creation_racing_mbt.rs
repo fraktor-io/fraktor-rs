@@ -49,7 +49,7 @@ use fraktor_actor_kernel::kernel::{
   message::Envelope,
 };
 use fraktor_actor_port::Clock;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 // Links the host this crate defines.
 use no_std_reentry_verify as _;
 use serde::Deserialize;
@@ -164,7 +164,7 @@ struct InlineExecutor {
 }
 
 impl DispatcherExecutor for InlineExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.ran.lock().unwrap().push(self.maker);
     task.run();
     Ok(())

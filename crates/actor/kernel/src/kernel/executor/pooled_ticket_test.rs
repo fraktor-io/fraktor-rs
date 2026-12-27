@@ -30,7 +30,8 @@ use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCa
 use alloc::boxed::Box;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 
 type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
@@ -70,11 +71,11 @@ impl HeldPool {
 }
 
 impl DispatcherExecutor for HeldPool {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let handling = self.next.lock().unwrap().pop_front();
     match handling {
       | None | Some(Handling::Keep) => self.tasks.lock().unwrap().push_back(task),
-      | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
+      | Some(Handling::Refuse) => return Err(RejectedExecution::new(task).into()),
       | Some(Handling::Call(call)) => call(),
     }
     Ok(())

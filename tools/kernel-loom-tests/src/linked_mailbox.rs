@@ -9,7 +9,7 @@ use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use spin::Mutex;
 
 use crate::kernel::actor::scheduler::WeakScheduler;
@@ -57,7 +57,7 @@ impl Held {
 }
 
 impl DispatcherExecutor for Held {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.lock().push(task);
     Ok(())
   }
@@ -70,7 +70,7 @@ impl DispatcherExecutor for Held {
 struct Pinned(Arc<Held>);
 
 impl DispatcherExecutor for Pinned {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.execute(task)
   }
 

@@ -16,7 +16,7 @@
 
 //! What a mailbox keeps of its dispatcher while it is attached.
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{thread::NoThread, DispatcherExecutor, ExecutionFailure, RejectedExecution};
 
 use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, ReservationTracker};
 use crate::kernel::dispatch::pool::{SecondRefusal, SlotRunner};
@@ -67,11 +67,18 @@ impl<C: MailboxCell> ExecutorLink<C> {
   /// loss: `registerForExecution` returns for it without asking the executor
   /// (`Mailbox.scala:255-260`).
   ///
+  /// When the executor keeps the mailbox without a thread, that is reported here, and
+  /// the mailbox stays scheduled.
+  ///
   /// When `execute` unwinds, the task gives its run up as it is dropped, and
   /// the mailbox stays scheduled: Pekko catches a rejection only.
   pub(crate) fn hand_over(&self, run: MailboxRun<C>) -> Option<SecondRefusal> {
     let task = run.into_task()?;
-    let refusal = self.executor.execute(task).err().and_then(|refused| self.hand_over_again(refused));
+    let refusal = match self.executor.execute(task) {
+      | Ok(()) => None,
+      | Err(ExecutionFailure::Rejected(refused)) => self.hand_over_again(refused),
+      | Err(ExecutionFailure::NoThread(refused)) => self.report_kept(refused),
+    };
     if let Some(reservations) = &self.reservations {
       reservations.wake();
     }
@@ -90,6 +97,18 @@ impl<C: MailboxCell> ExecutorLink<C> {
     self.runner.follow_up(again, self);
   }
 
+  /// Reports that the executor keeps the mailbox without a thread to run it. The
+  /// sender hears nothing, because its message is not lost.
+  #[cold]
+  fn report_kept(&self, refused: NoThread) -> Option<SecondRefusal> {
+    let mailbox = self.mailbox.upgrade()?;
+    let is_closed = mailbox.is_closed_after_leave();
+    if let Some(dispatcher) = mailbox.executor() {
+      dispatcher.report_kept(refused, is_closed);
+    }
+    None
+  }
+
   /// Hands the refused mailbox to the executor that its dispatcher has now, as
   /// Pekko reads `executorService` again (`Dispatcher.scala:153-158`). The
   /// mailbox keeps that one, so a refusal is the only time it asks the pool.
@@ -104,7 +123,8 @@ impl<C: MailboxCell> ExecutorLink<C> {
     let refusal = match dispatcher.as_ref().and_then(|dispatcher| dispatcher.link(&mailbox)) {
       | Some(link) => match link.executor.execute(task) {
         | Ok(()) => return None,
-        | Err(refusal) => refusal,
+        | Err(ExecutionFailure::Rejected(refusal)) => refusal,
+        | Err(ExecutionFailure::NoThread(refused)) => return self.report_kept(refused),
       },
       | None => RejectedExecution::new(task),
     };

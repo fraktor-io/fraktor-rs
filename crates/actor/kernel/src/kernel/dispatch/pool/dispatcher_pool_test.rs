@@ -21,7 +21,10 @@ use alloc::string::{String, ToString};
 use core::time::Duration;
 
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::thread::NoThread;
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{DispatcherPool, RejectionHandler};
@@ -34,7 +37,9 @@ mod dispatcher_pool_slots_mbt_test;
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::mem;
 use std::panic;
+use std::sync::Mutex;
 use std::thread;
 
 /// Hands out the one executor it was given, whatever is asked for.
@@ -51,11 +56,11 @@ impl DispatcherExecutorFactory for Given {
 }
 
 impl DispatcherExecutor for Given {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.execute(task)
   }
 
-  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, ExecutionFailure> {
     self.0.offer(task)
   }
 
@@ -119,9 +124,9 @@ struct Counting {
 }
 
 impl DispatcherExecutor for Counting {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.shut_down.load(Ordering::Acquire) > 0 {
-      return Err(RejectedExecution::new(task));
+      return Err(RejectedExecution::new(task).into());
     }
     self.executed.fetch_add(1, Ordering::AcqRel);
     Ok(())
@@ -174,9 +179,9 @@ struct Refusing {
 }
 
 impl DispatcherExecutor for Refusing {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     let refusal = self.refused.fetch_add(1, Ordering::AcqRel) + 1;
-    Err(RejectedExecution::new(task).with_cause(refusal.to_string().into()))
+    Err(RejectedExecution::new(task).with_cause(refusal.to_string().into()).into())
   }
 
   fn shutdown(&self) {}
@@ -196,10 +201,55 @@ fn a_task_refused_twice_comes_back_with_the_first_refusal() {
   });
   let refused = pool.execute_on(slot, task);
 
-  let refused = refused.expect_err("the executor refuses");
+  let Err(ExecutionFailure::Rejected(refused)) = refused else { panic!("the executor does not refuse") };
   assert_eq!(refused.cause().map(ToString::to_string).as_deref(), Some("1"));
   refused.into_task().run();
   assert_eq!(ran.load(Ordering::Acquire), 1, "the task comes back too");
+}
+
+/// Keeps every task and gets no thread.
+#[derive(Default)]
+struct Keeping {
+  handed: AtomicUsize,
+  kept: Mutex<Vec<Runnable>>,
+}
+
+impl DispatcherExecutor for Keeping {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
+    self.handed.fetch_add(1, Ordering::AcqRel);
+    self.kept.lock().unwrap().push(task);
+    Err(NoThread::new("no thread is left".into()).into())
+  }
+
+  fn shutdown(&self) {}
+}
+
+/// `Dispatcher` catches only a rejection (`Dispatcher.scala:103-118, 146-171`). The
+/// inhabitant of a task leaves when `execute` fails (`AbstractDispatcher.scala:213-217`),
+/// and not again once the task runs.
+#[test]
+fn a_task_that_the_executor_keeps_is_not_handed_over_again() {
+  let pool = pool();
+  let executor = Arc::new(Keeping::default());
+  let slot = pool.add(executor.clone());
+  let ran = Arc::new(AtomicUsize::new(0));
+  let counted = || {
+    let count = Arc::clone(&ran);
+    Runnable::new(move || {
+      count.fetch_add(1, Ordering::AcqRel);
+    })
+  };
+
+  assert!(matches!(pool.execute_on(slot, counted()), Err(ExecutionFailure::NoThread(_))));
+  assert!(matches!(pool.dispatch(slot, counted()), Err(ExecutionFailure::NoThread(_))));
+
+  assert_eq!(executor.handed.load(Ordering::Acquire), 2, "a kept task was handed over again");
+  let dispatcher = pool.dispatcher(slot).expect("the slot stays");
+  assert_eq!(dispatcher.inhabitants(), 1, "only the attached actor is left");
+  let kept = mem::take(&mut *executor.kept.lock().unwrap());
+  kept.into_iter().for_each(Runnable::run);
+  assert_eq!(ran.load(Ordering::Acquire), 2, "a kept task was lost");
+  assert_eq!(dispatcher.inhabitants(), 1, "the inhabitant of the kept task left twice");
 }
 
 #[test]

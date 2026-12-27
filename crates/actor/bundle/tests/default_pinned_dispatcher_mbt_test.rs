@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use serde::Deserialize;
@@ -175,7 +175,7 @@ struct TrackingExecutor {
 }
 
 impl DispatcherExecutor for TrackingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.inner.execute(task)
   }
 

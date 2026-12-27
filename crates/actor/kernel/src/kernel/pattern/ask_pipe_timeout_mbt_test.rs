@@ -40,7 +40,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use core::time::Duration;
 
 use fraktor_actor_port::{
-  Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -159,7 +159,7 @@ struct QueuedExecutor {
 }
 
 impl DispatcherExecutor for QueuedExecutor {
-  fn execute(&self, task: Runnable) -> CoreResult<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> CoreResult<(), ExecutionFailure> {
     if self.holding.load(Ordering::SeqCst) {
       self.tasks.lock().push_back(task);
     } else {

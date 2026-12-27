@@ -29,7 +29,7 @@ use std::thread::{self, JoinHandle};
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
-  Clock, DispatcherExecutor, DispatcherExecutorFactory, ProcessExit, RejectedExecution, Runnable, WakeSignal,
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, ProcessExit, Runnable, WakeSignal,
   WakeSignalFactory,
 };
 use portable_atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
@@ -433,7 +433,7 @@ impl WakeSignalFactory for StartupCondvarSignals {
 struct NoopDispatcherExecutor;
 
 impl DispatcherExecutor for NoopDispatcherExecutor {
-  fn execute(&self, _task: Runnable) -> CoreResult<(), RejectedExecution> {
+  fn execute(&self, _task: Runnable) -> CoreResult<(), ExecutionFailure> {
     Ok(())
   }
 

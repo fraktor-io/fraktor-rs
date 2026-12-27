@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{
-  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable,
 };
 use fraktor_persistence_adaptor_std::storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore};
 use fraktor_persistence_kernel::{
@@ -293,11 +293,11 @@ impl DispatcherExecutorFactory for LoggedFactory {
 }
 
 impl DispatcherExecutor for LoggedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.threads.execute(task)
   }
 
-  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, ExecutionFailure> {
     self.threads.offer(task)
   }
 

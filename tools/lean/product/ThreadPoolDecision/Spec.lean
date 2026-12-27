@@ -7,7 +7,7 @@ What is translated:
 |---|---|
 | `poolSize`, `vacant` | `Count` |
 | what `growWith`, `runsTask`, `looks`, and `panics` do to them | `Count.added`, `Count.occupied`, `Count.vacated`, `Count.removed` |
-| `startsThread`, `mayExpire`, `isFull`, `limitOf`, `boundedSubmitOutcome` | the same names |
+| `mayExpire`, `isFull`, `limitOf`, `boundedSubmitOutcome`, `lookOutcome` | the same names |
 | the sections of the lock, for any number of threads and tasks | `Pool`, `Step` |
 | `countsMatch`, `withinLimits`, `queueHasThread`, `growsBeforeQueueing` | `Sound` |
 -/
@@ -31,9 +31,6 @@ def Count.vacated (c : Count) : Count := ⟨c.size, c.vacant + 1⟩
 /-- A vacant thread ends. -/
 def Count.removed (c : Count) : Count := ⟨c.size - 1, c.vacant - 1⟩
 
-/-- `startsThread`. -/
-def startsThread (size core : Nat) : Bool := decide (size < core) || decide (size = 0)
-
 /-- `mayExpire`. -/
 def mayExpire (size core : Nat) (coreTimeout : Bool) : Bool := coreTimeout || decide (size > core)
 
@@ -49,21 +46,43 @@ Pekko `AbstractDispatcher.scala:567-593`, `ThreadPoolBuilder.scala:316-321`). -/
 inductive SubmitOutcome where
   | rejected
   | startThread
+  | queueAndStartThread
   | queue
   | runOnCaller
   deriving DecidableEq, Repr
 
-/-- `boundedSubmitOutcome` (`queueCap = none` represents unbounded `task-queue-size = -1`). -/
+/-- Whether the queue takes one more task (`queueCap = none` is `task-queue-size = -1`). -/
+def hasRoom (queued : Nat) (queueCap : Option Nat) : Bool :=
+  match queueCap with
+  | none => true
+  | some cap => decide (queued < cap)
+
+/-- `boundedSubmitOutcome`. Below the core a task gets a thread of its own. After that it goes
+to the queue, where a pool without a thread starts one for it (#2629). -/
 def boundedSubmitOutcome
     (closed : Bool) (size core maxPool queued : Nat) (queueCap : Option Nat) : SubmitOutcome :=
   if closed then .rejected
-  else if startsThread size core then .startThread
-  else match queueCap with
-    | none => .queue
-    | some cap =>
-      if queued < cap then .queue
-      else if size < maxPool then .startThread
-      else .runOnCaller
+  else if size < core then .startThread
+  else if hasRoom queued queueCap then
+    if size = 0 then .queueAndStartThread else .queue
+  else if size < maxPool then .startThread
+  else .runOnCaller
+
+/-- What a vacant thread does that looks for a task. -/
+inductive LookOutcome where
+  | run
+  | finish
+  | sleepForKeepAlive
+  | sleep
+  deriving DecidableEq, Repr
+
+/-- `lookOutcome`. -/
+def lookOutcome (waits closed timedOut : Bool) (size core : Nat) (coreTimeout : Bool) :
+    LookOutcome :=
+  if waits then .run
+  else if closed || (timedOut && mayExpire size core coreTimeout) then .finish
+  else if mayExpire size core coreTimeout then .sleepForKeepAlive
+  else .sleep
 
 /-- Thread upper bound for bounded or unbounded pools (`threadLimit` in
 `crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt`). -/
@@ -85,18 +104,32 @@ structure Pool where
   idle : Nat
   /-- Tasks in the queue. -/
   queued : Nat
-  /-- Whether tasks wait since the operating system refused the thread after a panic. -/
+  /-- Whether tasks wait since the operating system refused a thread. -/
   leftBehind : Bool
 
 /-- The sections of the lock. A task that panics is `finishes`, because the thread that
-comes next counts as the one it replaces. An `execute` whose thread is refused changes
-nothing here, and so is no step. -/
+comes next counts as the one it replaces. An `execute` that hands its task back, because the
+operating system refused the thread for it, changes nothing here, and so is no step. -/
 inductive Step (core : Nat) (coreTimeout : Bool) : Pool → Pool → Prop
   /-- `execute` starts a thread for its task. -/
-  | grows (p : Pool) (s : startsThread p.count.size core = true) :
+  | grows (p : Pool)
+      (o : boundedSubmitOutcome false p.count.size core (limitOf core) p.queued none
+        = .startThread) :
       Step core coreTimeout p { p with count := p.count.added, idle := p.idle + 1 }
+  /-- `execute` queues its task and starts a thread, which has no task of its own. -/
+  | queuesAndGrows (p : Pool)
+      (o : boundedSubmitOutcome false p.count.size core (limitOf core) p.queued none
+        = .queueAndStartThread) :
+      Step core coreTimeout p
+        { p with count := p.count.added, idle := p.idle + 1, queued := p.queued + 1 }
+  /-- `execute` queues its task, and the operating system refuses the thread. The task stays. -/
+  | keeps (p : Pool)
+      (o : boundedSubmitOutcome false p.count.size core (limitOf core) p.queued none
+        = .queueAndStartThread) :
+      Step core coreTimeout p { p with queued := p.queued + 1, leftBehind := true }
   /-- `execute` queues its task. -/
-  | queues (p : Pool) (s : startsThread p.count.size core = false) :
+  | queues (p : Pool)
+      (o : boundedSubmitOutcome false p.count.size core (limitOf core) p.queued none = .queue) :
       Step core coreTimeout p { p with queued := p.queued + 1 }
   /-- A thread begins the task it was started for. -/
   | begins (p : Pool) (i : p.idle > 0) :

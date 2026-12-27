@@ -61,7 +61,9 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 
 use std::env;
 const CHILD_ENV: &str = "FRAKTOR_DISPATCH_FAILURE_REPORTING_SPEC_CHILD";
@@ -295,10 +297,10 @@ struct RejectingExecutor {
 }
 
 impl DispatcherExecutor for RejectingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.switch.rejecting.load(Ordering::SeqCst) {
       let refusal = self.switch.refusals.fetch_add(1, Ordering::SeqCst) + 1;
-      return Err(RejectedExecution::new(task).with_cause(format!("refusal {refusal}").into()));
+      return Err(RejectedExecution::new(task).with_cause(format!("refusal {refusal}").into()).into());
     }
     self.switch.pending_tasks.fetch_add(1, Ordering::SeqCst);
     let pending = PendingTask(Arc::clone(&self.switch.pending_tasks));

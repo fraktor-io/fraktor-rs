@@ -25,7 +25,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, RejectedExecution};
+use fraktor_actor_port::{thread::ThreadNumbers, DispatcherExecutor, ExecutionFailure, RejectedExecution};
 
 use super::{
   thread_pool_config::ThreadPoolConfig,
@@ -62,7 +62,9 @@ mod tests;
 ///
 /// When the operating system refuses a thread,
 /// [`execute`](DispatcherExecutor::execute) hands the task back with the reason, also
-/// when the pool has other threads. When it refuses the one after a panic, the pool
+/// when the pool has other threads. A pool with a core of 0 keeps the task instead
+/// ([`ExecutionFailure::NoThread`]), unless its bounded queue is full. The first thread
+/// that starts runs what the pool kept. When the system refuses the one after a panic, the pool
 /// tells the panic hook the reason, as if a second task had panicked, and goes on with
 /// one thread less. A task that waits then runs on another thread, or once the next
 /// task has brought one. After a shutdown no task comes, so without a thread it does
@@ -108,10 +110,10 @@ impl DispatcherExecutor for ThreadPoolExecutor {
   /// The lock stays held while a thread starts. If it were free, a task that
   /// comes meanwhile would wait in the queue for a thread that the operating
   /// system may still refuse.
-  fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Task) -> Result<(), ExecutionFailure> {
     if let Some(task) = self.offer(task)? {
       if self.shared.lock().is_shutdown() {
-        return Err(RejectedExecution::new(task));
+        return Err(RejectedExecution::new(task).into());
       }
       task.run();
     }
@@ -121,7 +123,7 @@ impl DispatcherExecutor for ThreadPoolExecutor {
   /// Takes `task` when the pool or its bounded queue has room, or hands it back
   /// as `Ok(Some(task))` without running it when both are full. Rejects tasks
   /// once the pool has been shut down (`ThreadPoolBuilder.scala:316-321`).
-  fn offer(&self, task: Task) -> Result<Option<Task>, RejectedExecution> {
+  fn offer(&self, task: Task) -> Result<Option<Task>, ExecutionFailure> {
     let outcome = self.shared.lock().submit(task, |number| Shared::start_thread(&self.shared, number))?;
     match outcome {
       | SubmitOutcome::Started => Ok(None),

@@ -48,8 +48,8 @@ use core::time::Duration;
 use std::sync::{Arc, Weak};
 
 use fraktor_actor_port::{
-  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
-  WakeSignal, WakeSignalFactory,
+  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -336,7 +336,7 @@ struct QueuedExecutor {
 }
 
 impl DispatcherExecutor for QueuedExecutor {
-  fn execute(&self, task: Runnable) -> CoreResult<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> CoreResult<(), ExecutionFailure> {
     if self.holding.load(Ordering::SeqCst) {
       self.tasks.lock().push_back(task);
     } else {

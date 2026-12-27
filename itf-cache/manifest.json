@@ -30131,6 +30131,34 @@
       "qnt_closure_hash": "0f1e46a5a73958ca0c08808abf5eaa1433d84d74c0784cb6591143a54e127b22",
       "itf_json_hash": "84bad6f4d73b02ed8bd0d2a8d4192c6432b7926f2dc26fb85b12c1bbcc0b860b"
     },
+    "std_thread_pool_contract/beginBroken__sectionStep": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
+      "trace": "itf-cache/traces/std_thread_pool_contract/beginBroken__sectionStep.itf.json",
+      "kind": "run",
+      "main": "std_thread_pool_sections",
+      "init": "beginBroken",
+      "step": "sectionStep",
+      "seed": "0x2629",
+      "max_samples": 300,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "cef77ec6a23b24bc524087bf6f219d92166280c2fac90858f252c1d5360a3107"
+    },
+    "std_thread_pool_contract/begin__sectionStep": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
+      "trace": "itf-cache/traces/std_thread_pool_contract/begin__sectionStep.itf.json",
+      "kind": "run",
+      "main": "std_thread_pool_sections",
+      "init": "begin",
+      "step": "sectionStep",
+      "seed": "0x2629",
+      "max_samples": 300,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "2d8bf71167df26014ee0600e0d3e3a4aa4d4b290c61799bf7a42d71a33e84d3d"
+    },
     "std_thread_pool_contract/init": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
       "trace": "itf-cache/traces/std_thread_pool_contract/init.itf.json",
@@ -30141,8 +30169,8 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "2f8a06d1cd9a55f43e516d02e60ea5fbf94fec95613bf55bf19533c6e494f4f7",
-      "itf_json_hash": "fee0135b9d0dd6b88eb3c9ed499cbf3b6127829bc892cfdb9e067ca10522ddf2"
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "57f3c89574a093ad18dd0f06bda88bbc0d4788097899f576f426b7f9689f2f85"
     },
     "std_thread_pool_contract/replayClose": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
@@ -30155,8 +30183,8 @@
       "max_samples": 10,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "2f8a06d1cd9a55f43e516d02e60ea5fbf94fec95613bf55bf19533c6e494f4f7",
-      "itf_json_hash": "9e696bf6ef9edcd02461fda60e2680463ba3f2be0a4a1dd6f80013ede3843c89"
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "6d77f1cdb50d54cfe38314d17c66c968a46935a181bc5ba2fd94db87e8a6289b"
     },
     "std_thread_pool_contract/replayDrop": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
@@ -30169,8 +30197,8 @@
       "max_samples": 10,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "2f8a06d1cd9a55f43e516d02e60ea5fbf94fec95613bf55bf19533c6e494f4f7",
-      "itf_json_hash": "9e696bf6ef9edcd02461fda60e2680463ba3f2be0a4a1dd6f80013ede3843c89"
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "2a417e046d8f22fa2b49d3c7262157a8e59a8dd1c50b2ce59eb786bf9bc12fc2"
     },
     "std_thread_pool_contract/startBroken__replayStep": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
@@ -30180,11 +30208,11 @@
       "init": "startBroken",
       "step": "replayStep",
       "seed": "0x2399",
-      "max_samples": 480,
+      "max_samples": 700,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "2f8a06d1cd9a55f43e516d02e60ea5fbf94fec95613bf55bf19533c6e494f4f7",
-      "itf_json_hash": "1fc5e268bf74bfa08dafdcb5a1f9fd59254642e3ae70ad93a3f3d05dd7dd07a5"
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "a86a6f449fb74618e8cd8621be379736eeba5ea0ae4cb4980df06e63338b4a63"
     },
     "std_thread_pool_contract/start__replayStep": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
@@ -30197,8 +30225,8 @@
       "max_samples": 400,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "2f8a06d1cd9a55f43e516d02e60ea5fbf94fec95613bf55bf19533c6e494f4f7",
-      "itf_json_hash": "d0d3bb2f1a1dea42acace1c5d833a7b5defd5406bf83d47ffb4c97ee5b605eaa"
+      "qnt_closure_hash": "642900ab0546f423b9662ea20353a98ec6e6bee06f3ee46887e3523ae8a0f3d3",
+      "itf_json_hash": "f1fcdbec91793edc61c0d8a07758d45bdceb81f7b315e9dd92745b69f60178e5"
     },
     "std_thread_pool_factory_contract/init": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_factory_contract.qnt",

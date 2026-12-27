@@ -44,7 +44,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Message,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
   kernel::{
@@ -326,7 +326,7 @@ fn connection_mismatch_aborts_both_earlier_stages_and_the_mismatched_stage() {
 struct CountingExecutor(Arc<AtomicUsize>);
 
 impl DispatcherExecutor for CountingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.fetch_add(1, Ordering::SeqCst);
     task.run();
     Ok(())

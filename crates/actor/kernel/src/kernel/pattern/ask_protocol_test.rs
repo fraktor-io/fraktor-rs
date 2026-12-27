@@ -30,8 +30,8 @@ use std::sync::Mutex;
 use std::vec::Vec;
 
 use fraktor_actor_port::{
-  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
-  WakeSignal, WakeSignalFactory,
+  scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal,
+  WakeSignalFactory,
 };
 
 use super::{AskDeadline, AskFailure};
@@ -421,7 +421,7 @@ struct QueuedExecutor {
 }
 
 impl DispatcherExecutor for QueuedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.holding.load(Ordering::SeqCst) {
       self.tasks.lock().unwrap().push_back(task);
     } else {

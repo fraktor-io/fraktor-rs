@@ -12,6 +12,8 @@
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_executor.rs",
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_state.rs",
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/look_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/submit_decision.rs",
     "crates/actor/adaptor-std/src/thread_pool/thread_pool_config.rs",
     "crates/actor/adaptor-std/src/thread_pool/worker_loop.rs",
     "crates/actor/adaptor-std/src/thread_numbers/own_thread_numbers.rs"

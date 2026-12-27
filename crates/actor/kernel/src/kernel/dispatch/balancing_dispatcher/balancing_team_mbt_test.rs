@@ -52,7 +52,7 @@ use std::{
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, Runnable};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
@@ -230,7 +230,7 @@ impl ExecutorKind {
 }
 
 impl DispatcherExecutor for CountedThreads {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     drop(task);
     Ok(())
   }

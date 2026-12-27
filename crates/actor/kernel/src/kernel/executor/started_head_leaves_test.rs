@@ -29,7 +29,9 @@ use crate::kernel::tests::StdLockFactory;
 use alloc::boxed::Box;
 use core::cell::RefCell;
 use fraktor_actor_port::sync::RawLock;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::OnceLock;
 use std::thread_local;
@@ -217,12 +219,12 @@ struct RefusesHead {
 }
 
 impl DispatcherExecutor for RefusesHead {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.was_asked.swap(true, Ordering::SeqCst) {
       let routee = self.routee.get().expect("the head has its routee").clone();
       self.leaving.set(routee).ok().expect("the head is refused once");
     }
-    Err(RejectedExecution::new(task))
+    Err(RejectedExecution::new(task).into())
   }
 
   fn shutdown(&self) {}

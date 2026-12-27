@@ -1,0 +1,23 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt",
+  "source": "crates/actor/adaptor-std/src/thread_pool/thread_pool_sections_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-std",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "std-thread-pool-sections-controls"
+  ],
+  "target_files": [
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_state.rs",
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/look_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/submit_decision.rs",
+    "crates/actor/adaptor-std/src/thread_pool/thread_pool_config.rs"
+  ],
+  "package": "fraktor-actor-adaptor-std",
+  "target": "fraktor_actor_adaptor_std",
+  "test": "thread_pool::thread_pool_state::tests::thread_pool_sections_mbt_test::thread_pool_sections_match_quint_spec",
+  "job": "quint",
+  "step": "Std adaptor MBT"
+}

@@ -49,7 +49,9 @@ use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfi
 use fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
 use fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic;
 use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Routee, Router, RoutingLogic};
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable,
+};
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
@@ -487,9 +489,9 @@ struct Refusing(Arc<AtomicBool>);
 struct RefusingExecutor(Box<dyn DispatcherExecutor>, Arc<AtomicBool>);
 
 impl DispatcherExecutor for RefusingExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.1.load(Ordering::SeqCst) {
-      Err(RejectedExecution::new(task))
+      Err(RejectedExecution::new(task).into())
     } else {
       self.0.execute(task)
     }

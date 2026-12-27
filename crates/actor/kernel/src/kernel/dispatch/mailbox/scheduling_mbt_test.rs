@@ -71,7 +71,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, ExecutionFailure, RejectedExecution, Runnable};
 
 use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
@@ -84,7 +84,7 @@ use crate::kernel::{
     calling_thread::{ManualExecutor, ManualTask},
     mailbox::{AcquireCell, HandledRun, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
-    pool::{DispatcherPool, ExecutorLink, SecondRefusal, SlotRunner},
+    pool::{DispatcherPool, ExecutorLink, HandOverFailure, SlotRunner},
     RunLimits, SystemMessage, Throughput,
   },
   executor::NoOpBoundary,
@@ -289,12 +289,12 @@ struct Shutter {
 }
 
 impl DispatcherExecutor for Shutter {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     if self.open.load(Ordering::Acquire) {
       self.tickets.lock().push_back(task);
       Ok(())
     } else {
-      Err(RejectedExecution::new(task))
+      Err(RejectedExecution::new(task).into())
     }
   }
 
@@ -342,7 +342,7 @@ impl Pool {
     let pool = DispatcherPool::new(
       vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>],
       None,
-      boxed::Box::new(move |refusal: Option<SecondRefusal>| {
+      boxed::Box::new(move |refusal: Option<HandOverFailure>| {
         counted.fetch_add(i64::from(refusal.is_some()), Ordering::Relaxed);
       }),
       &SpinLockFactory,

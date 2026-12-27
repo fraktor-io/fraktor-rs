@@ -29,7 +29,7 @@ use alloc::{
 use core::{cell::RefCell, result, time::Duration};
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use portable_atomic::{AtomicBool, Ordering};
@@ -181,7 +181,7 @@ impl World {
 struct Pool(Arc<World>);
 
 impl DispatcherExecutor for Pool {
-  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), ExecutionFailure> {
     self.0.tickets.lock().unwrap().push_back(task);
     Ok(())
   }

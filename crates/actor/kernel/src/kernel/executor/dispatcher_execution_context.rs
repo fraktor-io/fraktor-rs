@@ -37,7 +37,7 @@ use crate::kernel::execution_context::Detour;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload, ignore_unwind};
 use crate::kernel::sync::{Arc, LockCell, SetOnce, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{thread::NoThread, DispatcherExecutorFactory, ExecutionFailure, RejectedExecution, Runnable};
 
 #[cfg(test)]
 #[path = "dispatcher_execution_context_test.rs"]
@@ -363,8 +363,9 @@ impl DispatcherExecutionContext {
   ///
   /// # Errors
   ///
-  /// Returns the first refusal when the executor refused twice.
-  fn submit(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), RejectedExecution> {
+  /// Returns the first refusal when the executor refused twice, and
+  /// [`ExecutionFailure::NoThread`] when it keeps the task without a thread.
+  fn submit(&self, task: Box<dyn FnOnce() + Send>) -> Result<(), ExecutionFailure> {
     let resolved = self.resolve_executor();
     let invocation = self.invocation(task);
     match resolved {
@@ -381,22 +382,39 @@ impl DispatcherExecutionContext {
   fn log_reject_twice(&self, first: RejectedExecution) {
     let (task, refusal) = first.split_task();
     drop(task);
+    self.log_failure(EXECUTE_TASK_REJECTED_TWICE, refusal);
+  }
+
+  /// Logs that a task has no thread, because of `cause`.
+  fn log_failure<E: ToString + Send + 'static>(&self, message: &str, cause: E) {
     let error = Error::with_cause_and_message(
-      String::from(any::type_name::<RejectedExecution>()),
-      Some(refusal.to_string()),
+      String::from(any::type_name::<E>()),
+      Some(cause.to_string()),
       String::from(DISPATCHER_LOG_SOURCE),
       ACTOR_LOG_CLASS,
-      Some(EXECUTE_TASK_REJECTED_TWICE),
+      Some(message),
     )
-    .with_captured_cause(ErrorCause::from_payload(Box::new(refusal)));
+    .with_captured_cause(ErrorCause::from_payload(Box::new(cause)));
     publish_error(&self.event_stream, &self.event_sink, error);
   }
 
   /// Submits the system termination callbacks task on the default dispatcher.
   /// Returns `false` after logging `executeTask was rejected twice!` if the
   /// executor refused the task twice (`Dispatcher.scala:103-118`, design §4.4).
+  /// A task that the executor keeps without a thread still runs once a later one has
+  /// brought a thread, so that is logged and returns `true`.
   pub(crate) fn try_execute_termination_task(&self, task: Box<dyn FnOnce() + Send>) -> bool {
-    self.submit(task).map_err(|first| self.log_reject_twice(first)).is_ok()
+    match self.submit(task) {
+      | Ok(()) => true,
+      | Err(ExecutionFailure::NoThread(refused)) => {
+        self.log_failure("executeTask waits for a thread", refused);
+        true
+      },
+      | Err(ExecutionFailure::Rejected(first)) => {
+        self.log_reject_twice(first);
+        false
+      },
+    }
   }
 
   /// Logs that an executor refused a task twice and panics, as
@@ -405,12 +423,21 @@ impl DispatcherExecutionContext {
     self.log_reject_twice(first);
     panic!("{EXECUTE_TASK_REJECTED_TWICE}");
   }
+
+  /// Panics with the reason why the task has no thread, as the `OutOfMemoryError` of the
+  /// thread leaves `execute` in Pekko. Neither `executeTask` nor `unbatchedExecute` logs it
+  /// (`Dispatcher.scala:103-118`, `AbstractDispatcher.scala:208-218`).
+  fn fail_without_thread(refused: NoThread) -> ! {
+    panic!("{refused}");
+  }
 }
 
 impl TaskExecutor for DispatcherExecutionContext {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
-    if let Err(first) = self.submit(task) {
-      self.reject_twice(first);
+    match self.submit(task) {
+      | Ok(()) => {},
+      | Err(ExecutionFailure::Rejected(first)) => self.reject_twice(first),
+      | Err(ExecutionFailure::NoThread(refused)) => Self::fail_without_thread(refused),
     }
   }
 

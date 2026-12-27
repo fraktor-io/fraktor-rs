@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::executor::ExecutorSettings;
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 /// How long a test waits before it gives a hung system up. No test decides
@@ -173,7 +173,7 @@ impl StepExecutor {
 }
 
 impl DispatcherExecutor for StepExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     if self.2.load(Ordering::SeqCst) {
       task.run();
       return Ok(());
@@ -300,7 +300,7 @@ impl ObservedFactory {
 }
 
 impl DispatcherExecutor for ObservedExecutor {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
     self.0.execute(task)
   }
 

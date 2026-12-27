@@ -70,7 +70,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable};
 use support::IdleScheduler;
 
 use fraktor_actor_kernel::kernel::actor::supervision;
@@ -669,7 +669,7 @@ fn build_supervision_system(
 ) -> ActorSystem {
   struct QueueExecutor(Arc<Mutex<VecDeque<Runnable>>>);
   impl DispatcherExecutor for QueueExecutor {
-    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    fn execute(&self, task: Runnable) -> Result<(), ExecutionFailure> {
       self.0.lock().unwrap().push_back(task);
       Ok(())
     }
