@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/backoff_options_contract.qnt",
+  "source": "crates/actor/bundle/tests/backoff_options_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "backoff_options_mbt_test",
+  "test": "backoff_options_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

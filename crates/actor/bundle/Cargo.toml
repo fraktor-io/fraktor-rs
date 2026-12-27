@@ -465,6 +465,14 @@ name = "function_ref_cell_mbt_test"
 path = "tests/function_ref_cell_mbt_test.rs"
 
 [[test]]
+name = "backoff_options_mbt_test"
+path = "tests/backoff_options_mbt_test.rs"
+
+[[test]]
+name = "circuit_breaker_factors_mbt_test"
+path = "tests/circuit_breaker_factors_mbt_test.rs"
+
+[[test]]
 name = "system_clock_requirement_mbt_test"
 path = "tests/system_clock_requirement_mbt_test.rs"
 
