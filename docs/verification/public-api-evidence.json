@@ -4453,12 +4453,14 @@
       "tools/lean/product/RemoteTestConductorBarrier/Proofs.lean#startup_releases_exactly_with_the_last_participant"
     ],
     "mbt": [
-      "remote-testconductor-barrier"
+      "remote-testconductor-barrier",
+      "remote-testconductor-startup"
     ],
     "quint": [
-      "crates/remote/testkit/specs/interface/remote_testconductor_barrier_contract.qnt#invariant"
+      "crates/remote/testkit/specs/interface/remote_testconductor_barrier_contract.qnt#invariant",
+      "crates/remote/testkit/specs/interface/remote_testconductor_startup_contract.qnt#invariant"
     ],
-    "scope": "The controller and the barrier coordinator of the multi-node test conductor. A walk registers, removes, and loses clients, enters, gives up, and times out barriers on the real actors, and compares what each client is told and which failure the log names, with a negative control for each of seven rules. The 31 cases of BarrierSpec and the 3 cases of ControllerSpec add the startup of the participants and the queries."
+    "scope": "The controller and the barrier coordinator of the multi-node test conductor. A walk registers, removes, and loses clients, enters, gives up, and times out barriers on the real actors, and compares what each client is told and which failure the log names, with a negative control for each of seven rules. A second walk registers and loses the participants of a startup, and compares who is told to start and who is told that the startup has failed, with five negative controls. The 31 cases of BarrierSpec and the 3 cases of ControllerSpec add the queries."
   },
   "remote-throwable": {
     "mbt": [
