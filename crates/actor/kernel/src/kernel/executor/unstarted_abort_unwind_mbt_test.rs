@@ -145,9 +145,7 @@ impl Abort {
     let goes_on = Mutex::new(goes_on);
     let fixture = WatchedFunctionRef::new("UnstartedAbortUnwind", move || {
       let waits = tells.send(()).is_ok() && goes_on.lock().expect("one notice").recv().is_ok();
-      if waits && watcher == Watcher::Unwinds {
-        panic!("{PANIC}");
-      }
+      assert!(!(waits && watcher == Watcher::Unwinds), "{PANIC}");
     });
     let target = match way {
       | Way::RefusedHead => fixture.owner.clone(),
