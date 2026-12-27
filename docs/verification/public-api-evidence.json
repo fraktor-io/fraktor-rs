@@ -4605,7 +4605,17 @@
       "tools/lean/product/StreamDomain/Proofs.lean#tls_unwrap_leaves_incomplete_iff",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_unwrap_classifies",
       "tools/lean/product/StreamDomain/Proofs.lean#tls_ends_inbound_iff",
-      "tools/lean/product/StreamDomain/Proofs.lean#tls_complete_record_keeps_inbound_open"
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_complete_record_keeps_inbound_open",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_wraps_in_own_turn_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_delivers_plaintext_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_plaintext_cancel_keeps_outbound_open_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_plaintext_cancel_flushes_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_plaintext_cancel_completes_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_plaintext_cancel_waits_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_plaintext_cancel_keeps_transport_cancel_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_transport_cancel_waits_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_transport_cancel_keeps_completed_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_transport_cancel_ends_session_iff"
     ],
     "mbt": [
       "stream-io-tls"

@@ -91,6 +91,55 @@ fn a_complete_record_keeps_the_end_of_the_transport_input_waiting() {
 }
 
 #[test]
+fn a_flush_and_a_drain_wrap_in_their_own_turn() {
+  let own_turn = |owed, drains| PHASES.map(|phase| phase.wraps_in_own_turn(owed, drains));
+  assert_eq!(own_turn(false, false), [false, true, false, false, false, false, false]);
+  assert_eq!(own_turn(true, false), [false, true, false, true, false, false, false]);
+  assert_eq!(own_turn(false, true), [false, true, false, false, true, false, false]);
+  assert_eq!(own_turn(true, true), [false, true, false, true, true, false, false]);
+}
+
+#[test]
+fn the_wait_for_the_peer_discards_plaintext() {
+  assert_eq!(PHASES.map(|phase| phase.delivers_plaintext(false)), [true, true, false, true, true, true, true]);
+  assert_eq!(PHASES.map(|phase| phase.delivers_plaintext(true)), [false; 7]);
+}
+
+#[test]
+fn a_plaintext_cancel_flushes_unless_it_is_ignored_or_drains() {
+  let after = |phase: TlsPhase, transport| {
+    [(false, false), (true, false), (false, true), (true, true)]
+      .map(|(ignored, drains)| phase.after_plaintext_cancel(ignored, drains, transport))
+  };
+  for transport in [false, true] {
+    let [flushes, others @ ..] = after(TlsPhase::Bidirectional, transport);
+    assert_eq!(flushes, TlsPhase::FlushingOutbound);
+    assert_eq!(others, [TlsPhase::InboundClosed; 3]);
+    assert_eq!(after(TlsPhase::OutboundClosed, transport), [TlsPhase::FlushingOutbound; 4]);
+    for phase in
+      [TlsPhase::FlushingOutbound, TlsPhase::InboundClosed, TlsPhase::TransportOutputCancelled, TlsPhase::Completed]
+    {
+      assert_eq!(after(phase, transport), [phase; 4]);
+    }
+  }
+  assert_eq!(after(TlsPhase::AwaitingClose, false), [TlsPhase::AwaitingClose; 4]);
+  assert_eq!(after(TlsPhase::AwaitingClose, true), [TlsPhase::Completed; 4]);
+}
+
+#[test]
+fn a_transport_cancel_keeps_only_a_wait_with_an_open_plaintext_output() {
+  for phase in PHASES {
+    let (open, cancelled) = match phase {
+      | TlsPhase::AwaitingClose => (TlsPhase::AwaitingClose, TlsPhase::TransportOutputCancelled),
+      | TlsPhase::Completed => (TlsPhase::Completed, TlsPhase::Completed),
+      | _ => (TlsPhase::TransportOutputCancelled, TlsPhase::TransportOutputCancelled),
+    };
+    assert_eq!(phase.after_transport_cancel(false), open, "{phase:?}");
+    assert_eq!(phase.after_transport_cancel(true), cancelled, "{phase:?}");
+  }
+}
+
+#[test]
 fn a_record_is_complete_with_its_last_byte_or_when_the_engine_refuses_its_header() {
   let header = RecordHeader { content_type: 23, major_version: 3, fragment_length: 5 };
   assert!(!header.is_complete_in(9));

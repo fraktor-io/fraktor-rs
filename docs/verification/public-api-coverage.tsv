@@ -1933,9 +1933,13 @@ pub const fn fraktor_stream_kernel_domain::tls::RecordHeader::is_complete_in(sel
 pub const fn fraktor_stream_kernel_domain::tls::TlsDrainState::drains_accepted(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsFlushStep::next(outbound_done: bool, output_closed: bool, needs_wrap: bool, output_demand: bool) -> Self	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsFlushWrap::judge(closed: bool, inbound_done: bool, produced: bool, needs_wrap: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::after_plaintext_cancel(self, cancel_ignored: bool, drains_accepted: bool, transport_cancelled: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::after_transport_cancel(self, plaintext_cancelled: bool) -> Self	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::delivers_plaintext(self, plaintext_cancelled: bool) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::ends_inbound(self, input: TlsTransportInput, drains_accepted: bool) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::owes_flush(self, close_owed: bool) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::reads_records(self, close_owed: bool, transport_demand: bool, plaintext_taken: bool) -> bool	stream-io-tls
+pub const fn fraktor_stream_kernel_domain::tls::TlsPhase::wraps_in_own_turn(self, close_owed: bool, drains_accepted: bool) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::is_depleted(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::TlsTransportInput::needs_bytes(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel_domain::tls::unwrap::TlsUnwrapStatus::leaves_incomplete_record(self, handshake: TlsUnwrapHandshake, unread: &[u8]) -> bool	stream-io-tls

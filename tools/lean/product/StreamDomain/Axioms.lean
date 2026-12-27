@@ -111,3 +111,13 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.tls_unwrap_classifies
 #print axioms StreamDomain.Proofs.tls_ends_inbound_iff
 #print axioms StreamDomain.Proofs.tls_complete_record_keeps_inbound_open
+#print axioms StreamDomain.Proofs.tls_wraps_in_own_turn_iff
+#print axioms StreamDomain.Proofs.tls_delivers_plaintext_iff
+#print axioms StreamDomain.Proofs.tls_plaintext_cancel_keeps_outbound_open_iff
+#print axioms StreamDomain.Proofs.tls_plaintext_cancel_flushes_iff
+#print axioms StreamDomain.Proofs.tls_plaintext_cancel_completes_iff
+#print axioms StreamDomain.Proofs.tls_plaintext_cancel_waits_iff
+#print axioms StreamDomain.Proofs.tls_plaintext_cancel_keeps_transport_cancel_iff
+#print axioms StreamDomain.Proofs.tls_transport_cancel_waits_iff
+#print axioms StreamDomain.Proofs.tls_transport_cancel_keeps_completed_iff
+#print axioms StreamDomain.Proofs.tls_transport_cancel_ends_session_iff
