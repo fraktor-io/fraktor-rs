@@ -309,7 +309,7 @@ impl Replayed for Harness {
   fn apply(&mut self, action: &str, picks: &Picks<'_>) {
     let walk = &mut self.walk;
     match action {
-      | "init" => self.walk = Walk::new(&self.node),
+      | "start" => self.walk = Walk::new(&self.node),
       | "associate" | "mutantStartTwice" => walk.call(CONTROL, |streams| drop(streams.associate())),
       | "finishAssociate" | "mutantConnectWithoutMessage" => walk.finish(CONTROL, [1, 1]),
       | "offer" | "mutantRestartAfterShutdown" | "mutantSendWithoutConnection" | "mutantConnectAfterAbort" => {
@@ -370,7 +370,7 @@ fn config(step: &str, walks: usize) -> Config<RunConfig> {
     gen_config: RunConfig {
       spec: "../kernel/specs/boundary/outbound_streams_boundary.qnt".into(),
       main: None,
-      init: Some("init".to_owned()),
+      init: Some("start".to_owned()),
       step: Some(step.to_owned()),
       max_samples: Some(walks),
       max_steps: Some(20),
@@ -390,11 +390,11 @@ fn outbound_streams_match_quint_spec() {
     "failStream",
     "finishAssociate",
     "finishRestart",
-    "init",
     "loseConnection",
     "offer",
     "offerLater",
     "remove",
+    "start",
     "stopIdle",
     "stopIdleControl",
     "stopQuarantined",
