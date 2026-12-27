@@ -5088,6 +5088,22 @@
     ],
     "scope": "Replays Concat and Interleave segment switching, upstream finish, and eager-close semantics on GraphInterpreter against concat_interleave_orelse.qnt."
   },
+  "stream-connection-cell-reuse": {
+    "lean": [
+      "tools/lean/product/CellReuse/Proofs.lean#reuses_exactly_what_the_spec_says",
+      "tools/lean/product/CellReuse/Proofs.lean#an_element_without_a_size_is_not_reused",
+      "tools/lean/product/CellReuse/Proofs.lean#one_to_64_bytes_are_reused",
+      "tools/lean/product/CellReuse/Proofs.lean#from_65_bytes_on_nothing_is_reused",
+      "tools/lean/product/CellReuse/Proofs.lean#the_largest_size_is_not_reused"
+    ],
+    "mbt": [
+      "stream-connection-cell"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/impl/connection_cell_impl.qnt#invariant"
+    ],
+    "scope": "Which elements a connection of the graph interpreter keeps a cell for. Lean proves for every usize that exactly the sizes from 1 to 64 bytes are reused. The replay pushes elements of 32, 64 and 96 bytes through a real GraphInterpreter and compares the memory blocks after every step. An element without a size is outside the replay."
+  },
   "stream-connection-snapshot": {
     "mbt": [
       "stream-connection-snapshot"

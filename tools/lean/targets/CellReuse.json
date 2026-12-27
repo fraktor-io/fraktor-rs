@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/stream/kernel-domain/src/interpreter/cell_reuse.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/CellReuse.lean",
+    "tools/lean/product/CellReuse/*"
+  ],
+  "axioms_file": "product/CellReuse/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/stream/kernel-domain",
+    "start_from": "crate::interpreter::cell_reuse::CellReuse::is_reused",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CellReuse.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "CellReuse.lean",
+        "committed": "tools/lean/product/CellReuse/Generated.lean"
+      }
+    ]
+  }
+}

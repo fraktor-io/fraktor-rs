@@ -9,8 +9,8 @@
 // | `pending`, `delivered` | `Connection::slot`, `Connection::delivered_slot` |
 // | `InCell`, `Boxed` | `ElementPayload::Cell`, `ElementPayload::Boxed` |
 // | `spare` | `Connection::spare`, whose cell is empty |
-// | `Small`, `Other` | two types that have a cell |
-// | `Large` | a type above `MAX_ELEMENT_SIZE`, which is always boxed |
+// | `Small`, `Other`, `Large` | the three element types of the replay, of `bytesOf` bytes |
+// | `isReused` | `CellReuse::is_reused` of `fraktor-stream-kernel-domain`, for every size in `tools/lean/product/CellReuse` |
 // | `push` | `StageContext::push`, or `push_any` with a box of the stage if `isBoxed` |
 // | `grab`, `grabBoxed` | `StageContext::grab` of the type `wanted`, `StageContext::grab_any` |
 // | `release`, `clear` | `Connection::release_stage_owner` for both stages, `Connection::clear_all` |
@@ -96,10 +96,17 @@ module connection_cell_impl {
   pure def spareAfter(s: State, payload: Payload): Spare =
     match payload { | InCell(kind) => Empty(kind) | _ => s.spare }
 
-  // A typed push of an element that is not large uses the spare, or replaces it with a cell for its type.
+  // fraktor-added: the size of an element type in bytes.
+  pure def bytesOf(kind: Kind): int = match kind { | Small => 32 | Other => 64 | Large => 96 }
+
+  // fraktor-added: a type without a size needs no memory, and one above 64 bytes would leave too much with an idle
+  // connection.
+  pure def isReused(bytes: int): bool = 0 < bytes and bytes <= 64
+
+  // A typed push of an element whose type has a cell uses the spare, or replaces it with a cell for its type.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:872-881
   pure def stored(s: State, element: Kind, isBoxed: bool): State =
-    if (isBoxed or element == Large) { ...s, pending: Boxed(element), blocks: s.blocks + 1 }
+    if (isBoxed or not(isReused(bytesOf(element)))) { ...s, pending: Boxed(element), blocks: s.blocks + 1 }
     else {
       ...s, pending: InCell(element), spare: NoSpare,
       blocks: s.blocks + (if (s.spare == Empty(element)) 0 else 1),

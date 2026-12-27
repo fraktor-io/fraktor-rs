@@ -1,0 +1,6 @@
+import CellReuse
+#print axioms CellReuse.Proofs.reuses_exactly_what_the_spec_says
+#print axioms CellReuse.Proofs.an_element_without_a_size_is_not_reused
+#print axioms CellReuse.Proofs.one_to_64_bytes_are_reused
+#print axioms CellReuse.Proofs.from_65_bytes_on_nothing_is_reused
+#print axioms CellReuse.Proofs.the_largest_size_is_not_reused
