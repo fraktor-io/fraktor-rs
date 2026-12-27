@@ -9,11 +9,4 @@ pub enum UrlVerdict {
   Refused,
   /// The text is a URL.
   Accepted,
-  /// The text is a URL if the bytes `start..end` are an IPv6 address, which stood in brackets.
-  AcceptedIfIpv6 {
-    /// Index of the first byte of the address.
-    start: usize,
-    /// Index after the last byte of the address, without a zone.
-    end: usize,
-  },
 }

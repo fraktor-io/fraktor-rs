@@ -3,7 +3,6 @@
 //! `include` statements per "Include syntax" in `HOCON.md`. Nothing here opens what a statement names.
 
 use alloc::format;
-use core::net::Ipv6Addr;
 
 use fraktor_config_domain::include::{UrlRule, UrlVerdict};
 
@@ -50,7 +49,7 @@ fn read_resource(tokenizer: &mut Tokenizer<'_>) -> Result<(), ConfigError> {
     let TokenKind::String(name) = next_kind(tokenizer)? else {
       return Err(tokenizer.err(line, &format!("expected a quoted string in {kind})")));
     };
-    if kind == "url(" && !is_url(&name) {
+    if kind == "url(" && UrlRule::judge(name.as_bytes()) == UrlVerdict::Refused {
       return Err(tokenizer.err(line, "include url() names an invalid URL"));
     }
     return close_parenthesis(tokenizer);
@@ -79,16 +78,5 @@ fn close_parenthesis(tokenizer: &mut Tokenizer<'_>) -> Result<(), ConfigError> {
     Ok(())
   } else {
     Err(tokenizer.err(tokenizer.line(), "expected ')' after the resource name of an include"))
-  }
-}
-
-/// Whether [`UrlRule`] takes `text`, and the address in its brackets, if any, is one to [`Ipv6Addr`].
-fn is_url(text: &str) -> bool {
-  match UrlRule::judge(text.as_bytes()) {
-    | UrlVerdict::Refused => false,
-    | UrlVerdict::Accepted => true,
-    | UrlVerdict::AcceptedIfIpv6 { start, end } => {
-      text.get(start..end).is_some_and(|address| address.parse::<Ipv6Addr>().is_ok())
-    },
   }
 }

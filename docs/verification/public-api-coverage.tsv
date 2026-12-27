@@ -9063,7 +9063,6 @@ pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
 pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
-pub fraktor_config_domain::include::UrlVerdict::AcceptedIfIpv6 { start: usize, end: usize }	config-include-domain
 pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain

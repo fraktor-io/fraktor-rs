@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-import ConfigInclude.WordPort
+import ConfigInclude.Ipv6
 
 /-! Formal proofs for `fraktor-config-domain::include` (#3101): for every input, `UrlRule::judge` ends without a
 panic and gives the verdict of `UrlSpec.judge`. -/
@@ -9,33 +9,22 @@ open Aeneas Aeneas.Std Result
 namespace fraktor_config_domain
 open include.authority_rule include.byte_scan include.char_scan include.url_rule include.url_verdict
 
-/-- What a verdict of the Rust code says about `input`. -/
-def meaning (input : Slice Std.U8) : UrlVerdict → UrlSpec.Verdict
+/-- What a verdict of the Rust code says. -/
+def meaning : UrlVerdict → UrlSpec.Verdict
   | .Refused => .refused
   | .Accepted => .accepted
-  | .AcceptedIfIpv6 first last => .acceptedIfIpv6 (part input first.val last.val)
-
-/-- The indexes of an address lie in `input`. -/
-def InBounds (input : Slice Std.U8) (verdict : UrlVerdict) : Prop :=
-  ∀ first last, verdict = .AcceptedIfIpv6 first last →
-    first.val ≤ last.val ∧ last.val ≤ input.val.length
-
-private theorem refused_in_bounds (input : Slice Std.U8) : InBounds input .Refused := by simp [InBounds]
-private theorem accepted_in_bounds (input : Slice Std.U8) : InBounds input .Accepted := by simp [InBounds]
 
 @[step]
 private theorem judge_bracketed_spec (input : Slice Std.U8) (first last : Std.Usize)
     (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
-    AuthorityRule.judge_bracketed input first last ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.hostAndPort (91 :: part input first.val last.val) ⦄ := by
+    AuthorityRule.judge_bracketed input first last ⦃ v =>
+      meaning v = UrlSpec.hostAndPort (91 :: part input first.val last.val) ⦄ := by
   unfold AuthorityRule.judge_bracketed UrlSpec.hostAndPort
   simp only [List.head?_cons, ↓reduceIte, List.tail_cons]
   step as ⟨close, h1, h2, h3, _⟩
   rw [h3]
   split
   · rename_i heq
-    simp only [WP.spec_ok]
-    refine ⟨refused_in_bounds input, ?_⟩
     simp [heq, meaning]
   · rw [ite_eq_left (by scalar_tac)]
     simp only
@@ -43,9 +32,9 @@ private theorem judge_bracketed_spec (input : Slice Std.U8) (first last : Std.Us
     rw [← h4]
     split
     · rename_i heq
-      step as ⟨zone, h5, h6, _, h7⟩
-      refine ⟨by rintro a b ⟨⟩; scalar_tac, ?_⟩
-      simp [heq, part_self, meaning, ← h7]
+      step as ⟨b, hb⟩
+      simp only [heq, part_self, true_or, true_and, ← hb]
+      split <;> simp_all [meaning]
     · have hc := part_cons input after.val last.val (by scalar_tac) hl
       step with byte_spec as ⟨i, hi⟩
       rw [← hi] at hc
@@ -56,28 +45,27 @@ private theorem judge_bracketed_spec (input : Slice Std.U8) (first last : Std.Us
         step as ⟨i1, h8⟩
         step as ⟨b, hb⟩
         rw [h8] at hb
+        have hport : ((i.val :: part input (after.val + 1) last.val = [] ∨
+            ∃ port, i.val :: part input (after.val + 1) last.val = 58 :: port ∧ UrlSpec.Port port) ↔
+            b = true) := by
+          rw [hb]
+          simp [hv]
         split
         · rename_i ht
-          step as ⟨zone, h5, h6, _, h7⟩
-          refine ⟨by rintro a b ⟨⟩; scalar_tac, ?_⟩
-          rw [ite_eq_left (Or.inr ⟨_, by rw [hv], hb.mp ht⟩), h7, meaning]
+          step as ⟨b1, hb1⟩
+          split
+          · rename_i ht1
+            simp only [WP.spec_ok]
+            rw [ite_eq_left ⟨hport.mpr ht, hb1.mp ht1⟩, meaning]
+          · rename_i hf1
+            simp only [WP.spec_ok]
+            rw [ite_eq_right (fun hp => hf1 (hb1.mpr hp.2)), meaning]
         · rename_i hf
           simp only [WP.spec_ok]
-          refine ⟨refused_in_bounds input, ?_⟩
-          rw [ite_eq_right, meaning]
-          rintro (hn | ⟨port, hp, hport⟩)
-          · simp at hn
-          · simp only [List.cons.injEq] at hp
-            exact hf (hb.mpr (hp.2 ▸ hport))
+          rw [ite_eq_right (fun hp => hf (hport.mp hp.1)), meaning]
       · rename_i h58
         have hv : i.val ≠ 58 := by scalar_tac
-        simp only [WP.spec_ok]
-        refine ⟨refused_in_bounds input, ?_⟩
-        rw [ite_eq_right, meaning]
-        rintro (hn | ⟨port, hp, -⟩)
-        · simp at hn
-        · simp only [List.cons.injEq] at hp
-          exact hv hp.1
+        simp [hv, meaning]
 
 /-- The part of `AuthorityRule::judge_host` for a host without brackets. -/
 private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
@@ -93,8 +81,8 @@ private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
         else
           let i5 ← colon + 1#usize
           let b1 ← AuthorityRule.is_port input i5 last
-          if b1 then ok UrlVerdict.Accepted else ok UrlVerdict.Refused) ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.hostAndPort (part input first.val last.val) ⦄ := by
+          if b1 then ok UrlVerdict.Accepted else ok UrlVerdict.Refused) ⦃ v =>
+      meaning v = UrlSpec.hostAndPort (part input first.val last.val) ⦄ := by
   unfold UrlSpec.hostAndPort
   rw [ite_eq_right hh]
   step as ⟨colon, h1, h2, h3, _⟩
@@ -106,7 +94,6 @@ private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
   split
   · rename_i ht
     simp only [WP.spec_ok]
-    refine ⟨refused_in_bounds input, ?_⟩
     split
     · rename_i hnone
       have heq : colon.val = last.val := by
@@ -125,7 +112,6 @@ private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
   split
   · rename_i heq
     simp only [WP.spec_ok]
-    refine ⟨accepted_in_bounds input, ?_⟩
     rw [heq] at hno
     rw [ite_eq_right (by scalar_tac)]
     simp only
@@ -139,16 +125,16 @@ private theorem plain_host_spec (input : Slice Std.U8) (first last : Std.Usize)
     split
     · rename_i ht
       simp only [WP.spec_ok]
-      exact ⟨accepted_in_bounds input, by rw [ite_eq_left (hb.mp ht), meaning]⟩
+      rw [ite_eq_left (hb.mp ht), meaning]
     · rename_i hf
       simp only [WP.spec_ok]
-      exact ⟨refused_in_bounds input, by rw [ite_eq_right (fun hp => hf (hb.mpr hp)), meaning]⟩
+      rw [ite_eq_right (fun hp => hf (hb.mpr hp)), meaning]
 
 @[step]
 private theorem judge_host_spec (input : Slice Std.U8) (first last : Std.Usize)
     (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
-    AuthorityRule.judge_host input first last ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.hostAndPort (part input first.val last.val) ⦄ := by
+    AuthorityRule.judge_host input first last ⦃ v =>
+      meaning v = UrlSpec.hostAndPort (part input first.val last.val) ⦄ := by
   unfold AuthorityRule.judge_host
   split
   · have hh := part_cons input first.val last.val (by scalar_tac) hl
@@ -158,8 +144,8 @@ private theorem judge_host_spec (input : Slice Std.U8) (first last : Std.Usize)
     · rename_i h91
       have hv : i.val = 91 := by simp [h91]
       step as ⟨i1, h1⟩
-      step as ⟨v, h2, h3⟩
-      exact ⟨h2, by rw [h3, hh, hv, h1]⟩
+      step as ⟨v, h3⟩
+      rw [h3, hh, hv, h1]
     · rename_i h91
       have hv : i.val ≠ 91 := by scalar_tac
       exact plain_host_spec input first last h hl (by rw [hh]; simpa using hv)
@@ -169,13 +155,12 @@ private theorem judge_host_spec (input : Slice Std.U8) (first last : Std.Usize)
 @[step]
 private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Usize)
     (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
-    AuthorityRule.judge input first last ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.afterProtocol (part input first.val last.val) ⦄ := by
+    AuthorityRule.judge input first last ⦃ v =>
+      meaning v = UrlSpec.afterProtocol (part input first.val last.val) ⦄ := by
   unfold AuthorityRule.judge UrlSpec.afterProtocol
   step as ⟨i, h1⟩
   split
   · simp only [WP.spec_ok]
-    refine ⟨accepted_in_bounds input, ?_⟩
     rw [ite_eq_right, meaning]
     intro heq
     have := congrArg List.length heq
@@ -190,7 +175,6 @@ private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Us
     · rename_i hne
       have hv : i1.val ≠ 47 := by simpa using hne
       simp only [WP.spec_ok]
-      refine ⟨accepted_in_bounds input, ?_⟩
       rw [hc, hc2]
       simp [hv, meaning]
     · rename_i heq
@@ -203,7 +187,6 @@ private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Us
       · rename_i hne
         have hv3 : i3.val ≠ 47 := by simpa using hne
         simp only [WP.spec_ok]
-        refine ⟨accepted_in_bounds input, ?_⟩
         rw [hc, hc2]
         simp [hv3, meaning]
       · rename_i heq3
@@ -222,8 +205,8 @@ private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Us
         split
         · rename_i heq
           rw [ite_eq_right (by scalar_tac)]
-          step as ⟨v, h12, h13⟩
-          exact ⟨h12, h13⟩
+          step as ⟨v, h13⟩
+          exact h13
         · rw [ite_eq_left (by scalar_tac)]
           simp only
           step as ⟨host, h12⟩
@@ -236,10 +219,10 @@ private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Us
             split
             · rename_i ht
               simp only [WP.spec_ok]
-              exact ⟨accepted_in_bounds input, by rw [ite_eq_left (hb.mp ht), meaning]⟩
+              rw [ite_eq_left (hb.mp ht), meaning]
             · rename_i hf
               simp only [WP.spec_ok]
-              exact ⟨refused_in_bounds input, by rw [ite_eq_right (fun hp => hf (hb.mpr hp)), meaning]⟩
+              rw [ite_eq_right (fun hp => hf (hb.mpr hp)), meaning]
           · rw [ite_eq_right (fun hp => absurd (hm.mpr hp) (by scalar_tac))]
             step as ⟨b, hb⟩
             split
@@ -252,18 +235,15 @@ private theorem authority_judge_spec (input : Slice Std.U8) (first last : Std.Us
                 split
                 · rw [ite_eq_left ⟨hb.mp ht, fun hp => absurd (ho.mpr hp) (by scalar_tac),
                     fun hp => absurd (hc.mpr hp) (by scalar_tac)⟩]
-                  step as ⟨v, h22, h23⟩
-                  exact ⟨h22, h23⟩
+                  step as ⟨v, h23⟩
+                  exact h23
                 · simp only [WP.spec_ok]
-                  exact ⟨refused_in_bounds input, by
-                    rw [ite_eq_right (fun hp => hp.2.2 (hc.mp (by scalar_tac))), meaning]⟩
+                  rw [ite_eq_right (fun hp => hp.2.2 (hc.mp (by scalar_tac))), meaning]
               · simp only [WP.spec_ok]
-                exact ⟨refused_in_bounds input, by
-                  rw [ite_eq_right (fun hp => hp.2.1 (ho.mp (by scalar_tac))), meaning]⟩
+                rw [ite_eq_right (fun hp => hp.2.1 (ho.mp (by scalar_tac))), meaning]
             · rename_i hf
               simp only [WP.spec_ok]
-              exact ⟨refused_in_bounds input, by
-                rw [ite_eq_right (fun hp => hf (hb.mpr hp.1)), meaning]⟩
+              rw [ite_eq_right (fun hp => hf (hb.mpr hp.1)), meaning]
 
 @[step]
 private theorem skip_url_prefix_spec (input : Slice Std.U8) (first last : Std.Usize)
@@ -424,8 +404,8 @@ private theorem has_authority_spec (input : Slice Std.U8) (first last : Std.Usiz
 @[step]
 private theorem judge_known_spec (input : Slice Std.U8) (protocol colon last : Std.Usize)
     (h1 : protocol.val ≤ colon.val) (h2 : colon.val < last.val) (hl : last.val ≤ input.val.length) :
-    UrlRule.judge_known input protocol colon last ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.known (part input protocol.val colon.val)
+    UrlRule.judge_known input protocol colon last ⦃ v =>
+      meaning v = UrlSpec.known (part input protocol.val colon.val)
         (part input (colon.val + 1) last.val) ⦄ := by
   unfold UrlRule.judge_known UrlSpec.known
   step as ⟨rest, h3⟩
@@ -444,28 +424,28 @@ private theorem judge_known_spec (input : Slice Std.U8) (protocol colon last : S
     split
     · rename_i ht1
       simp only [WP.spec_ok]
-      exact ⟨accepted_in_bounds input, by rw [ite_eq_left (hb1.mp ht1), meaning]⟩
+      rw [ite_eq_left (hb1.mp ht1), meaning]
     · rename_i hf1
       simp only [WP.spec_ok]
-      exact ⟨refused_in_bounds input, by rw [ite_eq_right (fun hp => hf1 (hb1.mpr hp)), meaning]⟩
+      rw [ite_eq_right (fun hp => hf1 (hb1.mpr hp)), meaning]
   · rename_i hf
     rw [ite_eq_right (fun hp => hf (hw.mpr hp))]
     step as ⟨b1, hb1⟩
     split
     · rename_i ht
       rw [ite_eq_left (hb1.mp ht)]
-      step as ⟨v, h4, h5⟩
-      exact ⟨h4, h5⟩
+      step as ⟨v, h5⟩
+      exact h5
     · rename_i hf1
       rw [ite_eq_right (fun hp => hf1 (hb1.mpr hp))]
       simp only [WP.spec_ok]
-      exact ⟨refused_in_bounds input, rfl⟩
+      exact rfl
 
 @[step]
 private theorem judge_archive_spec (input : Slice Std.U8) (first last : Std.Usize)
     (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
-    UrlRule.judge_archive input first last ⦃ v => InBounds input v ∧
-      meaning input v = match UrlSpec.beforeEntry (part input first.val last.val) with
+    UrlRule.judge_archive input first last ⦃ v =>
+      meaning v = match UrlSpec.beforeEntry (part input first.val last.val) with
         | none => .refused
         | some url => UrlSpec.archive url ⦄ := by
   unfold UrlRule.judge_archive
@@ -473,7 +453,7 @@ private theorem judge_archive_spec (input : Slice Std.U8) (first last : Std.Usiz
   rw [h1]
   split
   · simp only [WP.spec_ok, Option.map_none]
-    exact ⟨refused_in_bounds input, rfl⟩
+    exact rfl
   · rename_i stop
     obtain ⟨h3, h4⟩ := h2 _ rfl
     simp only [Option.map_some]
@@ -488,16 +468,15 @@ private theorem judge_archive_spec (input : Slice Std.U8) (first last : Std.Usiz
     split
     · simp only [WP.spec_ok]
       rw [ite_eq_right (by scalar_tac)]
-      exact ⟨refused_in_bounds input, rfl⟩
+      exact rfl
     · rw [ite_eq_left (by scalar_tac)]
-      step as ⟨v, h17, h18⟩
-      exact ⟨h17, h18⟩
+      step as ⟨v, h18⟩
+      exact h18
 
-/-- For every byte string `UrlRule::judge` ends without a panic, its verdict is the one of `UrlSpec.judge`, and the
-    indexes of an address lie in the text. -/
+/-- For every byte string `UrlRule::judge` ends without a panic, and its verdict is the one of `UrlSpec.judge`. -/
 theorem url_judge_meets_spec (input : Slice Std.U8) :
-    UrlRule.judge input ⦃ v => InBounds input v ∧
-      meaning input v = UrlSpec.judge (input.val.map (·.val)) ⦄ := by
+    UrlRule.judge input ⦃ v =>
+      meaning v = UrlSpec.judge (input.val.map (·.val)) ⦄ := by
   unfold UrlRule.judge UrlSpec.judge UrlSpec.StartsWithProtocol UrlSpec.trim UrlSpec.withoutFragment
   simp only
   have hlen : (Slice.len input).val = input.val.length := by simp
@@ -516,7 +495,7 @@ theorem url_judge_meets_spec (input : Slice Std.U8) :
   split
   · simp only [WP.spec_ok]
     rw [ite_eq_right (by scalar_tac)]
-    exact ⟨refused_in_bounds input, rfl⟩
+    exact rfl
   · rw [ite_eq_left (by scalar_tac)]
     simp only
     step as ⟨rest, h13⟩
@@ -531,8 +510,8 @@ theorem url_judge_meets_spec (input : Slice Std.U8) :
       rw [ite_eq_left (hw.mp ht)]
       split
       · rw [ite_eq_left (by scalar_tac)]
-        step as ⟨v, h17, h18⟩
-        exact ⟨h17, h18⟩
+        step as ⟨v, h18⟩
+        exact h18
       · have hno : ¬(first.val = 0 ∧ protocol.val = first.val) := by scalar_tac
         rw [ite_eq_right hno]
         have hf : (part input rest.val last.val).head? = some 35 ↔
@@ -558,17 +537,15 @@ theorem url_judge_meets_spec (input : Slice Std.U8) :
         split
         · split
           · simp only [WP.spec_ok]
-            exact ⟨accepted_in_bounds input, by rw [ite_eq_left (hf.mpr (by scalar_tac)), meaning]⟩
+            rw [ite_eq_left (hf.mpr (by scalar_tac)), meaning]
           · simp only [WP.spec_ok]
-            exact ⟨refused_in_bounds input, by
-              rw [ite_eq_right (fun hp => absurd (hf.mp hp).2 (by scalar_tac)), meaning]⟩
+            rw [ite_eq_right (fun hp => absurd (hf.mp hp).2 (by scalar_tac)), meaning]
         · simp only [WP.spec_ok]
-          exact ⟨refused_in_bounds input, by
-            rw [ite_eq_right (fun hp => absurd (hf.mp hp).1 (by scalar_tac)), meaning]⟩
+          rw [ite_eq_right (fun hp => absurd (hf.mp hp).1 (by scalar_tac)), meaning]
     · rename_i hf
       rw [ite_eq_right (fun hp => hf (hw.mpr hp))]
-      step as ⟨v, h17, h18⟩
-      exact ⟨h17, by rw [h18, h13]⟩
+      step as ⟨v, h18⟩
+      rw [h18, h13]
 
 /-- `AuthorityRule::is_port` takes exactly the ports of `UrlSpec.Port`, also when the digits exceed every integer type. -/
 theorem port_taken_iff (input : Slice Std.U8) (first last : Std.Usize)
@@ -576,5 +553,12 @@ theorem port_taken_iff (input : Slice Std.U8) (first last : Std.Usize)
     AuthorityRule.is_port input first last ⦃ taken =>
       (taken = true ↔ UrlSpec.Port (part input first.val last.val)) ⦄ :=
   is_port_spec input first last h hl
+
+/-- `Ipv6Rule::is_literal` takes exactly the addresses and zones of `UrlSpec.Literal`. -/
+theorem literal_taken_iff (input : Slice Std.U8) (first last : Std.Usize)
+    (h : first.val ≤ last.val) (hl : last.val ≤ input.val.length) :
+    include.ipv6_rule.Ipv6Rule.is_literal input first last ⦃ taken =>
+      (taken = true ↔ UrlSpec.Literal (part input first.val last.val)) ⦄ :=
+  is_literal_spec input first last h hl
 
 end fraktor_config_domain

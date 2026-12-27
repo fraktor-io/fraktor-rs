@@ -21,12 +21,11 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::include::url_verdict::UrlVerdict]
-    Source: 'crates/config/domain/src/include/url_verdict.rs', lines 7:0-19:1
+    Source: 'crates/config/domain/src/include/url_verdict.rs', lines 7:0-12:1
     Visibility: public -/
 @[discriminant isize]
 inductive include.url_verdict.UrlVerdict where
 | Refused : include.url_verdict.UrlVerdict
 | Accepted : include.url_verdict.UrlVerdict
-| AcceptedIfIpv6 : Std.Usize → Std.Usize → include.url_verdict.UrlVerdict
 
 end fraktor_config_domain

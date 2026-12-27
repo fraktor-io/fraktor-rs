@@ -88,10 +88,11 @@ crates/config/domain/src/
                cycle_verdict.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
   include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
-               url_rule.rs, authority_rule.rs, byte_scan.rs, char_scan.rs, url_verdict.rs
+               url_rule.rs, authority_rule.rs, byte_scan.rs, char_scan.rs, ipv6_rule.rs,
+               url_verdict.rs
 ```
 
-The largest directory holds 8 leaves (`include/`), and no prefix repeats more than 3 times (`include_`).
+The largest directory holds 10 leaves (`include/`), and no prefix repeats more than 3 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 
@@ -119,7 +120,7 @@ The largest directory holds 8 leaves (`include/`), and no prefix repeats more th
 | `ListIndexProbe` | Drives the `${NAME[]}` probe of `NAME_0`, `NAME_1`, ... and stops at the first missing index (`HOCON.md` "List values from environment variables") | `ConfigEnv` | The probe stops at the first gap. The collected count equals the gap index. |
 | `IncludePathPolicy`, `PathVerdict` | Lexical policy for `include file(...)` targets: rejects absolute paths and paths whose `..` segments climb above the base root, unless the caller opts in | `ConfigInclude` | An accepted path never normalizes above the root. Absolute paths are rejected by default. With the opt-in, every syntactically valid path is accepted. |
 | `IncludeBudget` | Bounds include depth and total included bytes | `ConfigInclude` | Depth and bytes never exceed their maxima. Entering then leaving restores depth. |
-| `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, single archive of `jar:`, fragment left out, well-formed user information, host characters and brackets, and port, and more than white space after `mailto:`. The bytes of a bracketed address go back to the caller, which parses them with `core::net::Ipv6Addr` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |
+| `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, single archive of `jar:`, fragment left out, well-formed user information, host characters, IPv6 address with its zone between brackets, and port, and more than white space after `mailto:` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |
 
 ## 4. `fraktor-config-port`
 
