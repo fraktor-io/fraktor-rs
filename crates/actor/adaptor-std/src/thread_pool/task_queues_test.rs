@@ -27,11 +27,7 @@ use std::{
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
 use super::{
-  super::{
-    fork_join_decision::{turn_of, PoolView},
-    pool_gate::PoolGate,
-    task_queue::TaskQueue,
-  },
+  super::{fork_join_decision::PoolView, pool_gate::PoolGate, task_queue::TaskQueue},
   Lane, TaskQueues, NO_TASK,
 };
 use crate::tests::dilated;
@@ -174,8 +170,9 @@ fn minimum_of_all_queues(queues: &TaskQueues, slot: usize, served: usize) -> Opt
   let peers = every_lane(queues).enumerate().filter(|(peer, _)| *peer != slot);
   let peers = peers.map(|(peer, lane)| (lane.queue.oldest(), Some(peer), &lane.queue));
   let outside = (queues.outside.queue.oldest(), None, &queues.outside.queue);
-  let (stamp, peer, queue) =
-    iter::once(outside).chain(peers).min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| turn_of(peer, served))))?;
+  let (stamp, peer, queue) = iter::once(outside)
+    .chain(peers)
+    .min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| (peer <= served, peer))))?;
   (stamp != NO_TASK).then_some((stamp, peer, queue))
 }
 

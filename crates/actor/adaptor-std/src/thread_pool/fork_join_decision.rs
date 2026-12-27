@@ -21,8 +21,9 @@
 //! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`, and
 //! `atFullThrottle`, `defaultMinimumRunnable`, and `effectiveLimit` in
 //! `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`.
-//! `calls_for_worker` and `turn_of` mirror `callsForWorker` and `nextInTurn` in
-//! `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`.
+//! `calls_for_worker` mirrors `callsForWorker` in
+//! `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`. The
+//! choice among the queues is `is_served_before` in `fraktor-actor-kernel-domain`.
 
 /// The most tasks in a row a worker claims from its own queue while other
 /// work waits.
@@ -237,12 +238,4 @@ pub(super) const fn calls_for_worker(view: &PoolView, waiting: usize) -> bool {
   view.looking
     || wakes_peer(waiting, view.asleep, view.signalled)
     || spawns_worker(waiting, view.asleep, view.signalled, view.starting, view.unspawned)
-}
-
-/// The place of the worker `peer` among those whose tasks are equally old, for
-/// a worker that last took a task from `served`. The smallest place comes first,
-/// so the workers after `served` go before the ones up to it.
-#[must_use]
-pub(super) const fn turn_of(peer: usize, served: usize) -> (bool, usize) {
-  (peer <= served, peer)
 }

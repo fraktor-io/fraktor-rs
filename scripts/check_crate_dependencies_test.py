@@ -282,16 +282,13 @@ class CrateDependenciesTest(unittest.TestCase):
                         violations(metadata), [f"{name} depends on fraktor-actor-kernel ({kind or 'normal'})"]
                     )
 
-    def test_only_the_tokio_adaptor_reaches_the_kernel_domain(self) -> None:
-        for name, expected in (
-            ("fraktor-actor-adaptor-tokio", []),
-            ("fraktor-actor-adaptor-std", ["fraktor-actor-adaptor-std depends on fraktor-actor-kernel-domain (normal)"]),
-        ):
+    def test_the_std_and_tokio_adaptors_reach_the_kernel_domain(self) -> None:
+        for name in ("fraktor-actor-adaptor-tokio", "fraktor-actor-adaptor-std"):
             with self.subTest(name=name):
                 metadata = workspace(package("fraktor-actor-adaptor-std"))
                 adaptor = next(p for p in metadata["packages"] if p["name"] == name)
                 adaptor["dependencies"].append({"name": "fraktor-actor-kernel-domain", "kind": None})
-                self.assertEqual(violations(metadata), expected)
+                self.assertEqual(violations(metadata), [])
 
     def test_the_port_on_any_fraktor_crate_fails(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
@@ -360,13 +357,12 @@ class CrateDependenciesTest(unittest.TestCase):
                         domain["dependencies"].append({"name": target, "kind": kind})
                         self.assertEqual(violations(metadata), [f"{name} depends on {target} ({kind or 'normal'})"])
 
-    def test_an_adaptor_cannot_use_the_kernel_domain(self) -> None:
-        adaptor = package(
-            "fraktor-actor-adaptor-std", ("fraktor-actor-port", None), ("fraktor-actor-kernel-domain", None)
-        )
+    def test_the_wasm_adaptor_cannot_use_the_kernel_domain(self) -> None:
+        metadata = workspace(package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None)))
+        adaptor = next(p for p in metadata["packages"] if p["name"] == "fraktor-actor-adaptor-wasm")
+        adaptor["dependencies"].append({"name": "fraktor-actor-kernel-domain", "kind": None})
         self.assertEqual(
-            violations(workspace(adaptor)),
-            ["fraktor-actor-adaptor-std depends on fraktor-actor-kernel-domain (normal)"],
+            violations(metadata), ["fraktor-actor-adaptor-wasm depends on fraktor-actor-kernel-domain (normal)"]
         )
 
     def test_typed_crates_may_use_the_kernel_domain(self) -> None:

@@ -376,6 +376,7 @@ dependencies = [
 name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "fraktor-testkit-itf",
  "getrandom 0.3.4",

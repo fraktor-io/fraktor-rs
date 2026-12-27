@@ -141,7 +141,7 @@ fn forbidden_direction(
 /// dependency table also covers crates outside this source check.
 fn allowed_crates(from: &str) -> &'static [&'static str] {
   match from {
-    | KERNEL | TOKIO => &[PORT, KERNEL_DOMAIN],
+    | KERNEL | STD | TOKIO => &[PORT, KERNEL_DOMAIN],
     | KERNEL_DOMAIN | TYPED_DOMAIN => &[],
     | BUNDLE => &[PORT, KERNEL, EMBASSY, STD, TOKIO, WASM],
     | EMBASSY | WASM => &[PORT, KERNEL],

@@ -9,7 +9,8 @@
     "crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs",
     "crates/actor/adaptor-std/src/thread_pool/pool_gate.rs",
     "crates/actor/adaptor-std/src/thread_pool/task_queue.rs",
-    "crates/actor/adaptor-std/src/thread_pool/task_queues.rs"
+    "crates/actor/adaptor-std/src/thread_pool/task_queues.rs",
+    "crates/actor/kernel-domain/src/executor/fork_join_decision.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",

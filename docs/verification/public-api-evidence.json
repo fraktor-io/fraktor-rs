@@ -1815,6 +1815,17 @@
     ],
     "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
+  "fork-join-queue-choice": {
+    "lean": [
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#is_served_before_spec",
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#the_turn_goes_round",
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#no_queue_is_served_before_the_choice",
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#the_choice_has_the_smallest_stamp",
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#a_lane_is_chosen_only_for_an_older_task",
+      "tools/lean/product/ForkJoinQueueChoice/Proofs.lean#the_chosen_worker_is_next_in_turn"
+    ],
+    "scope": "Which of two queues a worker of the ForkJoinExecutor serves first when it takes a task that is not its own. Lean proves for every stamp, slot, and slot served last that the older task goes first, that the outside queue goes before a worker with an equally old task, and that workers with equally old tasks take turns. It also proves that a scan over any number of queues ends with the one that no other goes before. The loop in that proof is written by hand around the extracted function."
+  },
   "fsm-handle-reentry": {
     "mbt": [
       "fsm-handle-reentry"

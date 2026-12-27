@@ -95,6 +95,7 @@ Address の段では、オーナー裁定 に従い、値と判定を kernel-dom
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | 抽出 |
 | `executor/default_dispatcher_decision.rs` | `DefaultDispatcherDecision` | DefaultDispatcherChoice | 抽出 |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | 抽出 |
+| `executor/fork_join_decision.rs` | `is_served_before` | ForkJoinQueueChoice | 抽出 |
 | `executor/lookout_round.rs` | `LookoutRound` | LookoutRound | 抽出 |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | 手書きの模型（`rust_paths` が空） |
 | `executor/pool_drain_decision.rs`・`pool_drain_input.rs` | `PoolDrainDecision`・`PoolDrainInput` | PoolDrain | 抽出 |

@@ -26,8 +26,6 @@ import ForkJoinDecision
 #print axioms ForkJoinDecision.Proofs.calls_for_worker_spec
 #print axioms ForkJoinDecision.Proofs.a_fitted_gate_hides_no_call
 #print axioms ForkJoinDecision.Proofs.the_gate_hides_no_call
-#print axioms ForkJoinDecision.Proofs.turn_of_spec
-#print axioms ForkJoinDecision.Proofs.the_turn_goes_round
 #print axioms ForkJoinDecision.Proofs.foreign_work_is_claimed_at_the_cap
 #print axioms ForkJoinDecision.Proofs.claim_keeps
 #print axioms ForkJoinDecision.Proofs.bounded_wait

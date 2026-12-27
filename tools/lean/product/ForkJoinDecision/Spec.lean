@@ -30,7 +30,6 @@ From `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`:
 |---|---|
 | `Gate` | `Gate` |
 | `callsForWorker` | `callsForWorker` |
-| `nextInTurn` | `slotsBefore` |
 
 The pool shows its `Gate` in one word, which has 15 bits for each count. The
 model leaves that out, and `Gate.fitted` says what the word has to show.
@@ -228,10 +227,5 @@ to the pool's lock. -/
 def callsForWorker (g : Gate) (waiting : Nat) : Bool :=
   g.looking || wakesPeer waiting g.asleep g.signalled ||
     spawnsWorker waiting g.asleep g.signalled g.starting g.unspawned
-
-/-- `nextInTurn`: how many slots have their turn before `peer` does, when the
-slots `0` to `last` are served round and round and `served` was the latest. -/
-def slotsBefore (last served peer : Nat) : Nat :=
-  if served < peer then peer - served - 1 else last - served + peer
 
 end ForkJoinDecision.Spec

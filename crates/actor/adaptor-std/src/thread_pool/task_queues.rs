@@ -25,10 +25,11 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel_domain::executor::is_served_before;
 use fraktor_actor_port::executor::TaskPeekingMode;
 
 use super::{
-  fork_join_decision::{next_streak, prefers_local, turn_of, PoolView},
+  fork_join_decision::{next_streak, prefers_local, PoolView},
   pool_gate::PoolGate,
   task_queue::{TaskQueue, NO_TASK},
   worker_loop::Task,
@@ -202,10 +203,7 @@ impl TaskQueues {
         if hint == NO_TASK || candidate == slot {
           continue;
         }
-        // Among equally old tasks the outside queue stays ahead of every lane.
-        let is_next = hint < stamp
-          || (hint == stamp && peer.is_some_and(|chosen| turn_of(candidate, served) < turn_of(chosen, served)));
-        if is_next {
+        if is_served_before((hint, Some(candidate)), (stamp, peer), served) {
           (stamp, peer, queue) = (hint, Some(candidate), &lane.queue);
         }
       }
