@@ -12,6 +12,7 @@ mod cargo_mutants;
 mod check;
 mod check_workflows;
 mod claude_review;
+mod cluster_boundary;
 mod crate_boundary;
 mod crate_moves;
 mod dhat_report;
@@ -194,6 +195,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     },
     | "spec-kind" => Some(exit_on_err(spec_kind::execute(rest))),
     | "qnt-spec-lint" => Some(exit_on_err(qnt_spec_lint::execute(rest))),
+    | "cluster-boundary" => Some(exit_on_err(cluster_boundary::execute(rest))),
     | "crate-boundary" => Some(crate_boundary::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "forward-trace" => Some(forward_trace::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "trace-read" => Some(trace_read::execute(rest).map_err(|e| eprintln!("{e}")).ok()),

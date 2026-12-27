@@ -73,7 +73,7 @@ fn dependency_family(dependency: &Dependency) -> DependencyFamily {
   }
 }
 
-fn dependency_kind(raw: Option<&str>) -> Result<DependencyKind, String> {
+pub(crate) fn dependency_kind(raw: Option<&str>) -> Result<DependencyKind, String> {
   match raw {
     | None => Ok(DependencyKind::Normal),
     | Some("build") => Ok(DependencyKind::Build),

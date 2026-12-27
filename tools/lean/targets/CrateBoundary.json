@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/crate-boundary-domain/src/*",
     "tools/xtask/xtask/src/crate_boundary.rs",
+    "tools/xtask/xtask/src/cluster_boundary.rs",
     "tools/xtask/specs/crate_boundary.qnt"
   ],
   "src_dir": "tooling",
@@ -12,7 +13,7 @@
   "axioms_file": "tooling/CrateBoundary/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/crate-boundary-domain",
-    "start_from": "crate::boundary_verdict",
+    "start_from": "crate::boundary_verdict,crate::cluster_family::source_of,crate::cluster_family::edge_verdict",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "CrateBoundary.llbc",

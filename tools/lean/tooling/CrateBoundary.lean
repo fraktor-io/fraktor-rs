@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import CrateBoundary.ClusterFamily
 import CrateBoundary.Funs
 
 open Aeneas Aeneas.Std Result

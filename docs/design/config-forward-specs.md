@@ -230,7 +230,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 
-- `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `remote_kernel_exception_only`, `cluster_kernel_exception_only`, `config_reached_only_by_facade_or_exception`, `facade_optional_only`, `external_crates_rejected`) extracts its one decision, `boundary_verdict`, over package and dependency families. The `crate-boundary` command reads `cargo metadata` into those families.
+- `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `remote_kernel_exception_only`, `cluster_kernel_exception_only`, `config_reached_only_by_facade_or_exception`, `facade_optional_only`, `external_crates_rejected`) extracts the config decision, `boundary_verdict`, over package and dependency families. The `crate-boundary` command reads `cargo metadata` into those families. The target also proves the decisions on the cluster family (#884), which `docs/design/cluster-port-plan.md` section 2 describes.
 - The existing `MdLinks` target of `md-links-domain` extracts its one `verdict` over the facts of a link. The `md-links` command reads Markdown into those facts.
 - `ForwardTrace` (`status_closed_set`, `reverse_draft_rejected`, `upstream_ref_well_formed`, `unknown_form_rejected`, `anchor_excludes_delimiters`, `name_excludes_delimiters`, `scenario_links_total`, `unlinked_scenario_rejected`, `orphan_link_rejected`) extracts the decisions `check_status`, `check_ref`, and `check_links` and the byte classes of the reference parts. Its text conversions, `parse_status` and `upstream_ref`, scan with iterators, so tests with negative controls cover them.
 

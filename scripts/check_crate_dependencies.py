@@ -16,8 +16,9 @@ facade (#1219): the kernel only publishes log events, and the logger that
 hands them to `tracing` lives in the bundle.
 The reserved remote kernel follows the same rule, and the remote port has no dependencies.
 
-The cluster crates are registered before they exist (#884). Each one is checked from the pull request
-that adds it, and a crate with a name of the family that is not registered fails.
+The cluster crates are registered before they exist (#884). `crate-boundary-domain` decides on their
+registration and their dependency directions, `tools/lean/tooling/CrateBoundary/ClusterFamily.lean` proves
+the decisions, and this script asks them through `xtask cluster-boundary`.
 
 Cargo reports declarations even when their feature or target is inactive and
 when no Rust source uses them. The kernel test workspace resolves dependencies
@@ -34,8 +35,10 @@ import argparse
 import json
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
 PORT = "fraktor-actor-port"
 ADAPTOR_EMBASSY = "fraktor-actor-adaptor-embassy"
 ADAPTOR_STD = "fraktor-actor-adaptor-std"
@@ -63,21 +66,6 @@ REMOTE_KERNEL_DOMAIN = "fraktor-remote-kernel-domain"
 REMOTE_KERNEL = "fraktor-remote-kernel"
 REMOTE_BUNDLE = "fraktor-remote"
 REMOTE_TESTKIT = "fraktor-remote-testkit"
-COORDINATION = "fraktor-coordination"
-CLUSTER_DOMAIN = "fraktor-cluster-domain"
-CLUSTER_KERNEL = "fraktor-cluster-kernel"
-CLUSTER_BUNDLE = "fraktor-cluster"
-CLUSTER_TOOLS = "fraktor-cluster-tools"
-CLUSTER_TYPED = "fraktor-cluster-typed"
-DDATA_DOMAIN = "fraktor-distributed-data-domain"
-DDATA_PORT = "fraktor-distributed-data-port"
-DDATA_KERNEL = "fraktor-distributed-data-kernel"
-DDATA_ADAPTOR_LMDB = "fraktor-distributed-data-adaptor-lmdb"
-DDATA_BUNDLE = "fraktor-distributed-data"
-SHARDING_DOMAIN = "fraktor-cluster-sharding-domain"
-SHARDING_KERNEL = "fraktor-cluster-sharding-kernel"
-SHARDING_BUNDLE = "fraktor-cluster-sharding"
-SHARDING_TYPED = "fraktor-cluster-sharding-typed"
 STREAM_PORT = "fraktor-stream-port"
 STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
 STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
@@ -118,70 +106,6 @@ REMOTE_ALLOWED = {
     },
     REMOTE_TESTKIT: {REMOTE_PORT, REMOTE_KERNEL, "fraktor-testkit"},
 }
-ACTOR_KERNEL_LAYER = {PORT, KERNEL, KERNEL_DOMAIN}
-# The cluster crates enter the workspace one by one (docs/design/cluster-port-plan.md section 2).
-CLUSTER_ALLOWED = {
-    COORDINATION: ACTOR_KERNEL_LAYER,
-    CLUSTER_DOMAIN: set(),
-    # The join check sends, parses and compares a `Config` (`JoinConfigCompatChecker.scala:40`, #884).
-    CLUSTER_KERNEL: {*ACTOR_KERNEL_LAYER, CLUSTER_DOMAIN, COORDINATION, REMOTE_KERNEL, CONFIG_KERNEL},
-    CLUSTER_BUNDLE: {CLUSTER_KERNEL, COORDINATION, KERNEL, BUNDLE, REMOTE_KERNEL, REMOTE_BUNDLE, CONFIG_KERNEL},
-    CLUSTER_TOOLS: {*ACTOR_KERNEL_LAYER, CLUSTER_DOMAIN, CLUSTER_KERNEL, COORDINATION, REMOTE_KERNEL},
-    DDATA_DOMAIN: set(),
-    DDATA_PORT: set(),
-    DDATA_KERNEL: {*ACTOR_KERNEL_LAYER, CLUSTER_DOMAIN, CLUSTER_KERNEL, REMOTE_KERNEL, DDATA_DOMAIN, DDATA_PORT},
-    DDATA_ADAPTOR_LMDB: {DDATA_PORT},
-    DDATA_BUNDLE: {DDATA_KERNEL, DDATA_PORT, DDATA_ADAPTOR_LMDB, CLUSTER_KERNEL, CLUSTER_BUNDLE, KERNEL, CONFIG_KERNEL},
-    CLUSTER_TYPED: {
-        *ACTOR_KERNEL_LAYER,
-        TYPED,
-        CLUSTER_DOMAIN,
-        CLUSTER_KERNEL,
-        CLUSTER_TOOLS,
-        COORDINATION,
-        REMOTE_KERNEL,
-        DDATA_DOMAIN,
-        DDATA_KERNEL,
-    },
-    SHARDING_DOMAIN: set(),
-    # The edge to the persistence kernel comes with `state-store-mode = persistence`.
-    SHARDING_KERNEL: {
-        *ACTOR_KERNEL_LAYER,
-        CLUSTER_DOMAIN,
-        CLUSTER_KERNEL,
-        CLUSTER_TOOLS,
-        COORDINATION,
-        REMOTE_KERNEL,
-        DDATA_DOMAIN,
-        DDATA_KERNEL,
-        SHARDING_DOMAIN,
-    },
-    SHARDING_BUNDLE: {
-        SHARDING_KERNEL,
-        CLUSTER_TOOLS,
-        CLUSTER_KERNEL,
-        CLUSTER_BUNDLE,
-        DDATA_KERNEL,
-        DDATA_BUNDLE,
-        KERNEL,
-        CONFIG_KERNEL,
-    },
-    SHARDING_TYPED: {
-        *ACTOR_KERNEL_LAYER,
-        TYPED,
-        CLUSTER_DOMAIN,
-        CLUSTER_KERNEL,
-        CLUSTER_TOOLS,
-        CLUSTER_TYPED,
-        DDATA_DOMAIN,
-        DDATA_KERNEL,
-        SHARDING_DOMAIN,
-        SHARDING_KERNEL,
-    },
-}
-CLUSTER_FAMILY_PREFIXES = ("fraktor-coordination", "fraktor-cluster", "fraktor-distributed-data")
-# Registered crates that need not exist yet.
-STAGED = REMOTE_ALLOWED.keys() | CLUSTER_ALLOWED.keys()
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
     PORT: set(),
@@ -228,7 +152,6 @@ ALLOWED = {
     TESTKIT_PBT: set(),
     TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, TESTKIT},
     **REMOTE_ALLOWED,
-    **CLUSTER_ALLOWED,
 }
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
 DEV_ONLY = {
@@ -274,8 +197,6 @@ EXTERNAL_ALLOWED = {
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
     STREAM_ADAPTOR_ZSTD: {"zstd"},
     STREAM_TYPED: set(),
-    # The LMDB crate of D8 is chosen by the pull request that adds this adaptor.
-    DDATA_ADAPTOR_LMDB: set(),
 }
 STREAM_CODECS = {"miniz_oxide", "zstd"}
 STREAM_PACKAGES = {
@@ -289,6 +210,12 @@ STREAM_PACKAGES = {
     STREAM_TESTKIT,
     STREAM_TYPED,
 }
+# The findings of `xtask cluster-boundary`, with the text of each.
+CLUSTER_REASONS = {
+    "wrong-direction": "depends on",
+    "logging-facade": "depends on the logging facade",
+    "external-crate": "depends on the external crate",
+}
 LOGGING_FACADES = {"log", "tracing", "tracing-core", "tracing-log", "tracing-subscriber"}
 FACADE_FREE = {
     PORT,
@@ -300,13 +227,6 @@ FACADE_FREE = {
     STREAM_PORT,
     STREAM_TYPED,
     REMOTE_KERNEL,
-    COORDINATION,
-    CLUSTER_KERNEL,
-    CLUSTER_TOOLS,
-    CLUSTER_TYPED,
-    DDATA_KERNEL,
-    SHARDING_KERNEL,
-    SHARDING_TYPED,
     KERNEL_TESTS,
     KERNEL_TEST_HOST,
 }
@@ -319,36 +239,74 @@ DEPENDENCY_FREE = {
     TYPED_DOMAIN,
     REMOTE_KERNEL_DOMAIN,
     REMOTE_PORT,
-    CLUSTER_DOMAIN,
-    DDATA_DOMAIN,
-    DDATA_PORT,
-    SHARDING_DOMAIN,
     TESTKIT_PBT,
 }
-# Enforce the actor, edge, remote, and cluster domain boundaries for packages without an allowlist.
+# Enforce the actor, edge, and remote domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {
     KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
     EDGE_DOMAIN: {EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, EDGE_BUNDLE},
     REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
-    CLUSTER_DOMAIN: {name for name, allowed in CLUSTER_ALLOWED.items() if CLUSTER_DOMAIN in allowed},
-    DDATA_DOMAIN: {name for name, allowed in CLUSTER_ALLOWED.items() if DDATA_DOMAIN in allowed},
-    SHARDING_DOMAIN: {name for name, allowed in CLUSTER_ALLOWED.items() if SHARDING_DOMAIN in allowed},
 }
 
 
-def violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> list[str]:
-    """Returns one line for each forbidden dependency, sorted."""
+class ClusterVerdictError(Exception):
+    """`xtask cluster-boundary` gave no verdict."""
+
+
+def judge_cluster(packages: list[dict]) -> list[dict]:
+    """Ask the proved verdicts of `crate-boundary-domain` for each package, in one call."""
+    command = ["cargo", "run", "--quiet", "--locked", "--manifest-path", str(ROOT / "tools/xtask/Cargo.toml")]
+    command += ["-p", "xtask", "--", "cluster-boundary"]
+    completed = subprocess.run(command, input=json.dumps(packages), capture_output=True, text=True, check=False)
+    if completed.returncode != 0:
+        raise ClusterVerdictError(completed.stderr.strip() or f"xtask exited {completed.returncode}")
+    try:
+        judged = json.loads(completed.stdout)
+    except json.JSONDecodeError as exc:
+        raise ClusterVerdictError(f"xtask printed no JSON: {exc}") from exc
+    if not isinstance(judged, list) or len(judged) != len(packages):
+        raise ClusterVerdictError(f"xtask must print {len(packages)} verdicts")
+    return judged
+
+
+def cluster_violations(metadata: dict) -> tuple[list[str], set[str]]:
+    """Returns the lines of the cluster family, and its registered names, which only its verdicts judge."""
+    found = []
+    registered = set()
+    for package, judged in zip(metadata["packages"], judge_cluster(metadata["packages"]), strict=True):
+        name = package["name"]
+        if judged["family"] == "registered":
+            registered.add(name)
+        elif judged["family"] == "unregistered":
+            found.append(f"{name} is not a registered crate of the cluster family")
+        for finding in judged["findings"]:
+            dependency = package["dependencies"][finding["dependency"]]
+            kind = dependency.get("kind") or "normal"
+            suffix = f" for {dependency['target']}" if dependency.get("target") else ""
+            found.append(f"{name} {CLUSTER_REASONS[finding['reason']]} {dependency['name']} ({kind}){suffix}")
+    return found, registered
+
+
+def all_violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> tuple[list[str], int]:
+    """Returns the lines of the tables and of the cluster family, sorted, and how many crates they judged."""
+    found, registered = cluster_violations(metadata)
+    checked = sum(package["name"] in allowed or package["name"] in registered for package in metadata["packages"])
+    return sorted({*found, *violations(metadata, allowed, registered)}), checked
+
+
+def violations(
+    metadata: dict, allowed: dict[str, set[str]] = ALLOWED, judged_elsewhere: Collection[str] = ()
+) -> list[str]:
+    """Returns one line for each dependency that the tables forbid, sorted."""
     found = []
     for package in metadata["packages"]:
         name = package["name"]
-        if name.startswith(CLUSTER_FAMILY_PREFIXES) and name not in CLUSTER_ALLOWED:
-            found.append(f"{name} is not a registered crate of the cluster family")
+        if name in judged_elsewhere:
+            continue
         if name not in allowed:
             forbidden = {domain for domain, users in DOMAIN_USERS.items() if name not in users}
             if name in REMOTE_PREREQUISITES:
                 forbidden.update(REMOTE_ALLOWED)
-            if name.startswith("fraktor-persistence"):
-                forbidden.update(CLUSTER_ALLOWED)
             found.extend(
                 f"{name} depends on {dependency['name']} ({dependency.get('kind') or 'normal'})"
                 for dependency in package["dependencies"]
@@ -361,7 +319,7 @@ def violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> list[s
             local = dependency.get("path") is not None or target.startswith("fraktor-") or target in KERNEL_TEST_ALLOWED
             platform = dependency.get("target")
             suffix = f" for {platform}" if platform else ""
-            if name in DEPENDENCY_FREE or (name in STAGED and target == "parking_lot"):
+            if name in DEPENDENCY_FREE or (name in REMOTE_ALLOWED and target == "parking_lot"):
                 found.append(f"{name} depends on {target} ({kind}){suffix}")
                 continue
             if not local:
@@ -379,7 +337,7 @@ def violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> list[s
             if target in allowed[name] or (kind == "dev" and target in DEV_ONLY.get(name, ())):
                 continue
             found.append(f"{name} depends on {target} ({kind}){suffix}")
-    missing = set(allowed) - STAGED - {package["name"] for package in metadata["packages"]}
+    missing = set(allowed) - REMOTE_ALLOWED.keys() - {package["name"] for package in metadata["packages"]}
     found.extend(f"{name} is missing from Cargo metadata" for name in missing)
     return sorted(found)
 
@@ -403,14 +361,17 @@ def main(argv: list[str] | None = None) -> int:
         metadata = cargo_metadata("--no-deps")
     else:
         metadata = json.loads(args.metadata.read_text(encoding="utf-8"))
-    found = violations(metadata)
-    checked = sum(package["name"] in ALLOWED for package in metadata["packages"])
-    if args.metadata is None and not found:
-        test_metadata = cargo_metadata(
-            "--locked", "--all-features", "--manifest-path", "tools/kernel-source-tests/Cargo.toml"
-        )
-        found = violations(test_metadata, KERNEL_TEST_ALLOWED)
-        checked += len(KERNEL_TEST_ALLOWED)
+    try:
+        found, checked = all_violations(metadata)
+        if args.metadata is None and not found:
+            test_metadata = cargo_metadata(
+                "--locked", "--all-features", "--manifest-path", "tools/kernel-source-tests/Cargo.toml"
+            )
+            found, checked_tests = all_violations(test_metadata, KERNEL_TEST_ALLOWED)
+            checked += checked_tests
+    except ClusterVerdictError as exc:
+        print(f"ERROR no verdict on the cluster family: {exc}", file=sys.stderr)
+        return 1
     for line in found:
         print(f"ERROR {line}", file=sys.stderr)
     print(f"crate dependencies: {checked} crate(s) checked, {len(found)} violation(s)")
