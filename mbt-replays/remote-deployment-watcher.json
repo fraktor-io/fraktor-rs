@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_deployment_watcher_contract.qnt",
+  "source": "crates/remote/kernel/tests/support/deployment_watcher_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-deployment-watcher-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "remote_watcher_mbt_test",
+  "test": "support::deployment_watcher_replay::remote_deployment_watcher_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

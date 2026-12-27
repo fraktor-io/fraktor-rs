@@ -6253,6 +6253,9 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (bool, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-runtime
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherActor::props(settings: RemoteWatcherSettings, registry: impl Fn() -> FailureDetectorRegistry<Address, F, D> + Send + Sync + 'static, sink: S) -> Props where S: Clone	remote-watcher-actor
+pub fn fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink::apply(&self, context: &mut ActorContext<'_>, effect: WatcherEffect)	remote-watcher-actor
+pub fn fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink::warn_disabled(&self, watchee: &ActorRef, watcher: &ActorRef, watching: bool)	remote-watcher-actor
 pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::manifest_for(&self, message: &Message) -> Result<&'static str, SerializationError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::with_default_address(mut self, address: Address) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::setup() -> SerializationSetup	remote-connection-transfer
@@ -9769,11 +9772,23 @@ pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::Inbound
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
+pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::actor: ActorRef	remote-deployment-watcher
+pub fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment::supervisor: ActorRef	remote-deployment-watcher
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Terminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
+pub fraktor_remote_kernel::kernel::remote_watcher::ExpectedFirstHeartbeat::from: Address	remote-watcher-timers
+pub fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings::has_cluster: bool	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings::heartbeat_expected_response_after: Duration	remote-watcher-timers
+pub fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings::heartbeat_interval: Duration	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings::unreachable_reaper_interval: Duration	remote-watcher-timers
+pub fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings::use_unsafe_remote_features_outside_cluster: bool	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::UnwatchRemote::watchee: ActorRef	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::UnwatchRemote::watcher: ActorRef	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchRemote::watchee: ActorRef	remote-watcher-actor
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchRemote::watcher: ActorRef	remote-watcher-actor
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-death-watch
@@ -10816,6 +10831,7 @@ pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check	namespace
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
+pub mod fraktor_remote_kernel::kernel::remote_deployment_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
@@ -11719,10 +11735,20 @@ pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
+pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::RemoteDeploymentWatcher	remote-deployment-watcher
+pub struct fraktor_remote_kernel::kernel::remote_deployment_watcher::WatchRemoteDeployment	remote-deployment-watcher
+pub struct fraktor_remote_kernel::kernel::remote_watcher::ExpectedFirstHeartbeat	remote-watcher-timers
+pub struct fraktor_remote_kernel::kernel::remote_watcher::HeartbeatTick	remote-watcher-actor
+pub struct fraktor_remote_kernel::kernel::remote_watcher::ReapUnreachableTick	remote-watcher-timers
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-death-watch
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherActor<F, D, S>	remote-watcher-actor
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcherSettings	remote-watcher-actor
+pub struct fraktor_remote_kernel::kernel::remote_watcher::UnwatchRemote	remote-watcher-actor
+pub struct fraktor_remote_kernel::kernel::remote_watcher::WatchRemote	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
+pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStatsQuery	remote-watcher-actor
 pub struct fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::CompressionLimits	data-value
@@ -12395,6 +12421,7 @@ pub trait fraktor_remote_kernel::kernel::flush::FlushedAssociation: Send + Sync	
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
+pub trait fraktor_remote_kernel::kernel::remote_watcher::WatcherEffectSink: Send + Sync	remote-watcher-actor
 pub trait fraktor_remote_port::FrameDecoderPort	remote-framing-sink
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime

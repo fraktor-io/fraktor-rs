@@ -19,7 +19,9 @@
 extern crate fraktor_remote_testkit;
 
 mod support {
+  mod deployment_watcher_replay;
   mod quint_replay;
+  mod serializing_system;
 
   pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
 }
