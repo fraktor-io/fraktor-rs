@@ -16,14 +16,12 @@
 
 //! Behavior implementation for a local typed pub-sub topic actor.
 
-use alloc::{format, sync::Arc, vec::Vec};
+use alloc::{format, vec::Vec};
 use core::any;
-
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
 use crate::{
   actor_ref::ActorRef,
-  behavior::{Behavior, ExtensibleBehavior, Signal},
+  behavior::{Behavior, Behaviors, Signal},
   context::ActorContext,
   internal::adapter::carried::CarriedMessage,
   pubsub::{
@@ -45,17 +43,6 @@ pub(crate) struct TopicBehavior<T: 'static> {
   local_subscribers: Vec<ActorRef<T>>,
 }
 
-impl<T: 'static> Clone for TopicBehavior<T> {
-  fn clone(&self) -> Self {
-    Self {
-      topic_service_key: self.topic_service_key.clone(),
-      receptionist: self.receptionist.clone(),
-      topic_instances: self.topic_instances.clone(),
-      local_subscribers: self.local_subscribers.clone(),
-    }
-  }
-}
-
 impl<T: Clone + Send + 'static> TopicBehavior<T> {
   pub(crate) const fn new(
     topic_service_key: ServiceKey<TopicCommand<T>>,
@@ -65,7 +52,7 @@ impl<T: Clone + Send + 'static> TopicBehavior<T> {
   }
 
   pub(crate) fn into_behavior(self) -> Behavior<TopicCommand<T>> {
-    Behavior::from_extensible(Arc::new(self))
+    Behaviors::receive_mut_with_signal(self, Self::on_message, Self::on_signal)
   }
 
   fn publish(&self, ctx: &mut dyn ActorContext<TopicCommand<T>>, message: T) -> Behavior<TopicCommand<T>> {
@@ -96,7 +83,7 @@ impl<T: Clone + Send + 'static> TopicBehavior<T> {
   }
 
   fn subscribe(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<TopicCommand<T>>,
     subscriber: ActorRef<T>,
   ) -> Behavior<TopicCommand<T>> {
@@ -106,9 +93,8 @@ impl<T: Clone + Send + 'static> TopicBehavior<T> {
     }
 
     ctx.watch(&subscriber);
-    let mut updated = self.clone();
-    updated.local_subscribers.push(subscriber.clone());
-    if updated.local_subscribers.len() == 1 {
+    self.local_subscribers.push(subscriber.clone());
+    if self.local_subscribers.len() == 1 {
       ctx.log().debug(&format!(
         "Local subscriber [{subscriber:?}] added, went from no subscribers to one, registering with receptionist"
       ));
@@ -116,45 +102,41 @@ impl<T: Clone + Send + 'static> TopicBehavior<T> {
     } else {
       ctx.log().debug(&format!("Local subscriber [{subscriber:?}] added"));
     }
-    updated.into_behavior()
+    Behavior::same()
   }
 
   fn unsubscribe(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<TopicCommand<T>>,
     subscriber: ActorRef<T>,
   ) -> Behavior<TopicCommand<T>> {
     ctx.unwatch(&subscriber);
-    let mut updated = self.clone();
-    updated.local_subscribers.retain(|existing| existing != &subscriber);
-    if updated.local_subscribers.is_empty() {
+    self.local_subscribers.retain(|existing| existing != &subscriber);
+    if self.local_subscribers.is_empty() {
       ctx.log().debug(&format!("Last local subscriber [{subscriber:?}] unsubscribed, deregistering from receptionist"));
       self.receptionist.tell(Receptionist::deregister(&self.topic_service_key, ctx.self_ref()));
     } else {
       ctx.log().debug(&format!("Local subscriber [{subscriber:?}] unsubscribed"));
     }
-    updated.into_behavior()
+    Behavior::same()
   }
 
   fn topic_instances_updated(
-    &self,
+    &mut self,
     ctx: &mut dyn ActorContext<TopicCommand<T>>,
     new_topics: Vec<ActorRef<TopicCommand<T>>>,
   ) -> Behavior<TopicCommand<T>> {
     ctx.log().debug(&format!("Topic list updated [{new_topics:?}]"));
-    let mut updated = self.clone();
-    updated.topic_instances = new_topics;
-    updated.into_behavior()
+    self.topic_instances = new_topics;
+    Behavior::same()
   }
-}
 
-impl<T: Clone + Send + 'static> ExtensibleBehavior<TopicCommand<T>> for TopicBehavior<T> {
-  fn receive(
-    &self,
+  fn on_message(
+    &mut self,
     ctx: &mut dyn ActorContext<TopicCommand<T>>,
     command: TopicCommand<T>,
-  ) -> Result<Behavior<TopicCommand<T>>, ActorError> {
-    Ok(match command.0 {
+  ) -> Behavior<TopicCommand<T>> {
+    match command.0 {
       | TopicCommandKind::Publish(message) => self.publish(ctx, message),
       | TopicCommandKind::MessagePublished(message) => self.message_published(ctx, message),
       | TopicCommandKind::Subscribe(subscriber) => self.subscribe(ctx, subscriber),
@@ -164,23 +146,18 @@ impl<T: Clone + Send + 'static> ExtensibleBehavior<TopicCommand<T>> for TopicBeh
         reply_to.tell(TopicStats::new(self.local_subscribers.len(), self.topic_instances.len()));
         Behavior::same()
       },
-    })
+    }
   }
 
-  fn receive_signal(
-    &self,
-    ctx: &mut dyn ActorContext<TopicCommand<T>>,
-    signal: &Signal,
-  ) -> Result<Behavior<TopicCommand<T>>, ActorError> {
+  fn on_signal(&mut self, ctx: &mut dyn ActorContext<TopicCommand<T>>, signal: &Signal) -> Behavior<TopicCommand<T>> {
     match signal {
       | Signal::Terminated(terminated) => {
-        let mut updated = self.clone();
-        let before = updated.local_subscribers.len();
-        updated.local_subscribers.retain(|existing| existing != terminated.actor_ref());
-        if updated.local_subscribers.len() == before {
-          return Ok(Behavior::same());
+        let before = self.local_subscribers.len();
+        self.local_subscribers.retain(|existing| existing != terminated.actor_ref());
+        if self.local_subscribers.len() == before {
+          return Behavior::same();
         }
-        if updated.local_subscribers.is_empty() {
+        if self.local_subscribers.is_empty() {
           ctx.log().debug(&format!(
             "Last local subscriber [{:?}] terminated, deregistering from receptionist",
             terminated.actor_ref()
@@ -192,9 +169,9 @@ impl<T: Clone + Send + 'static> ExtensibleBehavior<TopicCommand<T>> for TopicBeh
             terminated.actor_ref()
           ));
         }
-        Ok(updated.into_behavior())
+        Behavior::same()
       },
-      | _ => Ok(Behavior::unhandled()),
+      | _ => Behavior::unhandled(),
     }
   }
 }

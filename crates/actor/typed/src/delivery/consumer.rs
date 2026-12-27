@@ -16,14 +16,14 @@
 
 //! In-order delivery and flow control for one producer at a time.
 
-use alloc::{collections::VecDeque, sync::Arc};
-use core::{mem, time::Duration};
+use alloc::collections::VecDeque;
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::{ChunkCollection, DeliveryArrival, DeliveryStash, DeliveryWindow};
 
 use super::{
-  enforce_local, serialization, CollectedChunks, Confirmed, ConsumerCommand, ConsumerController,
+  enforce_local, serialization, ChunkedMessage, CollectedChunks, Confirmed, ConsumerCommand, ConsumerController,
   ConsumerControllerSettings, Delivery, DeliveryArgumentError, MessageOrChunk, ProducerCommand, ProducerController,
   SequencedMessage,
 };
@@ -36,7 +36,9 @@ use crate::{
 
 const RETRY_TIMER_KEY: &str = "Retry";
 
-#[derive(Clone)]
+/// The state that one behavior keeps and changes in place. Pekko replaces a `State` value once a
+/// command has succeeded (`ConsumerControllerImpl.scala:498-533`), so a step that can fail comes
+/// before the first change here.
 pub(super) struct Consumer<T: 'static> {
   settings: ConsumerControllerSettings,
   confirm_to: ActorRef<Confirmed>,
@@ -56,12 +58,12 @@ pub(super) struct Consumer<T: 'static> {
   /// Chunks of the message that is still incomplete. A lost message or another producer controller
   /// does not clear them. The next first chunk does (`ConsumerControllerImpl.scala:499`).
   collected: CollectedChunks,
-  in_flight: Option<Arc<SequencedMessage<T, T>>>,
+  in_flight: Option<SequencedMessage<T, T>>,
   /// True after a sequence gap triggered `Resend`, until `received + 1` arrives.
   resending: bool,
   /// Messages that arrived before `Start` or while a delivery is in flight,
   /// bounded by `size` (`flowControlWindow`).
-  stash: VecDeque<Arc<SequencedMessage<T>>>,
+  stash: VecDeque<SequencedMessage<T>>,
   /// `DeliverThenStop` arrived, and the messages held here come first.
   stopping: bool,
 }
@@ -126,52 +128,51 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
-    let watched_destination = self.destination.clone();
-    let (producer, registration_id, confirmed) = (self.producer.clone(), self.registration_id, self.confirmed);
-    Behaviors::try_receive_with_signal(
-      move |ctx, command: ConsumerController<T>| {
-        let mut state = self.clone();
-        match command.0 {
-          | ConsumerCommand::Start(destination) => state.start(ctx, destination)?,
-          | ConsumerCommand::Register(producer) if state.producer.as_ref() != Some(&producer) => {
-            state.start_retry_timer();
-            producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
-            state.registering = Some(producer);
-            state.resending = false;
-          },
-          | ConsumerCommand::Sequenced(sequenced) => state.on_sequenced(ctx, sequenced)?,
-          | ConsumerCommand::Confirm if state.in_flight.is_none() => {
-            ctx.log().warn("Received unexpected Confirmed from consumer.");
-            return Ok(Behaviors::unhandled());
-          },
-          | ConsumerCommand::Confirm => return state.confirm(ctx),
-          | ConsumerCommand::DeliverThenStop if state.is_drained() => return Ok(Behaviors::stopped()),
-          | ConsumerCommand::DeliverThenStop => state.stopping = true,
-          | ConsumerCommand::Retry => state.on_retry(ctx)?,
-          | _ => return Ok(Behaviors::same()),
-        }
-        Ok(state.behavior())
-      },
-      move |_, signal| match signal {
-        | Signal::Terminated(terminated)
-          if watched_destination
-            .as_ref()
-            .is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing()) =>
-        {
-          Ok(Behaviors::stopped())
-        },
-        | Signal::PostStop => {
-          acknowledge(producer.as_ref(), registration_id, confirmed);
-          Ok(Behaviors::same())
-        },
-        | _ => Ok(Behaviors::unhandled()),
-      },
-    )
+    Behaviors::try_receive_mut_with_signal(self, Self::on_command, |state, _, signal| Ok(state.on_signal(signal)))
   }
 
-  fn advertise(&self, via_timeout: bool) -> Result<(), ActorError> {
+  fn on_command(
+    &mut self,
+    ctx: &mut dyn ActorContext<ConsumerController<T>>,
+    command: ConsumerController<T>,
+  ) -> Result<Behavior<ConsumerController<T>>, ActorError> {
+    match command.0 {
+      | ConsumerCommand::Start(destination) => self.start(ctx, destination)?,
+      | ConsumerCommand::Register(producer) if self.producer.as_ref() != Some(&producer) => {
+        self.start_retry_timer();
+        producer.tell(ProducerController(ProducerCommand::Register(ctx.self_ref())));
+        self.registering = Some(producer);
+        self.resending = false;
+      },
+      | ConsumerCommand::Register(_) => {},
+      | ConsumerCommand::Sequenced(sequenced) => self.on_sequenced(ctx, sequenced)?,
+      | ConsumerCommand::Confirm => return self.confirm(ctx),
+      | ConsumerCommand::DeliverThenStop if self.is_drained(self.confirmed) => return Ok(Behaviors::stopped()),
+      | ConsumerCommand::DeliverThenStop => self.stopping = true,
+      | ConsumerCommand::Retry => self.on_retry(ctx)?,
+    }
+    Ok(Behaviors::same())
+  }
+
+  fn on_signal(&self, signal: &Signal) -> Behavior<ConsumerController<T>> {
+    match signal {
+      | Signal::Terminated(terminated)
+        if self.destination.as_ref().is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing()) =>
+      {
+        Behaviors::stopped()
+      },
+      | Signal::PostStop => {
+        acknowledge(self.producer.as_ref(), self.registration_id, self.confirmed);
+        Behaviors::same()
+      },
+      | _ => Behaviors::unhandled(),
+    }
+  }
+
+  /// Requests `window` from the associated producer with `confirmed` as the last confirmation.
+  fn advertise(&self, window: DeliveryWindow, confirmed: u64, via_timeout: bool) -> Result<(), ActorError> {
     if let Some(producer) = &self.producer {
-      let window = DeliveryWindow { confirmed: self.confirmed, ..self.window };
+      let window = DeliveryWindow { confirmed, ..window };
       if !window.is_request_valid() {
         return Err(ActorError::from(DeliveryArgumentError::ConfirmedBeyondRequest {
           confirmed: window.confirmed,
@@ -189,10 +190,14 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   fn retry_request(&mut self) -> Result<(), ActorError> {
-    if self.settings.only_flow_control {
-      self.window = self.window.retry_without_resend(self.received, self.settings.flow_control_window);
-    }
-    self.advertise(true)
+    let window = if self.settings.only_flow_control {
+      self.window.retry_without_resend(self.received, self.settings.flow_control_window)
+    } else {
+      self.window
+    };
+    self.advertise(window, self.confirmed, true)?;
+    self.window = window;
+    Ok(())
   }
 
   fn on_retry(&mut self, ctx: &dyn ActorContext<ConsumerController<T>>) -> Result<(), ActorError> {
@@ -266,7 +271,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   ) -> Result<(), ActorError> {
     if self.destination.is_none() {
       if self.stash.len() < self.settings.flow_control_window as usize {
-        self.stash.push_back(Arc::new(sequenced));
+        self.stash.push_back(sequenced);
       }
       return Ok(());
     }
@@ -287,7 +292,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         },
         | DeliveryStash::DropFull => {},
         | DeliveryStash::Stash => {
-          self.stash.push_back(Arc::new(sequenced));
+          self.stash.push_back(sequenced);
         },
       }
       return Ok(());
@@ -304,61 +309,78 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       let Some(sequenced) = self.stash.pop_front() else {
         return Ok(());
       };
-      self.handle_sequenced(ctx, Arc::unwrap_or_clone(sequenced))?;
+      self.handle_sequenced(ctx, sequenced)?;
     }
     Ok(())
   }
 
   /// Delivers a whole message, or collects a chunk until its message is complete
-  /// (`ConsumerControllerImpl.scala:498-533`).
+  /// (`ConsumerControllerImpl.scala:498-533`). With `association`, the message is the first one of a
+  /// new producer, whose state is taken together with the message. The chunks can fail to give a
+  /// message, and cloning a message can panic. Both come before the first change.
   fn deliver(
     &mut self,
     ctx: &mut dyn ActorContext<ConsumerController<T>>,
     sequenced: SequencedMessage<T>,
+    association: Option<DeliveryWindow>,
   ) -> Result<(), ActorError> {
-    self.received = sequenced.seq_nr;
-    let (message, sequenced) = sequenced.split();
+    let seq_nr = sequenced.seq_nr;
+    let (message, envelope) = sequenced.split();
     let collection = ChunkCollection::decide(message.is_first_chunk(), message.is_last_chunk());
-    if matches!(collection, ChunkCollection::Begin | ChunkCollection::Whole) {
-      self.collected = CollectedChunks::none();
-    }
-    let chunk = match message {
-      | MessageOrChunk::Message(message) => {
-        self.deliver_now(sequenced.with_message(message));
-        return Ok(());
+    let (whole, reopens) = match (message, collection) {
+      | (MessageOrChunk::Message(message), _) => (envelope.with_message(message), false),
+      | (MessageOrChunk::Chunk(chunk), ChunkCollection::Begin | ChunkCollection::Append) => {
+        if let Some(window) = association {
+          self.associate(&envelope, window);
+        }
+        return self.collect(chunk, collection, &envelope);
       },
-      | MessageOrChunk::Chunk(chunk) => chunk,
+      | (MessageOrChunk::Chunk(chunk), ChunkCollection::Whole | ChunkCollection::Complete) => {
+        let nothing = CollectedChunks::none();
+        let collected = if collection == ChunkCollection::Whole { &nothing } else { &self.collected };
+        let message = collected.assemble(&chunk, &*serialization(ctx)?)?;
+        let first = collected.first(envelope.first);
+        (SequencedMessage { first, ..envelope.with_message(message) }, first)
+      },
     };
-    let collected = mem::replace(&mut self.collected, CollectedChunks::none()).with(&chunk, sequenced.first);
-    if matches!(collection, ChunkCollection::Begin | ChunkCollection::Append) {
-      self.collected = collected;
-      return self.request_while_collecting(sequenced.seq_nr);
+    let delivery = self.delivery(&whole);
+    if let Some(window) = association {
+      self.associate(&whole, window);
     }
-    let message = collected.assemble(&chunk, &*serialization(ctx)?)?;
-    let first = collected.first();
-    if first {
+    if reopens {
       // The confirmation of the last chunk confirms the first message of the producer controller
       // (`ConsumerControllerImpl.scala:547, 565-574`).
-      self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.settings.flow_control_window);
+      self.window = DeliveryWindow::open_at(seq_nr, self.settings.flow_control_window);
     }
-    self.deliver_now(SequencedMessage { first, ..sequenced.with_message(message) });
+    self.resending = false;
+    self.received = seq_nr;
+    self.collected.clear();
+    if let Some(destination) = &self.destination {
+      destination.tell(delivery);
+      self.in_flight = Some(whole);
+    }
     Ok(())
   }
 
-  fn deliver_now(&mut self, sequenced: SequencedMessage<T, T>) {
-    if let Some(destination) = &self.destination {
-      destination.tell(self.delivery(&sequenced));
-      self.in_flight = Some(Arc::new(sequenced));
-    }
-  }
-
-  /// Nothing is confirmed before the last chunk, so the window has to grow without a confirmation.
-  fn request_while_collecting(&mut self, seq_nr: u64) -> Result<(), ActorError> {
-    if let Some(window) = self.window.collect(seq_nr, self.settings.flow_control_window) {
+  /// Keeps a chunk of a message that is not complete. Nothing is confirmed before the last chunk, so
+  /// the window has to grow without a confirmation.
+  fn collect(
+    &mut self,
+    chunk: ChunkedMessage,
+    collection: ChunkCollection,
+    envelope: &SequencedMessage<T, ()>,
+  ) -> Result<(), ActorError> {
+    if let Some(window) = self.window.collect(envelope.seq_nr, self.settings.flow_control_window) {
+      self.advertise(window, self.confirmed, false)?;
       self.window = window;
-      self.advertise(false)?;
       self.start_retry_timer();
     }
+    self.resending = false;
+    self.received = envelope.seq_nr;
+    if collection == ChunkCollection::Begin {
+      self.collected.clear();
+    }
+    self.collected.push(chunk, envelope.first);
     Ok(())
   }
 
@@ -379,9 +401,8 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     };
     match arrival {
       | DeliveryArrival::Associate => {
-        self.resending = false;
-        self.associate(&sequenced)?;
-        self.deliver(ctx, sequenced)?;
+        let window = self.request_first(&sequenced);
+        self.deliver(ctx, sequenced, Some(window))?;
       },
       | DeliveryArrival::ResendAll => {
         sequenced.producer_controller.tell(ProducerController(ProducerCommand::Resend {
@@ -393,8 +414,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         self.resending = true;
       },
       | DeliveryArrival::Next => {
-        self.resending = false;
-        self.deliver(ctx, sequenced)?;
+        self.deliver(ctx, sequenced, None)?;
       },
       | DeliveryArrival::Gap => {
         let expected = self.received.saturating_add(1);
@@ -417,55 +437,74 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     Ok(())
   }
 
-  fn associate(&mut self, sequenced: &SequencedMessage<T>) -> Result<(), ActorError> {
-    if self.registering.as_ref() == Some(&sequenced.producer_controller) {
-      self.registering = None;
-    }
-    self.producer = Some(sequenced.producer_controller.clone());
-    self.registration_id = sequenced.registration_id;
+  /// Sends the first request to a new producer and returns its window. The request is out before the
+  /// message is delivered (`ConsumerControllerImpl.scala:376-391`).
+  fn request_first(&self, sequenced: &SequencedMessage<T>) -> DeliveryWindow {
     let size = self.settings.flow_control_window;
-    self.window = if self.settings.only_flow_control {
+    let window = if self.settings.only_flow_control {
       DeliveryWindow::open_without_resend(sequenced.seq_nr, size, sequenced.first)
     } else {
       DeliveryWindow::open_at(sequenced.seq_nr, size)
     };
-    self.confirmed = 0;
-    self.advertise(false)
+    sequenced.producer_controller.tell(ProducerController(ProducerCommand::Request {
+      registration_id: sequenced.registration_id,
+      window,
+      support_resend: !self.settings.only_flow_control,
+      via_timeout: false,
+    }));
+    window
   }
 
-  fn is_drained(&self) -> bool {
+  fn associate<M>(&mut self, first: &SequencedMessage<T, M>, window: DeliveryWindow) {
+    if self.registering.as_ref() == Some(&first.producer_controller) {
+      self.registering = None;
+    }
+    self.producer = Some(first.producer_controller.clone());
+    self.registration_id = first.registration_id;
+    self.window = window;
+    self.confirmed = 0;
+  }
+
+  /// Whether nothing is left once `confirmed` is the last confirmation.
+  fn is_drained(&self, confirmed: u64) -> bool {
     let stash_len = u32::try_from(self.stash.len()).unwrap_or(u32::MAX);
-    DeliveryStash::is_drained(stash_len, self.received, self.confirmed)
+    DeliveryStash::is_drained(stash_len, self.received, confirmed)
   }
 
   fn confirm(
-    mut self,
+    &mut self,
     ctx: &mut dyn ActorContext<ConsumerController<T>>,
   ) -> Result<Behavior<ConsumerController<T>>, ActorError> {
-    if let Some(sequenced) = self.in_flight.take() {
-      self.confirmed = sequenced.seq_nr;
-      let window = self.window.confirm(sequenced.seq_nr, self.settings.flow_control_window);
-      if window != self.window {
-        let extended = window.through > self.window.through;
-        self.window = window;
-        self.advertise(false)?;
-        if extended {
-          // ConsumerControllerImpl.scala:581: reset interval since Request was just sent.
-          self.start_retry_timer();
-        }
-      } else if sequenced.ack {
-        acknowledge(self.producer.as_ref(), self.registration_id, sequenced.seq_nr);
+    let Some(in_flight) = &self.in_flight else {
+      ctx.log().warn("Received unexpected Confirmed from consumer.");
+      return Ok(Behaviors::unhandled());
+    };
+    let (seq_nr, ack) = (in_flight.seq_nr, in_flight.ack);
+    let window = self.window.confirm(seq_nr, self.settings.flow_control_window);
+    if window != self.window {
+      self.advertise(window, seq_nr, false)?;
+      if window.through > self.window.through {
+        // ConsumerControllerImpl.scala:581: reset interval since Request was just sent.
+        self.start_retry_timer();
       }
-      if self.stopping && self.is_drained() {
-        // ConsumerControllerImpl.scala:594-599: `PostStop` still acknowledges the confirmation
-        // before this one, and the callback acknowledges this one after it.
-        return Ok(Behaviors::stopped_with_post_stop(move || {
-          acknowledge(self.producer.as_ref(), self.registration_id, self.confirmed);
-        }));
-      }
-      self.deliver_stashed(ctx)?;
+    } else if ack {
+      acknowledge(self.producer.as_ref(), self.registration_id, seq_nr);
     }
-    Ok(self.behavior())
+    if self.stopping && self.is_drained(seq_nr) {
+      // ConsumerControllerImpl.scala:594-599: `PostStop` still acknowledges the confirmation
+      // before this one, so it stays in the state. The callback acknowledges this one after it.
+      let (producer, registration_id) = (self.producer.clone(), self.registration_id);
+      return Ok(Behaviors::stopped_with_post_stop(move || {
+        acknowledge(producer.as_ref(), registration_id, seq_nr);
+      }));
+    }
+    self.window = window;
+    self.confirmed = seq_nr;
+    self.in_flight = None;
+    // A stashed message that fails leaves this confirmation in place, as `unstash` does with the
+    // behavior that it was given (`ConsumerControllerImpl.scala:601-604`).
+    self.deliver_stashed(ctx)?;
+    Ok(Behaviors::same())
   }
 }
 

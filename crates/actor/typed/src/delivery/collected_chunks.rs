@@ -24,45 +24,53 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationError, SerializationErrorKind},
 };
 
-use super::{ChunkedMessage, SharedList};
+use super::ChunkedMessage;
 
-#[derive(Clone)]
 pub(super) struct CollectedChunks {
-  serialized: SharedList<ByteString>,
+  serialized: Vec<ByteString>,
   /// The first collected chunk was the first message of its producer controller.
   first: bool,
 }
 
 impl CollectedChunks {
   pub(super) const fn none() -> Self {
-    Self { serialized: SharedList::new(), first: false }
+    Self { serialized: Vec::new(), first: false }
+  }
+
+  /// Drops the chunks of the message before.
+  pub(super) fn clear(&mut self) {
+    *self = Self::none();
   }
 
   /// Adds `chunk`. `first` is the mark of its sequenced message, which counts for the first chunk
   /// only (`ConsumerControllerImpl.scala:547`).
-  #[must_use]
-  pub(super) fn with(mut self, chunk: &ChunkedMessage, first: bool) -> Self {
+  pub(super) fn push(&mut self, chunk: ChunkedMessage, first: bool) {
     if self.serialized.is_empty() {
       self.first = first;
     }
-    self.serialized.push(chunk.serialized.clone());
-    self
+    self.serialized.push(chunk.serialized);
   }
 
-  pub(super) const fn first(&self) -> bool {
-    self.first
+  /// The mark of the message that a chunk with the mark `last` completes.
+  pub(super) const fn first(&self, last: bool) -> bool {
+    if self.serialized.is_empty() {
+      last
+    } else {
+      self.first
+    }
   }
 
-  /// Puts the message together with the serializer that `last` names
-  /// (`ConsumerControllerImpl.scala:535-549`).
+  /// Puts the collected chunks and `last` together with the serializer that `last` names
+  /// (`ConsumerControllerImpl.scala:535-549`). The collected chunks stay, because a failure must
+  /// leave the state of the controller as it was.
   pub(super) fn assemble<T: Any>(
     &self,
     last: &ChunkedMessage,
     serialization: &Serialization,
   ) -> Result<T, SerializationError> {
-    let parts = self.serialized.oldest_first();
-    let mut bytes = Vec::with_capacity(parts.iter().map(|part| part.len()).sum());
-    for part in parts {
+    let parts = || self.serialized.iter().chain([&last.serialized]);
+    let mut bytes = Vec::with_capacity(parts().map(ByteString::len).sum());
+    for part in parts() {
       for slice in part.as_byte_slices() {
         bytes.extend_from_slice(slice);
       }

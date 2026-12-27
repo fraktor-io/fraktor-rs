@@ -16,7 +16,13 @@
 
 //! Messages that a producer controller splits and a consumer controller puts together again (#433).
 
-use std::sync::Arc;
+use std::{
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
@@ -26,9 +32,12 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
 };
-use fraktor_actor_typed::delivery::{
-  Confirmed, ConsumerController, Delivery, DeliveryStateError, ProducerController, ProducerControllerSettings,
-  RequestNext,
+use fraktor_actor_typed::{
+  behavior::{Behaviors, SupervisorStrategy},
+  delivery::{
+    Confirmed, ConsumerController, Delivery, DeliveryStateError, ProducerController, ProducerControllerSettings,
+    RequestNext,
+  },
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
@@ -88,8 +97,12 @@ fn a_message_that_cannot_be_serialized_fails_the_producer_controller() {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Order(Vec<u8>);
 
-/// Reads an [`Order`] only when the type hint names it.
-struct OrderSerializer;
+/// Reads an [`Order`] only when the type hint names it, and not at the reading `fails_at`.
+#[derive(Default)]
+struct OrderSerializer {
+  fails_at: Option<usize>,
+  readings: AtomicUsize,
+}
 
 impl Serializer for OrderSerializer {
   fn identifier(&self) -> SerializerId {
@@ -114,6 +127,10 @@ impl Serializer for OrderSerializer {
     manifest: Option<&SerializableType>,
     _cx: &mut DeserializeContext<'_>,
   ) -> Result<Message, SerializationError> {
+    let reading = self.readings.fetch_add(1, Ordering::SeqCst) + 1;
+    if self.fails_at == Some(reading) {
+      return Err(SerializationError::new(SerializationErrorKind::NotSerializable, "unreadable once".to_owned()));
+    }
     match manifest.map(SerializableType::name) {
       | Some("example.Order") => Ok(Message::new(Order(bytes.to_vec()))),
       | hint => Err(SerializationError::new(SerializationErrorKind::NotSerializable, format!("type hint {hint:?}"))),
@@ -127,7 +144,7 @@ impl Serializer for OrderSerializer {
 fn a_serializer_with_a_class_manifest_reads_the_chunks() {
   let setup = SerializationSetup::new(|cx| {
     let order = cx.types().register::<Order>("example.Order");
-    vec![SerializerDetails::new("order", Arc::new(OrderSerializer), vec![order])]
+    vec![SerializerDetails::new("order", Arc::new(OrderSerializer::default()), vec![order])]
   });
   let mut kit = ActorTestKit::with_setup("ReliableDeliveryManifest", ActorSystemSetup::empty().with_setup(setup));
   let requests = kit.create_test_probe::<RequestNext<Order>>();
@@ -142,6 +159,53 @@ fn a_serializer_with_a_class_manifest_reads_the_chunks() {
   let delivery = deliveries.receive_message();
   assert_eq!((delivery.seq_nr, delivery.message), (3, Order(vec![1, 2, 3])));
   kit.shutdown_test_kit();
+}
+
+/// Sends `orders` in chunks of two bytes to a consumer controller that resumes after a failure, and
+/// expects every order although the serializer fails at the reading `fails_at`.
+fn every_order_arrives_after_a_failed_reading(name: &str, fails_at: usize, orders: &[&[u8]]) {
+  let setup = SerializationSetup::new(move |cx| {
+    let order = cx.types().register::<Order>("example.Order");
+    let serializer = OrderSerializer { fails_at: Some(fails_at), ..Default::default() };
+    vec![SerializerDetails::new("order", Arc::new(serializer), vec![order])]
+  });
+  let mut kit = ActorTestKit::with_setup(name, ActorSystemSetup::empty().with_setup(setup));
+  let requests = kit.create_test_probe::<RequestNext<Order>>();
+  let deliveries = kit.create_test_probe::<Delivery<Order>>();
+  let settings = ProducerControllerSettings { chunk_large_messages_bytes: 2, ..Default::default() };
+  let producer = kit.spawn(ProducerController::with_settings("p", settings));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  let retry = Duration::from_millis(50);
+  let controller = ConsumerController::with_retry_intervals(20, retry, retry);
+  let consumer = kit.spawn(Behaviors::supervise(controller).on_failure_any(SupervisorStrategy::resume()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer));
+  for bytes in orders {
+    requests.receive_message().send_next_to.tell(Order(bytes.to_vec()));
+  }
+  // The producer controller asks again after it has sent the last order, so the consumer controller
+  // takes that order before the first confirmation.
+  requests.receive_message();
+  for bytes in orders {
+    let delivery = deliveries.receive_message();
+    assert_eq!(delivery.message, Order(bytes.to_vec()));
+    delivery.confirm_to.tell(Confirmed);
+  }
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala:322, 498-504: the state with the new sequence number only counts once
+// the chunks have given a message, so the last chunk is still expected after the failure.
+#[test]
+fn a_message_that_cannot_be_read_leaves_the_state_as_it_was() {
+  every_order_arrives_after_a_failed_reading("ReliableDeliveryUnreadableOnce", 1, &[&[1, 2, 3]]);
+}
+
+// ConsumerControllerImpl.scala:601-604, StashBufferImpl.scala:211: the confirmation counts before the
+// stashed message is taken, so a failure of that message does not undo it.
+#[test]
+fn a_stashed_message_that_cannot_be_read_keeps_the_confirmation() {
+  every_order_arrives_after_a_failed_reading("ReliableDeliveryStashUnreadableOnce", 2, &[&[1], &[2]]);
 }
 
 // ConsumerControllerImpl.scala:335-336, 499: without resending, a message is put together from the

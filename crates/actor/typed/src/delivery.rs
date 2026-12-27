@@ -52,7 +52,6 @@ mod producer_controller_settings;
 mod remaining_chunks;
 mod request_next;
 mod sequenced_message;
-mod shared_list;
 
 use chunked_message::{serialization, ChunkedMessage};
 use collected_chunks::CollectedChunks;
@@ -73,7 +72,6 @@ pub use producer_controller_settings::ProducerControllerSettings;
 use remaining_chunks::RemainingChunks;
 pub use request_next::RequestNext;
 use sequenced_message::SequencedMessage;
-use shared_list::SharedList;
 
 /// Fails with [`DeliveryArgumentError::NotLocal`] when the address of `actor` has a
 /// host. The text says `Consumer` for a producer too, matching
