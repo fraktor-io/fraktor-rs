@@ -14,6 +14,7 @@ from release_test_support import (
     ALL_CRATES,
     GITHUB,
     REPOSITORY,
+    ROOT,
     VERSION_FILE,
     load_gate,
     pull,
@@ -425,12 +426,19 @@ class CommandLineTest(unittest.TestCase):
             (d / "parent").write_text(workspace_cargo_toml("0.1.0"), encoding="utf-8")
             (d / "current").write_text(workspace_cargo_toml("0.1.1"), encoding="utf-8")
             (d / "changed").write_text(VERSION_FILE + "\n", encoding="utf-8")
-            (d / "pulls.json").write_text(json.dumps([pull(SHA)]), encoding="utf-8")
+            # The gate reads the standalone lockfiles of the candidate from Git, so the commit has to exist.
+            identity = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com"]
+            subprocess.run(["git", "init", "-q"], cwd=d, check=True)
+            for message in ("parent", "candidate"):
+                subprocess.run([*identity, "commit", "-q", "--allow-empty", "-m", message], cwd=d, check=True)
+            sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=d, text=True).strip()
+            (d / "pulls.json").write_text(json.dumps([pull(sha)]), encoding="utf-8")
             (d / "tags").write_text(
                 f"{'1' * 40}\trefs/tags/v0.1.0\n{'b' * 40}\trefs/tags/v0.1.0^{{}}\n", encoding="utf-8"
             )
             (d / "parents").write_text("1\n", encoding="utf-8")
-            (d / "meta.json").write_text(json.dumps(workspace_metadata("0.1.1")), encoding="utf-8")
+            metadata = json.dumps(workspace_metadata("0.1.1")).replace(str(ROOT), str(d))
+            (d / "meta.json").write_text(metadata, encoding="utf-8")
 
             args = [
                 "check",
@@ -439,7 +447,7 @@ class CommandLineTest(unittest.TestCase):
                 "--repository",
                 REPOSITORY,
                 "--sha",
-                SHA,
+                sha,
                 "--on-main",
                 "true",
                 "--parents",
@@ -459,6 +467,8 @@ class CommandLineTest(unittest.TestCase):
             ]
             result = self.run_gate(*args, cwd=d)
             self.assertEqual((result.returncode, result.stdout), (0, "v0.1.1\n"), result.stderr)
+            elsewhere = self.run_gate(*args, "--lock-file", str(d / "none"), cwd=ROOT)
+            self.assertEqual((elsewhere.returncode, elsewhere.stdout), (0, "v0.1.1\n"), elsewhere.stderr)
 
             (d / "Cargo.lock").write_text(workspace_cargo_lock("0.1.0"), encoding="utf-8")
             stale = self.run_gate(*args, cwd=d)

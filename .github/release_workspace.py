@@ -1,11 +1,45 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Select all publishable crates from root workspace Cargo metadata."""
+"""Select all publishable crates from root workspace Cargo metadata, and read the files of a Git revision."""
 
 import json
 import subprocess
 from pathlib import Path
 
 LIBRARY_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
+
+
+def _git(error: type[Exception], *args: str, cwd: str | None = None) -> str:
+    result = subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+    if result.returncode:
+        raise error(f"git {args[0]} failed: {result.stderr.decode('utf-8', 'replace').strip()}")
+    try:
+        return result.stdout.decode("utf-8")
+    except UnicodeDecodeError as err:
+        raise error(f"git {args[0]} did not print UTF-8: {err}") from err
+
+
+class Revision:
+    """The tracked files of one commit in the repository at `root`, or at the current directory."""
+
+    def __init__(self, rev: str, error: type[Exception] = ValueError, root: str | None = None) -> None:
+        self._rev, self._error, self._root = rev, error, root
+        listing = _git(error, "ls-tree", "-r", "-z", "--name-only", "--full-tree", "--end-of-options", rev, cwd=root)
+        self.files = frozenset(name for name in listing.split("\0") if name)
+
+    def read(self, path: str) -> str | None:
+        return self.require(path) if path in self.files else None
+
+    def require(self, path: str) -> str:
+        return _git(self._error, "show", f"{self._rev}:{path}", cwd=self._root)
+
+
+def worktree_file(path: str) -> str | None:
+    return Path(path).read_bytes().decode("utf-8") if Path(path).is_file() else None
+
+
+def worktree_changes(error: type[Exception] = ValueError) -> tuple[str, ...]:
+    status = _git(error, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+    return tuple(entry[3:] for entry in status.split("\0") if entry)
 
 
 def offline_metadata(root: Path) -> dict:

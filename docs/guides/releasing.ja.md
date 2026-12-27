@@ -30,7 +30,7 @@
 
 リリースごとの手順は次のとおりです。
 
-1. `main` で `Lib Bump Version` を、目標のバージョン（たとえば `0.1.0`）を指定して実行します。`Cargo.toml` と `Cargo.lock` だけを変更するプルリクエストが `release/v0.1.0` から作られます。
+1. `main` で `Lib Bump Version` を、目標のバージョン（たとえば `0.1.0`）を指定して実行します。ルートの `Cargo.toml` と `Cargo.lock`、および `crates/` のクレートを記録している独立ワークスペース（`fuzz` や `benchmarks/*` など）の `Cargo.lock` だけを変更するプルリクエストが `release/v0.1.0` から作られます。対象のロックファイルは `release-gate.py update-lockfiles` が見つけて書き換えます。それ以外の変更や、古いバージョンのまま残ったロックファイルは `release-gate.py verify-bump` が拒否します。タグを付ける前の検証でも、マージされたコミットに同じ検査をします。
 2. プルリクエストを squash マージします。`main` への push で、マージされたコミットを検証し、タグ `v0.1.0` を push します。
 3. タグの push で `Lib Release` が起動し、クレートをパッケージ化して GitHub Release を作ります。リリースには `release-manifest.json` と、直前の `vX.Y.Z` タグ以降のコミットを `xtask release-notes` が Conventional Commits の種別で分類したノートを付けます。`v0.*.*` のリリースはすべて GitHub 上でプレリリースになり、`v1.0.0` 以降はなりません。
 4. 自動生成されたノートを、下の方針に合うように編集します。

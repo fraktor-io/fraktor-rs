@@ -66,6 +66,7 @@ GATE_INPUTS = {
         ".github/workflows/*",
         ".github/actions/*",
         ".github/tests/test_release_gate.py",
+        ".github/tests/test_release_standalone_locks.py",
         ".github/tests/test_release_workflow_shape.py",
         ".github/tests/release_switch_support.py",
         ".github/tests/release_test_support.py",
@@ -312,6 +313,7 @@ RUN_ELSEWHERE = {
 # Files the python gate runs whose names do not match PYTHON_TEST_FILES.
 EXTRA_TESTS = (
     ".github/tests/test_release_gate.py",
+    ".github/tests/test_release_standalone_locks.py",
     ".github/tests/test_release_workflow_shape.py",
     "ledger/tools/verify_green_test_aislop.py",
     "ledger/tools/verify_green_test_crate.py",
