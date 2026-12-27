@@ -32,6 +32,7 @@ pub mod coordinated_shutdown;
 mod dispatchers;
 mod extension_reservation;
 mod extensions;
+mod function_refs;
 mod guardians;
 mod invalid_actor_system_name_error;
 mod platform;
@@ -42,6 +43,8 @@ mod system_parts;
 mod system_platform;
 mod system_uid;
 pub mod termination;
+#[cfg(feature = "test-support")]
+mod test_actor_calls;
 mod weak_actor_system;
 
 pub use actor_name_arg::ActorNameArg;
