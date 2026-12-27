@@ -28,7 +28,8 @@ use fraktor_remote_kernel::kernel::{
   remote_daemon::RemoteDaemonHost, serialization::remote_deployment::DaemonMsgCreate,
 };
 
-type CreationStep = Box<dyn FnOnce() -> Result<(), ActorCreationError> + Send>;
+/// Returns the actor to use as the child, or `None` for a new one.
+type CreationStep = Box<dyn FnOnce() -> Result<Option<ActorRef>, ActorCreationError> + Send>;
 
 /// Creates each child as an actor below `/system`, and records the watches on supervisors.
 #[derive(Clone)]
@@ -38,6 +39,7 @@ pub(crate) struct TestProvider {
   created: Arc<Mutex<Vec<(ActorPath, ActorRef)>>>,
   watched: Arc<Mutex<Vec<ActorRef>>>,
   during_creation: Arc<Mutex<Option<CreationStep>>>,
+  refuses_watch: Arc<AtomicBool>,
   refuses_unwatch: Arc<AtomicBool>,
 }
 
@@ -49,6 +51,7 @@ impl TestProvider {
       created: Arc::default(),
       watched: Arc::default(),
       during_creation: Arc::default(),
+      refuses_watch: Arc::default(),
       refuses_unwatch: Arc::default(),
     }
   }
@@ -67,13 +70,21 @@ impl TestProvider {
     self.watched.lock().expect("supervisors").retain(|it| it != supervisor);
   }
 
+  /// Lets the next watch unwind before it is there.
+  pub(crate) fn unwind_next_watch(&self) {
+    self.refuses_watch.store(true, Ordering::SeqCst);
+  }
+
   /// Lets the next end of a watch unwind.
   pub(crate) fn unwind_next_unwatch(&self) {
     self.refuses_unwatch.store(true, Ordering::SeqCst);
   }
 
   /// Runs `step` in the middle of the next creation, which fails when `step` does.
-  pub(crate) fn during_next_creation(&self, step: impl FnOnce() -> Result<(), ActorCreationError> + Send + 'static) {
+  pub(crate) fn during_next_creation(
+    &self,
+    step: impl FnOnce() -> Result<Option<ActorRef>, ActorCreationError> + Send + 'static,
+  ) {
     *self.during_creation.lock().expect("step") = Some(Box::new(step));
   }
 }
@@ -81,16 +92,18 @@ impl TestProvider {
 impl RemoteDaemonHost for TestProvider {
   fn create_child(&self, create: &DaemonMsgCreate, path: &ActorPath) -> Result<ActorRef, ActorCreationError> {
     let step = self.during_creation.lock().expect("step").take();
-    if let Some(step) = step {
-      step()?;
-    }
+    let given = step.map(|step| step()).transpose()?.flatten();
     let name = format!("deployed-{}", self.names.fetch_add(1, Ordering::SeqCst));
-    let actor = self.system.system_actor_of(create.props().props().clone(), name.as_str())?;
+    let actor = match given {
+      | Some(actor) => actor,
+      | None => self.system.system_actor_of(create.props().props().clone(), name.as_str())?,
+    };
     self.created.lock().expect("actors").push((path.clone(), actor.clone()));
     Ok(actor)
   }
 
   fn watch_supervisor(&self, supervisor: &ActorRef, daemon: &ActorRef) {
+    assert!(!self.refuses_watch.swap(false, Ordering::SeqCst), "the provider unwinds");
     if supervisor.is_local() {
       self.system.watch(daemon, supervisor);
     }

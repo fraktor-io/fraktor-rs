@@ -127,6 +127,7 @@ impl ReplayDriver for Walk {
       },
       | "creationStarts" => self.host().start_creation(pick(step, "child")),
       | "creationEnds" => self.host().end_creation(pick::<Ending>(step, "ending")),
+      | "mutantWatchTooLate" => self.host().end_creation(Ending::Ended),
       | "mutantUnwindLosesHook" => self.host().end_creation(Ending::Fatal),
       | "childEnds" | "mutantKeepWatch" => self.host().end_child(pick(step, "child")),
       | "supervisorEnds" => self.host().end_supervisor(pick::<Supervisor>(step, "supervisor")),
@@ -236,6 +237,12 @@ fn remote_system_daemon_rejects_each_mutant() {
   assert_eq!((before.creating.len(), before.hook_waits), (1, false), "a creation is open");
   assert_eq!((expected.hook_dones, expected.hook_waits), (1, false));
   assert_eq!(actual, View { hook_waits: true, ..before }, "the hook waits for the switch");
+
+  // The supervisor that is watched after the end of its only child.
+  let Divergence { before, expected, actual, .. } = divergence_of("mutantWatchTooLateStep", "mutantWatchTooLate");
+  assert_eq!((before.creating.len(), before.watched.len()), (1, 0), "the first child is being created");
+  assert_eq!((expected.watched.len(), expected.outcome), (1, Outcome::Created));
+  assert_eq!(actual, View { watched: before.watched, ..expected }, "the watch ends with the child");
 
   // The creation that unwinds and leaves the hook waiting.
   let Divergence { before, expected, actual, .. } = divergence_of("mutantUnwindStep", "mutantUnwindLosesHook");

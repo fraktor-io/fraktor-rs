@@ -41,9 +41,10 @@ module remote_system_daemon_contract {
     Quiet | Created | Failed | Unwound | RefusedUntrusted | RefusedClass | RefusedPath | RefusedTerminating |
     Reached | Missed
 
-  // How a creation ends. An exception is logged, and a fatal error goes on to the sender.
+  // How a creation ends. A child can have ended when it is watched (`Ended`). An exception is logged,
+  // and a fatal error goes on to the sender.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:239-271
-  type Ending = Made | Refused | Fatal
+  type Ending = Made | Ended | Refused | Fatal
 
   // fraktor-added: the table of children, the actors behind it, and what the others have been told.
   type State = {
@@ -137,6 +138,7 @@ module remote_system_daemon_contract {
     val free = { ...s, creating: Set(), hookWaits: false }
     val done = match ending {
       | Made => deployed(free, child)
+      | Ended => { ...ended(deployed(free, child), child), outcome: Created }
       | Refused => { ...free, outcome: Failed }
       | Fatal => { ...free, outcome: Unwound }
     }
@@ -186,7 +188,7 @@ module remote_system_daemon_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:239-271
   action creationEnds: bool = {
     nondet child = CHILDREN.oneOf()
-    nondet ending = Set(Made, Refused, Fatal).oneOf()
+    nondet ending = Set(Made, Ended, Refused, Fatal).oneOf()
     all {
       state.creating == Set(child),
       state' = creationEnded(state, child, ending),
@@ -295,6 +297,18 @@ module remote_system_daemon_contract {
   // fraktor-added: next-state relation with `mutantHookPassesCreation`.
   action mutantHookPassesStep: bool = any { creationStarts, mutantHookPassesCreation }
 
+  // fraktor-added: negative control, a supervisor that is watched after its only child has ended.
+  action mutantWatchTooLate: bool = {
+    nondet child = CHILDREN.oneOf()
+    all {
+      state.creating == Set(child),
+      state' = { ...creationEnded(state, child, Ended), watched: state.watched.union(Set(supervisorOf(child))) },
+    }
+  }
+
+  // fraktor-added: next-state relation with `mutantWatchTooLate`.
+  action mutantWatchTooLateStep: bool = any { creationStarts, mutantWatchTooLate }
+
   // fraktor-added: negative control, a creation that unwinds and leaves the waiting hook behind.
   action mutantUnwindLosesHook: bool = all {
     state.hookWaits,
@@ -398,6 +412,14 @@ module remote_system_daemon_contract {
     .then(state' = creationEnded({ ...started(Open), creating: Set(1) }, 1, Refused))
     .expect(state.outcome == Failed and not(state.terminating) and table(state) == Set() and invariant)
 
+  // The supervisor is watched and unwatched within the creation, unless another child is left.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:147-153
+  run childThatHasEndedLeavesNoWatchTest = (state' = { ...started(Open), creating: Set(1), hookWaits: true })
+    .then(state' = creationEnded(state, 1, Ended))
+    .expect(state.watched == Set() and table(state) == Set() and state.hookDones == 1 and invariant)
+    .then(state' = creationEnded({ ...deployed(started(Open), 2), creating: Set(1) }, 1, Ended))
+    .expect(state.watched == Set(West) and table(state) == Set(2) and invariant)
+
   // The children have left the table, so the hook is done before they have ended, and again when they end.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/RemoteDaemon.scala:147-165
   run lostSupervisorEmptiesTheTableTest = (state' = started(Open))
@@ -431,6 +453,10 @@ module remote_system_daemon_contract {
   // fraktor-added: the negative control breaks the invariant.
   run mutantHookPassesTest = (state' = { ...started(Open), creating: Set(1) })
     .then(mutantHookPassesCreation).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantWatchTooLateTest = (state' = { ...started(Open), creating: Set(1) })
+    .then(mutantWatchTooLate).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
   run mutantUnwindTest = (state' = { ...started(Open), creating: Set(1) })

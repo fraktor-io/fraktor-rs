@@ -44,14 +44,22 @@ pub(crate) struct OpenCreation {
 }
 
 impl OpenCreation {
-  /// Sends `message` on a thread of its own, and returns once the provider is in the middle of it.
-  pub(crate) fn start(child: usize, message: DaemonMsgCreate, daemon: &ActorRef, provider: &TestProvider) -> Self {
+  /// Sends `message` on a thread of its own, and returns once the provider is in the middle of it. The
+  /// child is `ended`, an actor that has ended, when the creation ends with [`Ending::Ended`].
+  pub(crate) fn start(
+    child: usize,
+    message: DaemonMsgCreate,
+    ended: ActorRef,
+    daemon: &ActorRef,
+    provider: &TestProvider,
+  ) -> Self {
     let (entered, has_entered) = channel();
     let (end, ending) = channel();
     provider.during_next_creation(move || {
       entered.send(()).expect("the test waits for the creation");
       match ending.recv().expect("the test ends the creation") {
-        | Ending::Made => Ok(()),
+        | Ending::Made => Ok(None),
+        | Ending::Ended => Ok(Some(ended)),
         | Ending::Refused => Err(ActorCreationError::InvalidName(InvalidActorNameError::null_name())),
         | Ending::Fatal => panic!("the provider unwinds"),
       }
