@@ -1,6 +1,6 @@
 {
   "spec": "crates/cluster/domain/specs/interface/app_version_contract.qnt",
-  "source": "tools/cluster-domain-replay/tests/quint_replays/app_version_mbt.rs",
+  "source": "tools/actor-architecture/tests/quint_replays/app_version_mbt.rs",
   "layer": "domain",
   "target_crate": "fraktor-cluster-domain",
   "target_files": [
@@ -11,7 +11,7 @@
   "role": "negative",
   "mode": "quint-connect",
   "negative_controls": [],
-  "manifest": "tools/cluster-domain-replay/Cargo.toml",
+  "manifest": "tools/actor-architecture/Cargo.toml",
   "target": "quint_replays",
   "test": "app_version_mbt::commits_that_compare_as_text_diverge",
   "job": "quint",

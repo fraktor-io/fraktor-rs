@@ -5,8 +5,16 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 
+# `quint_replays` replays the contracts of fraktor-cluster-domain, which may not have dependencies of
+# its own (#884). In the root workspace only the crates of the cluster may depend on that crate. The
+# replays are ignored tests, as every `quint_replays` target: `xtask replay-pool` runs them.
 [dev-dependencies]
+anyhow = "1.0"
 archunit = "=0.0.4"
+fraktor-cluster-domain = { path = "../../crates/cluster/domain" }
+fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
+quint-connect = "0.1.2"
+serde = { version = "1.0", features = ["derive"] }
 syn = { version = "2", features = ["extra-traits", "full"] }
 
 [workspace]
