@@ -5594,6 +5594,54 @@
       "qnt_closure_hash": "102e63e43a5f730f4708153744bf5b19e12c602a7c152929c4748156b037e4f4",
       "itf_json_hash": "a0b3497684a8dc82a28ab71b827ba2d0376c8e14cf5629c9ad4b7f1ae382c5d2"
     },
+    "decoder_materialization_contract/init": {
+      "spec": "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt",
+      "trace": "itf-cache/traces/decoder_materialization_contract/init.itf.json",
+      "kind": "run",
+      "step": "step",
+      "seed": "0x3040",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "9be819a691acbb92eb730e1369e0939fbb90c1052fdd19851b04d78fa639304b",
+      "itf_json_hash": "df8d51950185ebbfbb5fbafcb4ccbe2e494ca437d4c5bcd2c16060dc48185d10"
+    },
+    "decoder_materialization_contract/mutantAcceptNegativeLimitStep": {
+      "spec": "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt",
+      "trace": "itf-cache/traces/decoder_materialization_contract/mutantAcceptNegativeLimitStep.itf.json",
+      "kind": "run",
+      "step": "mutantAcceptNegativeLimitStep",
+      "seed": "0x3040",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "9be819a691acbb92eb730e1369e0939fbb90c1052fdd19851b04d78fa639304b",
+      "itf_json_hash": "e132a389bf26fa75f570ed792f9f9c64d866bbd1b3dea6b49233dd89d18d715f"
+    },
+    "decoder_materialization_contract/mutantFailureLeavesStreamStep": {
+      "spec": "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt",
+      "trace": "itf-cache/traces/decoder_materialization_contract/mutantFailureLeavesStreamStep.itf.json",
+      "kind": "run",
+      "step": "mutantFailureLeavesStreamStep",
+      "seed": "0x3040",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "9be819a691acbb92eb730e1369e0939fbb90c1052fdd19851b04d78fa639304b",
+      "itf_json_hash": "dceeef56705bf715f5808b35c0c7e0ea33701d3858438240bd89375f2ae71126"
+    },
+    "decoder_materialization_contract/mutantRefuseZeroLimitStep": {
+      "spec": "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt",
+      "trace": "itf-cache/traces/decoder_materialization_contract/mutantRefuseZeroLimitStep.itf.json",
+      "kind": "run",
+      "step": "mutantRefuseZeroLimitStep",
+      "seed": "0x3040",
+      "max_samples": 100,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "9be819a691acbb92eb730e1369e0939fbb90c1052fdd19851b04d78fa639304b",
+      "itf_json_hash": "daceccf399bda635703a0426e515c37b816d8398ce4424f3942b16b514b05e79"
+    },
     "death_pact_supervision_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt",
       "trace": "itf-cache/traces/death_pact_supervision_contract/init.itf.json",

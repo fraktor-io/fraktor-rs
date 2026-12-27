@@ -5016,10 +5016,15 @@
     "scope": "zstd \u306e\u5727\u7e2e\u30fb\u4f38\u9577\u306e\u8a2d\u5b9a\u3068\u8f9e\u66f8\u306e\u6307\u5b9a\u3092\u3001\u7bc4\u56f2\u5916\u306e level\u30fbwindowLog\u30fb\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u3068\u3001\u5bfe\u306b\u306a\u3089\u306a\u3044 offset\u30fblength \u3092\u9000\u3051\u3066\u7d44\u307f\u7acb\u3066\u308b\u3002"
   },
   "stream-compression-stage": {
+    "mbt": [
+      "decoder-materialization"
+    ],
     "pbt": [
       "crates/stream/bundle/tests/support/coder_spec_cases.rs#works_for_any_split_in_prefix_plus_suffix"
     ],
     "quint": [
+      "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt#failsOnlyForNegativeLimit",
+      "crates/stream/kernel/specs/interface/decoder_materialization_contract.qnt#runsOnlyAfterStart",
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#emptyOutputPullsUpstream",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#inflaterEndedOnceOnStop",
       "crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt#zstdCompletesOnFrameBoundary",

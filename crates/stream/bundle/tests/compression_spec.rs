@@ -27,14 +27,15 @@ use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
 use fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
   compression::{Compressor, DeflateCompressor, GzipCompressor, BEST_COMPRESSION},
+  dsl::Source,
   io::IllegalArgumentError,
   operators::{FlowStage, MapStage},
-  stage::{CreateContext, MaterializationEnv},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::{LinearStreamProbe, TestSink};
+
+use crate::support::{running_streams, started_system, DecoderFlow};
 
 const DATA: &str = "hello world";
 
@@ -84,19 +85,26 @@ fn zstd_decompression_be_able_to_decompress_a_zstd_stream() {
 fn negative_decoder_chunk_limits_fail_at_materialization() {
   // DeflateDecompressorBase.scala:40 allocates the buffer while the logic is created, so the flow
   // itself can be built and every materialization fails.
-  let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
-  let cx = CreateContext::new(&attributes, &env);
-  for flow in [Compression::inflate(-1), Compression::inflate_with_nowrap(-1, true), Compression::gzip_decompress(-1)] {
+  let (mut system, materializer) = started_system("NegativeDecoderChunkLimits");
+  let decoders = [
+    (gzip(DATA), Compression::gzip_decompress(-1)),
+    (deflate(DATA), Compression::inflate(-1)),
+    (deflate(DATA), Compression::inflate_with_nowrap(-1, true)),
+  ];
+  for (compressed, decoder) in decoders {
+    let decoded = Source::from_vec(vec![compressed]).via_stage(DecoderFlow::new(decoder));
     for _ in 1..=2 {
-      let Err(error) = flow.create_logic_and_materialized_value(0, 1, &cx) else {
-        panic!("a negative chunk limit must fail the materialization")
-      };
+      let result = decoded.run_with(&TestSink::probe::<ByteString>(), &materializer);
+      let Err(error) = result else { panic!("a negative chunk limit must fail the materialization") };
       assert_eq!(
         error.downcast_ref::<IllegalArgumentError>(),
         Some(&IllegalArgumentError::new("negative max_bytes_per_chunk: -1"))
       );
+      assert_eq!(running_streams(&mut system, &materializer), 0, "a failed materialization starts nothing");
     }
   }
+  materializer.shutdown();
+  system.terminate();
 }
 
 #[test]
