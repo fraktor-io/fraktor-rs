@@ -25,7 +25,7 @@
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, ThreadId};
 use std::thread_local;
 use std::time::Duration;
@@ -34,17 +34,20 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::dead_letter::{DeadLetterLogLimit, DeadLetterSettings};
 use fraktor_actor_kernel::kernel::actor::logging::{LogEvent, Warning};
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
-use fraktor_actor_port::DispatcherExecutorFactory;
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const PINNED: &str = "pinned-dispatcher";
@@ -294,4 +297,88 @@ fn a_late_task_runs_on_the_pinned_dispatcher_after_the_system_has_gone() {
   let late = pinned.thread_of_a_task();
 
   assert!(late.name.starts_with("PinnedNoSystem-pinned-dispatcher-"), "the late task ran on {}", late.name);
+}
+
+/// A factory that looks dispatchers up before it says whether it makes a thread pool.
+struct Asking {
+  pools: ThreadPoolExecutorFactory,
+  system: Arc<OnceLock<WeakActorSystem>>,
+  answers: Sender<(bool, bool)>,
+}
+
+impl Asking {
+  fn new() -> (Self, Arc<OnceLock<WeakActorSystem>>, Receiver<(bool, bool)>) {
+    let ((answers, given), system) = (channel(), Arc::new(OnceLock::new()));
+    let pools = ThreadPoolExecutorFactory::new(NonZeroUsize::new(4).expect("four threads"));
+    (Self { pools, system: Arc::clone(&system), answers }, system, given)
+  }
+}
+
+impl DispatcherExecutorFactory for Asking {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.pools.create(name)
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.pools.create_pinned(name)
+  }
+
+  fn create_pinned_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.pools.create_pinned_with_settings(name, settings)
+  }
+
+  fn makes_thread_pool(&self, settings: &ExecutorSettings) -> bool {
+    if let Some(system) = self.system.get() {
+      let has_context = system.dispatcher_execution_context(INTERNAL_DISPATCHER_ID).is_ok();
+      self.answers.send((system.dispatcher_has_executor(PINNED), has_context)).expect("the test waits");
+    }
+    self.pools.makes_thread_pool(settings)
+  }
+}
+
+/// `configureExecutor` runs while the configurator of the dispatcher is made, and the
+/// lookup that makes it holds no lock (`Dispatchers.scala:159-179, 383-393`).
+#[test]
+fn an_executor_factory_may_look_up_dispatchers_while_a_pinned_actor_is_made() {
+  let (factory, system, given) = Asking::new();
+  let mut bench = Bench::new("PinnedAskingActor", Arc::new(factory), thread_pool(LIMIT, None));
+  assert!(system.set(bench.system.downgrade()).is_ok());
+
+  let pinned = bench.start();
+
+  assert_eq!(arrives(&given, "the lookup"), (true, true));
+  assert!(pinned.thread().name.starts_with("PinnedAskingActor-pinned-dispatcher-"));
+}
+
+#[test]
+fn an_executor_factory_may_look_up_dispatchers_while_a_pinned_execution_context_is_made() {
+  let (factory, system, given) = Asking::new();
+  let bench = Bench::new("PinnedAskingContext", Arc::new(factory), thread_pool(LIMIT, None));
+  let weak = bench.system.downgrade();
+  assert!(system.set(weak.clone()).is_ok());
+
+  let context = weak.dispatcher_execution_context(PINNED).expect("the dispatcher is configured");
+
+  assert_eq!(arrives(&given, "the lookup"), (true, true));
+  let (send, seen) = channel();
+  context.execute(Box::new(move || send.send(look()).expect("the test waits")));
+  assert!(arrives(&seen, "the thread of the task").name.starts_with("PinnedAskingContext-pinned-dispatcher-"));
+}
+
+/// The dead letter listener names no dispatcher, so it gets the default one.
+#[test]
+fn an_executor_factory_may_look_up_dispatchers_while_a_pinned_default_dispatcher_is_made() {
+  let (factory, system, given) = Asking::new();
+  let factory: Arc<dyn DispatcherExecutorFactory> = Arc::new(factory);
+  let dispatchers =
+    Dispatchers::with_defaults().with_pinned(DEFAULT_DISPATCHER_ID, Arc::clone(&factory)).with_pinned(PINNED, factory);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers);
+  let mut asked = ActorSystem::with_setup("PinnedAskingDefault", Arc::new(ChannelBoundary::new()), setup);
+  assert!(system.set(asked.downgrade()).is_ok());
+
+  asked.start_dead_letter_listener(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
+
+  assert!(arrives(&given, "the lookup").0, "the other pinned dispatcher has an executor");
 }
