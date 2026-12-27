@@ -20,7 +20,7 @@
 //! API, which cannot read the state; this replay drives the same bounded
 //! stage through the real `GraphInterpreter` and compares, after every step,
 //! the spec's `bState` with the queue's `BoundedState`, the queued elements,
-//! the delivered elements, and whether the stage stopped. The negative
+//! the delivered elements, the public completion flag, and whether the stage stopped. The negative
 //! control replays the bounded defects of the spec, each of which the queue
 //! rejects at the step where it changes what the queue shows.
 
@@ -167,6 +167,12 @@ fn replay(rows: &[Row]) -> Result<(), Box<Departure>> {
   for (index, row) in rows.iter().enumerate() {
     let next = rows.get(index + 1).map(|following| following.action.as_str());
     bounded.step(&row.action, next).unwrap_or_else(|error| panic!("step {index}: {error}"));
+    assert_eq!(
+      bounded.queue.is_completed(),
+      matches!(row.st.b_state, 2 | 3),
+      "step {index} ({}) diverged: is_completed",
+      row.action
+    );
     // The stage takes these pairs of spec steps in one call, so the step
     // before the second is not compared, as in `tests/bounded_queue_mbt_test.rs`.
     let atomic = matches!(

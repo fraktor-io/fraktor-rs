@@ -329,11 +329,21 @@ impl ReplayHarness {
   }
 }
 
-fn replay_run(run: &str, rows: &[TraceRow]) -> Result<(), String> {
+fn replay_run(
+  run: &str,
+  rows: &[TraceRow],
+  is_completed: impl Fn(&BoundedSourceQueue<usize>) -> bool,
+) -> Result<(), String> {
   let mut h = ReplayHarness::new();
   for (idx, row) in rows.iter().enumerate() {
     let (a, next) = (row.action.as_str(), rows.get(idx + 1).map(|r| r.action.as_str()));
     h.step(a, next)?;
+    // Both Done states close the queue immediately, even while the stage is still draining.
+    let expected = matches!(row.st.b_state, 2 | 3);
+    let actual = is_completed(&h.b_queue);
+    if actual != expected {
+      return Err(format!("{run} step {idx} ({a}) diverged: is_completed expected {expected}, observed {actual}"));
+    }
     let defer = matches!(
       (a, next),
       ("boundedActivate", Some("boundedEmit"))
@@ -358,7 +368,8 @@ fn replays_bounded_queue_positive_traces() {
   let traces: TraceMap = serde_json::from_str(include_str!("bounded_queue_traces.json")).expect("trace JSON");
   assert_eq!(traces.len(), 11);
   for (run, rows) in &traces {
-    replay_run(run, rows).unwrap_or_else(|err| panic!("positive trace failed: {err}"));
+    replay_run(run, rows, BoundedSourceQueue::is_completed)
+      .unwrap_or_else(|err| panic!("positive trace failed: {err}"));
   }
 }
 
@@ -381,9 +392,18 @@ fn rejects_bounded_queue_defect_traces() {
   assert_eq!(defects.len(), expected.len());
   for (run, step) in expected {
     let needle = format!("step {step} ({}) diverged:", run.trim_end_matches("Test"));
-    let divergence = replay_run(run, &defects[run]).expect_err("defect trace matched real runtime");
+    let divergence =
+      replay_run(run, &defects[run], BoundedSourceQueue::is_completed).expect_err("defect trace matched real runtime");
     assert!(divergence.contains(&needle), "expected `{needle}` for {run}, got: {divergence}");
   }
+
+  let traces: TraceMap = serde_json::from_str(include_str!("bounded_queue_traces.json")).expect("trace JSON");
+  let run = "boundedCompleteDrainsQueueTest";
+  let rows = &traces[run];
+  let early = replay_run(run, rows, |q| q.is_completed() || q.size() > 0).expect_err("reported completion on offer");
+  assert_eq!(early, format!("{run} step 1 (boundedOffer) diverged: is_completed expected false, observed true"));
+  let stale = replay_run(run, rows, |q| q.is_completed() && q.size() == 0).expect_err("waited for drain");
+  assert_eq!(stale, format!("{run} step 2 (boundedComplete) diverged: is_completed expected true, observed false"));
 }
 
 #[test]
