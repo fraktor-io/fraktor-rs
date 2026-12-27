@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput};
+use super::{
+  RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput, TlsUnwrapHandshake,
+  TlsUnwrapStatus,
+};
 
 const DRAINING: TlsDrainState =
   TlsDrainState { output_cancelled: true, cancel_ignored: false, session_established: true, plaintext_waits: true };
@@ -101,5 +104,38 @@ fn a_record_is_complete_with_its_last_byte_or_when_the_engine_refuses_its_header
     RecordHeader { fragment_length: 18_433, ..header },
   ] {
     assert!(refused.is_complete_in(5), "{refused:?}");
+  }
+}
+
+const HANDSHAKES: [TlsUnwrapHandshake; 5] = [
+  TlsUnwrapHandshake::NotHandshaking,
+  TlsUnwrapHandshake::Finished,
+  TlsUnwrapHandshake::NeedWrap,
+  TlsUnwrapHandshake::NeedUnwrap,
+  TlsUnwrapHandshake::NeedTask,
+];
+
+#[test]
+fn held_bytes_start_with_a_record_when_its_header_and_its_last_byte_are_there() {
+  assert!(!RecordHeader::is_complete_at_start_of(&[]));
+  assert!(!RecordHeader::is_complete_at_start_of(&[0, 0, 0, 0]));
+  assert!(RecordHeader::is_complete_at_start_of(&[23, 3, 3, 0, 1, 9]));
+  assert!(!RecordHeader::is_complete_at_start_of(&[23, 3, 3, 0, 2, 9]));
+  assert!(!RecordHeader::is_complete_at_start_of(&[23, 3, 3, 1, 0, 9]));
+  assert!(RecordHeader::is_complete_at_start_of(&[1, 3, 3, 1, 0]));
+}
+
+#[test]
+fn only_an_ok_that_goes_on_unwrapping_looks_at_the_unread_bytes() {
+  let leaves = |status: TlsUnwrapStatus, unread: &[u8]| {
+    HANDSHAKES.map(|handshake| status.leaves_incomplete_record(handshake, unread))
+  };
+  let (partial, complete) = (&[23, 3, 3, 0, 1][..], &[23, 3, 3, 0, 1, 9][..]);
+  assert_eq!(leaves(TlsUnwrapStatus::Ok, partial), [true, false, false, true, true]);
+  assert_eq!(leaves(TlsUnwrapStatus::Ok, complete), [false; 5]);
+  for unread in [partial, complete] {
+    assert_eq!(leaves(TlsUnwrapStatus::BufferUnderflow, unread), [true; 5]);
+    assert_eq!(leaves(TlsUnwrapStatus::BufferOverflow, unread), [false; 5]);
+    assert_eq!(leaves(TlsUnwrapStatus::Closed, unread), [false; 5]);
   }
 }
