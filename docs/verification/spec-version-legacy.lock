@@ -89,7 +89,6 @@ crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt
 crates/actor/kernel/specs/impl/dispatcher_pool_slots_impl.qnt
 crates/actor/kernel/specs/impl/double_linked_list_impl.qnt
 crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt
-crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt
 crates/actor/kernel/specs/impl/event_stream_init_impl.qnt
 crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt
 crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt

@@ -50,7 +50,6 @@ crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt  # moved from crate
 crates/actor/kernel/specs/impl/dispatcher_pool_slots_impl.qnt  # moved from crates/actor/bundle/specs/dispatcher_pool_slots.qnt
 crates/actor/kernel/specs/impl/double_linked_list_impl.qnt  # moved from crates/actor/bundle/specs/double_linked_list.qnt
 crates/actor/kernel/specs/impl/double_linked_list_test_impl.qnt  # moved from crates/actor/bundle/specs/double_linked_list_test.qnt
-crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt  # moved from crates/actor/bundle/specs/event_bus_cleanup.qnt
 crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt  # moved from crates/actor/bundle/specs/event_stream_logging.qnt
 crates/actor/kernel/specs/impl/failure_catcher_replacement_impl.qnt  # moved from crates/actor/bundle/specs/failure_catcher_replacement.qnt
 crates/actor/kernel/specs/impl/frequency_sketch_impl.qnt  # moved from crates/actor/bundle/specs/frequency_sketch.qnt
