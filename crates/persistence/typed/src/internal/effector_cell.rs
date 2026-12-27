@@ -45,7 +45,7 @@ pub(crate) enum AdmitOutcome<M: 'static> {
   Handle(Input<M>, Behavior<M>),
   /// `input` was stashed in `SharedStash`.
   Stashed,
-  /// `SharedStash` is full; drop `input` and publish `Dropped`.
+  /// The host applies the configured overflow strategy to the rejected input.
   Overflow(Input<M>),
   /// A stop was already requested during a busy phase; treat `input` as unhandled.
   Unhandled(Input<M>),

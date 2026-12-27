@@ -729,24 +729,16 @@ where
 
   fn admit(&self, ctx: &mut dyn ActorContext<M>, input: Input<M>) -> Result<Behavior<M>, ActorError> {
     match self.cell.admit(input) {
-      | AdmitOutcome::Handle(input, current) => {
+      | AdmitOutcome::Handle(input, current) => self.run(ctx, |ctx| {
         let next = Self::interpret(ctx, &current, input)?;
         self.advance(ctx, next)
-      },
+      }),
       | AdmitOutcome::Stashed => Ok(Behaviors::same()),
       | AdmitOutcome::Overflow(input) => {
-        let settings = &self.cell.setup.config.persistence;
-        match handle_typed_stash_overflow(ctx, settings, input) {
-          | Ok(()) => Ok(Behaviors::same()),
-          | Err(error) => {
-            // PostStop cannot see that a replay was active after the phase ends.
-            if self.cell.is_replaying_events() {
-              cancel_replay(&self.cell);
-            }
-            try_return_recovery_permit(&self.cell);
-            self.fail(ctx, error, true)
-          },
-        }
+        // Admission can fail during a healthy recovery. Keep it outside run's recovery failure
+        // handling so a resuming supervisor retains the phase, permit and queued commands.
+        handle_typed_stash_overflow(ctx, &self.cell.setup.config.persistence, input)?;
+        Ok(Behaviors::same())
       },
       | AdmitOutcome::Unhandled(input) => {
         match input {
@@ -1008,7 +1000,7 @@ where
   M: Send + 'static,
 {
   fn receive(&self, ctx: &mut dyn ActorContext<M>, message: M) -> Result<Behavior<M>, ActorError> {
-    self.run(ctx, |ctx| self.admit(ctx, Input::Command(message)))
+    self.admit(ctx, Input::Command(message))
   }
 
   fn receive_any(
@@ -1030,7 +1022,7 @@ where
       | Ok(command) => Input::Command(*command),
       | Err(message) => Input::Erased(message),
     };
-    self.run(ctx, |ctx| self.admit(ctx, input))
+    self.admit(ctx, input)
   }
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
