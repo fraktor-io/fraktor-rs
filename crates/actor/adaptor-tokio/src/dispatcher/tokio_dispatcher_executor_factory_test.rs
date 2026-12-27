@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use core::{num::NonZeroUsize, time::Duration};
+use std::{
+  sync::{mpsc::channel, Arc, Mutex},
+  thread,
+};
+
+use fraktor_actor_port::{
+  executor::{ExecutorSettings, FixedPoolSize},
+  DispatcherExecutor, DispatcherExecutorFactory, Runnable,
+};
+use tokio::runtime::{Builder, Runtime};
+
+use super::{scaled, TokioDispatcherExecutorFactory};
+use crate::tests::dilated;
+
+const WAIT: Duration = Duration::from_secs(5);
+/// How long a task that must not start gets to do so.
+const QUIET: Duration = Duration::from_millis(100);
+
+fn runtime(threads: usize) -> Runtime {
+  Builder::new_multi_thread().worker_threads(threads).build().expect("a runtime")
+}
+
+fn number(value: usize) -> NonZeroUsize {
+  NonZeroUsize::new(value).expect("a number above zero")
+}
+
+/// Counts the workers of `executor` by `most` tasks that hold them.
+fn workers(executor: &dyn DispatcherExecutor, most: usize) -> usize {
+  let (started, starts) = channel();
+  let (gate, held) = channel::<()>();
+  let held = Arc::new(Mutex::new(held));
+  for _ in 0..most {
+    let (started, held) = (started.clone(), Arc::clone(&held));
+    let task = Runnable::new(move || {
+      started.send(()).ok();
+      held.lock().expect("no task panics").recv().ok();
+    });
+    executor.execute(task).expect("the executor takes the task");
+  }
+  let count = (0..most).take_while(|_| starts.recv_timeout(dilated(QUIET)).is_ok()).count();
+  drop(gate);
+  count
+}
+
+#[test]
+fn an_executor_has_a_worker_for_each_thread_of_the_runtime() {
+  let runtime = runtime(3);
+  let factory = TokioDispatcherExecutorFactory::new(runtime.handle());
+  assert_eq!(workers(&*factory.create("workers"), 5), 3);
+}
+
+#[test]
+fn the_number_of_workers_can_be_set() {
+  let runtime = runtime(3);
+  let factory = TokioDispatcherExecutorFactory::new(runtime.handle()).with_workers(number(2));
+  assert_eq!(workers(&*factory.create("workers"), 5), 2);
+}
+
+#[test]
+fn settings_ask_for_fewer_workers_and_never_for_more() {
+  let runtime = runtime(3);
+  let factory = TokioDispatcherExecutorFactory::new(runtime.handle());
+  let parallelism = |threads| ExecutorSettings::empty().with_parallelism_min(threads).with_parallelism_max(threads);
+  let pool = |threads| ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(threads));
+  for (settings, expected) in
+    [(ExecutorSettings::empty(), 3), (parallelism(2), 2), (parallelism(8), 3), (pool(1), 1), (pool(8), 3)]
+  {
+    assert_eq!(factory.workers_for(&settings), number(expected), "{settings:?}");
+  }
+  assert_eq!(workers(&*factory.create_with_settings("workers", &parallelism(2)), 5), 2);
+}
+
+#[test]
+#[should_panic(expected = "a pool of Tokio workers cannot have a size of 0")]
+fn a_pool_without_threads_is_refused() {
+  let runtime = runtime(1);
+  let settings = ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(0));
+  drop(TokioDispatcherExecutorFactory::new(runtime.handle()).create_with_settings("empty", &settings));
+}
+
+// `ThreadPoolBuilder.scala:51-52`
+#[test]
+fn a_scaled_size_lies_between_its_bounds() {
+  assert_eq!(scaled(3, 0.0, 10), 3);
+  assert_eq!(scaled(1, 1_000_000.0, 10), 10);
+  assert_eq!(scaled(10, 1.0, 4), 4);
+}
+
+#[test]
+fn a_pinned_executor_does_not_use_the_threads_of_the_runtime() {
+  let runtime = runtime(1);
+  let factory = TokioDispatcherExecutorFactory::new(runtime.handle());
+  let (hold, held) = channel::<()>();
+  drop(runtime.spawn(async move { held.recv().ok() }));
+  let (sender, received) = channel();
+  let executor = factory.create_pinned("pinned");
+  let task = Runnable::new(move || {
+    sender.send(thread::current().name().map(str::to_owned)).ok();
+  });
+  executor.execute(task).expect("the executor takes the task");
+  assert_eq!(received.recv_timeout(dilated(WAIT)), Ok(Some("pinned-1".to_owned())));
+  drop(hold);
+}

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Makes the Tokio executor of each dispatcher that asks.
+
+use core::num::{NonZeroU32, NonZeroUsize};
+use std::thread;
+
+use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
+use tokio::runtime::Handle;
+
+use super::tokio_dispatcher_executor::TokioDispatcherExecutor;
+
+#[cfg(test)]
+#[path = "tokio_dispatcher_executor_factory_test.rs"]
+mod tests;
+
+const DEFAULT_RUNS_PER_YIELD: NonZeroU32 = NonZeroU32::new(32).expect("32 is not zero");
+
+/// Makes executors that run mailboxes on a Tokio runtime without a Tokio task
+/// for each run.
+///
+/// Every executor has a fixed number of long-lived tasks, its workers, which
+/// share one queue. The factory plays the part of Pekko's
+/// `ExecutorServiceConfigurator` (`AbstractDispatcher.scala:389-394`).
+///
+/// - An executor has as many workers as the runtime has worker threads, unless
+///   [`with_workers`](Self::with_workers) says otherwise. The settings of a
+///   dispatcher can lower that number.
+/// - A worker lets the other tasks of the runtime go first after 32 runs of
+///   mailboxes. [`with_runs_per_yield`](Self::with_runs_per_yield) changes that.
+///   How many messages one run handles is the `throughput` of the dispatcher.
+/// - A pinned dispatcher gets a thread of its own, as in Pekko
+///   (`PinnedDispatcher.scala:39-41`). Its actor can use the runtime, and does
+///   not take a worker thread away from it.
+///
+/// An actor that blocks takes a worker thread of the runtime with it. The other
+/// workers go on while the runtime has a free thread for them. When the runtime
+/// ends, its executors drop the tasks that wait and refuse new ones.
+#[derive(Clone, Debug)]
+pub struct TokioDispatcherExecutorFactory {
+  handle: Handle,
+  workers: NonZeroUsize,
+  runs_per_yield: NonZeroU32,
+}
+
+impl TokioDispatcherExecutorFactory {
+  /// A factory of executors on the runtime named by `handle`.
+  #[must_use]
+  pub fn new(handle: &Handle) -> Self {
+    Self {
+      handle: handle.clone(),
+      workers: NonZeroUsize::new(handle.metrics().num_workers()).unwrap_or(NonZeroUsize::MIN),
+      runs_per_yield: DEFAULT_RUNS_PER_YIELD,
+    }
+  }
+
+  /// Gives each executor `workers` workers.
+  #[must_use]
+  pub const fn with_workers(mut self, workers: NonZeroUsize) -> Self {
+    self.workers = workers;
+    self
+  }
+
+  /// Lets a worker run up to `runs` mailboxes before the other tasks of the
+  /// runtime go first. A smaller number is fairer to them, and a larger one makes
+  /// the actors faster.
+  #[must_use]
+  pub const fn with_runs_per_yield(mut self, runs: NonZeroU32) -> Self {
+    self.runs_per_yield = runs;
+    self
+  }
+
+  /// The threads that `settings` ask for, but no more than this factory's
+  /// workers.
+  fn workers_for(&self, settings: &ExecutorSettings) -> NonZeroUsize {
+    settings
+      .resolve_parallelism(scaled)
+      .or_else(|| {
+        let size = settings.resolve_core_pool_size(scaled)?;
+        assert!(size > 0, "a pool of Tokio workers cannot have a size of 0");
+        NonZeroUsize::new(size)
+      })
+      .map_or(self.workers, |asked| asked.min(self.workers))
+  }
+}
+
+impl DispatcherExecutorFactory for TokioDispatcherExecutorFactory {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(TokioDispatcherExecutor::on_tasks(&self.handle, self.workers, self.runs_per_yield))
+  }
+
+  /// # Panics
+  ///
+  /// Panics when `settings` ask for a pool of 0 threads, which Pekko's executor
+  /// refuses too when it is made.
+  fn create_with_settings(&self, _name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    Box::new(TokioDispatcherExecutor::on_tasks(&self.handle, self.workers_for(settings), self.runs_per_yield))
+  }
+
+  /// # Panics
+  ///
+  /// Panics when `name` contains a NUL byte, which a thread's name cannot hold.
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(TokioDispatcherExecutor::on_thread(&self.handle, name, self.runs_per_yield))
+  }
+}
+
+/// `ThreadPoolConfig.scaledPoolSize` (`ThreadPoolBuilder.scala`). A float that
+/// does not fit saturates, as Scala's `toInt` does.
+fn scaled(floor: usize, multiplier: f64, ceiling: usize) -> usize {
+  let processors = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+  ((processors as f64 * multiplier).ceil() as usize).max(floor).min(ceiling)
+}

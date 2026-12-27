@@ -30,6 +30,7 @@
 #![deny(missing_docs, clippy::missing_safety_doc, clippy::missing_errors_doc, clippy::missing_panics_doc)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
+pub mod dispatcher;
 #[cfg(test)]
 mod tests;
 mod tokio_channel;

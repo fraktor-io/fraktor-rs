@@ -20,6 +20,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "tokio_dispatcher_allocation_test"
+path = "tests/tokio_dispatcher_allocation_test.rs"
+
+[[test]]
 name = "tokio_tick_driver_mbt_test"
 path = "tests/tokio_tick_driver_mbt_test.rs"
 
