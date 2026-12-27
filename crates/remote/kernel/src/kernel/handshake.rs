@@ -25,6 +25,7 @@ mod handshake_outlet;
 mod handshake_reply;
 mod handshake_settings;
 mod handshake_transport_settings;
+mod last_used;
 mod outbound_item;
 mod refused_origin;
 

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Interpreters for one outbound lane and the two inbound paths.
+//! Interpreters for the outbound lanes and the two inbound paths of one peer.
 
 use crate::support::TestNode;
 use fraktor_actor_kernel::kernel::{
@@ -86,8 +86,8 @@ impl Probe {
   pub fn seen(&self) -> Seen {
     self.0.lock().unwrap().clone()
   }
-  pub fn peer(&self, state: AssociationState) -> HandshakePeer {
-    HandshakePeer::new(local(), remote().address().clone(), state, Arc::new(self.clone()))
+  pub fn peer(&self, state: AssociationState, clock: SharedClock) -> HandshakePeer {
+    HandshakePeer::new(local(), remote().address().clone(), state, Arc::new(self.clone()), clock)
   }
 }
 
@@ -190,13 +190,20 @@ fn stage(blueprint: impl FlowStage, id: usize, timers: &StageTimerRegistry) -> S
   blueprint.create_logic_and_materialized_value(id - 1, id, &cx).unwrap().0
 }
 
+/// The control lane, the only one that probes an idle peer.
 pub fn outbound(probe: &Probe, peer: HandshakePeer, timers: &StageTimerRegistry, unit: Duration) -> GraphInterpreter {
-  let settings = HandshakeSettings {
-    timeout: unit * 5,
-    retry_interval: unit,
-    inject_interval: unit * 2,
-    liveness_probe_interval: Some(unit * 3),
-  };
+  lane(probe, peer, timers, unit, Some(unit * 3))
+}
+
+fn lane(
+  probe: &Probe,
+  peer: HandshakePeer,
+  timers: &StageTimerRegistry,
+  unit: Duration,
+  liveness_probe_interval: Option<Duration>,
+) -> GraphInterpreter {
+  let settings =
+    HandshakeSettings { timeout: unit * 5, retry_interval: unit, inject_interval: unit * 2, liveness_probe_interval };
   graph(probe, vec![stage(OutboundHandshakeStage::<u32>::new(peer, settings), 1, timers)], true)
 }
 
@@ -231,6 +238,10 @@ pub struct Streams {
   pub timers: StageTimerRegistry,
   pub control_timers: StageTimerRegistry,
   pub ordinary_timers: StageTimerRegistry,
+  /// What the ordinary outbound lane shows. It shares the peer with the control lane `out`.
+  pub ordinary_probe: Probe,
+  pub ordinary_out: GraphInterpreter,
+  ordinary_out_timers: StageTimerRegistry,
   control: GraphInterpreter,
   ordinary: GraphInterpreter,
   time: Arc<Time>,
@@ -241,17 +252,35 @@ pub struct Streams {
 impl Streams {
   pub fn new(state: AssociationState) -> Self {
     let probe = Probe::default();
-    let peer = probe.peer(state);
     let time = Arc::<Time>::default();
-    let registry = || StageTimerRegistry::new(SharedClock::new(time.clone()));
+    let clock = SharedClock::new(time.clone());
+    let peer = probe.peer(state, clock.clone());
+    let registry = || StageTimerRegistry::new(clock.clone());
     let (timers, control_timers, ordinary_timers) = (registry(), registry(), registry());
     let out = outbound(&probe, peer.clone(), &timers, UNIT);
+    let (ordinary_probe, ordinary_out_timers) = (Probe::default(), registry());
+    let ordinary_out = lane(&ordinary_probe, peer.clone(), &ordinary_out_timers, UNIT, None);
     let control = inbound(&probe, &peer, &control_timers, true);
     let ordinary = inbound(&probe, &peer, &ordinary_timers, false);
     let mut node = TestNode::driven("handshake");
     let actor = probe.clone();
     let sender = node.system.actor_of(Props::new(move || actor.clone()));
-    Self { probe, peer, out, timers, control_timers, ordinary_timers, control, ordinary, time, sender, node }
+    Self {
+      probe,
+      peer,
+      out,
+      timers,
+      control_timers,
+      ordinary_timers,
+      ordinary_probe,
+      ordinary_out,
+      ordinary_out_timers,
+      control,
+      ordinary,
+      time,
+      sender,
+      node,
+    }
   }
   pub fn start(&mut self) {
     self.out.init();
@@ -279,6 +308,14 @@ impl Streams {
     self.out.invoke_stage_callback(0, |cx| cx.push(OUT, value).map_err(StreamError::from_protocol));
     self.out.execute(100);
   }
+  pub fn start_ordinary(&mut self) {
+    self.ordinary_out.init();
+    self.ordinary_out.execute(100);
+  }
+  pub fn ordinary_data(&mut self, value: u32) {
+    self.ordinary_out.invoke_stage_callback(0, |cx| cx.push(OUT, value).map_err(StreamError::from_protocol));
+    self.ordinary_out.execute(100);
+  }
   pub fn end_control(&mut self) {
     self.control.invoke_stage_callback(0, |cx| {
       cx.complete(OUT);
@@ -290,6 +327,7 @@ impl Streams {
   pub fn tick(&mut self, seconds: u64) {
     self.time.0.fetch_add(seconds, Ordering::Relaxed);
     self.timers.fire_due(&mut self.out, 100);
+    self.ordinary_out_timers.fire_due(&mut self.ordinary_out, 100);
     self.control_timers.fire_due(&mut self.control, 100);
     self.ordinary_timers.fire_due(&mut self.ordinary, 100);
   }
@@ -297,6 +335,7 @@ impl Streams {
 impl Drop for Streams {
   fn drop(&mut self) {
     self.out.finish();
+    self.ordinary_out.finish();
     self.control.finish();
     self.ordinary.finish();
     self.node.system.terminate();

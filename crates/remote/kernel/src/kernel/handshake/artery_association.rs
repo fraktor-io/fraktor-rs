@@ -151,6 +151,8 @@ where
       clock,
     };
     association.schedule_inbound_timers();
+    // Another lane may already use the association; `preStart` does not count as a use.
+    association.state.touch_if_unused(association.clock.now_nanos());
     association.start_lane();
     Ok(association)
   }
@@ -293,25 +295,30 @@ where
   #[must_use]
   pub fn complete_handshake(&mut self) -> Option<HandshakeReply> {
     let message = self.deferred.take()?;
-    let lane_running = self.phase.is_running();
     let (from, request) = match &message {
       | HandshakeMessage::Request(request) => (request.from(), true),
       | HandshakeMessage::Response(response) => (response.from(), false),
     };
     let renews = self.state.is_replaced_by(from.uid());
-    self.register_peer(from.uid());
-    self.in_callback = lane_running;
+    self.publish_peer(from.uid());
     if renews {
       self.state.touch(self.clock.now_nanos());
     }
-    if lane_running {
+    request.then(|| HandshakeReply::new(HandshakeRsp::new(self.local.clone())))
+  }
+
+  /// Registers `uid` and, while the lane runs, enters its `uniqueRemoteAddress` callback. The callback
+  /// itself records no use: the inbound stage did so on receipt (`Handshake.scala:95-101,255-259`).
+  pub(crate) fn publish_peer(&mut self, uid: u64) {
+    self.register_peer(uid);
+    self.in_callback = self.phase.is_running();
+    if self.in_callback {
       let next = self.phase.on_peer_known();
       if next != self.phase {
         self.phase = next;
         self.cancel_handshake_timers();
       }
     }
-    request.then(|| HandshakeReply::new(HandshakeRsp::new(self.local.clone())))
   }
 
   /// The lane's callback returned. A waiting first pull can now send the initial request.
@@ -583,7 +590,6 @@ where
   }
 
   fn start_lane(&mut self) {
-    self.state.touch(self.clock.now_nanos());
     self.timers.schedule_once(TimerKey::HandshakeTimeout, self.settings.timeout);
     if let Some(interval) = self.settings.liveness_probe_interval {
       self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
@@ -599,6 +605,7 @@ where
     self.in_callback = false;
     self.deferred_deadline = false;
     self.input_after_probe = false;
+    self.state.touch(self.clock.now_nanos());
     self.start_lane();
   }
 

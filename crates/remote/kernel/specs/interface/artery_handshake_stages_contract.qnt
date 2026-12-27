@@ -6,6 +6,8 @@
 // Time advances to the indicated timer. Counts are per transition except for
 // requests, which include the initial request and retries at one-second intervals.
 // The timeout is five seconds. No retry is sent at the deadline.
+// Phase and requests are those of the control lane, which probes after three idle seconds. An ordinary
+// lane of the same association can use it in between.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1184-1205, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:150-219, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:81-221, remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:247-335, remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-84, remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:918-969
@@ -16,7 +18,7 @@ module artery_handshake_stages_contract {
   type Phase = Start | Waiting | Active | TimedOut
 
   // fraktor-added: observations on an inbound lane and its reply channel.
-  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery
+  type Event = Idle | Unknown | Accepted | Refused | Flush | ControlFlush | OrdinaryHint | ControlHint | Draining | Expired | Missing | Silent | Replied | Injected | Probed | Restarted | RetiredRestarted | LateFrame | LiveDelivery | OrdinaryUsed | ProbeSkipped
 
   // fraktor-added: delivery, replies and scheduled work observed for one peer.
   type State = {
@@ -137,6 +139,28 @@ module artery_handshake_stages_contract {
     state' = { ...state, event: Probed, requests: state.requests + 1 },
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:167-173
+  // An ordinary lane injects a request at two seconds and renews the timestamp of the association.
+  // Without a retry before it, the next probe of the control lane is due one second later.
+  action ordinaryUse: bool = all {
+    state.phase == Active and state.event == Idle and state.requests == 1,
+    state' = { ...state, event: OrdinaryUsed },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:175-190
+  // The probe is due, but another lane used the association one second ago.
+  action skipProbe: bool = all {
+    state.event == OrdinaryUsed,
+    state' = { ...state, event: ProbeSkipped },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Handshake.scala:175-190
+  // Three seconds later no lane has used the association for the whole interval.
+  action probeAfterUse: bool = all {
+    state.event == ProbeSkipped,
+    state' = { ...state, event: Probed, requests: state.requests + 1 },
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-330
   action restartPeer: bool = {
     nondet retireFirst = Set(true, false).oneOf()
@@ -189,6 +213,9 @@ module artery_handshake_stages_contract {
     missing,
     inject,
     probe,
+    ordinaryUse,
+    skipProbe,
+    probeAfterUse,
     idle,
   }
 
@@ -200,6 +227,15 @@ module artery_handshake_stages_contract {
 
   // fraktor-added: follow the same two incarnations up to the delivery under test.
   action mutantStepStale: bool = any { unknown, request, restartPeer, lateHandshake, mutantDropLive }
+
+  // fraktor-added: the control lane reads a timestamp of its own and misses the use by the ordinary lane.
+  action mutantLaneLocalUse: bool = all {
+    state.event == OrdinaryUsed,
+    state' = { ...state, event: ProbeSkipped, requests: state.requests + 1 },
+  }
+
+  // fraktor-added: reach the probe that is due after the ordinary lane used the association.
+  action mutantStepLaneLocalUse: bool = any { pull, complete, ordinaryUse, mutantLaneLocalUse }
 
   // fraktor-added: negative control for Unknown.
   action mutantUnknown: bool = all {
@@ -239,6 +275,7 @@ module artery_handshake_stages_contract {
     state.harmless == (state.event == Expired),
     (state.event == Refused or state.event == Flush or state.event == ControlFlush) implies state.replies == 1,
     state.phase == Waiting implies (state.requests >= 1 and state.requests <= 2),
+    (state.event == OrdinaryUsed or state.event == ProbeSkipped) implies state.requests == 1,
   }
 
   // fraktor-added: check payload delivery across a delayed handshake.
@@ -260,6 +297,15 @@ module artery_handshake_stages_contract {
   // fraktor-added: exercise probe.
   run probeTest = init.then(pull).then(complete).then(probe)
     .expect(state.requests == 2 and invariant)
+
+  // fraktor-added: a use by the ordinary lane defers the probe of the control lane.
+  run sharedUseTest = init.then(pull).then(complete).then(ordinaryUse).then(skipProbe)
+    .expect(state.requests == 1 and invariant).then(probeAfterUse)
+    .expect(state.requests == 2 and invariant)
+
+  // fraktor-added: detect a timestamp that belongs to one lane.
+  run laneLocalUseTest = init.then(pull).then(complete).then(ordinaryUse).then(mutantLaneLocalUse)
+    .expect(not(invariant))
 
   // fraktor-added: exercise gate.
   run gateTest = init.then(unknown).then(request).then(deliver)

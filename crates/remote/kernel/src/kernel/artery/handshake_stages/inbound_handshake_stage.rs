@@ -75,7 +75,7 @@ impl InHandler for InboundHandshakeStage {
     match decide_inbound_gate(self.peer.known(env.origin_uid), handshake.is_some(), false, self.control) {
       | InboundGateAction::CompleteHandshake => {
         if let Some(message) = handshake {
-          self.peer.complete(message, self.control);
+          self.peer.complete(&message, self.control);
         }
       },
       | InboundGateAction::Forward => return cx.push(OUT, env).map_err(StreamError::from_protocol),
