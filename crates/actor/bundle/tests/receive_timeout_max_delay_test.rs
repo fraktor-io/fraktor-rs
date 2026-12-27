@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::any::type_name;
 use core::time::Duration;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -29,6 +30,7 @@ use fraktor_actor_kernel::kernel::actor::fsm::FSM_TIMER_MAX_DELAY;
 use fraktor_actor_kernel::kernel::actor::logging::{Error as LogError, LogEvent};
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
@@ -320,7 +322,9 @@ fn receive_timeout_over_limit_in_receive_publishes_error_and_keeps_actor_and_sys
 
   let errors = world.errors();
   assert!(
-    errors.iter().any(|(_, message)| message == EXPECTED_OVER_MSG),
+    errors
+      .iter()
+      .any(|(cause, message)| cause.as_deref() == Some(type_name::<ScheduleError>()) && message == EXPECTED_OVER_MSG),
     "expected EventStream Error with checkMaxDelay message, got {errors:?}"
   );
 

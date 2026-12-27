@@ -66,6 +66,7 @@ use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::ImplicitSender;
 
 use core::any;
+use fraktor_actor_kernel::kernel::actor::error::ActorSpawnError;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -586,12 +587,12 @@ fn be_able_to_create_a_similar_kid_in_the_fault_handling_strategy() {
   // failed", occurrences = 1).intercept { system.stop(parent) }`
   //
   // Stopping the parent stops its children, so the hook runs once more, now
-  // that the parent is shutting down. Pekko wraps the refused child creation as
-  // `IllegalStateException("handleChildTerminated failed")` and logs it once.
+  // that the parent is shutting down. Pekko logs the refusal of the child, which is
+  // the `IllegalStateException` of `Children.scala:313-314`, once with the text
+  // "handleChildTerminated failed". The refusal here is an `ActorSpawnError`.
   // `intercept` lends the system to the body, so the body stops the parent
   // through the non-owning handle of the same system.
-  let filter =
-    EventFilter::typed("IllegalStateException").with_message("handleChildTerminated failed").with_occurrences(1);
+  let filter = EventFilter::of::<ActorSpawnError>().with_message("handleChildTerminated failed").with_occurrences(1);
   let downgraded = case.fraktor_spec.system().downgrade();
   let system = case.fraktor_spec.system_mut();
   let target = parent.clone();

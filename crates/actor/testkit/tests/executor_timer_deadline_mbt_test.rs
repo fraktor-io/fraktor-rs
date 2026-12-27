@@ -54,7 +54,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::{configuration::SchedulerSettings, ActorSystem},
     fsm::{Fsm, FsmState, FsmView},
-    logging::{Error as LogError, LogEvent},
+    logging::Error as LogError,
     receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting},
     scheduler::{Cancellable, FnSchedulerTask, ScheduleError},
     setup::{ActorSystemSetup, ClockSetup},
@@ -312,8 +312,7 @@ impl World {
     let receive_rejected = Arc::new(AtomicU64::new(0));
     let rejected = Arc::clone(&receive_rejected);
     let listener = system.function_ref("reservation-errors", move |_: Option<&ActorRef>, message: Message| {
-      if message.downcast_ref::<LogError>().is_some_and(|error| error.cause_name() == Some("IllegalArgumentException"))
-      {
+      if message.downcast_ref::<LogError>().is_some_and(|error| error.is_cause::<ScheduleError>()) {
         rejected.fetch_add(1, Ordering::SeqCst);
       }
     });

@@ -23,12 +23,12 @@ mod actor_initialization_error;
 mod actor_killed_error;
 mod actor_spawn_error;
 mod configuration_error;
-mod illegal_argument_exception;
 mod illegal_state_exception;
 mod invalid_actor_name_error;
 mod invalid_message_error;
 mod stash_overflow_error;
 mod unsupported_operation_error;
+mod watch_message_mismatch_error;
 
 #[cfg(test)]
 #[path = "error_test.rs"]
@@ -39,9 +39,9 @@ pub use actor_initialization_error::ActorInitializationError;
 pub use actor_killed_error::ActorKilledError;
 pub use actor_spawn_error::ActorSpawnError;
 pub use configuration_error::ConfigurationError;
-pub use illegal_argument_exception::IllegalArgumentException;
 pub use illegal_state_exception::IllegalStateException;
 pub use invalid_actor_name_error::InvalidActorNameError;
 pub use invalid_message_error::InvalidMessageError;
 pub use stash_overflow_error::StashOverflowError;
 pub use unsupported_operation_error::UnsupportedOperationError;
+pub use watch_message_mismatch_error::WatchMessageMismatchError;

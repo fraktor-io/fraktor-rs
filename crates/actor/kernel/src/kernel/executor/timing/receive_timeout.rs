@@ -23,7 +23,11 @@
 //! Receive-timeout indexing, scheduling, cancellation, and firing for
 //! [`SharedTables`].
 
-use alloc::{boxed::Box, collections::BTreeMap, string::String};
+use alloc::{
+  boxed::Box,
+  collections::BTreeMap,
+  string::{String, ToString},
+};
 use core::{any::TypeId, mem, time::Duration};
 
 use fraktor_actor_port::supervision::RunOutcome;
@@ -38,9 +42,11 @@ use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::scheduler::Scheduler;
 use crate::kernel::actor::scheduler::SchedulerTask;
 use crate::kernel::actor::scheduler::TaskExecutor;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::timer::NotInfluenceReceiveTimeoutTimerMsg;
 use crate::kernel::actor::Identify;
-use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables, ILLEGAL_ARGUMENT_CAUSE};
+use crate::kernel::executor::executor_value::{ActorKey, ExecutorState, SharedTables};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -283,7 +289,7 @@ impl SharedTables {
   }
 
   /// Runs `checkReceiveTimeoutIfNeeded` after one handling of `key`'s actor.
-  fn receive_timeout_after(&self, key: ActorKey, influences: bool, before: u32) -> Result<(), String> {
+  fn receive_timeout_after(&self, key: ActorKey, influences: bool, before: u32) -> Result<(), ScheduleError> {
     let (present, changed) = self.inner.with(|s| {
       let changed = s.receive_timeouts.get(&key).map_or(0, |(state, _, _)| state.version()) != before;
       (s.receive_timeouts.contains_key(&key), changed)
@@ -300,14 +306,14 @@ impl SharedTables {
   /// schedule, so no table is read for it.
   pub(in super::super) fn start_receive_timeout(&self, cell: &ActorCell) -> Result<(), String> {
     if cell.activity().receive_timeout_set() {
-      self.check_receive_timeout(cell.key(), true)
+      self.check_receive_timeout(cell.key(), true).map_err(|rejection| rejection.to_string())
     } else {
       Ok(())
     }
   }
 
   /// Runs `checkReceiveTimeout` for `key`'s actor.
-  fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), String> {
+  fn check_receive_timeout(&self, key: ActorKey, reschedule: bool) -> Result<(), ScheduleError> {
     if let Some(scheduler) = &self.custom_scheduler {
       return self.check_receive_timeout_with_custom_scheduler(key, reschedule, scheduler);
     }
@@ -355,15 +361,15 @@ impl SharedTables {
             | _ => Duration::ZERO,
           };
           if let Err(message) = check_max_delay(tick_duration, timeout) {
-            rejection = Some(message);
+            rejection = Some(ScheduleError::DelayTooLong(message));
           } else {
             scheduled_timeout = Some(timeout);
           }
         }
       }
-      if let Some(message) = rejection {
+      if let Some(rejection) = rejection {
         s.sync_receive_timeout_index(key);
-        return Err(message);
+        return Err(rejection);
       }
       let deadline = scheduled_timeout.and_then(|timeout| {
         let origin = self.scheduler.wheel_origin_nanos(now);
@@ -383,11 +389,14 @@ impl SharedTables {
 
   /// Reports a receive timeout the scheduler rejected after `cell` handled
   /// a message.
-  pub(in super::super) fn report_receive_timeout_rejection(&self, cell: &ActorCell, message: String) {
+  pub(in super::super) fn report_receive_timeout_rejection(&self, cell: &ActorCell, rejection: ScheduleError) {
     if self.has_failure_catcher() {
-      self.publish_child_failure(&cell.self_ref(), ILLEGAL_ARGUMENT_CAUSE, Some(&message), None);
+      let error = ActorError::from(rejection);
+      let (cause_name, message) = (error.cause_type(), error.to_string());
+      let cause = ErrorCause::from_actor_error(error);
+      self.publish_child_failure(&cell.self_ref(), cause_name, Some(&message), Some(cause));
     } else {
-      panic!("{message}");
+      panic!("{rejection}");
     }
   }
 
@@ -416,7 +425,7 @@ impl SharedTables {
     key: ActorKey,
     reschedule: bool,
     scheduler: &Arc<dyn Scheduler>,
-  ) -> Result<(), String> {
+  ) -> Result<(), ScheduleError> {
     let (old, plan) = self.inner.with(|s| {
       let Some((state, weak_target, _)) = s.receive_timeouts.get_mut(&key) else {
         return (s.receive_timeout_tasks.remove(&key), None);
@@ -493,7 +502,7 @@ impl SharedTables {
         });
         drop(removed);
         match error {
-          | ScheduleError::DelayTooLong(message) | ScheduleError::InvalidPeriod(message) => Err(message),
+          | ScheduleError::DelayTooLong(_) | ScheduleError::InvalidPeriod(_) => Err(error),
           | ScheduleError::SchedulerShutDown(_) => Ok(()),
         }
       },

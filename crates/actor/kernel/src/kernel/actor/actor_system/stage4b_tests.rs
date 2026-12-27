@@ -1039,9 +1039,9 @@ fn an_actor_whose_post_restart_fails_stops_before_deciding_a_kept_failed() {
 
 #[test]
 fn a_child_terminated_hook_failure_publishes_twice_with_the_two_causes() {
-  // Design 11.13.3, the two-publish table: the first publish names
-  // `IllegalStateException("handleChildTerminated failed")`, the second the
-  // original failure. Stage 4a publishes only the first.
+  // Design 11.13.3, the two-publish table: the first publish has the
+  // text "handleChildTerminated failed", the second the text of the original
+  // failure. Both name what the hook threw (`dungeon/FaultHandling.scala:335-339`). Stage 4a publishes only the first.
   let events: RecordedEvents = Arc::new(Mutex::new(Vec::<RecordedEvent>::new()));
   let log = new_log();
   let mut system = with_catcher("Stage4bHookPublishesTwice");
@@ -1063,7 +1063,7 @@ fn a_child_terminated_hook_failure_publishes_twice_with_the_two_causes() {
     published
       .iter()
       .filter(|(cause, message): &&(Option<&'static str>, Option<String>)| {
-        cause == &Some("IllegalStateException") && message.as_deref() == Some("handleChildTerminated failed")
+        cause == &Some("&str") && message.as_deref() == Some("handleChildTerminated failed")
       })
       .count(),
     1,
@@ -1094,5 +1094,5 @@ impl EventSink for RecordingSink {
 
 // The cause names the events of this file can carry, as `&'static str` so the
 // recording sink can keep them past the publish call.
-const KNOWN_CAUSES: [&str; 5] =
-  ["IllegalStateException", "&str", "ActorInitializationException", "ActorKilledException", "alloc::string::String"];
+const KNOWN_CAUSES: [&str; 4] =
+  ["&str", "ActorInitializationException", "ActorKilledException", "alloc::string::String"];

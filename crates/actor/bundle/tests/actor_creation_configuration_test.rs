@@ -698,8 +698,7 @@ fn context_actor_of_configuration_rejection_does_not_report_a_failed_termination
   let parent = system.actor_of(parent_props(strategy));
   let child = in_context(system, &parent, |context| context.actor_of(Props::empty(), "child")).unwrap();
   let weak = system.downgrade();
-  let filter =
-    EventFilter::typed("IllegalStateException").with_message("handleChildTerminated failed").with_occurrences(0);
+  let filter = EventFilter::error().with_message("handleChildTerminated failed").with_occurrences(0);
   EventFilter::intercept(&filter, system, move || {
     weak.stop(&child);
     weak.run_until_idle();
@@ -722,8 +721,7 @@ fn context_actor_of_reports_an_invalid_name_then_termination_then_configuration(
   let parent = system.actor_of(parent_props(strategy));
   in_context(system, &parent, |context| context.actor_of(Props::empty(), "child")).unwrap();
   let weak = system.downgrade();
-  let filter =
-    EventFilter::typed("IllegalStateException").with_message("handleChildTerminated failed").with_occurrences(1);
+  let filter = EventFilter::of::<ActorSpawnError>().with_message("handleChildTerminated failed").with_occurrences(1);
   EventFilter::intercept(&filter, system, move || {
     weak.stop(&parent);
     weak.run_until_idle();
@@ -1170,8 +1168,7 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
   let parent = system.actor_of(parent_props(strategy));
   in_context(system, &parent, |context| context.actor_of(Props::empty(), "child")).unwrap();
   let weak = system.downgrade();
-  let filter =
-    EventFilter::typed("IllegalStateException").with_message("handleChildTerminated failed").with_occurrences(1);
+  let filter = EventFilter::of::<ActorSpawnError>().with_message("handleChildTerminated failed").with_occurrences(1);
   EventFilter::intercept(&filter, system, move || {
     weak.stop(&parent);
     weak.run_until_idle();

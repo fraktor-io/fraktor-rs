@@ -33,11 +33,11 @@ use crate::kernel::tests::ChannelBoundary;
 fn an_initialization_failure_names_its_actor_and_leads_to_its_cause() {
   let system = ActorSystem::new("InitializationFailure", Arc::new(ChannelBoundary::new()));
   let actor = system.dead_letters();
-  let cause = ActorError::from(IllegalStateException::terminating());
+  let cause = ActorError::from(ActorSpawnError::Terminating);
   let error = ActorInitializationError::from_parts(Some(actor.clone()), String::from("test"), Some(cause.clone()));
   assert_eq!(error.to_string(), std::format!("{}: test", actor.path()));
   assert_eq!((error.actor(), error.cause()), (Some(&actor), Some(&cause)));
-  assert!(error.source().expect("the cause is an error").is::<IllegalStateException>());
+  assert!(error.source().expect("the cause is an error").is::<ActorSpawnError>());
 
   let plain = ActorInitializationError::new(String::from("test"));
   assert_eq!((plain.to_string().as_str(), plain.actor(), plain.cause()), ("test", None, None));
