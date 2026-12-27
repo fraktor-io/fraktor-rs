@@ -28,6 +28,7 @@ mod plugin_lookup_error;
 mod plugin_settings;
 mod runtime_plugin_config;
 mod slice_range_error;
+pub(crate) mod termination_drain;
 
 pub use persistence_dispatchers::PersistenceDispatchers;
 pub use persistence_extension::PersistenceExtension;

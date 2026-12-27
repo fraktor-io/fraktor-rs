@@ -2255,6 +2255,7 @@
       "persistence-tokio-executor"
     ],
     "pbt": [
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#actor_system_termination_drains_open_owned_tokio_write",
       "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#closed_owner_refuses_late_plugin_factories",
       "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#owned_ports_reject_calls_after_shutdown",
       "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#owned_write_survives_application_and_owner_shutdown"
@@ -2273,6 +2274,7 @@
   "persistence-bundle": {
     "pbt": [
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#file_persistence_setup_persists_replays_and_snapshots_across_restart",
+      "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_owned_bundle_plugins_persist_and_drain_on_system_termination",
       "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_plugin_builders_wire_into_persistence_setup"
     ],
     "scope": "Verify PersistenceBundle wires FileJournal, LocalSnapshotStore, and Tokio-backed plugins into PersistenceSetup for actor-based persistence."
@@ -2523,6 +2525,28 @@
       "crates/persistence/kernel/tests/persistence_kernel_test.rs#gat_dispatch_and_plugin_registry_resolution_work"
     ],
     "scope": "Plugin identifier validation, absent default ids, and the lookup of a journal or snapshot store by its id or by the default id; each storage lookup has separate replay coverage."
+  },
+  "persistence-plugin-termination": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#plugin_drain_initial",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#plugin_accept_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#never_drains_with_open_calls",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#reply_done_iff_zero_inflight_when_draining",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#no_underflow"
+    ],
+    "mbt": [
+      "persistence-plugin-termination"
+    ],
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#actor_system_termination_waits_for_accepted_journal_write_and_snapshot_save",
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#panicking_store_does_not_strand_the_hook",
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#stopping_the_plugin_cannot_release_its_open_call",
+      "crates/persistence/kernel/tests/persistence_plugins_test.rs#termination_does_not_start_unused_plugins"
+    ],
+    "quint": [
+      "crates/persistence/kernel/specs/interface/persistence_plugin_termination_contract.qnt#invariant"
+    ],
+    "scope": "Plugin actors start calls in mailbox order. The system waits for accepted work across plugin stops, reverse completions and failed calls. Admission closes at the drain marker and the final completion releases the hook once."
   },
   "persistence-plugins": {
     "mbt": [

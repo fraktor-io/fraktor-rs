@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use fraktor_persistence_adaptor_std::storage::{FileJournal, LocalSnapshotStore};
 #[cfg(feature = "tokio")]
-use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioSnapshotStore};
+use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioPluginExecutor, TokioSnapshotStore};
 use fraktor_persistence_kernel::extension::{PersistenceSetup, PluginSettings};
 #[cfg(feature = "tokio")]
 use fraktor_persistence_port::{journal::JournalPort, snapshot::SnapshotStorePort};
@@ -77,5 +77,29 @@ impl PersistenceBundle {
     create: impl Fn() -> S + Send + Sync + 'static,
   ) -> PluginSettings {
     TokioSnapshotStore::plugin_settings(handle, create)
+  }
+
+  /// Runs journal calls on the dedicated Tokio workers owned by `executor`.
+  /// Keep the owner until actor system termination to allow final user writes.
+  /// Shutdown waits for accepted calls before stopping the plugin dispatcher.
+  #[cfg(feature = "tokio")]
+  #[must_use]
+  pub fn tokio_owned_journal_plugin<J: JournalPort>(
+    executor: &TokioPluginExecutor,
+    create: impl Fn() -> J + Send + Sync + 'static,
+  ) -> PluginSettings {
+    TokioJournal::owned_plugin_settings(executor, create)
+  }
+
+  /// Runs snapshot calls on the dedicated Tokio workers owned by `executor`.
+  /// The owner may be shared with journals. Close it after system termination
+  /// so that snapshots submitted during user shutdown can still start.
+  #[cfg(feature = "tokio")]
+  #[must_use]
+  pub fn tokio_owned_snapshot_store_plugin<S: SnapshotStorePort>(
+    executor: &TokioPluginExecutor,
+    create: impl Fn() -> S + Send + Sync + 'static,
+  ) -> PluginSettings {
+    TokioSnapshotStore::owned_plugin_settings(executor, create)
   }
 }

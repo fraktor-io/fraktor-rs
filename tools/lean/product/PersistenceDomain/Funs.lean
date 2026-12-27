@@ -1074,6 +1074,108 @@ def persistence_mode.PersistenceMode.retains_writes
   | persistence_mode.PersistenceMode.Ephemeral => ok true
   | persistence_mode.PersistenceMode.Deferred => ok false
 
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::{fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState}::new]:
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 31:2-33:3
+    Visibility: public -/
+def plugin_drain.plugin_drain_state.PluginDrainState.new
+  : Result plugin_drain.plugin_drain_state.PluginDrainState := do
+  ok
+    {
+      phase := plugin_drain.plugin_drain_phase.PluginDrainPhase.Running,
+      in_flight := 0#u64
+    }
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::{fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState}::accept]:
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 37:2-43:3
+    Visibility: public -/
+def plugin_drain.plugin_drain_state.PluginDrainState.accept
+  (self : plugin_drain.plugin_drain_state.PluginDrainState) :
+  Result (Bool × plugin_drain.plugin_drain_state.PluginDrainState)
+  := do
+  let (pdp, b) ←
+    match self.phase with
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Running =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Running, true)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining, false)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained, false)
+  if b
+  then
+    if self.in_flight = core.num.U64.MAX
+    then ok (false, { self with phase := pdp })
+    else
+      let i ← self.in_flight + 1#u64
+      ok (true, { phase := pdp, in_flight := i })
+  else ok (false, { self with phase := pdp })
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::{fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState}::notify_if_idle]:
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 61:2-67:3 -/
+def plugin_drain.plugin_drain_state.PluginDrainState.notify_if_idle
+  (self : plugin_drain.plugin_drain_state.PluginDrainState) :
+  Result (plugin_drain.plugin_drain_action.PluginDrainAction ×
+    plugin_drain.plugin_drain_state.PluginDrainState)
+  := do
+  let (pdp, b) ←
+    match self.phase with
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Running =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Running, false)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining, true)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained, false)
+  if b
+  then
+    if self.in_flight = 0#u64
+    then
+      ok (plugin_drain.plugin_drain_action.PluginDrainAction.ReplyDone,
+        {
+          self
+            with
+            phase := plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained
+        })
+    else
+      ok (plugin_drain.plugin_drain_action.PluginDrainAction.Continue,
+        { self with phase := pdp })
+  else
+    ok (plugin_drain.plugin_drain_action.PluginDrainAction.Continue,
+      { self with phase := pdp })
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::{fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState}::finish]:
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 47:2-50:3
+    Visibility: public -/
+def plugin_drain.plugin_drain_state.PluginDrainState.finish
+  (self : plugin_drain.plugin_drain_state.PluginDrainState) :
+  Result (plugin_drain.plugin_drain_action.PluginDrainAction ×
+    plugin_drain.plugin_drain_state.PluginDrainState)
+  := do
+  let i ← lift (core.num.U64.saturating_sub self.in_flight 1#u64)
+  plugin_drain.plugin_drain_state.PluginDrainState.notify_if_idle
+    { self with in_flight := i }
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::{fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState}::request_drain]:
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 54:2-59:3
+    Visibility: public -/
+def plugin_drain.plugin_drain_state.PluginDrainState.request_drain
+  (self : plugin_drain.plugin_drain_state.PluginDrainState) :
+  Result (plugin_drain.plugin_drain_action.PluginDrainAction ×
+    plugin_drain.plugin_drain_state.PluginDrainState)
+  := do
+  let (pdp, b) ←
+    match self.phase with
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Running =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Running, true)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining, false)
+    | plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained =>
+      ok (plugin_drain.plugin_drain_phase.PluginDrainPhase.Drained, false)
+  let pdp1 ←
+    if b
+    then ok plugin_drain.plugin_drain_phase.PluginDrainPhase.Draining
+    else ok pdp
+  plugin_drain.plugin_drain_state.PluginDrainState.notify_if_idle
+    { self with phase := pdp1 }
+
 /-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::EMPTY]
     Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 30:2-30:44
     Visibility: public -/

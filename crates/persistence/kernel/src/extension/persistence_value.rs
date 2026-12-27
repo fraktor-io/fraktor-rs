@@ -36,7 +36,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence_domain::slice::{PersistenceIdHash, SliceRanges, NUMBER_OF_SLICES};
 
 use super::{
-  lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
+  lazy_value::LazyValue,
+  plugin_holder::PluginHolder,
+  plugin_holder_extension_id::PluginHolderExtensionId,
+  termination_drain::{CallDrainTracker, PluginRegistry},
   PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginLookupError, PluginSettings, SliceRangeError,
 };
 use crate::{
@@ -61,6 +64,7 @@ const NO_DEFAULT_SNAPSHOT_STORE: &str = "No default snapshot store configured! T
 pub struct Persistence {
   system: WeakActorSystem,
   setup: PersistenceSetup,
+  drains: PluginRegistry,
   recovery_permitter: ActorRef,
   default_snapshot_store: LazyValue<String>,
   /// Every path that was looked up, in the order of the first lookups.
@@ -162,6 +166,7 @@ impl Persistence {
       system: system.clone(),
       setup,
       recovery_permitter,
+      drains: PluginRegistry::install(system)?,
       default_snapshot_store: LazyValue::new(),
       looked_up: LendCell::new(RefCell::new(Vec::new())),
       log: publisher(system),
@@ -419,6 +424,10 @@ impl Persistence {
       self.log(LogLevel::Debug, "Create plugin: {} {}", &[config_path, factory]);
     })?;
     Ok(actor)
+  }
+
+  pub(crate) fn track_plugin(&self, actor: ActorRef) -> Result<CallDrainTracker, ExtensionError> {
+    self.drains.register(actor)
   }
 
   pub(crate) const fn publishes_plugin_commands(&self) -> bool {

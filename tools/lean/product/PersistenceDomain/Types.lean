@@ -207,6 +207,30 @@ inductive persistence_mode.PersistenceMode where
 | Ephemeral : persistence_mode.PersistenceMode
 | Deferred : persistence_mode.PersistenceMode
 
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_action::PluginDrainAction]
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_action.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive plugin_drain.plugin_drain_action.PluginDrainAction where
+| Continue : plugin_drain.plugin_drain_action.PluginDrainAction
+| ReplyDone : plugin_drain.plugin_drain_action.PluginDrainAction
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_phase::PluginDrainPhase]
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_phase.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive plugin_drain.plugin_drain_phase.PluginDrainPhase where
+| Running : plugin_drain.plugin_drain_phase.PluginDrainPhase
+| Draining : plugin_drain.plugin_drain_phase.PluginDrainPhase
+| Drained : plugin_drain.plugin_drain_phase.PluginDrainPhase
+
+/-- [fraktor_persistence_domain::plugin_drain::plugin_drain_state::PluginDrainState]
+    Source: 'crates/persistence/domain/src/plugin_drain/plugin_drain_state.rs', lines 23:0-26:1
+    Visibility: public -/
+structure plugin_drain.plugin_drain_state.PluginDrainState where
+  phase : plugin_drain.plugin_drain_phase.PluginDrainPhase
+  in_flight : Std.U64
+
 /-- [fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash]
     Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 24:0-26:1
     Visibility: public -/

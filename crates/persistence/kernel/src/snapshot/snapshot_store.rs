@@ -18,6 +18,7 @@
 
 use alloc::{boxed::Box, string::String};
 
+use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
   actor::{
     extension::ExtensionError,
@@ -59,6 +60,7 @@ pub struct SnapshotStore {
   store: Arc<dyn ErasedSnapshotStore>,
   receive_plugin_internal: ReceivePluginInternal,
   serialization: Arc<Serialization>,
+  drain: CallDrainTracker,
   breaker: CircuitBreaker,
   published_commands: Option<EventStream>,
 }
@@ -125,7 +127,8 @@ impl SnapshotStore {
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     let (store, receive_plugin_internal) = create(context)?;
-    Ok(Self { store, receive_plugin_internal, serialization, breaker, published_commands })
+    let drain = persistence.track_plugin(context.self_ref())?;
+    Ok(Self { drain, store, receive_plugin_internal, serialization, breaker, published_commands })
   }
 
   fn load(&self, context: &ActorContext<'_>, request: &LoadSnapshot) {
@@ -135,6 +138,7 @@ impl SnapshotStore {
       persistent_actor.tell(LoadSnapshotResult { snapshot: None, to_sequence_nr: request.to_sequence_nr }, self_ref);
       return;
     }
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher = context.dispatcher();
     let limited = SnapshotSelection {
       max_sequence_nr: request.criteria.max_sequence_nr.min(request.to_sequence_nr),
@@ -151,7 +155,7 @@ impl SnapshotStore {
       }
     };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(dispatcher, call, move |result| match result {
+    complete_on(guard, dispatcher, call, move |result| match result {
       | Ok(snapshot) => persistent_actor.tell(LoadSnapshotResult { snapshot, to_sequence_nr }, self_ref),
       | Err(cause) => persistent_actor.tell(LoadSnapshotFailed { cause }, self_ref),
     });
@@ -160,6 +164,7 @@ impl SnapshotStore {
   fn save(&self, context: &ActorContext<'_>, request: &SaveSnapshot) {
     let persistent_actor = context.sender();
     let self_ref = context.self_ref();
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher = context.dispatcher();
     let timestamp_millis = u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0);
     let original_metadata = request.metadata.clone();
@@ -173,7 +178,7 @@ impl SnapshotStore {
       Ok(())
     };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(dispatcher, call, move |result| match result {
+    complete_on(guard, dispatcher, call, move |result| match result {
       | Ok(()) => self_ref.tell(SaveSnapshotSuccess { metadata: saved_metadata }, persistent_actor),
       | Err(cause) => self_ref.tell(SaveSnapshotFailure { metadata: original_metadata, cause }, persistent_actor),
     });
@@ -182,6 +187,7 @@ impl SnapshotStore {
   fn delete_one(&self, context: &ActorContext<'_>, request: &DeleteSnapshot) {
     let persistent_actor = context.sender();
     let self_ref = context.self_ref();
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher = context.dispatcher();
     let (store, metadata) = (Arc::clone(&self.store), request.metadata.clone());
     let timestamp = (metadata.timestamp_millis != 0).then_some(metadata.timestamp_millis);
@@ -192,7 +198,7 @@ impl SnapshotStore {
     };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
     let (published, command) = (self.published_commands.clone(), request.clone());
-    complete_on(dispatcher, call, move |result| {
+    complete_on(guard, dispatcher, call, move |result| {
       match result {
         | Ok(()) => self_ref.tell(DeleteSnapshotSuccess { metadata }, persistent_actor),
         | Err(cause) => self_ref.tell(DeleteSnapshotFailure { metadata, cause }, persistent_actor),
@@ -206,6 +212,7 @@ impl SnapshotStore {
   fn delete_many(&self, context: &ActorContext<'_>, request: &DeleteSnapshots) {
     let persistent_actor = context.sender();
     let self_ref = context.self_ref();
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher = context.dispatcher();
     let (store, persistence_id, criteria) = (Arc::clone(&self.store), request.persistence_id.clone(), request.criteria);
     let call = async move {
@@ -214,7 +221,7 @@ impl SnapshotStore {
     };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
     let (published, command) = (self.published_commands.clone(), request.clone());
-    complete_on(dispatcher, call, move |result| {
+    complete_on(guard, dispatcher, call, move |result| {
       match result {
         | Ok(()) => self_ref.tell(DeleteSnapshotsSuccess { criteria }, persistent_actor),
         | Err(cause) => self_ref.tell(DeleteSnapshotsFailure { criteria, cause }, persistent_actor),
@@ -226,6 +233,7 @@ impl SnapshotStore {
   }
 
   fn cleanup_failed_save(&self, context: &ActorContext<'_>, metadata: &SnapshotMetadata) {
+    let Some(guard) = self.drain.accept() else { return };
     let dispatcher = context.dispatcher();
     let (store, persistence_id, sequence_nr) =
       (Arc::clone(&self.store), metadata.persistence_id.clone(), metadata.sequence_nr);
@@ -234,7 +242,7 @@ impl SnapshotStore {
       Ok(())
     };
     let call = protected(&self.breaker, Arc::clone(&dispatcher), call);
-    complete_on(dispatcher, call, |_| {});
+    complete_on(guard, dispatcher, call, |_| {});
   }
 
   fn forward_internal(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -247,6 +255,9 @@ impl SnapshotStore {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if self.drain.handle_marker(&message) {
+      return Ok(());
+    }
     if let Some(request) = message.downcast_ref::<LoadSnapshot>() {
       self.load(context, request);
     } else if let Some(request) = message.downcast_ref::<SaveSnapshot>() {

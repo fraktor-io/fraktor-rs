@@ -59,3 +59,8 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.effector_lifecycle_phases_spec
 #print axioms PersistenceDomain.Proofs.teardown_failure_caught_iff_not_reached_running
 #print axioms PersistenceDomain.Proofs.effector_lifecycle_end_preserves_teardown_verdict
+#print axioms PersistenceDomain.Proofs.plugin_drain_initial
+#print axioms PersistenceDomain.Proofs.plugin_accept_spec
+#print axioms PersistenceDomain.Proofs.never_drains_with_open_calls
+#print axioms PersistenceDomain.Proofs.reply_done_iff_zero_inflight_when_draining
+#print axioms PersistenceDomain.Proofs.no_underflow

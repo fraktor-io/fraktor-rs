@@ -1107,4 +1107,63 @@ theorem effector_lifecycle_end_preserves_teardown_verdict (p : EffectorLifecycle
     simp [RecoveryPhase, RunningPhase, EffectorLifecycle.ended, EffectorLifecycle.has_reached_running,
       EffectorLifecycle.catches_teardown_failure, EffectorLifecycle.is_running]
 
+open plugin_drain.plugin_drain_state plugin_drain.plugin_drain_phase plugin_drain.plugin_drain_action
+
+/- persistence_plugin_termination_contract.qnt, initial. No call predates plugin startup. -/
+theorem plugin_drain_initial :
+    PluginDrainState.new ⦃ s => s.phase = .Running ∧ s.in_flight = 0#u64 ⦄ := by
+  simp [PluginDrainState.new]
+
+/- persistence_plugin_termination_contract.qnt, submitCall and noLateStartAfterDrain.
+Admission conserves the number of outstanding calls, even at capacity. -/
+theorem plugin_accept_spec (s : PluginDrainState) :
+    s.accept ⦃ r => r.2.phase = s.phase ∧
+      (r.1 = true ↔ s.phase = .Running ∧ s.in_flight.val < U64.max) ∧
+      r.2.in_flight.val = s.in_flight.val + (if r.1 then 1 else 0) ⦄ := by
+  rcases s with ⟨p, n⟩
+  cases p <;> simp [PluginDrainState.accept]
+  have hm : core.num.U64.MAX.val = U64.max := by
+    simp [core.num.U64.MAX, U64.max_eq, U64.rMax]
+  by_cases h : n = core.num.U64.MAX
+  · subst n
+    simp [hm]
+  · have hne : n.val ≠ U64.max := by
+      intro hv
+      exact h (UScalar.eq_of_val_eq (hv.trans hm.symm))
+    have hlt : n.val < U64.max := by scalar_tac
+    simp only [h, ↓reduceIte]
+    apply WP.spec_bind (U64.add_spec (x := n) (y := 1#u64) (by scalar_tac))
+    intro next hn
+    simp [hlt, hn]
+
+/- ActorRefProvider.scala:348-375 and beginPluginDrain. A request closes admission,
+preserves outstanding work and acknowledges an idle plugin at most once. -/
+theorem never_drains_with_open_calls (s : PluginDrainState) :
+    s.request_drain ⦃ r => r.2.in_flight = s.in_flight ∧ r.2.phase ≠ .Running ∧
+      (r.1 = .ReplyDone ↔ s.phase ≠ .Drained ∧ s.in_flight = 0#u64) ∧
+      (r.2.phase = .Drained ↔ s.phase = .Drained ∨ s.in_flight = 0#u64) ⦄ := by
+  rcases s with ⟨p, n⟩
+  cases p <;> by_cases h : n = 0#u64 <;>
+    simp [PluginDrainState.request_drain, PluginDrainState.notify_if_idle, h]
+
+/- completeCall and terminationLosesNoAcceptedCall. The unique notification belongs
+to a waiting hook when the remaining count reaches zero, in every input phase. -/
+theorem reply_done_iff_zero_inflight_when_draining (s : PluginDrainState) :
+    s.finish ⦃ r => r.2.in_flight.val = s.in_flight.val - 1 ∧
+      (r.1 = .ReplyDone ↔ s.phase = .Draining ∧ r.2.in_flight = 0#u64) ∧
+      (r.2.phase = .Drained ↔ s.phase = .Drained ∨ r.1 = .ReplyDone) ⦄ := by
+  rcases s with ⟨p, n⟩
+  have count : (core.num.U64.saturating_sub n 1#u64).val = n.val - 1 :=
+    u64_saturating_sub_val n 1#u64
+  cases p <;> by_cases h : core.num.U64.saturating_sub n 1#u64 = 0#u64 <;>
+    simp [PluginDrainState.finish, lift, PluginDrainState.notify_if_idle, h] at count ⊢ <;>
+    exact count
+
+/- A spurious completion cannot create a new obligation (natural subtraction at zero). -/
+theorem no_underflow (s : PluginDrainState) :
+    s.finish ⦃ r => s.in_flight.val = 0 → r.2.in_flight.val = 0 ⦄ := by
+  apply WP.spec_mono (reply_done_iff_zero_inflight_when_draining s)
+  intro r hr hz
+  simp [hr.1, hz]
+
 end PersistenceDomain.Proofs

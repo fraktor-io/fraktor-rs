@@ -21,6 +21,13 @@
 //! `persistence/src/main/scala/org/apache/pekko/persistence/Persistence.scala:230-253,268-316,
 //! 362-425`.
 
+mod quint_replays {
+  mod gated_store;
+
+  pub(super) use gated_store::{submit, GatedStore};
+}
+
+use quint_replays::{submit, GatedStore};
 use std::{
   iter::repeat_with,
   num::NonZeroUsize,
@@ -54,7 +61,9 @@ use fraktor_persistence_kernel::{
     Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings,
   },
 };
-use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
+use fraktor_testkit::{
+  event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe, test_kit_extension::TestTimeFactor,
+};
 
 const PLUGIN: &str = "my.plugin";
 const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
@@ -353,5 +362,88 @@ fn both_setups_of_an_application_go_ahead_of_the_default_dispatchers() {
       .expect("an endless iterator");
     assert_eq!(settings.parallelism_max, Some(3), "the application gives the maximum");
     assert_eq!(settings.parallelism_min, Some(2), "the module gives the minimum");
+  }
+}
+
+#[test]
+fn actor_system_termination_waits_for_accepted_journal_write_and_snapshot_save() {
+  let (started, entries) = channel();
+  let (finished, returns) = channel();
+  let store = GatedStore::new(started, finished);
+  let system = system(2, Dispatchers::with_defaults(), store.setup());
+  let plugins = persistence(&system);
+  let journal = plugins.journal_for("journal").expect("journal");
+  let snapshots = plugins.snapshot_store_for("snapshots").expect("snapshots");
+  submit(&journal, 1, false);
+  submit(&journal, 2, false);
+  assert_eq!(arrives(&entries, "first write"), 1);
+  assert_eq!(arrives(&entries, "second write"), 2);
+  submit(&snapshots, 3, true);
+  assert_eq!(arrives(&entries, "save"), 3);
+  let term = system.terminate();
+  for id in [2, 1, 3] {
+    assert!(
+      term.try_await_result(TestTimeFactor::from_env().dilated(Duration::from_millis(100))).is_err(),
+      "terminated before call {id} returned"
+    );
+    store.release(id, true);
+    assert_eq!(arrives(&returns, "storage completion"), id);
+  }
+  term.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+}
+
+#[test]
+fn panicking_store_does_not_strand_the_hook() {
+  for snapshot in [false, true] {
+    let (started, entries) = channel();
+    let (finished, _returns) = channel();
+    let store = GatedStore::new(started, finished);
+    let system = on_one_thread(store.setup());
+    let plugins = persistence(&system);
+    let plugin = if snapshot { plugins.snapshot_store_for("snapshots") } else { plugins.journal_for("journal") };
+    submit(&plugin.expect("plugin"), 1, snapshot);
+    assert_eq!(arrives(&entries, "call"), 1);
+    let term = system.terminate();
+    store.release(1, false);
+    term.await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+  }
+}
+
+#[test]
+fn termination_does_not_start_unused_plugins() {
+  for lookup_adapters in [false, true] {
+    let count = Arc::new(AtomicUsize::new(0));
+    let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, counted(&count)));
+    let plugins = persistence(&system);
+    if lookup_adapters {
+      plugins.adapters_for(PLUGIN).expect("only adapters");
+    }
+    system.terminate().await_result(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
+    assert_eq!(count.load(Ordering::Relaxed), 0);
+  }
+}
+
+#[test]
+fn stopping_the_plugin_cannot_release_its_open_call() {
+  for snapshot in [false, true] {
+    let (started, entries) = channel();
+    let (finished, returns) = channel();
+    let store = GatedStore::new(started, finished);
+    let mut system = system(2, Dispatchers::with_defaults(), store.setup());
+    let plugins = persistence(&system);
+    let plugin = if snapshot { plugins.snapshot_store_for("snapshots") } else { plugins.journal_for("journal") };
+    let plugin = plugin.expect("plugin");
+    submit(&plugin, 1, snapshot);
+    assert_eq!(arrives(&entries, "call"), 1);
+    let mut watcher = TestProbe::new(&mut system);
+    watcher.watch(&plugin);
+    system.stop(&plugin);
+    let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    assert_eq!(watcher.expect_msg_terminated_within(wait).target(), &plugin);
+    let term = system.terminate();
+    assert!(term.try_await_result(TestTimeFactor::from_env().dilated(Duration::from_millis(150))).is_err());
+    store.release(1, true);
+    assert_eq!(arrives(&returns, "storage return"), 1);
+    term.await_result(wait);
   }
 }

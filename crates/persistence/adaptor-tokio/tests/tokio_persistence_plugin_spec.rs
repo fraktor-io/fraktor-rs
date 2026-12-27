@@ -435,11 +435,18 @@ fn tokio_journal_and_snapshot_store_enter_runtime_on_drop_on_non_tokio_thread() 
 #[test]
 fn owned_write_survives_application_and_owner_shutdown() {
   for workers in [1, 2] {
-    check_open_write(NonZeroUsize::new(workers).expect("worker count"));
+    check_open_write(NonZeroUsize::new(workers).expect("worker count"), false);
   }
 }
 
-fn check_open_write(workers: NonZeroUsize) {
+#[test]
+fn actor_system_termination_drains_open_owned_tokio_write() {
+  for workers in [1, 2] {
+    check_open_write(NonZeroUsize::new(workers).expect("worker count"), true);
+  }
+}
+
+fn check_open_write(workers: NonZeroUsize, terminate_open: bool) {
   let application = Builder::new_current_thread().enable_all().build().expect("application");
   let runtime = TokioPluginExecutor::new(workers).expect("plugin workers");
   let journal = Arc::new(InMemoryJournal::new());
@@ -487,6 +494,14 @@ fn check_open_write(workers: NonZeroUsize) {
   });
   returned.recv_timeout(wait).expect("owner drop returned before the write finished");
   release.join().expect("owner dropped");
+  if terminate_open {
+    let mut term = Box::pin(system.terminate());
+    assert!(drive_port_future(term.as_mut(), dilated(Duration::from_millis(150))).is_none(), "lost open write");
+    resume.send(false).expect("write survives termination");
+    drive_port_future(term, wait).expect("system terminated");
+    assert_eq!(drive_port_future(journal.read_highest_sequence_nr(entity_id, 0), wait), Some(Ok(1)));
+    return;
+  }
   resume.send(false).expect("write survives");
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));

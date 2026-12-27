@@ -24,6 +24,7 @@ mod session;
 use alloc::{collections::BTreeMap, vec::Vec};
 use core::sync::atomic::Ordering;
 
+use crate::extension::termination_drain::CallDrainTracker;
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, ActorContext, Terminated},
   event::EventStream,
@@ -53,6 +54,7 @@ static LAST_REPLAY_ID: SharedU64 = SharedU64::new(0);
 
 /// What a journal knows about its replays (`AsyncWriteJournal.scala:100-224,327-422`).
 pub(super) struct Replays {
+  drain: CallDrainTracker,
   reader: EventReader,
   breaker: CircuitBreaker,
   settings: JournalSettings,
@@ -64,12 +66,21 @@ pub(super) struct Replays {
 
 impl Replays {
   pub(super) const fn new(
+    drain: CallDrainTracker,
     reader: EventReader,
     breaker: CircuitBreaker,
     settings: JournalSettings,
     published_commands: Option<EventStream>,
   ) -> Self {
-    Self { reader, breaker, settings, published_commands, batching_requesters: Vec::new(), sessions: BTreeMap::new() }
+    Self {
+      drain,
+      reader,
+      breaker,
+      settings,
+      published_commands,
+      batching_requesters: Vec::new(),
+      sessions: BTreeMap::new(),
+    }
   }
 
   /// Handles `message` if it is about a replay, and returns whether it is.
@@ -130,6 +141,7 @@ impl Replays {
   /// Replays without batches. The responses do not go through the mailbox of the
   /// journal.
   fn start_at_once(&self, context: &mut ActorContext<'_>, request: &ReplayMessages) -> Result<(), ActorError> {
+    let Some(guard) = self.drain.accept() else { return Ok(()) };
     let reply_to = self.filtered(context, request.persistent_actor.clone())?;
     let (dispatcher, journal) = (context.dispatcher(), context.self_ref());
     let highest = protected(&self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
@@ -148,7 +160,7 @@ impl Replays {
       Ok(highest)
     };
     let (request, stream) = (request.clone(), self.published_commands.clone());
-    complete_on(dispatcher, call, move |ended| {
+    complete_on(guard, dispatcher, call, move |ended| {
       let response = match ended {
         | Ok(highest_sequence_nr) => ReplayResponse::RecoverySuccess { highest_sequence_nr },
         | Err(cause) => ReplayResponse::ReplayMessagesFailure { cause },
@@ -167,6 +179,7 @@ impl Replays {
     request: &ReplayMessages,
     actor_instance_id: i32,
   ) -> Result<(), ActorError> {
+    let Some(guard) = self.drain.accept() else { return Ok(()) };
     let replay_id = LAST_REPLAY_ID.fetch_add(1, Ordering::Relaxed) + 1;
     let persistent_actor = request.persistent_actor.clone();
     let relay = context.actor_of_anonymous(ReplayForwarder::props(persistent_actor.clone(), actor_instance_id));
@@ -176,7 +189,7 @@ impl Replays {
     let dispatcher = context.dispatcher();
     let highest = protected(&self.breaker, Arc::clone(&dispatcher), self.reader.highest_sequence_nr(request));
     let journal = context.self_ref();
-    complete_on(dispatcher, highest, move |highest| {
+    complete_on(guard, dispatcher, highest, move |highest| {
       Progress::of(replay_id, highest.map(|sequence_nr| Progress::Highest { replay_id, sequence_nr }))
         .report_to(&journal);
     });
@@ -215,6 +228,7 @@ impl Replays {
     else {
       return;
     };
+    let Some(guard) = self.drain.accept() else { return };
     let batch_size = self.settings.replay_batch_size();
     let to_sequence_nr = events.batch_end(batch_size);
     let persistence_id = session.request.persistence_id.clone();
@@ -223,7 +237,7 @@ impl Replays {
     let (dispatcher, journal) = (context.dispatcher(), context.self_ref());
     let batch = self.reader.replay(range, session.reply_to.clone(), journal.clone());
     let batch = start(batch, Arc::clone(&dispatcher));
-    complete_on(dispatcher, batch, move |replayed| {
+    complete_on(guard, dispatcher, batch, move |replayed| {
       let completed = replayed.map(|replayed| Progress::BatchCompleted { replay_id, to_sequence_nr, replayed });
       Progress::of(replay_id, completed).report_to(&journal);
     });
