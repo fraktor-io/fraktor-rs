@@ -30465,6 +30465,88 @@
       "qnt_closure_hash": "d728db5738e08d2949102a5fef7b03c925a3ce65a7ba18e35c8a9c62de2a41c0",
       "itf_json_hash": "38fe945b16e8d138f03eda765d51ca2ba08af6be1461827153b9bb4a6fd5a5cd"
     },
+    "timer_numbers_impl/theLastFreeNumberComesFirstTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/theLastFreeNumberComesFirstTest.itf.json",
+      "kind": "test",
+      "test": "theLastFreeNumberComesFirstTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "9516983d9a473a6c61081d72f4c86d75838f6fa59d87c14e36b1d00c291595e4"
+    },
+    "timer_numbers_impl/aKeyReplacesItsOwnTimerTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/aKeyReplacesItsOwnTimerTest.itf.json",
+      "kind": "test",
+      "test": "aKeyReplacesItsOwnTimerTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "278d2e77a698f50233d9eed4dd30fe63a8a9d2db52042351895fa9aec3210c4b"
+    },
+    "timer_numbers_impl/aTimeoutGivesTheNumberBackTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/aTimeoutGivesTheNumberBackTest.itf.json",
+      "kind": "test",
+      "test": "aTimeoutGivesTheNumberBackTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "652f26815bb7cdd8679f89a12fe4b95f223dede01010da506f1df4dc307e4206"
+    },
+    "timer_numbers_impl/roundsDoNotGrowTheNumbersTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/roundsDoNotGrowTheNumbersTest.itf.json",
+      "kind": "test",
+      "test": "roundsDoNotGrowTheNumbersTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "13b7d49a87628eb081b8154337c3857384630eee15d7c73fc06662e019035bdc"
+    },
+    "timer_numbers_impl/mutantReleaseDoesNothingTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/mutantReleaseDoesNothingTest.itf.json",
+      "kind": "test",
+      "test": "mutantReleaseDoesNothingTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "974abfc2350c137c3eb94d5f04fa97c1ffcf99d04647789a308553345d824b75"
+    },
+    "timer_numbers_impl/mutantBookKeepsTheFreeNumberTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/mutantBookKeepsTheFreeNumberTest.itf.json",
+      "kind": "test",
+      "test": "mutantBookKeepsTheFreeNumberTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "4799b0ceaf0049004ecc2b862a9f53296ff928fe2e516b9ba53d629e1af77e0e"
+    },
+    "timer_numbers_impl/mutantReplaceTakesANewNumberTest": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/mutantReplaceTakesANewNumberTest.itf.json",
+      "kind": "test",
+      "test": "mutantReplaceTakesANewNumberTest",
+      "seed": "0x739",
+      "max_samples": 1,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "3c1b26eca3bcc6646f6ac2a630d63f228f332edd74f71a93a7536cdc1bacfa3e"
+    },
+    "timer_numbers_impl/init": {
+      "spec": "crates/stream/kernel/specs/impl/timer_numbers_impl.qnt",
+      "trace": "itf-cache/traces/timer_numbers_impl/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 5,
+      "max_steps": 15,
+      "mbt": true,
+      "qnt_closure_hash": "6cd6de70dd19b89d9e904637960a8f02500fca8e0103a3e5a5bf3de49691d5f5",
+      "itf_json_hash": "9a32f20b783e0fa43717a1ad4cee9fe90547b8dd5f53428fd8f359bbb45b1f3d"
+    },
     "supervisor_signal_order_contract/init": {
       "spec": "crates/actor/typed/specs/interface/supervisor_signal_order_contract.qnt",
       "trace": "itf-cache/traces/supervisor_signal_order_contract/init.itf.json",
