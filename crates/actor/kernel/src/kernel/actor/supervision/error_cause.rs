@@ -22,11 +22,12 @@ use core::{
   fmt,
 };
 
+use fraktor_actor_kernel_domain::event::CausePayload;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
-  actor::error::ActorInitializationError,
-  actor::supervision::{ActorError, CauseReadBusy, FailureCause},
+  actor::error::{ActorInitializationError, ActorKilledError},
+  actor::supervision::{ActorError, CauseReadBusy, DeathPactException, FailureCause},
   routing::AskTimeoutException,
   sync::{Arc, LockCell, SpinLockFactory},
 };
@@ -159,6 +160,20 @@ impl ErrorCause {
   /// Returns whether the value has the concrete type `T`.
   pub(crate) fn is<T: 'static>(&self) -> bool {
     self.type_id() == TypeId::of::<T>()
+  }
+
+  /// Returns which of the kernel's own exceptions the value is, without taking
+  /// the slot.
+  pub(crate) fn payload(&self) -> CausePayload {
+    if self.is::<ActorKilledError>() {
+      CausePayload::ActorKilled
+    } else if self.is::<DeathPactException>() {
+      CausePayload::DeathPact
+    } else if self.is::<AskTimeoutException>() {
+      CausePayload::AskTimeout
+    } else {
+      CausePayload::Other
+    }
   }
 
   /// Borrows the value as `&T` when it has the concrete type `T`.

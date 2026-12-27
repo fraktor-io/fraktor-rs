@@ -34,7 +34,9 @@ use fraktor_actor_kernel_domain::{
   actor::{Address, SelectionAnchor},
   dispatch::{mailbox::ClosedSystemMessageRoute, ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{CallingThreadLockDecision, PoolDrainDecision, PoolDrainInput},
-  supervision::{RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput, SupervisionDirective},
+  supervision::{
+    RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput, SupervisionDirective, SupervisionFailureKind,
+  },
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
@@ -2301,7 +2303,7 @@ impl SharedTables {
       "guardian failed, shutting down system",
     );
     if let Some(cause) = failure.logged_value() {
-      first = first.with_captured_cause(cause);
+      first = first.with_captured_cause_of(failure.kind.to_domain(), cause);
     }
     self.publish_failure_event(first.with_nested_cause(Self::nested_cause(failure)));
   }
@@ -6019,7 +6021,8 @@ impl SharedTables {
       );
       let pre_cause = pre_cause.map(ErrorCause::from_actor_error);
       if let Some(captured) = pre_cause.clone() {
-        event = event.with_captured_cause(captured);
+        // `PreRestartException` is an `ActorInitializationException` (Actor.scala:233-241).
+        event = event.with_captured_cause_of(SupervisionFailureKind::Initialization, captured);
       }
       let link = CauseLink::thrown_with_type(FailureKind::MessageHandling, message, Some(cause_type), pre_cause);
       let event = event.with_nested_cause(Some(FailureCause::from_chain(vec![link])));
@@ -6156,9 +6159,10 @@ impl SharedTables {
 
   /// Builds an `Error` event with `message` for the cause `cause_name`, whose own
   /// text is `cause_message`, raised by `target`, keeping `cause_payload` as the
-  /// concrete value when the failure has one.
+  /// concrete value when the failure of `kind` has one.
   fn failure_reason(
     target: &ActorRef,
+    kind: SupervisionFailureKind,
     cause_name: &str,
     cause_message: Option<String>,
     message: Option<&str>,
@@ -6168,7 +6172,7 @@ impl SharedTables {
     let mut event =
       Error::with_cause_and_message(cause_name.to_string(), cause_message, source, ACTOR_LOG_CLASS, message);
     if let Some(cause) = cause_payload {
-      event = event.with_captured_cause(cause);
+      event = event.with_captured_cause_of(kind, cause);
     }
     event
   }
@@ -6187,7 +6191,14 @@ impl SharedTables {
     message: Option<&str>,
     cause_payload: Option<ErrorCause>,
   ) {
-    let event = Self::failure_reason(target, cause_name, message.map(String::from), message, cause_payload);
+    let event = Self::failure_reason(
+      target,
+      SupervisionFailureKind::MessageHandling,
+      cause_name,
+      message.map(String::from),
+      message,
+      cause_payload,
+    );
     self.publish_failure_event(event);
   }
 
@@ -6203,7 +6214,14 @@ impl SharedTables {
     message: Option<&str>,
     cause_payload: Option<ErrorCause>,
   ) {
-    let event = Self::failure_reason(target, cause_name, message.map(String::from), message, cause_payload);
+    let event = Self::failure_reason(
+      target,
+      SupervisionFailureKind::MessageHandling,
+      cause_name,
+      message.map(String::from),
+      message,
+      cause_payload,
+    );
     self.publish_as_cell(event);
   }
 
@@ -6268,8 +6286,14 @@ impl SharedTables {
       | Some(origin) => Some(failure.initialization_wrapper().cause_message(origin, message)),
       | None => message.map(String::from),
     };
-    let event =
-      Self::failure_reason(target, failure.cause_name, cause_message, failure.log_message(), failure.logged_value());
+    let event = Self::failure_reason(
+      target,
+      failure.kind.to_domain(),
+      failure.cause_name,
+      cause_message,
+      failure.log_message(),
+      failure.logged_value(),
+    );
     self.publish_as_cell(event.with_nested_cause(Self::nested_cause(failure)));
   }
 
@@ -6288,7 +6312,7 @@ impl SharedTables {
       failure.message.as_deref(),
     );
     if let Some(cause) = failure.cause_payload.clone() {
-      event = event.with_captured_cause(cause);
+      event = event.with_captured_cause_of(SupervisionFailureKind::PostRestart, cause);
     }
     self.publish_as_cell(event.with_nested_cause(Self::nested_cause(failure)));
   }
