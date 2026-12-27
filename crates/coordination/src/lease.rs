@@ -17,7 +17,6 @@
 //! The lease, its settings, its lookup and its health check.
 
 pub mod config;
-mod heartbeat_rule;
 mod lease_error;
 mod lease_health_check;
 mod lease_settings;

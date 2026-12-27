@@ -18,9 +18,10 @@
 
 use core::{fmt, time::Duration};
 
+use fraktor_coordination_domain::heartbeat_interval;
+
 use super::{
   config::{HeartbeatInterval, LeaseConfig},
-  heartbeat_rule::heartbeat_interval,
   TimeoutSettingsError,
 };
 

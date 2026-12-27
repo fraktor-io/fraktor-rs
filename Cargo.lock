@@ -469,11 +469,16 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+ "fraktor-coordination-domain",
  "itf",
  "quint-connect",
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "fraktor-coordination-domain"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-edge"

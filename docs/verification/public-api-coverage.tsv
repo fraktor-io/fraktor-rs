@@ -647,6 +647,7 @@ pub const fn fraktor_coordination::lease::config::LeaseConfig::lease_operation_t
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_interval(mut self, interval: HeartbeatInterval) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_heartbeat_timeout(mut self, timeout: Duration) -> Self	data-value
 pub const fn fraktor_coordination::lease::config::LeaseConfig::with_lease_operation_timeout(mut self, timeout: Duration) -> Self	data-value
+pub const fn fraktor_coordination_domain::heartbeat_interval(timeout: u128, configured: Option<u128>) -> Option<u128>	coordination-lease
 pub const fn fraktor_edge::EdgeConfig::client_bridge(&self) -> EdgeClientBridge	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::constrained() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::gateway_proxy(&self) -> EdgeGatewayProxy	edge-bundle
