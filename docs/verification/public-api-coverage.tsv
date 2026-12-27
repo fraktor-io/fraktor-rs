@@ -2019,6 +2019,7 @@ pub const fn fraktor_stream_kernel_domain::hub::PartitionIntake::routes(self, at
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::add(self, more: usize) -> Self	stream-merge-hub
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::new(buffer_size: usize) -> Self	stream-merge-hub
 pub const fn fraktor_stream_kernel_domain::hub::ProducerDemand::take_one(self) -> Option<Self>	stream-merge-hub
+pub const fn fraktor_stream_kernel_domain::interpreter::CellReuse::is_reused(element_size: usize) -> bool	stream-connection-cell-reuse
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::abort(self) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::new(chase_limit: u32, events_remaining: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::ChaseBudget::try_consume(self) -> Option<Self>	gap-stream-domain
@@ -12683,6 +12684,7 @@ pub struct fraktor_stream_kernel_domain::graph_ops::PriorityDraw	gap-stream-doma
 pub struct fraktor_stream_kernel_domain::hub::DemandSignal	stream-merge-hub
 pub struct fraktor_stream_kernel_domain::hub::PartitionIntake	stream-partition-hub
 pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-merge-hub
+pub struct fraktor_stream_kernel_domain::interpreter::CellReuse	stream-connection-cell-reuse
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain

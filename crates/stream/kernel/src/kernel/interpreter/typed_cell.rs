@@ -19,20 +19,16 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
-use super::element_cell::ElementCell;
+use fraktor_stream_kernel_domain::interpreter::CellReuse;
 
-/// The largest element that a connection keeps a cell for.
-const MAX_ELEMENT_SIZE: usize = 64;
+use super::element_cell::ElementCell;
 
 /// Holds one `T` or nothing.
 pub(super) struct TypedCell<T>(Option<T>);
 
 impl<T: Send + 'static> TypedCell<T> {
-  /// Whether a connection keeps a cell for `T`.
-  ///
-  /// A larger element would leave its memory with a connection that is idle, and an element without
-  /// a size needs no memory at all.
-  pub(super) const IS_REUSED: bool = size_of::<T>() > 0 && size_of::<T>() <= MAX_ELEMENT_SIZE;
+  /// Whether a connection keeps a cell for `T`, decided when `T` is compiled.
+  pub(super) const IS_REUSED: bool = CellReuse::is_reused(size_of::<T>());
 
   /// Creates a cell that holds `element`.
   pub(super) const fn new(element: T) -> Self {
