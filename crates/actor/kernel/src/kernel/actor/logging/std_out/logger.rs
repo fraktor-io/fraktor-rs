@@ -124,17 +124,22 @@ fn line(level: &str, timestamp: &str, event: &dyn LogEvent) -> String {
 
 /// Returns the cause part of an error line.
 ///
-/// Mirrors `Logging.stackTraceFor`. An event without a cause adds nothing.
-/// A Rust cause carries no stack trace, so every cause is written the way
-/// Pekko writes a `NoStackTrace` one, ` (<cause class>: <cause message>)`,
-/// with the cause's name for its class. A cause whose message the event does
-/// not carry is written as ` (<cause name>)`, since the port's name of such a
-/// cause is its `Debug` text, which already holds what it says.
+/// Mirrors `Logging.stackTraceFor` (`Logging.scala:1165-1174`). An event
+/// without a cause adds nothing. A cause with a stack trace is written on the
+/// lines below, `<cause class>: <cause message>` and then the frames, as
+/// `printStackTrace` writes it. A cause without one is written as Pekko writes
+/// a `NoStackTrace`, ` (<cause class>: <cause message>)`. A cause whose message
+/// the event does not carry is written as its name alone, since the port's name
+/// of such a cause is its `Debug` text, which already holds what it says.
 fn stack_trace_for(event: &dyn LogEvent) -> String {
-  match (event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME), event.cause_message()) {
-    | (None, _) => String::new(),
-    | (Some(name), Some(message)) => format!(" ({name}: {message})"),
-    | (Some(name), None) => format!(" ({name})"),
+  let cause = match (event.cause_name().filter(|name| *name != Error::NO_CAUSE_NAME), event.cause_message()) {
+    | (None, _) => return String::new(),
+    | (Some(name), Some(message)) => format!("{name}: {message}"),
+    | (Some(name), None) => String::from(name),
+  };
+  match event.cause_stack_trace() {
+    | Some(trace) => format!("\n{cause}\n{trace}"),
+    | None => format!(" ({cause})"),
   }
 }
 

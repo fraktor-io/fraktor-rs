@@ -19,9 +19,9 @@
 // `StdOutLogger` (actor/src/main/scala/org/apache/pekko/event/Logging.scala
 // :1005-1117) and `Helpers.timestamp` (util/Helpers.scala:110-114,
 // `MM/dd/yyyy HH:mm:ss.SSS` in the system's zone), not from the production
-// formatter. The cause keeps the `NoStackTrace` form for every cause, the
-// environment difference docs/pekko-differences/304-stdout-logger-cause.yaml
-// records. The MDC prints in key order, one of the orders Pekko's `Map` may
+// formatter. A drawn event has no stack trace, so its cause has the
+// `NoStackTrace` form; the frames of a real one are taken from the event
+// (docs/pekko-differences/304-stdout-logger-cause.yaml). The MDC prints in key order, one of the orders Pekko's `Map` may
 // take.
 //
 // These are not ports of Pekko cases and are not counted in the ledger. The
@@ -144,6 +144,7 @@ struct Drawn {
   message: Option<String>,
   mdc: BTreeMap<String, String>,
   cause: Option<(String, Option<String>)>,
+  frames: Option<String>,
   timestamp: Option<i64>,
   thread: Option<String>,
   marker: Option<String>,
@@ -221,12 +222,14 @@ fn draw_real(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
       Box::new(if without_message { event.without_message() } else { event })
     },
   };
+  let frames = cause.as_ref().map(|_| event.cause_stack_trace().expect("a cause has a stack trace on std").to_string());
   let drawn = Drawn {
     level,
     source,
     message: (!without_message).then_some(message),
     mdc: mdc_text,
     cause: cause.map(|name| (name, None)),
+    frames,
     timestamp: event.timestamp(),
     thread: event.thread_name().map(str::to_owned),
     marker,
@@ -264,7 +267,7 @@ fn draw_sample(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
     thread: thread.clone(),
     marker: marker.as_deref().map(LogMarker::new),
   };
-  (Box::new(sample), Drawn { level, source, message, mdc: mdc_text, cause, timestamp, thread, marker })
+  (Box::new(sample), Drawn { level, source, message, mdc: mdc_text, cause, frames: None, timestamp, thread, marker })
 }
 
 /// `Helpers.timestamp`: `MM/dd/yyyy HH:mm:ss.SSS` in the system's zone; no
@@ -288,9 +291,12 @@ fn pekko_line(drawn: &Drawn) -> Option<String> {
   let marker = drawn.marker.as_ref().map_or_else(String::new, |name| format!("[{name}]"));
   let mdc: String = drawn.mdc.iter().map(|(key, value)| format!("[{key}:{value}]")).collect();
   let cause = match (&drawn.level, &drawn.cause) {
-    | (LogLevel::Error, Some((name, message))) if name != Error::NO_CAUSE_NAME => match message {
-      | Some(message) => format!(" ({name}: {message})"),
-      | None => format!(" ({name})"),
+    | (LogLevel::Error, Some((name, message))) if name != Error::NO_CAUSE_NAME => {
+      let cause = message.as_ref().map_or_else(|| name.clone(), |message| format!("{name}: {message}"));
+      match &drawn.frames {
+        | Some(frames) => format!("\n{cause}\n{frames}"),
+        | None => format!(" ({cause})"),
+      }
     },
     | _ => String::new(),
   };
@@ -382,4 +388,36 @@ fn std_out_logger_property_rejects_each_broken_logger() {
     vec![expected[0].replacen("[WARN] ", "[INFO] ", 1)],
     "case {case}: the broken logger differs only in the tag"
   );
+}
+
+#[inline(never)]
+fn raise_a_cause(name: &str) -> Error {
+  Error::with_cause_name(name, "source".to_owned(), 0, "message")
+}
+
+// `Logging.stackTraceFor` (Logging.scala:1165-1174): a line break, the class
+// of the cause, then its frames.
+#[test]
+fn std_out_logger_prints_the_stack_trace_of_an_error_cause() {
+  let logger = Capture::default();
+  logger.print(&raise_a_cause("Boom"));
+  let printed = logger.lines.borrow().concat();
+  let lines: Vec<&str> = printed.lines().collect();
+  assert!(lines[0].starts_with("[ERROR] ") && lines[0].ends_with(" message"), "{printed}");
+  assert_eq!(lines.get(1), Some(&"Boom"), "{printed}");
+  assert!(lines[2..].iter().any(|line| line.contains("raise_a_cause")), "{printed}");
+}
+
+// Pekko's `ActorKilledException` (Actor.scala:177), `DeathPactException`
+// (Actor.scala:281-284) and `AskTimeoutException` (AskSupport.scala:39) are
+// `NoStackTrace`: one line, under the short and under the full type name.
+#[test]
+fn std_out_logger_prints_no_stack_trace_for_a_no_stack_trace_cause() {
+  for name in ["ActorKilledException", "DeathPactException", "some::path::AskTimeoutException"] {
+    let logger = Capture::default();
+    logger.print(&raise_a_cause(name));
+    let printed = logger.lines.borrow().concat();
+    assert!(printed.ends_with(&format!(" message ({name})")), "{printed}");
+    assert_eq!(printed.lines().count(), 1, "{printed}");
+  }
 }

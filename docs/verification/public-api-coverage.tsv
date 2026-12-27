@@ -3376,6 +3376,7 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::InitializeLogger::new(bus: 
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::actor_log_class(&self) -> Option<ActorLogClass>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_message(&self) -> Option<&str>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_name(&self) -> Option<&str>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)>	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::cause_type_id(&self) -> Option<TypeId>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::level(&self) -> LogLevel	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::LogEvent::log_class(&self) -> i32	gap-actor-event
@@ -4478,6 +4479,7 @@ pub fn fraktor_actor_port::DispatcherExecutorFactory::create(&self, name: &str) 
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor>	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self, name: &str, _settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor>	dispatcher-fallback-executor
 pub fn fraktor_actor_port::DispatcherExecutorFactory::numbered_by(&self, _numbers: Box<dyn ThreadNumbers>) -> Option<Box<dyn DispatcherExecutorFactory>>	thread-names
+pub fn fraktor_actor_port::ExecutionHost::capture_stack_trace(&self) -> Option<Box<dyn Display + Send + Sync>>	std-out-logger-format
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::current_thread_name(&self) -> Option<String>	gap-ports

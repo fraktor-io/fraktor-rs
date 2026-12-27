@@ -1,9 +1,17 @@
-category: Temporary (goes when a cause carries its stack trace on std)
-topic: '`StdOutLogger` が error の行に付ける原因の表記'
-pekko_source: '`event/Logging.scala` の `stackTraceFor`'
-current_behavior: '原典は `NoStackTrace` でない原因にスタックトレースを付ける。Rust の原因はスタックトレースを持たないので、fraktor はどの原因も `NoStackTrace` の形（` (<原因の名前>: <原因の文面>)`）で書く。原因の文面を持たない事象は ` (<原因の名前>)` と書く（`std_out/logger.rs` の `stack_trace_for`）'
+category: Temporary (goes when a cause carries the stack trace of the place where it was raised, on std)
+topic: The place that the stack trace of a cause in an `Error` event starts at, on std
+pekko_source: >-
+  `actor/src/main/scala/org/apache/pekko/event/Logging.scala:1165-1174` (`stackTraceFor`)
+current_behavior: >-
+  Pekko prints the stack that the `Throwable` recorded when it was made. On std fraktor prints the stack that
+  made the `Error` event (`ExecutionHost::capture_stack_trace`), because neither a Rust error value nor a
+  caught panic carries a stack. For a cause that the code logs itself, that stack goes through the call of the
+  logger. For the failure of an actor, it goes through the supervision that caught the failure, and not
+  through the line that returned the error or panicked. The frames have the format of
+  `std::backtrace::Backtrace`. docs/pekko-differences/304-no-std-stack-trace.yaml records that `no_std` hosts
+  have no stack trace.
 issue: '#2743'
 resolution_plan: >-
-  #2743 designs how a cause gets its stack trace on std, and this entry is deleted with it. On `no_std` the
-  missing stack trace stays (docs/pekko-differences/304-no-std-stack-trace.yaml).
+  Record the stack in `ActorError` when it is made. For a panic, choose with the owner whether a panic hook that
+  calls the one before it may record the stack, since the hook belongs to the whole process.
 status: open

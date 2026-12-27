@@ -25,6 +25,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
+use core::fmt::Display;
 use core::time::Duration;
 
 use crate::{CompletionSignal, WakeSignal};
@@ -141,6 +142,17 @@ pub trait ExecutionHost: Send + Sync {
     None
   }
 
+  /// Captures the call stack of the caller; its text is the frames, one or
+  /// more lines each, and may be made only when it is written.
+  ///
+  /// Mirrors the stack trace that a Java `Throwable` records when it is made.
+  /// An error event with a cause records it, and Pekko's `Logging.stackTraceFor`
+  /// (`event/Logging.scala:1165-1174`) prints it. `None` when the host cannot
+  /// walk its stack.
+  fn capture_stack_trace(&self) -> Option<Box<dyn Display + Send + Sync>> {
+    None
+  }
+
   /// Returns the offset, in seconds east of UTC, of the host's own time zone
   /// at `epoch_millis`, as Java's `ZoneId.systemDefault()` gives it. A log line
   /// writes its time of day in that zone. `None` when the host has no time
@@ -157,12 +169,12 @@ extern "Rust" {
   // step. The value pairs the host with a marker of the invocation of
   // `define_execution_host!` that defined it (#931 S10, A2, option a): the
   // signature changed with 0.1.0, and so did the name, so a host defined
-  // before it never resolves this declaration. The name ends in `_context_life`
+  // before it never resolves this declaration. The name ends in `_stack_trace`
   // because earlier commits of the same version have other methods in
   // `ExecutionHost`: a call through their vtable would reach the wrong one (#2882).
   // `the_link_name_changes_with_the_methods_of_the_host` lists the methods that
   // the name stands for.
-  #[link_name = "__fraktor_actor_port_execution_host_v0_2_0_context_life"]
+  #[link_name = "__fraktor_actor_port_execution_host_v0_2_0_stack_trace"]
   fn linked_execution_host() -> (&'static u8, &'static dyn ExecutionHost);
 
   // The host's `context_id`, called on the host's own type rather than
@@ -272,7 +284,7 @@ macro_rules! define_execution_host {
     const _: () = {
       static PROVIDER: u8 = 0;
 
-      #[export_name = "__fraktor_actor_port_execution_host_v0_2_0_context_life"]
+      #[export_name = "__fraktor_actor_port_execution_host_v0_2_0_stack_trace"]
       fn linked_execution_host() -> (&'static u8, &'static dyn $crate::ExecutionHost) {
         (&PROVIDER, &$host)
       }

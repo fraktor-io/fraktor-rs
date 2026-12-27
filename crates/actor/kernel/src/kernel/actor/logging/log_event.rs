@@ -22,6 +22,7 @@ use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::logging::MdcValue;
 use core::any::TypeId;
+use core::fmt::Display;
 
 /// The facts that every log event carries.
 ///
@@ -75,6 +76,17 @@ pub trait LogEvent {
   /// event's own message. The default is `None`, so an event kind that
   /// carries no cause message answers as it did before.
   fn cause_message(&self) -> Option<&str> {
+    None
+  }
+
+  /// Returns the stack trace recorded with the cause, or `None` when the event
+  /// has no cause, the cause is a `NoStackTrace` in Pekko, or the host cannot
+  /// walk its stack.
+  ///
+  /// Mirrors what `LogEventWithCause.cause.printStackTrace` writes after the
+  /// first line. The stack is the one that made the event, since a Rust cause
+  /// records none of its own. The default is `None`.
+  fn cause_stack_trace(&self) -> Option<&(dyn Display + Send + Sync)> {
     None
   }
 
