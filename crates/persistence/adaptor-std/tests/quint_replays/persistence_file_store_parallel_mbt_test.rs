@@ -27,7 +27,7 @@ use std::{
   process,
   rc::Rc,
   sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
     Arc, Mutex,
   },
@@ -35,6 +35,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_persistence_adaptor_std::storage::{FileJournal, LocalSnapshotStore};
 use fraktor_persistence_kernel::replay::collect_replay;
 use fraktor_persistence_port::{
@@ -164,15 +165,19 @@ impl Drop for ParallelStoreMbt {
 
 impl ParallelStoreMbt {
   fn new() -> Self {
+    Self::on(file_dispatcher(), file_dispatcher())
+  }
+
+  fn on(replay_dispatcher: Arc<dyn TaskExecutor>, stream_dispatcher: Arc<dyn TaskExecutor>) -> Self {
     let dir = TempDir::new("store");
     let j_dir = dir.path().join("journal");
     let s_dir = dir.path().join("snapshots");
-    let journal = Arc::new(FileJournal::open(&j_dir, file_dispatcher()).expect("open FileJournal"));
+    let journal = Arc::new(FileJournal::open(&j_dir, replay_dispatcher).expect("open FileJournal"));
     let snap_hook_gate: Arc<Mutex<Option<BarrierPair>>> = Arc::new(Mutex::new(None));
     let hook_gate = Arc::clone(&snap_hook_gate);
     let attempts = NonZeroUsize::new(2).expect("positive");
     let snapshots = Arc::new(
-      LocalSnapshotStore::open_with(&s_dir, file_dispatcher(), attempts, move |_| {
+      LocalSnapshotStore::open_with(&s_dir, stream_dispatcher, attempts, move |_| {
         if let Some((started_tx, release_rx)) = hook_gate.lock().expect("hook gate").take() {
           started_tx.send(()).ok();
           release_rx.recv().ok();
@@ -581,4 +586,57 @@ fn persistence_file_store_parallel_rejects_mutants() {
       "single-worker snapshot mutant mismatch: {single_snapshot:?}"
     );
   }
+}
+
+/// Runs file work as `inner` does, and holds up the next task once when told to, as a busy disk does.
+struct SlowDisk {
+  inner: Arc<dyn TaskExecutor>,
+  stalls_next: AtomicBool,
+}
+
+impl SlowDisk {
+  fn new() -> Arc<Self> {
+    Arc::new(Self { inner: file_dispatcher(), stalls_next: AtomicBool::new(false) })
+  }
+}
+
+impl TaskExecutor for SlowDisk {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    if self.stalls_next.swap(false, Ordering::SeqCst) {
+      self.inner.execute(Box::new(move || {
+        thread::sleep(dilated(Duration::from_millis(300)));
+        task();
+      }));
+    } else {
+      self.inner.execute(task);
+    }
+  }
+}
+
+/// Slow file work overlaps the held call all the same, so the replay must not take it for blocked (#3223).
+#[test]
+fn slow_file_work_does_not_count_as_blocked() {
+  let (journal_disk, snapshot_disk) = (SlowDisk::new(), SlowDisk::new());
+  let mut driver = ParallelStoreMbt::on(Arc::clone(&journal_disk) as _, Arc::clone(&snapshot_disk) as _);
+
+  driver.do_block_journal_read();
+  journal_disk.stalls_next.store(true, Ordering::SeqCst);
+  driver.do_journal_op_while_read_blocked();
+  driver.do_unblock_journal_read();
+  driver.do_block_snapshot_call();
+  snapshot_disk.stalls_next.store(true, Ordering::SeqCst);
+  driver.do_snapshot_op_while_call_blocked();
+  driver.do_unblock_snapshot_call();
+
+  let expected = ParallelStoreState {
+    journal_read_blocked: false,
+    journal_reads_completed: 1,
+    journal_concurrent_ops_completed: 1,
+    journal_blocked_ops: 0,
+    snapshot_call_blocked: false,
+    snapshot_calls_completed: 1,
+    snapshot_concurrent_calls_completed: 1,
+    snapshot_blocked_calls: 0,
+  };
+  assert_eq!(driver.snapshot(), expected);
 }
