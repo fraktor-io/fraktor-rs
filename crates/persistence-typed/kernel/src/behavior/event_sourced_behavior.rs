@@ -20,7 +20,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use core::num::NonZeroU64;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_kernel::{
-  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors},
+  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_persistence_domain::event_sourcing::Recovery;
@@ -28,7 +28,10 @@ use fraktor_persistence_port::PersistencePluginId;
 use fraktor_persistence_typed_domain::{effector::StashOverflowStrategy, event_sourcing::RetentionCriteria};
 
 use super::{effect_runner::dispatch, identity_adapter::IdentityAdapter, user_stash::UserStash, Effect, ReplyEffect};
-use crate::{signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter};
+use crate::{
+  signal::EffectorSignal, EventAdapter, EventSourcedEffector, EventSourcedEffectorConfig, JournalFailureError,
+  SnapshotAdapter,
+};
 
 type Handler<M, E, S> = dyn Fn(&S, &M, &EventSourcedEffector<S, E, M>) -> Effect<E, S> + Send + Sync;
 
@@ -184,7 +187,7 @@ where
       let stash = Arc::new(UserStash::new(capacity));
       let fail = config.persistence.stash_overflow_strategy.stops_actor();
       let handler = self.handler.clone();
-      EventSourcedEffector::behavior_with_shared_config(
+      let behavior = EventSourcedEffector::behavior_with_shared_config(
         Arc::clone(&config),
         Some(stash.clone()),
         move |ctx, _, effector| {
@@ -196,7 +199,13 @@ where
           });
           stash.resume(ctx, behavior)
         },
-      )
+      );
+      if config.on_persist_failure.is_some() {
+        return behavior;
+      }
+      // The default strategy stops the actor here, so that a supervisor around it never restarts
+      // it after a journal failure (EventSourcedBehaviorImpl.scala:120,253).
+      Behaviors::supervise(behavior).on_failure::<JournalFailureError>(SupervisorStrategy::stop())
     })
   }
 }
