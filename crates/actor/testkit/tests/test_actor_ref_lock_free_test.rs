@@ -25,8 +25,10 @@
 //! refused from another thread until stage 5 (#688, #256).
 
 use core::any::Any;
+use core::time::Duration;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
@@ -35,6 +37,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_actor_ref::TestActorRef;
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use core::any;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -329,6 +332,64 @@ fn direct_receive_from_own_receive_handler_panics() {
   let panic = catch_panic_text(|| target.receive(Arc::clone(&target)));
 
   assert_eq!(panic.as_deref(), Some("cannot receive directly while the actor cell is outside its mailbox"));
+  spec.terminate();
+}
+
+/// Records each message, and holds the run of `"hold"` until the test lets it go.
+struct HoldsItsRun {
+  handled: Arc<Mutex<Vec<&'static str>>>,
+  entered: Sender<()>,
+  release: Arc<Mutex<Receiver<()>>>,
+}
+
+impl Actor for HoldsItsRun {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let text = *message.downcast_ref::<&'static str>().expect("the test sends text");
+    if text == "hold" {
+      self.entered.send(()).expect("the test waits for the run");
+      let limit = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+      self.release.lock().unwrap().recv_timeout(limit).expect("the test lets the run go");
+    }
+    self.handled.lock().unwrap().push(text);
+    Ok(())
+  }
+}
+
+// #3283: a timer runs a calling-thread actor on the scheduler's thread, under
+// the actor's `ctdLock`. A direct receive on another thread waits for that run
+// instead of taking it for re-entry from the actor's own handler.
+#[test]
+fn direct_receive_waits_for_a_run_on_another_thread() {
+  let time_factor = TestTimeFactor::from_env();
+  let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
+  let handled = Arc::new(Mutex::new(Vec::new()));
+  let (entered_sender, entered) = channel();
+  let (release, release_receiver) = channel();
+  let release_receiver = Arc::new(Mutex::new(release_receiver));
+  let target = Arc::new(TestActorRef::new(spec.system_mut(), {
+    let handled = Arc::clone(&handled);
+    move || HoldsItsRun {
+      handled: Arc::clone(&handled),
+      entered: entered_sender.clone(),
+      release: Arc::clone(&release_receiver),
+    }
+  }));
+
+  let (runner, sender) = (Arc::clone(&target), spec.system().dead_letters());
+  let runner = thread::spawn(move || runner.tell("hold", sender));
+  entered.recv_timeout(time_factor.dilated(Duration::from_secs(5))).expect("the sending thread runs the actor");
+
+  let (returned_sender, returned) = channel();
+  let direct = Arc::clone(&target);
+  let direct = thread::spawn(move || returned_sender.send(catch_panic_text(|| direct.receive("direct"))).unwrap());
+  let while_held = returned.recv_timeout(time_factor.dilated(Duration::from_millis(200)));
+
+  release.send(()).unwrap();
+  runner.join().expect("the sending thread ends");
+  direct.join().expect("the direct receive ends");
+  assert_eq!(while_held, Err(RecvTimeoutError::Timeout), "the direct receive must wait for the run");
+  assert_eq!(returned.recv().unwrap(), None);
+  assert_eq!(*handled.lock().unwrap(), ["hold", "direct"]);
   spec.terminate();
 }
 

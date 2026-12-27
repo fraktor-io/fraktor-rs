@@ -537,11 +537,14 @@ impl<C: MailboxCell> Mailbox<C> {
       return None;
     }
     let context = mailbox.queue.calling_context_key();
-    if mailbox.ctd_lock.is_held_by(context) {
-      return None;
-    }
     if mailbox.queue.is_calling_context_admitted(context) {
       return None;
+    }
+    if mailbox.ctd_lock.is_held_by(context) {
+      // A run that has the cell out drains the queue itself, and its scheduled
+      // bit refuses a second run. A direct receive (`TestActorRef.receive`)
+      // has no such bit: what its handler sends is reserved for the next drive.
+      return if mailbox.has_cell() { None } else { Self::schedule_once(mailbox) };
     }
     loop {
       if mailbox.is_closed() || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed()) {

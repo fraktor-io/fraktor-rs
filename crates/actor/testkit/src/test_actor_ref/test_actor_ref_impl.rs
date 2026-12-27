@@ -399,6 +399,9 @@ impl TestActorRef {
   /// Runs the actor's behaviour once with `message`, outside its
   /// mailbox, with the dead letters handle as the sender.
   ///
+  /// While another thread runs the actor on the calling-thread dispatcher, as
+  /// a timer does, the call waits for that run to end.
+  ///
   /// Mirrors `TestActorRef.receive(o)`.
   ///
   /// # Panics
