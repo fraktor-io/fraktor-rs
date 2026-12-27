@@ -418,15 +418,21 @@ fn assert_watch_survives_a_panicking_sender(reply_before_timeout: bool) {
   world.system.watch(&panicking_watcher, &replier);
   assert!(notices.lock().unwrap().is_empty());
 
-  let failure = catch_unwind(AssertUnwindSafe(|| {
+  let outcome = catch_unwind(AssertUnwindSafe(|| {
     if reply_before_timeout {
       replier.tell("done", routee.clone());
     } else {
       world.advance_to(WITHIN);
     }
-  }))
-  .expect_err("the sender callback panics");
-  assert_eq!(failure.downcast_ref::<&str>(), Some(&"gather sender failed"));
+  }));
+  if reply_before_timeout {
+    let failure = outcome.expect_err("the sender callback panics");
+    assert_eq!(failure.downcast_ref::<&str>(), Some(&"gather sender failed"));
+  } else {
+    // The scheduler catches what its task throws
+    // (`LightArrayRevolverScheduler.scala:403-413`).
+    assert!(outcome.is_ok(), "the failure of an expiry does not reach whoever drives the system");
+  }
   world.system.run_until_idle();
   let replies = world.take_replies();
   assert_eq!(replies.len(), 1);

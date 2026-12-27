@@ -459,8 +459,12 @@ impl Clock for ControlledClock {
   }
 }
 
+fn has_no_router_deadline(tables: &SharedTables) -> bool {
+  tables.inner.with(|state| state.scheduled_router_deadlines.is_empty())
+}
+
 #[test]
-fn cancelling_a_rebased_scatter_gather_timeout_releases_its_captures() {
+fn cancelling_a_scatter_gather_timeout_releases_its_captures() {
   struct ReenterOnDrop {
     executor: Weak<SharedTables>,
     cancelled: Arc<AtomicBool>,
@@ -469,7 +473,7 @@ fn cancelling_a_rebased_scatter_gather_timeout_releases_its_captures() {
   impl Drop for ReenterOnDrop {
     fn drop(&mut self) {
       if let Some(executor) = self.executor.upgrade() {
-        self.cancelled.store(executor.earliest_timer_deadline().is_none(), Ordering::Release);
+        self.cancelled.store(has_no_router_deadline(&executor), Ordering::Release);
       }
     }
   }
@@ -481,7 +485,7 @@ fn cancelling_a_rebased_scatter_gather_timeout_releases_its_captures() {
   let expire = Box::new(move || drop(capture));
   let key = executor.arm_scatter_gather_timeout(Duration::from_secs(5), expire).expect("gather timer starts");
 
-  assert_eq!(executor.earliest_timer_deadline(), Some(Duration::from_secs(15)));
+  assert!(!has_no_router_deadline(&executor), "the deadline waits");
   executor.cancel_scatter_gather_timeout(key);
   assert!(captured.upgrade().is_none(), "cancellation drops the callback captures");
   assert!(cancelled.load(Ordering::Acquire), "a capture can reenter the executor after removal");
@@ -500,7 +504,7 @@ fn terminating_the_system_drops_an_undue_gather_timeout_and_its_cancel_still_suc
   impl Drop for ReenterOnDrop {
     fn drop(&mut self) {
       if let Some(executor) = self.executor.upgrade() {
-        self.reentered.store(executor.earliest_timer_deadline().is_none(), Ordering::Release);
+        self.reentered.store(has_no_router_deadline(&executor), Ordering::Release);
       }
     }
   }
@@ -589,8 +593,8 @@ fn an_expired_gather_reply_address_releases_the_request() {
   drop(request);
 
   *clock.0.lock().unwrap() = Duration::from_secs(15);
-  executor.fire_due_timers();
-  assert!(executor.earliest_timer_deadline().is_none(), "the deadline ran");
+  executor.fire_due_tasks();
+  assert!(has_no_router_deadline(&executor), "the deadline ran");
   assert!(pending.upgrade().is_none(), "the expired reply address no longer holds the request");
   drop(replier);
 }

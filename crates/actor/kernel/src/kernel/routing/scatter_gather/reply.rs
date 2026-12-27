@@ -144,9 +144,8 @@ impl ScatterGatherReply {
   }
 
   /// Takes the deadline off the system before a reply or a stop ends the
-  /// address. A deadline that is due runs its expiry instead, and the address
-  /// has then ended as timed out. Once the routee's system is gone, its
-  /// deadline can no longer run, and the address ends here.
+  /// address, which wins until the expiry runs. Once the routee's system is
+  /// gone, its deadline can no longer run, and the address ends here.
   fn disarm(&self) -> Option<&PendingReply> {
     match self.system.upgrade() {
       | Some(system) => system.cancel_scatter_gather_timeout(self.timeout_key).then_some(&*self.pending),

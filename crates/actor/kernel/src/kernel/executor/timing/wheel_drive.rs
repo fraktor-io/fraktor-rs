@@ -25,13 +25,13 @@ impl SharedTables {
   ///
   /// A drive that comes late finds several deadlines due. Pekko keeps every
   /// timer on its one scheduler, so they run in the order of their deadlines.
-  /// Here the receive timeouts and the scatter-gather timeouts still have a
-  /// table of their own, which the executor looks at after the wheel. So a drive
+  /// Here the receive timeouts still have a table of their own, which the
+  /// executor looks at after the wheel. So a drive
   /// fires those due earlier than a tick of the wheel before it steps through
   /// that tick, and until the drive comes they wait (`fire_due_timers`).
   /// `docs/pekko-differences/36-deadline-table-per-system.yaml` names the cases
   /// in which one of them can still overtake a task. The rule goes away with the
-  /// table, once both are tasks of the wheel (#36, #2635).
+  /// table, once they are tasks of the wheel (#36).
   ///
   /// [`LightArrayRevolverScheduler::fire_due_tasks`]: crate::kernel::actor::scheduler::LightArrayRevolverScheduler::fire_due_tasks
   pub(crate) fn fire_due_tasks(&self) {

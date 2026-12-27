@@ -473,16 +473,13 @@ pub(super) struct ExecutorState {
   pub(super) receive_timeout_indexed: ReceiveTimeoutIndexed,
   pub(super) receive_timeout_booking: ReceiveTimeoutBooking,
   pub(super) receive_timeout_tasks: BTreeMap<ActorKey, (u64, Option<Arc<dyn Cancellable>>)>,
-  pub(super) scatter_gather_timeouts: BTreeMap<(Duration, ScatterGatherTimeoutKey), ScatterGatherTimeout>,
-  pub(super) scatter_gather_timeout_deadlines: BTreeMap<ScatterGatherTimeoutKey, Duration>,
-  /// The deadlines that have a task of their own on the scheduler. Whoever takes
-  /// one out of here ends it.
+  /// The router deadlines, each of which has a task of its own on the scheduler.
+  /// Whoever takes one out of here ends it.
   pub(super) scheduled_router_deadlines: BTreeMap<ScatterGatherTimeoutKey, ScheduledRouterDeadline>,
-  /// Lowered by every timer put in `receive_timeout_index` or
-  /// `scatter_gather_timeouts`.
+  /// Lowered by every timer put in `receive_timeout_index`.
   pub(super) timer_floor: Arc<TimerFloor>,
-  /// The keys of the scatter-gather deadlines the system's termination
-  /// discarded before they were due, which never run. Cancelling one still
+  /// The keys of the router deadlines the system's termination discarded,
+  /// which never run. Cancelling one still
   /// succeeds, so that a reply or a stop can end its reply address, as Pekko's
   /// scheduler drops an ask's timeout at close and leaves its
   /// `PromiseActorRef` pending (`LightArrayRevolverScheduler.scala` L188-210).
@@ -499,12 +496,6 @@ pub(super) struct ExecutorState {
   pub(super) ids_drawn_ahead: Vec<(ActorPath, u64)>,
 }
 
-#[derive(Clone, Copy)]
-enum ExecutorTimer {
-  ReceiveTimeout,
-  ScatterGather(ScatterGatherTimeoutKey),
-}
-
 impl ExecutorState {
   /// Returns the slot of the executor of the dispatcher `id` among the pools,
   /// when it has one, and the throughput of its runs.
@@ -517,26 +508,16 @@ impl ExecutorState {
       || (self.driving_termination_callbacks && self.callbacks_context == context)
   }
 
-  fn next_timer(&self) -> Option<(Duration, ExecutorTimer)> {
-    [
-      self.receive_timeout_index.keys().next().map(|&key| (key, ExecutorTimer::ReceiveTimeout)),
-      self
-        .scatter_gather_timeouts
-        .keys()
-        .next()
-        .map(|&(deadline, key)| ((deadline, key.sequence()), ExecutorTimer::ScatterGather(key))),
-    ]
-    .into_iter()
-    .flatten()
-    .min_by_key(|&(order, _)| order)
-    .map(|((deadline, _), timer)| (deadline, timer))
+  /// Returns the earliest deadline among the receive timeouts.
+  fn next_timer(&self) -> Option<Duration> {
+    self.receive_timeout_index.keys().next().map(|&(deadline, _)| deadline)
   }
 
   /// Returns the next timer, setting the floor of the deadlines to its
   /// deadline in the same section.
-  fn next_timer_to_floor(&mut self) -> Option<(Duration, ExecutorTimer)> {
+  fn next_timer_to_floor(&mut self) -> Option<Duration> {
     let next = self.next_timer();
-    self.timer_floor.set(next.as_ref().map(|&(deadline, _)| deadline));
+    self.timer_floor.set(next);
     next
   }
 }
@@ -778,8 +759,6 @@ impl Executor {
       receive_timeout_indexed: BTreeMap::new(),
       receive_timeout_booking: ReceiveTimeoutBooking::default(),
       receive_timeout_tasks: BTreeMap::new(),
-      scatter_gather_timeouts: BTreeMap::new(),
-      scatter_gather_timeout_deadlines: BTreeMap::new(),
       scheduled_router_deadlines: BTreeMap::new(),
       timer_floor: Arc::clone(&timer_floor),
       discarded_scatter_gather_timeouts: BTreeSet::new(),
@@ -1725,7 +1704,7 @@ impl SharedTables {
   }
 
   fn earliest_timer_deadline(&self) -> Option<Duration> {
-    self.inner.with(|state| state.next_timer().map(|(deadline, _)| deadline))
+    self.inner.with(|state| state.next_timer())
   }
 
   /// Returns how long it is until the first timer is due.
@@ -1734,11 +1713,11 @@ impl SharedTables {
   /// one has gone. So whoever sets a timer that comes before it lowers the
   /// floor, and a caller that sleeps until then hears of it.
   pub(crate) fn time_until_next_timer(&self) -> Option<Duration> {
-    let (deadline, _) = self.inner.with(ExecutorState::next_timer_to_floor)?;
+    let deadline = self.inner.with(ExecutorState::next_timer_to_floor)?;
     self.now_opt().map(|now| deadline.saturating_sub(now))
   }
 
-  /// Fires the actor and scatter-gather timers that are due.
+  /// Fires the receive timeouts that are due.
   ///
   /// While a task of the wheel waits for the next drive, they wait as well, and
   /// that drive fires both in the order of their deadlines
@@ -1764,23 +1743,11 @@ impl SharedTables {
       return;
     };
     loop {
-      let Some((deadline, kind)) = self.inner.with(ExecutorState::next_timer_to_floor) else {
-        return;
-      };
-      if deadline > latest {
+      let next = self.inner.with(ExecutorState::next_timer_to_floor);
+      if next.is_none_or(|deadline| deadline > latest) {
         return;
       }
-      match kind {
-        | ExecutorTimer::ReceiveTimeout => {
-          self.fire_one_receive_timeout(latest);
-        },
-        | ExecutorTimer::ScatterGather(key) => {
-          let expire = self.inner.with(|state| state.remove_scatter_gather_timeout((deadline, key)));
-          if let Some(expire) = expire {
-            expire();
-          }
-        },
-      }
+      self.fire_one_receive_timeout(latest);
     }
   }
 

@@ -26,8 +26,8 @@
 //! (`AskSupport.scala:727-741`), and one for `within` and for each interval of
 //! tail chopping (`TailChopping.scala:91-106`). The expiry of an ask runs on the
 //! scheduler's thread, and those of tail chopping on the dispatcher of the
-//! router. A system does the same when its default dispatcher has threads or a
-//! scheduler was given to it.
+//! router. A system that is driven by hand has the same tasks, and runs those
+//! that are due when it is driven (#2635).
 
 use alloc::boxed::Box;
 
@@ -54,10 +54,9 @@ impl SharedTables {
     self.manual.pool().is_some_and(|pool| pool.has_default_executor())
   }
 
-  /// Returns the scheduler that holds a task for each router deadline, unless
-  /// the executor's table keeps them.
-  pub(super) fn router_deadline_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
-    (self.scheduler.supplied().is_some() || self.runs_on_threads()).then(|| self.scheduler.as_scheduler_arc())
+  /// Returns the scheduler that holds a task for each router deadline.
+  fn router_deadline_scheduler(&self) -> Arc<dyn Scheduler> {
+    self.scheduler.as_scheduler_arc()
   }
 
   /// Refuses a delay that the wheel cannot count, as `checkMaxDelay` does
@@ -80,7 +79,6 @@ impl SharedTables {
     within: Duration,
     context: Option<&Arc<dyn TaskExecutor>>,
     expire: ScatterGatherTimeout,
-    scheduler: &Arc<dyn Scheduler>,
   ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
     let kept = self.inner.with(move |state| {
       if self.routes_closed.load(Ordering::Acquire) {
@@ -104,7 +102,7 @@ impl SharedTables {
     let task = RouterDeadlineTask { shared: self.self_shared(), key, context: context.cloned() };
     let task: Arc<dyn SchedulerTask> = Arc::from(Box::new(task) as Box<dyn SchedulerTask>);
     let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
-    match scheduler.schedule_once(within, task, inline) {
+    match self.router_deadline_scheduler().schedule_once(within, task, inline) {
       | Ok(booked) => {
         let unused = self.inner.with(|state| match state.scheduled_router_deadlines.get_mut(&key) {
           | Some(entry) => entry.1.replace(booked),
@@ -123,7 +121,7 @@ impl SharedTables {
   }
 
   /// Ends the deadline of `key` without its expiry and cancels its task.
-  /// Returns false when it has no task on the scheduler or has ended.
+  /// Returns false when it has ended.
   pub(super) fn cancel_scheduled_router_deadline(&self, key: ScatterGatherTimeoutKey) -> bool {
     let entry = self.inner.with(|state| state.scheduled_router_deadlines.remove(&key));
     let Some((expire, booked)) = entry else {

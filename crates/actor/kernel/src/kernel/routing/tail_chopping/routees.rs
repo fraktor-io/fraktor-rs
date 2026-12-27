@@ -151,7 +151,7 @@ impl TailChoppingRoutees {
       interval,
       context,
     };
-    rounds.start(&system);
+    rounds.start();
   }
 }
 
@@ -170,13 +170,8 @@ struct Rounds {
 impl Rounds {
   /// Runs the first round. It has no delay, so the original hands it to the
   /// router's dispatcher at once, and a refusal goes to the caller of `send`
-  /// (`LightArrayRevolverScheduler.scala:223-227`). A system driven by hand has
-  /// no thread to hand it to.
-  fn start(self, system: &SharedTables) {
-    if !system.runs_on_threads() {
-      self.run();
-      return;
-    }
+  /// (`LightArrayRevolverScheduler.scala:223-227`).
+  fn start(self) {
     let (request, context) = (Arc::clone(&self.request), Arc::clone(&self.context));
     if let Err(refusal) = catch_unwind(|| context.execute(Box::new(move || self.run()))) {
       request.abandon();

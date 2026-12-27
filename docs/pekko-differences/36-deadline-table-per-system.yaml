@@ -1,18 +1,14 @@
 category: Temporary
-topic: Deadlines of receive timeouts and routers in one table per system, beside the scheduler
+topic: Deadlines of receive timeouts in one table per system, beside the scheduler
 pekko_source: >-
-  actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78,
-  actor/src/main/scala/org/apache/pekko/routing/TailChopping.scala:91-106,
-  actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:728
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
 current_behavior: >-
-  In Pekko an actor and a router each ask the system's one scheduler and keep the Cancellable it
-  returns. Tasks of one tick fire in the order they were asked for, and no table covers the deadlines of
-  all actors. In fraktor one table per system behind the executor's lock holds these deadlines
-  (receive_timeout_index and scatter_gather_timeouts in executor_value.rs). The deadlines of routers are
-  in it only when the default dispatcher has no threads and the system was given no scheduler
-  (2635-router-deadlines-driven-by-hand.yaml). The executor looks at it after an actor has run, when the
-  system is driven and, for receive timeouts of actors on threads, in a task it books for the earliest
-  of them. The timers of an FSM, the timers of ActorContext::timers() and other scheduled work are on
+  In Pekko an actor asks the system's one scheduler and keeps the Cancellable it returns. Tasks of one
+  tick fire in the order they were asked for, and no table covers the deadlines of all actors. In fraktor
+  one table per system behind the executor's lock holds the receive timeouts (receive_timeout_index in
+  executor_value.rs). The executor looks at it after an actor has run, when the system is driven and, for
+  actors on threads, in a task it books for the earliest of them. The deadlines of routers, the timers of
+  an FSM, the timers of ActorContext::timers() and other scheduled work are on
   the scheduler's wheel. So that a drive that comes late still fires both in the order of their time, it
   fires the table's deadlines that are earlier than a tick of the wheel before it steps through that
   tick (SharedTables::fire_due_tasks in wheel_drive.rs). Until that drive comes, the table's deadlines
@@ -26,7 +22,6 @@ current_behavior: >-
   mailboxes have run.
 issue: '#36'
 resolution_plan: >-
-  Ask the scheduler for each of them as Pekko does, first for the receive timeouts (#36) and then for
-  the deadlines of routers (#2635). The table, the rule in SharedTables::fire_due_tasks, the three cases
-  and this entry go away with the last of them.
+  Ask the scheduler for each of them as Pekko does (#36). The table, the rule in
+  SharedTables::fire_due_tasks, the three cases and this entry go away with it.
 status: open

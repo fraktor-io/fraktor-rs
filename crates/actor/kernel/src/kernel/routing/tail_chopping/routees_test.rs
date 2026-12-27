@@ -16,13 +16,16 @@
 
 //! Unit tests for tail-chopping deliveries without a running actor system.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::mem;
 use core::time::Duration;
 use std::sync::Mutex;
 
 use super::TailChoppingRoutees;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::Status;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{Routee, RouterDeliveryError};
@@ -74,4 +77,40 @@ fn a_delivery_through_a_terminated_system_answers_with_a_typed_failure() {
   deliver(&asker, &ended.dead_letters());
 
   assert_eq!(failure(&answers), Some(RouterDeliveryError::SystemNotRunning));
+}
+
+/// Keeps the tasks of a router until the test runs them.
+#[derive(Default)]
+struct HeldTasks(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
+
+impl TaskExecutor for HeldTasks {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    self.0.lock().unwrap().push(task);
+  }
+
+  fn report_failure(&self, _message: Option<&str>) {}
+}
+
+/// The first round has no delay, so the scheduler gives it to the router's
+/// dispatcher (`LightArrayRevolverScheduler.scala:223-227`), and not to the
+/// caller of `send`, also in a system that is driven by hand (#2635).
+#[test]
+fn the_first_question_is_a_task_of_the_routers_dispatcher_in_a_system_driven_by_hand() {
+  let mut system = ActorSystem::new("TailChoppingByHand", Arc::new(ChannelBoundary::new()));
+  let (asker, _answers) = asker(&mut system);
+  let asked = Arc::new(Mutex::new(0));
+  let count = Arc::clone(&asked);
+  let routee = system.function_ref("routee", move |_: Option<&ActorRef>, _: Message| *count.lock().unwrap() += 1);
+  let held = Arc::new(HeldTasks::default());
+  let context: Arc<dyn TaskExecutor> = Arc::clone(&held) as Arc<dyn TaskExecutor>;
+  let routees =
+    TailChoppingRoutees::new(&[Routee::ActorRef(routee)], WITHIN, Duration::from_millis(100), Some(context));
+
+  routees.deliver(Message::new("question"), asker, &system.dead_letters());
+  assert_eq!(*asked.lock().unwrap(), 0, "`send` asks nobody itself");
+
+  for task in mem::take(&mut *held.0.lock().unwrap()) {
+    task();
+  }
+  assert_eq!(*asked.lock().unwrap(), 1, "the router's dispatcher asks the first routee");
 }

@@ -20,32 +20,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Temporary reply-address deadline and scatter-gather timeout management for
+//! The deadlines of temporary reply addresses and of tail chopping in
 //! [`SharedTables`].
 
 use alloc::{boxed::Box, vec::Vec};
 use core::{mem, time::Duration};
 
-use portable_atomic::Ordering;
-
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
-use crate::kernel::executor::executor_value::{ExecutorState, SharedTables};
+use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::sync::Arc;
 
-/// Expiry callback registered for a scatter-gather temporary reply address.
+/// Expiry callback of a router deadline.
 pub(in super::super) type ScatterGatherTimeout = Box<dyn FnOnce() + Send>;
-
-impl ExecutorState {
-  pub(in super::super) fn remove_scatter_gather_timeout(
-    &mut self,
-    key: (Duration, ScatterGatherTimeoutKey),
-  ) -> Option<ScatterGatherTimeout> {
-    let expire = self.scatter_gather_timeouts.remove(&key)?;
-    self.scatter_gather_timeout_deadlines.remove(&key.1);
-    Some(expire)
-  }
-}
 
 impl SharedTables {
   /// Sets the deadline of a scatter-gather ask, whose expiry runs on the
@@ -61,9 +48,7 @@ impl SharedTables {
   /// Sets a deadline whose expiry runs on `context`, or on the scheduler's
   /// thread when there is none.
   ///
-  /// A system without threads for its default dispatcher keeps the deadline in
-  /// the executor's table instead and runs the expiry when it is driven
-  /// (`docs/pekko-differences/2635-router-deadlines-driven-by-hand.yaml`).
+  /// A system without a clock takes no deadline, because it would never come.
   ///
   /// # Errors
   ///
@@ -76,121 +61,45 @@ impl SharedTables {
     context: Option<&Arc<dyn TaskExecutor>>,
     expire: ScatterGatherTimeout,
   ) -> Result<ScatterGatherTimeoutKey, Option<ScheduleError>> {
-    if let Some(scheduler) = self.router_deadline_scheduler() {
-      return self.schedule_router_deadline(within, context, expire, &scheduler);
-    }
-    self.check_router_delay(within).map_err(Some)?;
-    if self.routes_closed.load(Ordering::Acquire) {
+    if self.scheduler.supplied().is_none() && self.now_opt().is_none() {
       return Err(None);
     }
-    let Some(now) = self.now_opt() else {
-      return Err(None);
-    };
-    let deadline = now.saturating_add(within);
-    let armed = self.inner.with(move |state| {
-      if self.routes_closed.load(Ordering::Acquire) {
-        return Err(expire);
-      }
-      state.timer_seq += 1;
-      let key = ScatterGatherTimeoutKey::new(state.timer_seq);
-      state.scatter_gather_timeout_deadlines.insert(key, deadline);
-      state.timer_floor.lower(deadline);
-      let dropped = state.scatter_gather_timeouts.insert((deadline, key), expire);
-      Ok((key, dropped))
-    });
-    let (key, dropped) = match armed {
-      | Ok(armed) => armed,
-      | Err(refused) => {
-        drop(refused);
-        return Err(None);
-      },
-    };
-    drop(dropped);
-    if let Some(arrivals) = &self.arrivals {
-      arrivals.notify();
-    }
-    Ok(key)
+    self.schedule_router_deadline(within, context, expire)
   }
 
-  /// Cancels a deadline. One that has a task on the scheduler can be cancelled
-  /// until its expiry runs, as a promise takes a reply until then
-  /// (`AskSupport.scala:615-630`). One of the executor's table that is overdue
-  /// fires and returns false.
+  /// Cancels a deadline, which can be cancelled until its expiry runs, as a
+  /// promise takes a reply until then (`AskSupport.scala:615-630`).
   /// A deadline the system's termination discarded is cancelled too.
   pub(crate) fn cancel_scatter_gather_timeout(&self, key: ScatterGatherTimeoutKey) -> bool {
-    if self.cancel_scheduled_router_deadline(key) {
-      return true;
-    }
-    let Some(now) = self.now_opt() else {
-      // Without a clock no armed deadline can be judged, but a discarded
-      // one is cancelled all the same.
-      return self.inner.with(|state| state.discarded_scatter_gather_timeouts.remove(&key));
-    };
-    let removed = self.inner.with(|state| {
-      // Checked in the same section as the armed deadlines, so a
-      // termination that discards the deadline meanwhile is seen here.
-      if state.discarded_scatter_gather_timeouts.remove(&key) {
-        return Some(None);
-      }
-      let &deadline = state.scatter_gather_timeout_deadlines.get(&key)?;
-      state.remove_scatter_gather_timeout((deadline, key)).map(|expire| Some((deadline, expire)))
-    });
-    let Some(armed) = removed else {
-      return false;
-    };
-    let Some((deadline, expire)) = armed else {
-      return true;
-    };
-    if deadline <= now {
-      expire();
-      return false;
-    }
-    drop(expire);
-    true
+    self.cancel_scheduled_router_deadline(key)
+      || self.inner.with(|state| state.discarded_scatter_gather_timeouts.remove(&key))
   }
 
-  /// Ends every pending scatter-gather timeout when the system terminates.
+  /// Ends every pending router deadline when the system terminates.
   ///
-  /// A deadline that was already due when the termination began runs; one that
-  /// was not due is discarded and remembered as cancelled so a later reply or
-  /// stop can close its reply address cleanly. The clock is sampled once so
-  /// time spent inside an expiry does not make a later deadline due. Expiries
-  /// run outside the executor's lock under `catcher`.
+  /// A deadline whose expiry its scheduler has handed over runs. Any other one,
+  /// due or not, is discarded, as the scheduler's close runs none
+  /// (`LightArrayRevolverScheduler.scala:188-210`). It is remembered as
+  /// cancelled so a later reply or stop can close its reply address cleanly.
+  /// Expiries run outside the executor's lock under `catcher`.
   pub(in super::super) fn end_reply_deadlines_at_termination(&self) {
-    let pending = self.inner.with(|state| !state.scatter_gather_timeouts.is_empty());
-    let now = if pending { self.now_opt() } else { None };
     let catcher = self.failure_catcher();
-    let (mut due, discarded, pending_scheduled) = self.inner.with(|state| {
-      state.scatter_gather_timeout_deadlines.clear();
-      let mut due = Vec::new();
-      let mut discarded = Vec::new();
-      for ((deadline, key), expire) in mem::take(&mut state.scatter_gather_timeouts) {
-        if now.is_some_and(|now| deadline <= now) {
-          due.push(expire);
-        } else {
-          state.discarded_scatter_gather_timeouts.insert(key);
-          discarded.push(expire);
-        }
-      }
-      let pending_scheduled = mem::take(&mut state.scheduled_router_deadlines);
-      (due, discarded, pending_scheduled)
+    // A reply that comes meanwhile finds its key in one table or the other.
+    let pending = self.inner.with(|state| {
+      let pending = mem::take(&mut state.scheduled_router_deadlines);
+      state.discarded_scatter_gather_timeouts.extend(pending.keys().copied());
+      pending
     });
-    drop(discarded);
-    let mut discarded_keys = Vec::new();
-    for (key, (expire, handle)) in pending_scheduled {
-      if handle.is_some_and(|handle| !handle.cancel()) {
-        if let Some(expire) = expire {
-          due.push(expire);
-        }
+    let mut handed_over = Vec::new();
+    for (key, (expire, handle)) in pending {
+      let cancelled = handle.is_none_or(|handle| handle.cancel());
+      if !cancelled && self.inner.with(|state| state.discarded_scatter_gather_timeouts.remove(&key)) {
+        handed_over.extend(expire);
       } else {
-        discarded_keys.push(key);
         drop(expire);
       }
     }
-    if !discarded_keys.is_empty() {
-      self.inner.with(|state| state.discarded_scatter_gather_timeouts.extend(discarded_keys));
-    }
-    for expire in due {
+    for expire in handed_over {
       let mut expire = Some(expire);
       let mut run = || {
         if let Some(expire) = expire.take() {
