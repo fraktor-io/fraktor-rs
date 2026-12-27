@@ -47,11 +47,10 @@ impl TokioBoundary {
   /// The boundary of a system on the runtime of `handle`.
   pub(super) fn new(handle: &Handle) -> Self {
     seed_retry_jitter(seed_calculate_delay);
-    let has_several_workers = handle.metrics().num_workers() > 1;
     Self {
       transport: TokioChannel::new(),
       wait_clock: SystemClock::new(),
-      workers: has_several_workers.then(|| TokioDispatcherExecutorFactory::new(handle)),
+      workers: TokioDispatcherExecutorFactory::for_default_dispatcher(handle),
     }
   }
 

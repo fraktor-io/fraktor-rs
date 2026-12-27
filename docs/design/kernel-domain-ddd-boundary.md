@@ -93,6 +93,7 @@ Do not move VOs without decision logic (plain enums or wrappers) by themselves. 
 | `event/logger_init_reply.rs`, `event/logger_init_verdict.rs` | `LoggerInitReply`, `LoggerInitVerdict` | LoggerInit | Hand-written model (`rust_paths` empty) |
 | `executor/calling_thread_lock_decision.rs` | `CallingThreadLockDecision` | CallingThreadLock | Extracted |
 | `executor/calling_thread_queue_visits.rs` | `CallingThreadQueueVisits` | CallingThreadQueueVisits | Extracted |
+| `executor/default_dispatcher_decision.rs` | `DefaultDispatcherDecision` | DefaultDispatcherChoice | Extracted |
 | `executor/fatal_delivery_state.rs` | `FatalDeliveryState` | FatalDelivery | Extracted |
 | `executor/permit_acquire_decision.rs` | `PermitAcquireDecision` | PermitAcquire | Hand-written model (`rust_paths` empty) |
 | `executor/pool_drain_decision.rs`, `pool_drain_input.rs` | `PoolDrainDecision`, `PoolDrainInput` | PoolDrain | Extracted |

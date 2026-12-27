@@ -1,0 +1,33 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/executor/default_dispatcher_decision.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DefaultDispatcherChoice.lean",
+    "tools/lean/product/DefaultDispatcherChoice/*"
+  ],
+  "axioms_file": "product/DefaultDispatcherChoice/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::executor::default_dispatcher_decision::DefaultDispatcherDecision::decide",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DefaultDispatcherChoice.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/product/DefaultDispatcherChoice/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/product/DefaultDispatcherChoice/Funs.lean"
+      }
+    ]
+  }
+}

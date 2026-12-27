@@ -6,7 +6,7 @@ issue: '#2298'
 resolution_plan: >-
   オーナー承認 (2026-12-27, #2298)。呼出側の明示的な executor 登録で上書きできる間も、既定の差異として残す。
   解消条件: 1 ワーカーの Tokio ランタイムでも、`spawn_system` が既定で、唯一のワーカーを占有せずに
-  既定ディスパッチャのアクターを並行実行するようになったとき。そのとき `TokioBoundary` の
-  ワーカー数による分岐を外し、このファイルと
+  既定ディスパッチャのアクターを並行実行するようになったとき。そのときワーカー数による判定
+  `DefaultDispatcherDecision` を外し、このファイルと
   `crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt` の `CAUTION` を削除する。
 status: —
