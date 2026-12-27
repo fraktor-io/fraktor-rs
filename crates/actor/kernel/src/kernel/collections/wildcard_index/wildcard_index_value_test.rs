@@ -25,6 +25,7 @@
 //! sbt (probes Q1 to Q6, S1, D1 and D2).
 
 use super::WildcardIndex;
+use crate::kernel::sync::Arc;
 
 mod wildcard_index_mbt_test;
 
@@ -111,4 +112,42 @@ fn a_failed_insert_changes_nothing_and_insert_never_mutates() {
   let extended = insert(&tree, &["b"], 2);
   assert_eq!(find(&tree, &["b"]), None);
   assert_eq!(find(&extended, &["b"]), Some(2));
+}
+
+#[test]
+fn insert_mut_reuses_unique_nodes() {
+  let mut index = insert(&WildcardIndex::new(), &["a", "*"], 1);
+  let root = Arc::as_ptr(&index.wildcard_tree);
+  let child = Arc::as_ptr(&index.wildcard_tree.children["a"]);
+  index.insert_mut(&["a", "*"], 2).unwrap();
+  assert_eq!(find(&index, &["a", "b"]), Some(2));
+  assert_eq!(root, Arc::as_ptr(&index.wildcard_tree));
+  assert_eq!(child, Arc::as_ptr(&index.wildcard_tree.children["a"]));
+}
+
+#[test]
+fn invalid_and_empty_inserts_leave_both_roots_shared() {
+  let mut index = insert(&WildcardIndex::new(), &["a"], 1);
+  let before = index.clone();
+  assert!(index.insert_mut(&["new", "bad**"], 2).is_err());
+  index.insert_mut(&[], 3).unwrap();
+  assert!(Arc::ptr_eq(&index.wildcard_tree, &before.wildcard_tree));
+  assert!(Arc::ptr_eq(&index.double_wildcard_tree, &before.double_wildcard_tree));
+  assert_eq!(find(&index, &["a"]), Some(1));
+}
+
+#[test]
+fn both_insertions_share_untouched_branches_and_preserve_earlier_values() {
+  let mut original = WildcardIndex::new();
+  original.insert_mut(&["a*", "b"], 1).unwrap();
+  original.insert_mut(&["c", "*"], 2).unwrap();
+  original.insert_mut(&["d", "**"], 3).unwrap();
+  let mut next = insert(&original, &["a*", "b"], 4);
+  assert_eq!(find(&original, &["ax", "b"]), Some(1));
+  assert_eq!(find(&next, &["ax", "b"]), Some(4));
+  assert!(Arc::ptr_eq(&original.wildcard_tree.children["c"], &next.wildcard_tree.children["c"]));
+  assert!(Arc::ptr_eq(&original.double_wildcard_tree, &next.double_wildcard_tree));
+  next.insert_mut(&["d", "**"], 5).unwrap();
+  assert_eq!(find(&original, &["d", "e"]), Some(3));
+  assert_eq!(find(&next, &["d", "e"]), Some(5));
 }

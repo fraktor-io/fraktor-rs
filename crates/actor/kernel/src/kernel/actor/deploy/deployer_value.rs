@@ -165,8 +165,7 @@ impl Deployer {
         .map_err(|message| DeployError::InvalidName(InvalidActorNameError::invalid_name(message)))?;
     }
     let refs: Vec<&str> = elements.iter().map(String::as_str).collect();
-    self.index = self.index.insert(&refs, deploy).map_err(DeployError::Index)?;
-    Ok(())
+    self.index.insert_mut(&refs, deploy).map_err(DeployError::Index)
   }
 
   /// Looks up the deployment for a sequence of path elements.

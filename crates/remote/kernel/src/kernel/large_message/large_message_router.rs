@@ -370,9 +370,13 @@ fn path_segments(path: &str) -> Vec<&str> {
 }
 
 fn destination_index(patterns: &[String]) -> Result<WildcardIndex<()>, Box<LargeMessageError>> {
-  patterns.iter().try_fold(WildcardIndex::new(), |index, pattern| {
-    index.insert(&path_segments(pattern), ()).map_err(|error| Box::new(LargeMessageError::InvalidDestination(error)))
-  })
+  let mut index = WildcardIndex::new();
+  for pattern in patterns {
+    index
+      .insert_mut(&path_segments(pattern), ())
+      .map_err(|error| Box::new(LargeMessageError::InvalidDestination(error)))?;
+  }
+  Ok(index)
 }
 
 fn matches_destination(destinations: &WildcardIndex<()>, path: &str) -> bool {

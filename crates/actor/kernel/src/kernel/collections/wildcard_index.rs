@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! An immutable index that matches element sequences against wildcard
+//! A persistent index that matches element sequences against wildcard
 //! patterns.
 //!
 //! Mirrors `org.apache.pekko.util.WildcardIndex`.

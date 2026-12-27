@@ -3938,6 +3938,7 @@ pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::Segmen
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::update_limits(&mut self, limits: &[usize])	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::find(&self, elems: &[& str]) -> Option<&T>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert(&self, elems: &[& str], value: T) -> Result<Self, WildcardIndexError>	wildcard-index
+pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::insert_mut(&mut self, elems: &[& str], value: T) -> Result<(), WildcardIndexError>	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::is_empty(&self) -> bool	wildcard-index
 pub fn fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex::new() -> Self	wildcard-index
 pub fn fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting::report<E>(event_stream: &EventStream, event: E) where E: LogEvent + Any + Send + Sync	gap-actor-mailbox
