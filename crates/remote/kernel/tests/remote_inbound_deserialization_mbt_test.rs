@@ -275,10 +275,10 @@ impl Receiver {
     if first {
       let compression = self.association.compression_mut().expect("the peer is known");
       let actor_refs = compression.actor_refs_mut().inbound_mut();
-      let version = actor_refs.advertise(vec![RECIPIENT.to_owned()]).expect("the first table");
+      let version = actor_refs.advertise(vec![RECIPIENT.into()]).expect("the first table");
       actor_refs.confirm(version);
       let manifests = compression.manifests_mut().inbound_mut();
-      let version = manifests.advertise(vec!["other".to_owned(), "s".to_owned()]).expect("the first table");
+      let version = manifests.advertise(vec!["other".into(), "s".into()]).expect("the first table");
       manifests.confirm(version);
     }
     observation
@@ -289,7 +289,7 @@ impl Receiver {
 /// sends it (`ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
 #[test]
 fn an_id_is_resolved_on_the_ordinary_stream_only() {
-  let literal = || HeaderRef::Literal("s".to_owned());
+  let literal = || HeaderRef::Literal("s".into());
   for stream in STREAMS {
     for (part, recipient, manifest) in
       [("manifest", None, HeaderRef::Compressed(1)), ("actorRef", Some(HeaderRef::Compressed(0)), literal())]

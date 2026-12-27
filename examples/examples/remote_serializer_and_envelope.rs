@@ -209,7 +209,7 @@ impl EnvelopeNode {
       .receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope, message } => {
           let manifest = match &envelope.header().manifest {
-            | HeaderRef::Literal(text) => text.clone(),
+            | HeaderRef::Literal(text) => text.to_string(),
             | HeaderRef::Compressed(idx) => format!("compressed:{idx}"),
           };
           received.push(RecordedEnvelope {
@@ -325,7 +325,7 @@ fn loopback_envelope_round_trip(
   decoder.acquire(body).map_err(|err| io::Error::other(format!("acquire: {err:?}")))?;
   let envelope = decoder.decode().map_err(|err| io::Error::other(format!("decode: {err:?}")))?;
   let manifest = match &envelope.header().manifest {
-    | HeaderRef::Literal(text) => text.clone(),
+    | HeaderRef::Literal(text) => text.to_string(),
     | HeaderRef::Compressed(idx) => format!("compressed:{idx}"),
   };
   let decoded = registry

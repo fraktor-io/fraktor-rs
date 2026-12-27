@@ -19,6 +19,8 @@
 
 extern crate fraktor_remote_testkit;
 
+use std::sync::Arc;
+
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   envelope::{EnvelopeHeader, HeaderRef},
@@ -28,8 +30,8 @@ use fraktor_remote_kernel_domain::{compression_table::TableVersion, envelope_hea
 const ORIGIN_UID: u64 = 17;
 const VERSION: u8 = FixedHeader::HIGHEST_VERSION;
 
-fn path(name: &str) -> String {
-  format!("pekko://EnvelopeBufferSpec/{name}")
+fn path(name: &str) -> Arc<str> {
+  format!("pekko://EnvelopeBufferSpec/{name}").into()
 }
 
 fn version(value: u8) -> TableVersion {
@@ -38,8 +40,8 @@ fn version(value: u8) -> TableVersion {
 
 /// `TestCompressor`: the outbound ActorRef table version 28 and class-manifest table version 35.
 struct TestCompressor {
-  actor_refs: CompressionTable<String>,
-  manifests: CompressionTable<String>,
+  actor_refs: CompressionTable<Arc<str>>,
+  manifests: CompressionTable<Arc<str>>,
 }
 
 impl TestCompressor {
@@ -47,18 +49,14 @@ impl TestCompressor {
     let refs = ["compressable0", "compressable1", "reallylongcompressablestring"];
     Self {
       actor_refs: CompressionTable::new(ORIGIN_UID, version(28), refs.iter().map(|name| path(name)).zip(0..).collect()),
-      manifests: CompressionTable::new(
-        ORIGIN_UID,
-        version(35),
-        vec![("manifest0".to_owned(), 0), ("manifest1".to_owned(), 1)],
-      ),
+      manifests: CompressionTable::new(ORIGIN_UID, version(35), vec![("manifest0".into(), 0), ("manifest1".into(), 1)]),
     }
   }
 
-  fn reference(table: &CompressionTable<String>, value: &str) -> HeaderRef {
+  fn reference(table: &CompressionTable<Arc<str>>, value: &str) -> HeaderRef {
     table
-      .compress(&value.to_owned())
-      .map_or_else(|| HeaderRef::Literal(value.to_owned()), |id| HeaderRef::Compressed(u16::try_from(id).expect("id")))
+      .compress(value)
+      .map_or_else(|| HeaderRef::Literal(value.into()), |id| HeaderRef::Compressed(u16::try_from(id).expect("id")))
   }
 
   /// `HeaderBuilder` with the outbound tables set.
@@ -77,7 +75,7 @@ impl TestCompressor {
   }
 
   /// The decompressed value of an inbound reference.
-  fn resolve(table: &CompressionTable<String>, reference: &HeaderRef) -> String {
+  fn resolve(table: &CompressionTable<Arc<str>>, reference: &HeaderRef) -> Arc<str> {
     match reference {
       | HeaderRef::Literal(text) => text.clone(),
       | HeaderRef::Compressed(index) => table.clone().invert().get(*index).cloned().expect("known compressed id"),
@@ -109,7 +107,7 @@ fn be_able_to_encode_and_decode_headers_with_compressed_literals() {
     TestCompressor::resolve(&compressor.actor_refs, decoded.recipient.as_ref().expect("a reference")),
     path("compressable1")
   );
-  assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest), "manifest1");
+  assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest).as_ref(), "manifest1");
 }
 
 #[test]
@@ -128,7 +126,7 @@ fn be_able_to_encode_and_decode_headers_with_uncompressed_literals() {
   assert_eq!((decoded.version, decoded.origin_uid, decoded.serializer), (VERSION, 42, 4));
   assert_eq!(decoded.sender, Some(HeaderRef::Literal(path("uncompressable0"))));
   assert_eq!(decoded.recipient, Some(HeaderRef::Literal(path("uncompressable11"))));
-  assert_eq!(decoded.manifest, HeaderRef::Literal("uncompressable3333".to_owned()));
+  assert_eq!(decoded.manifest, HeaderRef::Literal("uncompressable3333".into()));
 }
 
 #[test]
@@ -144,7 +142,7 @@ fn be_able_to_encode_and_decode_headers_with_mixed_literals() {
     path("reallylongcompressablestring")
   );
   assert_eq!(decoded.recipient, Some(HeaderRef::Literal(path("uncompressable1"))));
-  assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest), "manifest1");
+  assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest).as_ref(), "manifest1");
 
   let min_uid = i64::MIN as u64;
   let serializer = -1_i32 as u32;
@@ -167,7 +165,7 @@ fn be_able_to_encode_and_decode_headers_with_mixed_literals() {
     TestCompressor::resolve(&compressor.actor_refs, decoded.recipient.as_ref().expect("a reference")),
     path("reallylongcompressablestring")
   );
-  assert_eq!(decoded.manifest, HeaderRef::Literal("longlonglongliteralmanifest".to_owned()));
+  assert_eq!(decoded.manifest, HeaderRef::Literal("longlonglongliteralmanifest".into()));
 }
 
 #[test]
@@ -188,7 +186,7 @@ fn be_able_to_encode_and_decode_headers_with_mixed_literals_and_payload() {
       path("reallylongcompressablestring")
     );
     assert_eq!(decoded.recipient, Some(HeaderRef::Literal(path("uncompressable1"))));
-    assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest), "manifest1");
+    assert_eq!(TestCompressor::resolve(&compressor.manifests, &decoded.manifest).as_ref(), "manifest1");
     assert_eq!(&buffer[offset..], payload);
   }
 }
@@ -201,4 +199,21 @@ fn produce_an_identical_copy() {
   assert_eq!(copy, buffer);
   assert_ne!(copy.as_ptr(), buffer.as_ptr());
   assert_eq!(EnvelopeHeader::decode(&copy), EnvelopeHeader::decode(&buffer));
+}
+
+#[test]
+fn decoded_literals_share_storage_and_preserve_signed_bytes() {
+  let mut bytes = write(&TestCompressor::new().header(42, 4, "compressable0", "compressable1", "abc"));
+  for (wire, expected) in
+    [(*b"abc", "abc"), ([0x80, b'x', 0xff], "\u{ff80}x\u{ffff}"), ([0xc3, 0xa9, b'x'], "\u{ffc3}\u{ffa9}x")]
+  {
+    let start = bytes.len() - wire.len();
+    bytes[start..].copy_from_slice(&wire);
+    let (decoded, offset) = EnvelopeHeader::decode(&bytes).expect("literal manifest");
+    assert_eq!(offset, bytes.len());
+    let HeaderRef::Literal(text) = &decoded.manifest else { panic!("expected a literal") };
+    let HeaderRef::Literal(copy) = decoded.clone().manifest else { panic!("expected a literal") };
+    assert!(Arc::ptr_eq(text, &copy));
+    assert_eq!(text.as_ref(), expected);
+  }
 }

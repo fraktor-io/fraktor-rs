@@ -16,8 +16,9 @@
 
 //! A decoded inbound envelope.
 
-use alloc::{borrow::Cow, string::String, vec::Vec};
+use alloc::vec::Vec;
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 use fraktor_remote_port::RemoteSerializerPort;
 
@@ -68,7 +69,7 @@ impl InboundEnvelope {
   /// dropped (`Codecs.scala:462-471`).
   pub(crate) fn resolve_actor_refs(
     &mut self,
-    mut refs: Option<&mut InboundCompression<String>>,
+    mut refs: Option<&mut InboundCompression<Arc<str>>>,
   ) -> Result<(), EnvelopeError> {
     let version = TableVersion::from_wire(self.header.actor_ref_table_version);
     for reference in [&mut self.header.recipient, &mut self.header.sender].into_iter().flatten() {
@@ -85,15 +86,15 @@ impl InboundEnvelope {
   /// origin or a stream without tables is unknown.
   pub(crate) fn resolve_manifest(
     &self,
-    manifests: Option<&mut InboundCompression<String>>,
-  ) -> Result<Cow<'_, str>, EnvelopeError> {
+    manifests: Option<&mut InboundCompression<Arc<str>>>,
+  ) -> Result<Arc<str>, EnvelopeError> {
     match &self.header.manifest {
-      | HeaderRef::Literal(text) => Ok(Cow::Borrowed(text)),
+      | HeaderRef::Literal(text) => Ok(Arc::clone(text)),
       | HeaderRef::Compressed(index) => {
         let version = TableVersion::from_wire(self.header.manifest_table_version);
         let resolved =
           manifests.and_then(|manifests| manifests.decompress(self.header.origin_uid, version, *index).ok().flatten());
-        resolved.map(Cow::Owned).ok_or(EnvelopeError::UnknownManifest)
+        resolved.ok_or(EnvelopeError::UnknownManifest)
       },
     }
   }

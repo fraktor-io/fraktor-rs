@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 use std::result::Result as PortResult;
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, sync::Arc};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -96,8 +96,8 @@ fn manifest_of(owner: u64) -> String {
   format!("manifest-{owner}")
 }
 
-fn table(owner: u64, version: TableVersion) -> CompressionTable<String> {
-  CompressionTable::new(LOCAL_UID, version, vec![(manifest_of(owner), 0)])
+fn table(owner: u64, version: TableVersion) -> CompressionTable<Arc<str>> {
+  CompressionTable::new(LOCAL_UID, version, vec![(manifest_of(owner).into(), 0)])
 }
 
 /// The local system with one association, whose peer restarts on the same address with another UID.
@@ -201,13 +201,17 @@ impl System {
     received.into_inner().expect("a user message has an outcome")
   }
 
-  fn manifests(&mut self) -> &mut PeerCompression<String> {
+  fn manifests(&mut self) -> &mut PeerCompression<Arc<str>> {
     self.association.compression_mut().expect("the peer is known").manifests_mut()
   }
 
   fn advertise(&mut self) {
     let peer = self.association.state().peer_uid().expect("the peer is known");
-    self.manifests().inbound_mut().advertise(vec![manifest_of(peer)]).expect("no other advertisement is in progress");
+    self
+      .manifests()
+      .inbound_mut()
+      .advertise(vec![manifest_of(peer).into()])
+      .expect("no other advertisement is in progress");
   }
 
   /// `from` acknowledges the version after the one in use.
@@ -364,7 +368,7 @@ struct Observed {
   outcome: String,
 }
 
-fn owner_of(manifest: Option<&String>) -> u64 {
+fn owner_of(manifest: Option<&str>) -> u64 {
   manifest.map_or(0, |manifest| manifest.trim_start_matches("manifest-").parse().expect("a manifest names its owner"))
 }
 
@@ -378,10 +382,10 @@ impl Observed {
     Self {
       peer: peer.unwrap_or(0),
       quarantined: peer.is_some_and(|uid| state.retired().contains(&uid)),
-      inbound_owner: owner_of(inbound.active().entries().first()),
+      inbound_owner: owner_of(inbound.active().entries().first().map(AsRef::as_ref)),
       inbound_version: inbound.versions().active().value(),
       advertising: inbound.versions().is_advertising(),
-      outbound_owner: owner_of(outbound.table().dictionary().first().map(|(manifest, _)| manifest)),
+      outbound_owner: owner_of(outbound.table().dictionary().first().map(|(manifest, _)| manifest.as_ref())),
       outbound_version: outbound.table().version().value(),
       installing: outbound.installing().is_some(),
       outcome: outcome.to_owned(),

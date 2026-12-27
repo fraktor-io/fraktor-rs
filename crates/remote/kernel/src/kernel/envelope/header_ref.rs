@@ -16,12 +16,12 @@
 
 //! A sender, recipient, or manifest in the header.
 
-use alloc::string::String;
+use fraktor_actor_kernel::kernel::sync::Arc;
 
 /// A header reference: a compression-table index or a literal. The encoder borrows the literal as
-/// `HeaderRef<&str>`; the decoder owns it.
+/// `HeaderRef<&str>`; the decoder shares it as an `Arc<str>`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HeaderRef<T = String> {
+pub enum HeaderRef<T = Arc<str>> {
   /// An entry of the peer's compression table.
   Compressed(u16),
   /// A literal. The empty sender or recipient literal is read as no reference

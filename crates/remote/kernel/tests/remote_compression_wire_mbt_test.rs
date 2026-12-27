@@ -26,6 +26,7 @@ use std::{
   rc::Rc,
   result,
   result::Result as PortResult,
+  sync::Arc,
 };
 
 use fraktor_actor_kernel_domain::actor::Address;
@@ -206,7 +207,7 @@ impl System {
       | TableKind::ActorRef => compression.actor_refs_mut(),
       | TableKind::Manifest => compression.manifests_mut(),
     };
-    let entries: Vec<String> = entries.iter().map(|&entry| entry.to_owned()).collect();
+    let entries: Vec<Arc<str>> = entries.iter().map(|&entry| Arc::from(entry)).collect();
     let version = tables.inbound_mut().advertise(entries.clone()).expect("no table on offer");
     let table = CompressionTable::new(tables.peer_uid(), version, entries.into_iter().zip(0..).collect());
     let from = self.association.local().clone();
@@ -214,7 +215,7 @@ impl System {
     self.control_frames()
   }
 
-  fn tables(&self, kind: TableKind) -> Option<&PeerCompression<String>> {
+  fn tables(&self, kind: TableKind) -> Option<&PeerCompression<Arc<str>>> {
     self.association.compression().map(|compression| match kind {
       | TableKind::ActorRef => compression.actor_refs(),
       | TableKind::Manifest => compression.manifests(),
@@ -275,7 +276,7 @@ fn version(value: u8) -> TableVersion {
 fn an_advertised_table_shortens_the_frames_after_it() {
   let (mut sender, mut receiver) = connected();
   let literal = sender.send(message("a-long-class-manifest"));
-  assert_eq!(header_of(&literal).manifest, HeaderRef::Literal("a-long-class-manifest".to_owned()));
+  assert_eq!(header_of(&literal).manifest, HeaderRef::Literal("a-long-class-manifest".into()));
 
   let ad = receiver.advertise(TableKind::Manifest, &["other", "a-long-class-manifest"]);
   assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
@@ -290,7 +291,7 @@ fn an_advertised_table_shortens_the_frames_after_it() {
   assert_eq!(receiver.receive(StreamId::Ordinary, &compressed), delivered("a-long-class-manifest"));
 
   let unknown = sender.send(message("not-in-the-table"));
-  assert_eq!(header_of(&unknown).manifest, HeaderRef::Literal("not-in-the-table".to_owned()));
+  assert_eq!(header_of(&unknown).manifest, HeaderRef::Literal("not-in-the-table".into()));
   assert_eq!(receiver.receive(StreamId::Ordinary, &unknown), delivered("not-in-the-table"));
 }
 
@@ -301,10 +302,10 @@ fn an_actor_ref_table_replaces_the_paths_it_holds() {
   let ad = receiver.advertise(TableKind::ActorRef, &[known]);
   assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
   let ack = sender.control_frames();
-  assert_eq!(header_of(&ack).manifest, HeaderRef::Literal("g".to_owned()));
+  assert_eq!(header_of(&ack).manifest, HeaderRef::Literal("g".into()));
   assert_eq!(receiver.receive(StreamId::Control, &ack), Received::Nothing);
 
-  let literal = |path: &str| HeaderRef::Literal(path.to_owned());
+  let literal = |path: &str| HeaderRef::Literal(path.into());
   for (from, to, sent) in [
     (Some(known), Some(unknown), (Some(HeaderRef::Compressed(0)), Some(literal(unknown)))),
     (Some(unknown), Some(known), (Some(literal(unknown)), Some(HeaderRef::Compressed(0)))),
@@ -401,7 +402,7 @@ fn a_message_with_an_unknown_actor_ref_still_confirms_its_manifest_table() {
 /// Advertises version 1 to a connected sender and returns the outcome; nothing may be acknowledged.
 fn refused_advertisement(from: UniqueAddress, origin_uid: u64, entries: usize, stream: StreamId) -> Received {
   let (mut sender, _receiver) = connected();
-  let dictionary = (0..).take(entries).map(|id| (format!("m{id}"), id)).collect();
+  let dictionary = (0..).take(entries).map(|id| (format!("m{id}").into(), id)).collect();
   let table = CompressionTable::new(SENDER, version(1), dictionary);
   let ad = CompressionMessage::Advertisement { kind: TableKind::Manifest, from, table };
   let frame = ControlCodec::encode_compression(&ad, origin_uid).expect("an encodable table");
@@ -440,7 +441,7 @@ fn the_large_stream_does_not_compress() {
   assert_eq!(sender.receive(StreamId::Control, &ad), Received::Nothing);
   assert_eq!(sender.tables(TableKind::Manifest).expect("a peer").outbound().table().version(), version(1));
   let header = header_of(&sender.send(message("m")));
-  assert_eq!((header.manifest_table_version, header.manifest), (0, HeaderRef::Literal("m".to_owned())));
+  assert_eq!((header.manifest_table_version, header.manifest), (0, HeaderRef::Literal("m".into())));
 }
 
 /// The spec's state as the public API and the frames in flight show it.
@@ -577,7 +578,7 @@ impl WireDriver {
     let index = match reference {
       | HeaderRef::Compressed(id) => i64::from(id),
       | HeaderRef::Literal(text) => {
-        assert_eq!(text, entry);
+        assert_eq!(text.as_ref(), entry);
         -1
       },
     };

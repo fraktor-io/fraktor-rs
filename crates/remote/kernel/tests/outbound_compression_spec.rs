@@ -19,16 +19,18 @@
 
 extern crate fraktor_remote_testkit;
 
+use std::sync::Arc;
+
 use fraktor_remote_kernel::kernel::compression::CompressionTable;
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
-fn path(name: &str) -> String {
-  format!("pekko://OutboundCompressionSpec/{name}")
+fn path(name: &str) -> Arc<str> {
+  format!("pekko://OutboundCompressionSpec/{name}").into()
 }
 
 #[test]
 fn not_compress_unknown_actor_ref() {
-  let table = CompressionTable::<String>::empty(0);
+  let table = CompressionTable::<Arc<str>>::empty(0);
   assert_eq!(table.compress(&path("alice")), None);
 }
 

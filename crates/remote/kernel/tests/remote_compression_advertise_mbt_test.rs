@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 use std::result::Result as PortResult;
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
+use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, sync::Arc};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -193,7 +193,7 @@ impl Receiver {
       serializer: 99,
       sender,
       recipient,
-      manifest: HeaderRef::Literal("m".to_owned()),
+      manifest: HeaderRef::Literal("m".into()),
       metadata: None,
     }
   }
@@ -212,7 +212,7 @@ impl Receiver {
 
   /// The same from a system with the UID `origin_uid`.
   fn between_from(&mut self, origin_uid: u64, stream: StreamId, sender: Option<&str>, recipient: Option<&str>) {
-    let reference = |path: &str| HeaderRef::Literal(path.to_owned());
+    let reference = |path: &str| HeaderRef::Literal(path.into());
     let header = Self::header(origin_uid, sender.map(reference), recipient.map(reference));
     self.receive(stream, &Self::frame(&header));
   }
@@ -243,7 +243,7 @@ impl Receiver {
     self.receive(StreamId::Control, &frame);
   }
 
-  fn inbound(&self, kind: TableKind) -> &InboundCompression<String> {
+  fn inbound(&self, kind: TableKind) -> &InboundCompression<Arc<str>> {
     let compression = self.association.compression().expect("a peer");
     match kind {
       | TableKind::ActorRef => compression.actor_refs().inbound(),
@@ -256,11 +256,11 @@ impl Receiver {
   }
 
   /// The manifest table that the tick sends.
-  fn tick(&mut self) -> Option<CompressionTable<String>> {
+  fn tick(&mut self) -> Option<CompressionTable<Arc<str>>> {
     self.tick_of(TableKind::Manifest)
   }
 
-  fn tick_of(&mut self, of: TableKind) -> Option<CompressionTable<String>> {
+  fn tick_of(&mut self, of: TableKind) -> Option<CompressionTable<Arc<str>>> {
     let timer = match of {
       | TableKind::ActorRef => TimerKey::AdvertiseActorRefs,
       | TableKind::Manifest => TimerKey::AdvertiseManifests,
@@ -276,8 +276,8 @@ impl Receiver {
   }
 }
 
-fn entries(table: &CompressionTable<String>) -> BTreeSet<String> {
-  table.dictionary().iter().map(|(manifest, _)| manifest.clone()).collect()
+fn entries(table: &CompressionTable<Arc<str>>) -> BTreeSet<String> {
+  table.dictionary().iter().map(|(manifest, _)| manifest.to_string()).collect()
 }
 
 #[test]
@@ -557,7 +557,7 @@ struct Log {
 struct AdvertiseDriver {
   kind: TableKind,
   receiver: Receiver,
-  sent: Option<CompressionTable<String>>,
+  sent: Option<CompressionTable<Arc<str>>>,
   log: Log,
 }
 
@@ -568,7 +568,7 @@ impl AdvertiseDriver {
     let versions = inbound.map(InboundCompression::versions);
     let offered: BTreeSet<String> = inbound
       .and_then(InboundCompression::advertised)
-      .map(|table| table.entries().iter().cloned().collect())
+      .map(|table| table.entries().iter().map(ToString::to_string).collect())
       .unwrap_or_default();
     if let Some(table) = &self.sent {
       assert_eq!(entries(table), offered, "the peer is sent the table that is on offer");

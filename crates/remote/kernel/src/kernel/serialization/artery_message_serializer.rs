@@ -252,19 +252,19 @@ impl ArteryMessageSerializer {
     ActorRefFormat::new(&self.system, self.default_address.as_ref(), self.resolve_caches.as_deref())
   }
 
-  pub(crate) fn encode_compression_advertisement<T>(
+  pub(crate) fn encode_compression_advertisement<T, S: AsRef<str>>(
     from: &UniqueAddress,
     origin_uid: u64,
     table_version: i8,
     entries: &[(T, u32)],
-    key_serializer: impl Fn(&T) -> String,
+    key_serializer: impl Fn(&T) -> S,
   ) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(&from.encode().map_err(Self::map_envelope_encode_error)?);
     writer.varint::<2>(origin_uid);
     writer.varint::<3>(u64::from(i32::from(table_version) as u32));
     for (key, value) in entries {
-      writer.bytes::<4>(key_serializer(key).as_bytes());
+      writer.bytes::<4>(key_serializer(key).as_ref().as_bytes());
       writer.varint::<5>(u64::from(*value));
     }
     Ok(writer.finish())
@@ -296,7 +296,9 @@ impl ArteryMessageSerializer {
     Ok((from, origin_uid, version, entries))
   }
 
-  fn collect_compression_entries(payload: &ControlPayload<'_>) -> Result<(Vec<String>, Vec<u32>), SerializationError> {
+  fn collect_compression_entries<'a>(
+    payload: &ControlPayload<'a>,
+  ) -> Result<(Vec<Cow<'a, str>>, Vec<u32>), SerializationError> {
     let mut keys = Vec::new();
     let mut values = Vec::new();
     let mut packed_error = None;
@@ -306,7 +308,7 @@ impl ArteryMessageSerializer {
           return;
         }
         if field.key.field() == 4 && field.key.wire_type() == WireType::LengthDelimited {
-          keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
+          keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]));
         } else if field.key.field() == 5 {
           match field.key.wire_type() {
             | WireType::Varint => values.push(field.value as u32),

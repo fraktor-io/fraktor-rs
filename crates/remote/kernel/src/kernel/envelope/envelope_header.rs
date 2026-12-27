@@ -18,14 +18,16 @@
 //! (`EnvelopeBufferPool.scala:421-523`).
 
 use alloc::{string::String, vec::Vec};
+use core::str;
 
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_remote_kernel_domain::envelope_header::{FixedHeader, HeaderTag, LeWord};
 
 use super::{EnvelopeError, HeaderRef};
 
 /// The header `HeaderBuilder` writes before the serialized message, with literals of type `T`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EnvelopeHeader<T = String> {
+pub struct EnvelopeHeader<T = Arc<str>> {
   /// The protocol version.
   pub version: u8,
   /// The ActorRef compression table version.
@@ -164,7 +166,14 @@ impl EnvelopeHeader {
       .map_err(|_| EnvelopeError::InvalidLiteral)?;
     let text = bytes.get(start + 2..start + 2 + length).ok_or(EnvelopeError::TruncatedSection)?;
     *position = start + 2 + length;
-    Ok(HeaderRef::Literal(text.iter().map(|byte| Self::literal_char(*byte)).collect::<String>()))
+    let literal = if text.is_empty() {
+      Arc::<str>::default()
+    } else if text.is_ascii() {
+      Arc::from(str::from_utf8(text).map_err(|_| EnvelopeError::InvalidLiteral)?)
+    } else {
+      Arc::from(text.iter().map(|byte| Self::literal_char(*byte)).collect::<String>())
+    };
+    Ok(HeaderRef::Literal(literal))
   }
 
   /// `emptyAsNull` (`EnvelopeBufferPool.scala:500,510,524-526`): the empty literal is no reference.

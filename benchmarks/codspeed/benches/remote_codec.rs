@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::hint::black_box;
+use std::{hint::black_box, mem::take};
 
 use codspeed_criterion_compat::{criterion_group, criterion_main, Criterion, Throughput};
 use fraktor_remote_kernel::kernel::{
@@ -66,8 +66,8 @@ fn envelope_round_trip(c: &mut Criterion) {
     origin_uid: 0x0123_4567_89AB_CDEF,
     serializer: 4,
     sender: Some(HeaderRef::Compressed(7)),
-    recipient: Some(HeaderRef::Literal("fraktor://Bench@127.0.0.1:25520/user/recipient".to_owned())),
-    manifest: HeaderRef::Literal("bench.Message".to_owned()),
+    recipient: Some(HeaderRef::Literal("fraktor://Bench@127.0.0.1:25520/user/recipient".into())),
+    manifest: HeaderRef::Literal("bench.Message".into()),
     metadata: None,
   };
   let mut decoder = EnvelopeDecoder::new();
@@ -77,7 +77,7 @@ fn envelope_round_trip(c: &mut Criterion) {
       buffer.clear();
       black_box(&header).encode(&mut buffer).expect("encodable header");
       buffer.extend_from_slice(&PAYLOAD);
-      decoder.acquire(std::mem::take(&mut buffer)).expect("decoder is idle");
+      decoder.acquire(take(&mut buffer)).expect("decoder is idle");
       let envelope = decoder.decode().expect("well-formed envelope");
       assert_eq!(envelope.header(), &header, "header survives the round trip");
       assert_eq!(envelope.payload(), &PAYLOAD, "payload survives the round trip");

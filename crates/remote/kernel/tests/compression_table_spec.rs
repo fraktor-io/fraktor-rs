@@ -19,14 +19,14 @@
 
 extern crate fraktor_remote_testkit;
 
-use std::panic::catch_unwind;
+use std::{panic::catch_unwind, sync::Arc};
 
-use fraktor_remote_kernel::kernel::compression::{CompressionTable, UnknownCompressionId};
+use fraktor_remote_kernel::kernel::compression::{CompressionTable, InboundCompression, UnknownCompressionId};
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 
-fn table(entries: &[(&str, u32)]) -> CompressionTable<String> {
+fn table(entries: &[(&str, u32)]) -> CompressionTable<Arc<str>> {
   let version = TableVersion::new(1).expect("cyclic version");
-  CompressionTable::new(17, version, entries.iter().map(|(entry, id)| ((*entry).to_owned(), *id)).collect())
+  CompressionTable::new(17, version, entries.iter().map(|(entry, id)| (Arc::from(*entry), *id)).collect())
 }
 
 #[test]
@@ -35,11 +35,11 @@ fn should_invert() {
   let reversed = [("3", 3), ("2", 2), ("1", 1), ("0", 0)];
   for input in [ordered, reversed] {
     let decomp = table(&input).invert();
-    assert_eq!(decomp.entries(), ["0", "1", "2", "3"]);
+    assert_eq!(decomp.entries(), ["0", "1", "2", "3"].map(Arc::<str>::from));
     assert_eq!(decomp.origin_uid(), 17);
     assert_eq!(decomp.version().value(), 1);
     for (index, expected) in ["0", "1", "2", "3"].into_iter().enumerate() {
-      assert_eq!(decomp.get(index as u16).map(String::as_str), Ok(expected));
+      assert_eq!(decomp.get(index as u16).map(AsRef::as_ref), Ok(expected));
     }
     assert_eq!(decomp.get(4), Err(UnknownCompressionId { index: 4, allocated: 4 }));
   }
@@ -57,4 +57,16 @@ fn should_not_allow_having_gaps_in_compression_ids() {
     let inverted = catch_unwind(|| table(&[("0", 0), ("1", 1), ("3", invalid_id)]).invert());
     assert!(inverted.is_err(), "id {invalid_id} leaves a gap");
   }
+}
+
+#[test]
+fn compressed_hits_share_the_table_entry() {
+  let entry = Arc::<str>::from("example.Manifest");
+  let mut inbound = InboundCompression::<Arc<str>>::new(17);
+  let version = inbound.advertise(vec![Arc::clone(&entry)]).expect("first table");
+  inbound.confirm(version);
+  let hit = inbound.decompress(17, Some(version), 0).expect("valid index").expect("active table");
+  assert!(Arc::ptr_eq(&entry, &hit));
+  let table = CompressionTable::new(17, version, vec![(entry, 0)]);
+  assert_eq!(table.compress("example.Manifest"), Some(0));
 }
