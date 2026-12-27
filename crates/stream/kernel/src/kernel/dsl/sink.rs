@@ -19,7 +19,10 @@
 use alloc::{boxed::Box, string::String};
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, SchedulerTask};
+use fraktor_actor_kernel::kernel::actor::{
+  logging::{LogClass, LogPublisher},
+  scheduler::{FnSchedulerTask, SchedulerTask},
+};
 
 use super::{
   setup_stage::{SetupStage, SETUP},
@@ -72,10 +75,7 @@ impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
       let publisher = Arc::new(VirtualPublisher::new());
       schedule_subscription_timeout(&publisher, cx)?;
       let registered = publisher.clone();
-      let take: TakePublisher<In> = Box::new(move |upstream| {
-        registered.register_publisher(upstream);
-        Ok(())
-      });
+      let take: TakePublisher<In> = Box::new(move |upstream| registered.register_publisher(upstream));
       Ok((take, publisher))
     }))
   }
@@ -93,8 +93,12 @@ fn schedule_subscription_timeout<In: Send + 'static>(
     return Ok(());
   };
   let (system, publisher) = (supervisor.system(), publisher.clone());
-  let task: Box<dyn SchedulerTask> =
-    Box::new(FnSchedulerTask::new(move || publisher.on_subscription_timeout(timeout.mode())));
+  let log = LogPublisher::new(supervisor.event_stream(), "VirtualPublisher", LogClass::new(0));
+  let task: Box<dyn SchedulerTask> = Box::new(FnSchedulerTask::new(move || {
+    if let Err(error) = publisher.on_subscription_timeout(timeout.mode()) {
+      log.error(Arc::new(error), "Subscription timeout cancellation failed", &[] as &[&str]);
+    }
+  }));
   let delay = Duration::from_millis(timeout.timeout_millis());
   let scheduled = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor());
   scheduled.map(drop).map_err(StreamError::from_error)

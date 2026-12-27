@@ -27,6 +27,7 @@ mod broadcast_hub_mbt_test;
 mod compare_test;
 mod drive;
 mod dsl_materialization_mbt_test;
+mod fanout_rejection_mbt_test;
 mod flatten_stage_mbt_test;
 mod flow_with_context_supervision_mbt_test;
 mod gated_executor;

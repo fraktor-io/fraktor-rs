@@ -113,17 +113,17 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
       },
       | "registerPublisherFirst" | "registerPublisherAfterSubscribe" => {
         let boundary = ActorOutputBoundary::<i32>::new();
-        vp.register_publisher(boundary.clone());
+        vp.register_publisher(boundary.clone()).expect("register_publisher");
         publisher = Some(boundary);
       },
       | "timeoutCancelEmpty" | "timeoutCancelWithPublisher" => {
-        vp.on_subscription_timeout(SubscriptionTimeoutMode::Cancel);
+        vp.on_subscription_timeout(SubscriptionTimeoutMode::Cancel).expect("on_subscription_timeout");
       },
       | "timeoutNoop" => {
-        vp.on_subscription_timeout(SubscriptionTimeoutMode::Noop);
+        vp.on_subscription_timeout(SubscriptionTimeoutMode::Noop).expect("on_subscription_timeout");
       },
       | "timeoutWarn" => {
-        vp.on_subscription_timeout(SubscriptionTimeoutMode::Warn);
+        vp.on_subscription_timeout(SubscriptionTimeoutMode::Warn).expect("on_subscription_timeout");
       },
       | other => panic!("{run_name} step {idx}: unexpected Quint action: {other}"),
     }
@@ -207,7 +207,7 @@ fn virtual_publisher_rejects_broken_modes() {
 
   // Negative control 1 (bugAcceptSecondSubscriberTest): second subscriber is always rejected.
   let vp = Arc::new(VirtualPublisher::<i32>::new());
-  vp.register_publisher(ActorOutputBoundary::<i32>::new());
+  vp.register_publisher(ActorOutputBoundary::<i32>::new()).expect("register_publisher");
   let first = Arc::new(RecordingSubscriber::default());
   let second = Arc::new(RecordingSubscriber::default());
   vp.subscribe(first).expect("subscribe");
@@ -218,7 +218,7 @@ fn virtual_publisher_rejects_broken_modes() {
   // Negative control 2 (bugSubscribeAfterCancelTimeoutTest): user after Cancel timeout gets
   // onError.
   let vp2 = Arc::new(VirtualPublisher::<i32>::new());
-  vp2.on_subscription_timeout(SubscriptionTimeoutMode::Cancel);
+  vp2.on_subscription_timeout(SubscriptionTimeoutMode::Cancel).expect("on_subscription_timeout");
   let late = Arc::new(RecordingSubscriber::default());
   vp2.subscribe(late.clone()).expect("subscribe");
   assert_eq!(vp2.real_subscriber_count(), 0);
@@ -251,4 +251,95 @@ fn virtual_publisher_rejects_noop_side_effects() {
     let field = if warns { "warnLogged" } else { "cancellingSubscribed" };
     eprintln!("{name} step {step} timeoutNoop rejected {field} true, observed false");
   }
+}
+
+struct RefusingPublisher;
+
+impl Publisher<i32> for RefusingPublisher {
+  fn subscribe(&self, _: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
+    Err(StreamError::from_message("attachment refused"))
+  }
+}
+
+struct RefusingCancel;
+
+impl Subscription for RefusingCancel {
+  fn request(&self, _: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn cancel(&self) -> Result<(), StreamError> {
+    Err(StreamError::from_message("cancellation refused"))
+  }
+}
+
+impl Publisher<i32> for RefusingCancel {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
+    subscriber.on_subscribe(Arc::new(Self))
+  }
+}
+
+#[test]
+fn late_registration_reports_failure_and_ends_the_waiting_subscriber_once() {
+  let vp = VirtualPublisher::new();
+  let sub = Arc::new(RecordingSubscriber::default());
+  vp.subscribe(sub.clone()).unwrap();
+  let error = vp.register_publisher(Arc::new(RefusingPublisher)).unwrap_err();
+  assert_eq!(error.to_string(), "attachment refused");
+  assert_eq!(sub.on_subscribe_count.load(Ordering::SeqCst), 1);
+  assert_eq!(sub.on_error_count.load(Ordering::SeqCst), 1);
+  assert_eq!(vp.state_name(), "Inert");
+}
+
+#[test]
+fn timeout_reports_failed_cancel_in_either_registration_order() {
+  for timeout_first in [true, false] {
+    let vp = VirtualPublisher::new();
+    let register = || vp.register_publisher(Arc::new(RefusingCancel));
+    let timeout = || vp.on_subscription_timeout(SubscriptionTimeoutMode::Cancel);
+    let error = if timeout_first {
+      timeout().unwrap();
+      register().unwrap_err()
+    } else {
+      register().unwrap();
+      timeout().unwrap_err()
+    };
+    assert_eq!(error.to_string(), "cancellation refused");
+    assert!(vp.is_cancelling_subscribed());
+    assert_eq!(vp.state_name(), "Inert");
+    timeout().unwrap();
+  }
+}
+
+struct RefuseAfterSubscribe(Arc<AtomicUsize>);
+
+impl Subscription for RefuseAfterSubscribe {
+  fn request(&self, _: i64) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn cancel(&self) -> Result<(), StreamError> {
+    self.0.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+impl Publisher<i32> for RefuseAfterSubscribe {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) -> Result<(), StreamError> {
+    subscriber.on_subscribe(Arc::new(Self(self.0.clone())))?;
+    Err(StreamError::from_message("attachment failed after handshake"))
+  }
+}
+
+#[test]
+fn late_attachment_failure_after_handshake_cancels_and_ends_once() {
+  let vp = VirtualPublisher::new();
+  let sub = Arc::new(RecordingSubscriber::default());
+  vp.subscribe(sub.clone()).unwrap();
+  let cancelled = Arc::new(AtomicUsize::new(0));
+  let reason = vp.register_publisher(Arc::new(RefuseAfterSubscribe(cancelled.clone()))).unwrap_err();
+  assert_eq!(reason.to_string(), "attachment failed after handshake");
+  assert_eq!(cancelled.load(Ordering::SeqCst), 1);
+  assert_eq!(sub.on_subscribe_count.load(Ordering::SeqCst), 1);
+  assert_eq!(sub.on_error_count.load(Ordering::SeqCst), 1);
 }

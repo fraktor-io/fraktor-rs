@@ -367,6 +367,7 @@ impl StreamMaterializer {
     let fused = register_shell.and_then(|register_shell| islands.next().map(|(_, island)| (island, register_shell)));
     if let Err(err) = self.host_islands(&mut islands, &mut spawned) {
       let remaining = fused.into_iter().map(|(island, _)| island).chain(islands.map(|(_, island)| island));
+      run.subscriptions.abort(&err);
       rollback_islands(spawned, remaining, &err);
       return Err(err);
     }
@@ -378,14 +379,17 @@ impl StreamMaterializer {
         if let Some(timers) = rollback_timers {
           timers.clear_all();
         }
+        run.subscriptions.abort(&err);
         rollback_islands(spawned, iter::empty(), &err);
         return Err(err);
       }
     }
     if let Err(err) = self.ensure_open_after_visit() {
+      run.subscriptions.abort(&err);
       rollback_islands(spawned, iter::empty(), &err);
       return Err(err);
     }
+    run.subscriptions.commit();
     Ok(run.value)
   }
 

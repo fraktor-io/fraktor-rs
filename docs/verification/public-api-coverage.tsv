@@ -6606,9 +6606,9 @@ pub fn fraktor_stream_kernel::kernel::boundary::Subscription::request(&self, n: 
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::is_cancelling_subscribed(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::is_publisher_registered(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::new() -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::on_subscription_timeout(&self, mode: SubscriptionTimeoutMode)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::on_subscription_timeout(&self, mode: SubscriptionTimeoutMode) -> Result<(), StreamError>	stream-virtual-publisher
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::real_subscriber_count(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::register_publisher(&self, publisher: Arc<dyn Publisher<T>>)	stream-virtual-publisher
+pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::register_publisher(&self, publisher: Arc<dyn Publisher<T>>) -> Result<(), StreamError>	stream-virtual-publisher
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::rejected_subscribers(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::state_name(&self) -> &'static str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::warn_logged(&self) -> bool	gap-stream-runtime

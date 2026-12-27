@@ -168,6 +168,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
     let value = match Self::typed(run.value) {
       | Ok(value) => value,
       | Err(err) => {
+        run.subscriptions.abort(&err);
         for island in run.islands {
           island.abandon(&err);
         }
@@ -177,6 +178,7 @@ impl<M: Send + 'static> ClosedGraph<M> {
     let skip = usize::from(run.empty_default_island);
     let interpreters: Vec<GraphInterpreter> =
       run.islands.into_iter().skip(skip).map(|island| island.interpreter).collect();
+    run.subscriptions.commit();
     Ok((IslandGraph::new(interpreters, run.cross_island_wire_count), value))
   }
 

@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use super::{CancellingSubscriber, NoopSubscription, Publisher, Subscriber, Subscription};
+use super::{CancellingSubscriber, NoopSubscription, Publisher, RetainedPublisher, Subscriber, Subscription};
 use crate::kernel::{
   attributes::SubscriptionTimeoutMode,
   error::{AdditionalSubscriberError, StreamError},
@@ -81,7 +81,10 @@ impl<T: Send + 'static> VirtualPublisher<T> {
   }
 
   /// Registers the real island output `publisher` (`StreamLayout.scala:499-516`).
-  pub fn register_publisher(&self, publisher: Arc<dyn Publisher<T>>) {
+  ///
+  /// # Errors
+  /// Returns the attachment error if a waiting subscriber cannot be connected.
+  pub fn register_publisher(&self, publisher: Arc<dyn Publisher<T>>) -> Result<(), StreamError> {
     let mut pending_pub = Some(publisher);
     let action = self.state.with(|st| {
       if st.publisher_registered {
@@ -113,12 +116,16 @@ impl<T: Send + 'static> VirtualPublisher<T> {
     });
     drop(pending_pub);
     if let RegisterAction::Attach { publisher, subscriber } = action {
-      drop(publisher.subscribe(subscriber));
+      return RetainedPublisher::attach(publisher, subscriber);
     }
+    Ok(())
   }
 
   /// Handles subscription timeout (`StreamLayout.scala:520-533`).
-  pub fn on_subscription_timeout(&self, mode: SubscriptionTimeoutMode) {
+  ///
+  /// # Errors
+  /// Returns the upstream error when timeout cancellation fails.
+  pub fn on_subscription_timeout(&self, mode: SubscriptionTimeoutMode) -> Result<(), StreamError> {
     match mode {
       | SubscriptionTimeoutMode::Cancel => {
         let should_attach = self.state.with(|st| {
@@ -129,7 +136,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
         });
         if should_attach {
           let cancelling: Box<dyn Subscriber<T>> = Box::new(CancellingSubscriber::<T>::new());
-          drop(self.subscribe_inner(Arc::from(cancelling), true));
+          self.subscribe_inner(Arc::from(cancelling), true)?;
         }
       },
       | SubscriptionTimeoutMode::Warn => {
@@ -142,6 +149,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
       },
       | SubscriptionTimeoutMode::Noop => {},
     }
+    Ok(())
   }
 
   /// Returns the current abstract state name (`"Empty"`, `"HasSubscriber"`, `"HasPublisher"`,
@@ -221,7 +229,7 @@ impl<T: Send + 'static> VirtualPublisher<T> {
     });
     match action {
       | SubscribeAction::Stored => Ok(()),
-      | SubscribeAction::Attach { publisher, subscriber } => publisher.subscribe(subscriber),
+      | SubscribeAction::Attach { publisher, subscriber } => RetainedPublisher::attach(publisher, subscriber),
       | SubscribeAction::Reject(subscriber) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
         subscriber.on_subscribe(Arc::from(sub))?;

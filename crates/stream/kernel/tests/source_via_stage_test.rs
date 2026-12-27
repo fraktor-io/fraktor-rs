@@ -730,3 +730,82 @@ fn refused_attachment_releases_retention_and_preserves_the_publishers_error() {
   mat.shutdown();
   assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe, Signal::Error("attach failed".into())]);
 }
+
+struct RejectSignal {
+  reject_handshake: bool,
+  signals: Arc<Mutex<Vec<Signal>>>,
+}
+
+impl Subscriber<i32> for RejectSignal {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().push(Signal::Subscribe);
+    if self.reject_handshake {
+      return Err(StreamError::from_message("handshake rejected"));
+    }
+    subscription.request(1)
+  }
+
+  fn on_next(&self, element: i32) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().push(Signal::Next(element));
+    Err(StreamError::from_message("element rejected"))
+  }
+
+  fn on_error(&self, error: StreamError) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().push(Signal::Error(error.to_string()));
+    Ok(())
+  }
+
+  fn on_complete(&self) -> Result<(), StreamError> {
+    self.signals.lock().unwrap().push(Signal::Complete);
+    Ok(())
+  }
+}
+
+#[test]
+fn output_stage_detaches_a_subscriber_that_rejects_a_signal() {
+  for reject_handshake in [false, true] {
+    let (mut system, mat) = setup("RejectedOutput");
+    let signals = Arc::new(Mutex::new(Vec::new()));
+    let sink = Sink::from_subscriber(Arc::new(RejectSignal { reject_handshake, signals: signals.clone() }));
+    Source::single(7).run_with(&sink, &mat).unwrap();
+    system.run_until_idle();
+    mat.shutdown();
+    system.run_until_idle();
+    let mut expected = vec![Signal::Subscribe];
+    if !reject_handshake {
+      expected.push(Signal::Next(7));
+    }
+    assert_eq!(*signals.lock().unwrap(), expected);
+  }
+}
+
+#[test]
+fn rejected_handshake_cancels_the_retained_upstream_without_signalling_again() {
+  let (_system, mat) = setup("RejectedHandshake");
+  let signals = Arc::new(Mutex::new(Vec::new()));
+  let sink = Sink::from_subscriber(Arc::new(RejectSignal { reject_handshake: true, signals: signals.clone() }));
+  let upstream = ActorOutputBoundary::new();
+  let err = Source::from_publisher(upstream.clone()).run_with(&sink, &mat).unwrap_err();
+  assert_eq!(err.to_string(), "handshake rejected");
+  assert!(upstream.is_downstream_cancelled());
+  assert_eq!(mat.retained_count(), 0);
+  mat.shutdown();
+  assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe]);
+}
+
+#[test]
+fn rejected_element_releases_direct_subscription_before_materializer_shutdown() {
+  let (_system, mat) = setup("RejectedElement");
+  let signals = Arc::new(Mutex::new(Vec::new()));
+  let subscriber = Arc::new(RejectSignal { reject_handshake: false, signals: signals.clone() });
+  let weak = Arc::downgrade(&subscriber);
+  let upstream = ActorOutputBoundary::new();
+  Source::from_publisher(upstream.clone()).run_with(&Sink::from_subscriber(subscriber), &mat).unwrap();
+  assert_eq!(mat.retained_count(), 1);
+  upstream.offer_upstream(7);
+  assert!(upstream.is_downstream_cancelled());
+  assert_eq!(mat.retained_count(), 0);
+  assert!(weak.upgrade().is_none(), "failed subscriber was still retained");
+  mat.shutdown();
+  assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe, Signal::Next(7)]);
+}
