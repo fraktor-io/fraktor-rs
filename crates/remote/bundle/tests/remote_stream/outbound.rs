@@ -132,7 +132,7 @@ fn outbound_settings(is_tls: bool, change: impl FnOnce(&mut AdvancedValues)) -> 
 }
 
 /// The bytes of `messages` on a new connection of `stream`.
-fn wire(stream: StreamId, messages: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn wire(stream: StreamId, messages: &[&[u8]]) -> Vec<u8> {
   let id = match stream {
     | StreamId::Control => 1,
     | StreamId::Ordinary => 2,
