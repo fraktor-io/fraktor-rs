@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Durable state aggregates against the contract of their effects.
+//! Durable state aggregates against the contracts of their effects and of their full stash.
 #[expect(dead_code, reason = "The standalone suite uses a subset of the shared effector test harness")]
 mod effector {
   mod aggregate_fixture;
@@ -40,5 +40,6 @@ mod state_sourced_effector {
 }
 
 mod durable_state_behavior {
+  mod overflow_replay;
   mod replay;
 }

@@ -89,8 +89,10 @@ fn run_steps<S>(steps: Vec<SideEffect<S>>, state: &S) -> SideEffectOutcome {
   outcome
 }
 
-/// A stopped aggregate still begins an unstash. The effector then sends the next command to the dead
-/// letters (`StashManagement.scala:77-90`).
+/// A stopped aggregate still begins an unstash. The effector then sends one command to the dead
+/// letters: the oldest one of the user stash if the unstash found any, and otherwise the oldest one
+/// that waited for the write (`StashManagement.scala:77-90`, `StashBufferImpl.scala:243-257`). The end
+/// of the actor clears both stashes (`DurableStateBehaviorImpl.scala:164-168`).
 fn finish<M: Clone + Send + 'static>(
   ctx: &mut dyn ActorContext<M>,
   stash: &Arc<UserStash<M>>,

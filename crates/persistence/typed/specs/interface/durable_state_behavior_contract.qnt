@@ -227,7 +227,7 @@ module durable_state_behavior_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/StashManagement.scala:92-105
   val stashedCommandsSurviveAFailedWrite: bool = state.phase != Stopped implies
     Set(state.handled, state.writer, state.held, state.waiting).map(row => commandsOf(row)).flatten()
-      == 1.to(state.sent).exclude(Set(state.lost))
+      == 1.to(MAX_COMMANDS).filter(number => number <= state.sent and number != state.lost)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/state/internal/Running.scala:374-407
   val aStopOutlivesLaterSideEffects: bool = state.ranAfterStop != 0 implies state.phase == Stopped
