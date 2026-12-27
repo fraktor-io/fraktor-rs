@@ -15,6 +15,9 @@
 // - `ConfigTest.scala`: `mergeOverrideObjectAndSubstitution`, `mergeHidesCycles`.
 // - `docs/design/config-hocon-architecture.md` §5.3 and §5.6: bounded expansion
 //   budget and total resolved-or-error outcome (`noPartialSuccess`).
+// - `HOCON.md:625-628` and `ConfigTest.scala:1332-1360`
+//   (`allowUnresolvedDoesAllowUnresolved`), with §5.3 of the design above: a
+//   partial resolve leaves a substitution that it cannot resolve in place (#3178).
 //
 // `rule` is `"hocon"` for the contract. The other values break one rule each
 // for negative control MBT replay.
@@ -31,6 +34,9 @@ module config_resolution {
   var errKind: str
   var resolvedKeys: str -> str
   var stepsUsed: int
+  // The field that a partial resolve adds to the document, `name = ${start.x}` or
+  // `name = ${?start.x}` (`kind`), and what the resolve leaves of it (`outcome`).
+  var reference: str -> str
 
   // Follow required edges up to 3 hops from `start` to detect if `start` lies on
   // a required-only cycle.
@@ -159,6 +165,53 @@ module config_resolution {
   pure def totalCost(ks: str -> str, ts: str -> str): int =
     keyCost("a", ks, ts) + keyCost("b", ks, ts) + keyCost("c", ks, ts)
 
+  // Whether the document gives `t` a value of any kind.
+  pure def defined(t: str, ks: str -> str, fbs: str -> str): bool =
+    t.in(KEYS) and (ks.get(t) != "absent" or fbs.get(t) == "lit")
+
+  // Where a lookup of `x` below key `k` ends, or "next" when it goes on below the target of `k`.
+  // No key holds an object, so `x` itself is never found. `again` is the end of a lookup that
+  // comes back to `m`, the referring field.
+  pure def hop(k: str, again: str, ks: str -> str, ts: str -> str, fbs: str -> str): str =
+    if (not(ks.get(k).in(Set("req", "opt")))) "missing"
+    else if (ts.get(k) == "m" and again != "") again
+    else if (defined(ts.get(k), ks, fbs)) "next"
+    else if (ks.get(k) == "req") "undefined"
+    else "missing"
+
+  // End of the lookup of `start.x`, written in the field `name`:
+  // - "missing": nothing on the way is unresolvable, and there is no `x`.
+  // - "undefined": a required substitution on the way names a key without a value.
+  // - "loop": the way comes back to the field `name` itself, whose required reference has no value.
+  // - "cycle": the way closes at a required substitution.
+  // A way that closes at an optional substitution finds nothing there.
+  pure def lookup(name: str, start: str, isOptional: bool, ks: str -> str, ts: str -> str, fbs: str -> str): str = {
+    pure def closedAt(k: str): str = if (ks.get(k) == "opt") "missing" else "cycle"
+    val again =
+      if (name != "m") ""
+      else if (ks.get(start) != "opt") "cycle"
+      else if (isOptional) "missing"
+      else "loop"
+    val s0 = hop(start, again, ks, ts, fbs)
+    if (s0 != "next") s0 else {
+      val k1 = ts.get(start)
+      if (k1 == start) closedAt(start) else {
+        val s1 = hop(k1, again, ks, ts, fbs)
+        if (s1 != "next") s1 else {
+          val k2 = ts.get(k1)
+          if (k2 == start) closedAt(start)
+          else if (k2 == k1) closedAt(k1)
+          else {
+            val s2 = hop(k2, again, ks, ts, fbs)
+            if (s2 != "next") s2
+            else if (ts.get(k2) == start) closedAt(start)
+            else closedAt(k2)
+          }
+        }
+      }
+    }
+  }
+
   pure def emptyResolved: str -> str =
     Map("a" -> "absent", "b" -> "absent", "c" -> "absent")
 
@@ -172,6 +225,7 @@ module config_resolution {
     errKind' = "none",
     resolvedKeys' = emptyResolved,
     stepsUsed' = 0,
+    reference' = Map("name" -> "", "start" -> "", "kind" -> "", "outcome" -> ""),
   }
 
   action init = initWith("hocon")
@@ -194,6 +248,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action setReq(k: str, t: str): bool = all {
@@ -209,6 +264,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action setOpt(k: str, t: str): bool = all {
@@ -224,6 +280,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action setFallbackLit(k: str): bool = all {
@@ -238,6 +295,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action setBudget(limit: int): bool = all {
@@ -252,6 +310,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action runResolve: bool = {
@@ -288,11 +347,49 @@ module config_resolution {
       fbKind' = fbKind,
       budgetLimit' = budgetLimit,
       stepsUsed' = if (overBudget) budgetLimit else cost,
+      reference' = reference,
       phase' = if (nextErr == "none") "resolved" else "error",
       errKind' = nextErr,
       resolvedKeys' = if (nextErr == "none") Map("a" -> ra, "b" -> rb, "c" -> rc) else emptyResolved,
     }
   }
+
+  // Partial resolve of the document with one more field, `name = ${start.x}`. The field `m` closes
+  // a way through every key that refers to `m`; nothing refers to `r`. Not covered here: documents
+  // with a required cycle, and ways that end in "cycle", also when another link of that cycle is
+  // optional. The mutant values of `rule` belong to `runResolve`. `brokenEnd` is the end that a
+  // mutant answers wrongly.
+  action partialWith(name: str, start: str, k: str, brokenEnd: str): bool = {
+    val end = lookup(name, start, k == "opt", kind, target, fbKind)
+    val grows = end == "loop" and brokenEnd == "loop"
+    val outcome =
+      if (grows) "none"
+      else if (end == "undefined" and brokenEnd == "undefined") "rewritten"
+      else if (end == "missing" and k == "opt") "omitted"
+      else "asWritten"
+    all {
+      phase == "edit",
+      rule == "hocon",
+      end != "cycle",
+      not(hasRequiredCycle(kind, target)),
+      rule' = rule,
+      kind' = kind,
+      target' = target,
+      fbKind' = fbKind,
+      budgetLimit' = budgetLimit,
+      phase' = if (grows) "error" else "partial",
+      errKind' = if (grows) "badPath" else "none",
+      resolvedKeys' = resolvedKeys,
+      stepsUsed' = stepsUsed,
+      reference' = Map("name" -> name, "start" -> start, "kind" -> k, "outcome" -> outcome),
+    }
+  }
+
+  action runPartial(name: str, start: str, k: str): bool = partialWith(name, start, k, "")
+  // Mutant 4: joins the path without a value and `x` into a new reference (#3178).
+  action runPartialRewriting(name: str, start: str, k: str): bool = partialWith(name, start, k, "undefined")
+  // Mutant 5: does the same on a way that comes back, until the path is too long (#3178).
+  action runPartialGrowing(name: str, start: str, k: str): bool = partialWith(name, start, k, "loop")
 
   action idle: bool = all {
     phase != "edit",
@@ -305,6 +402,7 @@ module config_resolution {
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
     stepsUsed' = stepsUsed,
+    reference' = reference,
   }
 
   action step = any {
@@ -321,6 +419,38 @@ module config_resolution {
     nondet limit = oneOf(Set(1, 2, 4))
     setBudget(limit),
     runResolve,
+    nondet name = oneOf(Set("r", "m"))
+    nondet start = oneOf(KEYS)
+    nondet refKind = oneOf(Set("req", "opt"))
+    runPartial(name, start, refKind),
+    idle,
+  }
+
+  // Walks of references that end in one mutant action, for the negative controls.
+  action stepRewriting = any {
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(TARGETS)
+    setReq(k, t),
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(TARGETS)
+    setOpt(k, t),
+    nondet name = oneOf(Set("r", "m"))
+    nondet start = oneOf(KEYS)
+    nondet refKind = oneOf(Set("req", "opt"))
+    runPartialRewriting(name, start, refKind),
+    idle,
+  }
+  action stepGrowing = any {
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(TARGETS)
+    setReq(k, t),
+    nondet k = oneOf(KEYS)
+    nondet t = oneOf(TARGETS)
+    setOpt(k, t),
+    nondet name = oneOf(Set("r", "m"))
+    nondet start = oneOf(KEYS)
+    nondet refKind = oneOf(Set("req", "opt"))
+    runPartialGrowing(name, start, refKind),
     idle,
   }
 
@@ -355,8 +485,21 @@ module config_resolution {
   val budgetBound: bool =
     stepsUsed >= 0 and stepsUsed <= budgetLimit
 
+  // A partial resolve never makes a path of its own: the field keeps its reference as written, or
+  // an optional one is removed. It stays when its start needs a key without a value.
+  val partialKeepsReference: bool = {
+    val start = reference.get("start")
+    errKind != "badPath" and (phase == "partial" implies and {
+      reference.get("outcome").in(Set("asWritten", "omitted")),
+      reference.get("kind") == "req" implies reference.get("outcome") == "asWritten",
+      (reference.get("name") == "r" and kind.get(start) == "req" and not(defined(target.get(start), kind, fbKind)))
+        implies reference.get("outcome") == "asWritten",
+    })
+  }
+
   val invariant: bool =
     noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
+      and partialKeepsReference
 
   run resolvedChainTest =
     init
@@ -404,4 +547,40 @@ module config_resolution {
       .then(setReq("a", "b"))
       .then(runResolve)
       .expect(phase == "error" and errKind == "budget" and stepsUsed == 1)
+
+  // `a = ${m}`, `b = ${?a}`, `r = ${?b.x}`: `m` has no value, so `r` stays, though it is optional.
+  run partialKeepsReferenceBelowUndefinedTest =
+    init
+      .then(setReq("a", "m"))
+      .then(setOpt("b", "a"))
+      .then(runPartial("r", "b", "opt"))
+      .expect(phase == "partial" and reference.get("outcome") == "asWritten" and partialKeepsReference)
+
+  // `a = ${?b}`, `b = ${m}`, `m = ${a.x}`: the way comes back to `a.x`, which has no value.
+  run partialKeepsReferenceOnLoopTest =
+    init
+      .then(setOpt("a", "b"))
+      .then(setReq("b", "m"))
+      .then(runPartial("m", "a", "req"))
+      .expect(phase == "partial" and reference.get("outcome") == "asWritten" and partialKeepsReference)
+
+  // `b` is a string, so `a.x` has no value and nothing is left to resolve.
+  run partialOmitsOptionalBelowStringTest =
+    init
+      .then(setLit("b"))
+      .then(setReq("a", "b"))
+      .then(runPartial("r", "a", "opt"))
+      .expect(phase == "partial" and reference.get("outcome") == "omitted" and partialKeepsReference)
+
+  run partialRewritingBreaksRuleTest =
+    init
+      .then(setReq("a", "m"))
+      .then(runPartialRewriting("r", "a", "req"))
+      .expect(reference.get("outcome") == "rewritten" and not(partialKeepsReference))
+
+  run partialGrowingBreaksRuleTest =
+    init
+      .then(setOpt("a", "m"))
+      .then(runPartialGrowing("m", "a", "req"))
+      .expect(errKind == "badPath" and not(partialKeepsReference))
 }

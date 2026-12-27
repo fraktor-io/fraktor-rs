@@ -626,7 +626,8 @@
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#cycleIffGraphCycle",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#optionalMissingRemoves",
-      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#budgetBound"
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#budgetBound",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#partialKeepsReference"
     ],
     "scope": "Lazy HOCON substitution resolution with cycle detection, optional omission, and expansion budgets (#1013)."
   },

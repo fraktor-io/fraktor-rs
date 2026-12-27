@@ -1,20 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014) and partial resolves (#3178).
 
 use std::collections::BTreeMap;
 
-use fraktor_config_kernel::{resolve::ResolveOptions, value::ConfigValue, Config, ConfigError};
+use fraktor_config_kernel::{
+  resolve::ResolveOptions,
+  value::{ConfigValue, Unresolved},
+  Config, ConfigError,
+};
 
 use crate::mbt_support_test::{extract_states, field_bigint, field_str, field_str_map, run_mbt, Walks};
 
 const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
-const POSITIVE_SAMPLES: usize = 30;
+const POSITIVE_SAMPLES: usize = 40;
 const MUTANT_SAMPLES: usize = 40;
 
 const fn walks(init: &'static str, samples: usize) -> Walks {
   Walks { main: "config_resolution", init, step: "step", samples }
+}
+
+const fn step_walks(step: &'static str) -> Walks {
+  Walks { main: "config_resolution", init: "init", step, samples: MUTANT_SAMPLES }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +60,64 @@ fn build_hocon(
     }
   }
   doc
+}
+
+/// What a partial resolve left of the reference to `path`, or the error that it returned.
+fn partial_outcome(cfg: &Config, field: &str, path: &str, is_optional: bool) -> &'static str {
+  match cfg.resolve_with(ResolveOptions::default().with_allow_unresolved(true)) {
+    | Ok(partial) => match partial.root().get(field) {
+      | None => "omitted",
+      | Some(ConfigValue::Unresolved(Unresolved::Substitution { path: kept, optional, .. }))
+        if kept.render() == path && *optional == is_optional =>
+      {
+        "asWritten"
+      },
+      | Some(ConfigValue::Unresolved(Unresolved::Substitution { .. })) => "rewritten",
+      | Some(other) => panic!("`{field}` must stay a substitution, got {other:?}"),
+    },
+    | Err(ConfigError::BadPath { .. }) => "badPath",
+    | Err(ConfigError::Cycle { .. }) => "cycle",
+    | Err(other) => panic!("unexpected error of a partial resolve: {other:?}"),
+  }
+}
+
+/// Resolves the document of every `runPartial*` step with its field `name = ${start.x}`, and
+/// returns how often each outcome was seen.
+fn replay_partial_traces(traces: &[ConfigValue]) -> Result<BTreeMap<&'static str, usize>, Mismatch> {
+  let mut seen = BTreeMap::new();
+  for (trace_index, trace) in traces.iter().enumerate() {
+    for (step_index, state) in extract_states(trace).iter().enumerate() {
+      let action = field_str(state, "mbt::actionTaken");
+      if !action.starts_with("runPartial") {
+        continue;
+      }
+      let reference = field_str_map(state, "reference");
+      let (field, path, is_optional) =
+        (&reference["name"], format!("{}.x", reference["start"]), reference["kind"] == "opt");
+      let mut doc =
+        build_hocon(&field_str_map(state, "kind"), &field_str_map(state, "target"), &field_str_map(state, "fbKind"));
+      doc.push_str(&format!("{field} = ${{{}{path}}}\n", if is_optional { "?" } else { "" }));
+      let cfg = Config::parse_str(&doc).unwrap_or_else(|e| panic!("parse `{doc}` failed: {e}"));
+
+      let expected = match field_str(state, "phase") {
+        | "partial" => reference["outcome"].as_str(),
+        | _ => field_str(state, "errKind"),
+      };
+      let actual = partial_outcome(&cfg, field, &path, is_optional);
+      if actual != expected {
+        return Err(Mismatch {
+          trace_index,
+          step_index,
+          action: action.to_owned(),
+          field: "reference",
+          expected: expected.to_owned(),
+          actual: actual.to_owned(),
+        });
+      }
+      *seen.entry(actual).or_default() += 1;
+    }
+  }
+  Ok(seen)
 }
 
 fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
@@ -153,14 +219,18 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
 #[test]
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_resolution_matches_quint_spec() {
-  let checks = run_mbt(
+  let (checks, partial) = run_mbt(
     SPEC,
     walks("init", POSITIVE_SAMPLES),
     "config_resolution_mbt_test::config_resolution_matches_quint_spec",
-    replay_traces,
+    |traces| Ok::<_, Mismatch>((replay_traces(traces)?, replay_partial_traces(traces)?)),
   )
   .expect("positive traces must match");
   assert!(checks > 0, "expected at least one runResolve step in positive traces");
+  assert!(
+    partial.contains_key("asWritten") && partial.contains_key("omitted"),
+    "expected both outcomes of a partial resolve in positive traces, got {partial:?}"
+  );
 }
 
 #[test]
@@ -210,4 +280,36 @@ fn config_resolution_rejects_reverse_merge_order() {
     mismatch.field == "resolvedKeys" || mismatch.field == "phase",
     "expected merge-order divergence on resolvedKeys or phase, got {mismatch:?}"
   );
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_rewritten_reference() {
+  let mismatch = run_mbt(
+    SPEC,
+    step_walks("stepRewriting"),
+    "config_resolution_mbt_test::config_resolution_rejects_rewritten_reference",
+    replay_partial_traces,
+  )
+  .expect_err("a reference joined with an undefined path must diverge from Config::resolve_with");
+  assert_eq!(mismatch.action, "runPartialRewriting");
+  assert_eq!(mismatch.field, "reference");
+  assert_eq!(mismatch.expected, "rewritten");
+  assert_eq!(mismatch.actual, "asWritten");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_growing_reference() {
+  let mismatch = run_mbt(
+    SPEC,
+    step_walks("stepGrowing"),
+    "config_resolution_mbt_test::config_resolution_rejects_growing_reference",
+    replay_partial_traces,
+  )
+  .expect_err("a reference that grows on its way back must diverge from Config::resolve_with");
+  assert_eq!(mismatch.action, "runPartialGrowing");
+  assert_eq!(mismatch.field, "reference");
+  assert_eq!(mismatch.expected, "badPath");
+  assert_eq!(mismatch.actual, "asWritten");
 }

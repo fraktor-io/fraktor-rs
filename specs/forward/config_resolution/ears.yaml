@@ -44,3 +44,9 @@ requirements:
     text: When a merge stack or concatenation contains substitutions, the resolver shall evaluate the layers in definition order with the winning layer first and preserve optional-missing behavior.
     status: forward-draft
     sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  - id: EARS-CRES-008
+    parent: SRS-CRES-010
+    pattern: state_driven
+    text: While unresolved substitutions are allowed, resolution shall keep a reference whose lookup passes an unresolvable required substitution exactly as written and shall never create another path from it.
+    status: forward-draft
+    sources: [HOCON.md#substitutions@v1.4.9, ConfigTest.scala::allowUnresolvedDoesAllowUnresolved@v1.4.9]
