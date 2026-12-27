@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/testkit/specs/interface/remote_testconductor_fault_injection_contract.qnt",
+  "main": "remote_testconductor_fault_injection_contract",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 240
+}
