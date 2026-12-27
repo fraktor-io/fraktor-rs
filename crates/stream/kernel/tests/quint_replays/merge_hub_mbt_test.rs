@@ -357,3 +357,11 @@ fn merge_hub_rejects_each_broken_hub() {
   ];
   assert_rejects_run_mutants(SPEC, &defects, || Harness::new(1, 0));
 }
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+#[should_panic(expected = "bugAdmitsWhileDrainingTest step 8 producerJoins.askedB: expected true, got false")]
+fn merge_hub_rejects_the_wrong_producer_at_the_same_step() {
+  let wrong_field = [("bugAdmitsWhileDrainingTest", "step 8 producerJoins.askedA: expected true, got false")];
+  assert_rejects_run_mutants(SPEC, &wrong_field, || Harness::new(1, 0));
+}
