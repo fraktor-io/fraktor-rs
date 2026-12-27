@@ -95,7 +95,7 @@ fn fault_of(error: &Error) -> Option<Failure> {
 }
 
 fn note(seen: &Mutex<View>, name: &str, result: &BarrierResult) {
-  // The startup is no part of the model.
+  // `remote_testconductor_startup_mbt_test` replays the startup.
   if result.name == "initial startup" {
     return;
   }

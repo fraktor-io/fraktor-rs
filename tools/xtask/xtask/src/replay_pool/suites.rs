@@ -175,7 +175,14 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(6),
     step:   "Remote testkit MBT",
-    args:   &["-p", "fraktor-remote-testkit", "--test", "remote_testconductor_barrier_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-remote-testkit",
+      "--test",
+      "remote_testconductor_barrier_mbt_test",
+      "--test",
+      "remote_testconductor_startup_mbt_test",
+    ],
     filter: None,
   },
   Suite {

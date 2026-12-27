@@ -13,8 +13,9 @@
 // The controller supervises the coordinator, so a failure and what follows from it are one step.
 // Time stands still between two steps, except in `timeOut`, where the barrier waits to its end.
 //
-// Left out: the startup of the participants, two roles with one connection, and an entry of a
-// client that has arrived already.
+// `remote_testconductor_startup_contract.qnt` has the startup of the participants.
+//
+// Left out: two roles with one connection, and an entry of a client that has arrived already.
 module remote_testconductor_barrier_contract {
   // fraktor-added: the roles of one run of the model. Each has a connection of its own.
   pure val NODES = Set("a", "b", "c")
