@@ -4,22 +4,25 @@
 //! (#101). The mailbox, its link and its pool are the kernel's own.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
+use core::time::Duration;
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use spin::Mutex;
 
+use crate::kernel::actor::scheduler::WeakScheduler;
 use crate::kernel::dispatch::{
   calling_thread::ManualExecutor,
   mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker},
   message_queue::UnboundedQueue,
-  pool::{DispatcherPool, ExecutorLink, SlotRunner},
+  pool::{DispatcherPool, ExecutorLink, LazyDispatcherExecutor, LazyDispatcherPrerequisites, SlotRunner},
   RunLimits, SystemMessage, Throughput,
 };
 use crate::kernel::executor::SettleAttention;
 use crate::kernel::message::Envelope;
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
 use crate::numbered_envelope::numbered;
 
@@ -62,6 +65,43 @@ impl DispatcherExecutor for Held {
   fn shutdown(&self) {}
 }
 
+/// The executor of the pinned dispatcher. Whoever keeps it keeps one reference
+/// to the [`Held`] of the model.
+struct Pinned(Arc<Held>);
+
+impl DispatcherExecutor for Pinned {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.0.execute(task)
+  }
+
+  fn shutdown(&self) {
+    self.0.shutdown();
+  }
+}
+
+/// Gives its one executor away, so that the factory, which the dispatcher keeps,
+/// does not count among those that have the executor.
+struct GivesOne(Mutex<Option<Pinned>>);
+
+impl DispatcherExecutorFactory for GivesOne {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    unreachable!("the dispatcher is pinned")
+  }
+
+  fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.0.lock().take().expect("the dispatcher makes its executor once"))
+  }
+}
+
+/// A pinned dispatcher on `executor`. It has no scheduler, so it shuts its
+/// executor down as soon as its mailbox closes.
+fn pinned_dispatcher(executor: &Arc<Held>) -> Arc<LazyDispatcherExecutor> {
+  let factory = GivesOne(Mutex::new(Some(Pinned(Arc::clone(executor)))));
+  let prerequisites =
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &LoomLockFactory };
+  LazyDispatcherExecutor::pinned(String::from("pinned"), Arc::new(factory), None, Duration::ZERO, prerequisites)
+}
+
 /// The way into a system that runs the mailbox at once.
 struct Entrance;
 
@@ -74,7 +114,7 @@ impl SlotRunner<Idler> for Entrance {
 
   fn follow_up(&self, again: Option<MailboxRun<Idler>>, link: &ExecutorLink<Idler>) {
     if let Some(again) = again {
-      assert!(link.hand_over(again), "the executor takes everything");
+      assert!(link.hand_over(again).is_none(), "the executor takes everything");
     }
   }
 
@@ -98,7 +138,7 @@ impl LinkedMailbox {
     let executor = Arc::new(Held::default());
     let manual = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
     let pool = DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| {}), &LoomLockFactory);
-    let slot = pool.add(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>);
+    let slot = pool.add_dispatcher(pinned_dispatcher(&executor));
     manual.install_pool(pool, Arc::new(Entrance));
     let reservations = Arc::new(ReservationTracker::new(&LoomLockFactory, Arc::new(SettleAttention::new())));
     let mailbox = Mailbox::for_actor(
@@ -114,9 +154,10 @@ impl LinkedMailbox {
     let mailbox = Arc::new(mailbox);
     assert!(mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");
     let run = Mailbox::try_schedule(&mailbox).expect("the mailbox is idle");
-    assert!(run.hand_over(), "the executor takes everything");
+    assert!(run.hand_over().is_none(), "the executor takes everything");
     executor.run_all();
-    assert_eq!(Arc::strong_count(&executor), 3, "the model, the pool and the mailbox have the executor");
+    assert!(mailbox.link().is_some(), "the mailbox knows its executor");
+    assert_eq!(Arc::strong_count(&executor), 2, "the model and the dispatcher have the executor");
     Self { mailbox, executor, reservations, _manual: manual }
   }
 }

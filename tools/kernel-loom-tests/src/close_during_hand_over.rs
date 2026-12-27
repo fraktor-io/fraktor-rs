@@ -90,7 +90,7 @@ fn send(mailbox: &Arc<Mailbox<Idler>>, executor: &Held) -> Met {
   let Some(run) = Mailbox::try_schedule(mailbox) else {
     return Met::BeforeTheRun;
   };
-  assert!(run.hand_over(), "the executor takes everything");
+  assert!(run.hand_over().is_none(), "the executor takes everything");
   if executor.is_empty() {
     Met::DuringTheHandOver
   } else {
