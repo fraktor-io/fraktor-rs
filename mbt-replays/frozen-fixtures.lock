@@ -392,8 +392,6 @@ mbt-replays/module-file-verdict-exempts-undeclared.json
 mbt-replays/module-file-verdict-ignores-crate-root.json
 mbt-replays/module-file-verdict-ignores-false-gate.json
 mbt-replays/module-file.json
-mbt-replays/named-execution-context-mutants.json
-mbt-replays/named-execution-context.json
 mbt-replays/nested-failure-stale-outer.json
 mbt-replays/nested-failure-stale-sibling.json
 mbt-replays/nested-failure-wrong-depth.json

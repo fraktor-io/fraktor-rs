@@ -287,6 +287,10 @@ name = "dispatcher_inheritance_mbt_test"
 path = "tests/dispatcher_inheritance_mbt_test.rs"
 
 [[test]]
+name = "dispatcher_named_execution_context_mbt_test"
+path = "tests/dispatcher_named_execution_context_mbt_test.rs"
+
+[[test]]
 name = "dispatcher_named_execution_context_test"
 path = "tests/dispatcher_named_execution_context_test.rs"
 

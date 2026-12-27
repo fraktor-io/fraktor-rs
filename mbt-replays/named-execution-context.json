@@ -1,23 +1,22 @@
 {
   "spec": "crates/actor/kernel/specs/interface/named_execution_context_contract.qnt",
-  "source": "crates/actor/bundle/tests/dispatcher_named_execution_context_test.rs",
+  "source": "crates/actor/bundle/tests/dispatcher_named_execution_context_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "target_files": [
+    "crates/actor/kernel/src/kernel/dispatch/pool/lazy_dispatcher_executor.rs",
     "crates/actor/kernel/src/kernel/executor/dispatcher_mailbox.rs",
     "crates/actor/kernel/src/kernel/actor/actor_system/dispatchers.rs",
     "crates/actor/kernel-domain/src/dispatch/default_dispatcher_policy.rs"
   ],
   "role": "positive",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [
     "named-execution-context-mutants"
   ],
   "package": "fraktor-actor",
-  "target": "dispatcher_named_execution_context_test",
-  "test": "named_execution_context_replays_on_real_system",
-  "job": "check",
-  "step": "cargo test",
-  "fixture": "crates/actor/bundle/tests/named_execution_context_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "target": "dispatcher_named_execution_context_mbt_test",
+  "test": "a_dispatcher_looked_up_by_its_id_runs_tasks_as_in_the_model",
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

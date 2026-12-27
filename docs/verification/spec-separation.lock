@@ -155,7 +155,6 @@ crates/actor/kernel/specs/interface/logging_filter_marker_contract.qnt  # moved 
 crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt  # moved from crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
 crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt  # moved from crates/actor/bundle/specs/interface/mailbox_throughput_contract.qnt
 crates/actor/kernel/specs/interface/message_buffer_contract.qnt  # moved from crates/actor/bundle/specs/interface/message_buffer_contract.qnt
-crates/actor/kernel/specs/interface/named_execution_context_contract.qnt  # moved from crates/actor/bundle/specs/interface/named_execution_context_contract.qnt
 crates/actor/kernel/specs/interface/optimal_resizer_stop_exploring_contract.qnt  # moved from crates/actor/bundle/specs/interface/optimal_resizer_stop_exploring_contract.qnt
 crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt  # moved from crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt
 crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt  # moved from crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt
