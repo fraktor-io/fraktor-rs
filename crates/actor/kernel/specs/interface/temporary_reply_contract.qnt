@@ -9,7 +9,8 @@
 // The sandbox drains actor work between actions. The clock of a scatter-gather
 // is manual, with integral seconds. Replacing it changes the clock domain, not
 // elapsed time. ReplyAt advances the clock inside a routee before it sends its
-// reply. StartRace models two competing routees in a local
+// reply, which wins also past the deadline, because the promise takes it until
+// the expiry runs (AskSupport.scala L615-630, L727-741, #2635). StartRace models two competing routees in a local
 // ScatterGatherFirstCompleted pool (ScatterGatherFirstCompletedSpec.scala:62,92):
 // the first routee to reply decides the shared request once, the loser's first
 // reply completes only its own ask without dead-lettering, and a duplicate or
@@ -218,8 +219,7 @@ module temporary_reply {
     not(s.deadlineSystemTerminated),
     reading >= s.now,
     val moved = { ...s, now: reading }
-    val outcome = if (reading >= s.deadline) TimedOut else Replied
-    transition(if (s.outcome == Pending) complete(moved, outcome) else moved, ReplyAt({ reading: reading })),
+    transition(if (s.outcome == Pending) complete(moved, Replied) else moved, ReplyAt({ reading: reading })),
   }
 
   action replyFrom(routee: int): bool = all {
@@ -436,10 +436,7 @@ module temporary_reply {
     | Unwatch => not(s.watching) and s.outcome == before.outcome
     | Reply => s.outcome == (if (before.outcome == Pending) Replied else before.outcome)
     | ReplyFailure => s.outcome == (if (before.outcome == Pending) Failed else before.outcome)
-    | ReplyAt(pick) =>
-        if (before.outcome == Pending)
-          s.outcome == (if (pick.reading >= before.deadline) TimedOut else Replied)
-        else s.outcome == before.outcome
+    | ReplyAt(_) => s.outcome == (if (before.outcome == Pending) Replied else before.outcome)
     | ReplyFrom(pick) => all {
         if (routeePending(before, pick.routee) and before.outcome == Pending)
           s.outcome == Replied and s.winner == pick.routee
@@ -547,7 +544,7 @@ module temporary_reply {
   run replyAtDeadlineTest = begin(gather, Start)
     .then(advance(12))
     .then(watch)
-    .then(replyAt(15)).expect(s.outcome == TimedOut and s.notices == 1 and invariant)
+    .then(replyAt(15)).expect(s.outcome == Replied and s.notices == 1 and invariant)
     .then(reply).expect(s.replies == 1 and s.notices == 1 and invariant)
 
   run onlySeveralRouteesTest = begin(unqueryable, StartSeveral)

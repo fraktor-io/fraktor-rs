@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt` on a real
-//! system whose default dispatcher has threads and which nobody drives (#2409).
+//! system whose default dispatcher has threads and which nobody drives (#2409),
+//! and on one that only the replay drives (#2635).
 //!
 //! The replay of `receive_timeout_booking.qnt` explains the stage: it lets one
 //! thread of the system run at a time, holds each dispatcher's tasks until the
@@ -26,7 +27,11 @@
 //! `arm_scatter_gather_timeout`, and the second one through
 //! `arm_router_deadline` with a dispatcher, as the routers do. The expiry of
 //! the second one sets another deadline, as the interval of tail chopping does.
-//! The routers themselves run in `router_deadline_pool_test.rs`.
+//! The routers themselves run in `router_deadline_pool_test.rs` and in
+//! `hand_driven_router_deadline_test.rs`.
+//!
+//! The system driven by hand has the clock of the replay and no threads, so the
+//! replay needs no stage there. `drive` is `ActorSystem::run_until_idle`.
 
 use std::boxed::Box;
 use std::collections::{BTreeMap, BTreeSet};
@@ -38,6 +43,7 @@ use std::sync::{Arc as StdArc, Mutex};
 use std::time::Duration;
 use std::vec::Vec;
 
+use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
@@ -46,15 +52,16 @@ use serde::Deserialize;
 use super::receive_timeout_booking_mbt_test::{staged_system, Phase, Placed, Stage, BYSTANDER, HALF_TICK, TICK};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::message::Message;
-use crate::kernel::sync::Weak;
+use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
-  assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt_with_step, RunMutant,
+  assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt_with_step, ChannelBoundary, RunMutant,
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt";
@@ -73,6 +80,7 @@ struct Request {
   expired: AtomicU64,
   /// Whether a dispatcher runs the expiries.
   dispatched: bool,
+  by_hand: bool,
 }
 
 impl Request {
@@ -86,7 +94,8 @@ impl Request {
       }
     });
     let armed = if self.dispatched {
-      tables.arm_router_deadline(within, Some(&tables.execution_context()), expire)
+      let context = if self.by_hand { tables.default_task_executor() } else { tables.execution_context() };
+      tables.arm_router_deadline(within, Some(&context), expire)
     } else {
       tables.arm_scatter_gather_timeout(within, expire)
     };
@@ -99,7 +108,7 @@ impl Request {
     // A thread that was held here comes back after an expiry may have set the
     // next deadline. Its key is the older one then, and the routers drop it too.
     let mut newest = self.key.lock().expect("lock the key");
-    if newest.is_none_or(|known| known.sequence() < key.sequence()) {
+    if newest.is_none_or(|known| known < key) {
       *newest = Some(key);
     }
   }
@@ -111,6 +120,89 @@ impl Actor for Nothing {
   fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
     Ok(())
   }
+}
+
+fn requests(by_hand: bool) -> [StdArc<Request>; 2] {
+  [false, true].map(|dispatched| StdArc::new(Request { dispatched, by_hand, ..Request::default() }))
+}
+
+fn tables(system: &ActorSystem) -> Weak<SharedTables> {
+  system.dead_letters().dead_letters_owner().expect("the system's dead letters").clone()
+}
+
+fn asked_within(step: &dyn StepView) -> Result<Duration> {
+  Ok(Duration::from_millis(pick_i64(step, "delay")? as u64 * TICK))
+}
+
+fn expired(requests: &[StdArc<Request>; 2]) -> Vec<i64> {
+  requests.iter().map(|request| request.expired.load(Ordering::SeqCst) as i64).collect()
+}
+
+fn waiting(tables: &Weak<SharedTables>) -> usize {
+  let tables = tables.upgrade().expect("the system runs");
+  tables.inner.with(|state| state.scheduled_router_deadlines.len())
+}
+
+#[derive(Default)]
+struct HandClock(Mutex<Duration>);
+
+impl Clock for HandClock {
+  fn monotonic(&self) -> Duration {
+    *self.0.lock().expect("lock the time")
+  }
+}
+
+/// A system that only `drive` moves.
+struct DrivenWorld {
+  system: ActorSystem,
+  clock: Arc<HandClock>,
+  requests: [StdArc<Request>; 2],
+}
+
+impl DrivenWorld {
+  fn new() -> Self {
+    let clock = Arc::new(HandClock::default());
+    let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("RouterDeadlineDriven", Arc::new(ChannelBoundary::new()), setup);
+    system.run_until_idle();
+    Self { system, clock, requests: requests(true) }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let tables = tables(&self.system);
+    match step.action_taken() {
+      | "Arm" => {
+        let request = pick_i64(step, "request")?;
+        let asked = &self.requests[request as usize];
+        asked.left.store(request as u64, Ordering::SeqCst);
+        asked.arm(&tables, asked_within(step)?);
+      },
+      | "Reply" => {
+        let request = &self.requests[pick_i64(step, "request")? as usize];
+        let key = request.key.lock().expect("lock the key").take().expect("the request waits");
+        assert!(tables.upgrade().expect("the system runs").cancel_scatter_gather_timeout(key), "the reply wins");
+      },
+      | "Drive" => self.system.run_until_idle(),
+      | "Advance" => {
+        let by = Duration::from_millis(pick_i64(step, "by")? as u64 * HALF_TICK);
+        *self.clock.0.lock().expect("lock the time") += by;
+      },
+      | "Rest" => {},
+      | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe(&self) -> Observed {
+    let waiting = waiting(&tables(&self.system));
+    Observed { settled: true, expired: expired(&self.requests), waiting, jobs: 0, booking: BTreeSet::new() }
+  }
+}
+
+/// The system of a walk.
+enum Replayed {
+  OnThreads(World),
+  Driven(DrivenWorld),
 }
 
 struct World {
@@ -131,20 +223,16 @@ impl World {
     }
     // Nobody drives the system from here on.
     stage.wait_until("the scheduler's thread sleeps", |state| state.asleep);
-    let requests = [false, true].map(|dispatched| StdArc::new(Request { dispatched, ..Request::default() }));
+    let requests = requests(false);
     Self { system, stage, requests, bystander }
-  }
-
-  fn tables(&self) -> Weak<SharedTables> {
-    self.system.dead_letters().dead_letters_owner().expect("the system's dead letters").clone()
   }
 
   fn step(&self, step: &dyn StepView) -> Result {
     let request = || pick_i64(step, "request").map(|index| StdArc::clone(&self.requests[index as usize]));
-    let tables = self.tables();
+    let tables = tables(&self.system);
     match step.action_taken() {
       | "Arm" => {
-        let (asked, within) = (request()?, Duration::from_millis(pick_i64(step, "delay")? as u64 * TICK));
+        let (asked, within) = (request()?, asked_within(step)?);
         asked.left.store(pick_i64(step, "request")? as u64, Ordering::SeqCst);
         self.stage.run_on(ASKER, true, move || asked.arm(&tables, within));
         self.stage.take_in();
@@ -188,10 +276,8 @@ impl World {
       let booking = state.booking.iter().map(|&thread| thread as i64).collect();
       (booking, state.tasks.get(&POOL).map_or(0, Vec::len))
     });
-    let expired = self.requests.iter().map(|request| request.expired.load(Ordering::SeqCst) as i64).collect();
-    let tables = self.tables().upgrade().expect("the system runs");
-    let waiting = tables.inner.with(|state| state.scheduled_router_deadlines.len());
-    Observed { settled: true, expired, waiting, jobs, booking }
+    let waiting = waiting(&tables(&self.system));
+    Observed { settled: true, expired: expired(&self.requests), waiting, jobs, booking }
   }
 }
 
@@ -208,7 +294,9 @@ struct Row {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Model {
+  by_hand: bool,
   now: i64,
   row: BTreeMap<i64, Row>,
   expired: BTreeMap<i64, i64>,
@@ -234,7 +322,7 @@ struct Observed {
 
 impl From<Model> for Observed {
   fn from(model: Model) -> Self {
-    let task_comes = model.wheel.iter().any(|task| task.due <= model.now);
+    let task_comes = !model.by_hand && model.wheel.iter().any(|task| task.due <= model.now);
     let in_flight = model.phase.values().any(|phase| matches!(phase, Phase::Noted(_)));
     let placed = model.phase.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
     Self {
@@ -257,11 +345,14 @@ impl PartialEq for Observed {
 }
 
 #[derive(Default)]
-struct BookingDriver(Option<World>);
+struct BookingDriver(Option<Replayed>);
 
 impl State<BookingDriver> for Observed {
   fn from_driver(driver: &BookingDriver) -> Result<Self> {
-    Ok(driver.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.observe())
+    match driver.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))? {
+      | Replayed::OnThreads(world) => Ok(world.observe()),
+      | Replayed::Driven(world) => Ok(world.observe()),
+    }
   }
 }
 
@@ -275,10 +366,14 @@ impl ReplayDriver for BookingDriver {
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken() == "Init" {
       self.0 = None;
-      self.0 = Some(World::new());
+      let by_hand = pick_bool(step, "byHand")?;
+      self.0 = Some(if by_hand { Replayed::Driven(DrivenWorld::new()) } else { Replayed::OnThreads(World::new()) });
       return Ok(());
     }
-    self.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.step(step)
+    match self.0.as_mut().ok_or_else(|| io::Error::other("the walk starts with `Init`"))? {
+      | Replayed::OnThreads(world) => world.step(step),
+      | Replayed::Driven(world) => world.step(step),
+    }
   }
 
   fn observe_state(&self) -> Result<Self::State> {
@@ -298,7 +393,7 @@ impl Driver for BookingDriver {
   }
 }
 
-const RUNS: [&str; 8] = [
+const RUNS: [&str; 10] = [
   "idleSystemTest",
   "nextIntervalTest",
   "replyBeforeDeadlineTest",
@@ -307,6 +402,8 @@ const RUNS: [&str; 8] = [
   "replyBeforeJobTest",
   "refusedDeadlineTest",
   "taskBeforeHandleTest",
+  "drivenDeadlinesTest",
+  "lateReplyBeforeDriveTest",
 ];
 
 #[test]
@@ -342,8 +439,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // The expiry of a scatter-gather ask goes to a dispatcher.
   RunMutant {
     name: "scatter-gather-on-a-dispatcher",
-    from: "if (request == 0) SCHEDULER else POOL",
-    to: "POOL",
+    from: "else if (request == 0) SCHEDULER else POOL",
+    to: "else POOL",
     run: "idleSystemTest",
     at: "TaskComes",
     differs: |model, rust| (model.expired[0], model.jobs) == (0, 1) && (rust.expired[0], rust.jobs) == (1, 0),
@@ -351,8 +448,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // The scheduler's thread runs the expiry of tail chopping itself.
   RunMutant {
     name: "tail-chopping-on-the-scheduler",
-    from: "if (request == 0) SCHEDULER else POOL",
-    to: "SCHEDULER",
+    from: "else if (request == 0) SCHEDULER else POOL",
+    to: "else SCHEDULER",
     run: "nextIntervalTest",
     at: "Place",
     differs: |model, rust| (model.expired[1], model.jobs) == (1, 0) && (rust.expired[1], rust.jobs) == (0, 1),
@@ -379,8 +476,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // the next interval is on the scheduler.
   RunMutant {
     name: "other-run-expires",
-    from: "action otherRun = all { s' = s, last' = OtherRun }",
-    to: "action otherRun = all { s' = expire(s, 1, POOL), last' = OtherRun }",
+    from: "action otherRun = all { not(s.byHand), s' = s, last' = OtherRun }",
+    to: "action otherRun = all { not(s.byHand), s' = expire(s, 1, POOL), last' = OtherRun }",
     run: "replyBeforeJobTest",
     at: "Place",
     differs: |model, rust| model.expired[1] == 1 && rust.expired[1] == 0,
@@ -395,6 +492,27 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
     run: "replyBeforeJobTest",
     at: "Reply",
     differs: |model, rust| model.expired[1] == 1 && rust.expired[1] == 0,
+  },
+  // A drive leaves the deadlines that are due where they are.
+  RunMutant {
+    name: "drive-expires-nothing",
+    from: "s' = driveOnce(driveOnce(s)),",
+    to: "s' = s,",
+    run: "drivenDeadlinesTest",
+    at: "Drive",
+    differs: |model, rust| model.expired == [0, 0] && rust.expired == [1, 1],
+  },
+  // In a system driven by hand, a reply after the deadline loses, as in the table
+  // of the executor before #2635.
+  RunMutant {
+    name: "late-reply-loses-by-hand",
+    from:
+      "s' = { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
+    to: "s' = if (s.row.get(request).deadline <= s.now) { ...expire(s, request, ASKER), phase: s.phase }
+      else { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
+    run: "lateReplyBeforeDriveTest",
+    at: "Reply",
+    differs: |model, rust| (model.expired[0], rust.expired[0]) == (1, 0),
   },
   // A job takes whatever deadline its request has now, compared as above.
   RunMutant {

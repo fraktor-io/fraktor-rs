@@ -215,6 +215,7 @@ mod g0f_review_g_dropped_bus;
 mod glob_property_test;
 mod glob_spec;
 mod guardian_failure_test;
+mod hand_driven_router_deadline_test;
 mod hand_driven_timing_test;
 mod hot_swap_spec;
 mod id_generator_spec;

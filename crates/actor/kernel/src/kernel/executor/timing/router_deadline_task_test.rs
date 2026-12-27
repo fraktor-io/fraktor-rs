@@ -29,13 +29,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use fraktor_actor_port::{
-  DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
+  Clock, DispatcherExecutor, DispatcherExecutorFactory, ExecutionFailure, Runnable, WakeSignal, WakeSignalFactory,
 };
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
-use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
@@ -100,6 +100,70 @@ impl ShardBoundary for SetClock {
   fn close(&self) {
     self.mailbox.close();
   }
+}
+
+impl Clock for SetClock {
+  fn monotonic(&self) -> Duration {
+    *self.now.lock().expect("lock the time")
+  }
+}
+
+/// A system that only its caller drives, and the clock it goes by.
+fn driven_by_hand(name: &str) -> (ActorSystem, Arc<SetClock>) {
+  let clock = Arc::new(SetClock { mailbox: ChannelBoundary::new(), now: Mutex::new(Duration::from_secs(10)) });
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+  (ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup), clock)
+}
+
+/// Each deadline has a task on the scheduler, also where no dispatcher has
+/// threads (#2635). It expires with the drive that comes after it.
+#[test]
+fn a_deadline_of_a_system_driven_by_hand_is_a_task_of_the_scheduler() {
+  let (mut system, clock) = driven_by_hand("RouterDeadlineByHand");
+  system.run_until_idle();
+  let tables = system.dead_letters().system_tables().expect("the tables of the system");
+  let expired = Arc::new(AtomicU64::new(0));
+  let within = Duration::from_secs(5);
+  let expire = || {
+    let count = Arc::clone(&expired);
+    Box::new(move || {
+      count.fetch_add(1, Ordering::SeqCst);
+    })
+  };
+  let context = tables.default_task_executor();
+  tables.arm_scatter_gather_timeout(within, expire()).expect("the deadline is set");
+  tables.arm_router_deadline(within, Some(&context), expire()).expect("the deadline is set");
+  let waiting = tables.inner.with(|state| state.scheduled_router_deadlines.len());
+  assert_eq!(waiting, 2, "each deadline has a task on the scheduler");
+  assert!(tables.scheduler.time_until_next_tick().is_some(), "the driver wakes for the deadlines");
+
+  system.run_until_idle();
+  assert_eq!(expired.load(Ordering::SeqCst), 0, "the deadlines have not come");
+  *clock.now.lock().expect("lock the time") += within;
+  assert!(system.await_envelope(Duration::ZERO), "a deadline that is due is work");
+  system.run_until_idle();
+  assert_eq!(expired.load(Ordering::SeqCst), 2);
+}
+
+/// `PromiseActorRef` takes a reply until the expiry runs
+/// (`AskSupport.scala:615-630`), however late it is (#2635).
+#[test]
+fn a_reply_after_the_deadline_wins_until_the_system_is_driven() {
+  let (mut system, clock) = driven_by_hand("LateReplyByHand");
+  system.run_until_idle();
+  let tables = system.dead_letters().system_tables().expect("the tables of the system");
+  let expired = Arc::new(AtomicU64::new(0));
+  let within = Duration::from_secs(5);
+  let count = Arc::clone(&expired);
+  let expire = Box::new(move || {
+    count.fetch_add(1, Ordering::SeqCst);
+  });
+  let key = tables.arm_scatter_gather_timeout(within, expire).expect("the deadline is set");
+
+  *clock.now.lock().expect("lock the time") += within + Duration::from_secs(1);
+  assert!(tables.cancel_scatter_gather_timeout(key), "the reply wins");
+  system.run_until_idle();
+  assert_eq!(expired.load(Ordering::SeqCst), 0, "the deadline has ended");
 }
 
 /// An actor on threads can set a deadline while the system still starts, before

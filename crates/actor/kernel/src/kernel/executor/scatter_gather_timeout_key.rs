@@ -22,8 +22,4 @@ impl ScatterGatherTimeoutKey {
   pub(super) const fn new(sequence: u64) -> Self {
     Self(sequence)
   }
-
-  pub(super) const fn sequence(self) -> u64 {
-    self.0
-  }
 }

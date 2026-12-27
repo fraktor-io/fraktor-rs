@@ -335,6 +335,10 @@ enum InitialRoutees {
   RemoteDeadline,
 }
 
+/// The second of the deadline of each ask, which starts at 10 and waits for 5.
+/// The wheel keeps the deadline itself: it shows when the clock comes to it.
+const DEADLINE: u64 = 15;
+
 struct GatherFixture {
   layout: Layout,
   system: ActorSystem,
@@ -395,7 +399,7 @@ impl GatherFixture {
     race_asks.sort_by_key(|(_, replier)| {
       replier.path().name().strip_prefix("ask-$").and_then(|id| id.parse::<u64>().ok()).unwrap_or(0)
     });
-    let race_keys: Vec<_> = shared.inner.with(|state| state.scatter_gather_timeout_deadlines.keys().copied().collect());
+    let race_keys: Vec<_> = shared.inner.with(|state| state.scheduled_router_deadlines.keys().copied().collect());
     if race_asks.len() != 2 || race_keys.len() != 2 {
       return Err(IllegalStateException::new("race did not start two routee asks and timers".into()).into());
     }
@@ -474,7 +478,7 @@ impl GatherFixture {
       system.run_until_idle();
     }
     let ask = asked.lock().take();
-    let initial_key = timer(&shared)?.map(|(_, key)| key);
+    let initial_key = timer(&shared)?;
     let asks_a_routee = !matches!(initial_routees, InitialRoutees::Several | InitialRoutees::NoRoutee);
     if asks_a_routee && (ask.is_none() || initial_key.is_none()) {
       return Err(IllegalStateException::new("gather did not start a routee ask and timer".into()).into());
@@ -610,12 +614,11 @@ impl GatherFixture {
   }
 
   fn race_state(&self) -> Result<ReplyState> {
-    let (deadline, routee1_pending, routee2_pending) = self.shared.inner.with(|state| {
-      let r1 = state.scatter_gather_timeout_deadlines.contains_key(&self.race_keys[0]);
-      let r2 = state.scatter_gather_timeout_deadlines.contains_key(&self.race_keys[1]);
-      let deadline = state.scatter_gather_timeouts.keys().next().map_or(0, |(d, _)| d.as_secs());
-      (deadline, r1, r2)
+    let (routee1_pending, routee2_pending) = self.shared.inner.with(|state| {
+      let is_pending = |key| state.scheduled_router_deadlines.contains_key(key);
+      (is_pending(&self.race_keys[0]), is_pending(&self.race_keys[1]))
     });
+    let deadline = if routee1_pending || routee2_pending { DEADLINE } else { 0 };
     let timer_key = u64::from(routee1_pending) + u64::from(routee2_pending);
     let replies = self.replies.lock();
     let (outcome, winner) = Self::outcome(&replies)?;
@@ -644,8 +647,8 @@ impl GatherFixture {
       return self.race_state();
     }
     let (deadline, timer_key) = match timer(&self.shared)? {
-      | Some((deadline, key)) if Some(key) == self.initial_key => (deadline.as_secs(), 1),
-      | Some((_, key)) => {
+      | Some(key) if Some(key) == self.initial_key => (DEADLINE, 1),
+      | Some(key) => {
         return Err(
           IllegalStateException::new(format!("cancel key changed from {:?} to {key:?}", self.initial_key)).into(),
         );
@@ -689,10 +692,10 @@ fn cause_of(message: &Message) -> Option<&(dyn error::Error + Send + Sync + 'sta
   message.downcast_ref::<Status>().and_then(Status::cause)
 }
 
-fn timer(shared: &SharedTables) -> Result<Option<(Duration, ScatterGatherTimeoutKey)>> {
+fn timer(shared: &SharedTables) -> Result<Option<ScatterGatherTimeoutKey>> {
   let (count, entry) = shared
     .inner
-    .with(|state| (state.scatter_gather_timeouts.len(), state.scatter_gather_timeouts.keys().next().copied()));
+    .with(|state| (state.scheduled_router_deadlines.len(), state.scheduled_router_deadlines.keys().next().copied()));
   if count > 1 {
     return Err(IllegalStateException::new(format!("one ask has {count} pending timers")).into());
   }
@@ -822,6 +825,7 @@ fn reply_death_watch_mbt() {
   replay(&[
     "watchReplyTest",
     "watchTimeoutTest",
+    "replyAtDeadlineTest",
     "unwatchBeforeTimeoutTest",
     "unwatchBeforeReplyTest",
     "gatherReplyFailureTest",
@@ -867,7 +871,7 @@ fn temporary_reply_rejects_each_mutant() {
   assert_rejects_run_mutants(SPEC, SEED, &mutants(), ReplyDriver::default);
 }
 
-fn mutants() -> [Mutant; 23] {
+fn mutants() -> [Mutant; 24] {
   [
     // Watching an address that has ended gives no notice.
     Mutant {
@@ -970,6 +974,17 @@ fn mutants() -> [Mutant; 23] {
       run: "watchTimeoutTest",
       at: "Advance",
       differs: |model, rust| model.notices != rust.notices,
+    },
+    // A reply that comes after the deadline loses, though the expiry has not run
+    // (#2635).
+    Mutant {
+      name: "late-reply-loses",
+      from: "transition(if (s.outcome == Pending) complete(moved, Replied) else moved",
+      to:
+        "transition(if (s.outcome == Pending) complete(moved, if (reading >= s.deadline) TimedOut else Replied) else moved",
+      run: "replyAtDeadlineTest",
+      at: "ReplyAt",
+      differs: |model, rust| (&model.outcome, &rust.outcome) == (&Outcome::TimedOut, &Outcome::Replied),
     },
     // #705, the address before #1452: terminating the gathering system ends
     // the reply address that a routee in another system keeps.
