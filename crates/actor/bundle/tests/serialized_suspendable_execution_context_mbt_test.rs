@@ -412,7 +412,7 @@ fn replay(step: &str) -> Walks {
   let config = Config {
     test_name: format!("serialized_suspendable_execution_context {step}"),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: SPEC.to_string(),
       main: Some("serialized_suspendable_execution_context_contract".to_owned()),
       init: Some("init".to_owned()),
       step: Some(step.to_owned()),
