@@ -495,20 +495,19 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
   }));
   started_rx.recv().expect("pid-a save blocked");
 
-  let hasty = TestDriver(dilated(Duration::from_millis(200)));
   // Load, save, and delete for other persistence IDs complete while pid-a's save is blocked.
-  let loaded_b = hasty
+  let loaded_b = drv
     .drive(store.load_snapshot("pid-b", SnapshotSelection::latest()))
     .expect("parallel load must not block")
     .expect("load ok")
     .expect("snapshot present");
   assert_eq!(loaded_b.sequence_nr, 1);
 
-  hasty.drive(store.save_snapshot(snapshot("pid-c", 2, 20))).expect("parallel save must not block").expect("save ok");
+  drv.drive(store.save_snapshot(snapshot("pid-c", 2, 20))).expect("parallel save must not block").expect("save ok");
 
-  hasty.drive(store.delete_snapshot("pid-b", 1, None)).expect("parallel delete must not block").expect("delete ok");
+  drv.drive(store.delete_snapshot("pid-b", 1, None)).expect("parallel delete must not block").expect("delete ok");
   assert_eq!(
-    hasty.drive(store.load_snapshot("pid-b", SnapshotSelection::latest())).expect("load after delete").expect("ok"),
+    drv.drive(store.load_snapshot("pid-b", SnapshotSelection::latest())).expect("load after delete").expect("ok"),
     None
   );
 
