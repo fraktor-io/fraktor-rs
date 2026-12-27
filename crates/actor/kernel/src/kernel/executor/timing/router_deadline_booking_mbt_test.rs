@@ -49,9 +49,10 @@ use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
-use super::receive_timeout_booking_mbt_test::{staged_system, Phase, Placed, Stage, BYSTANDER, HALF_TICK, TICK};
+use super::receive_timeout_booking_mbt_test::{staged_system, Phase, Stage, BYSTANDER, HALF_TICK, TICK};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::scheduler::FnSchedulerTask;
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
@@ -165,6 +166,11 @@ impl DrivenWorld {
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
     let mut system = ActorSystem::with_setup("RouterDeadlineDriven", Arc::new(ChannelBoundary::new()), setup);
     system.run_until_idle();
+    // Pekko's wheel counts its ticks from the creation of the scheduler
+    // (`LightArrayRevolverScheduler.scala:218`), and this one from its first task.
+    let nothing = Arc::new(FnSchedulerTask::new(|| {}));
+    let first = system.scheduler().schedule_once(Duration::from_millis(TICK), nothing, system.default_task_executor());
+    first.expect("the scheduler takes a task").cancel();
     Self { system, clock, requests: requests(true) }
   }
 
@@ -294,15 +300,27 @@ struct Row {
 }
 
 #[derive(Deserialize)]
+struct Task {
+  id: i64,
+  due: i64,
+}
+
+/// What the contract of the model keeps of the expiries.
+#[derive(Deserialize)]
+struct Seen {
+  expired: BTreeMap<i64, i64>,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Model {
   by_hand: bool,
   now: i64,
-  row: BTreeMap<i64, Row>,
-  expired: BTreeMap<i64, i64>,
-  wheel: Vec<Placed>,
-  phase: BTreeMap<i64, Phase>,
+  rows: BTreeMap<i64, Row>,
+  wheel: BTreeMap<i64, Task>,
+  phases: BTreeMap<i64, Phase>,
   jobs: Vec<i64>,
+  seen: Seen,
 }
 
 /// What the replay compares.
@@ -322,13 +340,13 @@ struct Observed {
 
 impl From<Model> for Observed {
   fn from(model: Model) -> Self {
-    let task_comes = !model.by_hand && model.wheel.iter().any(|task| task.due <= model.now);
-    let in_flight = model.phase.values().any(|phase| matches!(phase, Phase::Noted(_)));
-    let placed = model.phase.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
+    let task_comes = !model.by_hand && model.wheel.values().any(|task| task.id >= 0 && task.due <= model.now);
+    let in_flight = model.phases.values().any(|phase| matches!(phase, Phase::Noted(_)));
+    let placed = model.phases.iter().filter(|(_, phase)| matches!(phase, Phase::Placed(_)));
     Self {
       settled: !task_comes && !in_flight,
-      expired: model.expired.into_values().collect(),
-      waiting: model.row.values().filter(|row| row.id >= 0).count(),
+      expired: model.seen.expired.into_values().collect(),
+      waiting: model.rows.values().filter(|row| row.id >= 0).count(),
       jobs: model.jobs.len(),
       booking: placed.map(|(&thread, _)| thread).collect(),
     }
@@ -360,7 +378,7 @@ impl ReplayDriver for BookingDriver {
   type State = Observed;
 
   fn config() -> ReplayConfig {
-    ReplayConfig::from(Config { state: &["s"], nondet: &["last"] })
+    ReplayConfig::from(Config { state: &["state"], nondet: &["lastAction"] })
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -430,8 +448,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A deadline books no task, as before #2409.
   RunMutant {
     name: "no-booking",
-    from: "phase: st.phase.set(thread, Noted({ id: st.nextId, delay: delay })),",
-    to: "phase: st.phase,",
+    from: "phases: s.phases.set(thread, Noted({ request: request, id: s.nextId, delay: delay })),",
+    to: "phases: s.phases,",
     run: "idleSystemTest",
     at: "Arm",
     differs: |model, rust| model.booking.is_empty() && rust.booking.contains(&(ASKER as i64)),
@@ -457,8 +475,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A task that is set at a boundary does not reach the very next one.
   RunMutant {
     name: "a-tick-late",
-    from: "due: boundary(s.now + task.delay)",
-    to: "due: boundary(s.now + task.delay) + TICK",
+    from: "due: boundary(state.now + note.delay)",
+    to: "due: boundary(state.now + note.delay) + TICK",
     run: "adjacentDeadlinesTest",
     at: "Advance",
     differs: |model, rust| model.expired[0] == 0 && rust.expired[0] == 1,
@@ -466,8 +484,9 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A refused deadline waits for a later run.
   RunMutant {
     name: "refused-deadline-waits",
-    from: "{ ...withoutRow(st, r), lost: st.lost.add(r) }",
-    to: "{ ...st, lost: st.lost.add(r) }",
+    from:
+      "{ ...withoutRow(rest, request), seen: contract::loses(state.seen, request, state.refuses) }",
+    to: "{ ...rest, seen: contract::loses(state.seen, request, state.refuses) }",
     run: "refusedDeadlineTest",
     at: "TaskComes",
     differs: |model, rust| (model.waiting, model.jobs) == (rust.waiting + 1, 0),
@@ -476,8 +495,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // the next interval is on the scheduler.
   RunMutant {
     name: "other-run-expires",
-    from: "action otherRun = all { not(s.byHand), s' = s, last' = OtherRun }",
-    to: "action otherRun = all { not(s.byHand), s' = expire(s, 1, POOL), last' = OtherRun }",
+    from: "action otherRun: bool = all { not(state.byHand), state' = state, lastAction' = OtherRun }",
+    to: "action otherRun: bool = all { not(state.byHand), state' = expire(state, 1, POOL), lastAction' = OtherRun }",
     run: "replyBeforeJobTest",
     at: "Place",
     differs: |model, rust| model.expired[1] == 1 && rust.expired[1] == 0,
@@ -486,9 +505,9 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   RunMutant {
     name: "late-reply-loses",
     from:
-      "s' = { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
-    to: "s' = if (s.row.get(request).deadline <= s.now) { ...expire(s, request, POOL), phase: s.phase }
-      else { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
+      "state' = { ...withoutTask(withoutRow(state, request), request), seen: contract::answers(state.seen, request) },",
+    to: "state' = if (state.rows.get(request).deadline <= state.now) { ...expire(state, request, POOL), phases: state.phases }
+      else { ...withoutTask(withoutRow(state, request), request), seen: contract::answers(state.seen, request) },",
     run: "replyBeforeJobTest",
     at: "Reply",
     differs: |model, rust| model.expired[1] == 1 && rust.expired[1] == 0,
@@ -496,8 +515,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A drive leaves the deadlines that are due where they are.
   RunMutant {
     name: "drive-expires-nothing",
-    from: "s' = driveOnce(driveOnce(s)),",
-    to: "s' = s,",
+    from: "state' = driven(driven(state, 0), 1),",
+    to: "state' = state,",
     run: "drivenDeadlinesTest",
     at: "Drive",
     differs: |model, rust| model.expired == [0, 0] && rust.expired == [1, 1],
@@ -507,9 +526,9 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   RunMutant {
     name: "late-reply-loses-by-hand",
     from:
-      "s' = { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
-    to: "s' = if (s.row.get(request).deadline <= s.now) { ...expire(s, request, ASKER), phase: s.phase }
-      else { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
+      "state' = { ...withoutTask(withoutRow(state, request), request), seen: contract::answers(state.seen, request) },",
+    to: "state' = if (state.rows.get(request).deadline <= state.now) { ...expire(state, request, ASKER), phases: state.phases }
+      else { ...withoutTask(withoutRow(state, request), request), seen: contract::answers(state.seen, request) },",
     run: "lateReplyBeforeDriveTest",
     at: "Reply",
     differs: |model, rust| (model.expired[0], rust.expired[0]) == (1, 0),
@@ -517,8 +536,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   // A job takes whatever deadline its request has now, compared as above.
   RunMutant {
     name: "job-expires-a-newer-deadline",
-    from: "s' = requestsOf(s, id).fold({ ...s, jobs: s.jobs.tail() },",
-    to: "s' = Set(1).filter(r => pending(s, r)).fold({ ...s, jobs: s.jobs.tail() },",
+    from: "if (state.rows.get(1).id == state.jobs.head())",
+    to: "if (pending(state, 1))",
     run: "replyBeforeJobTest",
     at: "Place",
     differs: |model, rust| model.expired[1] == 1 && rust.expired[1] == 0,
@@ -527,8 +546,8 @@ const MUTANTS: &[RunMutant<'_, Observed>] = &[
   RunMutant {
     name: "reply-keeps-the-deadline",
     from:
-      "s' = { ...withoutRow(s, request), answered: s.answered.add(request), wheel: s.wheel.filter(t => t.id != id) },",
-    to: "s' = { ...s, answered: s.answered.add(request) },",
+      "state' = { ...withoutTask(withoutRow(state, request), request), seen: contract::answers(state.seen, request) },",
+    to: "state' = { ...state, seen: contract::answers(state.seen, request) },",
     run: "replyBeforeDeadlineTest",
     at: "Reply",
     differs: |model, rust| model.waiting == 1 && rust.waiting == 0,

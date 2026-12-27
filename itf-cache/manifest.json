@@ -27929,8 +27929,8 @@
       "test": "adjacentDeadlinesTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "5e9152b3fa059e14b3686a8a4c272019ed1ba1a5101aad7316a9dc55d557c4e5"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "ca835d26a195d9ec4a833120188527412adc323a0378e0c7d27c6a39224795d7"
     },
     "router_deadline_booking_impl/adjacentDeadlinesTest_a-tick-late": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27939,8 +27939,8 @@
       "test": "adjacentDeadlinesTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "e8db5e32080bf9f71e17b75fe7cf9e4bb7054b65a5851f07e0e035e46538e4e4"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "a9b0e508d3a23094863e72f04b7abefc5e1a9b7f89e759966244c032ba6b7bd5"
     },
     "router_deadline_booking_impl/betweenTicksTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27949,8 +27949,8 @@
       "test": "betweenTicksTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "45c045169924986646ac31741c044c383518fe4101c24e6b4396243f0e3701fa"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "c69c8fa23d30d8bd79fe3d8e5849a6df67cee9f919f550fff4975e6cb5fce0c7"
     },
     "router_deadline_booking_impl/drivenDeadlinesTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27959,8 +27959,8 @@
       "test": "drivenDeadlinesTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "f7c5b6cf6559e5820a427203fcdb6b2e1f9ebc7ed9d91201c6f6bb23b86351f4"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "15124c07ffc51ce427fb9b49b30b9bb2a499adb2461c51bc84f520189c26aa1e"
     },
     "router_deadline_booking_impl/drivenDeadlinesTest_drive-expires-nothing": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27969,8 +27969,8 @@
       "test": "drivenDeadlinesTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "17afe9dc7ddbea7ad0aaf78cd42b181ff79e9c873942eb04deb3a6d7eb93480d"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "a67f5cfdc837805f12295c459340ce50663f25b96184a924ec69fafd32138ad8"
     },
     "router_deadline_booking_impl/idleSystemTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27979,8 +27979,8 @@
       "test": "idleSystemTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "2df8ba02e6550f6d64eee6575b65e4c56b4005a66377cd7138586be1fbe6a42d"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "01fa4bdb85a128a07ce36af0452611b0a9f9c2136eadee1746db9904caaa7b0b"
     },
     "router_deadline_booking_impl/idleSystemTest_no-booking": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27989,8 +27989,8 @@
       "test": "idleSystemTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "dbe5e8294d682693e4556ba9b122f49d15b27d2ca47383e9e45211a82570aa29"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "40b12a9ff8390332c579697437cce568dddaea111a7b9a130c7c4e70b6922efb"
     },
     "router_deadline_booking_impl/idleSystemTest_scatter-gather-on-a-dispatcher": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -27999,8 +27999,8 @@
       "test": "idleSystemTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "95442d8dc1f179e6f20324ea250364ecf55d58ea2e70b609e49b351b9a4368f5"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "d9be61fc8777dcdca27d46474516b4d59f04ecdf60437643e6887763a0bf64b8"
     },
     "router_deadline_booking_impl/init": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28011,8 +28011,8 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "c6a96a916e80e64f2396d6fba084ee6a27f48ed1d2b540c63e4ebcf31586ae03"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "98084572761c2639b4ec07815aed5b3ab680a2e6597e9c3cf0bfba54ed8e370d"
     },
     "router_deadline_booking_impl/lateReplyBeforeDriveTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28021,8 +28021,8 @@
       "test": "lateReplyBeforeDriveTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "86d28cfdde60fc4f3a91c9cc9de0962b7e90a185c8dc8b41e9fdf67f1c445180"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "45d36ecde413f414a034e3f5a8f05f6887251ad08b44b1227a00f07bbf6b672a"
     },
     "router_deadline_booking_impl/lateReplyBeforeDriveTest_late-reply-loses-by-hand": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28031,8 +28031,8 @@
       "test": "lateReplyBeforeDriveTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "218fb90c67926479f336de51722a18863116748605e1e754f39c0efadbfdced0"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "1a048c0ca6c9ac62915be12486acea16815d63b1edeafa916563fe9ad923b71e"
     },
     "router_deadline_booking_impl/nextIntervalTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28041,8 +28041,8 @@
       "test": "nextIntervalTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "457c614f33a0543d9f566b3cf072502921fdebb05e9e659caf80586b8259ab45"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "ba4c89a917ffc158c8942b1067dc7e66d5ff7b44c504dbc635119cc021233f6c"
     },
     "router_deadline_booking_impl/nextIntervalTest_tail-chopping-on-the-scheduler": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28051,8 +28051,8 @@
       "test": "nextIntervalTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "0bdee1bba95c165821f02f0fbf46cf4b80e7a79dcc9c669f2d79c6fe238b5c28"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "aa66d1313d2c6fa9b842057562188b09009843cc899d35906fc31cda9870ed0e"
     },
     "router_deadline_booking_impl/refusedDeadlineTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28061,8 +28061,8 @@
       "test": "refusedDeadlineTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "987a144aa29fa7d82451c9fabfadc8f06aa4409e5dbc18c454b8b6516780cc6a"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "2f896945d4d921cbf7186682fce564d509e92428ca631be808107768e064bc8c"
     },
     "router_deadline_booking_impl/refusedDeadlineTest_refused-deadline-waits": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28071,8 +28071,8 @@
       "test": "refusedDeadlineTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "6168189cd767037b7fae104c7da8faee4dc9503395f9ac65509e3fe737f7bff7"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "f01dc9a52c1a5147d02549d2e31252b295bfd88a0d4a50d7bd9874320c9cf440"
     },
     "router_deadline_booking_impl/replayStep": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28084,8 +28084,8 @@
       "max_samples": 10,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "4090514eb6619cfc8cb726905c1e5dcdfd2acd30b1c132c25e2ee99f2b2a0789"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "cfc6d4cb5e5ec76b6f6f2ce4f998c994fce8f4509b1bff6b02195097c7dab77e"
     },
     "router_deadline_booking_impl/replyBeforeDeadlineTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28094,8 +28094,8 @@
       "test": "replyBeforeDeadlineTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "e0ca380b47bbe9db910ca3d7f792f2859c90953e61c42c91d03a92cf98e3bee2"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "38285856146f004e24908fcedc8f7910d5e6d3abd7e64baa82d2ab090642d543"
     },
     "router_deadline_booking_impl/replyBeforeDeadlineTest_reply-keeps-the-deadline": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28104,8 +28104,8 @@
       "test": "replyBeforeDeadlineTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "b9a9f4428edc15bb9cb2fb20334b9e54e6cbb0d097a1606ee084bfe261bc8876"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "fa411c9761599b5be3ad54efe16938eb3bbcae60d718c182877425361c6b442d"
     },
     "router_deadline_booking_impl/replyBeforeJobTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28114,8 +28114,8 @@
       "test": "replyBeforeJobTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "44dcc1ec33ac33a9ae8db855868b3f68847056c6c99e88ce6a6d43f6de0c4f7b"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "78f05f48524e79e8e89537040bcf9adfc5398d637c2fef38f5b812a90f50e40a"
     },
     "router_deadline_booking_impl/replyBeforeJobTest_job-expires-a-newer-deadline": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28124,8 +28124,8 @@
       "test": "replyBeforeJobTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "743b217cb81a0fdd6cbd34533f74df196affd0f70cfc8c56ff1c8dd55dc476ea"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "bc33836bc5daccbdbfa5dea698695adadf307ba9996fda3369921bd2d5998ad5"
     },
     "router_deadline_booking_impl/replyBeforeJobTest_late-reply-loses": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28134,8 +28134,8 @@
       "test": "replyBeforeJobTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "9438d1bedb7d071d3d405d201d7cd577af37e2bff6ca2ef2e0fe79f70e1ea7e7"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "a1b566b1794fcfbcb4647b017478a600332f99cca949a2566457a93e3ee35f03"
     },
     "router_deadline_booking_impl/replyBeforeJobTest_other-run-expires": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28144,8 +28144,8 @@
       "test": "replyBeforeJobTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "64647f4e4fd58214ecbf9611d1b40d38beff1c25dcfa5416e430bf5833549a0a"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "9c6113cb2a0fdd54e4adefeefc882baa259c08a3a6f3e98625cebe5bc053442c"
     },
     "router_deadline_booking_impl/taskBeforeHandleTest": {
       "spec": "crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt",
@@ -28154,8 +28154,8 @@
       "test": "taskBeforeHandleTest",
       "seed": "0x2409",
       "max_samples": 1,
-      "qnt_closure_hash": "b658fb423e55190c11a3eddd53fdcb3b3cf21dbed09880c10e65d40898baf8fa",
-      "itf_json_hash": "c76ae7910ef7bc69241af4491a73d64bb0b688df32be0fdb342fcd80abc511c3"
+      "qnt_closure_hash": "effdc3dd0016d662f573dd4d319363f739e89915b3980d326dfb6f5efbad227e",
+      "itf_json_hash": "84ca8d7b806137f269aa1cf5d6c87c333e44db7622ec3349c054aae16dbe06aa"
     },
     "router_delivery_paths_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
