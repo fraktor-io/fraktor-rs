@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Watches that involve remote references: a remote watchee is recognised in
-//! every reference that names it, and so is a remote watcher.
+//! every reference that names it, and remote watchers hear of an end first.
 
 use super::*;
 use crate::kernel::actor::actor_ref::ActorRefKind;
@@ -168,6 +168,31 @@ fn recording_watcher(
 fn watch_from_outside(executor: &Executor, watchee: &ActorRef, watcher: &ActorRef) {
   let message = SystemMessage::Watch { watchee: watchee.clone(), watcher: watcher.clone() };
   executor.send_system_message(watchee, message);
+}
+
+#[test]
+fn a_stopping_actor_notifies_remote_watchers_before_local_watchers() {
+  let executor = death_watch_executor();
+  let watchee = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  let order = Order::default();
+  for (path, kind, name) in [
+    ("pekko://DeathWatch/user/a", ActorRefKind::Child, "local a"),
+    ("pekko://peer@10.0.0.2:2552/user/a#1", ActorRefKind::Remote, "remote a"),
+    ("pekko://DeathWatch/user/b", ActorRefKind::Child, "local b"),
+    ("pekko://peer@10.0.0.2:2552/user/b#2", ActorRefKind::Remote, "remote b"),
+  ] {
+    watch_from_outside(&executor, &watchee, &recording_watcher(&executor, path, kind, name, &order));
+  }
+  executor.run_until_idle();
+
+  executor.stop(&watchee);
+  executor.run_until_idle();
+
+  let mut order = order.lock().unwrap().clone();
+  assert_eq!(order.len(), 4, "each watcher is notified once: {order:?}");
+  order[..2].sort_unstable();
+  order[2..].sort_unstable();
+  assert_eq!(order, ["remote a", "remote b", "local a", "local b"]);
 }
 
 #[test]
