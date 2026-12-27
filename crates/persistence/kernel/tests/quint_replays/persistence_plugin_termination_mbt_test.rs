@@ -46,6 +46,7 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
+use crate::discarded_save::DiscardedSave;
 use crate::gated_store::{submit, submit_to, wait, FactoryGate, FactoryResult, GatedStore, CLEANUP};
 use crate::{
   manual_system::{HandClock, ManualBoundary},
@@ -62,6 +63,7 @@ enum Phase {
   WaitingForFactory,
   StoppingUser,
   DrainingPlugins,
+  Discarding,
   Terminated,
 }
 
@@ -75,6 +77,9 @@ enum Status {
   Cleaning,
   Completed,
   Rejected,
+  FailureQueued,
+  StoreStopped,
+  Discarded,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -84,6 +89,17 @@ struct Observed {
   calls: BTreeMap<u64, Status>,
   submitted_order: Vec<u64>,
   started_order: Vec<u64>,
+}
+
+impl Default for Observed {
+  fn default() -> Self {
+    Self {
+      phase: Phase::Running,
+      calls: BTreeMap::from([(1, Status::Idle), (2, Status::Idle)]),
+      submitted_order: Vec::new(),
+      started_order: Vec::new(),
+    }
+  }
 }
 
 struct Replies(Sender<bool>);
@@ -163,12 +179,7 @@ impl Shutdown {
     }
     let plugin = if snapshot { plugins.snapshot_store_for("snapshots") } else { plugins.journal_for("journal") };
     system.run_until_idle();
-    let seen = Observed {
-      phase: Phase::Running,
-      calls: BTreeMap::from([(1, Status::Idle), (2, Status::Idle)]),
-      submitted_order: Vec::new(),
-      started_order: Vec::new(),
-    };
+    let seen = Observed::default();
     Self {
       worker,
       factory,
@@ -389,9 +400,88 @@ impl State<Shutdown> for Observed {
   }
 }
 
+struct DeadLetterReplay {
+  world: DiscardedSave,
+  seen: Observed,
+}
+
+impl DeadLetterReplay {
+  fn new() -> Self {
+    Self { world: DiscardedSave::new(), seen: Observed::default() }
+  }
+}
+
+impl ReplayDriver for DeadLetterReplay {
+  type State = Observed;
+
+  fn config() -> ReplayConfig {
+    <Shutdown as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
+      | "Init" => {},
+      | "SubmitCall" => {
+        self.world.submit_save();
+        self.seen.submitted_order.push(1);
+        self.seen.calls.insert(1, Status::Queued);
+      },
+      | "StartCall" => {
+        let id = self.world.storage_entry();
+        self.seen.started_order.push(id);
+        self.seen.calls.insert(id, Status::Started);
+      },
+      | "QueueFailureBeforeStop" => {
+        self.world.queue_failure();
+        self.seen.phase = Phase::Discarding;
+        self.seen.calls.insert(1, Status::FailureQueued);
+      },
+      | "StopBeforeFailure" => {
+        self.world.stop_before_failure();
+        self.seen.phase = Phase::Discarding;
+        self.seen.calls.insert(1, Status::StoreStopped);
+      },
+      | "RetainDeadLetter" => {
+        self.world.discard();
+        assert!(self.world.retained(), "listener did not retain the failed delivery");
+        self.seen.calls.insert(1, Status::Discarded);
+      },
+      | "EndWithRetainedLetter" => {
+        self.seen.phase = if self.world.terminate() { Phase::Terminated } else { Phase::DrainingPlugins };
+        assert!(self.world.retained(), "diagnostics must outlive shutdown");
+      },
+      | other => panic!("unexpected {other}"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Observed> {
+    Ok(self.seen.clone())
+  }
+}
+
+impl Driver for DeadLetterReplay {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<DeadLetterReplay> for Observed {
+  fn from_driver(driver: &DeadLetterReplay) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_matches_quint() {
+  replay_mbt(SPEC, &[("discardQueuedFailureTest", 6), ("discardLateFailureTest", 6)], DeadLetterReplay::new);
   for snapshot in [false, true] {
     for startup in [Startup::InFactory, Startup::BeforeFactory] {
       replay_mbt(SPEC, &[("pendingStartTest", 6), ("failedStartTest", 4), ("panickingStartTest", 4)], || {
@@ -410,6 +500,12 @@ fn termination_matches_quint() {
 #[test]
 #[ignore = "requires Quint or cached traces"]
 fn termination_rejects_mutants() {
+  let pinned = r#"step 5 EndWithRetainedLetter.phase: expected {"tag":"DrainingPlugins"}, got {"tag":"Terminated"}"#;
+  assert_rejects_run_mutants(
+    SPEC,
+    &[("pinnedQueuedFailureTest", pinned), ("pinnedLateFailureTest", pinned)],
+    DeadLetterReplay::new,
+  );
   let startup = [
     (
       "lostPendingCallTest",

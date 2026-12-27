@@ -18,6 +18,7 @@
 
 mod failed_save;
 mod no_snapshot_store;
+mod pending_cleanup_guards;
 #[doc(hidden)]
 pub mod protocol;
 mod snapshot_store;

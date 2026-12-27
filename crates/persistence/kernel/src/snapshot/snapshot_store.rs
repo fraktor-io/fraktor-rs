@@ -37,12 +37,12 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 
-use super::failed_save::FailedSave;
 use super::protocol::{
   delete_many::{DeleteSnapshots, DeleteSnapshotsFailure, DeleteSnapshotsSuccess},
   DeleteSnapshot, DeleteSnapshotFailure, DeleteSnapshotSuccess, LoadSnapshot, LoadSnapshotFailed, LoadSnapshotResult,
   SaveSnapshot, SaveSnapshotFailure, SaveSnapshotSuccess, SelectedSnapshot, SnapshotMetadata,
 };
+use super::{failed_save::FailedSave, pending_cleanup_guards::PendingCleanupGuards};
 use crate::{
   extension::{
     termination_drain::{AcceptedCallGuard, CallDrainTracker},
@@ -64,6 +64,7 @@ pub struct SnapshotStore {
   receive_plugin_internal: ReceivePluginInternal,
   serialization: Arc<Serialization>,
   drain: CallDrainTracker,
+  pending: Arc<PendingCleanupGuards>,
   breaker: CircuitBreaker,
   published_commands: Option<EventStream>,
 }
@@ -130,7 +131,8 @@ impl SnapshotStore {
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
     let (store, receive_plugin_internal) = create(context)?;
-    Ok(Self { drain, store, receive_plugin_internal, serialization, breaker, published_commands })
+    let pending = Arc::new(PendingCleanupGuards::new());
+    Ok(Self { drain, pending, store, receive_plugin_internal, serialization, breaker, published_commands })
   }
 
   fn load(&self, context: &ActorContext<'_>, request: &LoadSnapshot) {
@@ -179,18 +181,15 @@ impl SnapshotStore {
       store.save_snapshot_erased(record).await?;
       Ok(())
     };
+    let pending = Arc::clone(&self.pending);
     // A timeout can start cleanup while the save itself is still running.
     let call = protected(Arc::clone(&guard), &self.breaker, Arc::clone(&dispatcher), call);
     complete_on(dispatcher, call, move |result| match result {
       | Ok(()) => self_ref.tell(SaveSnapshotSuccess { metadata: saved_metadata }, persistent_actor),
       | Err(cause) => {
         let failure = SaveSnapshotFailure { metadata: original_metadata, cause };
-        if self_ref.is_terminated() {
-          // A stopped store cannot run cleanup. Dead letters must not own the admission.
-          self_ref.tell(failure, persistent_actor);
-        } else {
-          self_ref.tell(FailedSave { failure, guard }, persistent_actor);
-        }
+        let token = pending.register(failure, guard);
+        self_ref.tell(token, persistent_actor);
       },
     });
   }
@@ -312,8 +311,10 @@ impl SnapshotStore {
       || message.is::<DeleteSnapshotsFailure>()
     {
       self.forward_internal(context, message)?;
-    } else if let Some(failed) = message.downcast_ref::<FailedSave>() {
-      self.on_save_failure(context, &failed.failure, Arc::clone(&failed.guard))?;
+    } else if let Some(token) = message.downcast_ref::<FailedSave>() {
+      if let Some((failure, guard)) = self.pending.claim(token) {
+        self.on_save_failure(context, &failure, guard)?;
+      }
     } else if let Some(failure) = message.downcast_ref::<SaveSnapshotFailure>() {
       // A failure sent directly to the store has no preceding local save.
       if let Some(guard) = self.drain.accept() {
@@ -323,6 +324,12 @@ impl SnapshotStore {
       context.unhandled(unknown);
     }
     Ok(())
+  }
+}
+
+impl Drop for SnapshotStore {
+  fn drop(&mut self) {
+    self.pending.stop();
   }
 }
 
@@ -373,6 +380,13 @@ fn decode_snapshot(record: &SnapshotRecord, serialization: &Serialization) -> Re
 struct StartedSnapshotStore(Result<SnapshotStore, Option<ExtensionError>>);
 
 impl Actor for StartedSnapshotStore {
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    if let Ok(store) = &self.0 {
+      store.pending.stop();
+    }
+    Ok(())
+  }
+
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
     match &mut self.0 {
       | Ok(_) => Ok(()),
