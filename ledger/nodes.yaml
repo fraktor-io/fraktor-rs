@@ -1932,6 +1932,9 @@ nodes:
     - test: a_start_child_after_the_supervisor_stopped_is_a_suppressed_dead_letter
       kind: auxiliary
       reason: "#1748 の PR #2401 のレビューで足した、StartChild が抑制された死んだ手紙になることの回帰試験（BackoffSupervisor.scala:92）。原典のケースではない。"
+    - test: backoff_supervisor_props_refuse_invalid_options
+      kind: auxiliary
+      reason: "Added for #3040: the require checks of props (BackoffOptions.scala:381-388, :428-435) come back as typed errors, in the order of Pekko. No case of the upstream spec tests these checks."
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/dispatch/BalancingDispatcherSpec.scala
