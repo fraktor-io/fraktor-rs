@@ -293,8 +293,16 @@ impl Replay {
       | other => return Err(format!("unknown action `{other}`")),
     };
     let (lint, kind) = facts.for_commands(self.fault);
-    self.view.seen =
-      Answers { lint: answer(&lint.tree().lint(), "proof-part: "), kind: answer(&kind.tree().kind(), "PROOF_PART: ") };
+    let tree = kind.tree();
+    let kind = answer(&tree.kind(), "PROOF_PART: ");
+    // `spec-kind --proof-part`, which `scripts/quint-check-specs.sh` asks, answers as `spec-kind`.
+    let one = match tree.verdict() {
+      | Ok(verdict) if verdict == "proof-part" => vec![],
+      | Ok(verdict) => panic!("a registered part is `{verdict}`"),
+      | Err(broken) => vec![broken],
+    };
+    assert_eq!(answer(&one, ""), kind, "{action}: `spec-kind --proof-part` and `spec-kind` differ");
+    self.view.seen = Answers { lint: answer(&lint.tree().lint(), "proof-part: "), kind };
     self.log.borrow_mut().push((action.to_owned(), self.view.clone()));
     Ok(self.view.clone())
   }

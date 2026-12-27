@@ -683,17 +683,24 @@ fn news(
   )
 }
 
+const USAGE: &str = "usage: xtask spec-kind <repository root> [--list] [--check-layout] | --proof-part <spec>";
+
 pub fn execute(args: &[String]) -> Result<(), String> {
   let Some((root, flags)) = args.split_first() else {
-    return Err("usage: xtask spec-kind <repository root> [--list] [--check-layout]".into());
+    return Err(USAGE.into());
   };
+  if let [flag, spec] = flags {
+    if flag == "--proof-part" {
+      return proof_part::print_verdict(Path::new(root), spec);
+    }
+  }
   let mut list = false;
   let mut check_layout = false;
   for flag in flags {
     match flag.as_str() {
       | "--list" => list = true,
       | "--check-layout" => check_layout = true,
-      | _ => return Err("usage: xtask spec-kind <repository root> [--list] [--check-layout]".into()),
+      | _ => return Err(USAGE.into()),
     }
   }
   let root = Path::new(root);
@@ -705,9 +712,7 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   for path in specs.keys() {
     match registry.parent_of(root, path) {
       | Some(Ok(parent)) => drop(parents.insert(path.as_str(), parent)),
-      | Some(Err(broken)) => errors.push(format!(
-        "[PROOF_PART] {path}: {broken}\n  fix: follow docs/design/spec-kind.md section 4.4, or delete `proof_part_of`"
-      )),
+      | Some(Err(broken)) => errors.push(proof_part::rejection(path, &broken)),
       | None => {},
     }
   }

@@ -28,9 +28,10 @@ impl Tree {
   #[track_caller]
   fn passes(&self) {
     assert_eq!((self.lint(), self.kind()), (vec![], vec![]));
+    assert_eq!(self.verdict(), Ok("proof-part".into()));
   }
 
-  /// Both commands name the broken rule, and the spec has to follow the rules of any other one.
+  /// Every command names the broken rule, and the spec has to follow the rules of any other one.
   #[track_caller]
   fn is_no_part(&self, broken: &str) {
     let (lint, kind) = (self.lint(), self.kind());
@@ -38,6 +39,7 @@ impl Tree {
     assert_eq!(kind.first(), Some(&format!("PROOF_PART: {broken}")), "{kind:#?}");
     assert_eq!(&lint[1..], ordinary_lint(), "{broken}");
     assert!(kind.len() == 2 && kind[1].starts_with("NO_CONTRACT_ABOVE: "), "{kind:#?}");
+    assert_eq!(self.verdict(), Err(broken.to_owned()));
   }
 }
 
@@ -85,6 +87,7 @@ fn a_spec_without_the_declaration_follows_every_rule() {
   let tree = Tree::new();
   tree.unset(PART_ENTRY, "proof_part_of");
   assert_eq!(tree.lint(), ordinary_lint());
+  assert_eq!(tree.verdict(), Ok("ordinary".into()));
   let no_state = "its registered main module has no `var state: State` with one field of `contract::Contract`";
   assert_eq!(tree.kind(), [format!("NO_CONTRACT_ABOVE: {no_state}")]);
 }
@@ -201,6 +204,7 @@ fn a_part_has_no_state_and_no_scenario() {
   let tree = Tree::new();
   tree.replace(PART, "  // fraktor-added: any", "  var own: int\n\n  // fraktor-added: any");
   assert!(tree.lint().contains(&format!("proof-part: it declares `var own`, {only_the_parent}")));
+  assert_eq!(tree.verdict(), Err(format!("it declares `var own`, {only_the_parent}")));
   assert_eq!(tree.kind()[0], format!("PROOF_PART: it declares `var own`, {only_the_parent}"));
 
   let tree = Tree::new();

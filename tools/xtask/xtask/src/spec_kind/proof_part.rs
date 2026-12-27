@@ -109,6 +109,24 @@ impl Registry {
   }
 }
 
+/// The error on a spec that is registered as a proof part and is none.
+pub(super) fn rejection(spec: &str, broken: &str) -> String {
+  format!("[PROOF_PART] {spec}: {broken}\n  fix: follow docs/design/spec-kind.md section 4.4, or delete `{FIELD}`")
+}
+
+/// `spec-kind <root> --proof-part <spec>`, which `scripts/quint-check-specs.sh` asks: prints
+/// `proof-part` for an eligible part and `ordinary` for a spec that is not registered as one. A
+/// part that breaks a rule is an error.
+pub(super) fn print_verdict(root: &Path, spec: &str) -> Result<(), String> {
+  let verdict = match Registry::read(root)?.parent_of(root, spec) {
+    | None => "ordinary",
+    | Some(Ok(_)) => "proof-part",
+    | Some(Err(broken)) => return Err(rejection(spec, &broken)),
+  };
+  println!("{verdict}");
+  Ok(())
+}
+
 /// The names behind the facts, for the message of a broken rule.
 #[derive(Default)]
 struct Shown {
