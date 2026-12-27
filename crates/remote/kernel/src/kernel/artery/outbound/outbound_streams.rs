@@ -192,7 +192,7 @@ impl<T: Send + 'static> OutboundStreams<T> {
   }
 
   /// Sends one message of `make` to each stream that runs, and returns how many there were. An ended stream
-  /// does not start for it (`sendToAllQueues`, `Association.scala:530-549`).
+  /// does not start for it (`sendToAllQueues`, `Association.scala:530-549`), not even one that ends during `make`.
   ///
   /// The transport does it for the flush before a shutdown, and the count is the number of the
   /// acknowledgements to wait for.
@@ -203,13 +203,26 @@ impl<T: Send + 'static> OutboundStreams<T> {
     };
     let mut sent = 0;
     for lane in lanes.filter(|lane| lane.queue.with(takes)) {
-      // Pekko counts a message that a full queue refuses, too.
-      if let Err((_, refused)) = self.offer(lane.stream, make()) {
-        drop(refused);
+      if Self::offer_if_running(lane, make()) {
+        sent += 1;
       }
-      sent += 1;
     }
     sent
+  }
+
+  /// Adds `message` to the queue of a stream that has not ended, and never starts one. Returns whether there was
+  /// such a queue. Pekko counts a message that a full queue refuses, too (`Association.scala:536-540`).
+  fn offer_if_running(lane: &OutboundLane<T>, message: T) -> bool {
+    // What is left of the message drops outside of the lock.
+    let (is_running, left) = lane.queue.with(|queue| match queue {
+      | LaneQueue::Waiting(buffer) | LaneQueue::Starting(buffer) => (true, buffer.offer(message).err().map(Err)),
+      | LaneQueue::Running(running) => (true, Some(Ok((running.clone(), message)))),
+      | LaneQueue::Lazy(_) | LaneQueue::Disabled | LaneQueue::Removed => (false, Some(Err(message))),
+    });
+    if let Some(Ok((running, message))) = left {
+      drop(running.offer(message));
+    }
+    is_running
   }
 
   /// Stops an idle stream. The control stream keeps its state and only closes its connection
