@@ -88,9 +88,11 @@ fn a_watch_that_unwinds_does_not_hold_the_hook_back() {
   host.finish();
 }
 
-/// A supervisor of this node ends like one of another node: its children stop and leave the table.
+/// `RemoteDaemon.scala:147, 154`: `isLocal` alone tells a child from a supervisor. The end of a supervisor
+/// on this node is the one of a non-child and stops nobody, and the end of one on another node stops its
+/// children.
 #[test]
-fn the_children_of_a_supervisor_on_this_node_end_with_it() {
+fn only_a_supervisor_on_another_node_takes_its_children_with_it() {
   let mut host = DaemonHost::new(Trust::Open);
   let supervisor = host.node.system.actor_of(Props::empty());
   host.settle();
@@ -98,19 +100,30 @@ fn the_children_of_a_supervisor_on_this_node_end_with_it() {
     let message = host.message_of(child, Request::ListedClass, supervisor.clone());
     host.tell(message);
   }
-  host.settle();
+  host.deploy(3, Request::ListedClass);
+  let created = host.provider.created();
   host.node.system.stop(&supervisor);
   host.settle();
-  for child in [1, 2] {
+  assert!(host.node.system.is_actor_terminated(&supervisor));
+  assert!(host.log().last().is_some_and(|line| line.starts_with("warning: trying to remove non-child ")));
+  for (child, (path, actor)) in [1, 2].into_iter().zip(&created) {
+    host.run_held(child);
+    assert!(!host.node.system.is_actor_terminated(actor), "{path} goes on");
     let elements = DaemonHost::names(DaemonHost::elements(child));
-    assert_eq!(host.identify(elements), Some(None), "child {child} has left the table");
+    assert_eq!(host.identify(elements), Some(Some(actor.clone())), "child {child} stays in the table");
+  }
+
+  host.end_supervisor(Supervisor::East);
+  let elements = DaemonHost::names(DaemonHost::elements(3));
+  assert_eq!(host.identify(elements), Some(None), "child 3 has left the table");
+  host.run_held(3);
+  assert!(host.node.system.is_actor_terminated(&host.child(3)), "child 3 is told to stop");
+
+  host.hook();
+  for child in [1, 2] {
     host.run_held(child);
   }
-  for (path, actor) in host.provider.created() {
-    assert!(host.node.system.is_actor_terminated(&actor), "{path} is told to stop");
-  }
-  host.hook();
-  assert_eq!(host.hook_dones(), 1, "no child is left");
+  assert_eq!(host.hook_dones(), 1, "the hook stops the children that are left");
   host.finish();
 }
 

@@ -286,24 +286,25 @@ impl DaemonCore {
     Ok(())
   }
 
-  /// `actor` has ended (`RemoteDaemon.scala:146-165`). The table tells whether it is a child or a
-  /// supervisor, as a supervisor can be on this node too.
+  /// `actor` has ended. As in Pekko, one of this node is a child and any other one is a supervisor
+  /// (`RemoteDaemon.scala:146-165`), so the children of a supervisor on this node outlive it.
   fn notice(&self, actor: &ActorRef, this: &ActorRef) {
     let id = RemoteActorRefId::from(actor);
     let mut steps = PanicKeeper::default();
     self.terminating.locked(|switch| {
-      let child = self.table.with(|table| table.end_child(&id));
-      if let Some((_, Some(supervisor))) = &child {
-        steps.run(|| self.host.unwatch_supervisor(&supervisor.actor, this));
-      }
-      let supervisor = self.table.with(|table| table.end_supervisor(&id));
-      for child in supervisor.iter().flat_map(|(_, children)| children) {
-        steps.run(|| self.system.stop(&child.actor));
-      }
-      if actor.is_local() && child.is_none() && supervisor.is_none() {
-        self.log(LogLevel::Warning, || format!("trying to remove non-child {}", actor.path()));
-      }
-      if actor.is_local() || supervisor.is_some() {
+      if actor.is_local() {
+        let child = self.table.with(|table| table.end_child(&id));
+        if child.is_none() {
+          self.log(LogLevel::Warning, || format!("trying to remove non-child {}", actor.path()));
+        }
+        if let Some((_, Some(supervisor))) = &child {
+          steps.run(|| self.host.unwatch_supervisor(&supervisor.actor, this));
+        }
+        self.report_hook(switch.is_on(), this, &mut steps);
+      } else if let Some((_supervisor, children)) = self.table.with(|table| table.end_supervisor(&id)) {
+        for child in &children {
+          steps.run(|| self.system.stop(&child.actor));
+        }
         self.report_hook(switch.is_on(), this, &mut steps);
       }
     });
