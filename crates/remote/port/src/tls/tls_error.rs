@@ -16,6 +16,10 @@
 
 //! Why there is no TLS session (`SslTransportException`, `SSLHandshakeException`).
 
+#[cfg(test)]
+#[path = "tls_error_test.rs"]
+mod tests;
+
 use alloc::string::String;
 use core::{error::Error, fmt};
 

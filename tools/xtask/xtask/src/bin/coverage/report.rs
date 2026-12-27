@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::{hashes, reconcile, summary, workspace, Path, PathBuf, Result};
 
 pub(super) type Coverage = BTreeMap<String, BTreeMap<usize, bool>>;
-const EXCLUDE: &str = r"/(tests|examples|benches|generated|test_support|fraktor-remote-port|coverage-work|rustc|\.cargo|\.rustup)/|/(build|tests?|test_support|generated|.*[._-](tests?|generated))\.rs$";
+const EXCLUDE: &str = r"/(tests|examples|benches|generated|test_support|coverage-work|rustc|\.cargo|\.rustup)/|/(build|tests?|test_support|generated|.*[._-](tests?|generated))\.rs$";
 
 fn invoke(dir: &Path, object: &Path, index: &Path, label: &str, args: &[&str]) -> Result<String> {
   let output = Command::new("llvm-cov")

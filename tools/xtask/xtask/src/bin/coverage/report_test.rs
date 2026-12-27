@@ -33,7 +33,11 @@ fn exclude_matches_test_and_generated_sources_only() {
   ] {
     assert!(is_excluded(path), "{path}");
   }
-  for path in ["/workspace/crates/a/src/lib.rs", "/workspace/crates/a/src/latest.rs"] {
+  for path in [
+    "/workspace/crates/a/src/lib.rs",
+    "/workspace/crates/a/src/latest.rs",
+    "/checkout/fraktor-remote-port/src/tls/tls_error.rs",
+  ] {
     assert!(!is_excluded(path), "{path}");
   }
 }
@@ -65,6 +69,18 @@ fn include_accepts_crates_and_tools_workspace_member_src_files() {
   assert_eq!(lines.get(pbt_file.to_str().unwrap()), Some(&BTreeMap::from([(1, true), (2, false)])));
 }
 
+// Every binary that links the port carries the mappings of its `Display` code (#3307).
+#[test]
+fn include_accepts_the_executable_sources_of_the_remote_port_crate() {
+  let root = Path::new("/workspace");
+  let tls_error = root.join("crates/remote/port/src/tls/tls_error.rs");
+  let mut lines = Coverage::new();
+
+  include(&mut lines, &lcov_record(&tls_error), &sample_roots(root)).expect("the port crate is measured");
+
+  assert_eq!(lines.get(tls_error.to_str().unwrap()), Some(&BTreeMap::from([(1, true), (2, false)])));
+}
+
 #[test]
 fn include_rejects_out_of_workspace_non_src_and_omitted_crate_files() {
   let root = Path::new("/workspace");
@@ -76,7 +92,7 @@ fn include_rejects_out_of_workspace_non_src_and_omitted_crate_files() {
     root.join("tools/fraktor-testkit-pbt/src2/lib.rs"),
     root.join("crates/unregistered-crate/src/lib.rs"),
     root.join("examples/src/main.rs"),
-    root.join("crates/remote/port/src/lib.rs"),
+    root.join("crates/remote/port/tests/tls_error.rs"),
     PathBuf::from("/outside/tools/fraktor-testkit-pbt/src/lib.rs"),
   ];
 
