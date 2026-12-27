@@ -14,17 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Observe one asynchronous notification at a time across a materialized island boundary.
+//! Observe delivery order across a materialized island boundary.
 //! The sender queues a marker on its next pull, before the interpreter flushes its outputs.
+//! The public sink sees flattened elements. The companion replay in `island_input_boundary_test.rs`
+//! checks `singleSends`, `batchSends` and the singleton batch mutant before normalization.
 
-use std::sync::{Arc, Mutex};
+use std::{
+  sync::{
+    mpsc::{self, Receiver, Sender},
+    Arc, Mutex,
+  },
+  thread::{self, ThreadId},
+  time::Duration,
+};
 
-use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, bytes::byte_string::ByteString};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{NoMoreElementsNeededError, StreamError},
-  graph_ops::{BidiFlow, GraphDsl, GraphStage},
+  graph_ops::{BidiFlow, ClosedGraph, GraphDsl, GraphStage},
   io::tls::{TlsClosing, TlsInbound, TlsStage},
+  materializer::StreamMaterializer,
   shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{
     callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
@@ -37,23 +47,25 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+  actor_graph_interpreter_driver_mbt_test::start_pooled,
   boundary_stages::{command, Command, CommandedSink, Shared, MARK},
   io_tls_mbt_test::{EngineRecord, Harness, ScriptedEngine, Unwrap, CIPHER_SINK, IN, OUT, RECORD},
   mbt_support_test::{assert_rejects_run_mutants, pick, replay_cached_runs, replay_mbt},
   resting_system::RestingSystem,
+  test_time::TestTime,
 };
 
 const SPEC: &str = "specs/interface/unbatched_input_boundary_contract.qnt";
+const CANCEL_RUN: (&str, usize) = ("unbatchedDeliversElementBeforeSameTurnCancelTest", 3);
 const RUNS: &[(&str, usize)] = &[
   ("unbatchedSendsEveryElementImmediatelyTest", 3),
-  ("unbatchedDeliversElementBeforeSameTurnCancelTest", 3),
+  CANCEL_RUN,
   ("batchedAccumulatesUntilFlushTest", 4),
   ("batchedSingleElementFlushesAsSingleTest", 3),
   ("unbatchedCompleteWithEmptyBufferTest", 3),
 ];
 const MUTANTS: &[(&str, &str)] = &[
   ("bugUnbatchedBuffersElementTest", "step 1 BugUnbatchedBuffersElement.buffered: expected 1, got 0"),
-  ("bugUnbatchedEmitsBatchTest", "step 1 BugUnbatchedEmitsBatch.batchSends: expected 1, got 0"),
   (
     "bugUnbatchedReordersCancelAheadOfElemTest",
     r#"step 2 BugUnbatchedReordersCancelAheadOfElem.cancelOrder: expected {"tag":"CancelBeforeElem"}, got {"tag":"ElemBeforeCancel"}"#,
@@ -85,8 +97,6 @@ struct Observation {
   mode: Mode,
   demand: u32,
   buffered: usize,
-  single_sends: usize,
-  batch_sends: usize,
   delivered: usize,
   cancel_order: Order,
   completed: bool,
@@ -161,41 +171,31 @@ fn observe_burst(mode: Mode, count: u32, flush: bool, complete: bool) -> Observa
   assert_eq!(islands.cross_island_edge_count(), 1);
   islands.init();
   islands.step_island(0, EVENTS, EVENTS);
-  let mut seen = Observation { mode, ..Observation::default() };
-  let mut marked = false;
-  // Each notification drives all the synchronous pulls it caused. Two elements in one
-  // notification therefore identify a batch even though the sink receives them individually.
   for _ in 0..EVENTS {
-    if islands.step_island(1, 1, EVENTS) == 0 {
+    islands.step_island(1, 1, EVENTS);
+    if shared.lock().unwrap().delivered.last() == Some(&MARK) {
       break;
     }
-    let crossing = shared.lock().unwrap();
-    let offset = seen.delivered + usize::from(marked);
-    match &crossing.delivered[offset..] {
-      | [MARK] => {
-        marked = true;
-        if !flush {
-          break;
-        }
-      },
-      | [] => {},
-      | [_] => {
-        seen.single_sends += 1;
-        seen.delivered += 1;
-      },
-      | batch => {
-        seen.batch_sends += 1;
-        seen.delivered += batch.len();
-      },
-    }
   }
-  assert!(marked, "the sender must reach its next pull");
-  let sent = shared.lock().unwrap().sent;
-  seen.demand = DEMAND - sent;
-  seen.buffered = sent as usize - seen.delivered;
-  seen.completed = islands.is_completed();
+  assert_eq!(shared.lock().unwrap().delivered.last(), Some(&MARK), "the next pull");
+  // One notification must suffice to drain the entire burst after the marker.
+  if flush {
+    islands.step_island(1, 1, EVENTS);
+  }
+  let (sent, delivered) = {
+    let crossing = shared.lock().unwrap();
+    (crossing.sent, crossing.delivered.len() - 1)
+  };
+  let completed = islands.is_completed();
   islands.finish();
-  seen
+  Observation {
+    mode,
+    demand: DEMAND - sent,
+    buffered: sent as usize - delivered,
+    delivered,
+    completed,
+    ..Observation::default()
+  }
 }
 
 #[derive(Default)]
@@ -217,7 +217,7 @@ impl ReplayDriver for BoundaryDriver {
         self.pushes = 0;
         self.seen = observe_burst(pick(step, "mode"), 0, false, false);
       },
-      | "PushElem" | "BugUnbatchedBuffersElement" | "BugUnbatchedEmitsBatch" => {
+      | "PushElem" | "BugUnbatchedBuffersElement" => {
         self.pushes += 1;
         self.seen = observe_burst(self.seen.mode, self.pushes, false, false);
       },
@@ -276,25 +276,64 @@ fn unbatched_input_boundary_rejects_mutants() {
 const TRANSPORT_IN: InletId = InletId::new(1);
 const TRANSPORT_OUT: OutletId = OutletId::new(1);
 
+#[derive(Debug, PartialEq, Eq)]
+enum Notice {
+  Ready,
+  Established,
+  Record,
+  Completed,
+  Closed,
+}
+
+enum Signal {
+  Handshake,
+  SendAndCancel,
+  EndTransport,
+}
+
 // One neighbour owns both ends of the user channel, so its push and cancellation
 // enter the same TLS mailbox in one interpreter turn.
-struct Peer;
+#[derive(Clone)]
+struct Peer(Option<Sender<(Notice, ThreadId)>>);
+
+impl Peer {
+  fn notify(&self, event: Notice) {
+    if let Some(tx) = &self.0 {
+      tx.send((event, thread::current().id())).expect("the test is listening");
+    }
+  }
+}
 
 impl InHandler for Peer {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    drop(cx.grab::<ByteString>(TRANSPORT_IN)?);
+    let record = cx.grab::<ByteString>(TRANSPORT_IN)?;
+    assert_eq!(record.to_vec(), b"c");
+    self.notify(Notice::Record);
     cx.pull(TRANSPORT_IN).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.notify(Notice::Completed);
+    cx.complete_stage();
+    Ok(())
   }
 }
 
 impl OutHandler for Peer {
   fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.notify(Notice::Ready);
+    self.0 = None;
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, _: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+    // A cancellation on the user channel must not close the transport before its final record.
     Ok(())
   }
 }
 
 impl GraphStage for Peer {
-  type Mat = AsyncCallback<bool>;
+  type Mat = AsyncCallback<Signal>;
   type Shape = BidiShape<TlsInbound, ByteString, ByteString, ByteString>;
 
   fn inlet_count(&self) -> usize {
@@ -319,16 +358,22 @@ impl GraphStage for Peer {
     _: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
     let mut logic = StageLogic::new(ins, outs);
-    logic.set_in_handler(1, Box::new(Peer));
-    logic.set_out_handler(0, Box::new(Peer));
-    logic.set_out_handler(1, Box::new(Peer));
+    logic.set_in_handler(1, Box::new(self.clone()));
+    logic.set_out_handler(0, Box::new(self.clone()));
+    logic.set_out_handler(1, Box::new(self.clone()));
     logic.set_pre_start(|cx| cx.pull(TRANSPORT_IN).map_err(StreamError::from_protocol));
-    let signal = logic.async_callback(|cx, handshake| {
-      if handshake {
-        cx.push(TRANSPORT_OUT, ByteString::from_array(&RECORD, 0, RECORD.len())).map_err(StreamError::from_protocol)?;
-      } else {
-        cx.push(OUT, ByteString::from_array(b"payload", 0, 7)).map_err(StreamError::from_protocol)?;
-        cx.cancel(IN, None);
+    let peer = self.clone();
+    logic.set_post_stop(move || peer.notify(Notice::Closed));
+    let signal = logic.async_callback(|cx, signal| {
+      match signal {
+        | Signal::Handshake => cx
+          .push(TRANSPORT_OUT, ByteString::from_array(&RECORD, 0, RECORD.len()))
+          .map_err(StreamError::from_protocol)?,
+        | Signal::SendAndCancel => {
+          cx.push(OUT, ByteString::from_array(b"payload", 0, 7)).map_err(StreamError::from_protocol)?;
+          cx.cancel(IN, None);
+        },
+        | Signal::EndTransport => cx.complete(TRANSPORT_OUT),
       }
       Ok(())
     });
@@ -336,11 +381,14 @@ impl GraphStage for Peer {
   }
 }
 
-fn tls_cancel_order(mode: Mode) -> Order {
-  let engine = Arc::new(Mutex::new(EngineRecord::default()));
-  let record = engine.clone();
-  let tls = BidiFlow::from_stage(TlsStage::new(TlsClosing::EagerClose, move || {
+fn tls_graph(mode: Mode, record: Arc<Mutex<EngineRecord>>, peer: Peer) -> ClosedGraph<AsyncCallback<Signal>> {
+  let stage = TlsStage::new(TlsClosing::EagerClose, move || {
     Ok(Box::new(ScriptedEngine { record: record.clone() }) as Box<dyn TlsEnginePort>)
+  });
+  let verifier = peer.clone();
+  let tls = BidiFlow::from_stage(stage.with_verify_session(move |_| {
+    verifier.notify(Notice::Established);
+    Ok(())
   }));
   let mut builder = GraphDsl::new();
   let tls = match mode {
@@ -349,7 +397,7 @@ fn tls_cancel_order(mode: Mode) -> Order {
       tls.with_attributes(Attributes::async_boundary().and(&Attributes::input_buffer(16, 64).unwrap()))
     },
   };
-  let (peer, signal) = builder.add_mat(Peer);
+  let (peer, signal) = builder.add_mat(peer);
   let (stage, value) = tls.add_to(&mut builder).unwrap();
   builder.discard(value).unwrap();
   builder.connect(peer.top().outlet(), stage.top().inlet()).unwrap();
@@ -358,15 +406,25 @@ fn tls_cancel_order(mode: Mode) -> Order {
   builder.connect(stage.top().outlet(), peer.bottom().inlet()).unwrap();
   let graph = builder.build(signal).unwrap();
   assert_eq!(graph.cross_island_edge_count(), 4);
+  graph
+}
+
+fn tls_cancel_order(mode: Mode) -> Order {
+  let engine = Arc::new(Mutex::new(EngineRecord::default()));
+  let graph = tls_graph(mode, engine.clone(), Peer(None));
   let mut system = RestingSystem::on_this_thread();
   let signal = system.materializer.materialize_graph(&graph).unwrap();
   system.rest();
   engine.lock().unwrap().next_unwrap = Some(Unwrap::Finished);
-  signal.invoke(true);
+  signal.invoke(Signal::Handshake);
   system.rest();
-  signal.invoke(false);
+  signal.invoke(Signal::SendAndCancel);
   system.rest();
   let seen = engine.lock().unwrap();
+  observed_order(&seen)
+}
+
+fn observed_order(seen: &EngineRecord) -> Order {
   assert_eq!(seen.close_outbound_calls, 1, "the cancellation must reach the TLS stage");
   match (seen.plaintext_wraps, seen.plaintext_after_close) {
     | (1, false) => Order::ElemBeforeCancel,
@@ -399,4 +457,115 @@ fn a_normal_transport_cancel_still_reports_truncation() {
   let plain = tls.plain.lock().unwrap();
   assert_eq!(plain.plaintext, [TlsInbound::SessionTruncated]);
   assert!(plain.completed);
+}
+
+const WAIT: Duration = Duration::from_secs(5);
+
+struct ThreadedTls {
+  system: ActorSystem,
+  materializer: StreamMaterializer,
+  engine: Arc<Mutex<EngineRecord>>,
+  signal: AsyncCallback<Signal>,
+  notices: Receiver<(Notice, ThreadId)>,
+}
+
+impl ThreadedTls {
+  fn start() -> Self {
+    let (system, supervisor) = start_pooled("UnbatchedTls");
+    let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+    let engine = Arc::new(Mutex::new(EngineRecord::default()));
+    let (tx, notices) = mpsc::channel();
+    let graph = tls_graph(Mode::Unbatched, engine.clone(), Peer(Some(tx)));
+    let signal = materializer.materialize_graph(&graph).unwrap();
+    let tls = Self { system, materializer, engine, signal, notices };
+    // Wait for prefetch on both outlets before offering either input.
+    tls.expect(Notice::Ready);
+    tls.expect(Notice::Ready);
+    tls.engine.lock().unwrap().next_unwrap = Some(Unwrap::Finished);
+    tls.signal.invoke(Signal::Handshake);
+    tls.expect(Notice::Established);
+    tls
+  }
+
+  fn expect(&self, expected: Notice) {
+    let (notice, worker) = self
+      .notices
+      .recv_timeout(TestTime::dilated(WAIT))
+      .unwrap_or_else(|error| panic!("waiting for {expected:?}: {error}"));
+    assert_ne!(worker, thread::current().id(), "the dispatcher must deliver {notice:?}");
+    assert_eq!(notice, expected);
+  }
+
+  fn finish(self) -> Order {
+    self.expect(Notice::Record);
+    self.signal.invoke(Signal::EndTransport);
+    self.expect(Notice::Completed);
+    self.expect(Notice::Closed);
+    self.materializer.shutdown();
+    self.system.terminate().try_await_result(TestTime::dilated(WAIT)).expect("system termination");
+    let seen = self.engine.lock().unwrap();
+    assert_eq!(seen.close_wraps, 1);
+    assert!(seen.outbound_done);
+    observed_order(&seen)
+  }
+}
+
+#[derive(Default)]
+struct ThreadedDriver {
+  tls: Option<ThreadedTls>,
+  order: Order,
+}
+
+impl ReplayDriver for ThreadedDriver {
+  type State = Order;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state", "cancelOrder"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    match step.action_taken() {
+      | "Init" => {
+        assert_eq!(pick::<Mode>(step, "mode"), Mode::Unbatched);
+        self.tls = Some(ThreadedTls::start());
+      },
+      | "PushElem" => {
+        let tls = self.tls.as_ref().unwrap();
+        tls.signal.invoke(Signal::SendAndCancel);
+        tls.expect(Notice::Record);
+        assert_eq!(tls.engine.lock().unwrap().plaintext_wraps, 1);
+      },
+      | "CrossPortCancel" => self.order = self.tls.take().unwrap().finish(),
+      | other => panic!("unexpected cancellation action {other}"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Order> {
+    Ok(self.order)
+  }
+}
+
+impl Driver for ThreadedDriver {
+  type State = Order;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<ThreadedDriver> for Order {
+  fn from_driver(driver: &ThreadedDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+#[test]
+#[ignore = "runs in the Quint job with live or cached traces"]
+fn unbatched_input_boundary_replays_on_threads() {
+  replay_mbt(SPEC, &[CANCEL_RUN], ThreadedDriver::default);
 }
