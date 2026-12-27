@@ -122,7 +122,7 @@ impl Batch {
 }
 
 fn failure() -> ActorError {
-  IllegalStateException::new("failed".into()).into()
+  IllegalStateError::new("failed".into()).into()
 }
 
 impl PersistentActorBehavior for Batch {

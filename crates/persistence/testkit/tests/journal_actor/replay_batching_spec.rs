@@ -34,7 +34,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, error::IllegalStateException, setup::ActorSystemSetup, ActorIdentity, Identify, PoisonPill,
+    actor_ref::ActorRef, error::IllegalStateError, setup::ActorSystemSetup, ActorIdentity, Identify, PoisonPill,
   },
   event::EventClass,
 };
@@ -181,7 +181,7 @@ fn ignore_a_replay_completion_from_an_earlier_journal_actor_incarnation() {
     };
     Ok(AsyncWriteJournal::props_with_plugin_internal(create, |_, _, message| {
       if message.is::<Crash>() {
-        return Err(IllegalStateException::new("restart the test journal".into()).into());
+        return Err(IllegalStateError::new("restart the test journal".into()).into());
       }
       Ok(Some(message))
     }))

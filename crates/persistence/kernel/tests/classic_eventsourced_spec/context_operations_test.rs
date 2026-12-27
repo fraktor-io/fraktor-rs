@@ -289,7 +289,7 @@ impl PersistentActorBehavior for FailingActor {
   fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError> {
     match event {
       | RecoveryEvent::Event(repr) if text(&repr.payload) == self.unreadable => {
-        Err(IllegalStateException::new("unreadable".to_owned()).into())
+        Err(IllegalStateError::new("unreadable".to_owned()).into())
       },
       | _ => Ok(()),
     }

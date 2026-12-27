@@ -41,7 +41,7 @@ use std::{panic::panic_any, sync::Arc};
 use fraktor_actor_kernel::kernel::actor::{setup::ActorSystemSetup, supervision::FailureDescriptions};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, ChildFailed, DeathPactException, Signal, SupervisorStrategy, Terminated},
+  behavior::{Behavior, Behaviors, ChildFailed, DeathPactError, Signal, SupervisorStrategy, Terminated},
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
@@ -351,8 +351,7 @@ fn fail_the_actor_itself_with_death_pact_if_it_does_not_accept_terminated() {
     "grosso-bosso",
   );
   LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
-    LoggingTestKit::error_cause::<DeathPactException>()
-      .expect(kit.system(), || grosso_bosso.tell(String::from("boom")));
+    LoggingTestKit::error_cause::<DeathPactError>().expect(kit.system(), || grosso_bosso.tell(String::from("boom")));
   });
   let _failed = probe.receive_message();
 }

@@ -22,13 +22,13 @@ use core::pin::pin;
 use core::task::Poll;
 use core::time::Duration;
 
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 
 #[cfg(test)]
 #[path = "timeout_test.rs"]
 mod tests;
 
-/// Returns the output of `value`, or a [`TimeoutException`] if it has not
+/// Returns the output of `value`, or a [`TimeoutError`] if it has not
 /// completed within `duration`.
 ///
 /// Mirrors `timeout(duration, using)(value)` (`FutureTimeoutSupport.scala:97-122`):
@@ -45,13 +45,13 @@ mod tests;
 ///
 /// # Errors
 ///
-/// Returns [`TimeoutException`] when `duration` passes before `value`
+/// Returns [`TimeoutError`] when `duration` passes before `value`
 /// completes.
 pub async fn timeout<F, W>(
   duration: Duration,
   wait_for: impl FnOnce(Duration) -> W,
   value: impl FnOnce() -> F,
-) -> Result<F::Output, TimeoutException>
+) -> Result<F::Output, TimeoutError>
 where
   F: Future,
   W: Future<Output = ()>,
@@ -68,7 +68,7 @@ where
     }
     match wait.as_mut().as_pin_mut().map(|wait| wait.poll(context)) {
       | Some(Poll::Ready(())) => {
-        Poll::Ready(Err(TimeoutException::new(format!("Timeout of {} milliseconds expired", duration.as_millis()))))
+        Poll::Ready(Err(TimeoutError::new(format!("Timeout of {} milliseconds expired", duration.as_millis()))))
       },
       | _ => Poll::Pending,
     }

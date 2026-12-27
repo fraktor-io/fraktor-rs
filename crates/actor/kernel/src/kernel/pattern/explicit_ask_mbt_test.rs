@@ -44,7 +44,7 @@ use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
@@ -56,7 +56,7 @@ use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, dilated, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
@@ -225,7 +225,7 @@ impl Fixture {
       }
     });
     if !system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()) {
-      return Err(IllegalStateException::new("the dead letter listener was not subscribed".into()).into());
+      return Err(IllegalStateError::new("the dead letter listener was not subscribed".into()).into());
     }
     let received = Arc::new(Mutex::new(Received::default()));
     let recipient = system.actor_of({
@@ -300,7 +300,7 @@ impl Fixture {
         let terminated = self.system.terminate();
         self.system.run_until_idle();
         if terminated.try_await_result(dilated(POSITIVE)).is_err() {
-          return Err(IllegalStateException::new("the system did not terminate cleanly".into()).into());
+          return Err(IllegalStateError::new("the system did not terminate cleanly".into()).into());
         }
       },
       | "NameSender" => self.sender = Some(self.system.actor_of(Props::empty())),
@@ -360,7 +360,7 @@ impl Fixture {
           )
         }));
         if result.is_ok() {
-          return Err(IllegalStateException::new("the panicking factory returned".into()).into());
+          return Err(IllegalStateError::new("the panicking factory returned".into()).into());
         }
         self.panicked = true;
       },
@@ -368,13 +368,13 @@ impl Fixture {
       | "SelectPositive" => self.select(dilated(POSITIVE)),
       | "Reply" => self.reply_to()?.tell(REPLY, self.recipient.clone()),
       | "ReplyFailure" => {
-        self.reply_to()?.tell(Status::failure(AskTimeoutException::new(REFUSED)), self.recipient.clone());
+        self.reply_to()?.tell(Status::failure(AskTimeoutError::new(REFUSED)), self.recipient.clone());
       },
       | "Expire" => {
-        let future = self.future.as_ref().ok_or_else(|| IllegalStateException::new("nothing was asked".into()))?;
+        let future = self.future.as_ref().ok_or_else(|| IllegalStateError::new("nothing was asked".into()))?;
         drop(future.try_await_result(dilated(POSITIVE * 3)));
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected explicit ask action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected explicit ask action {other}")).into()),
     }
     self.system.run_until_idle();
     Ok(())
@@ -393,7 +393,7 @@ impl Fixture {
 
   fn reply_to(&self) -> Result<ActorRef> {
     let reply_to = self.received.lock().reply_to.clone();
-    Ok(reply_to.ok_or_else(|| IllegalStateException::new("the question carried no address".into()))?)
+    Ok(reply_to.ok_or_else(|| IllegalStateError::new("the question carried no address".into()))?)
   }
 
   fn built_for(&self) -> Result<BuiltFor> {
@@ -406,14 +406,14 @@ impl Fixture {
     if path.to_string_without_address().contains("/temp/") {
       return Ok(BuiltFor::TempAddress);
     }
-    Err(IllegalStateException::new(format!("the factory got an unexpected address {path}")).into())
+    Err(IllegalStateError::new(format!("the factory got an unexpected address {path}")).into())
   }
 
   fn temp_open(&self) -> Result<bool> {
     if self.built_for()? != BuiltFor::TempAddress {
       return Ok(false);
     }
-    let path = self.built.lock().path.clone().ok_or_else(|| IllegalStateException::new("no address".into()))?;
+    let path = self.built.lock().path.clone().ok_or_else(|| IllegalStateError::new("no address".into()))?;
     Ok(self.recipient.actor_tree().and_then(|tree| tree.temp_actor(path.name())).is_some())
   }
 
@@ -432,13 +432,13 @@ impl Fixture {
       | None => &self.recipient,
     };
     let message_type = type_name::<Request>();
-    let refused = AskTimeoutException::new(REFUSED);
+    let refused = AskTimeoutError::new(REFUSED);
     let result = future.try_await_result(Duration::ZERO);
     let failures = |sender: Option<&ActorRef>| {
-      let timed_out = |question_type| AskTimeoutException::timed_out(asked, self.timeout, question_type, sender);
+      let timed_out = |question_type| AskTimeoutError::timed_out(asked, self.timeout, question_type, sender);
       match &result {
         | Err(AskError::AskTimedOut(cause))
-          if *cause == AskTimeoutException::recipient_terminated(asked, message_type, sender) =>
+          if *cause == AskTimeoutError::recipient_terminated(asked, message_type, sender) =>
         {
           Some(Outcome::RecipientTerminated)
         },
@@ -464,11 +464,9 @@ impl Fixture {
         | Err(AskError::WaitTimedOut) => Outcome::Pending,
         | Ok(message) if message.downcast_ref::<&str>() == Some(&REPLY) => Outcome::Replied,
         | Ok(message) if message.downcast_ref::<&str>() == Some(&EARLY) => Outcome::RepliedInFactory,
-        | Err(AskError::Failed(cause)) if cause.downcast_ref::<AskTimeoutException>() == Some(&refused) => {
-          Outcome::Failed
-        },
+        | Err(AskError::Failed(cause)) if cause.downcast_ref::<AskTimeoutError>() == Some(&refused) => Outcome::Failed,
         | Err(AskError::Failed(cause)) if cause.downcast_ref::<ScheduleError>().is_some() => Outcome::Refused,
-        | other => return Err(IllegalStateException::new(format!("unexpected explicit ask result {other:?}")).into()),
+        | other => return Err(IllegalStateError::new(format!("unexpected explicit ask result {other:?}")).into()),
       },
       false,
     ))
@@ -543,7 +541,7 @@ impl ReplayDriver for ExplicitAskDriver {
       self.0 = Some(Fixture::start()?);
       return Ok(());
     }
-    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     fixture.step(step.action_taken())
   }
 
@@ -566,7 +564,7 @@ impl Driver for ExplicitAskDriver {
 
 impl State<ExplicitAskDriver> for ExplicitAskState {
   fn from_driver(driver: &ExplicitAskDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let recipient = if fixture.recipient.is_terminated() { RecipientKind::Stopped } else { RecipientKind::Live };
     let (outcome, failure_names_sender) = fixture.outcome()?;
     let built_for = fixture.built_for()?;

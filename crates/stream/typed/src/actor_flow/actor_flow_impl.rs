@@ -17,7 +17,7 @@
 use super::ActorFlow;
 use alloc::string::ToString;
 
-use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
+use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutError, timing::timeout::Timeout};
 use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, pattern::StatusReply};
 use fraktor_stream_kernel::{
   async_map::map_async::MapAsyncStage,
@@ -133,7 +133,7 @@ impl ActorFlow {
       let future = StreamError::catching(|| actor.ask_with_reply_to(|to| make(element, to.to_typed()), timeout))?;
       Ok(async move {
         let reply = future.await.map_err(|error| match error {
-          | AskError::AskTimedOut(cause) => StreamError::from_error(TimeoutException::new(cause.to_string())),
+          | AskError::AskTimedOut(cause) => StreamError::from_error(TimeoutError::new(cause.to_string())),
           | AskError::Failed(cause) => StreamError::from_shared(cause),
           | other => StreamError::from_error(other),
         })?;

@@ -16,7 +16,7 @@
 //! execution host with `catcher = None` (`NoopExecutionHost` / `LocalBoundary`):
 //! 1. Typed `Behaviors::supervise(...).on_failure::<E>` works across all 4
 //!    strategies (`resume`, `stop`, `restart`, `restart_with_backoff`),
-//!    type-mismatch escalation, and `DeathPactException` recovery.
+//!    type-mismatch escalation, and `DeathPactError` recovery.
 //! 2. Classic `Actor` works across all 5 lifecycle hooks (`pre_start`,
 //!    `receive`, `pre_restart`, `post_restart`, `post_stop_with_context`)
 //!    when returning `Err(ActorError)`.
@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef as TypedActorRef,
   actor_system::ActorSystem as TypedActorSystem,
-  behavior::{Behaviors, DeathPactException, Signal, SupervisorStrategy},
+  behavior::{Behaviors, DeathPactError, Signal, SupervisorStrategy},
   context::ActorContext as TypedContext,
 };
 use no_std_reentry_verify::LocalBoundary;
@@ -186,7 +186,7 @@ fn no_std_typed_on_failure_all_four_strategies_and_death_pact_work_without_catch
     assert!(mismatch_failed_seen.load(Ordering::SeqCst), "Mismatch must escalate ChildFailed(OtherErr)");
   }
 
-  // 4. RestartWithBackoff + DeathPactException recovery with controllable monotonic clock
+  // 4. RestartWithBackoff + DeathPactError recovery with controllable monotonic clock
   {
     struct ManualClockBoundary {
       now_ms: Arc<AtomicUsize>,
@@ -223,14 +223,14 @@ fn no_std_typed_on_failure_all_four_strategies_and_death_pact_work_without_catch
       }
       Behaviors::receive(|_c, _m: &'static str| Behaviors::same())
     }))
-    .on_failure::<DeathPactException>(
+    .on_failure::<DeathPactError>(
       SupervisorStrategy::restart_with_backoff(Duration::from_millis(20), Duration::from_millis(40), 0.0)
         .with_max_restarts(2),
     );
 
     let mut typed = TypedActorSystem::new(guardian, "no-std-typed-backoff-deathpact", boundary);
     typed.run_until_idle();
-    // After child termination triggers DeathPactException, backoff timer is pending: still gen 1.
+    // After child termination triggers DeathPactError, backoff timer is pending: still gen 1.
     assert_eq!(backoff_restarts.load(Ordering::SeqCst), 1);
 
     // Advance the controllable monotonic clock past min_backoff (20ms) and drive due tasks.

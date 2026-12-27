@@ -28,7 +28,7 @@ use std::io;
 pub use command::Command;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, DeathPactException, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, DeathPactError, SupervisorStrategy},
 };
 
 /// Answers [`Command::Hello`] and fails on [`Command::Fail`].
@@ -52,7 +52,7 @@ fn forwarding_to(child: ActorRef<Command>) -> Behavior<Command> {
 
 /// Spawns and watches a [`worker`] and forwards every command to it.
 ///
-/// It does not handle `Terminated`, so the worker stopping fails it with [`DeathPactException`].
+/// It does not handle `Terminated`, so the worker stopping fails it with [`DeathPactError`].
 #[must_use]
 pub fn middle_management() -> Behavior<Command> {
   Behaviors::setup(|ctx| {
@@ -63,7 +63,7 @@ pub fn middle_management() -> Behavior<Command> {
 }
 
 /// Spawns and watches a [`middle_management`] actor, tells `started` each time it starts, and
-/// restarts on [`DeathPactException`].
+/// restarts on [`DeathPactError`].
 #[must_use]
 pub fn boss(started: ActorRef<()>) -> Behavior<Command> {
   Behaviors::supervise(Behaviors::setup(move |ctx| {
@@ -72,5 +72,5 @@ pub fn boss(started: ActorRef<()>) -> Behavior<Command> {
     started.tell(());
     forwarding_to(middle)
   }))
-  .on_failure::<DeathPactException>(SupervisorStrategy::restart())
+  .on_failure::<DeathPactError>(SupervisorStrategy::restart())
 }

@@ -242,7 +242,7 @@ impl ActorError {
   /// [`cause`](Self::cause) leads to. Everything else about it stays.
   ///
   /// Mirrors the `cause` that `RuntimeException(message, cause)` takes. A value
-  /// that has a cause of its own, as an `AskTimeoutException` can, keeps it, and
+  /// that has a cause of its own, as an `AskTimeoutError` can, keeps it, and
   /// `cause` comes after the last failure below it. A failure that is there
   /// already is not added again.
   #[must_use]

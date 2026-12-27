@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::{error::Error, fmt};
 
-use fraktor_actor_kernel::kernel::{routing::AskTimeoutException, sync::Arc};
+use fraktor_actor_kernel::kernel::{routing::AskTimeoutError, sync::Arc};
 
 /// The failure of a [`Lease`](super::Lease) operation: it is not known whether the lease is held.
 #[derive(Clone, Debug)]
@@ -30,7 +30,7 @@ pub enum LeaseError {
   /// The operation took longer than its timeout (`LeaseException.scala:18`).
   TimedOut(String),
   /// The actor that keeps the lease did not answer in time.
-  AskTimedOut(AskTimeoutException),
+  AskTimedOut(AskTimeoutError),
   /// Any other failure of the implementation.
   Other(Arc<dyn Error + Send + Sync>),
 }

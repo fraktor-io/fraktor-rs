@@ -52,7 +52,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Message,
   pattern::NonPositiveAskTimeoutError,
-  routing::TimeoutException,
+  routing::TimeoutError,
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -251,7 +251,7 @@ fn outcome(result: StdResult<u32, Arc<dyn Error + Send + Sync>>) -> ToAsker {
       if failure.is::<TestError>() {
         ("statusFailure", "statusFailure")
       } else {
-        let kind = if failure.is::<TimeoutException>() {
+        let kind = if failure.is::<TimeoutError>() {
           "timeoutException"
         } else if failure.is::<NonPositiveAskTimeoutError>() {
           "illegalArgument"

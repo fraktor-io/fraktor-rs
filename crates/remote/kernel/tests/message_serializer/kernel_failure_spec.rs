@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
-  serialization::{MiscMessageSerializer, SystemMessageSerializer, ThrowableNotSerializableException},
+  serialization::{MiscMessageSerializer, SystemMessageSerializer, ThrowableNotSerializableError},
 };
 
 use crate::Fixture;
@@ -138,7 +138,7 @@ fn the_failures_with_a_text_alone_are_rebuilt() {
 
     let caused = throwable(&class, Some(&cause));
     let read = fixture.serialization.deserialize(&caused, MiscMessageSerializer::DEFAULT_ID, "F").expect("replaced");
-    let replacement = read.downcast_ref::<ThrowableNotSerializableException>().expect("no constructor takes a cause");
+    let replacement = read.downcast_ref::<ThrowableNotSerializableError>().expect("no constructor takes a cause");
     assert_eq!((replacement.original_message(), replacement.original_class_name()), ("err", class.as_str()));
   }
 }

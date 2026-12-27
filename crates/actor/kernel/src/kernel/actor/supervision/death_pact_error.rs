@@ -30,12 +30,12 @@ use core::error;
 /// throws for a `Terminated(dead)` message with the text
 /// `"Monitored actor [<dead>] terminated"`.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct DeathPactException {
+pub struct DeathPactError {
   dead: ActorRef,
   message: String,
 }
 
-impl DeathPactException {
+impl DeathPactError {
   /// Creates the exception for the terminated actor `dead`.
   ///
   /// Mirrors Pekko's `private[pekko]` constructor on `DeathPactException`.
@@ -55,10 +55,10 @@ impl DeathPactException {
   }
 }
 
-impl fmt::Display for DeathPactException {
+impl fmt::Display for DeathPactError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for DeathPactException {}
+impl error::Error for DeathPactError {}

@@ -36,7 +36,7 @@ use crate::kernel::actor::{Actor, ActorContext, Props, Status};
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::pattern::{AskError, AskFuture, NonPositiveAskTimeoutError};
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::tests::{dilated, ChannelBoundary};
 use crate::kernel::timing::timeout::Timeout;
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -224,7 +224,7 @@ fn a_terminated_recipient_gets_the_question_built_for_dead_letters_and_fails_at_
     Timeout::new(dilated(POSITIVE)),
   );
   assert_eq!(seen.lock().unwrap().clone(), Some(system.dead_letters()));
-  let expected = AskTimeoutException::recipient_terminated(&target, type_name::<Request>(), None);
+  let expected = AskTimeoutError::recipient_terminated(&target, type_name::<Request>(), None);
   match future.try_await_result(Duration::ZERO) {
     | Err(AskError::AskTimedOut(cause)) => assert_eq!(cause, expected),
     | other => panic!("unexpected result {other:?}"),
@@ -260,7 +260,7 @@ fn the_deadline_failure_names_the_built_question_type() {
   let (target, _) = silent(&mut system);
   let timeout = dilated(Duration::from_millis(50));
   let future = target.ask_with_reply_to(|reply_to| Request { text: "hello", reply_to }, Timeout::new(timeout));
-  let expected = AskTimeoutException::timed_out(&target, timeout, type_name::<Request>(), None);
+  let expected = AskTimeoutError::timed_out(&target, timeout, type_name::<Request>(), None);
   match future.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::AskTimedOut(cause)) => assert_eq!(cause, expected),
     | other => panic!("unexpected result {other:?}"),
@@ -287,7 +287,7 @@ fn an_explicit_ask_from_a_sender_names_it_in_each_failure() {
   let request_type = type_name::<Request>();
   match expired.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::AskTimedOut(cause)) => {
-      assert_eq!(cause, AskTimeoutException::timed_out(&target, timeout, request_type, Some(&sender)));
+      assert_eq!(cause, AskTimeoutError::timed_out(&target, timeout, request_type, Some(&sender)));
       assert!(cause.message().contains(&format!("Message of type [{request_type}] was sent by [{sender}].")));
     },
     | other => panic!("unexpected result {other:?}"),
@@ -299,7 +299,7 @@ fn an_explicit_ask_from_a_sender_names_it_in_each_failure() {
   }
   match terminated.try_await_result(Duration::ZERO) {
     | Err(AskError::AskTimedOut(cause)) => {
-      assert_eq!(cause, AskTimeoutException::recipient_terminated(&stopped, request_type, Some(&sender)));
+      assert_eq!(cause, AskTimeoutError::recipient_terminated(&stopped, request_type, Some(&sender)));
     },
     | other => panic!("unexpected result {other:?}"),
   }
@@ -320,7 +320,7 @@ fn a_selection_explicit_ask_from_a_sender_names_it_in_each_failure() {
   let request_type = type_name::<Request>();
   match expired.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::AskTimedOut(cause)) => {
-      assert_eq!(cause, AskTimeoutException::timed_out(&selection, timeout, request_type, Some(&sender)));
+      assert_eq!(cause, AskTimeoutError::timed_out(&selection, timeout, request_type, Some(&sender)));
     },
     | other => panic!("unexpected result {other:?}"),
   }
@@ -363,10 +363,10 @@ fn a_status_failure_sent_to_the_address_fails_the_ask_with_its_cause() {
     Timeout::new(dilated(POSITIVE)),
   );
   let reply_to = seen.lock().unwrap().clone().expect("the factory ran");
-  reply_to.tell(Status::failure(AskTimeoutException::new("refused")), target);
+  reply_to.tell(Status::failure(AskTimeoutError::new("refused")), target);
   match future.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::Failed(cause)) => {
-      assert_eq!(cause.downcast_ref::<AskTimeoutException>(), Some(&AskTimeoutException::new("refused")));
+      assert_eq!(cause.downcast_ref::<AskTimeoutError>(), Some(&AskTimeoutError::new("refused")));
     },
     | other => panic!("unexpected result {other:?}"),
   }
@@ -477,7 +477,7 @@ fn a_question_built_after_the_deadline_times_out_unnamed() {
     },
     Timeout::new(timeout),
   );
-  let expected = AskTimeoutException::timed_out(&target, timeout, "unknown", None);
+  let expected = AskTimeoutError::timed_out(&target, timeout, "unknown", None);
   match future.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::AskTimedOut(cause)) => assert_eq!(cause, expected),
     | other => panic!("unexpected result {other:?}"),
@@ -532,7 +532,7 @@ fn a_selection_through_a_terminated_system_does_not_call_the_factory() {
 /// Checks that `future` ends with the timeout of a question of type
 /// `question_type`.
 fn assert_times_out_with(future: &AskFuture, target: &ActorRef, timeout: Duration, question_type: &str) {
-  let expected = AskTimeoutException::timed_out(target, timeout, question_type, None);
+  let expected = AskTimeoutError::timed_out(target, timeout, question_type, None);
   match future.try_await_result(dilated(POSITIVE)) {
     | Err(AskError::AskTimedOut(cause)) => assert_eq!(cause, expected),
     | other => panic!("unexpected result {other:?}"),

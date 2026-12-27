@@ -5,7 +5,7 @@ pub async fn fraktor_actor_kernel::kernel::pattern::StatusReply::flatten_status_
 pub async fn fraktor_actor_kernel::kernel::pattern::after<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> F::Output where F: Future, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
-pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
+pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutError> where F: Future, W: Future<Output = ()>	pattern-timeout
 pub async fn fraktor_persistence_kernel::replay::collect_replay(journal: &dyn ErasedJournal, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64) -> ReplayResult	persistence-port-future
 pub async fn fraktor_persistence_kernel::replay::collect_replay_with_progress(journal: &dyn ErasedJournal, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, mut on_event: impl FnMut() + Send + 'static) -> ReplayResult	persistence-port-future
 pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
@@ -213,7 +213,7 @@ pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBrea
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::reset_timeout(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff(mut self, max_reset_timeout: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_max_reset_timeout(mut self, max_reset_timeout: Duration) -> Self	data-value
-pub const fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::cause(&self) -> Option<&ActorError>	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::AskTimeoutError::cause(&self) -> Option<&ActorError>	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHash::virtual_nodes_factor(&self) -> NonZeroU32	consistent-hash-ring
@@ -3513,8 +3513,8 @@ pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::new(message
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_source(message: String, source: ConfigurationError) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::is<T: Any>(&self) -> bool	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::new(message: String) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateError::is<T: Any>(&self) -> bool	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::empty_name() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::invalid_name(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::is<T: Any>(&self) -> bool	data-value
@@ -3773,8 +3773,8 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::is<T: Any>(
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::message(message: impl Into<String>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::same_instance(&self, other: &Self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::with_cause(self, cause: Self) -> Self	stash-unstash-failure
-pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::dead(&self) -> &ActorRef	death-pact-supervision
-pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactException::message(&self) -> &str	death-pact-supervision
+pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactError::dead(&self) -> &ActorRef	death-pact-supervision
+pub fn fraktor_actor_kernel::kernel::actor::supervision::DeathPactError::message(&self) -> &str	death-pact-supervision
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::actor_path(&self) -> Option<&ActorPath>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause(&self) -> Option<&FailureCause>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::FailureCause::cause_type(&self) -> Option<&'static str>	gap-actor-executor
@@ -4420,9 +4420,9 @@ pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorR
 pub fn fraktor_actor_kernel::kernel::pattern::pipe_to<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorRef, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
 pub fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorSelection, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
 pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::caused(message: impl Into<String>, cause: ActorError) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::message(&self) -> &str	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing
+pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutError::caused(message: impl Into<String>, cause: ActorError) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::Broadcast::from_message(message: Message) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Broadcast::into_message(self) -> Message	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Broadcast::message(&self) -> &Message	gap-actor-routing
@@ -4464,8 +4464,8 @@ pub fn fraktor_actor_kernel::kernel::routing::Router::route(&self, message: Mess
 pub fn fraktor_actor_kernel::kernel::routing::Router::routees(&self) -> &[Routee]	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Router::with_routees(&self, routees: Vec<Routee>) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::RoutingLogic::select<'a>(&self, message: &Message, routees: &'a [Routee]) -> SelectedRoutee<'a>	router-selection
-pub fn fraktor_actor_kernel::kernel::routing::TimeoutException::message(&self) -> &str	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::TimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing
+pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::routing::TimeoutError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribe::actor(&self) -> &ActorRef	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribe::new(actor: ActorRef) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::broadcast::Subscribers::broadcast<M>(&self, message: M, context: &mut ActorContext<'_>) where M: Any + Send + Sync	gap-actor-routing
@@ -4975,8 +4975,8 @@ pub fn fraktor_actor_typed::behavior::ChildFailed::actor_ref(&self) -> &ActorRef
 pub fn fraktor_actor_typed::behavior::ChildFailed::cause(&self) -> &FailureCause	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ChildFailed::new<T: 'static>(actor_ref: &ActorRef<T>, cause: FailureCause) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ChildFailed::terminated(&self) -> &Terminated	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::DeathPactException::new(target: ActorRef<Infallible>) -> Self	gap-typed-runtime
-pub fn fraktor_actor_typed::behavior::DeathPactException::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed::behavior::DeathPactError::new(target: ActorRef<Infallible>) -> Self	data-value
+pub fn fraktor_actor_typed::behavior::DeathPactError::target(&self) -> &ActorRef<Infallible>	stored-value
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_any(&self, ctx: &mut dyn ActorContext<T>, message: Box<dyn Any + Send>) -> Result<Behavior<T>, ActorError> where T: Send + 'static	typed-group-router
 pub fn fraktor_actor_typed::behavior::ExtensibleBehavior::receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError>	gap-typed-runtime
@@ -6615,9 +6615,9 @@ pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::serializ
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::with_lock(system: WeakActorSystem, maximum_payload: usize, lock: Box<dyn RawLock>) -> Self	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::manifest(&self) -> &str	stored-value
 pub fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::message(&self) -> &[u8]	stored-value
-pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::new(original_message: impl Into<String>, original_class_name: impl Into<String>) -> Self	remote-actor-message-serializers
-pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::original_class_name(&self) -> &str	remote-actor-message-serializers
-pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::original_message(&self) -> &str	remote-actor-message-serializers
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableError::new(original_message: impl Into<String>, original_class_name: impl Into<String>) -> Self	remote-actor-message-serializers
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableError::original_class_name(&self) -> &str	remote-actor-message-serializers
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableError::original_message(&self) -> &str	remote-actor-message-serializers
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::entries(&self) -> &[(ActorRef, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
@@ -8821,7 +8821,7 @@ pub fraktor_actor_kernel::kernel::io::dns::settings::SearchDomainsSetting::Singl
 pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Duration(Duration)	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Forever	data-value
 pub fraktor_actor_kernel::kernel::io::dns::settings::TtlSetting::Never	data-value
-pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutException)	gap-actor-time
+pub fraktor_actor_kernel::kernel::pattern::AskError::AskTimedOut(AskTimeoutError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::AskError::Failed(Arc<dyn Error + Send + Sync>)	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskError::WaitTimedOut	gap-actor-time
 pub fraktor_actor_kernel::kernel::pattern::AskStart::NonPositiveTimeout	ask-start
@@ -8846,7 +8846,7 @@ pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Failed(E)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Open(CircuitBreakerOpenError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Panicked(ActorError)	data-value
-pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Timeout(TimeoutException)	data-value
+pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Timeout(TimeoutError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::Unscheduled(ScheduleError)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettingsError::DurationOutOfRange(Duration)	data-value
 pub fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettingsError::ExponentialBackoffFactorTooSmall(f64)	data-value
@@ -9538,7 +9538,7 @@ pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-ker
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
-pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutException)	coordination-lease
+pub fraktor_coordination::lease::LeaseError::AskTimedOut(AskTimeoutError)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Failed(String)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::Other(Arc<dyn Error + Send + Sync>)	coordination-lease
 pub fraktor_coordination::lease::LeaseError::TimedOut(String)	coordination-lease
@@ -11703,7 +11703,7 @@ pub struct fraktor_actor_kernel::kernel::actor::error::ActorInitializationError	
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ForeignFunctionRefError	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::StashOverflowError	data-value
@@ -11760,7 +11760,7 @@ pub struct fraktor_actor_kernel::kernel::actor::setup::ClockSetup	ask-lifecycle
 pub struct fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup	scheduler-setup-injection
 pub struct fraktor_actor_kernel::kernel::actor::supervision::ActorError	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::CauseReadBusy	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::supervision::DeathPactException	death-pact-supervision
+pub struct fraktor_actor_kernel::kernel::actor::supervision::DeathPactError	death-pact-supervision
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureCause	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor
@@ -11879,7 +11879,7 @@ pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreake
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakersRegistryId	circuit-breaker-registry
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::WeakCircuitBreaker	circuit-breaker-weak-handle
 pub struct fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture<T>	detached-future
-pub struct fraktor_actor_kernel::kernel::routing::AskTimeoutException	gap-actor-routing
+pub struct fraktor_actor_kernel::kernel::routing::AskTimeoutError	data-value
 pub struct fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Broadcast	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic	gap-actor-routing
@@ -11891,7 +11891,7 @@ pub struct fraktor_actor_kernel::kernel::routing::ResizeRecord	data-value
 pub struct fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Router	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic	smallest-mailbox-routing
-pub struct fraktor_actor_kernel::kernel::routing::TimeoutException	gap-actor-routing
+pub struct fraktor_actor_kernel::kernel::routing::TimeoutError	data-value
 pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-value
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribers	gap-actor-routing
@@ -11999,7 +11999,7 @@ pub struct fraktor_actor_typed::behavior::BackoffSupervisorStrategy	gap-typed-ru
 pub struct fraktor_actor_typed::behavior::Behavior<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::Behaviors	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::ChildFailed	gap-typed-runtime
-pub struct fraktor_actor_typed::behavior::DeathPactException	gap-typed-runtime
+pub struct fraktor_actor_typed::behavior::DeathPactError	data-value
 pub struct fraktor_actor_typed::behavior::MessageAdaptionFailure	message-adaption-failure
 pub struct fraktor_actor_typed::behavior::MessageTransformer<O: 'static, I: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::behavior::PreStartTarget<'a, T: Send + 'static>	gap-typed-runtime
@@ -12424,7 +12424,7 @@ pub struct fraktor_remote_kernel::kernel::serialization::MessageSerializer	remot
 pub struct fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::SerializedMessage	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer	data-value
-pub struct fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableError	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisementAck	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating	data-value

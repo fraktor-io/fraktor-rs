@@ -36,12 +36,12 @@ use crate::{behavior::Behavior, context::ActorContext, internal::supervision::Fa
 /// Pekko's class is `private[pekko]`, and a user reaches the failure below with
 /// `Throwable.getCause`, as here with [`ActorError::cause`].
 #[derive(Debug)]
-pub(crate) struct UnstashException {
+pub(crate) struct UnstashError {
   cause: ActorError,
   behavior: String,
 }
 
-impl UnstashException {
+impl UnstashError {
   /// Runs `body`, in which `behavior` handles an unstashed message, and adds
   /// one layer to its failure, also to a panic.
   ///
@@ -107,13 +107,13 @@ impl UnstashException {
   }
 }
 
-impl fmt::Display for UnstashException {
+impl fmt::Display for UnstashError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(formatter, "[{}: {}] when unstashing in [{}]", self.cause.cause_type(), self.cause, self.behavior)
   }
 }
 
-impl Error for UnstashException {
+impl Error for UnstashError {
   /// Returns the failure below when it is an [`Error`] or has a cause; a bare
   /// panic payload is neither.
   fn source(&self) -> Option<&(dyn Error + 'static)> {

@@ -62,7 +62,7 @@ use spin::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::scheduler::{
   Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
@@ -449,7 +449,7 @@ impl Fixture {
     let waker = Waker::from(Arc::clone(probe));
     let before = self.piped_count.load(Ordering::SeqCst);
     let mut held = self.future.lock();
-    let future = held.as_mut().ok_or_else(|| IllegalStateException::new("the future was dropped".into()))?;
+    let future = held.as_mut().ok_or_else(|| IllegalStateError::new("the future was dropped".into()))?;
     let poll = Pin::new(&mut *future).poll(&mut Context::from_waker(&waker));
     if poll.is_pending() && !self.piped {
       let recorded = Arc::clone(&self.piped_count);
@@ -469,7 +469,7 @@ impl Fixture {
       | Poll::Ready(Err(AskError::Failed(_))) => Outcome::Failed,
       | Poll::Ready(Err(AskError::AskTimedOut(_))) => Outcome::TimedOut,
       | Poll::Ready(other) => {
-        return Err(IllegalStateException::new(format!("unexpected await result {other:?}")).into());
+        return Err(IllegalStateError::new(format!("unexpected await result {other:?}")).into());
       },
     };
     Ok(())
@@ -477,7 +477,7 @@ impl Fixture {
 
   fn answer(&self, message: Message) -> Result {
     let replier = self.replier.lock().clone();
-    let replier = replier.ok_or_else(|| IllegalStateException::new("the question has no sender".into()))?;
+    let replier = replier.ok_or_else(|| IllegalStateError::new("the question has no sender".into()))?;
     replier.tell(message, self.responder.clone());
     Ok(())
   }
@@ -487,7 +487,7 @@ impl Fixture {
       | "PollFirst" => self.poll(false)?,
       | "PollSecond" => self.poll(true)?,
       | "Reply" => self.answer(Message::new("reply"))?,
-      | "Fail" => self.answer(Message::new(Status::failure(IllegalStateException::new("failed".into()))))?,
+      | "Fail" => self.answer(Message::new(Status::failure(IllegalStateError::new("failed".into()))))?,
       | "PassDeadline" => self.clock.advance(EXPIRE_ADVANCE),
       | "RunTimer" => {
         if !self.system.is_terminated() {
@@ -499,7 +499,7 @@ impl Fixture {
         let dropped = self.future.lock().take();
         drop(dropped);
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask action {other}")).into()),
     }
     if !matches!(action, "PassDeadline" | "PollFirst" | "PollSecond") && !self.system.is_terminated() {
       self.system.run_until_idle();
@@ -552,7 +552,7 @@ impl ReplayDriver for AwaitDriver {
       self.0 = Some(Fixture::start());
       return Ok(());
     }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+    self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?.step(step.action_taken())
   }
 
   fn observe_state(&self) -> Result<Self::State> {
@@ -574,7 +574,7 @@ impl Driver for AwaitDriver {
 
 impl State<AwaitDriver> for AwaitState {
   fn from_driver(driver: &AwaitDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     Ok(Self {
       ready: fixture.ready,
       armed: fixture.armed.load(Ordering::SeqCst),

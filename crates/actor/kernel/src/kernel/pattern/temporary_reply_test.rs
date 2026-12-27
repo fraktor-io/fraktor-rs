@@ -31,7 +31,7 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{
   temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
 };
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -103,7 +103,7 @@ fn the_first_end_decides_the_outcome_and_tells_each_watcher_once() {
 
   assert!(reply.finish(ReplyOutcome::Reply(Message::new("answer"))));
   assert!(!reply.stop(), "a stop after the reply does not end the address again");
-  assert!(!reply.finish(ReplyOutcome::TimedOut(AskTimeoutException::new(String::from("late")))));
+  assert!(!reply.finish(ReplyOutcome::TimedOut(AskTimeoutError::new(String::from("late")))));
 
   assert_eq!(reply.sink.events(), ["notice", "notice", "reply"]);
 }
@@ -131,7 +131,7 @@ fn an_unwatched_watcher_is_not_told() {
     fixture.address,
   );
 
-  assert!(reply.finish(ReplyOutcome::TimedOut(AskTimeoutException::new(String::from("expired")))));
+  assert!(reply.finish(ReplyOutcome::TimedOut(AskTimeoutError::new(String::from("expired")))));
 
   assert_eq!(reply.sink.events(), ["timed out"]);
 }

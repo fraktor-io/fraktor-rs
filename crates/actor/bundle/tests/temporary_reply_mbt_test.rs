@@ -41,7 +41,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::error::{ActorKilledError, IllegalStateException};
+use fraktor_actor_kernel::kernel::actor::error::{ActorKilledError, IllegalStateError};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status, Terminated};
@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::routing::management::AddRoutee;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_kernel::kernel::routing::scatter_gather::ScatterGatherFirstCompletedRoutingLogic;
-use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Routee, Router, TimeoutException};
+use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Routee, Router, TimeoutError};
 use fraktor_actor_port::Clock;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config as TestRunner, TestConfig};
@@ -147,7 +147,7 @@ impl Fields for Observation {
 }
 
 fn pick_i64(step: &dyn StepView, name: &str) -> Result<i64> {
-  let pick = step.nondet_pick(name).ok_or_else(|| IllegalStateException::new(format!("missing pick {name}")))?;
+  let pick = step.nondet_pick(name).ok_or_else(|| IllegalStateError::new(format!("missing pick {name}")))?;
   Ok(i64::deserialize(pick.clone())?)
 }
 
@@ -156,7 +156,7 @@ fn is_stopped(cause: &(dyn Error + Send + Sync + 'static)) -> bool {
 }
 
 fn is_reply_failure(cause: &(dyn Error + Send + Sync + 'static)) -> bool {
-  cause.downcast_ref::<IllegalStateException>().is_some_and(|failure| failure.to_string() == "reply failure")
+  cause.downcast_ref::<IllegalStateError>().is_some_and(|failure| failure.to_string() == "reply failure")
 }
 
 fn probe_props(asked: &Arc<Mutex<Option<(ActorRef, ActorRef)>>>, notices: &Arc<Mutex<Vec<Terminated>>>) -> Props {
@@ -200,7 +200,7 @@ impl AskFixture {
       }
     });
     if !system.event_stream().subscribe(Some(dead_recorder), EventClass::of::<DeadLetter>()) {
-      return Err(IllegalStateException::new("the dead letter recorder did not subscribe".into()).into());
+      return Err(IllegalStateError::new("the dead letter recorder did not subscribe".into()).into());
     }
     let asked = Arc::new(Mutex::new(None));
     let notices = Arc::new(Mutex::new(Vec::new()));
@@ -215,7 +215,7 @@ impl AskFixture {
       .unwrap()
       .take()
       .map(|(_, replier)| replier)
-      .ok_or_else(|| IllegalStateException::new("ask was not delivered".into()))?;
+      .ok_or_else(|| IllegalStateError::new("ask was not delivered".into()))?;
     Ok(Self { system, responder, replier, future, replies, notices, dead_replies })
   }
 
@@ -227,13 +227,13 @@ impl AskFixture {
     match action {
       | "Reply" => self.replier.tell("reply", self.responder.clone()),
       | "ReplyFailure" => {
-        self.replier.tell(Status::failure(IllegalStateException::new("reply failure".into())), self.responder.clone());
+        self.replier.tell(Status::failure(IllegalStateError::new("reply failure".into())), self.responder.clone());
       },
       | "Watch" => self.command(ReplyCommand::Watch(self.replier.clone())),
       | "Unwatch" => self.command(ReplyCommand::Unwatch(self.replier.clone())),
       | "StopFromSystem" => self.system.stop(&self.replier),
       | "StopFromContext" => self.command(ReplyCommand::Stop(self.replier.clone())),
-      | other => return Err(IllegalStateException::new(format!("unexpected ask action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask action {other}")).into()),
     }
     self.system.run_until_idle();
     Ok(())
@@ -241,14 +241,14 @@ impl AskFixture {
 
   fn state(&self) -> Result<Observation> {
     if self.system.is_terminated() {
-      return Err(IllegalStateException::new("stopping the reply address terminated the system".into()).into());
+      return Err(IllegalStateError::new("stopping the reply address terminated the system".into()).into());
     }
     let outcome = match self.future.try_await_result(Duration::ZERO) {
       | Err(AskError::WaitTimedOut) => Outcome::Pending,
       | Ok(message) if message.downcast_ref::<&str>() == Some(&"reply") => Outcome::Replied,
       | Err(AskError::Failed(cause)) if is_reply_failure(cause.as_ref()) => Outcome::Failed,
       | Err(AskError::Failed(cause)) if is_stopped(cause.as_ref()) => Outcome::Stopped,
-      | other => return Err(IllegalStateException::new(format!("unexpected ask result {other:?}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected ask result {other:?}")).into()),
     };
     let replies = self.replies.lock().unwrap();
     let expected_payload = |message: &Message| match outcome {
@@ -258,7 +258,7 @@ impl AskFixture {
       | _ => false,
     };
     if !replies.iter().all(expected_payload) {
-      return Err(IllegalStateException::new(format!("unexpected piped replies {replies:?}")).into());
+      return Err(IllegalStateError::new(format!("unexpected piped replies {replies:?}")).into());
     }
     let notices = checked_notices(&self.notices, Some(&self.replier))?;
     Ok(Observation {
@@ -282,7 +282,7 @@ fn checked_notices(notices: &Mutex<Vec<Terminated>>, replier: Option<&ActorRef>)
       || !notice.existence_confirmed()
       || notice.address_terminated()
     {
-      return Err(IllegalStateException::new(format!("unexpected DeathWatch notification: {notice:?}")).into());
+      return Err(IllegalStateError::new(format!("unexpected DeathWatch notification: {notice:?}")).into());
     }
   }
   Ok(notices.len())
@@ -351,7 +351,7 @@ impl GatherFixture {
       }
     });
     if !system.event_stream().subscribe(Some(dead_recorder), EventClass::of::<DeadLetter>()) {
-      return Err(IllegalStateException::new("the dead letter recorder did not subscribe".into()).into());
+      return Err(IllegalStateError::new("the dead letter recorder did not subscribe".into()).into());
     }
     let replies: Arc<Mutex<Vec<Message>>> = Arc::default();
     let asked: Arc<Mutex<Vec<(ActorRef, ActorRef)>>> = Arc::default();
@@ -369,7 +369,7 @@ impl GatherFixture {
       replier.path().name().strip_prefix("ask-$").and_then(|id| id.parse::<u64>().ok()).unwrap_or(0)
     });
     if race_asks.len() != 2 {
-      return Err(IllegalStateException::new("race did not start two routee asks".into()).into());
+      return Err(IllegalStateError::new("race did not start two routee asks".into()).into());
     }
     Ok(Self {
       system,
@@ -433,7 +433,7 @@ impl GatherFixture {
         let router = Router::new(Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(within)), vec![routee]);
         router.route(Message::new("question"), recorder(&mut system, &replies), &system.dead_letters());
       },
-      | (_, None) => return Err(IllegalStateException::new("routee system is missing".into()).into()),
+      | (_, None) => return Err(IllegalStateError::new("routee system is missing".into()).into()),
     }
     system.run_until_idle();
     if let Some(other) = routee_system.as_mut() {
@@ -443,7 +443,7 @@ impl GatherFixture {
     let ask = asked.lock().unwrap().take();
     let asks_a_routee = !matches!(initial_routees, InitialRoutees::Several | InitialRoutees::NoRoutee);
     if asks_a_routee && ask.is_none() {
-      return Err(IllegalStateException::new("gather did not start a routee ask".into()).into());
+      return Err(IllegalStateError::new("gather did not start a routee ask".into()).into());
     }
     let watcher = watcher.or_else(|| ask.as_ref().map(|(routee, _)| (routee.clone(), remote)));
     Ok(Self {
@@ -463,19 +463,19 @@ impl GatherFixture {
     let index = match routee {
       | 1 => 0,
       | 2 => 1,
-      | other => return Err(IllegalStateException::new(format!("unexpected race routee {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected race routee {other}")).into()),
     };
-    self.race_asks.get(index).ok_or_else(|| IllegalStateException::new("race routee is missing".into()).into())
+    self.race_asks.get(index).ok_or_else(|| IllegalStateError::new("race routee is missing".into()).into())
   }
 
   fn ask(&self) -> Result<&(ActorRef, ActorRef)> {
-    self.ask.as_ref().ok_or_else(|| IllegalStateException::new("no routee was asked".into()).into())
+    self.ask.as_ref().ok_or_else(|| IllegalStateError::new("no routee was asked".into()).into())
   }
 
   fn command(&self, action: &str) -> Result {
     let replier = self.ask()?.1.clone();
     let (watcher, in_routee_system) =
-      self.watcher.as_ref().ok_or_else(|| IllegalStateException::new("no watcher".into()))?;
+      self.watcher.as_ref().ok_or_else(|| IllegalStateError::new("no watcher".into()))?;
     let command = match action {
       | "Watch" => ReplyCommand::Watch(replier),
       | "Unwatch" => ReplyCommand::Unwatch(replier),
@@ -502,7 +502,7 @@ impl GatherFixture {
       },
       | "ReplyFailure" => {
         let (routee, replier) = self.ask()?;
-        replier.tell(Status::failure(IllegalStateException::new("reply failure".into())), routee.clone());
+        replier.tell(Status::failure(IllegalStateError::new("reply failure".into())), routee.clone());
       },
       | "ReplyAt" => {
         let now = Duration::from_secs(pick_i64(step, "reading")?.try_into()?);
@@ -530,7 +530,7 @@ impl GatherFixture {
         let replier = self.ask()?.1.clone();
         self.system.stop(&replier);
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected scatter-gather action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected scatter-gather action {other}")).into()),
     }
     for system in iter::once(&mut self.system).chain(self.routee_system.as_mut()) {
       if !system.is_terminated() {
@@ -552,16 +552,16 @@ impl GatherFixture {
       | [message] if message.downcast_ref::<&str>() == Some(&"reply-1") => (Outcome::Replied, 1),
       | [message] if message.downcast_ref::<&str>() == Some(&"reply-2") => (Outcome::Replied, 2),
       | [message] if cause_of(message).is_some_and(is_reply_failure) => (Outcome::Failed, 0),
-      | [message] if cause_of(message).is_some_and(|cause| cause.is::<AskTimeoutException>()) => (Outcome::TimedOut, 0),
+      | [message] if cause_of(message).is_some_and(|cause| cause.is::<AskTimeoutError>()) => (Outcome::TimedOut, 0),
       | [message]
         if cause_of(message).is_some_and(|cause| {
-          cause.downcast_ref::<TimeoutException>().is_some_and(|cause| cause.message() == "Timeout due to no routees")
+          cause.downcast_ref::<TimeoutError>().is_some_and(|cause| cause.message() == "Timeout due to no routees")
         }) =>
       {
         (Outcome::NoRoutees, 0)
       },
       | [message] if cause_of(message).is_some_and(is_stopped) => (Outcome::Stopped, 0),
-      | _ => return Err(IllegalStateException::new(format!("unexpected gather results: {replies:?}")).into()),
+      | _ => return Err(IllegalStateError::new(format!("unexpected gather results: {replies:?}")).into()),
     })
   }
 
@@ -633,7 +633,7 @@ impl ReplayDriver for ReplyDriver {
         return match self.fixture.as_mut() {
           | Some(Fixture::Ask(fixture)) => fixture.step(step.action_taken()),
           | Some(Fixture::Gather(fixture)) => fixture.step(step),
-          | None => Err(IllegalStateException::new("trace has not started".into()).into()),
+          | None => Err(IllegalStateError::new("trace has not started".into()).into()),
         };
       },
     };
@@ -663,7 +663,7 @@ impl State<ReplyDriver> for Compared<Observation> {
     let state = match driver.fixture.as_ref() {
       | Some(Fixture::Ask(fixture)) => fixture.state()?,
       | Some(Fixture::Gather(fixture)) => fixture.state()?,
-      | None => return Err(IllegalStateException::new("trace has not started".into()).into()),
+      | None => return Err(IllegalStateError::new("trace has not started".into()).into()),
     };
     Ok(Self::observed(state, &driver.trail))
   }

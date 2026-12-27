@@ -35,7 +35,7 @@ use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::scheduler::{Cancellable, ScheduleError, Scheduler, TaskExecutor};
-use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
+use crate::kernel::actor::supervision::{ActorError, DeathPactError, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::actor::timer::TimerScheduler;
@@ -87,7 +87,7 @@ pub struct ActorContext<'a> {
   local: &'a mut CellLocalState,
   current_message: Option<(Message, u64)>,
   delivery_mdc: Option<Arc<LockCell<Mdc>>>,
-  death_pact: Option<DeathPactException>,
+  death_pact: Option<DeathPactError>,
 }
 
 impl<'a> ActorContext<'a> {
@@ -117,9 +117,9 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Ends the context and gives back the sender it was lent, as the message
-  /// carried it, together with any [`DeathPactException`] recorded by
+  /// carried it, together with any [`DeathPactError`] recorded by
   /// [`unhandled`](Self::unhandled) and the current message it was lent.
-  pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactException>, Option<(Message, u64)>) {
+  pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactError>, Option<(Message, u64)>) {
     (self.sender, self.death_pact, self.current_message)
   }
 
@@ -177,7 +177,7 @@ impl<'a> ActorContext<'a> {
   /// from `receive` for a message its behaviour does not cover:
   ///
   /// - when `message` is a [`Terminated`](crate::kernel::actor::Terminated), records a
-  ///   [`DeathPactException`] for the terminated actor and unwinds immediately without publishing
+  ///   [`DeathPactError`] for the terminated actor and unwinds immediately without publishing
   ///   an [`UnhandledMessage`](crate::kernel::actor::UnhandledMessage), so the supervisor decides
   ///   with [`FailureKind::DeathPact`](crate::kernel::actor::supervision::FailureKind::DeathPact) (which
   ///   stops under the default decider);
@@ -186,12 +186,12 @@ impl<'a> ActorContext<'a> {
   ///
   /// # Panics
   ///
-  /// Panics with the [`DeathPactException`] message when `message` is a
+  /// Panics with the [`DeathPactError`] message when `message` is a
   /// [`Terminated`](crate::kernel::actor::Terminated).
   pub fn unhandled<M: Any + Send + Sync>(&mut self, message: M) {
     let message = Message::new(message);
     if let Some(terminated) = message.downcast_ref::<Terminated>() {
-      let exception = DeathPactException::new(terminated.target().clone());
+      let exception = DeathPactError::new(terminated.target().clone());
       let text = String::from(exception.message());
       self.death_pact = Some(exception);
       panic!("{text}");

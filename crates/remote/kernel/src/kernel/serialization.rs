@@ -35,7 +35,7 @@ mod serialized_message;
 mod serializer_identities;
 mod system_message_serializer;
 pub mod throwable;
-mod throwable_not_serializable_exception;
+mod throwable_not_serializable_error;
 mod wire_fields;
 
 pub(crate) use actor_ref_resolve_cache::{ActorRefResolveCache, RemoteDaemonLookup};
@@ -49,4 +49,4 @@ pub use misc_message_serializer::MiscMessageSerializer;
 pub use serialized_message::SerializedMessage;
 pub(crate) use serializer_identities::SerializerIdentities;
 pub use system_message_serializer::SystemMessageSerializer;
-pub use throwable_not_serializable_exception::ThrowableNotSerializableException;
+pub use throwable_not_serializable_error::ThrowableNotSerializableError;

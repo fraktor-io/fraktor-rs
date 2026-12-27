@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{AskError, StatusAskError, StatusReply};
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
@@ -80,14 +80,14 @@ impl Sink {
 
 /// The cause of the one `Status::failure` in `received`, which must be the
 /// ask's own expiry.
-fn ask_timeout_of(received: &[Message]) -> AskTimeoutException {
+fn ask_timeout_of(received: &[Message]) -> AskTimeoutError {
   assert_eq!(received.len(), 1, "exactly one message is piped: {received:?}");
   let status = received[0].downcast_ref::<Status>().expect("the expiry is piped as a Status");
   assert!(status.is_failure(), "the expiry is piped as Status::failure");
   status
     .cause()
-    .and_then(|cause| cause.downcast_ref::<AskTimeoutException>().cloned())
-    .expect("the piped failure carries the AskTimeoutException")
+    .and_then(|cause| cause.downcast_ref::<AskTimeoutError>().cloned())
+    .expect("the piped failure carries the AskTimeoutError")
 }
 
 #[derive(Clone, Default)]
@@ -416,7 +416,7 @@ fn ask_with_status_from_a_sender_names_it_when_it_expires() {
 }
 
 // PipeToSupport.scala:32-35: `Failure(f) => recipient ! Status.Failure(f)`, and
-// an ask that expires fails with AskTimeoutException (AskSupport.scala:727-741),
+// an ask that expires fails with AskTimeoutError (AskSupport.scala:727-741),
 // so a recipient piped to before the deadline gets Status::failure at it, with
 // nobody waiting on the ask (#1455).
 #[test]
@@ -483,7 +483,7 @@ fn pipe_to_after_the_ask_expired_sends_status_failure() {
 }
 
 // An ask to a recipient that had already been terminated fails at once with
-// AskTimeoutException (AskSupport.scala `internalAsk`), so pipeTo sends it as
+// AskTimeoutError (AskSupport.scala `internalAsk`), so pipeTo sends it as
 // Status::failure (#1455).
 #[test]
 fn pipe_to_an_ask_of_a_terminated_recipient_sends_status_failure() {
@@ -528,7 +528,7 @@ fn pipe_to_sends_only_the_reply_when_the_deadline_passes_after_it() {
 }
 
 // The steps of #1455 as written: a probe piped to an ask that gets no reply
-// receives Status::failure with the ask's AskTimeoutException within 2 seconds.
+// receives Status::failure with the ask's AskTimeoutError within 2 seconds.
 #[test]
 fn pipe_to_a_probe_gets_status_failure_when_the_ask_expires() {
   let mut spec = FraktorSpec::new("PipeToAskTimeout");

@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{AskTimeoutException, Broadcast};
+use fraktor_actor_kernel::kernel::routing::{AskTimeoutError, Broadcast};
 use fraktor_actor_port::Clock;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -189,7 +189,7 @@ fn tail_chopping_group_fails_with_ask_timeout_when_no_routee_replies_within_dead
   let received = replies.lock().unwrap().drain(..).collect::<Vec<_>>();
   assert_eq!(received.len(), 1);
   let status = received[0].downcast_ref::<Status>().expect("Status::Failure");
-  assert!(status.cause().is_some_and(|cause| cause.is::<AskTimeoutException>()));
+  assert!(status.cause().is_some_and(|cause| cause.is::<AskTimeoutError>()));
 }
 
 #[test]

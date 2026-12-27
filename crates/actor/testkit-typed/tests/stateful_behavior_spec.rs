@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, Behaviors, DeathPactException, MessageAdaptionFailure, ReentrantBehaviorBorrowError, Signal,
+    Behavior, Behaviors, DeathPactError, MessageAdaptionFailure, ReentrantBehaviorBorrowError, Signal,
     SupervisorStrategy, Terminated,
   },
   context::WrongActorContextError,
@@ -113,7 +113,7 @@ fn default_and_declined_signals_preserve_adaptation_failure_and_death_pact() {
   for behavior in counters() {
     let terminated = Signal::Terminated(Terminated::new(TestInbox::<()>::new().actor_ref()));
     let error = BehaviorTestKit::new(behavior).try_signal(&terminated).unwrap_err();
-    assert!(error.is::<DeathPactException>());
+    assert!(error.is::<DeathPactError>());
   }
 }
 

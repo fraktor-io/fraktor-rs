@@ -36,7 +36,7 @@ use std::{error::Error, fmt, thread, time::Duration};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, PoisonPill, Props, Status},
   message::Message,
-  routing::AskTimeoutException,
+  routing::AskTimeoutError,
   timing::timeout::Timeout,
 };
 use fraktor_stream_kernel::kernel::{
@@ -289,7 +289,7 @@ fn signal_ask_timeout_failure() {
   probe.request(10);
   probe.expect_request().send_next(String::from("1 + nope"));
   let error = probe.expect_error();
-  assert!(error.downcast_ref::<AskTimeoutException>().is_some(), "expected AskTimeoutException, got {error}");
+  assert!(error.downcast_ref::<AskTimeoutError>().is_some(), "expected AskTimeoutError, got {error}");
   assert!(
     error.to_string().starts_with("Ask timed out on [Actor[fraktor://FlowAskSpec-timeout/user/dontReply#"),
     "unexpected message: {error}"

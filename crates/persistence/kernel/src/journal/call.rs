@@ -36,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
     circuit_breaker::{CircuitBreaker, CircuitBreakerError},
     detached::DetachedFuture,
   },
-  routing::TimeoutException,
+  routing::TimeoutError,
   sync::Arc,
 };
 
@@ -104,7 +104,7 @@ pub(super) fn unprotected<T: Send + 'static>(
       }
       if timer.as_ref().is_some_and(|timer| timer.has_ended(context.waker())) {
         let message = format!("Journal write bypassing the circuit breaker timed out after [{limit:?}]");
-        return Poll::Ready(Err(TimeoutException::new(message).into()));
+        return Poll::Ready(Err(TimeoutError::new(message).into()));
       }
       Poll::Pending
     })

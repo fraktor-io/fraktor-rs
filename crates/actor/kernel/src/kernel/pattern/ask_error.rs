@@ -19,7 +19,7 @@
 use core::error::Error;
 use core::fmt;
 
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 
 /// Distinguishes an ask's own deadline from the limit of one wait.
@@ -27,7 +27,7 @@ use crate::kernel::sync::Arc;
 pub enum AskError {
   /// The ask expired without a reply, or its recipient had already been
   /// terminated, and its result is final.
-  AskTimedOut(AskTimeoutException),
+  AskTimedOut(AskTimeoutError),
   /// This wait expired. The ask retains its own result.
   WaitTimedOut,
   /// The ask completed with a failure, such as a failed [`Status`](crate::kernel::actor::Status)

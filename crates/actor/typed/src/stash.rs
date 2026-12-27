@@ -20,11 +20,11 @@ mod caught_failure;
 mod effector_unstash;
 mod stash_buffer;
 mod stash_overflow_error;
-mod unstash_exception;
+mod unstash_error;
 
 pub(crate) use caught_failure::CaughtFailure;
 #[doc(hidden)]
 pub use effector_unstash::EffectorUnstash;
 pub use stash_buffer::StashBuffer;
 pub use stash_overflow_error::StashOverflowError;
-pub(crate) use unstash_exception::UnstashException;
+pub(crate) use unstash_error::UnstashError;

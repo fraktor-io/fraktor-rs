@@ -39,7 +39,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_selection::ResolveOneError;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError};
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
@@ -47,7 +47,7 @@ use crate::kernel::actor::Props;
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture};
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, ChannelBoundary, RunMutant};
 use crate::kernel::timing::timeout::Timeout;
@@ -127,7 +127,7 @@ impl Fixture {
       }
     });
     if !system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()) {
-      return Err(IllegalStateException::new("the dead letter listener was not subscribed".into()).into());
+      return Err(IllegalStateError::new("the dead letter listener was not subscribed".into()).into());
     }
     let received = Arc::new(Mutex::new(0));
     let alive = system.actor_of({
@@ -151,7 +151,7 @@ impl Fixture {
       let terminated = self.system.terminate();
       self.settle();
       if terminated.try_await_result(dilated(POSITIVE)).is_err() {
-        return Err(IllegalStateException::new("the system did not terminate cleanly".into()).into());
+        return Err(IllegalStateError::new("the system did not terminate cleanly".into()).into());
       }
       self.outcome = Outcome::Idle;
       return Ok(());
@@ -208,12 +208,10 @@ impl Fixture {
             Outcome::Accepted
           },
           | Err(ScheduleError::SchedulerShutDown(_)) => Outcome::Rejected,
-          | Err(other) => {
-            return Err(IllegalStateException::new(format!("unexpected schedule error {other:?}")).into())
-          },
+          | Err(other) => return Err(IllegalStateError::new(format!("unexpected schedule error {other:?}")).into()),
         }
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected action {other}")).into()),
     };
     self.settle();
     Ok(())
@@ -237,13 +235,13 @@ impl Fixture {
 }
 
 fn ask_outcome(future: &AskFuture, asked: &dyn fmt::Display) -> Result<Outcome> {
-  let terminated = AskTimeoutException::recipient_terminated(asked, type_name::<&str>(), None);
+  let terminated = AskTimeoutError::recipient_terminated(asked, type_name::<&str>(), None);
   let refused = ScheduleError::SchedulerShutDown("cannot enqueue after timer shutdown".into());
   Ok(match future.try_await_result(Duration::ZERO) {
     | Err(AskError::WaitTimedOut) => Outcome::Pending,
     | Err(AskError::AskTimedOut(cause)) if cause == terminated => Outcome::RecipientTerminated,
     | Err(AskError::Failed(cause)) if cause.downcast_ref::<ScheduleError>() == Some(&refused) => Outcome::Refused,
-    | other => return Err(IllegalStateException::new(format!("unexpected ask result {other:?}")).into()),
+    | other => return Err(IllegalStateError::new(format!("unexpected ask result {other:?}")).into()),
   })
 }
 
@@ -270,7 +268,7 @@ impl ReplayDriver for TerminatedOperationsDriver {
       self.0 = Some(Fixture::start()?);
       return Ok(());
     }
-    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     fixture.step(step.action_taken())
   }
 
@@ -293,7 +291,7 @@ impl Driver for TerminatedOperationsDriver {
 
 impl State<TerminatedOperationsDriver> for SystemState {
   fn from_driver(driver: &TerminatedOperationsDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     Ok(Self {
       terminated: fixture.system.is_terminated(),
       outcome: fixture.outcome.clone(),

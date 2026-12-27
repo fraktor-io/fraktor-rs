@@ -29,7 +29,7 @@ use crate::kernel::draw_count::{draw, DrawCount};
 use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
-use crate::kernel::routing::{AskTimeoutException, CustomRoutee, Routee, RouterDeliveryError};
+use crate::kernel::routing::{AskTimeoutError, CustomRoutee, Routee, RouterDeliveryError};
 use crate::kernel::sync::{Arc, Weak};
 
 #[cfg(test)]
@@ -102,7 +102,7 @@ impl TailChoppingRoutees {
     }
     let within_nanos = u64::try_from(self.within.as_nanos()).unwrap_or(u64::MAX);
     if !TailChoppingSchedule::is_positive_duration(within_nanos) {
-      let cause = AskTimeoutException::new(format!("Ask timed out on [{sender}] after [0 ms]"));
+      let cause = AskTimeoutError::new(format!("Ask timed out on [{sender}] after [0 ms]"));
       sender.tell(Status::failure(cause), dead_letters.clone());
       return;
     }
@@ -129,7 +129,7 @@ impl TailChoppingRoutees {
     let expire_request = Arc::clone(&request);
     let within_millis = self.within.as_millis();
     let expire = Box::new(move || {
-      let cause = AskTimeoutException::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
+      let cause = AskTimeoutError::new(format!("Ask timed out on [{sender_label}] after [{within_millis} ms]"));
       expire_request.complete(Message::new(Status::failure(cause)));
     });
     let within_key = match system.arm_router_deadline(self.within, Some(&context), expire) {

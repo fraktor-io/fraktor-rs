@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
-  serialization::{SystemMessageSerializer, ThrowableNotSerializableException},
+  serialization::{SystemMessageSerializer, ThrowableNotSerializableError},
 };
 
 use crate::{
@@ -48,7 +48,7 @@ fn round_trip(fixture: &Fixture, message: SystemMessage) -> SystemMessage {
 }
 
 fn assert_cause(cause: &RestartCause, text: &str) {
-  let known = cause.with_ref(|cause: &ThrowableNotSerializableException| assert_replaced(cause, text));
+  let known = cause.with_ref(|cause: &ThrowableNotSerializableError| assert_replaced(cause, text));
   assert_eq!(known, Ok(Some(())));
 }
 
@@ -147,7 +147,7 @@ fn serialize_and_deserialize_create_with_a_failure() {
 #[test]
 fn serialize_and_deserialize_create_with_a_failure_that_is_not_serializable() {
   let cause = round_trip_create(UnboundError::new(String::from("test6")).into());
-  let cause = cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement");
+  let cause = cause.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement");
   assert_eq!((cause.original_message(), cause.original_class_name()), ("test6", UnboundError::NAME));
 }
 
@@ -164,7 +164,7 @@ fn serialize_and_deserialize_failed() {
 #[test]
 fn serialize_and_deserialize_failed_when_the_exception_is_not_serializable() {
   let failure = round_trip_failure(&mut Fixture::new(), ActorError::custom(TestError("test8")), 1234);
-  let known = failure.with_cause_ref(|cause: &ThrowableNotSerializableException| assert_replaced(cause, "test8"));
+  let known = failure.with_cause_ref(|cause: &ThrowableNotSerializableError| assert_replaced(cause, "test8"));
   assert_eq!(known, Ok(Some(())));
 }
 

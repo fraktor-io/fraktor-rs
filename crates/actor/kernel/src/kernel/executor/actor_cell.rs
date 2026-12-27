@@ -26,7 +26,7 @@ use core::cmp::Ordering;
 
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
-use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactException, FailureCause, HookOutcome};
+use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactError, FailureCause, HookOutcome};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::{
@@ -528,7 +528,7 @@ impl ActorCell {
     current: Option<Message>,
     sender: ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+  ) -> Option<(HookOutcome, Option<DeathPactError>, FailedMessage)> {
     let delivery = self.next_delivery();
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
     let frame = CellFrame::enter(&**activity);

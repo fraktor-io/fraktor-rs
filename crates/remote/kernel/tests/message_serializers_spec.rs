@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{Serialization, SerializationExtension, Serializers},
 };
-use fraktor_remote_kernel::kernel::serialization::{SerializedMessage, ThrowableNotSerializableException};
+use fraktor_remote_kernel::kernel::serialization::{SerializedMessage, ThrowableNotSerializableError};
 use support::{start_system, start_system_with};
 
 mod support {
@@ -130,7 +130,7 @@ impl Drop for Fixture {
 }
 
 /// A failure without a serializer arrives as the text and the class name of the original.
-fn assert_replaced(cause: &ThrowableNotSerializableException, text: &str) {
+fn assert_replaced(cause: &ThrowableNotSerializableError, text: &str) {
   assert_eq!(cause.original_message(), text);
   assert!(cause.original_class_name().ends_with("TestError"), "{}", cause.original_class_name());
 }

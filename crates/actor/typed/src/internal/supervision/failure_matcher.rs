@@ -21,7 +21,7 @@ use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 
-use crate::{context::ActorContext, logging::LogLevel, stash::UnstashException};
+use crate::{context::ActorContext, logging::LogLevel, stash::UnstashError};
 
 /// Matches an [`ActorError`] against a concrete Rust error type `E` or any error.
 use fraktor_actor_port::execution_host;
@@ -42,10 +42,10 @@ impl FailureMatcher {
     Self { target: None, matches_fn: |_| true }
   }
 
-  /// Returns whether `error`, or the cause of an [`UnstashException`], matches
+  /// Returns whether `error`, or the cause of an [`UnstashError`], matches
   /// this supervisor's target type (`Supervision.scala:78-79`).
   pub(crate) fn matches(&self, error: &ActorError) -> bool {
-    (self.matches_fn)(UnstashException::unwrap(error))
+    (self.matches_fn)(UnstashError::unwrap(error))
   }
 
   /// Returns the target `TypeId`, or `None` when matching any failure.
@@ -77,7 +77,7 @@ impl FailureMatcher {
   ///
   /// Mirrors `AbstractSupervisor.log`: the message names the supervisor's
   /// class and the text of the failure, or of the cause of an
-  /// [`UnstashException`]. The logger describes a panic payload. A backoff
+  /// [`UnstashError`]. The logger describes a panic payload. A backoff
   /// supervisor passes the `error_count` it shows in brackets.
   pub(crate) fn log_failure<T: 'static>(
     ctx: &dyn ActorContext<T>,
@@ -91,7 +91,7 @@ impl FailureMatcher {
       return;
     }
     let logger = ctx.log();
-    let error = UnstashException::unwrap(error);
+    let error = UnstashError::unwrap(error);
     let error = logger.describe_failure(error).unwrap_or_else(|| error.clone());
     let count = error_count.map(|count| format!(" [{count}]")).unwrap_or_default();
     let message = format!("Supervisor {supervisor} saw failure{count}: {error}");

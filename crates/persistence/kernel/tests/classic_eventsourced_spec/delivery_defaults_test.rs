@@ -60,7 +60,7 @@ impl PersistentActorBehavior for DeliveringActor {
 
   fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
     if message.is::<Fail>() {
-      return Err(IllegalStateException::new("restart".into()).into());
+      return Err(IllegalStateError::new("restart".into()).into());
     }
     if let Some(warning) = message.downcast_ref::<UnconfirmedWarning>() {
       let ids: Vec<u64> = warning.unconfirmed_deliveries.iter().map(|delivery| delivery.delivery_id).collect();

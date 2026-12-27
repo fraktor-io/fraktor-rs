@@ -63,7 +63,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::{DebugSettings, SchedulerSettings};
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::logging::{Debug, LogEvent};
 use crate::kernel::actor::scheduler::{
   Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
@@ -395,11 +395,11 @@ impl Fixture {
   /// under.
   fn watcher(&self) -> MbtResult<ActorRef> {
     let watched = self.watch_log.lock().watched.first().cloned();
-    let watched = watched.ok_or_else(|| IllegalStateException::new("the target was never watched".into()))?;
+    let watched = watched.ok_or_else(|| IllegalStateError::new("the target was never watched".into()))?;
     let path = watched.trim_start_matches("Actor[").trim_end_matches(']');
     let path = path.split('#').next().unwrap_or(path);
     let path = ActorPath::from_string(path)
-      .ok_or_else(|| IllegalStateException::new(format!("unreadable watcher path {watched}")))?;
+      .ok_or_else(|| IllegalStateError::new(format!("unreadable watcher path {watched}")))?;
     Ok(self.system.resolve_actor_ref(&path))
   }
 
@@ -430,12 +430,11 @@ impl Fixture {
         let kept = Arc::strong_count(&self.wake) - 1;
         if kept != 0 {
           return Err(
-            IllegalStateException::new(format!("DropFuture: the dropped stop still holds {kept} awaiting wakers"))
-              .into(),
+            IllegalStateError::new(format!("DropFuture: the dropped stop still holds {kept} awaiting wakers")).into(),
           );
         }
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected graceful stop action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected graceful stop action {other}")).into()),
     }
     self.system.run_until_idle();
     match self.read {
@@ -458,7 +457,7 @@ impl Fixture {
       | Poll::Ready(result) => {
         if self.polled_pending && wakes != 1 {
           return Err(
-            IllegalStateException::new(format!(
+            IllegalStateError::new(format!(
               "{action}: the stop settled after a pending poll and woke its task {wakes} times, not once"
             ))
             .into(),
@@ -468,9 +467,7 @@ impl Fixture {
       },
       | Poll::Pending => {
         if wakes != 0 {
-          return Err(
-            IllegalStateException::new(format!("{action}: the pending stop woke its task {wakes} times")).into(),
-          );
+          return Err(IllegalStateError::new(format!("{action}: the pending stop woke its task {wakes} times")).into());
         }
         self.polled_pending = true;
       },
@@ -515,7 +512,7 @@ fn outcome_of(result: &Result<bool, AskError>) -> MbtResult<Outcome> {
     | Ok(true) => Ok(Outcome::Stopped),
     | Ok(false) => Ok(Outcome::NotStopped),
     | Err(AskError::AskTimedOut(_)) => Ok(Outcome::TimedOut),
-    | Err(other) => Err(IllegalStateException::new(format!("unexpected stop result {other:?}")).into()),
+    | Err(other) => Err(IllegalStateError::new(format!("unexpected stop result {other:?}")).into()),
   }
 }
 
@@ -567,7 +564,7 @@ impl ReplayDriver for StopDriver {
     self
       .fixture
       .as_mut()
-      .ok_or_else(|| IllegalStateException::new("trace has not started".into()))?
+      .ok_or_else(|| IllegalStateError::new("trace has not started".into()))?
       .step(step.action_taken())
   }
 
@@ -590,7 +587,7 @@ impl Driver for StopDriver {
 
 impl State<StopDriver> for StopState {
   fn from_driver(driver: &StopDriver) -> MbtResult<Self> {
-    driver.fixture.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.observe()
+    driver.fixture.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?.observe()
   }
 }
 

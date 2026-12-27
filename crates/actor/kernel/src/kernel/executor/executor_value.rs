@@ -112,7 +112,7 @@ use crate::kernel::actor::supervision::run_actor_hook;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::ActorKind;
 use crate::kernel::actor::supervision::CauseLink;
-use crate::kernel::actor::supervision::DeathPactException;
+use crate::kernel::actor::supervision::DeathPactError;
 use crate::kernel::actor::supervision::Directive;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureCause;
@@ -2447,7 +2447,7 @@ impl SharedTables {
     let outcome = match cell.receive(self, message, None, sender, catcher) {
       | Some((HookOutcome::Failed { .. }, Some(exception), _)) => RunOutcome::Failed {
         message: Some(String::from(exception.message())),
-        cause_type: any::type_name::<DeathPactException>(),
+        cause_type: any::type_name::<DeathPactError>(),
         payload: Some(Box::new(exception)),
       },
       | Some((outcome, ..)) => outcome.into_run_outcome(),
@@ -4617,7 +4617,7 @@ impl SharedTables {
     cell: &mut ActorCell,
     mailbox: &Mailbox<ActorCell>,
     outcome: HookOutcome,
-    death_pact: Option<DeathPactException>,
+    death_pact: Option<DeathPactError>,
     failed_message: FailedMessage,
   ) {
     let HookOutcome::Failed { message, cause_type, cause, .. } = outcome else {
@@ -4635,7 +4635,7 @@ impl SharedTables {
         FailureKind::DeathPact,
         DEATH_PACT_CAUSE,
         Some(String::from(exception.message())),
-        any::type_name::<DeathPactException>(),
+        any::type_name::<DeathPactError>(),
         Some(ErrorCause::from_payload(Box::new(exception))),
       ),
       | None if cause.as_ref().is_some_and(ErrorCause::is::<ActorInitializationError>) => {
@@ -4685,7 +4685,7 @@ impl SharedTables {
     mut message: Message,
     kind: MessageKind,
     sender: ActorRef,
-  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+  ) -> Option<(HookOutcome, Option<DeathPactError>, FailedMessage)> {
     if kind == MessageKind::TimerTick {
       let header = TimerSchedulerImpl::extract_timer_msg(&message)?;
       let opened = match cell.intercept_timer_msg(header) {
@@ -4747,7 +4747,7 @@ impl SharedTables {
     (message, kind): (Message, AutoReceivedKind),
     timer_msg: Option<Message>,
     sender: ActorRef,
-  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+  ) -> Option<(HookOutcome, Option<DeathPactError>, FailedMessage)> {
     let sender = sender.or_dead_letters(|| self.dead_letters());
     let from_itself = timer_msg.is_some().then(|| cell.self_ref());
     self.publish_auto_receive(cell, &message, from_itself.as_ref().unwrap_or(&sender));

@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
   CircuitBreaker, CircuitBreakerCall, CircuitBreakerConfig, CircuitBreakerError, CircuitBreakerFailureError,
   CircuitBreakerSettings, CircuitBreakersConfig,
 };
-use fraktor_actor_kernel::kernel::routing::TimeoutException;
+use fraktor_actor_kernel::kernel::routing::TimeoutError;
 use itf::from_str;
 use serde::{Deserialize, Deserializer};
 use support::{inspect_duration, System};
@@ -306,7 +306,7 @@ fn body_result(kind: &str) -> Result<(), CircuitBreakerFailureError> {
     | "ok" => return Ok(()),
     | "allowed" => CircuitBreakerFailureError::new(Allowed),
     | "other" => CircuitBreakerFailureError::new(Other),
-    | "body-timeout" => CircuitBreakerFailureError::new(TimeoutException::new("body deadline")),
+    | "body-timeout" => CircuitBreakerFailureError::new(TimeoutError::new("body deadline")),
     | "completion" => CircuitBreakerFailureError::completion(Some(CircuitBreakerFailureError::new(Allowed))),
     | "no-cause" => CircuitBreakerFailureError::completion(None),
     | "nested" => CircuitBreakerFailureError::completion(Some(CircuitBreakerFailureError::completion(Some(

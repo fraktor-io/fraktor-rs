@@ -25,13 +25,13 @@ use crate::actor_ref::ActorRef;
 /// [`Signal::ChildFailed`](crate::behavior::Signal::ChildFailed) unhandled.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.DeathPactException`. Can be handled
-/// by `Behaviors::supervise(behavior).on_failure::<DeathPactException>(...)`.
+/// by `Behaviors::supervise(behavior).on_failure::<DeathPactError>(...)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeathPactException {
+pub struct DeathPactError {
   target: ActorRef<Infallible>,
 }
 
-impl DeathPactException {
+impl DeathPactError {
   /// Creates a death pact failure for `target`.
   #[must_use]
   pub fn new(target: ActorRef<Infallible>) -> Self {
@@ -45,10 +45,10 @@ impl DeathPactException {
   }
 }
 
-impl fmt::Display for DeathPactException {
+impl fmt::Display for DeathPactError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(f, "Death pact with {:?} was triggered", self.target)
   }
 }
 
-impl Error for DeathPactException {}
+impl Error for DeathPactError {}

@@ -54,7 +54,7 @@ use crate::{
   },
   logging::{ActorLogger, LogLevel},
   props::{DispatcherSelector, MailboxSelector, Props as TypedProps},
-  stash::UnstashException,
+  stash::UnstashError,
 };
 
 /// A kernel actor that lets a typed behavior handle its messages and
@@ -197,7 +197,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Handles the message in `slot`, which stays there until the behavior takes
   /// it.
   fn handle_message(&mut self, classic: &mut ClassicActorContext<'_>, slot: &mut Option<T>) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_message(classic, slot))
+    UnstashError::unwrapping(|| self.interpret_message(classic, slot))
   }
 
   fn interpret_message(
@@ -219,7 +219,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Box<dyn Any + Send>,
   ) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_any_message(classic, message))
+    UnstashError::unwrapping(|| self.interpret_any_message(classic, message))
   }
 
   fn interpret_any_message(
@@ -254,7 +254,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     message: Message,
   ) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_type_mismatch(classic, message))
+    UnstashError::unwrapping(|| self.interpret_type_mismatch(classic, message))
   }
 
   fn interpret_type_mismatch(
@@ -335,14 +335,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
     body: impl FnOnce(&mut Self, &mut ClassicActorContext<'_>, U) -> Result<(), ActorError>,
   ) -> Result<(), ActorError> {
     let mut adapted = false;
-    let caught = UnstashException::catching(|| {
+    let caught = UnstashError::catching(|| {
       let message = adapt();
       adapted = true;
       body(self, classic, message)
     });
     match caught {
       | Ok(()) => Ok(()),
-      | Err(failure) if adapted => Err(UnstashException::unwrap_caught(failure)),
+      | Err(failure) if adapted => Err(UnstashError::unwrap_caught(failure)),
       | Err(failure) => self.adaption_failed(classic, failure.into_error()),
     }
   }
@@ -356,7 +356,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn handle_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_signal(classic, signal))
+    UnstashError::unwrapping(|| self.interpret_signal(classic, signal))
   }
 
   fn interpret_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
@@ -372,7 +372,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     classic: &mut ClassicActorContext<'_>,
     signal: SupervisorSignal,
   ) -> Result<(), ActorError> {
-    UnstashException::unwrapping(|| self.interpret_supervisor_signal(classic, signal))
+    UnstashError::unwrapping(|| self.interpret_supervisor_signal(classic, signal))
   }
 
   fn interpret_supervisor_signal(
@@ -415,7 +415,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       | NextBehaviorStep::Fail => {
         if let Some(cause) = next.failed_cause() {
           if self.rethrow_typed_failure {
-            let cause = UnstashException::unwrap(cause);
+            let cause = UnstashError::unwrap(cause);
             let described = classic.system().describe_failure(cause).unwrap_or_else(|| cause.clone());
             return Err(ActorError::from(TypedActorFailedError::new(described)));
           }

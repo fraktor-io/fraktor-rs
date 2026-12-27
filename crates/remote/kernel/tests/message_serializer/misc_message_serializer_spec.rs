@@ -39,7 +39,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   control::{ProtoWriter, UniqueAddress},
   remote_deployer::RemoteScope,
-  serialization::{MiscMessageSerializer, ThrowableNotSerializableException},
+  serialization::{MiscMessageSerializer, ThrowableNotSerializableError},
 };
 
 use crate::{
@@ -131,7 +131,7 @@ fn status_and_status_reply() {
   assert_eq!(error.downcast_ref::<ErrorMessage>().expect("a text").message(), "boho!");
   let failed = reply("SE", StatusReply::error(TestError("boho!")));
   let error = failed.downcast_ref::<StatusReply>().and_then(StatusReply::get_error).expect("an error");
-  assert_replaced(error.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement"), "boho!");
+  assert_replaced(error.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement"), "boho!");
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn serialize_and_deserialize_actor_initialization_exception_if_cause_is_null() {
 #[test]
 fn serialize_and_deserialize_actor_initialization_exception_when_cause_is_not_serializable() {
   let cause = send_initialization(true, Some(UnboundError::new(String::from("err")).into())).expect("a cause");
-  let cause = cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement");
+  let cause = cause.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement");
   assert_eq!((cause.original_message(), cause.original_class_name()), ("err", UnboundError::NAME));
 }
 
@@ -223,7 +223,7 @@ fn serialize_and_deserialize_actor_initialization_exception_when_cause_is_not_se
 #[test]
 fn serialize_and_deserialize_throwable_not_serializable_exception() {
   let fixture = Fixture::new();
-  let sent = ThrowableNotSerializableException::new("test", "java.lang.IllegalStateException");
+  let sent = ThrowableNotSerializableError::new("test", "java.lang.IllegalStateException");
   let read = round_trip(&fixture, "TNSEX", sent.clone());
   assert_eq!(read.original_message(), sent.original_message());
   assert_eq!(read.original_class_name(), sent.original_class_name());
@@ -235,7 +235,7 @@ fn serialize_and_deserialize_throwable_not_serializable_exception() {
 fn serialize_and_deserialize_status_failure_with_unknown_exception() {
   let fixture = Fixture::new();
   let failure = round_trip(&fixture, "E", Status::failure(TestError("test")));
-  let cause = failure.cause().expect("a cause").downcast_ref::<ThrowableNotSerializableException>();
+  let cause = failure.cause().expect("a cause").downcast_ref::<ThrowableNotSerializableError>();
   assert_replaced(cause.expect("the replacement"), "test");
 }
 

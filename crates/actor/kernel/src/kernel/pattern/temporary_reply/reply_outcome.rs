@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use crate::kernel::message::Message;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 
 /// How a temporary reply address ends, as Pekko's `PromiseActorRef` completes
 /// its promise once (`pattern/AskSupport.scala` L514-704).
@@ -23,7 +23,7 @@ pub(crate) enum ReplyOutcome {
   /// The first message the address received.
   Reply(Message),
   /// The deadline passed before a reply.
-  TimedOut(AskTimeoutException),
+  TimedOut(AskTimeoutError),
   /// The address stopped before a reply, which fails the ask with
   /// `ActorKilledException("Stopped")` (L711).
   Stopped,

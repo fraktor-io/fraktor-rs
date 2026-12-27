@@ -29,8 +29,8 @@ use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::{
-  scatter_gather::ScatterGatherFirstCompletedRoutingLogic, AskTimeoutException, Broadcast, Routee, Router,
-  RoutingLogic, TimeoutException,
+  scatter_gather::ScatterGatherFirstCompletedRoutingLogic, AskTimeoutError, Broadcast, Routee, Router, RoutingLogic,
+  TimeoutError,
 };
 use fraktor_actor_port::Clock;
 
@@ -80,7 +80,7 @@ fn standalone_router_uses_its_system_clock_and_distinguishes_the_two_timeout_typ
     let replies = replies.lock().unwrap();
     assert_eq!(replies.len(), 1);
     let cause = replies[0].downcast_ref::<Status>().and_then(Status::cause).unwrap();
-    assert_eq!(cause.downcast_ref::<TimeoutException>().unwrap().message(), "Timeout due to no routees");
+    assert_eq!(cause.downcast_ref::<TimeoutError>().unwrap().message(), "Timeout due to no routees");
   }
 
   let silent = system.function_ref("silent", |_, _| {});
@@ -92,7 +92,7 @@ fn standalone_router_uses_its_system_clock_and_distinguishes_the_two_timeout_typ
   let replies = replies.lock().unwrap();
   assert_eq!(replies.len(), 2);
   let cause = replies[1].downcast_ref::<Status>().and_then(Status::cause).unwrap();
-  assert!(cause.is::<AskTimeoutException>());
+  assert!(cause.is::<AskTimeoutError>());
 }
 
 #[test]
@@ -108,14 +108,12 @@ fn classic_ask_exposes_the_two_distinct_concrete_causes() {
   system.run_until_idle();
   let empty = empty_router.ask("empty");
   let nonempty = nonempty_router.ask("nonempty");
-  assert!(
-    matches!(empty.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<TimeoutException>())
-  );
+  assert!(matches!(empty.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<TimeoutError>()));
   assert!(!nonempty.is_completed());
   *clock.0.lock().unwrap() = WITHIN;
   system.run_until_idle();
   assert!(
-    matches!(nonempty.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<AskTimeoutException>())
+    matches!(nonempty.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<AskTimeoutError>())
   );
 }
 
@@ -203,7 +201,7 @@ fn router_uses_supplied_dead_letters_for_cellless_routee_and_sender() {
   *clock.0.lock().unwrap() = WITHIN;
   routing.run_until_idle();
   assert!(
-    matches!(pending_sender.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<AskTimeoutException>()),
+    matches!(pending_sender.try_await_result(Duration::ZERO), Err(AskError::Failed(cause)) if cause.is::<AskTimeoutError>()),
     "router's clock must drive the ask timeout"
   );
 }

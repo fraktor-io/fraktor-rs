@@ -19,7 +19,7 @@
 mod actor_error;
 mod actor_kind;
 mod cause_read_busy;
-mod death_pact_exception;
+mod death_pact_error;
 #[cfg(all(test, feature = "test-support"))]
 mod death_pact_supervision_mbt_test;
 mod describing_catcher;
@@ -43,7 +43,7 @@ mod throwable;
 pub use actor_error::ActorError;
 pub use actor_kind::ActorKind;
 pub use cause_read_busy::CauseReadBusy;
-pub use death_pact_exception::DeathPactException;
+pub use death_pact_error::DeathPactError;
 pub(crate) use describing_catcher::DescribingCatcher;
 pub use directive::Directive;
 pub(crate) use error_cause::ErrorCause;

@@ -37,8 +37,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{
-    Behavior, BehaviorInterceptor, Behaviors, DeathPactException, PartialReceive, ReceiveTarget, Signal,
-    SupervisorStrategy,
+    Behavior, BehaviorInterceptor, Behaviors, DeathPactError, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy,
   },
   context::ActorContext,
   internal::supervision::SupervisorSignal,
@@ -289,7 +288,7 @@ fn live_death_pact_exception_is_recoverable_with_supervise() {
 
   let watcher = kit.spawn(
     Behaviors::supervise(failing_behavior(Arc::clone(&starts), Arc::clone(&pre)))
-      .on_failure::<DeathPactException>(SupervisorStrategy::restart()),
+      .on_failure::<DeathPactError>(SupervisorStrategy::restart()),
   );
   let doomed = kit.spawn(Behaviors::receive(|_c, _m: String| Behaviors::stopped()));
   watcher.tell(Msg::WatchChild(doomed.clone()));

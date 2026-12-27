@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    error::IllegalStateException,
+    error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
@@ -403,7 +403,7 @@ impl ContractBehavior {
 
   fn fail(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
     self.log_event(ctx, event)?;
-    Err(IllegalStateException::new("boom".into()).into())
+    Err(IllegalStateError::new("boom".into()).into())
   }
 
   fn panic_in_handler(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {

@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::StatusReply,
   routing::{
     router_config::{FromConfig, RouterConfig},
-    TimeoutException,
+    TimeoutError,
   },
   serialization::{
     setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
@@ -57,7 +57,7 @@ use super::{
   },
   throwable::ThrowableTypeRegistry,
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
-  SystemMessageSerializer, ThrowableNotSerializableException,
+  SystemMessageSerializer, ThrowableNotSerializableError,
 };
 use crate::kernel::{
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
@@ -222,8 +222,8 @@ impl ArterySerializationSetup {
       types.register::<ActorKilledError>("org.apache.pekko.actor.ActorKilledException"),
       types.register::<InvalidActorNameError>("org.apache.pekko.actor.InvalidActorNameException"),
       types.register::<InvalidMessageError>("org.apache.pekko.actor.InvalidMessageException"),
-      types.register::<TimeoutException>("java.util.concurrent.TimeoutException"),
-      types.register::<ThrowableNotSerializableException>(
+      types.register::<TimeoutError>("java.util.concurrent.TimeoutException"),
+      types.register::<ThrowableNotSerializableError>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
       types.register_scope::<LocalScope>("org.apache.pekko.actor.LocalScope$"),

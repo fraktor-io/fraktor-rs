@@ -28,12 +28,12 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{RestartCause, SystemMessage},
   message::Message,
   pattern::StatusReply,
-  routing::{AskTimeoutException, TimeoutException},
+  routing::{AskTimeoutError, TimeoutError},
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
-  serialization::{MiscMessageSerializer, SystemMessageSerializer, ThrowableNotSerializableException},
+  serialization::{MiscMessageSerializer, SystemMessageSerializer, ThrowableNotSerializableError},
 };
 
 use crate::{
@@ -104,7 +104,7 @@ fn read(fixture: &Fixture, bytes: &[u8]) -> Result<Message, SerializationError> 
 }
 
 fn assert_replaced(message: &Message, class_name: &str) {
-  let replacement = message.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement");
+  let replacement = message.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement");
   assert_eq!((replacement.original_message(), replacement.original_class_name()), ("err", class_name));
 }
 
@@ -133,37 +133,37 @@ fn test_exception_with_cause() {
 /// Lines 103-104.
 #[test]
 fn timeout_exceptions() {
-  assert_eq!(round_trip(TimeoutException::new("err")), TimeoutException::new("err"));
-  assert_eq!(round_trip(AskTimeoutException::new("err")), AskTimeoutException::new("err"));
-  let read = round_trip(AskTimeoutException::caused("err", TimeoutException::new("cause").into()));
-  let cause = read.cause().and_then(ActorError::downcast_ref::<TimeoutException>);
-  assert_eq!((read.message(), cause), ("err", Some(&TimeoutException::new("cause"))));
+  assert_eq!(round_trip(TimeoutError::new("err")), TimeoutError::new("err"));
+  assert_eq!(round_trip(AskTimeoutError::new("err")), AskTimeoutError::new("err"));
+  let read = round_trip(AskTimeoutError::caused("err", TimeoutError::new("cause").into()));
+  let cause = read.cause().and_then(ActorError::downcast_ref::<TimeoutError>);
+  assert_eq!((read.message(), cause), ("err", Some(&TimeoutError::new("cause"))));
 }
 
 /// `ThrowableSupport.scala:45-46`: `getCause` of every link is written, also when the
 /// link got its cause after it was made.
 #[test]
 fn a_cause_that_was_given_to_a_cause_is_written_too() {
-  let given = |middle: ActorError| middle.with_cause(TimeoutException::new("leaf").into());
+  let given = |middle: ActorError| middle.with_cause(TimeoutError::new("leaf").into());
   let below = |read: &ActorError| {
-    let leaf = read.cause().and_then(ActorError::downcast_ref::<TimeoutException>);
+    let leaf = read.cause().and_then(ActorError::downcast_ref::<TimeoutError>);
     (read.to_string(), leaf.map(ToString::to_string))
   };
   let expected = ("middle".to_owned(), Some("leaf".to_owned()));
 
-  let read = round_trip(AskTimeoutException::caused("top", given(AskTimeoutException::new("middle").into())));
+  let read = round_trip(AskTimeoutError::caused("top", given(AskTimeoutError::new("middle").into())));
   let middle = read.cause().expect("a cause");
-  assert!(middle.is::<AskTimeoutException>());
+  assert!(middle.is::<AskTimeoutError>());
   assert_eq!(below(middle), expected);
 
   let cause = given(ActorInitializationError::new("middle".to_owned()).into());
-  let read = round_trip(AskTimeoutException::caused("top", cause));
+  let read = round_trip(AskTimeoutError::caused("top", cause));
   let middle = read.cause().expect("a cause");
   assert!(middle.is::<ActorInitializationError>());
   assert_eq!(below(middle), expected);
 
   let fixture = fixture();
-  let cause = given(AskTimeoutException::new("middle").into());
+  let cause = given(AskTimeoutError::new("middle").into());
   let sent = ActorInitializationError::from_parts(None, "top".to_owned(), Some(cause));
   let read = fixture.round_trip(NAME, &Message::new(sent));
   let read = read.downcast_ref::<ActorInitializationError>().expect("the type is kept");
@@ -188,11 +188,11 @@ fn the_failures_of_the_actor_module_keep_their_types() {
 #[test]
 fn the_bytes_are_those_of_the_wire_format() {
   let fixture = fixture();
-  let written = fixture.serialize(NAME, &Message::new(TimeoutException::new("err")));
+  let written = fixture.serialize(NAME, &Message::new(TimeoutError::new("err")));
   let expected = [&[0x0a, 37], TIMEOUT.as_bytes(), &[0x12, 3], b"err"].concat();
   assert_eq!(written.message(), expected);
 
-  let cause = TimeoutException::new("err");
+  let cause = TimeoutError::new("err");
   let written = fixture.serialize(NAME, &Message::new(BoundError::caused("err".to_owned(), ActorError::from(cause))));
   assert_eq!(written.message(), frame(BoundError::NAME, Some(&payload(&expected, "F")), None));
 }
@@ -282,7 +282,7 @@ fn a_rebuilt_failure_has_the_elements_that_arrived() {
   let shop = |line| StackTraceElement::new("com.example.Shop", "order", Some("Shop.scala".to_owned()), line);
   let native = StackTraceElement::new("com.example.Peer", "receive", None, -2);
   assert_eq!(error.stack_trace(), [shop(42), native.clone()]);
-  let cause = error.source().and_then(<dyn Error>::downcast_ref::<TimeoutException>).expect("the cause");
+  let cause = error.source().and_then(<dyn Error>::downcast_ref::<TimeoutError>).expect("the cause");
   assert_eq!(cause.stack_trace(), [shop(-1), native]);
 
   let [top, last] = error.stack_trace() else { panic!("two elements") };
@@ -331,7 +331,7 @@ fn a_cause_without_a_serializer_is_replaced() {
     let sent = BoundError::caused("err".to_owned(), cause);
     let read = fixture.round_trip(NAME, &Message::new(sent));
     let cause = read.downcast_ref::<BoundError>().expect("the type is kept").source().expect("a cause");
-    cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement").clone()
+    cause.downcast_ref::<ThrowableNotSerializableError>().expect("the replacement").clone()
   };
   let named = send(ActorError::from(UnboundError::new("exc".to_owned())));
   assert_eq!((named.original_message(), named.original_class_name()), ("exc", UnboundError::NAME));
@@ -367,7 +367,7 @@ fn a_failure_without_a_text_is_rebuilt() {
   let mut writer = ProtoWriter::new();
   writer.bytes::<1>(TIMEOUT.as_bytes());
   let message = read(&fixture(), &writer.finish()).expect("no field is missing");
-  assert_eq!(message.downcast_ref::<TimeoutException>(), Some(&TimeoutException::new("")));
+  assert_eq!(message.downcast_ref::<TimeoutError>(), Some(&TimeoutError::new("")));
 }
 
 /// `ThrowableSupport.scala:68-70`: the bytes are parsed before anything is replaced.
@@ -376,7 +376,7 @@ fn malformed_failures_are_refused() {
   let fixture = fixture();
   assert_malformed(&fixture, &[]);
   let whole = frame(TIMEOUT, None, Some(&stack_trace_element(0)));
-  assert!(read(&fixture, &whole).expect("a whole failure").is::<TimeoutException>());
+  assert!(read(&fixture, &whole).expect("a whole failure").is::<TimeoutError>());
   // Every field ends within the bytes only at the ends of the fields.
   let ends: Vec<usize> = (1..whole.len()).filter(|end| read(&fixture, &whole[..*end]).is_ok()).collect();
   let element = stack_trace_element(0).len() + 2;
@@ -406,7 +406,7 @@ fn a_chain_of_causes_ends_at_the_nesting_bound() {
     kept += 1;
   }
   assert_eq!(kept, 32);
-  assert!(error.is::<ThrowableNotSerializableException>());
+  assert!(error.is::<ThrowableNotSerializableError>());
 }
 
 /// `reference.conf:112`: without a binding a failure has no serializer, although its class is registered.

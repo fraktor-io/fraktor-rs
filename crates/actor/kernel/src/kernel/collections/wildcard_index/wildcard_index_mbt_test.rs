@@ -31,7 +31,7 @@ use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
 use super::super::{WildcardIndex, WildcardIndexError};
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::tests::{assert_rejects_run_mutants, named_mbt_config, pick_i64, pick_value, RunMutant};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/interface/wildcard_index_contract.qnt";
@@ -123,7 +123,7 @@ impl ReplayDriver for IndexDriver {
         self.answer = find(&self.before, step)?;
         self.step = taken;
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected wildcard index action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected wildcard index action {other}")).into()),
     }
     Ok(())
   }

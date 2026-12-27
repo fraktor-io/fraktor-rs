@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 use fraktor_actor_port::Clock;
 
 const WITHIN: Duration = Duration::from_secs(5);
@@ -101,7 +101,7 @@ impl World {
 
 fn timed_out(answer: Option<Message>) -> bool {
   let answer = answer.expect("the asker is answered");
-  answer.downcast_ref::<Status>().and_then(Status::cause).is_some_and(|cause| cause.is::<AskTimeoutException>())
+  answer.downcast_ref::<Status>().and_then(Status::cause).is_some_and(|cause| cause.is::<AskTimeoutError>())
 }
 
 #[test]

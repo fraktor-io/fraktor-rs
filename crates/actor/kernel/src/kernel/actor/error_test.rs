@@ -24,7 +24,7 @@ use super::*;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::{ActorError, StackTraceElement, Throwable};
 use crate::kernel::dispatch::SystemMessage;
-use crate::kernel::routing::AskTimeoutException;
+use crate::kernel::routing::AskTimeoutError;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
 
@@ -50,10 +50,10 @@ fn an_initialization_failure_names_its_actor_and_leads_to_its_cause() {
 #[test]
 fn an_ask_timeout_leads_to_its_cause() {
   let cause = ActorError::message("below");
-  let error = AskTimeoutException::caused("late", cause.clone());
+  let error = AskTimeoutError::caused("late", cause.clone());
   assert_eq!((error.message(), error.cause()), ("late", Some(&cause)));
   assert_eq!(error.source().expect("the cause is an error").to_string(), "below");
-  assert!(AskTimeoutException::new("late").cause().is_none());
+  assert!(AskTimeoutError::new("late").cause().is_none());
 }
 
 /// `Throwable.getCause`, link by link: a cause that was given to the failure below
@@ -70,19 +70,19 @@ fn a_source_leads_on_to_the_causes_that_were_given_below_it() {
     texts
   }
   let leaf = || ActorError::message("leaf").with_cause(ActorError::message("root"));
-  let middles = [ActorError::from(AskTimeoutException::new("middle")), ActorError::custom("middle")];
+  let middles = [ActorError::from(AskTimeoutError::new("middle")), ActorError::custom("middle")];
   for middle in middles {
     let cause = middle.with_cause(leaf());
     let start = ActorInitializationError::from_parts(None, String::from("top"), Some(cause.clone()));
     assert_eq!(texts(&start), ["top", "middle", "leaf", "root"]);
-    assert_eq!(texts(&AskTimeoutException::caused("top", cause.clone())), ["top", "middle", "leaf", "root"]);
+    assert_eq!(texts(&AskTimeoutError::caused("top", cause.clone())), ["top", "middle", "leaf", "root"]);
 
     let source = start.source().and_then(ActorError::from_source).expect("the failure behind the source");
     assert_eq!((source.cause_type(), source.cause()), (cause.cause_type(), cause.cause()));
   }
-  let own = AskTimeoutException::caused("middle", ActorError::message("own"));
+  let own = AskTimeoutError::caused("middle", ActorError::message("own"));
   let cause = ActorError::from(own).with_cause(ActorError::message("given"));
-  assert_eq!(texts(&AskTimeoutException::caused("top", cause)), ["top", "middle", "own", "given"]);
+  assert_eq!(texts(&AskTimeoutError::caused("top", cause)), ["top", "middle", "own", "given"]);
 }
 
 /// `Actor.scala:177, 184, 275`.

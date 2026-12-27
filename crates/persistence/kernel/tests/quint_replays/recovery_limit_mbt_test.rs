@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    error::IllegalStateException,
+    error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, Directive, FailureCause, SupervisorStrategy},
     Actor, ActorContext, PoisonPill, Props,
@@ -274,7 +274,7 @@ impl PersistentActorBehavior for Member {
   fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError> {
     if matches!(event, RecoveryEvent::RecoveryCompleted) {
       if self.stage.stage().failing.remove(&self.number) {
-        return Err(IllegalStateException::new("refuses RecoveryCompleted".into()).into());
+        return Err(IllegalStateError::new("refuses RecoveryCompleted".into()).into());
       }
       self.stage.enter(self.number, "Running");
       self.called(Callback::RecoveryCompleted);
@@ -304,7 +304,7 @@ impl PersistentActorBehavior for Member {
       return ctx.persist(Message::new(self.number), |_, _, _| Ok(()));
     }
     if message.is::<Crash>() {
-      return Err(IllegalStateException::new("crash".into()).into());
+      return Err(IllegalStateError::new("crash".into()).into());
     }
     assert!(message.is::<Work>(), "an unexpected command");
     self.stage.stage().observed.handled.insert(self.number);

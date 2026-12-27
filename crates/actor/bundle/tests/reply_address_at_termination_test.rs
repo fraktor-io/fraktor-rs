@@ -20,7 +20,7 @@
 //! address it was asked from.
 //!
 //! In a system that keeps running, the ask expires at its deadline with an
-//! `AskTimeoutException`, and an answer completes it; either way the watcher
+//! `AskTimeoutError`, and an answer completes it; either way the watcher
 //! receives `Terminated` for the reply address, as `PromiseActorRef.stop`
 //! does from the future's `onComplete` (`pattern/AskSupport.scala` L654-678,
 //! L742-745). ScatterGatherFirstCompleted asks each routee through the same
@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
-use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutError, Routee};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;
@@ -360,7 +360,7 @@ fn a_scatter_gather_in_a_running_system_expires_at_within_and_tells_the_watcher(
   fixture.run();
   let reply = fixture.take_reply();
   let cause = reply.downcast_ref::<Status>().and_then(Status::cause).expect("the ask fails");
-  assert!(cause.downcast_ref::<AskTimeoutException>().is_some(), "the ask fails with AskTimeoutException: {cause}");
+  assert!(cause.downcast_ref::<AskTimeoutError>().is_some(), "the ask fails with AskTimeoutError: {cause}");
   fixture.assert_watcher_told();
   fixture.finish();
 }

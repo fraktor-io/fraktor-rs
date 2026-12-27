@@ -33,7 +33,7 @@ use spin::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::PoisonPill;
@@ -177,7 +177,7 @@ impl Fixture {
       | "SendUserMsg" => self.watcher.tell(UserPayload, self.system.dead_letters()),
       | "StopTarget" => self.target.tell(PoisonPill, self.system.dead_letters()),
       | "UnstashAll" => self.watcher.tell(Control::UnstashAll, self.system.dead_letters()),
-      | other => return Err(IllegalStateException::new(format!("unexpected watch_with_stash action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected watch_with_stash action {other}")).into()),
     }
     self.system.run_until_idle();
     Ok(())
@@ -217,7 +217,7 @@ impl ReplayDriver for WatchWithStashDriver {
       self.0 = Some(Fixture::start());
       return Ok(());
     }
-    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     fixture.step(step.action_taken())
   }
 
@@ -240,7 +240,7 @@ impl Driver for WatchWithStashDriver {
 
 impl State<WatchWithStashDriver> for WatchStashState {
   fn from_driver(driver: &WatchWithStashDriver) -> Result<Self> {
-    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
+    let fixture = driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?;
     let seen = fixture.seen.lock();
     Ok(Self {
       watching: seen.watching,

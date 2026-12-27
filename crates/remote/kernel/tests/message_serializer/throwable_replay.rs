@@ -25,13 +25,13 @@ use fraktor_actor_kernel::kernel::{
     supervision::{ActorError, StackTraceElement, Throwable},
   },
   message::Message,
-  routing::TimeoutException,
+  routing::TimeoutError,
   serialization::{Serialization, SerializationErrorKind, SerializationExtension, Serializers},
   Done,
 };
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
-  serialization::{MiscMessageSerializer, ThrowableNotSerializableException},
+  serialization::{MiscMessageSerializer, ThrowableNotSerializableError},
 };
 use quint_connect::runner::{run_test, Config, RunConfig};
 use serde::Deserialize;
@@ -173,8 +173,8 @@ fn cause_of(class: &str) -> ActorError {
   let text = TEXT.to_owned();
   match class {
     | BoundError::NAME => BoundError::new(text).into(),
-    | TIMEOUT => TimeoutException::new(text).into(),
-    | REPLACEMENT => ThrowableNotSerializableException::new(text, STRANGER).into(),
+    | TIMEOUT => TimeoutError::new(text).into(),
+    | REPLACEMENT => ThrowableNotSerializableError::new(text, STRANGER).into(),
     | UnboundError::NAME => UnboundError::new(text).into(),
     // The registry does not have the errors of the standard library.
     | STRANGER => io::Error::other(text).into(),
@@ -184,7 +184,7 @@ fn cause_of(class: &str) -> ActorError {
 
 /// The class of a failure that has been read, whose text must be the one that was sent.
 fn class_of(error: &(dyn Error + 'static)) -> Value {
-  if let Some(replacement) = error.downcast_ref::<ThrowableNotSerializableException>() {
+  if let Some(replacement) = error.downcast_ref::<ThrowableNotSerializableError>() {
     assert_eq!(replacement.original_message(), TEXT);
     return tagged("Replacement");
   }
@@ -192,7 +192,7 @@ fn class_of(error: &(dyn Error + 'static)) -> Value {
   tagged(if error.is::<BoundError>() {
     "TestException"
   } else {
-    assert!(error.is::<TimeoutException>(), "{error:?}");
+    assert!(error.is::<TimeoutError>(), "{error:?}");
     "TimeoutException"
   })
 }
@@ -208,7 +208,7 @@ fn outcome_of(message: &Message) -> Value {
   if message.is::<Done>() {
     return tagged("ReadDone");
   }
-  if let Some(replacement) = message.downcast_ref::<ThrowableNotSerializableException>() {
+  if let Some(replacement) = message.downcast_ref::<ThrowableNotSerializableError>() {
     assert_eq!(replacement.original_message(), TEXT);
     let name = match replacement.original_class_name() {
       | "unknown" => tagged("UnknownName"),
@@ -218,7 +218,7 @@ fn outcome_of(message: &Message) -> Value {
   }
   match message.downcast_ref::<BoundError>() {
     | Some(error) => rebuilt(error),
-    | None => rebuilt(message.downcast_ref::<TimeoutException>().expect("a failure of the spec")),
+    | None => rebuilt(message.downcast_ref::<TimeoutError>().expect("a failure of the spec")),
   }
 }
 
@@ -297,7 +297,7 @@ impl Harness {
     let message = match (class, cause.tag.as_str()) {
       | ("TestException", "NoCause") => Message::new(BoundError::new(text)),
       | ("TestException", "CausedBy") => Message::new(BoundError::caused(text, cause_of(cause.class_name()))),
-      | ("TimeoutException", "NoCause") => Message::new(TimeoutException::new(text)),
+      | ("TimeoutException", "NoCause") => Message::new(TimeoutError::new(text)),
       | other => panic!("the spec does not write {other:?}"),
     };
     self.write(&message);

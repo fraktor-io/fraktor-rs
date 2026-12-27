@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
-    error::IllegalStateException,
+    error::IllegalStateError,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -86,7 +86,7 @@ impl JournalWorld {
         move || created.clone(),
         |_, _, message| {
           if message.is::<Crash>() {
-            return Err(IllegalStateException::new("the replay says so".into()).into());
+            return Err(IllegalStateError::new("the replay says so".into()).into());
           }
           Ok(Some(message))
         },

@@ -229,7 +229,7 @@ impl PersistentActorBehavior for FailingActor {
   fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError> {
     if matches!(event, RecoveryEvent::Event(_)) {
       self.called(Callback::ReplayedEvent, "replayed event");
-      return Err(IllegalStateException::new("not replayed".into()).into());
+      return Err(IllegalStateError::new("not replayed".into()).into());
     }
     Ok(())
   }

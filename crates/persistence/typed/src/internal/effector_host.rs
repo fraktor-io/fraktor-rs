@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Mess
 use fraktor_actor_port::execution_host;
 use fraktor_actor_typed::{
   adapter::typed::TypedActorContextOps,
-  behavior::{Behavior, Behaviors, DeathPactException, ExtensibleBehavior, Signal},
+  behavior::{Behavior, Behaviors, DeathPactError, ExtensibleBehavior, Signal},
   context::{ActorContext, EffectorScope},
 };
 use fraktor_persistence_domain::event_sourcing::RetentionCriteria;
@@ -873,7 +873,7 @@ where
     signal: Signal,
     err: ActorError,
   ) -> Result<Behavior<M>, ActorError> {
-    let is_death_pact = err.downcast_ref::<DeathPactException>().is_some();
+    let is_death_pact = err.downcast_ref::<DeathPactError>().is_some();
     if is_death_pact
       && self.cell.setup.config.signal_handler.is_some()
       && deliver_config_signal(ctx, &self.cell, &EffectorSignal::Actor(signal), false)?

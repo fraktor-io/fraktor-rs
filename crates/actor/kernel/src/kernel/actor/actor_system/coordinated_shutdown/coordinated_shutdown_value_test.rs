@@ -598,7 +598,7 @@ fn a_timeout_that_fires_while_a_task_is_polled_wins_over_its_end() {
   assert_eq!(polls.load(Ordering::Acquire), 2);
   match run.result() {
     | Some(Err(error)) => {
-      assert!(error.downcast_ref::<crate::kernel::routing::TimeoutException>().is_some(), "{error}");
+      assert!(error.downcast_ref::<crate::kernel::routing::TimeoutError>().is_some(), "{error}");
     },
     | other => panic!("the phase that does not recover times out: {other:?}"),
   }

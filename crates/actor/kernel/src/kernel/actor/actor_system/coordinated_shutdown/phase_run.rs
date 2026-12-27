@@ -36,7 +36,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdow
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, ScheduleError, SchedulerTask};
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
-use crate::kernel::routing::TimeoutException;
+use crate::kernel::routing::TimeoutError;
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, Weak};
 use fraktor_actor_port::PanicPayload;
 
@@ -355,7 +355,7 @@ impl Shared {
 
   /// Ends the phase opened as `epoch` at its timeout: a phase that recovers
   /// logs a warning and the next phase opens, and one that does not ends
-  /// the run with a `TimeoutException` (`CoordinatedShutdown.scala:745-757`).
+  /// the run with a `TimeoutError` (`CoordinatedShutdown.scala:745-757`).
   fn expire(&self, epoch: u64) {
     let expired = self.driver.with(|driver| match driver.phase.as_ref() {
       | Some(active) if driver.is_current(epoch) => Some((active.name.clone(), active.recover, active.timeout)),
@@ -370,7 +370,7 @@ impl Shared {
       self.close_phase(epoch);
       self.open_phases();
     } else {
-      self.finish(Err(Arc::from(Box::new(TimeoutException::new(message)) as Box<dyn Error + Send + Sync>)));
+      self.finish(Err(Arc::from(Box::new(TimeoutError::new(message)) as Box<dyn Error + Send + Sync>)));
     }
   }
 

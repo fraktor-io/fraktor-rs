@@ -27,7 +27,7 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::IllegalStateError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
@@ -104,7 +104,7 @@ fn a_failure_after_pipe_to_is_sent_on_a_dispatcher() {
   let question = responder.ask("question");
   question.pipe_to(recipient);
   let target = asker.lock().expect("lock asker").take().expect("asker present");
-  target.tell(Status::failure(IllegalStateException::new("boom".into())), system.dead_letters());
+  target.tell(Status::failure(IllegalStateError::new("boom".into())), system.dead_letters());
   assert_told_by_dispatcher(&thread_names, DEFAULT_DISPATCHER_ID);
 }
 

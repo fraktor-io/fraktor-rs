@@ -35,9 +35,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
-use fraktor_actor_kernel::kernel::actor::supervision::{
-  DeathPactException, Directive, FailureKind, SupervisorStrategy,
-};
+use fraktor_actor_kernel::kernel::actor::supervision::{DeathPactError, Directive, FailureKind, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props, Terminated, UnhandledMessage};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
@@ -98,7 +96,7 @@ fn subscribe_unhandled(system: &mut ActorSystem) -> SeenUnhandled {
   seen
 }
 
-/// Compile-time check for the public surface of `DeathPactException` without
+/// Compile-time check for the public surface of `DeathPactError` without
 /// calling its `pub(crate)` constructor.
 fn _assert_death_pact_exception_public_api<E>(err: &E)
 where
@@ -107,7 +105,7 @@ where
   let _ = err;
 }
 
-fn _assert_death_pact_exception_accessors(err: &DeathPactException) {
+fn _assert_death_pact_exception_accessors(err: &DeathPactError) {
   _assert_death_pact_exception_public_api(err);
   let _dead: &ActorRef = err.dead();
   let _message: &str = err.message();
@@ -274,7 +272,7 @@ impl Actor for RestartCountingMonitor {
 
 #[test]
 fn r2_unhandled_terminated_raises_death_pact_and_stops_monitor_in_order() {
-  let _ = _assert_death_pact_exception_accessors as fn(&DeathPactException);
+  let _ = _assert_death_pact_exception_accessors as fn(&DeathPactError);
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let seen_errors = subscribe_errors(spec.system_mut());
   let seen_unhandled = subscribe_unhandled(spec.system_mut());

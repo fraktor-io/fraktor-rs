@@ -41,7 +41,7 @@ use quint_connect::{
 use serde::Deserialize;
 use spin::Mutex;
 
-use crate::kernel::actor::error::IllegalStateException;
+use crate::kernel::actor::error::IllegalStateError;
 use crate::kernel::pattern::{after, timeout};
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_run_mutants, RunMutant};
@@ -225,7 +225,7 @@ impl Fixture {
         self.race = None;
         self.dropped = true;
       },
-      | other => return Err(IllegalStateException::new(format!("unexpected race action {other}")).into()),
+      | other => return Err(IllegalStateError::new(format!("unexpected race action {other}")).into()),
     }
     self.poll();
     Ok(())
@@ -270,7 +270,7 @@ impl ReplayDriver for RaceDriver {
       self.0 = Some(Fixture::default());
       return Ok(());
     }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+    self.0.as_mut().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?.step(step.action_taken())
   }
 
   fn observe_state(&self) -> MbtResult<Self::State> {
@@ -292,7 +292,7 @@ impl Driver for RaceDriver {
 
 impl State<RaceDriver> for RaceState {
   fn from_driver(driver: &RaceDriver) -> MbtResult<Self> {
-    Ok(driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.observe())
+    Ok(driver.0.as_ref().ok_or_else(|| IllegalStateError::new("trace has not started".into()))?.observe())
   }
 }
 

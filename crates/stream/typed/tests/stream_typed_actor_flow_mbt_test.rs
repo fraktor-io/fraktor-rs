@@ -24,7 +24,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::ClassicActorSystemProvider, pattern::ErrorMessage, routing::TimeoutException, timing::timeout::Timeout,
+  actor::ClassicActorSystemProvider, pattern::ErrorMessage, routing::TimeoutError, timing::timeout::Timeout,
 };
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::{
@@ -142,7 +142,7 @@ impl InHandler for Sink {
   }
 
   fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, e: StreamError) -> Result<(), StreamError> {
-    let (phase, kind) = if e.downcast_ref::<TimeoutException>().is_some() {
+    let (phase, kind) = if e.downcast_ref::<TimeoutError>().is_some() {
       ("failed_timeout", "TimeoutException")
     } else if let Some(err) = e.downcast_ref::<WatchedActorTerminatedError>() {
       assert_eq!(err.watching_stage_name(), "ask()");
@@ -275,7 +275,7 @@ impl Run {
     if init.supervision_mode == "resume" {
       let record = log.clone();
       let decider = SupervisionDecider::new(move |e| {
-        assert!(e.downcast_ref::<TimeoutException>().is_some());
+        assert!(e.downcast_ref::<TimeoutError>().is_some());
         record.0.lock().unwrap().error = "TimeoutException";
         SupervisionDecider::resuming().decide(e)
       });

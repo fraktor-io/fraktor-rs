@@ -31,7 +31,7 @@ use crate::{
     routing::{GroupRouterImpl, RoutingLogic, RoutingLogicLoan},
   },
   receptionist::{Listing, Receptionist, ServiceKey},
-  stash::UnstashException,
+  stash::UnstashError,
 };
 
 const INITIAL_STASH_CAPACITY: usize = 10_000;
@@ -93,7 +93,7 @@ impl<T: Send + 'static> InitialGroupRouterImpl<T> {
         return Ok(());
       };
       let kept = ctx.keep_behavior_on_failure(active_behavior);
-      UnstashException::wrapping(ctx, active_behavior, |ctx| active.receive(ctx, stashed_message))?;
+      UnstashError::wrapping(ctx, active_behavior, |ctx| active.receive(ctx, stashed_message))?;
       if kept {
         ctx.forget_behavior_on_failure();
       }

@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Status;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
-use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
+use fraktor_actor_kernel::kernel::routing::AskTimeoutError;
 use fraktor_actor_port::Clock;
 use serde::Deserialize;
 
@@ -171,9 +171,7 @@ fn replay_trace(steps: &[Step]) -> Result<(), Box<Departure>> {
     let got_deliveries = deliveries.lock().unwrap().len();
     let got_outcome = match deliveries.lock().unwrap().first() {
       | None => "pending",
-      | Some(msg)
-        if msg.downcast_ref::<Status>().and_then(Status::cause).is_some_and(|c| c.is::<AskTimeoutException>()) =>
-      {
+      | Some(msg) if msg.downcast_ref::<Status>().and_then(Status::cause).is_some_and(|c| c.is::<AskTimeoutError>()) => {
         "timeout"
       },
       | Some(_) => "reply",
