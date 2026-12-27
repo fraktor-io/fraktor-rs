@@ -100,6 +100,21 @@ pub(crate) fn field_bigint(obj: &ConfigValue, key: &str) -> u64 {
   }
 }
 
+/// The number of an ITF `#bigint` value.
+pub(crate) fn bigint(value: &ConfigValue) -> u64 {
+  field_str(value, "#bigint").parse().expect("parse #bigint")
+}
+
+pub(crate) fn field_list<'a>(obj: &'a ConfigValue, key: &str) -> &'a [ConfigValue] {
+  let ConfigValue::Object(map) = obj else {
+    panic!("expected object state");
+  };
+  match map.get(key) {
+    | Some(ConfigValue::List(items, _)) => items,
+    | other => panic!("expected list field `{key}`, got {other:?}"),
+  }
+}
+
 pub(crate) fn field_str_map(obj: &ConfigValue, key: &str) -> BTreeMap<String, String> {
   let ConfigValue::Object(map) = obj else {
     panic!("expected object state");

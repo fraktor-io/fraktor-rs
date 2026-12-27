@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Dual-mode (`live` / `cache`) Quint MBT replay of `config_resolution_contract.qnt` against
-//! `fraktor_config_kernel::Config::resolve` (#1013, #1014) and partial resolves (#3178).
+//! `fraktor_config_kernel::Config::resolve` (#1013, #1014, #3128) and partial resolves (#3178).
 
 use std::collections::BTreeMap;
 
@@ -11,12 +11,16 @@ use fraktor_config_kernel::{
   Config, ConfigError,
 };
 
-use crate::mbt_support_test::{extract_states, field_bigint, field_str, field_str_map, run_mbt, Walks};
+use crate::mbt_support_test::{
+  bigint, extract_states, field_bigint, field_list, field_str, field_str_map, run_mbt, Walks,
+};
 
 const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
 const POSITIVE_SAMPLES: usize = 40;
 const LINK_SAMPLES: usize = 60;
 const MUTANT_SAMPLES: usize = 40;
+/// `DEPTH_LIMIT` of the spec. It is no value of `budgetLimit`, so the limit in the error tells the two apart.
+const DEPTH_LIMIT: usize = 4;
 
 const fn link_walks(init: &'static str) -> Walks {
   Walks { main: "config_resolution", init, step: "stepLinks", samples: LINK_SAMPLES }
@@ -172,6 +176,36 @@ fn path_lookup_divergence(
     .find(|(_, actual)| *actual != expected_err)
 }
 
+/// The layers of `x`, and `y` with a layer of its own that refers to `x`.
+fn build_append_hocon(layers: &[ConfigValue]) -> String {
+  let mut doc = String::new();
+  for (index, layer) in layers.iter().enumerate() {
+    let place = index + 1;
+    match layer {
+      | ConfigValue::String(layer, _) if layer == "base" => doc.push_str(&format!("x = [{place}]\n")),
+      | ConfigValue::String(layer, _) if layer == "append" => doc.push_str(&format!("x += {place}\n")),
+      | ConfigValue::String(layer, _) if layer == "through" => doc.push_str(&format!("x = ${{?y}} [{place}]\n")),
+      | other => panic!("unexpected layer `{other:?}`"),
+    }
+  }
+  if !layers.is_empty() {
+    doc.push_str("y = [8]\ny = ${?x} [9]\n");
+  }
+  doc
+}
+
+fn elements(items: &[ConfigValue]) -> String {
+  let mut texts = Vec::new();
+  for item in items {
+    texts.push(match item {
+      | ConfigValue::Object(_) => bigint(item).to_string(),
+      | ConfigValue::Int(number, _) => number.to_string(),
+      | other => panic!("unexpected element {other:?}"),
+    });
+  }
+  texts.join(",")
+}
+
 fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
   let mut resolved_checks = 0usize;
   for (trace_index, trace) in traces.iter().enumerate() {
@@ -189,14 +223,13 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
       let expected_resolved = field_str_map(state, "resolvedKeys");
       let budget_limit = field_bigint(state, "budgetLimit");
 
-      let doc = build_hocon(&kind, &target, &fb_kind);
+      let layers = field_list(state, "layers");
+      let doc = build_hocon(&kind, &target, &fb_kind) + &build_append_hocon(layers);
       let cfg = Config::parse_str(&doc).unwrap_or_else(|e| panic!("parse `{doc}` failed: {e}"));
 
-      let outcome = if expected_err == "budget" {
-        cfg.resolve_with(ResolveOptions::default().with_max_steps(budget_limit))
-      } else {
-        cfg.resolve()
-      };
+      let options = ResolveOptions::default().with_max_depth(DEPTH_LIMIT);
+      let options = if expected_err == "budget" { options.with_max_steps(budget_limit) } else { options };
+      let outcome = cfg.resolve_with(options);
 
       match outcome {
         | Ok(resolved) => {
@@ -233,6 +266,14 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
               });
             }
           }
+          for (key, field) in [("x", "xs"), ("y", "ys")] {
+            let expected = elements(field_list(state, field));
+            let actual =
+              if layers.is_empty() { String::new() } else { elements(&resolved.get_list(key).expect("a list")) };
+            if actual != expected {
+              return Err(Mismatch { trace_index, step_index, action: action.to_owned(), field, expected, actual });
+            }
+          }
         },
         | Err(err) => {
           if phase != "error" {
@@ -248,6 +289,7 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
           let actual_err = match err {
             | ConfigError::Cycle { .. } => "cycle",
             | ConfigError::UnresolvedSubstitution { .. } => "unresolved",
+            | ConfigError::ExpansionExceeded { limit } if limit == DEPTH_LIMIT as u64 => "depth",
             | ConfigError::ExpansionExceeded { .. } => "budget",
             | other => panic!("unexpected error variant during MBT replay: {other:?}"),
           };
@@ -404,4 +446,66 @@ fn config_resolution_rejects_optional_link_keeps_cycle() {
   assert_eq!(mismatch.field, "errKind");
   assert_eq!(mismatch.expected, "cycle");
   assert_eq!(mismatch.actual, "unresolved");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_append_matches_quint_spec() {
+  let checks = run_mbt(
+    SPEC,
+    walks("initAppend", POSITIVE_SAMPLES),
+    "config_resolution_mbt_test::config_append_matches_quint_spec",
+    |traces| {
+      let outcomes = |wanted: &str| {
+        traces.iter().flat_map(extract_states).filter(|state| field_str(state, "errKind") == wanted).count()
+      };
+      assert!(outcomes("depth") > 0, "the walks reach the depth limit");
+      replay_traces(traces)
+    },
+  )
+  .expect("append traces must match");
+  assert!(checks > 0, "expected at least one runResolve step in append traces");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_append_drops_below() {
+  let mismatch = run_mbt(
+    SPEC,
+    walks("initAppendDropsBelow", MUTANT_SAMPLES),
+    "config_resolution_mbt_test::config_resolution_rejects_append_drops_below",
+    replay_traces,
+  )
+  .expect_err("appendDropsBelow mutant must diverge from Config::resolve");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runResolve", "xs"));
+  assert!(mismatch.actual.ends_with(&format!(",{}", mismatch.expected)), "the lower layers are missing: {mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_innermost_look_back() {
+  let mismatch = run_mbt(
+    SPEC,
+    walks("initInnermostLookBack", MUTANT_SAMPLES),
+    "config_resolution_mbt_test::config_resolution_rejects_innermost_look_back",
+    replay_traces,
+  )
+  .expect_err("innermostLookBack mutant must diverge from Config::resolve");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runResolve", "xs"));
+  assert!(mismatch.expected.starts_with("9,"), "`y` read nothing below `x`: {mismatch:?}");
+  assert!(mismatch.actual.ends_with(&format!(",{}", mismatch.expected)), "the lower layers are missing: {mismatch:?}");
+}
+
+#[test]
+#[ignore = "runs quint for model-based testing; executed by the quint CI job"]
+fn config_resolution_rejects_no_depth_limit() {
+  let mismatch = run_mbt(
+    SPEC,
+    walks("initNoDepthLimit", MUTANT_SAMPLES),
+    "config_resolution_mbt_test::config_resolution_rejects_no_depth_limit",
+    replay_traces,
+  )
+  .expect_err("noDepthLimit mutant must diverge from Config::resolve");
+  assert_eq!((mismatch.action.as_str(), mismatch.field), ("runResolve", "phase"));
+  assert_eq!((mismatch.expected.as_str(), mismatch.actual.as_str()), ("resolved", "error"));
 }

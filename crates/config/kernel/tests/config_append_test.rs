@@ -74,6 +74,17 @@ fn a_reference_through_another_field_reads_the_layers_below() {
   }
 }
 
+/// `c` reads nothing while `a` is evaluated, because `a` stands above it. That omission is not its value.
+#[test]
+fn an_omission_inside_a_cycle_is_evaluated_again() {
+  for (hocon, resolved) in [
+    ("a = ${?b}, b = 1, b = ${?c}, c = ${?a}", r#"{"a":1,"b":1,"c":1}"#),
+    ("a = ${?c}, b = ${?a}, c = 1, c = ${?b}", r#"{"a":1,"b":1,"c":1}"#),
+  ] {
+    assert_eq!(resolve(hocon), resolved, "{hocon}");
+  }
+}
+
 #[test]
 fn append_across_configurations_reads_the_fallback() {
   let merged = parse("a += 3").with_fallback(&parse("a = [1], a += 2"));
