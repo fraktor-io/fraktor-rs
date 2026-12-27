@@ -541,7 +541,7 @@ impl ActorGraphInterpreter {
     let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
       return;
     };
-    self.take_queued_resume(shell_id);
+    self.take_queued_resume(pos, false);
     let (spent, needs_resume) = self.active_shells[pos].process_event(input, self.current_limit as usize);
     let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
     self.current_limit = self.current_limit.saturating_sub(spent_u32);
@@ -564,22 +564,36 @@ impl ActorGraphInterpreter {
     }
   }
 
-  /// Removes the queued `ResumeShell` of a shell that is about to run: the run queues a new one if
-  /// work is left. With no quota left the shell does not run, and its place in the queue stays.
-  fn take_queued_resume(&self, shell_id: u64) {
-    if self.current_limit > 0 {
-      self.shared.remove_resume(shell_id);
+  /// Removes the queued `ResumeShell` of the active shell at `pos`, which is about to run: the run
+  /// queues a new one if work is left. With no quota left the shell does not run, and its place in the
+  /// queue stays.
+  fn take_queued_resume(&self, pos: usize, popped_own_resume: bool) {
+    let shell = &self.active_shells[pos];
+    if DriverResumeDecision::must_remove_queued_resume(
+      self.current_limit > 0,
+      shell.is_resume_scheduled(),
+      popped_own_resume,
+    ) {
+      self.shared.remove_resume(shell.id());
     }
   }
 
-  fn drive_single_shell(&mut self, shell_id: u64, fire_timers: bool, context: &ActorContext<'_>) {
+  /// Runs an active shell. `popped_own_resume` says that its `ResumeShell` was just taken out of the
+  /// short-circuit buffer, so that no other one waits there.
+  fn drive_single_shell(
+    &mut self,
+    shell_id: u64,
+    fire_timers: bool,
+    popped_own_resume: bool,
+    context: &ActorContext<'_>,
+  ) {
     if self.actor_stopped {
       return;
     }
     let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
       return;
     };
-    self.take_queued_resume(shell_id);
+    self.take_queued_resume(pos, popped_own_resume);
     let (spent, needs_resume) = self.active_shells[pos].drive_step(self.current_limit as usize, fire_timers);
     let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
     self.current_limit = self.current_limit.saturating_sub(spent_u32);
@@ -598,7 +612,7 @@ impl ActorGraphInterpreter {
       };
       match event {
         | ShortCircuitEvent::Resume => self.finish_shell_registration_in_actor(context),
-        | ShortCircuitEvent::ResumeShell(shell_id) => self.drive_single_shell(shell_id, false, context),
+        | ShortCircuitEvent::ResumeShell(shell_id) => self.drive_single_shell(shell_id, false, true, context),
         | ShortCircuitEvent::Boundary(envelope) => self.process_boundary_envelope(envelope, context),
       }
     }
@@ -612,7 +626,7 @@ impl ActorGraphInterpreter {
     let due = self.active_shells.iter().filter(|shell| shell.has_due_timer());
     let shell_ids: Vec<u64> = due.map(GraphInterpreterShell::id).collect();
     for shell_id in shell_ids {
-      self.drive_single_shell(shell_id, true, context);
+      self.drive_single_shell(shell_id, true, false, context);
     }
     self.update_resume_pending();
   }
@@ -700,7 +714,7 @@ impl Actor for ActorGraphInterpreter {
     self.active_shells = initial;
     self.current_limit = self.sync_processing_limit;
     for shell_id in shell_ids {
-      self.drive_single_shell(shell_id, true, context);
+      self.drive_single_shell(shell_id, true, false, context);
     }
     self.update_resume_pending();
     if self.active_shells.is_empty() {
@@ -759,7 +773,7 @@ impl Actor for ActorGraphInterpreter {
       },
       | ActorGraphInterpreterCommand::ResumeShell(shell_id) => {
         self.current_limit = self.sync_processing_limit;
-        self.drive_single_shell(*shell_id, false, context);
+        self.drive_single_shell(*shell_id, false, false, context);
         self.short_circuit_batch(context);
         self.finalize_turn(context, was_resume_pending);
       },
